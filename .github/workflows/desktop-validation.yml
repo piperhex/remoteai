@@ -99,7 +99,8 @@ jobs:
         with:
           ref: ${{ needs.source.outputs.sha }}
           fetch-depth: 0
-      - run: git submodule update --init shared packages/i18n
+      # Full behavior/type checks import the pinned Web sources for parity tests.
+      - run: git submodule update --init shared packages/i18n apps/web
       - uses: actions/setup-node@v6
         with:
           node-version: '22'

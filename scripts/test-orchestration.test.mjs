@@ -37,6 +37,8 @@ test('release reuse resolves the tag to a commit and retains an explicit full be
   assert.match(validation, /native:\s+needs: source\s+if: inputs.release/);
   assert.match(validation, /Full release behavior tests[\s\S]*?npm test -w @codex-switch\/desktop/);
   assert.match(validation, /node scripts\/i18n.mjs check-host/);
+  const frontend = validation.split('  frontend:')[1].split('  native:')[0];
+  assert.match(frontend, /git submodule update --init shared packages\/i18n apps\/web/);
 });
 
 test('integration runs do not repeat on tags and deployment guards have one owner', () => {

@@ -16,6 +16,9 @@ Deleted sources, shared/i18n revisions, dependencies and configuration changes
 fall back to the full suite. The two Node test suites run separately from Vitest.
 Master and release validation run the complete desktop behavior suite, including
 the plugin polling contracts. A production build alone is not a behavior gate.
+The frontend validation job initializes the pinned Web submodule because the
+desktop test suite imports Web sources for parity coverage. Native validation and
+packaging still require only Shared and i18n.
 
 Release native validation runs once per host: Windows x64, Apple Silicon macOS,
 and Linux x64. Ordinary branch/PR pushes retain their existing focused native
