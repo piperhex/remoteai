@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && node scripts/prepare-assets.mjs && vite build --config scripts/vite.config.ts && vite build --config scripts/vite.config.ts --ssr src/entry-server.tsx --outDir .prerender && node scripts/prerender.mjs",
     "check": "npm run build && npm run test",
     "test": "node --test tests/export.test.mjs",
-    "test:e2e": "playwright test --config scripts/playwright.config.ts",
+    "test:e2e": "node ../../scripts/test-playwright.mjs --config scripts/playwright.config.ts",
     "preview": "vite preview --config scripts/vite.config.ts --host 127.0.0.1 --port 4175"
   },
   "dependencies": {

@@ -92,6 +92,8 @@ jobs:
     needs: source
     if: needs.source.outputs.reused != 'true'
     runs-on: ubuntu-latest
+    env:
+      TEST_DIAGNOSTICS_DIR: ${{ github.workspace }}/.codex-tmp/ci-tests/vitest
     steps:
       - uses: actions/checkout@v7
         with:
@@ -119,13 +121,24 @@ jobs:
         if: '!inputs.release'
         run: >-
           node --test scripts/reuse-desktop-validation.test.mjs scripts/test-desktop-behavior.test.mjs
-          scripts/test-orchestration.test.mjs
+          scripts/test-orchestration.test.mjs scripts/test-timeout-retry.test.mjs
+      - name: Preserve first failures and retry results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: desktop-test-attempts
+          path: .codex-tmp/ci-tests/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
 
   native:
     needs: source
     if: inputs.release
     name: Rust ${{ matrix.name }}
     runs-on: ${{ matrix.platform }}
+    env:
+      TEST_DIAGNOSTICS_DIR: ${{ github.workspace }}/.codex-tmp/ci-tests/rust
     strategy:
       fail-fast: false
       matrix:
@@ -150,7 +163,12 @@ jobs:
         with:
           ref: ${{ github.workflow_sha }}
           path: .ci-tools
-          sparse-checkout: scripts/actions/desktop-build-environment
+          sparse-checkout: |
+            scripts/actions/desktop-build-environment
+            scripts/test-nextest.py
+            scripts/test_nextest_test.py
+            scripts/testing/fixtures/timeout-retry
+          sparse-checkout-cone-mode: false
       - uses: ./.ci-tools/scripts/actions/desktop-build-environment
         with:
           cache-key: desktop-validation-${{ matrix.name }}
@@ -163,6 +181,14 @@ jobs:
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
+      - name: Verify native timeout retry policy
+        if: runner.os != 'Windows'
+        shell: bash
+        run: python3 .ci-tools/scripts/test_nextest_test.py
+      - name: Verify Windows timeout retry policy
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: python .ci-tools/scripts/test_nextest_test.py
 
       # Peer readiness requires a measured, nonzero RTT. Same-host Linux sockets can
       # finish below the microsecond timer resolution; model a small LAN delay instead.
@@ -209,7 +235,7 @@ jobs:
             sudo sysctl -w net.inet.udp.maxdgram=65535
           fi
           cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
-          cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
+          python3 .ci-tools/scripts/test-nextest.py --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
             --test-threads 1 --no-fail-fast
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --doc
           node scripts/check-installer-helper.mjs
@@ -222,7 +248,7 @@ jobs:
         run: |
           cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml `
+          python .ci-tools/scripts/test-nextest.py --locked --manifest-path apps/desktop/src-tauri/Cargo.toml `
             --test-threads 1 --no-fail-fast
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --doc
@@ -236,6 +262,15 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: >-
-          cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+          python3 .ci-tools/scripts/test-nextest.py --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
           -E 'test(remote_command::host::tests::real_commands_overlap)'
           --test-threads 1 --stress-count 20
+      - name: Preserve native first failures and retry results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-test-attempts-${{ matrix.name }}
+          path: .codex-tmp/ci-tests/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

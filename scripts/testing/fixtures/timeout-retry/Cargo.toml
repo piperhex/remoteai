@@ -1,0 +1,10 @@
+[package]
+name = "timeout-retry-fixture"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "fixture.rs"
+
+[workspace]

@@ -55,3 +55,21 @@ test('commit checks retain fast guards while full checks remain available explic
   assert.match(scripts['check:quick'], /check:boundaries.*check-host.*test:typecheck.*cargo fmt/);
   assert.match(scripts.check, /check:rust/);
 });
+
+test('CI retains first-attempt evidence even when a timeout retry recovers', () => {
+  for (const workflow of [validation, read('.github/workflows/computer-use.yml'),
+    read('.github/workflows/website.yml')]) {
+    assert.match(workflow, /if: always\(\)\s+uses: actions\/upload-artifact@v4/);
+    assert.match(workflow, /include-hidden-files: true/);
+    assert.match(workflow, /retention-days: 14/);
+  }
+  assert.match(validation, /python3 \.ci-tools\/scripts\/test-nextest.py/);
+  assert.match(validation, /python \.ci-tools\/scripts\/test-nextest.py/);
+  assert.doesNotMatch(validation, /cargo nextest run/);
+  for (const app of ['desktop', 'website']) {
+    const scripts = JSON.parse(read(`apps/${app}/package.json`)).scripts;
+    const browserEntries = Object.entries(scripts).filter(([name]) => name.endsWith(':e2e'));
+    assert.ok(browserEntries.length > 0);
+    for (const [, command] of browserEntries) assert.match(command, /scripts\/test-playwright.mjs/);
+  }
+});

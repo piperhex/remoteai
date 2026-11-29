@@ -12,6 +12,7 @@ on:
       - "scripts/*desktop-privacy.mjs"
       - "apps/desktop/src-tauri/resources/codex-switch-computer-use/**"
       - ".github/workflows/computer-use.yml"
+      - "scripts/test-nextest.py"
   pull_request:
     paths:
       - "apps/desktop/src-tauri/src/**"
@@ -23,6 +24,7 @@ on:
       - "scripts/*desktop-privacy.mjs"
       - "apps/desktop/src-tauri/resources/codex-switch-computer-use/**"
       - ".github/workflows/computer-use.yml"
+      - "scripts/test-nextest.py"
   workflow_dispatch:
 
 permissions:
@@ -89,7 +91,7 @@ jobs:
       - name: Verify Computer Use and remote desktop
         timeout-minutes: 10
         run: >-
-          cargo nextest run --archive-file "${{ runner.temp }}/desktop-tests.tar.zst"
+          python3 scripts/test-nextest.py --archive-file "${{ runner.temp }}/desktop-tests.tar.zst"
           --test-threads 1 --no-fail-fast --no-tests fail
           -E 'test(computer_use) | test(remote_desktop)'
       - name: Verify the pinned macOS release archive
@@ -101,5 +103,14 @@ jobs:
           release="https://github.com/piperhex/remoteai/releases/download/cua-v$CUA_VERSION"
           curl --fail --location --retry 3 --connect-timeout 15 --max-time 60 --output "$CSW_CUA_TEST_ARCHIVE" \
             "$release/cua-driver-rs-$CUA_VERSION-darwin-universal-binary.tar.gz"
-          cargo nextest run --archive-file "${{ runner.temp }}/desktop-tests.tar.zst" \
+          python3 scripts/test-nextest.py --archive-file "${{ runner.temp }}/desktop-tests.tar.zst" \
             --run-ignored only --no-tests fail -E 'test(verifies_and_extracts_pinned_macos_release)'
+      - name: Preserve first failures and retry results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: computer-use-test-attempts-${{ matrix.runner }}
+          path: .codex-tmp/ci-tests/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14

@@ -84,3 +84,41 @@ APIs and can disable unrelated animations without removing behavior assertions.
 The plugin polling contract runs all seven common race
 and lifecycle scenarios against both hook implementations; automatic installation,
 administrator opt-in and macOS permission scenarios remain separate.
+
+## CI timeout retries and first-failure evidence
+
+CI retries a timed-out test **once**. Passing cases and ordinary assertion failures
+are not rerun. A successful retry is reported as flaky; an unrelated assertion
+failure still fails the run. Local runs retain zero retries.
+
+- Desktop Vitest uses a timeout-only retry condition. A runner journal writes the
+  first error and stack before retrying, then records the second attempt separately.
+- Playwright npm entry points use `scripts/test-playwright.mjs`. It records the
+  first run, selects only runner or action/navigation timeouts using test IDs, and
+  reruns them in fresh workers. Browser assertion failures remain failures. Initial
+  traces, screenshots where configured, console output and JSON reports remain in
+  the `first/` directory; retry output goes into `retry/`. For a specialized CI
+  suite, use `node ../../scripts/test-playwright.mjs --config scripts/playwright.NAME.config.ts`
+  from `apps/desktop`. Direct `npx playwright test` bypasses this policy.
+- Release and Computer Use nextest runs use `scripts/test-nextest.py`. The wrapper
+  selects JUnit entries whose failure type is `test timeout`, matching both binary
+  and test name, and preserves both JUnit reports and console logs. Existing
+  thresholds, test-process isolation and initial stress-test counts are unchanged.
+
+Artifacts under `.codex-tmp/ci-tests/` are uploaded with `always()`, including when
+the retry succeeds, and retained for 14 days. The workflow artifacts are named
+`desktop-test-attempts`, `native-test-attempts-<host>`,
+`computer-use-test-attempts-<runner>` and `website-browser-diagnostics`.
+`TEST_DIAGNOSTICS_DIR` can override the destination for a controlled verification.
+
+Compilation, failures without an individual test result, cancelled runs and whole-job/step timeouts
+are not test retries. Rust assertions about an internal deadline remain ordinary
+assertion failures; only nextest's structured timeout result qualifies. Plain
+`cargo test`/doctest and Node test steps retain their existing behavior. Missing or
+incomplete reports fail closed. No entire workflow is automatically rerun.
+
+`node --test scripts/test-timeout-retry.test.mjs` and
+`python scripts/test_nextest_test.py` exercise actual test runners with deliberately
+timed-out fixtures. Set `TIMEOUT_RETRY_BROWSER_TESTS=1` to additionally check that
+the first browser trace and screenshot survive a successful retry (bundled Chromium
+must be installed). These fixtures are outside normal application test discovery.

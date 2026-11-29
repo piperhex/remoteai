@@ -1,0 +1,2 @@
+[profile.default]
+slow-timeout = { period = "300ms", terminate-after = 1, grace-period = "100ms" }

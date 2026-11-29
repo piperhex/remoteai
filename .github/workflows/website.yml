@@ -10,6 +10,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/website.yml'
+      - 'scripts/test-playwright.mjs'
+      - 'scripts/testing/**'
   pull_request:
     paths:
       - 'apps/website/**'
@@ -18,6 +20,8 @@ on:
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/website.yml'
+      - 'scripts/test-playwright.mjs'
+      - 'scripts/testing/**'
   workflow_dispatch:
 
 permissions:
@@ -54,12 +58,14 @@ jobs:
       - name: Verify navigation, mobile layouts and HTML without JavaScript
         run: npm run test:website:e2e
       - name: Upload browser diagnostics
-        if: failure()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: website-browser-diagnostics
-          path: apps/website/test-results/
-          retention-days: 7
+          path: .codex-tmp/ci-tests/playwright/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
         uses: actions/upload-pages-artifact@v4
