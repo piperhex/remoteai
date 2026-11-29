@@ -1,2 +1,8 @@
 [profile.default]
+# Hosted macOS can take longer than 300ms to report and exit after a panic.
+# Only intentional timeout fixtures should use the deliberately short deadline.
+slow-timeout = { period = "5s", terminate-after = 1 }
+
+[[profile.default.overrides]]
+filter = 'test(=tests::timeout_once) | test(=tests::persistent_timeout)'
 slow-timeout = { period = "300ms", terminate-after = 1, grace-period = "100ms" }

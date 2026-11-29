@@ -127,3 +127,6 @@ incomplete reports fail closed. No entire workflow is automatically rerun.
 timed-out fixtures. Set `TIMEOUT_RETRY_BROWSER_TESTS=1` to additionally check that
 the first browser trace and screenshot survive a successful retry (bundled Chromium
 must be installed). These fixtures are outside normal application test discovery.
+Only the two intentional Rust timeout fixtures use a 300ms deadline. Other policy
+fixtures allow five seconds for hosted-runner process startup and panic reporting;
+the assertion fixture deliberately exceeds 300ms to verify it is never retried.

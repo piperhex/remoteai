@@ -35,6 +35,9 @@ mod tests {
     #[test]
     fn assertion_failure() {
         attempt("assertion_failure");
+        // Reproduce panic-reporting delays beyond the intentional timeout threshold.
+        const PANIC_REPORT_DELAY: Duration = Duration::from_millis(600);
+        thread::sleep(PANIC_REPORT_DELAY);
         panic!("ordinary failure mentioning timeout must not be retried");
     }
 
