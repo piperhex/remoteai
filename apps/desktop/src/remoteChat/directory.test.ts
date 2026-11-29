@@ -35,6 +35,22 @@ beforeEach(() => {
   mocks.sidebar = { revision: 0, threads: {}, readState: {}, grouping: { groups: [], projects: {}, threads: {} } };
 });
 
+it('publishes the total unread count even when the changed conversation is outside the loaded page', async () => {
+  mocks.sidebar.readState = { loaded: { turnId: 'one', unread: true }, older: { turnId: 'two', unread: true } };
+  mocks.read.mockResolvedValue({ data: [thread('loaded')], nextCursor: 'older' });
+  const host = new ChatDirectory();
+  const snapshot = reply(await host.request({ action: 'sync', query }));
+  if (snapshot.kind !== 'snapshot') throw new Error('snapshot expected');
+  expect(snapshot.entries).toContainEqual(expect.objectContaining({ kind: 'metadata', unreadCount: 2 }));
+  expect(snapshot.entries.some(entry => entry.key === 'read:older')).toBe(false);
+  mocks.sidebar.readState.older = { turnId: 'two', unread: false };
+  notify('older');
+  const delta = reply(await host.request({ action: 'sync', query, checkpoint: snapshot.checkpoint }));
+  expect(delta).toMatchObject({ kind: 'changes', upserts: expect.arrayContaining([
+    expect.objectContaining({ kind: 'metadata', unreadCount: 1 }),
+  ]) });
+});
+
 it('keeps the first snapshot bounded despite a large warm host and never replays unchanged icon bytes', async () => {
   for (let index = 0; index < 1500; index++) mocks.rows.set(String(index), { thread: thread(String(index)), archived: false });
   mocks.sidebar.grouping!.groups.push({ id: 'group', name: 'Older', parentId: null,

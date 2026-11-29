@@ -4,7 +4,7 @@ import { DIRECTORY_EVENT, validCheckpoint, type DirectoryEvent,
   type DirectoryCheckpoint, type DirectoryRemoval, type DirectoryReply } from '../../../../shared/chat/directory/protocol';
 import { DirectoryJournal } from '../../../../shared/chat/directory/journal';
 import { DirectoryIcons } from '../../../../shared/chat/directory/icons';
-import { directoryScope, readDirectoryQuery, sidebarEntries, sidebarThreadEntries, summaryEntry,
+import { directoryScope, readDirectoryQuery, sidebarEntries, sidebarMetadata, sidebarThreadEntries, summaryEntry,
   type ChatDirectoryEntry, type DirectoryQuery } from '../../../../shared/chat/directory/documents';
 import { memberGroup } from '../../../../shared/chat/groups/model';
 import { guiSidebar, type CatalogChange } from '../pages/codexGui/sidebarBridge';
@@ -164,7 +164,7 @@ export class ChatDirectory {
     const sidebar = guiSidebar.snapshot();
     const added = new Set(upserts.map(entry => entry.key));
     const removed = new Set(removals.map(entry => entry.key));
-    upserts.push({ key: '@metadata', kind: 'metadata', revision: sidebar.revision });
+    upserts.push(sidebarMetadata(sidebar));
     for (const id of ids) {
       const key = `thread:${id}`;
       const loaded = added.has(key) || !removed.has(key) && view.journal.entries.has(key);
