@@ -5,6 +5,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UsageStatus } from "./UsageStatus";
 import { invoke } from "../../api/backend";
 import { parseContextCapacity } from "./useContextSettings";
+import { TestUi } from '../../../scripts/testing/TestUi';
+
+// Five real Select interactions exceed the generic 5s budget in jsdom. The
+// unresolved poll and per-selection assertions still enforce responsiveness.
+const PRESET_FLOW_TIMEOUT_MS = 10_000;
 
 vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isHostedWebApp: false, canManageCodexConnection: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
@@ -15,7 +20,8 @@ const button = (label: string) => document.querySelector<HTMLButtonElement>(`but
 const footerButton = (label: string) => [...document.querySelectorAll<HTMLButtonElement>(".ant-modal-footer button")]
   .find((element) => element.textContent?.replace(/ /g, "") === label)!;
 const input = () => document.querySelector<HTMLInputElement>('input[aria-label="上下文容量（K Token）"]')!;
-const render = (threadId = "one") => act(async () => root.render(<UsageStatus active threadId={threadId} />));
+const render = (threadId = "one") => act(async () => root.render(
+  <TestUi><UsageStatus active threadId={threadId} /></TestUi>));
 async function openSettings() {
   await click(button("查看上下文用量"));
   expect(document.querySelector(".ant-popover")?.textContent).toContain("背景信息窗口");
@@ -139,7 +145,7 @@ it("selects every preset without saving until confirmed while polling is pending
   await click(footerButton("保存"));
   expect(invoke).toHaveBeenLastCalledWith("codex_gui_set_context_settings",
     { threadId: "one", settings: { capacity: 1_000_000 } });
-});
+}, PRESET_FLOW_TIMEOUT_MS);
 
 it("uses Enter to select a preset without prematurely saving the previous value", async () => {
   await render(); await openSettings(); await type("256");

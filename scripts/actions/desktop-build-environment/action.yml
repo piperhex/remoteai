@@ -1,0 +1,112 @@
+name: Desktop build environment
+description: Install the native SDKs and tools shared by validation and packaging.
+inputs:
+  rust-targets:
+    description: Additional Rust cross-compilation targets
+    default: ''
+  msvc-arch:
+    description: MSVC compiler architecture
+    default: amd64
+  cache-key:
+    description: Separate native and cross-compilation caches
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install Linux build dependencies
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
+          libxdo-dev libssl-dev libappindicator3-dev librsvg2-dev patchelf xdg-utils \
+          squashfs-tools xvfb xauth dbus-x11 x11-utils protobuf-compiler libprotobuf-dev clang cmake strace \
+          pkg-config libclang-dev libxcb1-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev \
+          libwayland-dev libegl-dev meson ninja-build
+
+    # xcap's PipeWire bindings need newer headers than Ubuntu 22.04 provides.
+    # Build a private SDK without replacing the runner's runtime or raising the glibc baseline.
+    - name: Prepare Linux screen capture SDK
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        archive="$RUNNER_TEMP/pipewire-1.0.5.tar.bz2"
+        source="$RUNNER_TEMP/pipewire-1.0.5"
+        sdk="$RUNNER_TEMP/pipewire-sdk"
+        curl -fL --retry 3 \
+          https://archive.ubuntu.com/ubuntu/pool/main/p/pipewire/pipewire_1.0.5.orig.tar.bz2 \
+          -o "$archive"
+        checksum=d5e5f3d0b8460e5711c1571c500156fd61768ba55a062eaeb94356abdb955a56
+        echo "$checksum  $archive" | sha256sum --check --strict
+        tar -xjf "$archive" -C "$RUNNER_TEMP"
+        meson setup "$source/build" "$source" --prefix "$sdk" --libdir lib \
+          --buildtype release --wrap-mode nofallback -Dauto_features=disabled \
+          -Dsession-managers=[] -Dpipewire-jack=disabled \
+          -Dpipewire-v4l2=disabled -Dtests=disabled -Dexamples=disabled \
+          -Ddbus=disabled -Dflatpak=disabled -Dsystemd-user-service=disabled
+        meson compile -C "$source/build"
+        meson install -C "$source/build"
+        PKG_CONFIG_PATH="$sdk/lib/pkgconfig" pkg-config --exact-version=1.0.5 libpipewire-0.3
+        echo "PKG_CONFIG_PATH=$sdk/lib/pkgconfig" >> "$GITHUB_ENV"
+
+    # Ubuntu 22.04 ships protoc 3.12; EasyTier requires stable proto3 optional support.
+    - name: Install Linux connectivity protocol compiler
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        set -euo pipefail
+        archive="$RUNNER_TEMP/protoc-29.3-linux-x86_64.zip"
+        destination="$RUNNER_TEMP/protoc-29.3"
+        curl -fL --retry 3 \
+          https://github.com/protocolbuffers/protobuf/releases/download/v29.3/protoc-29.3-linux-x86_64.zip \
+          -o "$archive"
+        checksum=3e866620c5be27664f3d2fa2d656b5f3e09b5152b42f1bedbf427b333e90021a
+        echo "$checksum  $archive" | sha256sum --check --strict
+        unzip -q "$archive" -d "$destination"
+        "$destination/bin/protoc" --version
+        echo "$destination/bin" >> "$GITHUB_PATH"
+        echo "PROTOC=$destination/bin/protoc" >> "$GITHUB_ENV"
+        echo "PROTOC_INCLUDE=$destination/include" >> "$GITHUB_ENV"
+
+    - name: Install macOS connectivity build dependencies
+      if: runner.os == 'macOS'
+      shell: bash
+      run: brew install protobuf
+
+    - name: Install Windows connectivity build dependencies
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: choco install protoc --no-progress -y
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v6
+      with:
+        node-version: '22'
+        cache: npm
+
+    - name: Install Rust stable
+      uses: dtolnay/rust-toolchain@stable
+      with:
+        targets: ${{ inputs.rust-targets }}
+
+    - name: Configure MSVC
+      if: runner.os == 'Windows'
+      uses: ilammy/msvc-dev-cmd@v1
+      with:
+        arch: ${{ inputs.msvc-arch }}
+
+    - name: Cache Rust build artifacts
+      uses: swatinem/rust-cache@v2
+      with:
+        # Cross-compilation targets can share a runner host, but need separate caches.
+        key: ${{ inputs.cache-key }}
+        cache-bin: false
+        cache-on-failure: true
+        workspaces: |
+          apps/desktop/src-tauri
+          apps/desktop/src-tauri/installer-helper
+
+    - name: Install frontend dependencies
+      shell: bash
+      run: npm ci

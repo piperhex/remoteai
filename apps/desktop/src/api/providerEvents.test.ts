@@ -1,4 +1,7 @@
+import { prepareBackendTests } from "../../scripts/testing/prepareBackendTests";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+prepareBackendTests();
 
 const events = vi.hoisted(() => ({ listen: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: events.listen, emit: vi.fn() }));
@@ -20,13 +23,15 @@ function stubRuntime(runtime: "hosted" | "desktop") {
   });
 }
 
-beforeEach(() => { vi.resetModules(); vi.useFakeTimers(); events.listen.mockReset(); });
+beforeEach(() => { vi.resetModules(); events.listen.mockReset(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Provider event subscriptions", () => {
   it("awaits hosted refresh promises and stops polling on unsubscribe", async () => {
     stubRuntime("hosted");
     const { subscribeToProviderEvents } = await import("./backend");
+    vi.useFakeTimers();
+    Object.assign(window, { setInterval, clearInterval });
     const pending = deferred<void>();
     const refresh = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
     const unsubscribe = subscribeToProviderEvents(refresh);

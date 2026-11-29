@@ -2,6 +2,7 @@ name: Admin and Web deployment configuration
 
 on:
   push:
+    branches: [master]
     paths:
       - 'apps/admin'
       - 'apps/admin-ui'

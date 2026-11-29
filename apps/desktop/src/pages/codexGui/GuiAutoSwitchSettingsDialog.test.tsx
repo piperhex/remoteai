@@ -9,6 +9,7 @@ import type { GuiAutoSwitchSettings } from "../../../../../shared/conversation/a
 import type { GuiSystemPromptSettings } from "./useGuiSystemPrompts";
 import { translate } from "../../i18n";
 import { isMessageQueueEnabled } from "../../../../../shared/chat/messageQueueSettings";
+import { TestUi } from '../../../scripts/testing/TestUi';
 
 vi.mock("../../api/backend", () => ({ invoke: vi.fn() }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
@@ -30,8 +31,8 @@ const footerButton = (label: string) => [...document.querySelectorAll<HTMLButton
   .find((entry) => entry.textContent?.replace(/ /g, "") === label)!;
 const click = (element: HTMLElement) => act(async () => element.click());
 const render = (privacyMode = false) => act(async () => root.render(
-  <GuiAutoSwitchSettingsDialog accounts={[account]} providers={providers}
-    privacyMode={privacyMode} onClose={onClose} />));
+  <TestUi><GuiAutoSwitchSettingsDialog accounts={[account]} providers={providers}
+    privacyMode={privacyMode} onClose={onClose} /></TestUi>));
 
 async function typeNumber(label: string, value: string) {
   await act(async () => {

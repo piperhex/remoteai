@@ -2,6 +2,7 @@ name: Shared consumer integration
 
 on:
   push:
+    branches: [master]
     paths:
       - 'shared'
       - 'packages/i18n'
@@ -57,4 +58,3 @@ jobs:
           scripts/i18n-host-manifest.test.mjs
       - run: npm run check:boundaries
       - run: npm run check:i18n
-      - run: npx lerna run check --stream

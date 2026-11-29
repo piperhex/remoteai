@@ -37,6 +37,8 @@
     "build:app:mac": "npm run build:app:mac -w @codex-switch/desktop",
     "build:app:win-arm64": "npm run build:app:win-arm64 -w @codex-switch/desktop",
     "check": "npm run check:boundaries && npm run test:clean && node scripts/i18n.mjs check-host && lerna run check --stream && npm run check:rust",
+    "check:quick": "git diff --cached --check && npm run check:boundaries && node scripts/i18n.mjs check-host && npm run test:typecheck -w @codex-switch/desktop && cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check",
+    "check:behavior": "node scripts/test-desktop-behavior.mjs",
     "check:rust": "npm run check:rust -w @codex-switch/desktop",
     "test": "lerna run test --stream",
     "preview": "npm run preview -w @codex-switch/desktop",

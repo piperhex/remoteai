@@ -2,6 +2,7 @@ name: Web and desktop integration
 
 on:
   push:
+    branches: [master]
     paths:
       - 'apps/web'
       - 'shared'
@@ -44,18 +45,7 @@ jobs:
       - run: npm ci
       - run: npm ci --prefix apps/web
       - run: npm run check:boundaries
-      - run: npm run test:typecheck -w @codex-switch/desktop
       - run: npm run export:web
       - run: npm run check:web
-      - run: npm run build:desktop
-      - name: Verify reused desktop components
-        run: >-
-          npm exec -w @codex-switch/desktop -- vitest run --config scripts/vitest.config.ts
-          src/remoteChat/sshDownloads.test.ts src/remoteDesktop/errorBoundary.test.tsx
-          src/remoteDesktop/useDesktopClipboard.browser.test.tsx
-      - name: Verify existing deployment configuration
-        env:
-          COMPOSE_CONFIG_TEST: '1'
-        run: node --test scripts/web-deployment.test.mjs
       - name: Build the standalone Web image
         run: docker build -t remoteai-web:check apps/web

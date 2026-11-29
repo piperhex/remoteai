@@ -3,6 +3,7 @@ import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ChromePluginStatus } from "../../../api/chromePlugin";
+import { pluginPollingContract } from "../../../../scripts/testing/pluginPollingContract";
 import { useChromePlugin } from "./useChromePlugin";
 
 const api = vi.hoisted(() => ({ chromePluginStatus: vi.fn(), chromePluginAction: vi.fn() }));
@@ -63,74 +64,6 @@ it("does not prepare a missing plugin on an unsupported platform", async () => {
   expect(api.chromePluginAction).not.toHaveBeenCalled();
 });
 
-it("never overlaps status polling and stops when the card is inactive", async () => {
-  let finish!: (status: ChromePluginStatus) => void;
-  api.chromePluginStatus.mockReturnValue(new Promise<ChromePluginStatus>((resolve) => { finish = resolve; }));
-  await act(async () => root.render(<Harness />));
-  await act(async () => vi.advanceTimersByTimeAsync(15000));
-  expect(api.chromePluginStatus).toHaveBeenCalledTimes(1);
-  await act(async () => finish(installed));
-  await act(async () => root.render(<Harness active={false} />));
-  await act(async () => vi.advanceTimersByTimeAsync(15000));
-  expect(api.chromePluginStatus).toHaveBeenCalledTimes(1);
-});
 
-it("does not let a late status response overwrite a completed installation action", async () => {
-  let finish!: (status: ChromePluginStatus) => void;
-  api.chromePluginStatus.mockReturnValue(new Promise<ChromePluginStatus>((resolve) => { finish = resolve; }));
-  api.chromePluginAction.mockResolvedValue(installed);
-  await act(async () => root.render(<Harness />));
-  await act(async () => { await hook.run("install"); });
-  await act(async () => finish({ ...installed, installed: false, enabled: false }));
-  expect(hook.status?.installed).toBe(true);
-  expect(api.chromePluginAction).toHaveBeenCalledWith("first", "install");
-});
-
-it("preserves action errors through polling and clears them on a successful retry", async () => {
-  api.chromePluginAction.mockRejectedValueOnce("安装未完成").mockResolvedValue(installed);
-  await act(async () => root.render(<Harness />));
-  await act(async () => { await hook.run("install"); });
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
-  expect(hook.error).toBe("安装未完成");
-  await act(async () => { await hook.run("install"); });
-  expect(hook.error).toBe("");
-});
-
-it("isolates pending status responses when the selected home remounts the card", async () => {
-  let finish!: (status: ChromePluginStatus) => void;
-  api.chromePluginStatus.mockImplementation((home: string) => home === "first"
-    ? new Promise<ChromePluginStatus>((resolve) => { finish = resolve; })
-    : Promise.resolve({ ...installed, enabled: false }));
-  await act(async () => root.render(<Harness key="first" />));
-  await act(async () => root.render(<Harness key="second" home="second" />));
-  await act(async () => finish(installed));
-  expect(hook.status?.enabled).toBe(false);
-});
-
-
-it("finishes the initial check in StrictMode without waiting for the polling interval", async () => {
-  await act(async () => root.render(<StrictMode><Harness /></StrictMode>));
-  expect(hook.status).toEqual(installed);
-  expect(vi.getTimerCount()).toBe(1);
-});
-
-it("checks immediately after reactivation while an older request is pending", async () => {
-  let finish!: (status: ChromePluginStatus) => void;
-  api.chromePluginStatus.mockReturnValueOnce(new Promise<ChromePluginStatus>((resolve) => { finish = resolve; }));
-  await act(async () => root.render(<Harness />));
-  await act(async () => root.render(<Harness active={false} />));
-  await act(async () => root.render(<Harness />));
-  await act(async () => finish({ ...installed, needsRepair: true }));
-  expect(hook.status).toEqual(installed);
-  expect(api.chromePluginStatus).toHaveBeenCalledTimes(2);
-});
-
-it("does not publish a pending response or queue checks after deactivation", async () => {
-  let finish!: (status: ChromePluginStatus) => void;
-  api.chromePluginStatus.mockReturnValueOnce(new Promise<ChromePluginStatus>((resolve) => { finish = resolve; }));
-  await act(async () => root.render(<Harness />));
-  await act(async () => root.render(<Harness active={false} />));
-  await act(async () => finish(installed));
-  expect(hook.status).toBeNull();
-  expect(api.chromePluginStatus).toHaveBeenCalledTimes(1);
-});
+pluginPollingContract({ installed, status: api.chromePluginStatus, action: api.chromePluginAction,
+  Harness, readRoot: () => root, readHook: () => hook });

@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import chat from './playwright.chat.config';
+import chat from './playwright.base';
 
 export default defineConfig({
   ...chat,

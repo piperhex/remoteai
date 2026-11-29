@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import base from './playwright.chat.config';
+import base from './playwright.base';
 
 const port = 1508;
 const url = `http://127.0.0.1:${port}`;

@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import base from './playwright.chat.config';
+import base from './playwright.base';
 
 export default defineConfig(base, {
   testMatch: 'directory-sync.pw.ts', timeout: 90_000,

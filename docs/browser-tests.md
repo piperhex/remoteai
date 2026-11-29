@@ -1,5 +1,8 @@
 # Browser tests
 
+See [test validation and ownership](test-validation.md) for canonical suite entry
+points, focused filename filters, and the commit/PR/release validation split.
+
 Install the browsers matching the repository's Playwright version from the repository root:
 
 ```sh

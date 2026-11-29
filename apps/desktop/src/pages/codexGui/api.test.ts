@@ -14,11 +14,13 @@ it('resumes background queues with summaries and keeps content for an explicitly
   vi.mocked(invoke).mockResolvedValue({ data: { thread: { id: 'thread' } } });
   const request = { operation: 'resume' as const, threadId: 'thread', access: 'workspace-write' as const };
   await guiApi.request(request);
-  expect(invoke).toHaveBeenLastCalledWith('codex_gui_request', { request: { ...request, summaryOnly: true } });
+  expect(invoke).toHaveBeenLastCalledWith('codex_gui_request', {
+    request: { ...request, pagedTurnReviews: true, summaryOnly: true },
+  });
   await watchConversation(owner, 'thread');
   try {
     await guiApi.request(request);
-    expect(invoke).toHaveBeenLastCalledWith('codex_gui_request', { request });
+    expect(invoke).toHaveBeenLastCalledWith('codex_gui_request', { request: { ...request, pagedTurnReviews: true } });
   } finally { await watchConversation(owner, null); }
 });
 

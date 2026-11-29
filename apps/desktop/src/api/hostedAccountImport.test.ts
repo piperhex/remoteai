@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
+import { prepareBackendTests } from "../../scripts/testing/prepareBackendTests";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+
+prepareBackendTests();
 
 const native = vi.hoisted(() => ({ open: vi.fn(), invoke: vi.fn() }));
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: native.open, save: vi.fn() }));

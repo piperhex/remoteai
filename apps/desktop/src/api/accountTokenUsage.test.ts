@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import { prepareBackendTests } from "../../scripts/testing/prepareBackendTests";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { TokenUsageEntry } from "../types";
+
+prepareBackendTests();
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));

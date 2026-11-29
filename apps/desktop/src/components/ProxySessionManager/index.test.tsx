@@ -9,6 +9,10 @@ import type { ProxySession } from "../../types";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DashboardNavigation, type DashboardPage } from "../dashboard/DashboardNavigation";
 
+// This complete navigation/poll lifecycle renders several real tables. Keep
+// its pending-request assertions, allowing for jsdom's rendering cost on CI.
+const SESSION_FLOW_TIMEOUT_MS = 10_000;
+
 vi.mock("../../api/backend", () => ({
   isDesktopApp: true,
   loadProxySessions: vi.fn(),
@@ -111,7 +115,7 @@ it("opens the session tab inline and allows navigation while a single poll remai
   await openProxySessions();
   expect(load).toHaveBeenCalledTimes(4);
   expect(document.querySelector('strong[title="新对话名称"]')).not.toBeNull();
-});
+}, SESSION_FLOW_TIMEOUT_MS);
 
 it("stops request detail polling when switching diagnostics tabs", async () => {
   vi.mocked(loadProxySessions).mockResolvedValue([session]);

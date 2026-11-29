@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+import { prepareBackendTests } from "../../scripts/testing/prepareBackendTests";
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sha256 } from '@noble/hashes/sha256';
 import { bytesToHex } from '@noble/hashes/utils';
+
+prepareBackendTests();
 
 const native = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));

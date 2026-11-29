@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import base from './playwright.chat.config';
+import base from './playwright.base';
 
 const url = 'http://127.0.0.1:1491';
 const command = 'node ../../node_modules/vite/bin/vite.js --config scripts/vite.update-sharing.config.ts';

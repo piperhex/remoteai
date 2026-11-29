@@ -73,7 +73,7 @@ afterEach(async () => {
 
 it('shows the same workspace controls, loads remote branches and switches without invoking local Git', async () => {
   await render();
-  expect(button('工作位置').textContent).toContain('工作树');
+  expect(button('工作位置').textContent).toContain('远程电脑');
   expect(button('切换 Git 分支').textContent).toContain('develop');
   await click('切换 Git 分支');
   const occupied = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]'))

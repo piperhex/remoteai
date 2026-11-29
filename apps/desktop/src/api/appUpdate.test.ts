@@ -1,5 +1,8 @@
+import { prepareBackendTests } from "../../scripts/testing/prepareBackendTests";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DownloadEvent } from "@tauri-apps/plugin-updater";
+
+prepareBackendTests();
 
 const updater = vi.hoisted(() => ({ check: vi.fn(), relaunch: vi.fn() }));
 

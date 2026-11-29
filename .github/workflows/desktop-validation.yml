@@ -1,0 +1,241 @@
+name: Desktop validation
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/website/**'
+      - 'shared'
+      - 'packages/i18n'
+      - 'crates/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - '.husky/pre-commit'
+      - '.github/workflows/desktop-validation.yml'
+      - '.github/workflows/release.yml'
+  pull_request:
+    paths:
+      - 'apps/desktop/**'
+      - 'apps/website/**'
+      - 'shared'
+      - 'packages/i18n'
+      - 'crates/**'
+      - 'scripts/**'
+      - 'package*.json'
+      - '.husky/pre-commit'
+      - '.github/workflows/desktop-validation.yml'
+      - '.github/workflows/release.yml'
+  workflow_call:
+    inputs:
+      ref:
+        required: true
+        type: string
+      release:
+        type: boolean
+        default: false
+      linux_only:
+        type: boolean
+        default: false
+      unix_only:
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: desktop-validation-${{ github.workflow }}-${{ github.event.pull_request.number || inputs.ref || github.ref }}
+  cancel-in-progress: ${{ !inputs.release }}
+
+env:
+  CARGO_NET_GIT_FETCH_WITH_CLI: 'true'
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_PROFILE_TEST_DEBUG: '0'
+  NODE_OPTIONS: --max-old-space-size=4096
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.source.outputs.sha }}
+      reused: ${{ steps.reuse.outputs.result }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: source
+        run: echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Checkout validation tooling
+        if: inputs.release
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .ci-tools
+          sparse-checkout: scripts/reuse-desktop-validation.mjs
+          sparse-checkout-cone-mode: false
+      - name: Reuse completed branch validation
+        id: reuse
+        if: inputs.release
+        timeout-minutes: 65
+        uses: actions/github-script@v9
+        env:
+          VALIDATION_SHA: ${{ steps.source.outputs.sha }}
+        with:
+          script: |
+            const { reuseDesktopValidation } = await import(
+              `${process.env.GITHUB_WORKSPACE}/.ci-tools/scripts/reuse-desktop-validation.mjs`);
+            return reuseDesktopValidation({ github, context, core, sha: process.env.VALIDATION_SHA });
+
+  frontend:
+    needs: source
+    if: needs.source.outputs.reused != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          fetch-depth: 0
+      - run: git submodule update --init shared packages/i18n
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:boundaries
+      - run: node scripts/i18n.mjs check-host
+      - run: npx lerna run check --stream
+      - run: npm run test:typecheck -w @codex-switch/desktop
+      - name: Desktop behavior tests
+        if: '!inputs.release'
+        env:
+          TEST_BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || '' }}
+        run: node scripts/test-desktop-behavior.mjs
+      - name: Full release behavior tests
+        if: inputs.release
+        run: npm test -w @codex-switch/desktop
+      - name: Verify validation and release orchestration
+        if: '!inputs.release'
+        run: >-
+          node --test scripts/reuse-desktop-validation.test.mjs scripts/test-desktop-behavior.test.mjs
+          scripts/test-orchestration.test.mjs
+
+  native:
+    needs: source
+    if: inputs.release
+    name: Rust ${{ matrix.name }}
+    runs-on: ${{ matrix.platform }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include: >-
+          ${{ fromJSON(inputs.linux_only && '[
+            {"name":"linux-x64","platform":"ubuntu-22.04"}
+          ]' || inputs.unix_only && '[
+            {"name":"macos-arm64","platform":"macos-latest"},
+            {"name":"linux-x64","platform":"ubuntu-22.04"}
+          ]' || '[
+            {"name":"windows-x64","platform":"windows-2022"},
+            {"name":"macos-arm64","platform":"macos-latest"},
+            {"name":"linux-x64","platform":"ubuntu-22.04"}
+          ]') }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+      - run: git submodule update --init shared packages/i18n
+      - name: Checkout build tooling
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .ci-tools
+          sparse-checkout: scripts/actions/desktop-build-environment
+      - uses: ./.ci-tools/scripts/actions/desktop-build-environment
+        with:
+          cache-key: desktop-validation-${{ matrix.name }}
+      # Native fixtures use generated CLI resources and Tauri's frontend assets.
+      - name: Prepare desktop test assets
+        run: npm run build:desktop
+      # Process-wide history stores outlive temporary app fixtures, and native peer
+      # engines keep background state. Separate processes prevent cross-test leakage.
+      - name: Install isolated Rust test runner
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+
+      # Peer readiness requires a measured, nonzero RTT. Same-host Linux sockets can
+      # finish below the microsecond timer resolution; model a small LAN delay instead.
+      - name: Model Linux peer network latency
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo tc qdisc add dev lo root netem delay 1ms
+          tc qdisc show dev lo
+
+      - name: Diagnose Linux peer discovery
+        if: runner.os == 'Linux' && inputs.linux_only
+        shell: bash
+        run: |
+          set -euo pipefail
+          ip -brief address
+          ip route
+          sudo iptables -S
+          sudo ip6tables -S
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --test codex_switch_lib_tests --no-run
+          strace -f -e trace=network -s 96 -o "$RUNNER_TEMP/linux-peer-network.log" \
+            cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
+              --test codex_switch_lib_tests \
+              native_seed_serves_verified_cache_over_a_discovered_direct_connection -- --nocapture
+
+      - name: Upload Linux peer diagnostic trace
+        if: always() && runner.os == 'Linux' && inputs.linux_only
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-peer-network
+          path: ${{ runner.temp }}/linux-peer-network.log
+          if-no-files-found: ignore
+
+      - name: Run checks in isolated test processes
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The UDP round-trip fixture exercises the full IPv4 datagram size.
+          # Darwin defaults to 9216 bytes, rejecting that fixture before it reaches the app.
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            sudo sysctl -w net.inet.udp.maxdgram=65535
+          fi
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+          cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml \
+            --test-threads 1 --no-fail-fast
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --doc
+          node scripts/check-installer-helper.mjs
+          node scripts/check-installer-fixture.mjs
+
+      # Git Bash prepends its own link.exe and shadows the configured MSVC linker.
+      - name: Run Windows checks in isolated test processes
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml `
+            --test-threads 1 --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --doc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/check-installer-helper.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/check-installer-fixture.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Stress concurrent command capture on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: >-
+          cargo nextest run --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
+          -E 'test(remote_command::host::tests::real_commands_overlap)'
+          --test-threads 1 --stress-count 20
