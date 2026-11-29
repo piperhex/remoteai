@@ -114,6 +114,10 @@ def retry_timeouts(args, directory, initial):
 
 
 def main():
+    # Windows redirected streams can default to cp1252. Nextest emits Unicode
+    # even for ASCII test names; keep streamed output and saved reports in UTF-8.
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     if not os.environ.get("CI"):
         return subprocess.call(["cargo", "nextest", "run", *args])

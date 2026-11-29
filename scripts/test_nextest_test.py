@@ -22,6 +22,8 @@ class NextestRetryTests(unittest.TestCase):
         state = directory / "state"
         state.mkdir()
         env = {**os.environ, "CI": "true" if ci else "", "GITHUB_STEP_SUMMARY": "", "RETRY_FIXTURE_STATE": str(state),
+               # Reproduce Windows hosted runners' redirected ANSI streams on every OS.
+               "PYTHONIOENCODING": "cp1252", "PYTHONUTF8": "0",
                "TEST_DIAGNOSTICS_DIR": str(directory / "reports"),
                "CARGO_TARGET_DIR": str(ROOT.parent.parent / "nextest-retry-fixture-target")}
         result = subprocess.run(
@@ -36,6 +38,7 @@ class NextestRetryTests(unittest.TestCase):
     def test_timeout_recovers_without_repeating_success_and_preserves_output(self):
         result, directory, counts = self.run_fixture("test(timeout_once) | test(passes)")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("\u2500", result.stdout, "Unicode nextest output must survive redirected ANSI streams")
         self.assertEqual(counts, {"timeout_once": 2, "passes": 1})
         report = next((directory / "reports").iterdir())
         first = (report / "first/junit.xml").read_text(encoding="utf-8")

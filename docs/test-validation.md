@@ -107,6 +107,8 @@ failure still fails the run. Local runs retain zero retries.
   selects JUnit entries whose failure type is `test timeout`, matching both binary
   and test name, and preserves both JUnit reports and console logs. Existing
   thresholds, test-process isolation and initial stress-test counts are unchanged.
+  Its console streams use UTF-8 explicitly, including Windows redirected output;
+  policy verification forces ANSI streams to cover hosted-runner defaults.
 
 Artifacts under `.codex-tmp/ci-tests/` are uploaded with `always()`, including when
 the retry succeeds, and retained for 14 days. The workflow artifacts are named
