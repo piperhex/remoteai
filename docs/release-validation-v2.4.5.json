@@ -1,0 +1,169 @@
+{
+  "tag": "v2.4.5",
+  "releaseId": 462278627,
+  "published": true,
+  "source": "51c2bccb923e08c586865156c7882493fae8aa38",
+  "assets": [
+    {
+      "name": "latest.json",
+      "size": 8534,
+      "sha256": "62f15e8d9e93490183b793db4302d1b1d0d01257fe3a178829cb168b7d3b78df"
+    },
+    {
+      "name": "Remote.AI_2.4.5_linux-amd64.AppImage",
+      "size": 125528568,
+      "sha256": "f0ed2249e9b63e696b215ef8f03d056e0ce6d9105a7ca668f847491541037ae8"
+    },
+    {
+      "name": "Remote.AI_2.4.5_linux-amd64.AppImage.sig",
+      "size": 420,
+      "sha256": "4edaede557c9e6e21c546f40efdda9b6c60cf8799408616f4298f108a09c9f7e"
+    },
+    {
+      "name": "Remote.AI_2.4.5_linux-amd64.deb",
+      "size": 52279734,
+      "sha256": "869f3b838967169b158c97087aa41e36405096cd8bd79623f07b4c5f0faaeb48"
+    },
+    {
+      "name": "Remote.AI_2.4.5_linux-amd64.deb.sig",
+      "size": 416,
+      "sha256": "f87da95ca7871ffe25ef44c4b54925881115cec3c61c76a1cb7309459cd6ce17"
+    },
+    {
+      "name": "Remote.AI_2.4.5_macos-aarch64.app.tar.gz",
+      "size": 47990455,
+      "sha256": "e4499bd59f3a1b4ce24360dd8219fc182fa3cb481f1f3420d02e1aaccddd661f"
+    },
+    {
+      "name": "Remote.AI_2.4.5_macos-aarch64.app.tar.gz.sig",
+      "size": 408,
+      "sha256": "f07ffbbcce25476d37a72a225861334ca06fa699e13fa71d33f0535a1195b483"
+    },
+    {
+      "name": "Remote.AI_2.4.5_macos-aarch64.dmg",
+      "size": 46752325,
+      "sha256": "30565286402cdcb9e39d47469191b5234e5a9af76298eb23a0b6af8b3f588b92"
+    },
+    {
+      "name": "Remote.AI_2.4.5_macos-x64.app.tar.gz",
+      "size": 50721048,
+      "sha256": "dad7ed83943bb04a9758949e38cd3bce4c014bf624134a7eefd10ad30e3faff5"
+    },
+    {
+      "name": "Remote.AI_2.4.5_macos-x64.app.tar.gz.sig",
+      "size": 408,
+      "sha256": "8796395d778fd5c65dd44c8e51fe53a430c6e0b76cddb669ed20a75d01101f8d"
+    },
+    {
+      "name": "Remote.AI_2.4.5_macos-x64.dmg",
+      "size": 49808277,
+      "sha256": "c0baeeef7e69259c1f186a068702e1a8469b61f30a91c72c974bef919b65e714"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-arm64-setup.exe",
+      "size": 121675962,
+      "sha256": "2b96667a9c254dc9d2947b4dbb1313eb42955f84158d45dd8671e78ffad4feeb"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-arm64-setup.exe.sig",
+      "size": 424,
+      "sha256": "6f6cc1951f53482ace7dbaed543060390b7e3b792aa66f710221c7211a4d18d6"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-arm64.msi",
+      "size": 160147599,
+      "sha256": "3c47132565f2b6fe10b5eca6ff8e8fa92b703ef9d8a2e9ce405a3fcc648c28ad"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-arm64.msi.sig",
+      "size": 424,
+      "sha256": "5917d87a4e9f8bc5249004f6b580f590fd94519c52d488a53c46128da4f0709f"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-x64-setup.exe",
+      "size": 148870764,
+      "sha256": "73f0154a92c7565b564c1820e8e3ffa24398663ab94974795a4f45cb70aaa86d"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-x64-setup.exe.sig",
+      "size": 420,
+      "sha256": "e721127062369b1fe7df2b72989336910f6f8f6e824e0c2fce2a89e5752903cf"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-x64.msi",
+      "size": 198826909,
+      "sha256": "d2b27e2c5a8106328b849806348c67124418fed87474656f20330c55c01e3536"
+    },
+    {
+      "name": "Remote.AI_2.4.5_windows-x64.msi.sig",
+      "size": 420,
+      "sha256": "469ea55285798bf32f6326a1a26dc0f13de1f66cdc7573c0dda5e897ae0d52f1"
+    }
+  ],
+  "updaterSignaturesVerified": 8,
+  "updaterPlatformEntries": 13,
+  "nativeMirror": "v2.4.2",
+  "downloadLinksVerified": true,
+  "publishedAt": "2026-11-29T12:16:54Z",
+  "releaseRun": 46254619980,
+  "runAttempt": 1,
+  "frontendValidationRun": 46254613355,
+  "frontendTests": 4966,
+  "nativeTests": {
+    "windows-x64": 3002,
+    "macos-arm64": 2870,
+    "linux-x64": 2701
+  },
+  "applicationTimeoutRetries": 0,
+  "fullRustSeconds": 1547.351,
+  "releaseJobSeconds": 14845,
+  "triggerToPublicationSeconds": 4924,
+  "nativeMirrorManifest": {
+    "schema": 1,
+    "repository": "piperhex/remoteai-native",
+    "releaseId": 462272395,
+    "tag": "v2.4.2",
+    "assets": [
+      {
+        "name": "RemoteAI-android-v2.4.2.apk",
+        "size": 262684587,
+        "sha256": "58e53177ce75e319f581edb4780813f8c4a4823b5e5df4d1aaa87601b43681d5"
+      },
+      {
+        "name": "RemoteAI-ios-unsigned.app.zip",
+        "size": 37908220,
+        "sha256": "e61bb59ce9a7815e93130d5f18226882ad10896dba597edfcb724b4f5ee9bea5"
+      }
+    ]
+  },
+  "packageMetadata": [
+    {
+      "file": "Remote.AI_2.4.5_macos-aarch64.app.tar.gz",
+      "version": "2.4.5",
+      "architecture": "aarch64",
+      "identifier": "dev.codex.switch"
+    },
+    {
+      "file": "Remote.AI_2.4.5_macos-x64.app.tar.gz",
+      "version": "2.4.5",
+      "architecture": "x64",
+      "identifier": "dev.codex.switch"
+    },
+    {
+      "file": "Remote.AI_2.4.5_linux-amd64.deb",
+      "version": "2.4.5",
+      "architecture": "amd64",
+      "package": "remote-ai"
+    },
+    {
+      "file": "Remote.AI_2.4.5_windows-x64.msi",
+      "version": "2.4.5",
+      "template": "x64;0"
+    },
+    {
+      "file": "Remote.AI_2.4.5_windows-arm64.msi",
+      "version": "2.4.5",
+      "template": "Arm64;0"
+    }
+  ]
+}
