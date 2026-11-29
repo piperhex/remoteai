@@ -102,3 +102,27 @@ it('retains individual live private alerts beyond the transcript limit and honor
   expect(alerts()).toEqual([]);
   expect(controller.snapshot().unreadByConversation.bob).toBe(0);
 });
+
+it('announces only fresh incoming private alerts and releases sound listeners', () => {
+  const notify = vi.fn();
+  const unsubscribe = controller.subscribeDirectNotifications(notify);
+  const socket = Socket.instances[0]; socket.ready();
+  socket.message('group');
+  socket.message('private', true);
+  socket.message('private', true);
+  expect(notify).toHaveBeenCalledTimes(1);
+  socket.frame({ type: 'notification-settings', conversation: 'bob', muted: true });
+  socket.message('muted', true);
+  socket.frame({ type: 'notification-settings', conversation: 'bob', muted: false });
+  expect(notify).toHaveBeenCalledTimes(1);
+  socket.message('after-unmute', true);
+  expect(notify).toHaveBeenCalledTimes(2);
+  vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  controller.selectConversation({ id: 'bob', account: 'bob@test' });
+  controller.setViewing(true);
+  socket.message('being-read', true);
+  expect(notify).toHaveBeenCalledTimes(2);
+  controller.setViewing(false);
+  unsubscribe(); socket.message('released', true);
+  expect(notify).toHaveBeenCalledTimes(2);
+});

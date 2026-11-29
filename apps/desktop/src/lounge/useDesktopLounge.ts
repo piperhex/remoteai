@@ -13,6 +13,7 @@ import { useBrowserLoungeDownloads } from '../../../../shared/lounge/useBrowserL
 import { authenticatedDownloadOwner } from '../downloads/useDesktopDownloads';
 import { version } from '../../package.json';
 import { hasLoungeTray } from './useLoungeTray';
+import { useLoungeSound } from '../../../../shared/lounge/useLoungeSound';
 
 export function useDesktopLounge(auth: CloudAuthState) {
   const { authenticated, baseUrl, userId, userEmail } = auth;
@@ -27,6 +28,7 @@ export function useDesktopLounge(auth: CloudAuthState) {
     history: browserLoungeHistory(baseUrl, userEmail || userId),
     authorize: () => invoke<{ ticket: string }>('cloud_lounge_ticket', { identity: { baseUrl, userId } }),
   } : undefined), [authenticated, baseUrl, userId, userEmail]);
+  useLoungeSound(controller);
   const state = useLounge(controller);
   useBrowserLoungeDownloads(controller, authenticatedDownloadOwner(auth));
   return { controller, state };

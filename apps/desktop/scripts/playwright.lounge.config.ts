@@ -6,7 +6,7 @@ export default defineConfig({
   testMatch: ['lounge-drafts.pw.ts', 'lounge-mobile-gestures.pw.ts', 'lounge-group-send.pw.ts',
     'lounge.pw.ts', 'lounge-replies.pw.ts',
     'lounge-direct.pw.ts', 'lounge-device-sync.pw.ts', 'lounge-receipts.pw.ts', 'lounge-group-reads.pw.ts',
-    'lounge-admin-badge.pw.ts',
+    'lounge-admin-badge.pw.ts', 'lounge-sounds.pw.ts',
     'group-read-observer.pw.ts', 'lounge-group-read-visibility.pw.ts',
     'lounge-mobile-redesign.pw.ts', 'lounge-mobile-scroll.pw.ts', 'lounge-history-timeline.pw.ts',
     'lounge-desktop-history.pw.ts', 'lounge-client-version.pw.ts', 'lounge-device-presence.pw.ts',
@@ -23,7 +23,7 @@ export default defineConfig({
   webServer: [
     { cwd: '..',
       command: 'npx vite --config scripts/vite.config.ts --host 127.0.0.1 --port 1487 --strictPort',
-      url: 'http://127.0.0.1:1487',
+      url: 'http://127.0.0.1:1487/e2e/lounge-harness.html',
       reuseExistingServer: !process.env.CI },
     { command: 'npx vite --config scripts/vite.config.ts --host 127.0.0.1 --port 1486 --strictPort', cwd: '../../web',
       url: 'http://127.0.0.1:1486/web/', reuseExistingServer: !process.env.CI },
