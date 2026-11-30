@@ -1,39 +1,104 @@
-import { afterEach, expect, it, vi } from 'vitest';
+﻿import { afterEach, expect, it, vi } from 'vitest';
 import { openDesktopDownload, revealDesktopDownload } from './openDownload';
 import type { DownloadTask } from '../../../../shared/downloads/types';
 
-const mocks = vi.hoisted(() => ({ invoke: vi.fn(), isTauri: vi.fn(), verified: vi.fn(), browser: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  invoke: vi.fn(), isTauri: vi.fn(), content: vi.fn(), browser: vi.fn(), verify: vi.fn(),
+}));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, isTauri: mocks.isTauri }));
 vi.mock('../../../../shared/downloads/openDownload', () => ({
-  verifiedDownloadContent: mocks.verified, openBrowserDownload: mocks.browser,
+  openBrowserDownload: mocks.browser, verifiedDownloadContent: mocks.verify,
 }));
-const task = { id: 'download', name: 'sample.msi' } as DownloadTask;
+vi.mock('../../../../shared/downloads/storage', () => ({ downloadContent: mocks.content }));
+let nextId = 0;
+const createTask = () => ({ id: `download-${++nextId}`, source: { owner: 'local' }, name: 'sample.msi',
+  size: 5_000_000, createdAt: 1 } as DownloadTask);
+const actions = () => mocks.invoke.mock.calls.filter(([command]) => command === 'download_file_action')
+  .map(([, args]) => args.request);
+function setup() {
+  mocks.isTauri.mockReturnValue(true);
+  mocks.content.mockResolvedValue(new Blob([new Uint8Array(5_000_000).fill(65)]));
+  mocks.invoke.mockImplementation(async (command, args) => command === 'download_file_action'
+    && ['begin', 'reuse'].includes(args.request.action) ? 'temporary-id' : null);
+}
 afterEach(() => vi.resetAllMocks());
 
-it.each(['open', 'reveal'] as const)('verifies cached content and writes bounded chunks before %s', async action => {
-  mocks.isTauri.mockReturnValue(true);
-  mocks.verified.mockResolvedValue(new Blob([new Uint8Array(300_000).fill(65)]));
-  mocks.invoke.mockResolvedValue('temporary-id');
+it.each(['open', 'reveal'] as const)('streams completed bytes without rehashing before %s', async action => {
+  setup();
+  const task = { ...createTask(), manifest: { fileHash: 'a'.repeat(64) } } as DownloadTask;
   await (action === 'open' ? openDesktopDownload : revealDesktopDownload)(task);
-  expect(mocks.verified).toHaveBeenCalledWith(task);
-  const requests = mocks.invoke.mock.calls.map(([, args]) => args.request);
-  expect(requests.map(request => request.action)).toEqual(['begin', 'write', 'write', action]);
-  expect(requests[0]).toEqual({ action: 'begin', name: 'sample.msi', size: 300_000 });
-  expect(requests.slice(1, 3).map(request => atob(request.data).length)).toEqual([262_144, 37_856]);
-  expect(requests.at(-1)).toEqual({ action, id: 'temporary-id' });
+  expect(mocks.content).toHaveBeenCalledWith(task);
+  expect(mocks.verify).not.toHaveBeenCalled();
+  expect(actions()).toEqual([
+    { action: 'begin', name: 'sample.msi', size: 5_000_000 },
+    { action, id: 'temporary-id' },
+  ]);
+  const writes = mocks.invoke.mock.calls.filter(([command]) => command === 'download_file_write');
+  expect(writes.map(([, bytes]) => bytes.byteLength)).toEqual([4_194_304, 805_696]);
+  expect(writes.every(([, bytes, options]) => bytes instanceof ArrayBuffer
+    && new Uint8Array(bytes).every(value => value === 65)
+    && options.headers['x-download-id'] === 'temporary-id')).toBe(true);
 });
 
-it.each([openDesktopDownload, revealDesktopDownload])('cleans up failed writes without opening output', async perform => {
-  mocks.isTauri.mockReturnValue(true);
-  mocks.verified.mockResolvedValue(new Blob(['file']));
-  mocks.invoke.mockResolvedValueOnce('temporary-id').mockRejectedValueOnce(new Error('full')).mockResolvedValue(null);
+it('reuses the prepared file across repeated and concurrent open/reveal actions', async () => {
+  setup();
+  const task = createTask();
+  await Promise.all([openDesktopDownload(task), revealDesktopDownload(task), openDesktopDownload(task)]);
+  expect(mocks.content).toHaveBeenCalledTimes(1);
+  expect(actions().map(request => request.action)).toEqual(['begin', 'open', 'reuse', 'reuse']);
+  expect(actions().slice(2)).toEqual([
+    { action: 'reuse', id: 'temporary-id', reveal: true },
+    { action: 'reuse', id: 'temporary-id', reveal: false },
+  ]);
+});
+
+it('rebuilds a missing or modified cached file, but isolates owners and file revisions', async () => {
+  setup();
+  const task = createTask();
+  await openDesktopDownload(task);
+  mocks.invoke.mockResolvedValueOnce(null);
+  await revealDesktopDownload(task);
+  expect(mocks.content).toHaveBeenCalledTimes(2);
+  await openDesktopDownload({ ...task, revision: 'new-revision' });
+  await openDesktopDownload({ ...task, source: { ...task.source, owner: 'other' } });
+  expect(mocks.content).toHaveBeenCalledTimes(4);
+});
+
+it.each([openDesktopDownload, revealDesktopDownload])('cleans up failed writes and allows a retry', async perform => {
+  setup();
+  const task = createTask();
+  mocks.invoke.mockResolvedValueOnce('temporary-id').mockRejectedValueOnce(new Error('full'));
   await expect(perform(task)).rejects.toThrow('full');
-  expect(mocks.invoke.mock.calls.map(([, args]) => args.request.action)).toEqual(['begin', 'write', 'cancel']);
+  expect(actions().map(request => request.action)).toEqual(['begin', 'cancel']);
+  await perform(task);
+  expect(actions().at(-1)).toEqual({ action: perform === openDesktopDownload ? 'open' : 'reveal', id: 'temporary-id' });
 });
 
-it('does not create a local file after failed verification and uses browser behavior outside Tauri', async () => {
-  mocks.isTauri.mockReturnValue(true);
-  mocks.verified.mockRejectedValue(new Error('corrupt'));
+it('does not recopy the file after a cached shell launch fails', async () => {
+  setup();
+  const task = createTask();
+  await openDesktopDownload(task);
+  mocks.invoke.mockRejectedValueOnce(new Error('No application'));
+  await expect(revealDesktopDownload(task)).rejects.toThrow('No application');
+  expect(mocks.content).toHaveBeenCalledTimes(1);
+  await revealDesktopDownload(task);
+  expect(actions().at(-1)?.action).toBe('reuse');
+});
+
+it('cleans up a failed native publication', async () => {
+  setup();
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command === 'download_file_action' && args.request.action === 'open') throw new Error('Incomplete copy');
+    return 'temporary-id';
+  });
+  await expect(openDesktopDownload(createTask())).rejects.toThrow('Incomplete copy');
+  expect(actions().at(-1)?.action).toBe('cancel');
+});
+
+it('rejects corrupt storage and keeps the browser fallback outside Tauri', async () => {
+  setup();
+  const task = createTask();
+  mocks.content.mockRejectedValue(new Error('corrupt'));
   await expect(openDesktopDownload(task)).rejects.toThrow('corrupt');
   await expect(revealDesktopDownload(task)).rejects.toThrow('corrupt');
   expect(mocks.invoke).not.toHaveBeenCalled();

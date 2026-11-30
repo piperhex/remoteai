@@ -1,10 +1,10 @@
-use std::{collections::HashMap, fs::File, io::Write, path::PathBuf};
+use std::{collections::HashMap, fs::File, io::Write, sync::Arc};
 
-use base64::{engine::general_purpose::STANDARD, Engine};
 use tempfile::TempDir;
 
-const MAX_CHUNK_BYTES: usize = 256 * 1024;
-const MAX_ENCODED_BYTES: usize = MAX_CHUNK_BYTES.div_ceil(3) * 4;
+use super::ready::ReadyDownload;
+
+pub(super) const MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
 const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
 const MAX_PENDING_FILES: usize = 2;
 
@@ -22,7 +22,7 @@ pub(super) enum OpenError {
 pub(super) struct DownloadFiles {
     pending: HashMap<String, PreparedDownload>,
     // Keep files available to external applications for the lifetime of this process.
-    opened: Vec<TempDir>,
+    opened: HashMap<String, Arc<ReadyDownload>>,
 }
 
 pub(super) struct PreparedDownload {
@@ -87,11 +87,7 @@ impl DownloadFiles {
         Ok(id)
     }
 
-    pub(super) fn write(&mut self, id: &str, encoded: &str) -> Result<(), OpenError> {
-        if encoded.len() > MAX_ENCODED_BYTES {
-            return Err(OpenError::Invalid);
-        }
-        let bytes = STANDARD.decode(encoded).map_err(|_| OpenError::Invalid)?;
+    pub(super) fn write(&mut self, id: &str, bytes: &[u8]) -> Result<(), OpenError> {
         let download = self.pending.get_mut(id).ok_or(OpenError::Invalid)?;
         if bytes.is_empty()
             || bytes.len() > MAX_CHUNK_BYTES
@@ -101,7 +97,7 @@ impl DownloadFiles {
         }
         download
             .file
-            .write_all(&bytes)
+            .write_all(bytes)
             .map_err(|_| OpenError::Storage)?;
         download.written += bytes.len() as u64;
         Ok(())
@@ -114,13 +110,17 @@ impl DownloadFiles {
     pub(super) fn cancel(&mut self, id: &str) {
         self.pending.remove(id);
     }
-    pub(super) fn retain(&mut self, directory: TempDir) {
-        self.opened.push(directory);
+    pub(super) fn retain(&mut self, id: String, download: Arc<ReadyDownload>) {
+        self.opened.insert(id, download);
+    }
+
+    pub(super) fn opened(&self, id: &str) -> Option<Arc<ReadyDownload>> {
+        self.opened.get(id).map(Arc::clone)
     }
 }
 
 impl PreparedDownload {
-    pub(super) fn finish(self) -> Result<(TempDir, PathBuf), OpenError> {
+    pub(super) fn finish(self) -> Result<ReadyDownload, OpenError> {
         if self.written != self.size {
             return Err(OpenError::Invalid);
         }
@@ -129,7 +129,16 @@ impl PreparedDownload {
         let path = self.directory.path().join(self.name);
         std::fs::rename(self.directory.path().join("download.part"), &path)
             .map_err(|_| OpenError::Storage)?;
-        Ok((self.directory, path))
+        let modified = std::fs::metadata(&path)
+            .map_err(|_| OpenError::Storage)?
+            .modified()
+            .map_err(|_| OpenError::Storage)?;
+        Ok(ReadyDownload {
+            directory: self.directory,
+            path,
+            size: self.size,
+            modified,
+        })
     }
 }
 

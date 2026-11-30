@@ -1,10 +1,14 @@
 //! Open or reveal verified downloads locally, using bounded temporary writes.
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use tauri::Manager;
 
+mod ready;
+#[cfg(test)]
+mod smoke;
 mod storage;
+pub(crate) mod write;
 use storage::{DownloadFiles, OpenError};
 
 #[derive(Default)]
@@ -14,10 +18,10 @@ pub(crate) struct DownloadFileState(Mutex<DownloadFiles>);
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum DownloadFileAction {
     Begin { name: String, size: u64 },
-    Write { id: String, data: String },
     Open { id: String },
     Reveal { id: String },
     Cancel { id: String },
+    Reuse { id: String, reveal: bool },
 }
 
 #[tauri::command]
@@ -39,27 +43,41 @@ fn perform(
     let state = app.state::<DownloadFileState>();
     let mut files = state.0.lock().map_err(|_| OpenError::Storage)?;
     match request {
-        DownloadFileAction::Begin { name, size } => return files.begin(&name, size).map(Some),
-        DownloadFileAction::Write { id, data } => files.write(&id, &data)?,
+        DownloadFileAction::Begin { name, size } => {
+            return files.begin(&name, size).map(Some);
+        }
+        DownloadFileAction::Reuse { id, reveal } => {
+            let download = files.opened(&id);
+            drop(files);
+            if let Some(download) = download.filter(|value| value.is_valid()) {
+                launch(&download, reveal)?;
+                return Ok(Some(id));
+            }
+            return Ok(None);
+        }
         DownloadFileAction::Cancel { id } => files.cancel(&id),
         DownloadFileAction::Open { id } | DownloadFileAction::Reveal { id } => {
             let download = files.take(&id)?;
             drop(files);
             // Release the shared lock before flushing or asking another application to start.
-            let (directory, path) = download.finish()?;
-            if reveal {
-                tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|_| OpenError::Storage)?;
-            } else {
-                tauri_plugin_opener::open_path(path, None::<&str>).map_err(|_| OpenError::Open)?;
-            }
+            let download = Arc::new(download.finish()?);
+            launch(&download, reveal)?;
             state
                 .0
                 .lock()
                 .map_err(|_| OpenError::Storage)?
-                .retain(directory);
+                .retain(id, download);
         }
     }
     Ok(None)
+}
+
+fn launch(download: &ready::ReadyDownload, reveal: bool) -> Result<(), OpenError> {
+    if reveal {
+        tauri_plugin_opener::reveal_item_in_dir(&download.path).map_err(|_| OpenError::Storage)
+    } else {
+        tauri_plugin_opener::open_path(&download.path, None::<&str>).map_err(|_| OpenError::Open)
+    }
 }
 
 #[cfg(test)]

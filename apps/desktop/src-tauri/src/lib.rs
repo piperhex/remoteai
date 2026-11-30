@@ -347,6 +347,7 @@ pub fn run() {
             keyboard_shortcuts::get_keyboard_shortcuts,
             keyboard_shortcuts::set_keyboard_shortcut,
             download_files::download_file_action,
+            download_files::write::download_file_write,
             coze::commands::coze_status,
             coze::commands::coze_install,
             coze::commands::coze_start,
