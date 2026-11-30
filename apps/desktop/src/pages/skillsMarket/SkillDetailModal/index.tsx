@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { Download, Edit3, PackageOpen, X } from "lucide-react";
 import { SkillInstallButton } from "../SkillInstallButton";
 import type { SkillDetailModalProps } from "../types";
+import { HostedImage } from '../../../../../../shared/platform/useHostedImage';
 
 export function SkillDetailModal({
   busyAction,
@@ -51,7 +52,7 @@ export function SkillDetailModal({
         <div className="skills-detail-scroll">
           <div className="skills-detail-preview">
             {preview && !previewBroken ? (
-              <img src={preview} alt="" onError={() => onPreviewError(skill.id)} />
+              <HostedImage src={preview} alt="" onError={() => onPreviewError(skill.id)} />
             ) : (
               <div className="skill-card-default-preview">
                 <PackageOpen size={58} />

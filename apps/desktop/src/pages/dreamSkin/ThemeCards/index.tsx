@@ -1,5 +1,7 @@
 import { Button, Checkbox, Tooltip } from "antd";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalWebsite } from '../../../../../../shared/browser/ExternalWebsiteLink';
+import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
+import { uiText } from '../../../../../../shared/localization/uiText';
 import { Check, CloudDownload, Eye, Github, WandSparkles } from "lucide-react";
 import { useThemePreview } from './useThemePreview';
 import type { Translate } from "../../../i18n";
@@ -11,6 +13,7 @@ import type {
 } from "../../../types";
 import { formatPackageBytes } from "../formatters";
 import styles from "./index.module.less";
+import { useHostedImage } from '../../../../../../shared/platform/useHostedImage';
 
 type ThemeCardProps = {
   active: boolean;
@@ -35,13 +38,14 @@ export function ThemeCard(props: ThemeCardProps) {
   const { active, busy, description, disabled = false, id, name, preview } = props;
   const { previewEnabled = false, selection, tone, onApply, t } = props;
   const { cardRef, resolvedPreview } = useThemePreview({ id, preview, previewEnabled });
+  const safePreview = useHostedImage(resolvedPreview).url;
   return (
     <article ref={cardRef}
       className={`${styles.themeCard}${active ? ` ${styles.active}` : ""}${
         selection?.selected ? ` ${styles.selected}` : ""
       }`}>
       <div className={`${styles.themePreview}${tone ? "" : ` ${styles.themePreviewSaved}`}`}
-        style={resolvedPreview ? { backgroundImage: `url("${resolvedPreview}")` } : undefined}>
+        style={safePreview ? { backgroundImage: `url("${safePreview}")` } : undefined}>
         <div className={styles.themePreviewShade} />
         {selection && <Checkbox className={styles.themeSelection} checked={selection.selected}
           aria-label={selection.label} onChange={(event) => selection.onChange(event.target.checked)} />}
@@ -103,9 +107,10 @@ export function MarketThemeCard(props: {
   t: Translate;
 }) {
   const { theme, active, busy, onInstall, t } = props;
+  const preview = useHostedImage(theme.previewUrl).url;
   return (
     <article className={`${styles.themeCard} ${styles.marketCard}${active ? ` ${styles.active}` : ""}`}>
-      <div className={styles.themePreview} style={{ backgroundImage: `url("${theme.previewUrl}")` }}>
+      <div className={styles.themePreview} style={preview ? { backgroundImage: `url("${preview}")` } : undefined}>
         <div className={styles.themePreviewShade} />
         <span className={styles.marketVersion}>v{theme.version}</span>
         {active && <span className={styles.themeCurrent}><Check size={13} />{t("dreamSkin.current")}</span>}
@@ -113,9 +118,9 @@ export function MarketThemeCard(props: {
       <div className={styles.marketCopy}>
         <div className={styles.marketTitleRow}>
           <div><h3>{theme.name}</h3><small>{t("dreamSkin.market.by", { author: theme.author })}</small></div>
-          <Tooltip title={t("dreamSkin.market.source")}>
+          <Tooltip title={isHostedWebApp ? uiText('client.terminal.openOnHostBrowser') : t("dreamSkin.market.source")}>
             <Button aria-label={t("dreamSkin.market.source")} size="small" type="text"
-              icon={<Github size={15} />} onClick={() => void openUrl(theme.sourceUrl)} />
+              icon={<Github size={15} />} onClick={() => void openExternalWebsite(theme.sourceUrl)} />
           </Tooltip>
         </div>
         <p>{theme.description}</p>
@@ -139,11 +144,12 @@ export function CommunityThemeCard(props: {
 }) {
   const { theme, active, busy, onInstall, t } = props;
   const previewUrl = `https://dreamskin.cc/preview?themeVersion=${encodeURIComponent(theme.id)}`;
+  const preview = useHostedImage(theme.previewUrl).url;
   return (
     <article className={`${styles.themeCard} ${styles.marketCard} ${styles.communityCard}${
       active ? ` ${styles.active}` : ""
     }`}>
-      <div className={styles.themePreview} style={{ backgroundImage: `url("${theme.previewUrl}")` }}>
+      <div className={styles.themePreview} style={preview ? { backgroundImage: `url("${preview}")` } : undefined}>
         <div className={styles.themePreviewShade} />
         <span className={styles.communitySource}>DreamSkin.cc</span>
         <span className={styles.marketVersion}>v{theme.version}</span>
@@ -161,7 +167,8 @@ export function CommunityThemeCard(props: {
         <div className={styles.communityActions}>
           {theme.applyCompatible && <InstallButton active={active} busy={busy} installed={theme.installed}
             updateAvailable={theme.updateAvailable} onInstall={onInstall} t={t} />}
-          <Button icon={<Eye size={14} />} onClick={() => void openUrl(previewUrl)}>
+          <Button icon={<Eye size={14} />} onClick={() => void openExternalWebsite(previewUrl)}
+            title={isHostedWebApp ? uiText('client.terminal.openOnHostBrowser') : undefined}>
             {t("dreamSkin.market.onlinePreview")}
           </Button>
         </div>

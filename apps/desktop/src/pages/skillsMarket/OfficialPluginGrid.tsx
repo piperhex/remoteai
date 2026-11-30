@@ -2,13 +2,14 @@ import { Download, LoaderCircle, Power, Puzzle, Trash2 } from "lucide-react";
 import { useState } from "react";
 import type { OfficialPluginItem } from "../../types";
 import type { OfficialPluginAction, OfficialPluginGridProps } from "./types";
+import { HostedImage } from '../../../../../shared/platform/useHostedImage';
 
 function PluginIcon({ plugin }: { plugin: OfficialPluginItem }) {
   const [failed, setFailed] = useState(false);
   if (!plugin.iconUrl || failed) {
     return <Puzzle size={42} />;
   }
-  return <img src={plugin.iconUrl} alt="" onError={() => setFailed(true)} />;
+  return <HostedImage src={plugin.iconUrl} alt="" onError={() => setFailed(true)} fallback={<Puzzle size={42} />} />;
 }
 
 function InstallIcon({ busy }: { busy: boolean }) {

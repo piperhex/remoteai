@@ -5,6 +5,7 @@ import { loadProxyConversationAttachment } from "../../api/backend";
 import type { Translate } from "../../i18n";
 import type { ProxyConversationAttachment } from "../../types";
 import styles from "./conversation.module.less";
+import { loadHostedImage } from '../../../../../shared/platform/hostedImages';
 
 interface Props {
   attachment: ProxyConversationAttachment;
@@ -37,7 +38,8 @@ export function ConversationAttachment({ attachment, index, t }: Props) {
       if (started) return;
       started = true;
       try {
-        const result = await loadProxyConversationAttachment(attachment.id);
+        const raw = await loadProxyConversationAttachment(attachment.id);
+        const result = raw && isImageSource(raw) ? await loadHostedImage(raw) : null;
         if (cancelled) return;
         if (result && isImageSource(result)) setSource(result);
         else setUnavailable(true);

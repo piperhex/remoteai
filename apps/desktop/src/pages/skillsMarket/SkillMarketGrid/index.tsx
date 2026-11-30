@@ -3,6 +3,7 @@ import { skillPreviewUrl } from "../../../api/backend";
 import type { SkillMarketItem } from "../../../types";
 import { SkillInstallButton } from "../SkillInstallButton";
 import type { SkillMarketGridProps } from "../types";
+import { HostedImage } from '../../../../../../shared/platform/useHostedImage';
 
 function SkillCardPreview({ options, skill }: { options: SkillMarketGridProps; skill: SkillMarketItem }) {
   const { baseUrl, brokenPreviews, onPreviewError, t } = options;
@@ -10,7 +11,7 @@ function SkillCardPreview({ options, skill }: { options: SkillMarketGridProps; s
   return (
     <div className="skill-card-preview">
       {preview && !brokenPreviews.has(skill.id) ? (
-        <img src={preview} alt="" onError={() => onPreviewError(skill.id)} />
+        <HostedImage src={preview} alt="" onError={() => onPreviewError(skill.id)} />
       ) : (
         <div className="skill-card-default-preview"><PackageOpen size={34} /><span>PLUGIN</span></div>
       )}
