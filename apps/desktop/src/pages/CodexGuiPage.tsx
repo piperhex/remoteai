@@ -153,7 +153,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
       return controller.send(text, [image]);
     } }}><DiffTextContext.Provider value={diffText}><WorkspaceOperationContext.Provider value={{ busy: Boolean(state.workspaceBusy),
     setBusy: controller.setWorkspaceBusy }}>
-    <TerminalWorkspaceProvider panel={isDesktopApp ? terminal : undefined}>
+    <TerminalWorkspaceProvider panel={hasLocalBackend ? terminal : undefined}>
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={external ? `cli:${cli?.state.engine}:${cli?.state.selected?.id ?? 'draft'}` : state.selected}>
     <ChatFileReferencesProvider><ImageAnnotationsProvider>
@@ -190,7 +190,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
             <Button type="text" icon={<CliUpdateIcon version={installer.version} release={installer.release} />}
               aria-label={uiText("client.composer.codexCliUpdates")} />
           </Popover></>}
-          {isDesktopApp && view === "conversation" && <PanelToggleButton icon={<PanelBottom size={16} />}
+          {hasLocalBackend && view === "conversation" && <PanelToggleButton icon={<PanelBottom size={16} />}
             label={terminal.open ? uiText("client.chat.hideTerminal") : uiText("client.composer.openTerminal")}
             expanded={terminal.open} active={terminal.tabs.length > 0} onClick={terminal.toggle} />}
           {view === "conversation" && (external ? <CliChangesButton git={localGitClient} cwd={workspaceProject} />
@@ -252,7 +252,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
         </>} /></ConversationRetryProvider>}
       </div>
       </div>
-      {isDesktopApp && terminal.tabs.length > 0 && <Suspense fallback={null}>
+      {hasLocalBackend && terminal.tabs.length > 0 && <Suspense fallback={null}>
         <TerminalPanel panel={terminal} active={workspaceActive} api={terminalApi} notice={terminal.error}
           nativeDrop={nativeSshDrop} />
       </Suspense>}

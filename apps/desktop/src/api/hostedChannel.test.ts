@@ -1,0 +1,116 @@
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { hostedFetch } from '../../../../shared/platform/localBackend';
+import { openHostedChannel, type HostedChannel } from '../../../../shared/platform/hostedChannel';
+
+vi.mock('../../../../shared/platform/localBackend', () => ({ hostedFetch: vi.fn() }));
+const channels: HostedChannel<unknown>[] = [];
+const reply = (result: unknown) => new Response(JSON.stringify({ ok: true, result }));
+const opened = () => reply({ id: 'stream-a', token: 'owner-secret', result: { id: 'terminal-a' } });
+type Operation = { action: string; cursor?: number; id?: string; token?: string; command?: string; args?: unknown };
+const calls: Operation[] = [];
+function server(handler: (body: Operation, init: RequestInit) => Promise<Response> | Response) {
+  vi.mocked(hostedFetch).mockImplementation(async (path, init = {}) => {
+    expect(path).toBe('/__codex_switch__/streams');
+    const body = JSON.parse(String(init.body)) as Operation;
+    calls.push(body);
+    if (body.action === 'open') return opened();
+    if (body.action === 'close') return reply(null);
+    return handler(body, init);
+  });
+}
+function pending(init: RequestInit): Promise<Response> {
+  return new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(new Error('aborted'))));
+}
+afterEach(async () => {
+  await Promise.all(channels.splice(0).map(channel => channel.close()));
+  calls.length = 0;
+  vi.useRealTimers(); vi.clearAllMocks();
+});
+
+it('binds every read and mutation to its owner and decodes named binary events', async () => {
+  const onEvent = vi.fn(); const onBinary = vi.fn();
+  server((body, init) => body.action === 'invoke' ? reply('written') : body.cursor === 0
+    ? reply({ events: [{ sequence: 1, channel: 'onEvent', payload: { value: 1 } },
+      { sequence: 2, channel: 'bulk', binary: 'AP9B' }], closed: false }) : pending(init));
+  const channel = await openHostedChannel({ command: 'codex_gui_terminal_open', onEvent, onBinary });
+  channels.push(channel);
+  expect(await channel.request('codex_gui_terminal_command', { request: { type: 'write', id: 'terminal-a' } }))
+    .toBe('written');
+  await vi.waitFor(() => expect(onBinary).toHaveBeenCalledOnce());
+  expect(onEvent).toHaveBeenCalledWith({ value: 1 }, 'onEvent');
+  expect([...new Uint8Array(onBinary.mock.calls[0][0])]).toEqual([0, 255, 65]);
+  expect(calls.filter(body => body.action !== 'open')).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: 'poll', id: 'stream-a', token: 'owner-secret', cursor: 2 }),
+    expect.objectContaining({ action: 'invoke', id: 'stream-a', token: 'owner-secret' }),
+  ]));
+});
+
+it('retries only the failed read with the same cursor and reports reconnecting', async () => {
+  vi.useFakeTimers();
+  let polls = 0;
+  const onEvent = vi.fn(); const onState = vi.fn();
+  server((body, init) => {
+    if (body.action === 'invoke') throw new TypeError('uncertain mutation result');
+    if (++polls === 1) throw new TypeError('network disconnected');
+    return polls === 2 ? reply({ events: [{ sequence: 1, channel: 'onEvent', payload: 'output' }], closed: false })
+      : pending(init);
+  });
+  const channel = await openHostedChannel({ command: 'codex_gui_terminal_open', onEvent, onState });
+  channels.push(channel);
+  await expect(channel.request('write')).rejects.toThrow('uncertain mutation result');
+  await vi.waitFor(() => expect(onState).toHaveBeenCalledWith('reconnecting'));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(onState).toHaveBeenCalledWith('reconnecting');
+  expect(onEvent).toHaveBeenCalledExactlyOnceWith('output', 'onEvent');
+  expect(calls.filter(body => body.action === 'invoke')).toHaveLength(1);
+  expect(calls.filter(body => body.action === 'poll').slice(0, 2).map(body => body.cursor)).toEqual([0, 0]);
+});
+
+it('terminates on lost sequence and does not silently discard terminal bytes', async () => {
+  const onState = vi.fn(); const onEvent = vi.fn();
+  server(() => reply({ events: [{ sequence: 2, channel: 'onEvent', payload: 'lost first event' }], closed: false }));
+  const channel = await openHostedChannel({ command: 'codex_gui_terminal_open', onEvent, onState });
+  channels.push(channel);
+  await vi.waitFor(() => expect(onState).toHaveBeenCalledWith('closed', 'client.hostedStream.closed'));
+  expect(onEvent).not.toHaveBeenCalled();
+  await expect(channel.request('write')).rejects.toThrow('client.hostedStream.closed');
+});
+
+it('waits for an abandoned server poll to finish instead of closing the underlying session', async () => {
+  vi.useFakeTimers();
+  let polls = 0;
+  const onEvent = vi.fn(); const onState = vi.fn();
+  server((_body, init) => ++polls === 1 ? reply({ events: [], retry: true, closed: false })
+    : polls === 2 ? reply({ events: [{ sequence: 1, channel: 'onEvent', payload: 'resumed' }], closed: false })
+      : pending(init));
+  const channel = await openHostedChannel({ command: 'codex_gui_terminal_open', onEvent, onState });
+  channels.push(channel);
+  // Native Response.json streams can finish after fake time has advanced under a loaded worker.
+  await vi.waitFor(() => expect(onState).toHaveBeenCalledWith('reconnecting'));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(onState).toHaveBeenCalledWith('reconnecting');
+  expect(onState).not.toHaveBeenCalledWith('closed', expect.anything());
+  await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith('resumed', 'onEvent'));
+});
+
+it('keeps one poll in flight and aborts it when the page leaves', async () => {
+  let active = 0;
+  server((_body, init) => { active++; return pending(init).finally(() => active--); });
+  const channel = await openHostedChannel({ command: 'codex_gui_ssh_open', onEvent: vi.fn() });
+  channels.push(channel);
+  await vi.waitFor(() => expect(active).toBe(1));
+  window.dispatchEvent(new Event('pagehide'));
+  await vi.waitFor(() => expect(active).toBe(0));
+  expect(calls.filter(body => body.action === 'poll')).toHaveLength(1);
+  expect(calls.filter(body => body.action === 'close')).toHaveLength(1);
+});
+
+it('rejects server authentication failures without a reconnect loop', async () => {
+  const onState = vi.fn();
+  server(() => new Response('', { status: 401 }));
+  const channel = await openHostedChannel({ command: 'codex_gui_terminal_open', onEvent: vi.fn(), onState });
+  channels.push(channel);
+  await vi.waitFor(() => expect(onState).toHaveBeenCalledWith('closed', 'client.hostedStream.closed'));
+  expect(calls.filter(body => body.action === 'poll')).toHaveLength(1);
+});

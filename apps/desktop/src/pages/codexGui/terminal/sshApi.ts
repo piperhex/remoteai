@@ -4,24 +4,26 @@ import type { SshApi, SshConnect, SshEndpoint, SshFileAction, SshFileReply,
 import type { TerminalEvent, TerminalInfo } from '../../../../../../shared/terminal/types';
 import { TerminalOutput } from '../../../remoteChat/terminalOutput';
 import { desktopSshProfiles } from '../../../api/sshProfiles';
-import { isDesktopApp } from '../../../api/backend';
+import { hasLocalBackend, isHostedWebApp } from '../../../../../../shared/platform/localBackend';
+import { openHostedTerminal, terminalInvoke, sshToolInvoke, closeHostedTerminal } from './hostedTransport';
 
 interface Attachment { output: TerminalOutput; listener?: (event: TerminalEvent) => void }
 const attachments = new Map<string, Attachment>();
 
 export function openNativeSsh(request: SshConnect, onEvent: (event: TerminalEvent) => void) {
+  if (isHostedWebApp) return openHostedTerminal('codex_gui_ssh_open', request, onEvent);
   const channel = new Channel<TerminalEvent>();
   channel.onmessage = onEvent;
   return invoke<TerminalInfo>('codex_gui_ssh_open', { request, onEvent: channel });
 }
-export const probeSsh = (endpoint: SshEndpoint) => invoke<string>('codex_gui_ssh_probe', { endpoint });
-export const monitorSsh = (id: string) => invoke<ServerSample>('codex_gui_ssh_monitor', { id });
-export const ensureSshX11 = (options: SshX11) => invoke<void>('codex_gui_ssh_ensure_x11', { options });
+export const probeSsh = (endpoint: SshEndpoint) => sshToolInvoke<string>('codex_gui_ssh_probe', { endpoint });
+export const monitorSsh = (id: string) => terminalInvoke<ServerSample>('codex_gui_ssh_monitor', { id });
+export const ensureSshX11 = (options: SshX11) => sshToolInvoke<void>('codex_gui_ssh_ensure_x11', { options });
 export const sshFiles = (id: string, request: SshFileAction) =>
-  invoke<SshFileReply>('codex_gui_ssh_files', { id, request });
+  terminalInvoke<SshFileReply>('codex_gui_ssh_files', { id, request });
 
 export const sshApi: SshApi = {
-  previewMode: isDesktopApp ? 'direct' : undefined,
+  previewMode: hasLocalBackend ? 'direct' : undefined,
   profiles: desktopSshProfiles,
   monitor: monitorSsh,
   probe: probeSsh, files: sshFiles, ensureX11: ensureSshX11,
@@ -58,6 +60,7 @@ export async function attachSsh(info: TerminalInfo, onEvent: (event: TerminalEve
 }
 
 export async function closeSsh(id: string) {
-  await invoke<void>('codex_gui_ssh_command', { request: { type: 'close', id } });
+  if (isHostedWebApp) await closeHostedTerminal(id);
+  else await invoke<void>('codex_gui_ssh_command', { request: { type: 'close', id } });
   attachments.delete(id);
 }

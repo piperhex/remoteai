@@ -2,16 +2,16 @@ import { createProjectBrowserClient } from '../../../../../shared/project-browse
 import { ProjectBrowserButton } from '../../../../../shared/project-browser/views/ProjectBrowserButton';
 import { guiApi } from '../../../../../shared/conversation/api';
 import styles from '../../../../../shared/conversation/WorkspacePicker.module.less';
-import { isDesktopApp } from '../../api/backend';
+import { hasLocalBackend } from '../../api/backend';
 import { fileApi } from '../../../../../shared/conversation/fileApi';
 import { browserHost } from '../../../../../shared/project-browser/views/browserHost';
 import { projectDownloads } from '../../../../../shared/project-browser/downloads';
 
-const previewMode = isDesktopApp ? 'direct' : undefined;
+const previewMode = hasLocalBackend ? 'direct' : undefined;
 const client = createProjectBrowserClient(request => guiApi.request(request),
   projectDownloads(request => guiApi.request(request), previewMode), previewMode);
 const host = browserHost(client);
-if (isDesktopApp) host.open = async entry => {
+if (hasLocalBackend) host.open = async entry => {
   await fileApi.perform({ path: entry.path, threadId: null },
     { type: 'open', application: entry.directory ? 'default' : 'explorer' });
 };
