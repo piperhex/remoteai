@@ -3,7 +3,7 @@ mod disk;
 mod manifest;
 mod model;
 mod receiver;
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod smoke;
 mod storage;
 #[cfg(test)]

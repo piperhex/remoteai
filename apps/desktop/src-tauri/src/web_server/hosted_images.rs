@@ -38,7 +38,7 @@ struct Permit;
 impl Permit {
     fn acquire() -> Result<Self, ImageError> {
         ACTIVE
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |active| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |active| {
                 (active < MAX_ACTIVE).then_some(active + 1)
             })
             .map_err(|_| ImageError::Busy)?;

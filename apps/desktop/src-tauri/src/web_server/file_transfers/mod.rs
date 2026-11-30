@@ -51,7 +51,7 @@ struct OperationPermit;
 impl OperationPermit {
     fn acquire() -> Result<Self, TransferError> {
         OPERATIONS
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                 (count < MAX_OPERATIONS).then_some(count + 1)
             })
             .map(|_| Self)

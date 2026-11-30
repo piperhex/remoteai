@@ -20,6 +20,7 @@ import conversationSyncSuite from './playwright.conversation-sync.config';
 import deferredToolDetailsSuite from './playwright.deferred-tool-details.config';
 import diffCacheSuite from './playwright.diff-cache.config';
 import directorySuite from './playwright.directory.config';
+import downloadsSuite from './playwright.downloads.config';
 import filePreviewSuite from './playwright.file-preview.config';
 import fontSizeSuite from './playwright.font-size.config';
 import gitUpdateSuite from './playwright.git-update.config';
@@ -59,6 +60,7 @@ import shortcutsSuite from './playwright.shortcuts.config';
 import sshMentionsSuite from './playwright.ssh-mentions.config';
 import streamRenderingSuite from './playwright.stream-rendering.config';
 import taskRecoverySuite from './playwright.task-recovery.config';
+import terminalPathsSuite from './playwright.terminal-paths.config';
 import terminalTabsSuite from './playwright.terminal-tabs.config';
 import terminalSuite from './playwright.terminal.config';
 import themeGallerySuite from './playwright.theme-gallery.config';
@@ -94,6 +96,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.deferred-tool-details.config.ts': deferredToolDetailsSuite,
   'playwright.diff-cache.config.ts': diffCacheSuite,
   'playwright.directory.config.ts': directorySuite,
+  'playwright.downloads.config.ts': downloadsSuite,
   'playwright.file-preview.config.ts': filePreviewSuite,
   'playwright.font-size.config.ts': fontSizeSuite,
   'playwright.git-update.config.ts': gitUpdateSuite,
@@ -133,6 +136,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.ssh-mentions.config.ts': sshMentionsSuite,
   'playwright.stream-rendering.config.ts': streamRenderingSuite,
   'playwright.task-recovery.config.ts': taskRecoverySuite,
+  'playwright.terminal-paths.config.ts': terminalPathsSuite,
   'playwright.terminal-tabs.config.ts': terminalTabsSuite,
   'playwright.terminal.config.ts': terminalSuite,
   'playwright.theme-gallery.config.ts': themeGallerySuite,
