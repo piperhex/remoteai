@@ -6,6 +6,16 @@ use std::sync::{
 use std::time::Duration;
 use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
 
+const HOME_SANDBOX_POLICY: &str =
+    "sandbox allow-scripts; object-src 'none'; frame-src 'none'; form-action 'none'";
+const HOSTED_HOME_POLICY: &str = concat!(
+    "sandbox allow-scripts; default-src 'none'; ",
+    "script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; ",
+    "img-src 'self' data: blob:; font-src 'self'; media-src 'self' blob:; ",
+    "connect-src 'none'; worker-src 'none'; object-src 'none'; frame-src 'none'; ",
+    "form-action 'none'; base-uri 'none'"
+);
+
 pub(super) struct HomeServer {
     pub base: String,
     pub md5: String,
@@ -114,7 +124,11 @@ fn response(
         ("Content-Type", mime.as_str()),
         (
             "Content-Security-Policy",
-            "sandbox allow-scripts; object-src 'none'; frame-src 'none'; form-action 'none'",
+            if host.is_some() {
+                HOME_SANDBOX_POLICY
+            } else {
+                HOSTED_HOME_POLICY
+            },
         ),
         ("X-Content-Type-Options", "nosniff"),
         ("Referrer-Policy", "no-referrer"),
@@ -139,5 +153,50 @@ pub(super) fn respond(request: Request, home: Option<&Home>, host: Option<&str>)
         ) {
             eprintln!("browser home response failed: {}", error.kind());
         }
+    }
+}
+
+#[cfg(test)]
+mod hosted_tests {
+    use super::*;
+    use base64::Engine;
+
+    #[test]
+    fn hosted_home_restricts_network_and_keeps_opaque_script_isolation() {
+        let bytes = serde_json::to_vec(&serde_json::json!({
+            "revision": "11111111-1111-4111-8111-111111111111",
+            "files": [{ "path": "index.html", "contentType": "text/html",
+                "data": base64::engine::general_purpose::STANDARD.encode("<h1>Cached home</h1>") }],
+        }))
+        .unwrap();
+        let home =
+            super::super::package::decode(&bytes, &super::super::package::digest(&bytes)).unwrap();
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let address = format!(
+            "http://{}/browser-home/site/{}/index.html",
+            server.server_addr(),
+            home.revision
+        );
+        let worker = std::thread::spawn(move || respond(server.recv().unwrap(), Some(&home), None));
+        let response = reqwest::blocking::get(address).unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::OK);
+        let policy = response.headers()["content-security-policy"]
+            .to_str()
+            .unwrap();
+        for directive in [
+            "sandbox allow-scripts",
+            "default-src 'none'",
+            "connect-src 'none'",
+            "frame-src 'none'",
+            "base-uri 'none'",
+            "script-src 'self' 'unsafe-inline'",
+        ] {
+            assert!(policy.contains(directive), "{directive}");
+        }
+        assert!(!policy.contains("allow-same-origin"));
+        assert!(!policy.contains("https:"));
+        assert_eq!(response.headers()["access-control-allow-origin"], "*");
+        assert!(response.text().unwrap().contains("Cached home"));
+        worker.join().unwrap();
     }
 }

@@ -11,6 +11,16 @@ import { FileEnvironmentContext, type FileEnvironment } from '../../../../../sha
 import { BrowserNavigationContext } from '../../../../../shared/browser/BrowserNavigationProvider';
 import { useWebsiteTabs } from '../../../../../shared/file-preview/workspace/useWebsiteTabs';
 import { copyText } from '../../../../../shared/clipboard';
+import { invoke } from '../../../../../shared/platform/localBackend';
+import { uiText } from '../../../../../shared/localization/uiText';
+import { THREAD_LONG_PRESS_MS } from '../../../../../shared/remote-chat/client/threadActions';
+
+const platform = vi.hoisted(() => ({ hosted: false }));
+vi.mock('../../../../../shared/platform/localBackend', () => ({
+  get isDesktopApp() { return isTauri(); },
+  get isHostedWebApp() { return platform.hosted; },
+  invoke: vi.fn(),
+}));
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: vi.fn(() => true) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
@@ -39,6 +49,7 @@ function Providers({ children, remote }: { children: ReactNode; remote: boolean 
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.clearAllMocks(); vi.mocked(isTauri).mockReturnValue(true);
+  platform.hosted = false;
   resolveWebsite.mockResolvedValue(forwarded);
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
@@ -106,4 +117,36 @@ it('cancels a pending navigation when its conversation unmounts', async () => {
   await act(async () => root.render(null));
   await act(async () => resolve(forwarded));
   expect(standalone).not.toHaveBeenCalled(); expect(resolveWebsite).toHaveBeenCalledOnce();
+});
+
+it('routes hosted modifier and middle clicks through the client without a navigable href', async () => {
+  platform.hosted = true; vi.mocked(isTauri).mockReturnValue(false);
+  const popup = vi.spyOn(window, 'open').mockReturnValue(null);
+  await render();
+  const link = container.querySelector('a')!;
+  expect(link.hasAttribute('href')).toBe(false);
+  expect(link.tabIndex).toBe(0);
+  await act(async () => link.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: true })));
+  await act(async () => link.dispatchEvent(new MouseEvent('auxclick', { bubbles: true, button: 1 })));
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === 'hosted_open_url')).toHaveLength(2);
+  expect(invoke).toHaveBeenCalledWith('hosted_open_url', { url: href });
+  expect(popup).not.toHaveBeenCalled(); popup.mockRestore();
+  await act(async () => link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+  expect(sidebar).toHaveBeenCalledWith(href);
+});
+
+it.each(['contextmenu', 'longpress'])('offers the same hosted action through %s', async gesture => {
+  platform.hosted = true; vi.mocked(isTauri).mockReturnValue(false);
+  await render();
+  if (gesture === 'contextmenu') await contextMenu();
+  else {
+    const event = new MouseEvent('pointerdown', { bubbles: true, button: 0 });
+    Object.defineProperty(event, 'isPrimary', { value: true });
+    await act(async () => { container.querySelector('a')!.dispatchEvent(event);
+      await new Promise(resolve => setTimeout(resolve, THREAD_LONG_PRESS_MS + 20)); });
+    // Clear the synthetic release-click guard before deliberately choosing a menu action.
+    document.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }));
+  }
+  await choose(uiText('client.terminal.openOnHostBrowser'));
+  expect(invoke).toHaveBeenCalledWith('hosted_open_url', { url: href });
 });

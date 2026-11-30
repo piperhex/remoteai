@@ -8,6 +8,9 @@ import { PreviewMarkdown } from "../../../../../shared/file-preview/workspace/Pr
 import { DetailsContext } from "../../../../../shared/conversation/detailsContext";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => true }));
+vi.mock('../../../../../shared/platform/localBackend', () => ({
+  isDesktopApp: true, isHostedWebApp: false, invoke: vi.fn(),
+}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../../../../../shared/conversation/FileMenu", () => ({ FileMenu: () => <span data-file-link /> }));
 const report = "前端 **http://localhost:3002**、后端 **http://127.0.0.1:8082** 均保持运行。"

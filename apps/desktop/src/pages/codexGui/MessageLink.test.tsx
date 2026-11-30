@@ -9,6 +9,9 @@ import { MessageLink } from "../../../../../shared/conversation/MessageLink";
 import { copyText } from "../../../../../shared/clipboard";
 
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: vi.fn(() => false) }));
+vi.mock('../../../../../shared/platform/localBackend', () => ({
+  get isDesktopApp() { return isTauri(); }, isHostedWebApp: false, invoke: vi.fn(),
+}));
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("antd", async (original) => ({ ...await original<typeof import("antd")>(),
   message: { error: vi.fn() } }));
