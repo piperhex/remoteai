@@ -19,10 +19,14 @@ test('native editor checkpoints drafts before close and restores after WebView r
     labels: {}, theme: {}, autoSaveDelay: 0 };
   const emit = (message: BrowserHostMessage) => page.evaluate(value => window.projectBrowserMessage(value), message);
   await page.exposeFunction('nativeBrowserRequest', async (raw: string) => {
-    const message = JSON.parse(raw) as { type: string; snapshot?: DocumentsSnapshot; cwd?: string };
+    const message = JSON.parse(raw) as { type: string; id?: number; snapshot?: DocumentsSnapshot; cwd?: string };
     if (message.type === 'ready') { await emit({ ...settings, snapshot }); return; }
     if (message.type === 'snapshot') {
-      expect(message.cwd).toBe(browserRoot); snapshot = message.snapshot; return;
+      expect(message.cwd).toBe(browserRoot);
+      expect(typeof message.id).toBe('number');
+      snapshot = message.snapshot;
+      await emit({ type: 'snapshotAck', id: message.id! });
+      return;
     }
     const reply = await handleBrowserRequest(raw, { client, cwd: browserRoot, connected: settings.connected });
     if (reply) await emit(reply);

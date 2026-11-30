@@ -10,7 +10,7 @@ async function preferences(page: Page, delay: string) {
   await page.getByLabel('文件自动保存', { exact: true }).selectOption(delay);
   await page.getByRole('button', { name: '文件浏览设置' }).click();
 }
-for (const mode of ['local', 'remote', 'mobile']) {
+for (const mode of ['local', 'remote', 'web', 'mobile']) {
   test(`${mode}: tabs preserve drafts, history, close guard, Ctrl+S and drawer reopen`, async ({ page }) => {
     await page.setViewportSize({ width: mode === 'mobile' ? 390 : 1440, height: 900 });
     await page.goto(`/e2e/project-browser-harness.html?mode=${mode}`);
