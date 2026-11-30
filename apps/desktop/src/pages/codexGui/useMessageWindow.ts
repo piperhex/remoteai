@@ -29,8 +29,17 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
   const current = window.selected === selected;
   const start = current && away ? window.start : undefined;
   const range = useMemo(() => messageWindow(turns, { start }), [turns, start]);
-  const latest = useRef({ turns, range, selected, active });
-  latest.current = { turns, range, selected, active };
+  const latest = useRef({ turns, range, selected, active, away });
+  latest.current = { turns, range, selected, active, away };
+
+  const rememberReadingAnchor = () => {
+    const node = viewport.current;
+    if (!node) return;
+    const top = node.getBoundingClientRect().top;
+    const visible = [...node.querySelectorAll("[data-message-id], [data-history-anchor]")]
+      .find(entry => entry.getClientRects().length > 0 && entry.getBoundingClientRect().bottom > top);
+    anchor.current = visible ? { node: visible, top: visible.getBoundingClientRect().top } : undefined;
+  };
 
   useLayoutEffect(() => {
     const changed = window.start?.turnId !== range.start?.turnId || window.start?.itemId !== range.start?.itemId;
@@ -53,23 +62,21 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
 
   useLayoutEffect(() => {
     const node = viewport.current;
+    if (!away) anchor.current = undefined;
     if (node && anchor.current?.node.isConnected) {
       node.scrollTop += anchor.current.node.getBoundingClientRect().top - anchor.current.top;
     }
     // Anchor restoration and window eviction emit scroll events without reader input.
     movement.remember(node);
     if (!loading) anchor.current = undefined;
-  }, [range, loading, viewport, movement]);
+  }, [range, loading, viewport, movement, away]);
 
   const load = (update: () => void | Promise<void>): boolean => {
     const node = viewport.current;
     if (!node || !active || pending.current) return false;
     pending.current = true;
     const version = generation.current;
-    const top = node.getBoundingClientRect().top;
-    const visible = [...node.querySelectorAll("[data-message-id], [data-history-anchor]")]
-      .find((entry) => entry.getClientRects().length > 0 && entry.getBoundingClientRect().bottom > top);
-    if (visible) anchor.current = { node: visible, top: visible.getBoundingClientRect().top };
+    rememberReadingAnchor();
     pauseFollowing();
     setLoading(true);
     // Allow the loading indicator to paint before mounting another batch of rich message components.
@@ -97,6 +104,8 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
       const apply = (fetched?: Turn[]) => {
         if (version !== generation.current) return;
         const next = latest.current;
+        // A completed fetch may populate the cache, but must not reopen history after returning to latest.
+        if (!next.away) return;
         setWindow({ selected,
           start: messageWindow(fetched ?? next.turns, { start: next.range.start, [direction]: true }).start });
       };
@@ -110,7 +119,12 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
     const node = viewport.current;
     if (!node) return 0;
     const offsetChange = movement.read(node);
-    if (pending.current || offsetChange === 0) return 0;
+    if (offsetChange === 0) return 0;
+    if (pending.current) {
+      // Keep the reader's current position while waiting, rather than the position that started the fetch.
+      rememberReadingAnchor();
+      return offsetChange;
+    }
     if (offsetChange < 0 && node.scrollTop < LOAD_DISTANCE && loadOlder()) return 0;
     const nearBottom = node.scrollHeight - node.scrollTop - node.clientHeight < LOAD_DISTANCE;
     if (offsetChange > 0 && nearBottom && loadNewer()) return 0;
