@@ -15,6 +15,37 @@ pub(crate) struct LoungeTicket {
     ticket: String,
 }
 
+/// Hosted sockets may only dial the active cloud account, never a browser-supplied destination.
+pub(crate) fn hosted_lounge_base(
+    app: &tauri::AppHandle,
+    identity: &GuiCloudIdentity,
+) -> Result<String, String> {
+    let (settings, credentials) =
+        cloud_snapshot(app).map_err(|_| LoungeError::Unavailable.to_string())?;
+    if base_url(&settings).ok() != Some(identity.base_url.as_str())
+        || settings.cloud_user_id.as_deref() != Some(&identity.user_id)
+        || !cloud_state(&settings, &credentials).authenticated
+    {
+        return Err(LoungeError::Authentication.to_string());
+    }
+    Ok(identity.base_url.clone())
+}
+
+pub(crate) fn hosted_lounge_ticket(
+    app: &tauri::AppHandle,
+    identity: &GuiCloudIdentity,
+) -> Result<String, String> {
+    ticket(
+        app,
+        GuiCloudIdentity {
+            base_url: identity.base_url.clone(),
+            user_id: identity.user_id.clone(),
+        },
+    )
+    .map(|value| value.ticket)
+    .map_err(|error| error.to_string())
+}
+
 fn ticket(app: &tauri::AppHandle, identity: GuiCloudIdentity) -> Result<LoungeTicket, LoungeError> {
     let (mut settings, mut credentials) =
         cloud_snapshot(app).map_err(|_| LoungeError::Unavailable)?;

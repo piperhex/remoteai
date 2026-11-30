@@ -5,6 +5,8 @@ import { notificationSettingsUpdate, notificationUnread } from '../../../../shar
 
 class Socket {
   static instances: Socket[] = [];
+  readyState = 1;
+  bufferedAmount = 0;
   onopen: (() => void) | null = null;
   onmessage: ((event: { data: string }) => void) | null = null;
   onclose: (() => void) | null = null;

@@ -7,7 +7,8 @@ import { browserLoungeHistory } from '../../../../shared/lounge/browserHistory';
 import { useLounge } from '../../../../shared/lounge/useLounge';
 import { createDesktopPeer } from '../remoteChat/peer';
 import { desktopSessionCrypto } from '../remoteChat/sessionCipher';
-import { invoke } from '../api/backend';
+import { invoke, isHostedWebApp } from '../api/backend';
+import { HostedLoungeSocket } from './hostedSocket';
 import type { CloudAuthState } from '../types';
 import { useBrowserLoungeDownloads } from '../../../../shared/lounge/useBrowserLoungeDownloads';
 import { authenticatedDownloadOwner } from '../downloads/useDesktopDownloads';
@@ -19,7 +20,9 @@ export function useDesktopLounge(auth: CloudAuthState) {
   const { authenticated, baseUrl, userId, userEmail } = auth;
   const controller = useMemo(() => new LoungeController(authenticated && baseUrl && userId ? {
     sync: { ...desktopSessionCrypto, createPeer: createDesktopPeer,
+      createSocket: isHostedWebApp ? () => new HostedLoungeSocket({ baseUrl, userId }, 'transfers') : undefined,
       randomBytes: size => crypto.getRandomValues(new Uint8Array(size)) },
+    createSocket: isHostedWebApp ? () => new HostedLoungeSocket({ baseUrl, userId }, 'messages') : undefined,
     clientVersion: version,
     clientPlatform: 'desktop',
     trackUnreadDirectMessages: hasLoungeTray,
