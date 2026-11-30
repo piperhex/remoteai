@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import type {} from './download-manager-harness';
 
-interface FileRequest { action: string; id?: string; name?: string; size?: number; reveal?: boolean }
+interface FileRequest { action: string; id?: string; name?: string; size?: number; reveal?: boolean;
+  task?: import('../../../shared/downloads/types').DownloadTask; offset?: number; data?: string }
 declare global { interface Window { downloadRevealFixture: { requests: FileRequest[]; fail: boolean } } }
 
 test.beforeEach(async ({ page }) => {
@@ -9,6 +10,10 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const fixture = { requests: [] as FileRequest[], fail: false };
     window.downloadRevealFixture = fixture;
+    const tasks = new Map<string, import('../../../shared/downloads/types').DownloadTask>();
+    Object.defineProperty(window, 'indexedDB', { value: {
+      databases: async () => [], open: () => { throw new Error('Desktop must not open IndexedDB'); },
+    } });
     Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
       transformCallback: () => 1, unregisterCallback: () => {},
       invoke: async (command: string, args: { request?: FileRequest } | ArrayBuffer,
@@ -23,7 +28,17 @@ test.beforeEach(async ({ page }) => {
         if (fixture.fail && (args.request.action === 'reveal' || args.request.reveal)) {
           throw new Error('Private system path');
         }
-        return ['begin', 'reuse'].includes(args.request.action) ? 'local-download' : null;
+        const request = args.request;
+        if (request.action === 'list') return [...tasks.values()];
+        if (request.task) {
+          const task = { ...request.task, ...(request.action === 'beginLegacy' ? { status: 'downloading' as const } : {}) };
+          tasks.set(task.id, task); return task;
+        }
+        if (request.action === 'legacy') {
+          const task = { ...tasks.get(request.id!)!, received: request.offset! + atob(request.data!).length };
+          tasks.set(task.id, task); return task;
+        }
+        return null;
       },
     } });
   });
@@ -44,14 +59,15 @@ for (const mode of ['local', 'remote'] as const) for (const narrow of [false, tr
     const reveal = row.getByRole('button', { name: '在资源管理器中打开', exact: true });
     await expect(reveal).toBeEnabled();
     await page.getByRole('button', { name: '断开办公电脑', exact: true }).click();
+    const before = await page.evaluate(() => window.downloadRevealFixture.requests.length);
     await reveal.click();
     await expect(reveal).toBeEnabled();
     const requests = await page.evaluate(() => window.downloadRevealFixture.requests);
-    expect(requests[0]).toEqual({ action: 'begin', name: mode === 'local' ? '本地报告.md' : '远程安装包.apk',
-      size: 8 * 1024 * 1024 });
-    expect(requests.filter(request => request.action === 'write').map(request => request.size))
-      .toEqual([4 * 1024 * 1024, 4 * 1024 * 1024]);
-    expect(requests.at(-1)).toEqual({ action: 'reveal', id: 'local-download' });
+    expect(requests.length).toBe(before + 1);
+    expect(requests.filter(request => request.action === 'legacy')).toHaveLength(32);
+    expect(requests.filter(request => request.action === 'write')).toHaveLength(0);
+    const id = requests.at(-1)!.id;
+    expect(requests.at(-1)).toEqual({ action: 'reveal', id });
     expect(requests.some(request => request.action === 'open')).toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `../../.codex-tmp/download-reveal-${mode}${narrow ? '-narrow-dark' : ''}.png`,
@@ -59,13 +75,13 @@ for (const mode of ['local', 'remote'] as const) for (const narrow of [false, tr
     await row.getByRole('button', { name: '打开', exact: true }).click();
     await expect(reveal).toBeEnabled();
     expect(await page.evaluate(() => window.downloadRevealFixture.requests.at(-1)))
-      .toEqual({ action: 'reuse', id: 'local-download', reveal: false });
+      .toEqual({ action: 'open', id });
     await page.evaluate(() => { window.downloadRevealFixture.fail = true; });
     await reveal.click();
     await expect(page.getByRole('alert')).toHaveText('打开未完成，请重试或保存到设备后打开。');
     await expect(reveal).toBeEnabled();
     await expect(row).toContainText('文件已就绪');
-    expect(await page.evaluate(() => window.downloadRevealFixture.requests.at(-1)?.action)).toBe('reuse');
+    expect(await page.evaluate(() => window.downloadRevealFixture.requests.at(-1)?.action)).toBe('reveal');
     await page.screenshot({ path: `../../.codex-tmp/download-reveal-${mode}${narrow ? '-narrow-dark' : ''}-error.png`,
       fullPage: true });
   });

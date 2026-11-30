@@ -1,147 +1,129 @@
-use std::{collections::HashMap, fs::File, io::Write, sync::Arc};
-
-use tempfile::TempDir;
-
-use super::ready::ReadyDownload;
-
-pub(super) const MAX_CHUNK_BYTES: usize = 4 * 1024 * 1024;
-const MAX_FILE_BYTES: u64 = 64 * 1024 * 1024 * 1024;
-const MAX_PENDING_FILES: usize = 2;
-
-#[derive(Debug, thiserror::Error)]
-pub(super) enum OpenError {
-    #[error("文件信息无效，请重新下载后打开。")]
-    Invalid,
-    #[error("打开未完成，请检查设备空间后重试。")]
-    Storage,
-    #[error("无法打开文件，请确认已安装可打开此文件的应用。")]
-    Open,
-}
+//! Per-download serialization keeps filesystem work off the UI thread and unrelated jobs independent.
+use super::{
+    disk,
+    manifest::ManifestBuilder,
+    model::{DownloadError, Record, Result, Task},
+    receiver::Receiver,
+};
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
 
 #[derive(Default)]
-pub(super) struct DownloadFiles {
-    pending: HashMap<String, PreparedDownload>,
-    // Keep files available to external applications for the lifetime of this process.
-    opened: HashMap<String, Arc<ReadyDownload>>,
+pub(crate) struct DownloadFileState(Mutex<HashMap<String, Arc<Mutex<Download>>>>);
+pub(super) struct Download {
+    pub directory: PathBuf,
+    pub record: Option<Record>,
+    pub manifest: Option<ManifestBuilder>,
+    pub receiver: Option<Receiver>,
+    pub prepared: Option<Task>,
 }
-
-pub(super) struct PreparedDownload {
-    file: File,
-    directory: TempDir,
-    name: String,
-    size: u64,
-    written: u64,
-}
-
-fn valid_name(name: &str) -> bool {
-    let stem = name
-        .split('.')
-        .next()
-        .unwrap_or_default()
-        .to_ascii_uppercase();
-    let reserved = matches!(
-        stem.as_str(),
-        "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
-    ) || ["COM", "LPT"].iter().any(|prefix| {
-        stem.strip_prefix(prefix).is_some_and(|suffix| {
-            matches!(
-                suffix,
-                "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³"
-            )
-        })
-    });
-    !name.is_empty()
-        && name.len() <= 255
-        && !name.ends_with(['.', ' '])
-        && !name
-            .chars()
-            .any(|c| c.is_control() || "/\\:<>\"|?*".contains(c))
-        && !reserved
-}
-
-impl DownloadFiles {
-    pub(super) fn begin(&mut self, name: &str, size: u64) -> Result<String, OpenError> {
-        if !valid_name(name) || size > MAX_FILE_BYTES || self.pending.len() >= MAX_PENDING_FILES {
-            return Err(OpenError::Invalid);
+impl DownloadFileState {
+    pub(super) fn get(&self, root: &Path, id: &str) -> Result<Arc<Mutex<Download>>> {
+        let mut entries = self.0.lock().map_err(|_| DownloadError::Storage)?;
+        if let Some(entry) = entries.get(id) {
+            return Ok(Arc::clone(entry));
         }
-        let directory = tempfile::Builder::new()
-            .prefix("remoteai-download-")
-            .tempdir()
-            .map_err(|_| OpenError::Storage)?;
-        let file = File::options()
-            .write(true)
-            .create_new(true)
-            .open(directory.path().join("download.part"))
-            .map_err(|_| OpenError::Storage)?;
-        let id = uuid::Uuid::new_v4().to_string();
-        self.pending.insert(
-            id.clone(),
-            PreparedDownload {
-                file,
-                directory,
-                name: name.to_owned(),
-                size,
-                written: 0,
-            },
-        );
-        Ok(id)
+        if entries.len() >= 500 {
+            return Err(DownloadError::Limit);
+        }
+        let directory = disk::directory(root, id)?;
+        let record = if directory.join("record.json").exists() {
+            Some(disk::load(&directory)?)
+        } else {
+            None
+        };
+        if record.as_ref().is_some_and(|r| r.task.id != id) {
+            return Err(DownloadError::Invalid);
+        }
+        let entry = Arc::new(Mutex::new(Download {
+            directory,
+            record,
+            manifest: None,
+            receiver: None,
+            prepared: None,
+        }));
+        entries.insert(id.into(), Arc::clone(&entry));
+        Ok(entry)
     }
-
-    pub(super) fn write(&mut self, id: &str, bytes: &[u8]) -> Result<(), OpenError> {
-        let download = self.pending.get_mut(id).ok_or(OpenError::Invalid)?;
-        if bytes.is_empty()
-            || bytes.len() > MAX_CHUNK_BYTES
-            || download.written + bytes.len() as u64 > download.size
-        {
-            return Err(OpenError::Invalid);
+    pub(super) fn list(&self, root: &Path) -> Result<Vec<Task>> {
+        std::fs::create_dir_all(root)?;
+        let mut tasks = Vec::new();
+        for entry in std::fs::read_dir(root)? {
+            let entry = entry?;
+            if !entry.file_type()?.is_dir() {
+                continue;
+            }
+            let record = disk::load(&entry.path())?;
+            let download = self.get(root, &record.task.id)?;
+            let download = download.lock().map_err(|_| DownloadError::Storage)?;
+            let record = download.record.as_ref().ok_or(DownloadError::Missing)?;
+            let mut task = record.task.clone();
+            if record.importing {
+                task.extra.insert("nativeImportPending".into(), true.into());
+            }
+            if task.ready() && !task.external() && disk::ready_path(&entry.path(), record).is_err()
+            {
+                task.status = "failed".into();
+                task.extra.insert(
+                    "message".into(),
+                    "client.errorsCodexGui.fileNotFoundMakeSureItStillExists".into(),
+                );
+            }
+            tasks.push(task);
         }
-        download
-            .file
-            .write_all(bytes)
-            .map_err(|_| OpenError::Storage)?;
-        download.written += bytes.len() as u64;
+        Ok(tasks)
+    }
+    pub(super) fn remove(&self, root: &Path, id: &str) -> Result<()> {
+        let entry = self.get(root, id)?;
+        let mut download = entry.lock().map_err(|_| DownloadError::Storage)?;
+        download.receiver = None;
+        if download.directory.exists() {
+            std::fs::remove_dir_all(&download.directory)?;
+        }
+        download.record = None;
+        self.0
+            .lock()
+            .map_err(|_| DownloadError::Storage)?
+            .remove(id);
         Ok(())
     }
-
-    pub(super) fn take(&mut self, id: &str) -> Result<PreparedDownload, OpenError> {
-        self.pending.remove(id).ok_or(OpenError::Invalid)
-    }
-
-    pub(super) fn cancel(&mut self, id: &str) {
-        self.pending.remove(id);
-    }
-    pub(super) fn retain(&mut self, id: String, download: Arc<ReadyDownload>) {
-        self.opened.insert(id, download);
-    }
-
-    pub(super) fn opened(&self, id: &str) -> Option<Arc<ReadyDownload>> {
-        self.opened.get(id).map(Arc::clone)
-    }
 }
-
-impl PreparedDownload {
-    pub(super) fn finish(self) -> Result<ReadyDownload, OpenError> {
-        if self.written != self.size {
-            return Err(OpenError::Invalid);
+impl Download {
+    pub(super) fn record(&mut self) -> Result<&mut Record> {
+        self.record.as_mut().ok_or(DownloadError::Missing)
+    }
+    pub(super) fn put(&mut self, task: Task) -> Result<Task> {
+        task.validate()?;
+        let mut record = self.record.clone().unwrap_or(Record {
+            task: task.clone(),
+            ranges: vec![],
+            complete: false,
+            importing: false,
+        });
+        if record.complete && (task.name != record.task.name || task.size != record.task.size) {
+            return Err(DownloadError::Invalid);
         }
-        self.file.sync_all().map_err(|_| OpenError::Storage)?;
-        drop(self.file);
-        let path = self.directory.path().join(self.name);
-        std::fs::rename(self.directory.path().join("download.part"), &path)
-            .map_err(|_| OpenError::Storage)?;
-        let modified = std::fs::metadata(&path)
-            .map_err(|_| OpenError::Storage)?
-            .modified()
-            .map_err(|_| OpenError::Storage)?;
-        Ok(ReadyDownload {
-            directory: self.directory,
-            path,
-            size: self.size,
-            modified,
-        })
+        record.task = task;
+        if record.task.ready() && !record.task.external() {
+            disk::finish(&self.directory, &mut record)?;
+        }
+        disk::persist(&self.directory, &record)?;
+        self.record = Some(record.clone());
+        Ok(record.task)
+    }
+    pub(super) fn reset(&mut self, task: Task, importing: bool) -> Result<Task> {
+        task.validate()?;
+        self.receiver = None;
+        self.record = Some(disk::reset(&self.directory, task.clone(), importing)?);
+        Ok(task)
+    }
+    pub(super) fn write(&mut self, offset: u64, bytes: &[u8]) -> Result<Task> {
+        let directory = self.directory.clone();
+        let record = self.record()?;
+        disk::write(&directory, record, offset, bytes)?;
+        Ok(record.task.clone())
     }
 }
-
-#[cfg(test)]
-#[path = "tests.rs"]
-mod tests;

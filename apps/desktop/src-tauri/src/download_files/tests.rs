@@ -1,85 +1,267 @@
-use super::*;
+use super::{
+    disk,
+    manifest::ManifestBuilder,
+    model::{DownloadError, Manifest, ManifestPage, Task, BLOCK_BYTES},
+    receiver::{Receiver, ReceiverKey},
+    storage::DownloadFileState,
+};
+use chacha20poly1305::{
+    aead::{Aead, Payload},
+    ChaCha20Poly1305, KeyInit, Nonce,
+};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
 
-#[test]
-fn rejects_paths_reserved_names_and_excessive_sizes() {
-    let mut files = DownloadFiles::default();
-    for name in [
-        "", ".", "..", "../x", "C:\\x", "a/b", "a:b", "CON", "nul.txt", "LPT1.log", "a.", "a ",
-    ] {
-        assert!(files.begin(name, 0).is_err(), "{name}");
+fn task(size: u64) -> Task {
+    serde_json::from_value(serde_json::json!({"id": Uuid::new_v4().to_string(), "name": "report.bin",
+        "size": size, "received": 0, "status": "downloading", "source": {}, "createdAt": 1, "message": ""})).unwrap()
+}
+fn manifest(bytes: &[u8]) -> ManifestBuilder {
+    let hashes: Vec<_> = bytes
+        .chunks(BLOCK_BYTES as usize)
+        .map(|b| hex::encode(Sha256::digest(b)))
+        .collect();
+    let file_hash = hex::encode(Sha256::digest(bytes));
+    let mut hash = Sha256::new();
+    hash.update(b"remote-ai:file-manifest:v1:sha256\0");
+    hash.update((bytes.len() as u64).to_be_bytes());
+    hash.update((BLOCK_BYTES as u32).to_be_bytes());
+    hash.update((hashes.len() as u32).to_be_bytes());
+    for block in &hashes {
+        hash.update(hex::decode(block).unwrap());
     }
-    assert!(files.begin("test.txt", MAX_FILE_BYTES + 1).is_err());
-    assert!(files.begin("报告.md", 0).is_ok());
-}
-
-#[test]
-fn publishes_exact_bytes_only_when_complete_and_cleans_up_on_drop() {
-    let mut files = DownloadFiles::default();
-    let id = files.begin("report.txt", 5).unwrap();
-    files.write(&id, b"hello").unwrap();
-    let download = Arc::new(files.take(&id).unwrap().finish().unwrap());
-    let path = download.path.clone();
-    assert_eq!(std::fs::read(&path).unwrap(), b"hello");
-    files.retain(id.clone(), download);
-    assert!(path.exists());
-    assert!(files.opened(&id).unwrap().is_valid());
-    drop(files);
-    assert!(!path.exists());
-}
-
-#[test]
-fn rejects_incomplete_oversized_and_unknown_writes_and_cancels_temporary_files() {
-    let mut files = DownloadFiles::default();
-    let id = files.begin("a.txt", 3).unwrap();
-    let directory = files.pending[&id].directory.path().to_owned();
-    assert!(files.write(&id, b"long").is_err());
-    assert!(files.write(&id, &vec![0; MAX_CHUNK_BYTES + 1]).is_err());
-    assert!(files.write("missing", b"a").is_err());
-    assert!(files.write(&id, b"").is_err());
-    files.write(&id, b"a").unwrap();
-    assert!(files.take(&id).unwrap().finish().is_err());
-    assert!(!directory.exists());
-    let id = files.begin("empty.txt", 0).unwrap();
-    assert!(files.take(&id).unwrap().finish().is_ok());
-    let id = files.begin("cancelled.txt", 1).unwrap();
-    let directory = files.pending[&id].directory.path().to_owned();
-    files.cancel(&id);
-    assert!(!directory.exists());
-}
-
-#[test]
-fn invalidates_deleted_truncated_and_same_length_modified_cached_files() {
-    let mut files = DownloadFiles::default();
-    let id = files.begin("report.txt", 5).unwrap();
-    files.write(&id, b"hello").unwrap();
-    let download = Arc::new(files.take(&id).unwrap().finish().unwrap());
-    files.retain(id.clone(), Arc::clone(&download));
-    assert!(files.opened(&id).unwrap().is_valid());
-    for bytes in [b"wrong".as_slice(), b"hi"] {
-        std::fs::write(&download.path, bytes).unwrap();
-        File::options()
-            .write(true)
-            .open(&download.path)
-            .unwrap()
-            .set_times(
-                std::fs::FileTimes::new()
-                    .set_modified(download.modified - std::time::Duration::from_secs(1)),
-            )
+    hash.update(hex::decode(&file_hash).unwrap());
+    let manifest_id = hex::encode(hash.finalize());
+    let value = Manifest {
+        version: 1,
+        algorithm: "sha256".into(),
+        manifest_id: manifest_id.clone(),
+        size: bytes.len() as u64,
+        block_size: BLOCK_BYTES,
+        block_count: hashes.len(),
+        file_hash,
+        source_version: "r1".into(),
+    };
+    let mut builder = ManifestBuilder::new(value).unwrap();
+    if !hashes.is_empty() {
+        builder
+            .page(ManifestPage {
+                manifest_id,
+                page: 0,
+                total_pages: 1,
+                hashes,
+            })
             .unwrap();
-        assert!(!files.opened(&id).unwrap().is_valid());
     }
-    std::fs::remove_file(&download.path).unwrap();
-    assert!(!files.opened(&id).unwrap().is_valid());
-    assert!(files.opened("unknown").is_none());
+    builder
+}
+#[test]
+fn completed_file_survives_restart_and_open_never_rehashes_or_copies() {
+    let root = tempfile::tempdir().unwrap();
+    let state = DownloadFileState::default();
+    let mut task = task(4);
+    let entry = state.get(root.path(), &task.id).unwrap();
+    let mut download = entry.lock().unwrap();
+    download.reset(task.clone(), false).unwrap();
+    download.write(0, b"test").unwrap();
+    task.manifest = Some(manifest(b"test").manifest);
+    task.status = "ready".into();
+    download.put(task.clone()).unwrap();
+    let path = disk::ready_path(&download.directory, download.record.as_ref().unwrap()).unwrap();
+    assert!(!download.directory.join("payload.part").exists());
+    drop(download);
+    drop(entry);
+    drop(state);
+    let restarted = DownloadFileState::default();
+    assert_eq!(restarted.list(root.path()).unwrap()[0].status, "ready");
+    // Opening a user-edited file is permitted; neither opening nor listing hashes its contents again.
+    std::fs::write(&path, b"edit").unwrap();
+    let entry = restarted.get(root.path(), &task.id).unwrap();
+    let download = entry.lock().unwrap();
+    assert_eq!(
+        disk::ready_path(&download.directory, download.record.as_ref().unwrap()).unwrap(),
+        path
+    );
+    assert_eq!(
+        std::fs::read_dir(path.parent().unwrap()).unwrap().count(),
+        1
+    );
+}
+#[test]
+fn holes_and_wrong_hash_cannot_become_ready() {
+    let root = tempfile::tempdir().unwrap();
+    let mut task = task(6);
+    let path = disk::directory(root.path(), &task.id).unwrap();
+    let mut record = disk::reset(&path, task.clone(), false).unwrap();
+    disk::write(&path, &mut record, 3, b"def").unwrap();
+    assert!(matches!(
+        disk::finish(&path, &mut record),
+        Err(DownloadError::Integrity)
+    ));
+    disk::write(&path, &mut record, 0, b"abc").unwrap();
+    task.manifest = Some(manifest(b"abcdef").manifest);
+    record.task = task;
+    std::fs::write(path.join("payload.part"), b"broken").unwrap();
+    assert!(matches!(
+        disk::finish(&path, &mut record),
+        Err(DownloadError::Integrity)
+    ));
+    assert!(!record.complete);
+    std::fs::write(path.join("payload.part"), b"abcdef").unwrap();
+    disk::finish(&path, &mut record).unwrap();
+}
+#[test]
+fn interrupted_rename_recovers_without_copying() {
+    let root = tempfile::tempdir().unwrap();
+    let task = task(4);
+    let path = disk::directory(root.path(), &task.id).unwrap();
+    let mut record = disk::reset(&path, task, false).unwrap();
+    disk::write(&path, &mut record, 0, b"test").unwrap();
+    std::fs::create_dir(path.join("files")).unwrap();
+    std::fs::rename(path.join("payload.part"), path.join("files/report.bin")).unwrap();
+    disk::finish(&path, &mut record).unwrap();
+    assert!(record.complete);
+}
+#[test]
+fn manifest_identity_is_authenticated() {
+    let mut builder = manifest(b"test");
+    builder.authenticate().unwrap();
+    builder.hashes[0][0] ^= 1;
+    assert!(matches!(
+        builder.authenticate(),
+        Err(DownloadError::Manifest)
+    ));
+}
+fn frame(
+    id: &str,
+    epoch: &str,
+    request: &str,
+    offset: u32,
+    sequence: u32,
+    bytes: &[u8],
+) -> Vec<u8> {
+    let mut header = vec![0x52, 0x41, 0x42, 0x31, 1, 1, 0, 72];
+    for value in [id, epoch, request] {
+        header.extend(Uuid::parse_str(value).unwrap().as_bytes());
+    }
+    for value in [0, offset, bytes.len() as u32, sequence] {
+        header.extend(value.to_be_bytes());
+    }
+    let mut nonce = [0; 12];
+    nonce[8..].copy_from_slice(&sequence.to_be_bytes());
+    let cipher = ChaCha20Poly1305::new_from_slice(&[7; 32]).unwrap();
+    let encrypted = cipher
+        .encrypt(
+            Nonce::from_slice(&nonce),
+            Payload {
+                msg: bytes,
+                aad: &header,
+            },
+        )
+        .unwrap();
+    header.extend(encrypted);
+    header
+}
+#[test]
+fn rust_decrypts_assembles_verifies_and_durably_acknowledges() {
+    let root = tempfile::tempdir().unwrap();
+    let task = task(4);
+    let path = disk::directory(root.path(), &task.id).unwrap();
+    let mut record = disk::reset(&path, task.clone(), false).unwrap();
+    let epoch = Uuid::new_v4().to_string();
+    let mut receiver = Receiver::new(
+        manifest(b"test"),
+        ReceiverKey {
+            key: vec![7; 32],
+            transfer_id: task.id.clone(),
+            epoch: epoch.clone(),
+        },
+    )
+    .unwrap();
+    let request = serde_json::to_value(receiver.next().unwrap().unwrap()).unwrap();
+    let request_id = request["requestId"].as_str().unwrap();
+    let first = frame(&task.id, &epoch, request_id, 0, 1, b"te");
+    assert!(
+        !receiver
+            .accept(&path, &mut record, &first)
+            .unwrap()
+            .complete
+    );
+    assert_eq!(disk::load(&path).unwrap().task.received, 0);
+    let second = frame(&task.id, &epoch, request_id, 2, 2, b"st");
+    assert!(
+        receiver
+            .accept(&path, &mut record, &second)
+            .unwrap()
+            .complete
+    );
+    assert_eq!(disk::load(&path).unwrap().task.received, 4);
+    assert!(receiver.next().unwrap().is_none());
+}
+#[test]
+fn restart_rejects_corrupt_partial_blocks() {
+    let root = tempfile::tempdir().unwrap();
+    let task = task(4);
+    let path = disk::directory(root.path(), &task.id).unwrap();
+    let mut record = disk::reset(&path, task.clone(), false).unwrap();
+    disk::write(&path, &mut record, 0, b"oops").unwrap();
+    let mut receiver = Receiver::new(
+        manifest(b"test"),
+        ReceiverKey {
+            key: vec![7; 32],
+            transfer_id: task.id,
+            epoch: Uuid::new_v4().to_string(),
+        },
+    )
+    .unwrap();
+    receiver.restore(&path, &mut record).unwrap();
+    assert_eq!(record.task.received, 0);
+    assert!(receiver.next().unwrap().is_some());
 }
 
 #[test]
-fn supports_bounded_binary_chunks_without_changing_bytes() {
-    let bytes = vec![7; MAX_CHUNK_BYTES];
-    let mut files = DownloadFiles::default();
-    let id = files.begin("large.bin", bytes.len() as u64).unwrap();
-    files.write(&id, &bytes).unwrap();
-    let download = files.take(&id).unwrap().finish().unwrap();
-    assert!(download.is_valid());
-    assert_eq!(std::fs::read(&download.path).unwrap(), bytes);
+fn malformed_or_replayed_ciphertext_never_advances_the_checkpoint() {
+    for failure in ["tag", "offset", "replay"] {
+        let root = tempfile::tempdir().unwrap();
+        let task = task(4);
+        let path = disk::directory(root.path(), &task.id).unwrap();
+        let mut record = disk::reset(&path, task.clone(), false).unwrap();
+        let epoch = Uuid::new_v4().to_string();
+        let mut receiver = Receiver::new(
+            manifest(b"test"),
+            ReceiverKey {
+                key: vec![7; 32],
+                transfer_id: task.id.clone(),
+                epoch: epoch.clone(),
+            },
+        )
+        .unwrap();
+        let request = serde_json::to_value(receiver.next().unwrap().unwrap()).unwrap();
+        let request_id = request["requestId"].as_str().unwrap();
+        let first = frame(&task.id, &epoch, request_id, 0, 1, b"te");
+        receiver.accept(&path, &mut record, &first).unwrap();
+        let offset = if failure == "offset" { 1 } else { 2 };
+        let sequence = if failure == "replay" { 1 } else { 2 };
+        let mut invalid = frame(&task.id, &epoch, request_id, offset, sequence, b"st");
+        if failure == "tag" {
+            *invalid.last_mut().unwrap() ^= 1;
+        }
+        assert!(receiver.accept(&path, &mut record, &invalid).is_err());
+        assert_eq!(disk::load(&path).unwrap().task.received, 0);
+        assert!(!record.complete);
+    }
+}
+#[test]
+fn untrusted_names_and_oversized_writes_are_rejected() {
+    for name in ["../escape", "NUL.txt", "trailing.", "a:b", ""] {
+        let mut task = task(4);
+        task.name = name.into();
+        assert!(task.validate().is_err());
+    }
+    let root = tempfile::tempdir().unwrap();
+    let task = task(4);
+    let path = disk::directory(root.path(), &task.id).unwrap();
+    let mut record = disk::reset(&path, task, false).unwrap();
+    assert!(disk::write(&path, &mut record, 3, b"too long").is_err());
+    assert_eq!(disk::load(&path).unwrap().task.received, 0);
 }

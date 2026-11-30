@@ -1,37 +1,52 @@
-use tauri::{ipc::InvokeBody, Manager};
-
 use super::{
-    storage::{OpenError, MAX_CHUNK_BYTES},
+    model::{DownloadError, MAX_WRITE_BYTES},
+    receiver::Receipt,
     DownloadFileState,
 };
+use tauri::{ipc::InvokeBody, Manager};
 
 #[tauri::command]
 pub(crate) async fn download_file_write(
     app: tauri::AppHandle,
     request: tauri::ipc::Request<'_>,
-) -> Result<(), String> {
+) -> Result<Receipt, String> {
     let InvokeBody::Raw(bytes) = request.body() else {
-        return Err(OpenError::Invalid.to_string());
+        return Err(DownloadError::Invalid.to_string());
     };
-    if bytes.is_empty() || bytes.len() > MAX_CHUNK_BYTES {
-        return Err(OpenError::Invalid.to_string());
+    if bytes.is_empty() || bytes.len() > MAX_WRITE_BYTES {
+        return Err(DownloadError::Invalid.to_string());
     }
-    let id = request
-        .headers()
-        .get("x-download-id")
-        .and_then(|value| value.to_str().ok())
-        .filter(|value| uuid::Uuid::parse_str(value).is_ok())
-        .ok_or_else(|| OpenError::Invalid.to_string())?
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok());
+    let id = header("x-download-id")
+        .filter(|id| !id.is_empty() && id.len() <= 256)
+        .ok_or_else(|| DownloadError::Invalid.to_string())?
         .to_owned();
+    let offset = header("x-download-offset")
+        .map(str::parse::<u64>)
+        .transpose()
+        .map_err(|_| DownloadError::Invalid.to_string())?;
     let bytes = bytes.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        app.state::<DownloadFileState>()
-            .0
-            .lock()
-            .map_err(|_| OpenError::Storage)?
-            .write(&id, &bytes)
+        let entry = app
+            .state::<DownloadFileState>()
+            .get(&super::root(&app)?, &id)?;
+        let mut download = entry.lock().map_err(|_| DownloadError::Storage)?;
+        if let Some(offset) = offset {
+            let task = download.write(offset, &bytes)?;
+            return Ok(Receipt {
+                complete: true,
+                received: task.received,
+            });
+        }
+        let mut receiver = download.receiver.take().ok_or(DownloadError::Invalid)?;
+        let directory = download.directory.clone();
+        let receipt = receiver.accept_batch(&directory, download.record()?, &bytes);
+        if receipt.is_ok() {
+            download.receiver = Some(receiver);
+        }
+        receipt
     })
     .await
-    .map_err(|_| OpenError::Storage.to_string())?
-    .map_err(|error| error.to_string())
+    .map_err(|_| DownloadError::Storage.to_string())?
+    .map_err(|error: DownloadError| error.to_string())
 }

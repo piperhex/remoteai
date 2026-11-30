@@ -1,5 +1,6 @@
 import React from "react";
 import './nativeRtc/install';
+import './downloads/installNativeDownloads';
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { isDesktopApp } from '../../../shared/platform/localBackend';
