@@ -10,7 +10,7 @@ import type { ProjectBrowserRequest } from '../../../shared/project-browser/prot
 import { guiApi } from '../../../shared/conversation/api';
 import { displayText } from '../../../shared/localization/uiText';
 import { applyThemeMode } from '../src/utils/themeMode';
-import { browserRoot, savedFiles, causeConflict, seedLargeDirectory,
+import { browserRoot, savedFiles, causeConflict, seedLargeDirectory, seedNpmScripts,
   seedLargeText } from './project-browser-fixture';
 import { ProjectBrowser } from '../../../shared/project-browser/ProjectBrowser';
 import type { BrowserHost } from '../../../shared/project-browser/entryActions';
@@ -40,7 +40,7 @@ function fixtureRequest<T>(request: object): Promise<T> {
 }
 const client = createGuiToolsClient(fixtureRequest);
 guiApi.request = fixtureRequest;
-Object.assign(window, { savedFiles, causeConflict, setPreviewFiles, previewReads });
+Object.assign(window, { savedFiles, causeConflict, setPreviewFiles, previewReads, seedNpmScripts });
 const browserActions: { path: string; action: string }[] = [];
 const fixtureHost: BrowserHost = {
   copyPath: async path => { browserActions.push({ path, action: 'copyPath' }); },
