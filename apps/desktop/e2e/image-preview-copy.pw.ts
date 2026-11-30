@@ -97,25 +97,16 @@ for (const mode of ['local', 'remote', 'web']) {
   });
 }
 
-test('the browser can target the displayed image when clipboard APIs are unavailable', async ({ page }) => {
+test('the browser offers an image download when clipboard APIs are unavailable', async ({ page }) => {
   await page.addInitScript(() => Object.defineProperty(window, 'ClipboardItem', { value: undefined }));
   await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
   await page.goto('/e2e/image-viewer-drag-harness.html?mode=web', { waitUntil: 'domcontentloaded' });
   await page.getByRole('button', { name: '放大查看：拖动测试', exact: true }).click();
-  const image = page.locator('.cs-image-browser-menu img');
-  await expect(image).toBeVisible();
-  await image.evaluate(node => document.addEventListener('contextmenu', event => {
-    node.dataset.imageMenu = String(event.target === node && !event.defaultPrevented);
-  }));
-  await image.click({ button: 'right' });
-  await expect(image).toHaveAttribute('data-image-menu', 'true');
-  await image.evaluate(node => document.addEventListener('pointerdown', event => {
-    node.dataset.imageTouch = String(event.target === node && !event.defaultPrevented);
-  }, { once: true }));
-  const session = await page.context().newCDPSession(page);
-  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, configuration: 'mobile' });
-  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 480, y: 320 }] });
-  await expect(image).toHaveAttribute('data-image-touch', 'true');
-  await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  await session.detach();
+  await page.locator('.cs-image-stage').click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '复制图片', exact: true }).click();
+  await expect(page.getByText('图片暂时无法复制到剪贴板，可以下载后使用。')).toBeVisible();
+  await page.locator('.cs-image-stage').click({ button: 'right' });
+  const downloaded = page.waitForEvent('download');
+  await page.getByRole('menuitem', { name: '下载图片', exact: true }).click();
+  expect((await downloaded).suggestedFilename()).toBe('image.png');
 });

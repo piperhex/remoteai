@@ -42,13 +42,20 @@ for (const mode of ['local', 'remote', 'web']) {
     const start = prompt.length + text.indexOf(selected);
     await selectColumns(page, start, start + selected.length * 2);
     await panel.screenshot({ path: info.outputPath(`${mode}-selected.png`) });
-    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
-      writeText: () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')),
-    } }));
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+        writeText: () => Promise.reject(new DOMException('Permission denied', 'NotAllowedError')),
+      } });
+      const original = document.execCommand.bind(document);
+      document.addEventListener('restore-test-copy', () => { document.execCommand = original; }, { once: true });
+      document.execCommand = () => false;
+    });
     await screen.click({ button: 'right' });
     await expect(panel.getByRole('status')).toHaveText('复制失败，请重试。');
     await panel.screenshot({ path: info.outputPath(`${mode}-copy-denied.png`) });
-    await page.evaluate(() => Reflect.deleteProperty(navigator, 'clipboard'));
+    await page.evaluate(() => {
+      Reflect.deleteProperty(navigator, 'clipboard'); document.dispatchEvent(new Event('restore-test-copy'));
+    });
     await screen.click({ button: 'right' });
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(selected);
     await expect(panel.locator('.xterm-selection > div')).toHaveCount(0);
@@ -93,7 +100,11 @@ test('clipboard gestures preserve bracketed paste, report unavailable clipboard 
     await expect(page.locator('.xterm-rows')).toContainText('1000l');
     await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { value: undefined }));
     await screen.click({ button: 'right' });
-    await expect(page.getByRole('status')).toHaveText('无法粘贴，请重试。');
+    const dialog = page.getByRole('dialog', { name: '粘贴', exact: true });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('textbox').fill('manual paste');
+    await dialog.getByRole('button', { name: '粘贴', exact: true }).click();
+    await expect.poll(async () => (await writes()).at(-1)).toBe('\x1b[200~manual paste\x1b[201~');
   });
 
 test('a pending clipboard read cannot paste into a hidden terminal', async ({ page }) => {

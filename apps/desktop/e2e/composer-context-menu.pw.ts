@@ -3,7 +3,6 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 const labels = ['撤销', '重做', '剪切', '复制', '粘贴', '删除', '全选'];
 const menu = (page: Page) => page.getByRole('menu', { name: '文本操作' });
 const action = (page: Page, name: string) => menu(page).getByRole('menuitem', { name, exact: true });
-const webURL = process.env.COMPOSER_TEST_WEB_URL ?? 'http://127.0.0.1:1486/web/';
 test.setTimeout(120_000);
 test.use({ actionTimeout: 15_000 });
 
@@ -47,7 +46,8 @@ async function screenshot(page: Page, name: string) {
 
 for (const mode of ['local', 'remote', 'web']) {
   test.describe(mode, () => {
-    test.beforeEach(async ({ page, context }) => {
+    test.beforeEach(async ({ page, context }, info) => {
+      const webURL = info.project.metadata.webURL ?? process.env.COMPOSER_TEST_WEB_URL ?? 'http://127.0.0.1:1486/web/';
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await page.setViewportSize({ width: 1280, height: 900 });
       await page.route('https://fonts.googleapis.com/**', route => route.abort());
@@ -130,10 +130,14 @@ for (const mode of ['local', 'remote', 'web']) {
       await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true,
         value: { read: async () => { throw new DOMException('Denied', 'NotAllowedError'); } } }));
       await open(page, input); await action(page, '粘贴').click();
-      await expect(page.getByRole('alert')).toHaveText('无法读取剪贴板，请使用粘贴快捷键。');
-      expect((await page.getByRole('alert').boundingBox())!.width).toBeLessThanOrEqual(400);
-      await screenshot(page, `composer-menu-${mode}-denied-dark`);
-      await page.keyboard.press('Escape'); await expect(menu(page)).toBeHidden();
+      const dialog = page.getByRole('dialog', { name: '粘贴', exact: true });
+      await expect(dialog).toBeVisible();
+      expect((await dialog.boundingBox())!.width).toBeLessThanOrEqual(400);
+      await dialog.getByRole('textbox').fill('手动粘贴');
+      await page.screenshot({ path: `../../.codex-tmp/composer-menu-${mode}-denied-dark.png` });
+      await dialog.getByRole('button', { name: '粘贴', exact: true }).click();
+      await expect.poll(() => text(input)).toBe('手动粘贴');
+      await expect(input).toBeFocused();
     });
 
     test('dismissed clipboard reads cannot replace a newer draft', async ({ page }) => {

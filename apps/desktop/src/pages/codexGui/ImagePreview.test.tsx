@@ -133,7 +133,7 @@ it("never offers a copy of the gallery placeholder or an undecoded image", async
   expect(Menu.new).not.toHaveBeenCalled();
 });
 
-it("does not capture right-button drags and preserves browser context menus", async () => {
+it("does not capture right-button drags and offers browser copy and download for local image bytes", async () => {
   await render();
   const stage = container.querySelector(".cs-image-stage") as HTMLDivElement;
   const capture = vi.fn();
@@ -142,6 +142,17 @@ it("does not capture right-button drags and preserves browser context menus", as
   expect(capture).not.toHaveBeenCalled();
   vi.mocked(isTauri).mockReturnValue(false);
   await render();
+  expect((await openMenu()).defaultPrevented).toBe(true);
+  expect([...document.querySelectorAll('[role="menuitem"]')].map(item => item.textContent))
+    .toEqual(['复制图片', '下载图片']);
+  expect(Menu.new).not.toHaveBeenCalled();
+});
+
+it('preserves native browser actions for externally hosted images without invoking desktop actions', async () => {
+  vi.mocked(isTauri).mockReturnValue(false);
+  const external = 'https://images.example.invalid/picture.png';
+  await render(async () => external, external);
   expect((await openMenu()).defaultPrevented).toBe(false);
   expect(Menu.new).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
 });

@@ -1,3 +1,5 @@
+import { reportCopyFailure } from '../../../../../shared/clipboardMessage';
+import { copyText } from '../../../../../shared/clipboard';
 import { Button } from "antd";
 import { Check, Copy, RefreshCw } from "lucide-react";
 import { useState } from "react";
@@ -26,11 +28,12 @@ function CopyableExpandedDetail({ value, masked, label, t }: {
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), COPY_FEEDBACK_DURATION_MS);
     } catch {
       setCopied(false);
+      reportCopyFailure();
     }
   };
 

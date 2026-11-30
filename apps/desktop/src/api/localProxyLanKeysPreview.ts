@@ -1,3 +1,4 @@
+import { copyText } from '../../../../shared/clipboard';
 import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import type { LocalProxyLanApiKey, LocalProxyLanApiKeyInput } from "../types";
 import { DEFAULT_USAGE_REVIEW_THRESHOLD, unconfirmedRequests, usageReviewThreshold } from "./localProxyLanUsage";
@@ -71,7 +72,7 @@ export async function previewCopyLocalProxyLanApiKey(id?: string): Promise<void>
   const keys = readKeys();
   const key = id ? keys.find((entry) => entry.id === id) : keys.find((entry) => entry.enabled);
   if (!key) throw new Error("Key not found");
-  await navigator.clipboard.writeText(key.apiKey);
+  await copyText(key.apiKey);
 }
 
 export function previewSetLegacyLanApiKey(apiKey: string): void {

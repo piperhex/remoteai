@@ -1,3 +1,5 @@
+import { copyText } from '../../../../../shared/clipboard';
+import { reportCopyFailure } from '../../../../../shared/clipboardMessage';
 import { useEffect, useMemo, useState } from "react";
 import { Button, Empty, Input, Select } from "antd";
 import { Plus, Search } from "lucide-react";
@@ -67,9 +69,11 @@ export function TotpManager({ boundEntries = [], manager, t }: TotpManagerProps)
   const copyCode = async (entry: TotpEntry) => {
     const code = codes[entry.id];
     if (!code) return;
-    await navigator.clipboard.writeText(code);
-    setCopiedId(entry.id);
-    window.setTimeout(() => setCopiedId((current) => current === entry.id ? null : current), 1_800);
+    try {
+      await copyText(code);
+      setCopiedId(entry.id);
+      window.setTimeout(() => setCopiedId((current) => current === entry.id ? null : current), 1_800);
+    } catch { setCopiedId(null); reportCopyFailure(); }
   };
 
   return (

@@ -1,3 +1,4 @@
+import { copyText } from '../../../../../../shared/clipboard';
 import { useState } from "react";
 import { Check, Copy, ExternalLink, FolderOpen } from "lucide-react";
 import type { ChromePluginAction } from "../../../api/chromePlugin";
@@ -19,7 +20,7 @@ function ExtensionDirectory({ path }: { path: string }) {
     setCopied(false);
     setCopyFailed(false);
     try {
-      await navigator.clipboard.writeText(path);
+      await copyText(path);
       setCopied(true);
     } catch {
       setCopyFailed(true);

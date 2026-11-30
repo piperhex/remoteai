@@ -1,3 +1,5 @@
+import { reportCopyFailure } from '../../../../../../shared/clipboardMessage';
+import { copyText } from '../../../../../../shared/clipboard';
 import { useSelectedCodexHome } from "../../../components/CodexHomeScope";
 import { Checkbox, Dropdown, Spin } from "antd";
 import {
@@ -61,7 +63,7 @@ function SessionRow(props: SessionRowProps) {
   const { thread, selected, stats, language, text, query, toggle, notify, reportError, migrate } = props;
   const openPath = (key: string) => {
     if (key === "copy") {
-      void navigator.clipboard.writeText(thread.sessionId).then(() => notify(text.copyId));
+      void copyText(thread.sessionId).then(() => notify(text.copyId)).catch(reportCopyFailure);
       return;
     }
     void openCodexThreadPath(thread.sessionId, key === "folder", homeId).catch(reportError);

@@ -1,3 +1,5 @@
+import { reportCopyFailure } from '../../../../../shared/clipboardMessage';
+import { copyText } from '../../../../../shared/clipboard';
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, DatePicker, Input, Spin } from "antd";
 import dayjs from "dayjs";
@@ -29,11 +31,12 @@ function CopyableAccountField({ children, label, value, t }: {
   const copy = async () => {
     if (!value) return;
     try {
-      await navigator.clipboard.writeText(value);
+      await copyText(value);
       setCopied(true);
       window.setTimeout(() => setCopied(false), COPY_FEEDBACK_DURATION_MS);
     } catch {
       setCopied(false);
+      reportCopyFailure();
     }
   };
 

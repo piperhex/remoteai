@@ -1,3 +1,5 @@
+import { reportCopyFailure } from '../../../../../../shared/clipboardMessage';
+import { copyText } from '../../../../../../shared/clipboard';
 import inlineCopy from '@remoteai/i18n/copy/inline/desktop/components/accounts/AccountTableParts/index';
 import { interpolate as interpolateCopy } from '@remoteai/i18n';
 import { uiText } from "../../../../../../shared/localization/uiText";
@@ -67,12 +69,13 @@ export function CopyableAccountEmail({ email, displayEmail, t }: {
 
   const copyEmail = async () => {
     try {
-      await navigator.clipboard.writeText(email);
+      await copyText(email);
       setCopied(true);
       if (resetTimer.current !== null) window.clearTimeout(resetTimer.current);
       resetTimer.current = window.setTimeout(() => setCopied(false), EMAIL_COPY_FEEDBACK_DURATION_MS);
     } catch {
       setCopied(false);
+      reportCopyFailure();
     }
   };
 

@@ -1,3 +1,5 @@
+import { reportCopyFailure } from '../../../../../shared/clipboardMessage';
+import { copyText } from '../../../../../shared/clipboard';
 import { Progress } from "antd";
 import { Check, Copy } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -78,11 +80,12 @@ export function AccountTotpPreview({
   const copyCode = async () => {
     if (!code) return;
     try {
-      await navigator.clipboard.writeText(code);
+      await copyText(code);
       setCopied(true);
       window.setTimeout(() => setCopied(false), COPY_FEEDBACK_DURATION_MS);
     } catch {
       setCopied(false);
+      reportCopyFailure();
     }
   };
 
