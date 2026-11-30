@@ -34,6 +34,23 @@ pub(super) struct Lifecycle {
     pub bulk_events: Option<Channel<tauri::ipc::Response>>,
     pub port_streams: Arc<crate::port_mapping::State>,
 }
+
+impl Lifecycle {
+    fn stopped(&self, config: &Config) -> Option<u16> {
+        if self.cancelled.load(Ordering::Acquire) {
+            return Some(1000);
+        }
+        if !self
+            .configs
+            .borrow()
+            .as_ref()
+            .is_some_and(|current| config.same_owner(current))
+        {
+            return Some(4001);
+        }
+        None
+    }
+}
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(60);
@@ -71,17 +88,12 @@ fn connect(
     if !request.matches(&config) {
         return Ok(4001);
     }
-    let mut socket = dial(&config.websocket_url)?;
-    if life.cancelled.load(Ordering::Acquire) {
-        return Ok(1000);
+    if let Some(code) = life.stopped(&config) {
+        return Ok(code);
     }
-    if !life
-        .configs
-        .borrow()
-        .as_ref()
-        .is_some_and(|current| config.same_owner(current))
-    {
-        return Ok(4001);
+    let mut socket = dial(&config.websocket_url)?;
+    if let Some(code) = life.stopped(&config) {
+        return Ok(code);
     }
     socket
         .send(Message::Text(

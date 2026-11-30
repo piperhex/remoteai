@@ -18,6 +18,12 @@ mod bulk_runtime_tests;
 #[path = "client_file_tests.rs"]
 mod file_tests;
 
+#[path = "client_lifecycle_tests.rs"]
+mod lifecycle_tests;
+
+#[path = "client_dial_capacity_tests.rs"]
+mod dial_capacity_tests;
+
 fn request() -> OpenRequest {
     OpenRequest {
         client_id: uuid::Uuid::new_v4().to_string(),

@@ -26,9 +26,12 @@ fn connect_file(
     life: Lifecycle,
 ) -> Result<u16, ChatError> {
     let config = life.configs.borrow().clone().ok_or(ChatError::Transport)?;
+    if let Some(code) = life.stopped(&config) {
+        return Ok(code);
+    }
     let mut socket = dial(&format!("{}?channel=file", config.websocket_url))?;
-    if life.cancelled.load(Ordering::Acquire) {
-        return Ok(1000);
+    if let Some(code) = life.stopped(&config) {
+        return Ok(code);
     }
     socket.send(Message::Text(serde_json::json!({
         "type": "file-relay-authenticate", "sessionId": request.session_id, "ticket": request.ticket,

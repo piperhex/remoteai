@@ -8,7 +8,7 @@ use std::{
 
 use serde::Deserialize;
 use tauri::{ipc::Channel, AppHandle, Manager, Webview};
-use tokio::sync::{mpsc, watch, Mutex};
+use tokio::sync::{mpsc, watch, Mutex, Semaphore};
 
 use super::{bridge::Batch, config::Config, protocol::Outgoing, ClientRequest};
 
@@ -102,22 +102,35 @@ struct ConnectionHandle {
     commands: mpsc::Sender<ClientCommand>,
 }
 
-#[derive(Default)]
-struct ClientConnections(HashMap<String, ConnectionHandle>);
+struct ClientConnections {
+    handles: HashMap<String, ConnectionHandle>,
+    workers: Arc<Semaphore>,
+}
+
+impl Default for ClientConnections {
+    fn default() -> Self {
+        Self {
+            handles: HashMap::new(),
+            workers: Arc::new(Semaphore::new(MAX_CLIENT_CONNECTIONS)),
+        }
+    }
+}
 
 impl ClientConnections {
     fn insert(&mut self, client_id: String, handle: ConnectionHandle) {
-        if let Some(previous) = self.0.insert(client_id, handle) {
+        if let Some(previous) = self.handles.insert(client_id, handle) {
             previous.cancelled.store(true, Ordering::Release);
         }
     }
 
     fn sender(&self, client_id: &str) -> Option<mpsc::Sender<ClientCommand>> {
-        self.0.get(client_id).map(|handle| handle.commands.clone())
+        self.handles
+            .get(client_id)
+            .map(|handle| handle.commands.clone())
     }
 
     fn close(&mut self, client_id: &str) {
-        if let Some(previous) = self.0.remove(client_id) {
+        if let Some(previous) = self.handles.remove(client_id) {
             previous.cancelled.store(true, Ordering::Release);
         }
     }
@@ -125,11 +138,11 @@ impl ClientConnections {
     fn finished(&mut self, client_id: &str, cancelled: &Arc<AtomicBool>) {
         // An old worker must never remove a replacement with the same client ID.
         if self
-            .0
+            .handles
             .get(client_id)
             .is_some_and(|handle| Arc::ptr_eq(&handle.cancelled, cancelled))
         {
-            self.0.remove(client_id);
+            self.handles.remove(client_id);
         }
     }
 }
@@ -137,6 +150,43 @@ impl ClientConnections {
 struct ClientState {
     connections: Arc<Mutex<ClientConnections>>,
     configs: watch::Receiver<Option<Config>>,
+}
+
+async fn spawn_worker(
+    connections: Arc<Mutex<ClientConnections>>,
+    client_id: String,
+    handle: ConnectionHandle,
+    run: impl FnOnce() + Send + 'static,
+) -> Result<(), String> {
+    let cancelled = handle.cancelled.clone();
+    let mut guard = connections.lock().await;
+    // Closing/replacing a handle does not stop an in-flight blocking dial. Hold its
+    // slot until the worker actually exits, including chat and independent file workers.
+    let slot = guard
+        .workers
+        .clone()
+        .try_acquire_owned()
+        .map_err(|_| UNAVAILABLE)?;
+    guard.insert(client_id.clone(), handle);
+    drop(guard);
+    let registry = connections.clone();
+    let worker_id = client_id.clone();
+    let worker_cancelled = cancelled.clone();
+    if std::thread::Builder::new()
+        .name("remote-chat-client".into())
+        .spawn(move || {
+            let _slot = slot;
+            run();
+            registry
+                .blocking_lock()
+                .finished(&worker_id, &worker_cancelled);
+        })
+        .is_err()
+    {
+        connections.lock().await.finished(&client_id, &cancelled);
+        return Err(UNAVAILABLE.into());
+    }
+    Ok(())
 }
 
 #[derive(Deserialize)]
@@ -178,19 +228,10 @@ async fn open_file(
     let state = app.try_state::<ClientState>().ok_or(UNAVAILABLE)?;
     let (commands, receiver) = mpsc::channel(super::protocol::COMMAND_LIMIT);
     let cancelled = Arc::new(AtomicBool::new(false));
-    let connections = state.connections.clone();
-    let mut guard = connections.lock().await;
-    if guard.0.len() >= MAX_CLIENT_CONNECTIONS {
-        return Err(UNAVAILABLE.into());
-    }
-    guard.insert(
-        request.client_id.clone(),
-        ConnectionHandle {
-            cancelled: cancelled.clone(),
-            commands,
-        },
-    );
-    drop(guard);
+    let handle = ConnectionHandle {
+        cancelled: cancelled.clone(),
+        commands,
+    };
     let life = super::client_runtime::Lifecycle {
         configs: state.configs.clone(),
         cancelled: cancelled.clone(),
@@ -201,12 +242,15 @@ async fn open_file(
             .inner()
             .clone(),
     };
-    std::thread::spawn(move || {
-        let client_id = request.client_id.clone();
-        super::client_runtime::run_file(request, events, receiver, life);
-        connections.blocking_lock().finished(&client_id, &cancelled);
-    });
-    Ok(())
+    spawn_worker(
+        state.connections.clone(),
+        request.client_id.clone(),
+        handle,
+        move || {
+            super::client_runtime::run_file(request, events, receiver, life);
+        },
+    )
+    .await
 }
 
 pub(super) fn require_main(window: &Webview) -> Result<(), String> {
@@ -245,20 +289,13 @@ async fn open_remote(
         commands,
     };
     let client_id = request.client_id.clone();
-    let connections = state.connections.clone();
-    let mut guard = connections.lock().await;
-    if guard.0.len() >= MAX_CLIENT_CONNECTIONS {
-        return Err(UNAVAILABLE.into());
-    }
-    guard.insert(client_id.clone(), handle);
-    drop(guard);
     let configs = state.configs.clone();
     let tcp_authority = app.state::<super::tcp::State>().client_authority.clone();
     let port_streams = app
         .state::<Arc<crate::port_mapping::State>>()
         .inner()
         .clone();
-    std::thread::spawn(move || {
+    spawn_worker(state.connections.clone(), client_id, handle, move || {
         super::client_runtime::run(
             request,
             events,
@@ -271,9 +308,8 @@ async fn open_remote(
                 port_streams,
             },
         );
-        connections.blocking_lock().finished(&client_id, &cancelled);
-    });
-    Ok(())
+    })
+    .await
 }
 
 pub(super) async fn submit(

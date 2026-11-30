@@ -16,6 +16,10 @@ struct Entry {
     _slot: OwnedSemaphorePermit,
 }
 
+#[cfg(test)]
+#[path = "state_tests.rs"]
+mod tests;
+
 pub(super) struct Registry {
     started: Instant,
     entries: Mutex<HashMap<String, Arc<Entry>>>,
