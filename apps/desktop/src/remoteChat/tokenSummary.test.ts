@@ -10,7 +10,7 @@ import { QUOTA_HISTORY_FORMAT } from '../../../../shared/remote-chat/tokenSummar
 import { invalidateTokenQueries } from '../../../../shared/token-usage/queryCache';
 import type { RpcRequest } from '../../../../shared/remote-chat/protocol';
 
-vi.mock('../api/backend', () => ({ isDesktopApp: true, isHostedWebApp: false,
+vi.mock('../api/backend', () => ({ hasLocalBackend: true, isDesktopApp: true, isHostedWebApp: false,
   loadAppSettings: vi.fn(), loadTokenUsageEntries: vi.fn(),
   loadDailyTokenUsage: vi.fn(), loadTokenUsageBreakdown: vi.fn(), loadAccountQuotaHistory: vi.fn(), invoke: vi.fn() }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));

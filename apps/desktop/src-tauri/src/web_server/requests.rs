@@ -1,4 +1,12 @@
 fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity) {
+    if request.url().starts_with(file_transfers::PATH_PREFIX) {
+        file_transfers::handle(app, request, &security);
+        return;
+    }
+    if request.url().split('?').next() == Some(hosted_streams::PATH) {
+        hosted_streams::handle(app, request, &security);
+        return;
+    }
     if request.url().starts_with("/browser-home/site/") {
         crate::browser_home::respond_hosted(&app, request);
         return;
@@ -87,7 +95,7 @@ fn handle_invoke_request(app: AppHandle, mut request: Request, security: &WebReq
     let direct_upload = request.headers().iter().any(|header| {
         header.field.equiv("X-Codex-Chat-Transfer") && header.value.as_str() == "direct"
     });
-    let max_body_bytes = if direct_upload {
+    let policy_body_bytes = if direct_upload {
         usize::MAX
     } else {
         match app.state::<crate::codex_gui::GuiState>().upload_policy.snapshot() {
@@ -98,6 +106,7 @@ fn handle_invoke_request(app: AppHandle, mut request: Request, security: &WebReq
             }
         }
     };
+    let max_body_bytes = request_limits::read_limit(policy_body_bytes);
     if request
         .body_length()
         .is_some_and(|length| length > max_body_bytes)
@@ -111,7 +120,11 @@ fn handle_invoke_request(app: AppHandle, mut request: Request, security: &WebReq
         .as_reader()
         .take(max_body_bytes.saturating_add(1) as u64)
         .read_to_string(&mut body);
-    if read_result.is_err() || body.len() > max_body_bytes {
+    if body.len() > max_body_bytes {
+        respond_text(request, StatusCode(413), "Request body is too large");
+        return;
+    }
+    if read_result.is_err() {
         respond_text(request, StatusCode(400), "Could not read the request body");
         return;
     }
@@ -126,6 +139,10 @@ fn handle_invoke_request(app: AppHandle, mut request: Request, security: &WebReq
             return;
         }
     };
+    if body.len() > request_limits::command_limit(&invocation.command, policy_body_bytes) {
+        respond_text(request, StatusCode(413), "Request body is too large");
+        return;
+    }
     let response = match dispatch_command(app, &invocation.command, invocation.args) {
         Ok(result) => WebInvokeResponse {
             ok: true,

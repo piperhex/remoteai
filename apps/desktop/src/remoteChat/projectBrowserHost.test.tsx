@@ -9,7 +9,10 @@ import { fileApi } from '../../../../shared/conversation/fileApi';
 import { terminalDirectory } from '../../../../shared/project-browser/terminalDirectory';
 
 const platform = vi.hoisted(() => ({ desktop: true }));
-vi.mock('../api/backend', () => ({ get isDesktopApp() { return platform.desktop; } }));
+vi.mock('../api/backend', () => ({
+  get isDesktopApp() { return platform.desktop; }, get hasLocalBackend() { return platform.desktop; },
+  isHostedWebApp: false,
+}));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn() } }));
 vi.mock('../../../../shared/conversation/fileApi', () => ({ fileApi: { perform: vi.fn() } }));

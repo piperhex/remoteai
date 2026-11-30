@@ -11,6 +11,7 @@ const AUTHORIZATION_BEARER_PREFIX: &str = "bearer ";
 #[derive(Clone)]
 struct WebRequestSecurity {
     lan_api_key: Option<Arc<str>>,
+    public_origin: Option<Arc<str>>,
 }
 
 impl WebRequestSecurity {
@@ -18,21 +19,23 @@ impl WebRequestSecurity {
         if configuration.listen_on_all_interfaces && configuration.lan_api_key.is_none() {
             return Err("LAN access requires an API key".to_string());
         }
+        let public_origin = configured_public_origin(std::env::var("REMOTEAI_WEB_PUBLIC_ORIGIN").ok())?;
+        if public_origin.is_some() && configuration.lan_api_key.is_none() {
+            return Err("HTTPS proxy access requires enabling LAN access and its access key".into());
+        }
         Ok(Self {
             lan_api_key: configuration.lan_api_key.as_deref().map(Arc::from),
+            public_origin: public_origin.map(Arc::from),
         })
     }
 
     // The access key grants the same administration rights as local access.
     fn authorize(&self, request: &Request) -> Result<(), StatusCode> {
         // Sandboxed file previews have an opaque Origin, even on the host computer.
-        if !same_origin_request(request) {
+        if !self.same_origin_request(request) {
             return Err(StatusCode(403));
         }
-        if request
-            .remote_addr()
-            .is_some_and(|address| address.ip().is_loopback())
-        {
+        if self.public_origin.is_none() && direct_loopback_request(request) {
             return Ok(());
         }
         let expected = self.lan_api_key.as_deref().ok_or(StatusCode(401))?;
@@ -40,6 +43,47 @@ impl WebRequestSecurity {
             .then_some(())
             .ok_or(StatusCode(401))
     }
+
+    fn same_origin_request(&self, request: &Request) -> bool {
+        let origin = request_header(request, "Origin");
+        if let (Some(configured), Some(origin)) = (self.public_origin.as_deref(), origin) {
+            if origin == configured {
+                return request_header(request, "Host").is_some_and(|host| {
+                    url::Url::parse(&format!("https://{host}")).ok()
+                        .is_some_and(|url| url.origin().ascii_serialization() == configured)
+                });
+            }
+        }
+        same_origin_request(request)
+    }
+}
+
+fn configured_public_origin(value: Option<String>) -> Result<Option<String>, String> {
+    let Some(value) = value.filter(|value| !value.trim().is_empty()) else { return Ok(None) };
+    let url = url::Url::parse(value.trim()).map_err(|_| "Invalid web public origin".to_string())?;
+    if url.scheme() != "https" || url.host_str().is_none() || !url.username().is_empty()
+        || url.password().is_some() || url.path() != "/" || url.query().is_some() || url.fragment().is_some() {
+        return Err("The web public origin must be an HTTPS origin without a path or credentials".into());
+    }
+    Ok(Some(url.origin().ascii_serialization()))
+}
+
+fn direct_loopback_request(request: &Request) -> bool {
+    if !request.remote_addr().is_some_and(|address| address.ip().is_loopback()) {
+        return false;
+    }
+    // Forwarding headers never establish trust; their presence disables the local convenience bypass.
+    if ["Forwarded", "X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto"]
+        .iter().any(|name| request_header(request, name).is_some()) {
+        return false;
+    }
+    let Some(host) = request_header(request, "Host") else { return true };
+    url::Url::parse(&format!("http://{host}")).ok().is_some_and(|url| match url.host() {
+        Some(url::Host::Ipv4(address)) => address.is_loopback(),
+        Some(url::Host::Ipv6(address)) => address.is_loopback(),
+        Some(url::Host::Domain(name)) => name == "localhost",
+        _ => false,
+    })
 }
 
 fn generate_web_lan_api_key() -> String {

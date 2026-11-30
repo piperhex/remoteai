@@ -166,21 +166,27 @@ pub(crate) async fn list_accounts<R: Runtime + 'static>(
 }
 
 #[tauri::command]
-pub(crate) fn copy_account_auth_json<R: Runtime>(
+pub(crate) async fn copy_account_auth_json<R: Runtime>(
     app: tauri::AppHandle<R>,
     id: String,
 ) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let content = account_auth_json(&app, &id)?;
+        app.clipboard().write_text(content)
+            .map_err(|error| format!("Failed to copy auth.json: {error}"))
+    }).await.map_err(|_| "Could not copy the account".to_string())?
+}
+
+/// Export only a validated managed account, never an arbitrary path supplied by a browser.
+pub(crate) fn account_auth_json<R: Runtime>(app: &tauri::AppHandle<R>, id: &str) -> Result<String, String> {
     if id.len() != 24 || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         return Err("Account does not exist".to_string());
     }
 
-    let paths = resolve_paths(&app)?;
-    let auth = load_validated_managed_auth(&paths, &id)?;
-    let content = serde_json::to_string_pretty(&auth)
-        .map_err(|error| format!("Failed to serialize auth.json: {error}"))?;
-    app.clipboard()
-        .write_text(content)
-        .map_err(|error| format!("Failed to copy auth.json: {error}"))
+    let paths = resolve_paths(app)?;
+    let auth = load_validated_managed_auth(&paths, id)?;
+    serde_json::to_string_pretty(&auth)
+        .map_err(|_| "Could not read the account".to_string())
 }
 
 #[tauri::command]

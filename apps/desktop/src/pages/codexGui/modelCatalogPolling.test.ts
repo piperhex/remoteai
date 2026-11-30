@@ -29,11 +29,11 @@ beforeEach(() => {
 });
 afterEach(() => { stop?.(); vi.clearAllTimers(); vi.useRealTimers(); });
 
-it("never polls models or subscribes to synthetic hosted Provider polling", async () => {
+it("subscribes to actual hosted Provider events without periodic model requests", async () => {
   const catalog = new GuiModelCatalog({ ready: () => true, accept: vi.fn() });
   stop = watchModelCatalog(catalog, vi.fn());
   await vi.advanceTimersByTimeAsync(DAY_MS);
-  expect(subscribeToProviderEvents).not.toHaveBeenCalled();
+  expect(subscribeToProviderEvents).toHaveBeenCalledOnce();
   expect(guiApi.request).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });

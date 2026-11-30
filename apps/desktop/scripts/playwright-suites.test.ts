@@ -43,8 +43,10 @@ it('preserves only deliberate overlaps with different fixture modes', () => {
       .map(([name]) => name);
     if (owners.length > 1) overlaps[file] = owners;
   }
-  // This spec intentionally runs against both the dev server and production preview.
+  // Image tools cover dev and production; clipboard also exercises an isolated HTTP-compatible fixture.
   expect(overlaps).toEqual({ 'image-preview-toolbar.pw.ts': [
     'playwright.image-ai.config.ts', 'playwright.image-annotation.config.ts',
+  ], 'terminal-clipboard.pw.ts': [
+    'playwright.clipboard-regression.config.ts', 'playwright.terminal.config.ts',
   ] });
 });

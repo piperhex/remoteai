@@ -2,7 +2,8 @@
 //! reads run in the web request worker and never touch files or the GUI process lock.
 use std::{
     collections::{HashSet, VecDeque},
-    sync::Mutex,
+    sync::{Condvar, Mutex},
+    time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,7 @@ pub(crate) struct EventBatch {
     cursor: Cursor,
     reset: bool,
     events: Vec<WebEvent>,
+    wait_supported: bool,
 }
 
 struct Entry {
@@ -95,6 +97,7 @@ impl EventLog {
             cursor: self.cursor.clone(),
             reset,
             events,
+            wait_supported: true,
         }
     }
 }
@@ -104,6 +107,7 @@ pub(crate) struct WebEventState(
     Mutex<EventLog>,
     Mutex<HashSet<String>>,
     Mutex<HashSet<String>>,
+    Condvar,
 );
 
 #[tauri::command]
@@ -200,35 +204,97 @@ pub(crate) fn publish<R: tauri::Runtime>(
             eprintln!("Codex GUI could not deliver a desktop event");
         }
     }
-    let bytes = event.payload.to_string().len() + name.len();
+    record_event(&state, event);
+}
+
+fn record_event(state: &WebEventState, event: WebEvent) {
+    let bytes = event.payload.to_string().len() + event.name.len();
     match state.0.lock() {
-        Ok(mut log) => log.push(event, bytes),
+        Ok(mut log) => {
+            log.push(event, bytes);
+            state.3.notify_all();
+        }
         Err(_) => eprintln!("Codex GUI browser event log is unavailable"),
     };
 }
 
+#[cfg(test)]
 pub(crate) fn poll(
     app: &AppHandle,
     cursor: Option<Cursor>,
     viewed: Option<Vec<String>>,
 ) -> Result<EventBatch, String> {
-    app.state::<WebEventState>()
+    poll_wait(app, cursor, viewed, None)
+}
+
+pub(crate) fn poll_wait(
+    app: &AppHandle,
+    cursor: Option<Cursor>,
+    viewed: Option<Vec<String>>,
+    wait_ms: Option<u64>,
+) -> Result<EventBatch, String> {
+    let state = app.state::<WebEventState>();
+    let mut batch = wait_batch(&state, cursor, wait_ms)?;
+    // Each browser supplies its own interests; it must not change another viewer's subscription.
+    if let Some(viewed) = viewed {
+        let viewed = viewed.into_iter().collect();
+        batch.events = batch
+            .events
+            .into_iter()
+            .filter_map(|event| visible(event, &viewed))
+            .collect();
+    }
+    Ok(batch)
+}
+
+fn wait_batch(
+    state: &WebEventState,
+    cursor: Option<Cursor>,
+    wait_ms: Option<u64>,
+) -> Result<EventBatch, String> {
+    let log = state
         .0
         .lock()
-        .map(|log| {
-            let mut batch = log.read(cursor);
-            // Each browser supplies its own interests; it must not change another viewer's subscription.
-            if let Some(viewed) = viewed {
-                let viewed = viewed.into_iter().collect();
-                batch.events = batch
-                    .events
-                    .into_iter()
-                    .filter_map(|event| visible(event, &viewed))
-                    .collect();
-            }
-            batch
+        .map_err(|_| "Browser event stream is unavailable".to_string())?;
+    let duration = Duration::from_millis(wait_ms.unwrap_or(0).min(25_000));
+    // A predicate under the event-log lock avoids missing a publish between reading and sleeping.
+    state
+        .3
+        .wait_timeout_while(log, duration, |log| {
+            cursor.as_ref().is_some_and(|cursor| {
+                cursor.stream_id == log.cursor.stream_id && cursor.sequence == log.cursor.sequence
+            })
         })
+        .map(|(log, _)| log.read(cursor))
         .map_err(|_| "暂时无法接收消息，请重新连接。".to_string())
+}
+
+/// Mirror only application events already exposed to the authenticated desktop UI.
+pub(crate) fn install_backend_events(app: &AppHandle) {
+    use tauri::Listener;
+    for name in [
+        "accounts-changed",
+        "login-status",
+        "token-usage-updated",
+        "providers-changed",
+        "cloud-session-expired",
+        "theme-color-changed",
+        "bubble-reset-display-changed",
+        "bubble-style-changed",
+    ] {
+        let handle = app.clone();
+        app.listen(name, move |event| {
+            if let Ok(payload) = serde_json::from_str(event.payload()) {
+                record_event(
+                    &handle.state::<WebEventState>(),
+                    WebEvent {
+                        name: name.into(),
+                        payload,
+                    },
+                );
+            }
+        });
+    }
 }
 
 #[cfg(test)]

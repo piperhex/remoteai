@@ -1,5 +1,6 @@
 //! Desktop-only file actions. Paths come from an explicit click; never expose these commands to web clients.
 mod apps;
+pub(crate) mod hosted;
 #[cfg(windows)]
 mod icons_windows;
 mod metadata;

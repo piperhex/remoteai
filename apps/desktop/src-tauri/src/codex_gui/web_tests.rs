@@ -1,6 +1,38 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn long_poll_wakes_on_publish_without_holding_the_event_log_lock() {
+    let state = std::sync::Arc::new(WebEventState::default());
+    let cursor = wait_batch(&state, None, Some(1000)).unwrap().cursor;
+    let publisher = state.clone();
+    let worker = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        record_event(
+            &publisher,
+            WebEvent {
+                name: "providers-changed".into(),
+                payload: json!(null),
+            },
+        );
+    });
+    let batch = wait_batch(&state, Some(cursor), Some(1000)).unwrap();
+    worker.join().unwrap();
+    assert!(batch.wait_supported);
+    assert_eq!(batch.events.len(), 1);
+    assert_eq!(batch.events[0].name, "providers-changed");
+}
+
+#[test]
+fn long_poll_preserves_the_cursor_when_no_event_arrives() {
+    let state = WebEventState::default();
+    let initial = wait_batch(&state, None, None).unwrap();
+    let next = wait_batch(&state, Some(initial.cursor.clone()), Some(1)).unwrap();
+    assert_eq!(next.cursor.sequence, initial.cursor.sequence);
+    assert!(next.events.is_empty());
+    assert!(!next.reset);
+}
+
 fn append(log: &mut EventLog, text: &str, bytes: usize) {
     log.push(
         WebEvent {

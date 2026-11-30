@@ -1,6 +1,15 @@
-#[cfg(test)]
+﻿#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosted_content_policy_keeps_browser_network_on_the_serving_client() {
+        assert!(WEB_CONTENT_SECURITY_POLICY.contains("connect-src 'self';"));
+        assert!(WEB_CONTENT_SECURITY_POLICY.contains("img-src 'self' data: blob:;"));
+        for external_scheme in ["http:", "https:", "ws:", "wss:"] {
+            assert!(!WEB_CONTENT_SECURITY_POLICY.contains(external_scheme));
+        }
+    }
 
     #[test]
     fn asset_paths_default_to_the_index_and_strip_queries() {
@@ -63,7 +72,7 @@ mod tests {
 
     #[test]
     fn authenticated_remote_requests_can_administer_the_host() {
-        let security = WebRequestSecurity { lan_api_key: Some(Arc::from("test-key")) };
+        let security = WebRequestSecurity { lan_api_key: Some(Arc::from("test-key")), public_origin: None };
         for body in [
             r#"{"command":"save_provider"}"#,
             r#"{"command":"set_local_proxy_listen_on_all_interfaces"}"#,
@@ -81,7 +90,7 @@ mod tests {
 
     #[test]
     fn remote_administration_still_requires_a_valid_key_and_matching_origin() {
-        let security = WebRequestSecurity { lan_api_key: Some(Arc::from("test-key")) };
+        let security = WebRequestSecurity { lan_api_key: Some(Arc::from("test-key")), public_origin: None };
         assert_eq!(security.authorize(&remote_request().into()), Err(StatusCode(401)));
         let wrong = remote_request().with_header(header("X-API-Key", "wrong-key")).into();
         assert_eq!(security.authorize(&wrong), Err(StatusCode(401)));
@@ -91,7 +100,7 @@ mod tests {
             .with_header(header("Origin", "http://attacker.invalid"))
             .with_header(header("X-API-Key", "test-key")).into();
         assert_eq!(security.authorize(&foreign), Err(StatusCode(403)));
-        let no_key = WebRequestSecurity { lan_api_key: None };
+        let no_key = WebRequestSecurity { lan_api_key: None, public_origin: None };
         assert_eq!(no_key.authorize(&remote_request().into()), Err(StatusCode(401)));
         assert!(security.authorize(&tiny_http::TestRequest::new().into()).is_ok());
     }
@@ -127,7 +136,7 @@ mod tests {
 
     #[test]
     fn sandboxed_previews_cannot_invoke_commands_even_on_loopback() {
-        let security = WebRequestSecurity { lan_api_key: None };
+        let security = WebRequestSecurity { lan_api_key: None, public_origin: None };
         for origin in ["null", "http://attacker.invalid"] {
             let request = tiny_http::TestRequest::new()
                 .with_remote_addr("127.0.0.1:54321".parse().unwrap())

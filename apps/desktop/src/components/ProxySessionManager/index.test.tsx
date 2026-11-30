@@ -14,7 +14,7 @@ import { DashboardNavigation, type DashboardPage } from "../dashboard/DashboardN
 const SESSION_FLOW_TIMEOUT_MS = 10_000;
 
 vi.mock("../../api/backend", () => ({
-  isDesktopApp: true,
+  isDesktopApp: true, hasLocalBackend: true, isHostedWebApp: false,
   loadProxySessions: vi.fn(),
   loadProxySessionUnlimitedConversation: vi.fn().mockResolvedValue(false),
   loadProxySessionRequests: vi.fn().mockResolvedValue([]),

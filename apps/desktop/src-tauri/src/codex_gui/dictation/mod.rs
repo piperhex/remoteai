@@ -6,6 +6,8 @@ mod sessions;
 mod tests;
 mod transport;
 
+pub(crate) use audio::MAX_AUDIO_BYTES;
+
 use super::GuiState;
 use error::{Error, Result};
 use serde::{Deserialize, Serialize};

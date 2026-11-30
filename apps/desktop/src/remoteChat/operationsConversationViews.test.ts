@@ -12,7 +12,7 @@ import { updateThread } from '../../../../shared/remote-chat/client/events';
 import type { PagedHistoryDelta } from '../../../../shared/remote-chat/historyPage';
 import type { GuiEvent, Item, Thread } from '../../../../shared/conversation/types';
 
-vi.mock('../api/backend', () => ({ invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false }));
+vi.mock('../api/backend', () => ({ isHostedWebApp: false, invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn() } }));
 

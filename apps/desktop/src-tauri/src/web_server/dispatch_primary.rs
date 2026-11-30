@@ -1,5 +1,30 @@
 fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value, String> {
+    use tauri::Manager;
     match command {
+        "open_claude_authorization" => serialize(block_on(
+            crate::claude_accounts::authorization_browser::open_claude_authorization(
+                app, argument(&args, "url")?, argument(&args, "privateMode")?,
+            ),
+        )),
+        "hosted_image_load" => serialize(hosted_images::load(argument(&args, "url")?)),
+        "hosted_open_url" => serialize(hosted_links::open(&app, argument(&args, "url")?)),
+        "start_login" => serialize(crate::oauth::start_login(
+            app.clone(), app.state::<crate::AppState>(),
+            argument(&args, "embedded")?, argument(&args, "privateMode")?,
+        )),
+        "start_web_session_login" => serialize(block_on(crate::web_session_login::start_web_session_login(
+            app,
+        ))),
+        "codex_gui_hosted_file_applications" => serialize(block_on(
+            crate::codex_gui::file_actions::hosted::applications(),
+        )),
+        "codex_gui_hosted_file_action" => serialize(block_on(crate::codex_gui::file_actions::hosted::perform(
+            app.clone(), &app.state::<crate::codex_gui::GuiState>(), argument(&args, "request")?,
+        ))),
+        "sync_port_mappings" => serialize(block_on(crate::cloud::sync_port_mappings(
+            app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "document")?,
+        ))),
+        "account_auth_json" => serialize(crate::commands::account_auth_json(&app, &argument::<String>(&args, "id")?)),
         "claude_account_request" => serialize(block_on(crate::claude_accounts::claude_account_request(
             app, argument(&args, "request")?,
         ))),
@@ -350,24 +375,6 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
                 argument(&args, "sessionIds")?,
             ),
         ),
-        "pack_codex_threads" => serialize(crate::conversation_hub::pack_codex_threads_blocking(
-            crate::conversation_hub::ThreadContext::new(app, argument(&args, "homeId")?)?,
-            argument(&args, "sessionIds")?,
-            argument(&args, "exportPath")?,
-        )),
-        "inspect_codex_thread_import" => serialize(
-            crate::conversation_hub::inspect_codex_thread_import_blocking(
-                crate::conversation_hub::ThreadContext::new(app, argument(&args, "homeId")?)?,
-                argument(&args, "importPath")?,
-            ),
-        ),
-        "unpack_codex_threads" => {
-            serialize(crate::conversation_hub::unpack_codex_threads_blocking(
-                crate::conversation_hub::ThreadContext::new(app, argument(&args, "homeId")?)?,
-                argument(&args, "importPath")?,
-                argument(&args, "sessionIds")?,
-            ))
-        }
         "migrate_codex_threads_to_home" => serialize(block_on(
             crate::conversation_hub::migrate_codex_threads_to_home(app, argument(&args, "request")?),
         )),

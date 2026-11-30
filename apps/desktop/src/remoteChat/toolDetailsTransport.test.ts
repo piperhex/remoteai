@@ -7,7 +7,7 @@ import type { Item, Thread } from '../../../../shared/conversation/types';
 import type { PagedHistoryDelta } from '../../../../shared/remote-chat/historyPage';
 import { applyHistoryDelta } from '../../../../shared/remote-chat/historySync';
 
-vi.mock('../api/backend', () => ({ invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false }));
+vi.mock('../api/backend', () => ({ isHostedWebApp: false, invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn() } }));
 beforeEach(() => vi.clearAllMocks());

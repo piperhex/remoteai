@@ -113,9 +113,10 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
         "codex_gui_respond" => serialize(block_on(codex_gui::codex_gui_respond(
             app.state::<GuiState>(), argument(&args, "reply")?,
         ))),
-        "codex_gui_events" => serialize(codex_gui::web::poll(
-            &app, argument(&args, "cursor")?, argument(&args, "viewedThreads")?,
+        "codex_gui_events" => serialize(codex_gui::web::poll_wait(
+            &app, argument(&args, "cursor")?, argument(&args, "viewedThreads")?, argument(&args, "waitMs")?,
         )),
+        "codex_gui_devices" => serialize(block_on(crate::cloud::codex_gui_devices(app))),
         "codex_gui_usage_summary" => serialize(block_on(codex_gui::usage::codex_gui_usage_summary(app))),
         _ => dispatch_extended_command(app, command, args),
     }

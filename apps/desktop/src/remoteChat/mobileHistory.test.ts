@@ -10,7 +10,9 @@ import { EventStream } from './eventStream';
 import { UNSUPPORTED_OPERATION } from '../../../../shared/remote-chat/client/historyReader';
 
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), respond: vi.fn() } }));
-vi.mock('../api/backend', () => ({ invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false }));
+vi.mock('../api/backend', () => ({
+  invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false, isHostedWebApp: false,
+}));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 beforeEach(() => vi.resetAllMocks());
 afterEach(() => vi.useRealTimers());

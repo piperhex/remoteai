@@ -5,6 +5,8 @@ export { invoke, isDesktopApp, isHostedWebApp, hasLocalBackend, subscribeToHoste
   from '../../../../shared/platform/localBackend';
 export type { HostedWebApiKeyRequest } from '../../../../shared/platform/localBackend';
 import { copyText } from "../../../../shared/clipboard";
+import { readClipboardText } from '../../../../shared/clipboardPaste';
+import { subscribeHostedBackendEvent, subscribeHostedInvalidation } from '../../../../shared/conversation/backendEvents';
 import type { ProxyServiceTier } from "../types";
 import type { MigrationModelProvider } from "../types/conversationMigration";
 import { cacheDisplayCurrencyRates } from "../utils/currencyDisplay";
@@ -15,7 +17,10 @@ import type { Update } from "@tauri-apps/plugin-updater";
 import { checkAvailableAppUpdate } from "./appUpdateCheck";
 import { downloadWithAppUpdateProgress, type AppUpdateDownloadProgress,
   type AppUpdateProgressListener } from "./appUpdateProgress";
-import { chooseBrowserAccountFile } from "./browserAccountImport";
+import { chooseBrowserAuthImport, chooseBrowserJsonImport, chooseBrowserArchiveImport,
+  downloadBrowserExport } from './browserFileTransfers';
+import { saveBrowserThreadPackage, chooseBrowserThreadPackage, previewBrowserThreadImport,
+  importBrowserThreads, chooseBrowserDreamSkinImage, importBrowserDreamSkinImage } from './browserFileSelections';
 import { isAutoUpdateEnabled } from "./appUpdatePreferences";
 import type { CodexConnectionStatus, CodexConnectResult } from "./codexConnectionTypes";
 import { DEMO_ACCOUNTS, DEMO_INFO } from "../demo";
@@ -1721,6 +1726,7 @@ export async function previewCodexThreadExport(
 export async function saveCodexThreadPackage(
   sessionIds: string[], homeId?: string,
 ): Promise<CodexThreadBundleResult | null> {
+  if (isHostedWebApp) return saveBrowserThreadPackage(sessionIds, homeId);
   const exportPath = await save({
     title: uiText("client.desktopMisc.exportCodexSessions"),
     defaultPath: `codex-sessions-${new Date().toISOString().slice(0, 10)}.zip`,
@@ -1731,6 +1737,7 @@ export async function saveCodexThreadPackage(
 }
 
 export async function chooseCodexThreadPackage(): Promise<string | null> {
+  if (isHostedWebApp) return chooseBrowserThreadPackage();
   const selected = await open({
     title: uiText("client.desktopMisc.importCodexSessions"),
     multiple: false,
@@ -1741,12 +1748,14 @@ export async function chooseCodexThreadPackage(): Promise<string | null> {
 }
 
 export async function previewCodexThreadImport(importPath: string, homeId?: string): Promise<CodexThreadBundlePreview> {
+  if (isHostedWebApp) return previewBrowserThreadImport(importPath, homeId);
   return invoke<CodexThreadBundlePreview>("inspect_codex_thread_import", { homeId, importPath });
 }
 
 export async function importCodexThreads(
   importPath: string, sessionIds: string[], homeId?: string,
 ): Promise<CodexThreadBundleResult> {
+  if (isHostedWebApp) return importBrowserThreads(importPath, sessionIds, homeId);
   return invoke<CodexThreadBundleResult>("unpack_codex_threads", { homeId, importPath, sessionIds });
 }
 
@@ -2605,12 +2614,12 @@ export async function showDashboardFromBubble(): Promise<void> {
 }
 
 export async function beginLogin(embedded: boolean, privateMode = false): Promise<LoginStart | null> {
-  if (!isDesktopApp) return null;
+  if (!hasLocalBackend) return null;
   return invoke<LoginStart>("start_login", { embedded, privateMode });
 }
 
 export async function beginWebSessionLogin(): Promise<void> {
-  if (isDesktopApp) await invoke("start_web_session_login");
+  if (hasLocalBackend) await invoke("start_web_session_login");
 }
 
 export type ImportAuthResult =
@@ -2639,6 +2648,7 @@ export type ExportDiagnosticLogsResult =
   | { status: "preview" };
 
 export async function chooseAndImportAuth(): Promise<ImportAuthResult> {
+  if (isHostedWebApp) return chooseBrowserAuthImport();
   if (!isDesktopApp) return { status: "preview" };
   const selected = await open({
     multiple: false,
@@ -2656,10 +2666,7 @@ export async function importAccountJsonText(content: string): Promise<Compatible
 }
 
 export async function chooseAndImportAccountJson(): Promise<CompatibleJsonImportResult> {
-  if (isHostedWebApp) {
-    const content = await chooseBrowserAccountFile();
-    return content === null ? { status: "cancelled" } : importAccountJsonText(content);
-  }
+  if (isHostedWebApp) return chooseBrowserJsonImport('account-json');
   if (!isDesktopApp) return { status: "preview" };
   const selected = await open({
     multiple: false,
@@ -2671,6 +2678,10 @@ export async function chooseAndImportAccountJson(): Promise<CompatibleJsonImport
 }
 
 export async function importAccountJsonFromClipboard(): Promise<CompatibleJsonImportResult> {
+  if (isHostedWebApp) {
+    const content = await readClipboardText();
+    return content === undefined ? { status: 'cancelled' } : importAccountJsonText(content);
+  }
   if (!isDesktopApp) return { status: "preview" };
   const result = await invoke<{ importedIds: string[]; skipped: string[] }>(
     "import_account_json_from_clipboard",
@@ -2679,6 +2690,7 @@ export async function importAccountJsonFromClipboard(): Promise<CompatibleJsonIm
 }
 
 export async function chooseAndImportCompatibleJson(): Promise<CompatibleJsonImportResult> {
+  if (isHostedWebApp) return chooseBrowserJsonImport('compatible-json');
   if (!isDesktopApp) return { status: "preview" };
   const selected = await open({
     multiple: false,
@@ -2711,6 +2723,7 @@ export async function setLocalProxyListenOnAllInterfaces(
 }
 
 export async function chooseAndImportSub2apiJson(): Promise<CompatibleJsonImportResult> {
+  if (isHostedWebApp) return chooseBrowserJsonImport('sub2api-json');
   if (!isDesktopApp) return { status: "preview" };
   const selected = await open({
     multiple: false,
@@ -2722,6 +2735,7 @@ export async function chooseAndImportSub2apiJson(): Promise<CompatibleJsonImport
 }
 
 export async function chooseAndExportAccountArchive(): Promise<ExportAccountArchiveResult> {
+  if (isHostedWebApp) return downloadBrowserExport('account-archive');
   if (!isDesktopApp) return { status: "preview" };
   const selected = await save({
     defaultPath: `codex-switch-backup-${new Date().toISOString().slice(0, 10)}.cs`,
@@ -2733,6 +2747,7 @@ export async function chooseAndExportAccountArchive(): Promise<ExportAccountArch
 }
 
 export async function chooseAndImportAccountArchive(): Promise<ImportAccountArchiveResult> {
+  if (isHostedWebApp) return chooseBrowserArchiveImport();
   if (!isDesktopApp) return { status: "preview" };
   const selected = await open({
     multiple: false,
@@ -2744,6 +2759,7 @@ export async function chooseAndImportAccountArchive(): Promise<ImportAccountArch
 }
 
 export async function chooseAndExportDiagnosticLogs(): Promise<ExportDiagnosticLogsResult> {
+  if (isHostedWebApp) return downloadBrowserExport('diagnostics');
   if (!isDesktopApp) return { status: "preview" };
   const selected = await save({
     defaultPath: `codex-switch-diagnostics-${new Date().toISOString().slice(0, 10)}.jsonl`,
@@ -2769,6 +2785,10 @@ export async function deactivateAccount(): Promise<void> {
 }
 
 export async function copyAccountAuthJson(id: string): Promise<void> {
+  if (isHostedWebApp) {
+    await copyText(await invoke<string>('account_auth_json', { id }));
+    return;
+  }
   if (!isDesktopApp) throw new Error("Copying auth.json requires the desktop app");
   await invoke("copy_account_auth_json", { id });
 }
@@ -2938,6 +2958,7 @@ export type ChooseDreamSkinImageResult =
   | { status: "preview" };
 
 export async function chooseDreamSkinImage(): Promise<ChooseDreamSkinImageResult> {
+  if (isHostedWebApp) return chooseBrowserDreamSkinImage();
   if (!isDesktopApp) return { status: "preview" };
   const selected = await open({
     multiple: false,
@@ -2954,6 +2975,7 @@ export async function importDreamSkinImage(
   options: DreamSkinImportOptions,
   restartConfirmed?: boolean,
 ): Promise<DreamSkinStatus> {
+  if (isHostedWebApp) return importBrowserDreamSkinImage(path, options, restartConfirmed);
   if (!isDesktopApp) {
     window.localStorage.setItem(DREAM_SKIN_INSTALLED_PREVIEW_KEY, "true");
     window.localStorage.setItem(DREAM_SKIN_SESSION_PREVIEW_KEY, "active");
@@ -3317,30 +3339,15 @@ export function installPendingAppUpdateOnLaunch(): Promise<void> {
   return request;
 }
 
-const HOSTED_BACKEND_POLL_INTERVAL_MS = 2_500;
-
-function pollHostedBackend(callback: () => void | Promise<void>): () => void {
-  let running = false;
-  const poll = async () => {
-    if (running) return;
-    running = true;
-    try {
-      await callback();
-    } catch {
-      // A later poll will retry after transient local-server errors.
-    } finally {
-      running = false;
-    }
-  };
-  const timer = window.setInterval(() => void poll(), HOSTED_BACKEND_POLL_INTERVAL_MS);
-  return () => window.clearInterval(timer);
-}
-
 export function subscribeToBackendEvents(
   onAccountsChanged: () => void,
   onLoginStatus: (status: LoginStatus) => void,
 ): () => void {
-  if (isHostedWebApp) return pollHostedBackend(onAccountsChanged);
+  if (isHostedWebApp) {
+    const accounts = subscribeHostedInvalidation('accounts-changed', onAccountsChanged);
+    const login = subscribeHostedBackendEvent('login-status', onLoginStatus);
+    return () => { accounts(); login(); };
+  }
   if (!isDesktopApp) return () => undefined;
 
   const subscriptions: Promise<UnlistenFn>[] = [
@@ -3351,7 +3358,7 @@ export function subscribeToBackendEvents(
 }
 
 export function subscribeToTokenUsageChanges(onChange: () => void): () => void {
-  if (isHostedWebApp) return pollHostedBackend(onChange);
+  if (isHostedWebApp) return subscribeHostedInvalidation('token-usage-updated', onChange);
   if (!isDesktopApp) return () => undefined;
   const subscription = listen("token-usage-updated", onChange);
   return () => void subscription.then((unlisten) => unlisten());
@@ -3393,12 +3400,7 @@ export function subscribeToTotpChanges(onChange: (vault: TotpVault) => void): ()
 
 export function subscribeToCloudSessionExpired(onExpired: () => void): () => void {
   if (isHostedWebApp) {
-    let expired = false;
-    return pollHostedBackend(async () => {
-      const state = await loadCloudAuthState();
-      if (state.sessionExpired && !expired) onExpired();
-      expired = state.sessionExpired;
-    });
+    return subscribeHostedBackendEvent('cloud-session-expired', onExpired);
   }
   if (!isDesktopApp) return () => undefined;
   const subscription = listen("cloud-session-expired", onExpired);
@@ -3407,12 +3409,7 @@ export function subscribeToCloudSessionExpired(onExpired: () => void): () => voi
 
 export function subscribeToThemeColorChanges(onChange: (color: string) => void): () => void {
   if (isHostedWebApp) {
-    let previous: string | null = null;
-    return pollHostedBackend(async () => {
-      const color = normalizeThemeColor((await loadAppSettings()).themeColor ?? DEFAULT_THEME_COLOR);
-      if (previous !== null && color !== previous) onChange(color);
-      previous = color;
-    });
+    return subscribeHostedBackendEvent<string>('theme-color-changed', (color) => onChange(normalizeThemeColor(color)));
   }
   if (!isDesktopApp) {
     const handleThemeChange = (event: Event) => {
@@ -3442,12 +3439,7 @@ export function subscribeToBubbleResetDisplayChanges(
     if (value === "countdown" || value === "resetAt") onChange(value);
   };
   if (isHostedWebApp) {
-    let previous: BubbleResetDisplay | null = null;
-    return pollHostedBackend(async () => {
-      const display = (await loadAppSettings()).bubbleResetDisplay;
-      if (previous !== null && display !== previous) handleChange(display);
-      previous = display;
-    });
+    return subscribeHostedBackendEvent(BUBBLE_RESET_DISPLAY_EVENT, handleChange);
   }
   if (!isDesktopApp) {
     const handleDisplayChange = (event: Event) => {
@@ -3487,12 +3479,7 @@ export function subscribeToBubbleStyleChanges(onChange: (style: BubbleStyle) => 
     if (value === "classic" || value === "glass") onChange(value);
   };
   if (isHostedWebApp) {
-    let previous: BubbleStyle | null = null;
-    return pollHostedBackend(async () => {
-      const style = (await loadAppSettings()).bubbleStyle;
-      if (previous !== null && style !== previous) handleChange(style);
-      previous = style;
-    });
+    return subscribeHostedBackendEvent(BUBBLE_STYLE_EVENT, handleChange);
   }
   if (!isDesktopApp) {
     const handleStyleChange = (event: Event) => handleChange((event as CustomEvent<BubbleStyle>).detail);
@@ -3512,12 +3499,20 @@ export function subscribeToBubbleStyleChanges(onChange: (style: BubbleStyle) => 
 
 export function subscribeToProviderEvents(onProvidersChanged: () => void | Promise<void>): () => void {
   let active = true;
+  let running: Promise<void> | undefined;
+  let rerun = false;
   const onChange = () => {
-    if (active) return onProvidersChanged();
+    if (!active) return;
+    if (running) { rerun = true; return running; }
+    const refresh = async () => {
+      do { rerun = false; await onProvidersChanged(); } while (active && rerun);
+    };
+    running = refresh().finally(() => { running = undefined; });
+    return running;
   };
   let unsubscribe: () => void;
   if (isHostedWebApp) {
-    unsubscribe = pollHostedBackend(onChange);
+    unsubscribe = subscribeHostedInvalidation('providers-changed', onChange);
   } else if (!isDesktopApp) {
     window.addEventListener(PROVIDERS_EVENT, onChange);
     unsubscribe = () => window.removeEventListener(PROVIDERS_EVENT, onChange);

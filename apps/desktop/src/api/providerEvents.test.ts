@@ -3,8 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 prepareBackendTests();
 
-const events = vi.hoisted(() => ({ listen: vi.fn() }));
+const events = vi.hoisted(() => ({ listen: vi.fn(), hosted: vi.fn() }));
 vi.mock("@tauri-apps/api/event", () => ({ listen: events.listen, emit: vi.fn() }));
+vi.mock('../../../../shared/conversation/backendEvents', () => ({
+  subscribeHostedInvalidation: events.hosted, subscribeHostedBackendEvent: vi.fn(),
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -23,27 +26,35 @@ function stubRuntime(runtime: "hosted" | "desktop") {
   });
 }
 
-beforeEach(() => { vi.resetModules(); events.listen.mockReset(); });
+beforeEach(() => { vi.resetModules(); events.listen.mockReset(); events.hosted.mockReset(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("Provider event subscriptions", () => {
-  it("awaits hosted refresh promises and stops polling on unsubscribe", async () => {
+  it("uses real hosted events and coalesces overlapping refreshes until cleanup", async () => {
     stubRuntime("hosted");
     const { subscribeToProviderEvents } = await import("./backend");
     vi.useFakeTimers();
     Object.assign(window, { setInterval, clearInterval });
     const pending = deferred<void>();
     const refresh = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue(undefined);
+    const stop = vi.fn();
+    events.hosted.mockReturnValue(stop);
     const unsubscribe = subscribeToProviderEvents(refresh);
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(events.hosted).toHaveBeenCalledWith('providers-changed', expect.any(Function));
+    const changed = events.hosted.mock.calls[0][1] as () => Promise<void> | undefined;
+    const first = changed(); changed(); changed();
     expect(refresh).toHaveBeenCalledOnce();
 
     pending.resolve();
-    await vi.advanceTimersByTimeAsync(2_500);
+    await first;
     expect(refresh).toHaveBeenCalledTimes(2);
     unsubscribe();
+    await changed();
     await vi.advanceTimersByTimeAsync(10_000);
     expect(refresh).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledOnce();
   });
 
   it("ignores desktop events after cleanup while asynchronous unlisten is still pending", async () => {

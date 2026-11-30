@@ -75,6 +75,21 @@ it("cleans up a rejected initial subscription and allows retry", async () => {
   expect(backend.invoke).toHaveBeenCalledTimes(2);
 });
 
+it('replays completion after a transient disconnect but never after an event-log reset', async () => {
+  const { subscribeGuiEvent } = await import('../../../../../shared/conversation/webEvents');
+  const complete = vi.fn();
+  stops.push(await subscribeGuiEvent('codex-gui-completion', complete));
+  backend.invoke.mockRejectedValueOnce(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(250);
+  const event = { name: 'codex-gui-completion', payload: { requestId: 'reply', threadId: 'thread' } };
+  backend.invoke.mockResolvedValueOnce(batch(1, [event]));
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(complete).toHaveBeenCalledExactlyOnceWith(event.payload);
+  backend.invoke.mockResolvedValueOnce(batch(20, [event], true));
+  await vi.advanceTimersByTimeAsync(250);
+  expect(complete).toHaveBeenCalledTimes(1);
+});
+
 it("preserves native desktop subscriptions", async () => {
   backend.isDesktopApp = true;
   const { subscribeGuiEvent } = await import("../../../../../shared/conversation/webEvents");
@@ -108,4 +123,34 @@ it("ignores a failed in-flight poll after the final subscriber leaves", async ()
   await vi.advanceTimersByTimeAsync(1000);
   expect(receive).not.toHaveBeenCalled();
   expect(backend.invoke).toHaveBeenCalledTimes(2);
+});
+
+it('uses a cancellable long poll only after the host advertises support', async () => {
+  const { subscribeGuiEvent } = await import('../../../../../shared/conversation/webEvents');
+  backend.invoke.mockResolvedValueOnce({ ...batch(0), waitSupported: true });
+  backend.invoke.mockImplementationOnce(() => new Promise(() => {}));
+  const stop = await subscribeGuiEvent('providers-changed', vi.fn());
+  stops.push(stop);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(backend.invoke).toHaveBeenLastCalledWith('codex_gui_events', {
+    cursor: batch(0).cursor, viewedThreads: [], waitMs: 25_000,
+  }, { signal: expect.any(AbortSignal) });
+  const signal = backend.invoke.mock.calls.at(-1)?.[2].signal as AbortSignal;
+  expect(signal.aborted).toBe(false);
+  stop();
+  expect(signal.aborted).toBe(true);
+});
+
+it('does not deliver a former connection response to replacement subscribers', async () => {
+  const { subscribeGuiEvent } = await import('../../../../../shared/conversation/webEvents');
+  const stop = await subscribeGuiEvent('providers-changed', vi.fn());
+  let resolve!: (value: unknown) => void;
+  backend.invoke.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
+  await vi.advanceTimersByTimeAsync(250);
+  stop();
+  const receive = vi.fn();
+  stops.push(await subscribeGuiEvent('providers-changed', receive));
+  resolve(batch(1, [{ name: 'providers-changed', payload: 'old' }]));
+  await Promise.resolve(); await Promise.resolve();
+  expect(receive).not.toHaveBeenCalled();
 });

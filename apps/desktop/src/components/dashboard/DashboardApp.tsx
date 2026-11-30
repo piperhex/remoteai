@@ -1,6 +1,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RetainedView } from '../../../../../shared/RetainedView';
 import { HelpAssistant } from "../helpAssistant/HelpAssistant";
+import { HostedNotificationCenter } from '../../pages/codexGui/HostedNotificationCenter';
 import { Button, ConfigProvider, Dropdown, Modal, theme as antdTheme } from "antd";
 import enUS from "antd/locale/en_US";
 import zhCN from "antd/locale/zh_CN";
@@ -10,7 +11,7 @@ import {
   CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
   Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
 } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
 import { findAndroidReleaseAsset } from "../../../../../shared/app-update/androidRelease";
 import {
   chooseAndExportDiagnosticLogs,
@@ -21,6 +22,7 @@ import {
   fetchCloudCurrencyRates,
   hasLocalBackend,
   isDesktopApp,
+  isHostedWebApp,
   launchChatGpt,
   loadAppSettings,
   openManagedFolder,
@@ -762,11 +764,7 @@ export function DashboardApp() {
     }
   }, [notify]);
   const openWebVersion = useCallback((url: string) => {
-    if (isDesktopApp) {
-      void openUrl(url).catch((error) => notify(String(error)));
-      return;
-    }
-    window.open(url, "_blank", "noopener,noreferrer");
+    void openUrl(url).catch((error) => notify(String(error)));
   }, [notify]);
   const changeThemeColor = useCallback((color: string) => {
     void themeColor.setColor(color);
@@ -811,11 +809,7 @@ export function DashboardApp() {
   const openCloudPasswordReset = useCallback(() => {
     const baseUrl = (cloud.state.baseUrl?.trim() || DEFAULT_CLOUD_BASE_URL).replace(/\/+$/, "");
     const resetUrl = `${baseUrl}/admin/reset-password`;
-    if (isDesktopApp) {
-      void openUrl(resetUrl).catch((error) => notify(String(error)));
-      return;
-    }
-    window.open(resetUrl, "_blank", "noopener,noreferrer");
+    void openUrl(resetUrl).catch((error) => notify(String(error)));
   }, [cloud.state.baseUrl, notify]);
   const syncCloud = useCallback(async () => {
     const result = await cloud.sync();
@@ -860,11 +854,14 @@ export function DashboardApp() {
     openFolder("accountStore");
   }, [openFolder]);
   const exportLogs = useCallback(async () => {
-    notify(isDesktopApp ? t("toast.exportLogsPrompt") : t("toast.previewNoFile"));
+    notify(isDesktopApp ? t("toast.exportLogsPrompt") : hasLocalBackend
+      ? uiText("client.downloads.preparingDownload") : t("toast.previewNoFile"));
     setExportingLogs(true);
     try {
       const result = await chooseAndExportDiagnosticLogs();
-      if (result.status === "exported") notify(t("toast.logsExported"));
+      if (result.status === "exported") {
+        notify(isDesktopApp ? t("toast.logsExported") : uiText("client.desktopMisc.browserDownloadStarted"));
+      }
     } catch (error) {
       notify(String(error));
     } finally {
@@ -966,17 +963,17 @@ export function DashboardApp() {
     }
   }, [notify]);
   const openExternalUrl = useCallback((url: string) => {
-    if (isDesktopApp) {
-      void openUrl(url).catch((error) => notify(String(error)));
-      return;
-    }
-    window.open(url, "_blank", "noopener,noreferrer");
+    void openUrl(url).catch((error) => notify(String(error)));
   }, [notify]);
   const openRepository = useCallback(() => {
     openExternalUrl(REPOSITORY_URL);
   }, [openExternalUrl]);
   const downloadAndroidApk = useCallback(async () => {
     const releasePageUrl = `${REPOSITORY_URL}/releases/latest`;
+    if (isHostedWebApp) {
+      openExternalUrl(releasePageUrl);
+      return;
+    }
     try {
       const response = await fetch(LATEST_RELEASE_API_URL, {
         headers: { Accept: "application/vnd.github+json" },
@@ -1156,21 +1153,15 @@ export function DashboardApp() {
   const announcementStyle = announcementColors(announcement, themeMode.mode);
   const openAnnouncementLink = () => {
     if (!announcementLink) return;
-    if (isDesktopApp) {
+    if (hasLocalBackend) {
       void reportAnnouncementClick(announcementLink, announcement?.updatedAt).catch(() => undefined);
-      void openUrl(announcementLink).catch((error) => notify(String(error)));
-      return;
     }
-    window.open(announcementLink, "_blank", "noopener,noreferrer");
+    void openUrl(announcementLink).catch((error) => notify(String(error)));
   };
   const openExternalLink = (link: string) => {
     const normalized = normalizeHttpUrl(link);
     if (!normalized) return;
-    if (isDesktopApp) {
-      void openUrl(normalized).catch((error) => notify(String(error)));
-      return;
-    }
-    window.open(normalized, "_blank", "noopener,noreferrer");
+    void openUrl(normalized).catch((error) => notify(String(error)));
   };
   const chatGptActionMenu = (
     <Dropdown
@@ -1354,6 +1345,7 @@ export function DashboardApp() {
         fontFamily: "\"DM Sans\", \"Microsoft YaHei UI\", sans-serif",
       },
     }}>
+      <HostedNotificationCenter />
       <BrowserNavigationProvider onOpen={() => setPage("browser")}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
       {browserDownloadMessages}

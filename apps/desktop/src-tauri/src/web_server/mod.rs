@@ -19,15 +19,24 @@ const WEB_SERVER_ALL_INTERFACES_HOST: &str = "0.0.0.0";
 const WEB_SERVER_THREAD_NAME: &str = "codex-switch-web-server";
 const WEB_REQUEST_THREAD_NAME: &str = "codex-switch-web-request";
 const WEB_CONTENT_SECURITY_POLICY: &str = concat!(
-    "default-src 'self'; img-src 'self' data: blob: http: https:; ",
+    "default-src 'self'; img-src 'self' data: blob:; ",
     "script-src 'self' 'wasm-unsafe-eval'; ",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; ",
-    "font-src 'self' https://fonts.gstatic.com; ",
+    "style-src 'self' 'unsafe-inline'; ",
+    "font-src 'self'; ",
     "media-src 'self' blob:; worker-src 'self' blob:; ",
-    "connect-src 'self' http: https: ws: wss:"
+    "connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
 );
 const WEB_INVOKE_PATH: &str = "/__codex_switch__/api/invoke";
 const HOSTED_RUNTIME_MARKER: &str = r#"<meta name="codex-switch-runtime" content="hosted">"#;
+
+mod file_transfers;
+mod hosted_images;
+mod hosted_links;
+mod hosted_lounge;
+mod hosted_remote;
+mod hosted_streams;
+mod hosted_terminal;
+mod request_limits;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +73,7 @@ fn runtime() -> &'static Mutex<Option<WebServerRuntime>> {
 }
 
 pub(crate) fn setup(app: &AppHandle, port_override: Option<u16>) -> Result<(), String> {
+    crate::codex_gui::web::install_backend_events(app);
     let settings = read_app_settings(app)?;
     let port = port_override.or(settings.web_proxy_port);
     if let Some(port) = port {
@@ -302,6 +312,7 @@ fn web_server_host(listen_on_all_interfaces: bool) -> &'static str {
 }
 
 fn stop_server() {
+    hosted_streams::shutdown();
     let running = runtime().lock().ok().and_then(|mut guard| guard.take());
     if let Some(mut running) = running {
         running.server.unblock();
@@ -319,3 +330,7 @@ include!("dispatch_gui.rs");
 include!("dispatch_helpers.rs");
 include!("responses.rs");
 include!("tests.rs");
+#[cfg(all(test, windows))]
+mod hosted_streams_smoke;
+#[cfg(test)]
+mod proxy_security_tests;

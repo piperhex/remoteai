@@ -11,6 +11,8 @@ import browserSuggestionsSuite from './playwright.browser-suggestions.config';
 import changesSelectionSuite from './playwright.changes-selection.config';
 import chatSurfaceThemeSuite from './playwright.chat-surface-theme.config';
 import cliGuiSuite from './playwright.cli-gui.config';
+import clipboardHttpSuite from './playwright.clipboard-http.config';
+import clipboardRegressionSuite from './playwright.clipboard-regression.config';
 import codexStatusSuite from './playwright.codex-status.config';
 import commandDetailsNavigationSuite from './playwright.command-details-navigation.config';
 import computerUseAdminSuite from './playwright.computer-use-admin.config';
@@ -22,6 +24,9 @@ import filePreviewSuite from './playwright.file-preview.config';
 import fontSizeSuite from './playwright.font-size.config';
 import gitUpdateSuite from './playwright.git-update.config';
 import helpSuite from './playwright.help.config';
+import hostedNotificationsSuite from './playwright.hosted-notifications.config';
+import hostedImagesSuite from './playwright.hosted-images.config';
+import hostedTerminalSuite from './playwright.hosted-terminal.config';
 import imageAiSuite from './playwright.image-ai.config';
 import imageAnnotationSuite from './playwright.image-annotation.config';
 import imageBrowserLayerSuite from './playwright.image-browser-layer.config';
@@ -80,6 +85,8 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.changes-selection.config.ts': changesSelectionSuite,
   'playwright.chat-surface-theme.config.ts': chatSurfaceThemeSuite,
   'playwright.cli-gui.config.ts': cliGuiSuite,
+  'playwright.clipboard-http.config.ts': clipboardHttpSuite,
+  'playwright.clipboard-regression.config.ts': clipboardRegressionSuite,
   'playwright.codex-status.config.ts': codexStatusSuite,
   'playwright.command-details-navigation.config.ts': commandDetailsNavigationSuite,
   'playwright.computer-use-admin.config.ts': computerUseAdminSuite,
@@ -91,6 +98,9 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.font-size.config.ts': fontSizeSuite,
   'playwright.git-update.config.ts': gitUpdateSuite,
   'playwright.help.config.ts': helpSuite,
+  'playwright.hosted-notifications.config.ts': hostedNotificationsSuite,
+  'playwright.hosted-images.config.ts': hostedImagesSuite,
+  'playwright.hosted-terminal.config.ts': hostedTerminalSuite,
   'playwright.image-ai.config.ts': imageAiSuite,
   'playwright.image-annotation.config.ts': imageAnnotationSuite,
   'playwright.image-browser-layer.config.ts': imageBrowserLayerSuite,

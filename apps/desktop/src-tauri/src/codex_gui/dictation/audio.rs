@@ -1,7 +1,7 @@
 use super::error::{Error, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 
-const MAX_AUDIO_BYTES: usize = 10 * 1024 * 1024;
+pub(crate) const MAX_AUDIO_BYTES: usize = 10 * 1024 * 1024;
 
 pub(super) struct Audio {
     pub(super) bytes: Vec<u8>,
