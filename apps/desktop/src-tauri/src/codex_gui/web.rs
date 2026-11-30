@@ -218,7 +218,7 @@ fn record_event(state: &WebEventState, event: WebEvent) {
     };
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(crate) fn poll(
     app: &AppHandle,
     cursor: Option<Cursor>,

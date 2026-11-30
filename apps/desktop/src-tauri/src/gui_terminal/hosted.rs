@@ -42,7 +42,7 @@ pub(crate) fn close(app: &AppHandle, id: String) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 pub(crate) fn shutdown(app: &AppHandle) {
     app.state::<Arc<TerminalState>>().shutdown();
 }
