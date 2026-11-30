@@ -5,7 +5,7 @@ import type { Dispatch, SetStateAction } from "react";
 import { Button, Checkbox, Dropdown, Popconfirm, Space, Table, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { Activity, CircleOff, Columns3, ExternalLink, Pencil, Shuffle, Trash2 } from "lucide-react";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalWebsite } from '../../../../../../shared/browser/ExternalWebsiteLink';
 import { hasMarketPage } from '../../../../../../shared/provider-market/pageLink';
 import { marketText } from '../../../../../../shared/provider-market/i18n';
 import { ProviderWebsiteIcon } from '../../../../../../shared/provider-market/ProviderWebsiteIcon';
@@ -140,7 +140,7 @@ function ProviderIdentityCell({ provider, error, successLatencyMs, conversationC
   return <div className="provider-cell">
     <ProviderAvatar provider={provider} conversationCount={conversationCount} iconSize={20} t={t} />
     <button type="button" className="provider-link" title={hasMarketPage(provider) ? visitLabel : t("providers.openBaseUrl")}
-      onClick={() => hasMarketPage(provider) ? onOpenPage?.(provider) : void openUrl(providerBaseUrl)}>
+      onClick={() => hasMarketPage(provider) ? onOpenPage?.(provider) : void openExternalWebsite(providerBaseUrl)}>
       <span className="provider-link-name">
         <strong>{provider.name}</strong>
         {error && <Tooltip title={remoteErrorText(error)} styles={{ root: { maxWidth: 400 } }}>

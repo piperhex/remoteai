@@ -180,3 +180,37 @@ test('HTTP Web account import discards manual paste after the account sheet unmo
   await page.waitForLoadState('networkidle');
   expect(imports).toEqual([]);
 });
+
+for (const mode of ['local', 'remote', 'web']) {
+  test(`${mode}: hosted external links stay on the serving client`, async ({ page, context }, info) => {
+    const requests: { command: string; args: { url: string } }[] = [];
+    const outside: string[] = [];
+    const origin = new URL(info.project.use.baseURL!).origin;
+    page.on('request', request => {
+      if (new URL(request.url()).origin !== origin) outside.push(request.url());
+    });
+    await page.route('**/api/invoke', async route => {
+      requests.push(route.request().postDataJSON());
+      await route.fulfill({ json: { ok: true, result: null } });
+    });
+    // Desktop application styles preserve an 820 px minimum window width.
+    if (mode === 'remote') await page.setViewportSize({ width: 840, height: 900 });
+    await page.goto(`/e2e/clipboard-http-harness.html?mode=${mode}&links${mode === 'remote' ? '&dark&font=20' : ''}`);
+    await assertHttp(page);
+    const docs = page.getByRole('link', { name: '项目文档', exact: true });
+    await expect(docs).not.toHaveAttribute('href');
+    await docs.click({ modifiers: ['Control'] });
+    await docs.click({ button: 'middle' });
+    await docs.focus(); await page.keyboard.press('Enter');
+    await page.getByRole('link', { name: '对话参考链接', exact: true }).click();
+    await page.getByRole('link', { name: /Claude Code/ }).click();
+    await page.getByRole('button', { name: '官方发布页', exact: true }).click();
+    await page.locator('.custom-token-cost-source').click();
+    await expect.poll(() => requests.length).toBe(7);
+    expect(requests.every(request => request.command === 'hosted_open_url')).toBe(true);
+    expect(requests.slice(0, 3).map(request => request.args.url)).toEqual(Array(3).fill('https://example.invalid/docs'));
+    expect(outside).toEqual([]); expect(context.pages()).toHaveLength(1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await capture(page, info, `${mode}-http-hosted-external-links`);
+  });
+}

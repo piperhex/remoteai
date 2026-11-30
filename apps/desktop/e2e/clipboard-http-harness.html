@@ -1,3 +1,9 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Clipboard HTTP regression</title></head><body><div id="root"></div>
+<title>Clipboard HTTP regression</title>
+<script>
+if (new URLSearchParams(location.search).has('links')) {
+  const runtime = document.createElement('meta');
+  runtime.name = 'codex-switch-runtime'; runtime.content = 'hosted'; document.head.append(runtime);
+}
+</script></head><body><div id="root"></div>
 <script type="module" src="./clipboard-http-harness.tsx"></script></body></html>

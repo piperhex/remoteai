@@ -1,6 +1,7 @@
 import { useEffect, useReducer } from "react";
 import { Select } from "antd";
 import { ExternalLink } from "lucide-react";
+import { ExternalWebsiteLink } from '../../../../shared/browser/ExternalWebsiteLink';
 import type { Translate } from "../i18n";
 import { useTokenCostDisplaySettings } from "../hooks/useTokenCostDisplaySettings";
 import { formatTokenPrice } from "../utils/tokenCost";
@@ -23,10 +24,10 @@ interface TokenCostPresetsProps {
 
 function PriceSource({ model, url, t }: { model: string; url: string; t: Translate }) {
   if (!url) return <span>—</span>;
-  return <a href={url} target="_blank" rel="noopener noreferrer" className="custom-token-cost-source"
+  return <ExternalWebsiteLink href={url} className="custom-token-cost-source"
     aria-label={t("tokenCost.customBilling.sourceForModel", { model })}>
     {t("tokenCost.customBilling.source")}<ExternalLink size={11} aria-hidden="true" />
-  </a>;
+  </ExternalWebsiteLink>;
 }
 
 export function TokenCostPresets({ referenceModel, onReferenceChange, t }: TokenCostPresetsProps) {

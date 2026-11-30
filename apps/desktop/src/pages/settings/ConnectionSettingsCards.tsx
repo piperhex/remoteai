@@ -3,6 +3,8 @@ import { Button, Input, InputNumber, Space, Switch } from "antd";
 import { Cloud, Network } from "lucide-react";
 import { DEFAULT_CLOUD_BASE_URL } from "../../api/backend";
 import type { SettingsPageProps } from "./types";
+import { isHostedWebApp } from '../../../../../shared/platform/localBackend';
+import { ExternalWebsiteLink } from '../../../../../shared/browser/ExternalWebsiteLink';
 
 interface ConnectionSettingsCardsProps {
   settings: SettingsPageProps;
@@ -57,19 +59,15 @@ function WebProxyCard({ settings }: ConnectionSettingsCardsProps) {
           )}
           <label htmlFor="web-proxy-port">{t("settings.webProxy.port")}</label>
           {webVersionUrl && (
-            <a
+            <ExternalWebsiteLink
               className="web-proxy-address"
               href={webVersionUrl}
               target="_blank"
               rel="noreferrer"
-              onClick={(event) => {
-                if (!onOpenWebVersion) return;
-                event.preventDefault();
-                onOpenWebVersion(webVersionUrl);
-              }}
+              onOpen={isHostedWebApp ? undefined : onOpenWebVersion}
             >
               {webVersionUrl}
-            </a>
+            </ExternalWebsiteLink>
           )}
           <Space.Compact>
             <InputNumber

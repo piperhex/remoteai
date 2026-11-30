@@ -1,7 +1,7 @@
 import { useState } from "react";
 import styles from "./index.module.less";
 import { Button, Input, Popconfirm, Popover, Segmented, Tabs, Tooltip } from "antd";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalWebsite } from '../../../../../../shared/browser/ExternalWebsiteLink';
 import {
   CirclePause,
   CirclePlay,
@@ -183,7 +183,7 @@ function BrowserHeader(props: Pick<Props, "busy" | "catalog" | "savedLibrary" | 
       size={14} />} loading={catalog.marketLoading || catalog.communityLoading} onClick={catalog.refresh}>
       {t("dreamSkin.market.refresh")}
     </Button>
-    <Button icon={<Eye size={14} />} onClick={() => void openUrl("https://dreamskin.cc/gallery")}>
+    <Button icon={<Eye size={14} />} onClick={() => void openExternalWebsite("https://dreamskin.cc/gallery")}>
       {t("dreamSkin.market.gallery")}
     </Button>
   </div>;

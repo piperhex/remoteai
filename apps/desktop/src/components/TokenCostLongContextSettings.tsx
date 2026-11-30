@@ -1,8 +1,9 @@
-import { useState, type MouseEvent } from "react";
+import { useState } from "react";
 import { InputNumber, Switch } from "antd";
-import { openUrl } from "@tauri-apps/plugin-opener";
+import { openExternalUrl } from '../../../../shared/platform/openExternalUrl';
+import { ExternalWebsiteLink } from '../../../../shared/browser/ExternalWebsiteLink';
 import { ExternalLink } from "lucide-react";
-import { isDesktopApp } from "../api/backend";
+import { hasLocalBackend } from '../../../../shared/platform/localBackend';
 import type { Translate } from "../i18n";
 import {
   DEFAULT_LONG_CONTEXT_COST_SETTINGS,
@@ -42,11 +43,9 @@ function useLongContextSettings() {
   };
   const updateField = (field: NumericSetting, value: number | null) => update({ ...draft, [field]: value });
   const updateEnabled = (enabled: boolean) => update({ ...loadLongContextCostSettings(), enabled });
-  const openGuide = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (!isDesktopApp) return;
-    event.preventDefault();
+  const openGuide = () => {
     setError(null);
-    void openUrl(LONG_CONTEXT_GUIDE_URL).catch(() => setError("linkError"));
+    void openExternalUrl(LONG_CONTEXT_GUIDE_URL).catch(() => setError("linkError"));
   };
   return { draft, error, updateField, updateEnabled, openGuide };
 }
@@ -87,10 +86,10 @@ export function TokenCostLongContextSettings({ t }: { t: Translate }) {
       </label>
       <Switch id="token-cost-long-context-enabled" size="small" checked={draft.enabled}
         onChange={updateEnabled} aria-labelledby="token-cost-long-context-title" />
-      <a href={LONG_CONTEXT_GUIDE_URL} target="_blank" rel="noopener noreferrer"
-        className="custom-token-cost-source" onClick={openGuide}>
+      <ExternalWebsiteLink href={LONG_CONTEXT_GUIDE_URL}
+        className="custom-token-cost-source" onOpen={hasLocalBackend ? openGuide : undefined}>
         {t("tokenCost.longContext.officialGuide")}<ExternalLink size={11} aria-hidden="true" />
-      </a>
+      </ExternalWebsiteLink>
     </div>
     <small id="token-cost-long-context-rule">{t("tokenCost.longContext.rule")}</small>
     <small>{t("tokenCost.longContext.defaultMultipliers", {

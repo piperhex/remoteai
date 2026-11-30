@@ -10,6 +10,7 @@ import { setGuiLanguage } from '../../../shared/localization/uiText';
 import { setThemeMode } from '../../web/src/theme/preference';
 import { AddAccountSheet } from '../../web/src/components/AddAccountSheet';
 import { setActiveSession } from '../../web/src/api';
+import { ExternalLinksFixture } from './external-links-fixture';
 import '../../web/src/styles.css';
 import '../src/styles.css';
 import '../../../shared/remote-desktop/views/desktop.css';
@@ -52,5 +53,6 @@ if (mode !== 'web') algorithms.push(theme.compactAlgorithm);
 const root = createRoot(document.getElementById('root')!);
 window.addEventListener('clipboard-fixture-unmount', () => root.unmount(), { once: true });
 root.render(<ConfigProvider theme={{ algorithm: algorithms }}>
-  <ApplicationTypography><App><ClipboardHarness /></App></ApplicationTypography>
+  <ApplicationTypography><App>{params.has('links') ? <ExternalLinksFixture mode={mode} />
+    : <ClipboardHarness />}</App></ApplicationTypography>
 </ConfigProvider>);
