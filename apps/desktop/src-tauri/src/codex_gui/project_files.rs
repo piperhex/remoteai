@@ -29,6 +29,7 @@ pub(crate) struct ProjectFilesRequest {
     query: Option<String>,
     #[serde(default)]
     search_all_directories: bool,
+    search_cursor: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -57,7 +58,12 @@ pub(super) async fn list(client: &Client, options: ProjectFilesRequest) -> Resul
         )
     };
     let data = tauri::async_runtime::spawn_blocking(move || match options.query {
-        Some(query) => search::search(&root, &query, options.search_all_directories),
+        Some(query) => search::search(
+            &root,
+            &query,
+            options.search_all_directories,
+            options.search_cursor.as_deref(),
+        ),
         None => browse(&root, &options.directory, options.images_only),
     })
     .await

@@ -33,6 +33,10 @@ if (params.has('largeDirectory')) seedLargeDirectory(10_001);
 if (params.has('largeText')) seedLargeText(params.has('atThreshold'));
 function fixtureRequest<T>(request: object): Promise<T> {
   const operation = (request as ProjectBrowserRequest).operation;
+  if (params.has('fileSearchService') && operation === 'projectFiles' && 'query' in request) {
+    return (window as unknown as { projectFileSearchService: (request: object) => Promise<T> })
+      .projectFileSearchService(request);
+  }
   if (params.has('editorService') && ['projectFileRead', 'projectFileWrite'].includes(operation)) {
     return (window as unknown as { projectEditorService: (request: object) => Promise<T> }).projectEditorService(request);
   }
@@ -66,7 +70,7 @@ function QuoteComposer() {
 function App() {
   const [isDark, setDark] = useState(dark);
   const [connected, setConnected] = useState(true);
-  const [project, setProject] = useState(browserRoot);
+  const [project, setProject] = useState(params.get('cwd') ?? browserRoot);
   const Workspace = mode === 'web' || mode === 'mobile' ? ChatDetailsWorkspace : DetailsWorkspace;
   if (mode === 'standalone') return <div style={{ height: '100dvh' }}>
     <ProjectBrowser client={client.projectBrowser} cwd={project} connected={connected} t={displayText}
@@ -79,7 +83,8 @@ function App() {
         <div style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 16 }}>
           <span>聊天</span>
           {mode === 'local' && <LocalProjectBrowser cwd={project} active connected={connected} />}
-          {(mode === 'remote' || mode === 'web') && <ProjectBrowserButton client={client.projectBrowser} cwd="D:/remote"
+          {(mode === 'remote' || mode === 'web') && <ProjectBrowserButton client={client.projectBrowser}
+            cwd={params.get('cwd') ?? 'D:/remote'}
             active connected={connected} />}
           {mode === 'mobile' && <ChatTools client={client} cwd={browserRoot} active connected={connected} />}
           <button type="button" onClick={() => setConnected(value => !value)}>切换连接</button>

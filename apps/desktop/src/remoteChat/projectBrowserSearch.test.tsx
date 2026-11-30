@@ -90,4 +90,35 @@ it('keeps normal browsing requests unchanged and includes all directories for br
   await browser.list('/project', undefined, 'main.ts');
   expect(request).toHaveBeenLastCalledWith({ operation: 'projectFiles', cwd: '/project', directory: undefined,
     query: 'main.ts', searchAllDirectories: true });
+  await browser.list('/project', undefined, 'main.ts', 'next-page');
+  expect(request).toHaveBeenLastCalledWith({ operation: 'projectFiles', cwd: '/project', directory: undefined,
+    query: 'main.ts', searchAllDirectories: true, searchCursor: 'next-page' });
+});
+
+it('continues incomplete scans and shows accumulated matches while later pages are loading', async () => {
+  vi.mocked(client.list).mockResolvedValueOnce({ ...response('first.msi'), searchCursor: 'next-page' });
+  let finish!: (value: ProjectFilesResponse) => void;
+  vi.mocked(client.list).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  act(() => search.change('.msi'));
+  await settle();
+  expect(client.list).toHaveBeenLastCalledWith('/project', undefined, '.msi', 'next-page');
+  expect(search.entries[0].name).toBe('first.msi');
+  expect(search.loading).toBe(true);
+  await act(async () => finish({ ...response('first.msi'),
+    entries: [...response('first.msi').entries, ...response('Remote AI_2.4.5_x64_en-US.msi').entries] }));
+  expect(search.entries).toHaveLength(2);
+  expect(search.loading).toBe(false);
+});
+
+it('stops requesting old continuation pages when the query changes', async () => {
+  let finish!: (value: ProjectFilesResponse) => void;
+  vi.mocked(client.list).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  act(() => search.change('old'));
+  await settle();
+  act(() => search.change('new'));
+  await settle();
+  await act(async () => finish({ ...response('old'), searchCursor: 'old-page' }));
+  expect(client.list).toHaveBeenCalledTimes(2);
+  expect(client.list).toHaveBeenLastCalledWith('/project', undefined, 'new');
+  expect(search.entries[0].name).toBe('match');
 });
