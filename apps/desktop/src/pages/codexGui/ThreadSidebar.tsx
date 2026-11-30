@@ -25,6 +25,7 @@ import { ThreadPagination } from "./ThreadPagination";
 import { ResizableThreadSidebar } from "./ResizableThreadSidebar";
 import { useThreadPagination } from "./useThreadPagination";
 import { isDesktopApp } from "../../api/backend";
+import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 import { fileApi } from "../../../../../shared/conversation/fileApi";
 import { useOpenProjectFolder } from "../../../../../shared/chat/useOpenProjectFolder";
 import { FocusModeButton, type GuiFocusMode } from "./FocusModeButton";
@@ -87,7 +88,7 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
     const busy = state.sending || Boolean(state.deleting);
     const needsInput = state.approvals.some((event) => event.params.threadId === thread.id);
     const items = threadMenuItems({ pinned: state.pins.includes(thread.id), archived: state.archived, translate: uiText,
-      openProject: isDesktopApp && Boolean(thread.cwd),
+      openProject: hasLocalBackend && Boolean(thread.cwd),
       disabled: action => {
         if (action === 'pin') return false;
         if (action === 'fork') return !canForkLatestConversation(state, thread);

@@ -6,7 +6,7 @@ import { useOpenProjectFolder } from "../../../../../shared/chat/useOpenProjectF
 import type { GuiController } from "./controller";
 import type { GuiState } from "../../../../../shared/conversation/types";
 import { fileApi } from "../../../../../shared/conversation/fileApi";
-import { isDesktopApp } from "../../api/backend";
+import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 import styles from "./ThreadGroup.module.less";
 
 export function ProjectGroupMenu({ path, label, state, controller, children }: {
@@ -23,7 +23,7 @@ export function ProjectGroupMenu({ path, label, state, controller, children }: {
   return <ProjectContextMenu groupPath={path} label={label} pinned={pinned} removing={state.removingProject === path}
     removeDisabled={state.sending || Boolean(state.removingProject) || state.connection !== "ready"}
     onPin={() => controller.projectActions.pin(path)}
-    onOpen={isDesktopApp ? () => void openProject(path) : undefined}
+    onOpen={hasLocalBackend ? () => void openProject(path) : undefined}
     onRemove={() => void remove()}
     translate={uiText} buttonClassName={styles.add}>{children}</ProjectContextMenu>;
 }

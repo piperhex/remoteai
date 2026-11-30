@@ -1,3 +1,4 @@
+import { isHostedWebApp } from '../../../../../shared/platform/localBackend';
 import { useId, useState } from 'react';
 import { Alert, Button, ConfigProvider, Select, Spin, Tooltip } from 'antd';
 import { Cable, LockKeyhole, Monitor, Plus, RefreshCw } from 'lucide-react';
@@ -56,7 +57,8 @@ export function PortMappingsPage({ computers }: { computers: GuiComputerNavigati
         {!computers.authenticated && <Button type="primary" onClick={computers.login}>{t('client.lounge.login')}</Button>}
       </>}
     </div>}
-    <footer className={styles.privacy}><LockKeyhole size={14} />{t('client.portMappingEditing.accessibleOnlyOnThisDevice')}</footer>
+    <footer className={styles.privacy}><LockKeyhole size={14} />{t(isHostedWebApp ? 'client.portForwarding.hostedListenerHint'
+      : 'client.portMappingEditing.accessibleOnlyOnThisDevice')}</footer>
     {editor && <MappingEditorDialog groups={groups} selection={editor} close={() => setEditor(undefined)} />}
   </section></ConfigProvider>;
 }

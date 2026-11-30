@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
+import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
+import { hostedListenerRequest } from '../portForwarding/hostedListener';
 import type { GuiToolsClient } from '../../../../../../shared/remote-chat/guiTools';
 import { websiteUrl, type TerminalLinkReply, type TerminalLinkRequest } from '../../../../../../shared/terminal/links';
 import { StreamBudget } from '../../../../../../shared/port-mapping/streamBudget';
@@ -6,7 +8,8 @@ import { StreamBudget } from '../../../../../../shared/port-mapping/streamBudget
 type LocalRequest = (TerminalLinkRequest & { scope: string })
   | { type: 'listen'; port?: number } | { type: 'accept' | 'stop'; scope: string };
 type NativeRequest = (request: LocalRequest) => Promise<TerminalLinkReply>;
-const nativeRequest: NativeRequest = request => invoke('codex_gui_terminal_link', { request });
+const nativeRequest: NativeRequest = request => isHostedWebApp ? hostedListenerRequest(request)
+  : invoke('codex_gui_terminal_link', { request });
 type Endpoint = { request: (request: TerminalLinkRequest) => Promise<TerminalLinkReply>; id: string };
 interface TunnelOptions { localPort?: number; onClosed?: () => void; bridgeBudget?: StreamBudget }
 type Target = { terminal: string; url: string; scope: string };

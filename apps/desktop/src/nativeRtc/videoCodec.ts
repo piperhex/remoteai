@@ -11,7 +11,10 @@ export function videoCodec(mime: string, bytes: Uint8Array) {
 }
 
 export async function nativeVideoCodecs(): Promise<('h264' | 'h265')[]> {
-  if (typeof VideoDecoder === 'undefined') return [];
+  if (typeof VideoDecoder === 'undefined') {
+    return typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('video/mp4; codecs="avc1.42e01f"')
+      ? ['h264'] : [];
+  }
   const probe = async (codec: string) => (await VideoDecoder.isConfigSupported({
     codec, optimizeForLatency: true, hardwareAcceleration: 'prefer-hardware',
   })).supported === true;

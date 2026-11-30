@@ -1,3 +1,4 @@
+import { isHostedWebApp } from '../../../../shared/platform/localBackend';
 import type { ChannelBackend, ChannelSpec } from './types';
 import { ChannelBackpressureError } from '../../../../shared/remote-chat/channelBackpressure';
 
@@ -23,7 +24,8 @@ export class NativeRtcChannel extends EventTarget {
   }
 
   get nativeRtcHandle() {
-    return this.backend.id && this.readyState === 'open' ? { peer: this.backend.id, channel: this.spec.key } : undefined;
+    if (isHostedWebApp || !this.backend.id || this.readyState !== 'open') return;
+    return { peer: this.backend.id, channel: this.spec.key };
   }
 
   send(data: string | ArrayBuffer | ArrayBufferView) {

@@ -1,3 +1,4 @@
+import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 import { displayError, displayText } from '../../../../../../shared/localization/uiText';
 import { useEffect, useId, useState, useSyncExternalStore } from 'react';
 import { Alert, Button, ConfigProvider, Modal } from 'antd';
@@ -114,6 +115,7 @@ function MappingFooter({ syncStatus }: { syncStatus: string }) {
         : <CloudUpload size={19} aria-hidden="true" />}
       {displayError(syncStatus)}
     </span>}
-    <span className={styles.privacy}><LockKeyhole size={18} aria-hidden="true" />{t("client.portMappingEditing.accessibleOnlyOnThisDevice")}</span>
+    <span className={styles.privacy}><LockKeyhole size={18} aria-hidden="true" />{t(isHostedWebApp ? 'client.portForwarding.hostedListenerHint'
+      : 'client.portMappingEditing.accessibleOnlyOnThisDevice')}</span>
   </div>;
 }

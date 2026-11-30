@@ -7,7 +7,7 @@ import { FileEnvironmentContext, type FileEnvironment } from '../../../../../../
 import { FileThreadContext } from '../../../../../../shared/conversation/fileApi';
 import { uiText } from "../../../../../../shared/localization/uiText";
 import { RemoteFileAccess } from './fileAccess';
-import { isDesktopApp } from '../../../api/backend';
+import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 
 export function RemoteFileEnvironment({ controller, ready, threadId, children }: {
   controller: ChatController; ready: boolean; threadId: string | null; children: ReactNode;
@@ -22,10 +22,14 @@ export function RemoteFileEnvironment({ controller, ready, threadId, children }:
     const environment: FileEnvironment = {
       remote: true,
       previews: { open: async target => {
+        if (isHostedWebApp) return null;
         const data = await current().open(target);
         return data && { ...data, remote: true };
       }, close: id => access?.close(id) ?? Promise.resolve() },
-      resolveWebsite: url => current().resolveWebsite(url),
+      resolveWebsite: url => {
+        if (isHostedWebApp) return Promise.reject(new Error('client.conversation.couldNotOpenTheLinkPleaseTryAgainShortly'));
+        return current().resolveWebsite(url);
+      },
       image: props => <ChatImage source={props.src} description={props.alt} compact={props.compact} />,
       actions: {
         applications: async () => { requireReady(); return controller.guiTools.files.applications(); },
@@ -45,7 +49,7 @@ export function RemoteFileEnvironment({ controller, ready, threadId, children }:
     return { environment, dispose: () => { access?.dispose(); access = undefined; } };
   }, [controller, ready]);
   useEffect(() => scope.dispose, [scope]);
-  return <FileEnvironmentContext.Provider value={isDesktopApp ? scope.environment : null}>
+  return <FileEnvironmentContext.Provider value={scope.environment}>
     <FileThreadContext.Provider value={threadId}>{children}</FileThreadContext.Provider>
   </FileEnvironmentContext.Provider>;
 }

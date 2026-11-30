@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from "react";
-import { isDesktopApp } from "../../api/backend";
+import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 import type { Account, Provider } from "../../types";
 import type { SkillsMarketPageProps } from "../skillsMarket/types";
 import { CodexGuiPage } from "../CodexGuiPage";
@@ -30,7 +30,7 @@ export function GuiWorkspace(props: {
     handledNotification.current = notificationRequest;
     choose(null);
   }, [notificationRequest, choose]);
-  const remote = isDesktopApp ? computers.current : null;
+  const remote = hasLocalBackend ? computers.current : null;
   const localActive = props.active && !remote;
   const focusMode = useGuiLayout(props.active);
   const selection = useGuiAccountSelection({ ...props, active: localActive });
@@ -38,16 +38,16 @@ export function GuiWorkspace(props: {
     <CodexGuiPage active={localActive} notificationTarget={props.notificationTarget}
     syncComputers={computers} accountRequired={selection.accountRequired}
     focusMode={focusMode} providers={selection.providers} aggregateApis={selection.aggregateApis ?? []}
-    hostPicker={isDesktopApp && <GuiHostPicker navigation={computers} active={localActive} />}
+    hostPicker={hasLocalBackend && <GuiHostPicker navigation={computers} active={localActive} />}
     windowControls={props.windowControls} plugins={props.plugins} accountPicker={
-      <ProxyAccountPicker active={localActive} computers={isDesktopApp ? computers : undefined}
+      <ProxyAccountPicker active={localActive} computers={hasLocalBackend ? computers : undefined}
         accounts={selection.accounts} providers={selection.providers}
         aggregateApis={selection.aggregateApis ?? []} privacyMode={props.privacyMode}
         busy={false} loading={props.loading || selection.loading} selectionError={selection.error}
         onSwitchAccount={selection.switchAccount} onSwitchProvider={selection.switchProvider}
         onSwitchAggregate={selection.switchAggregate} />
     } /></div>
-    {isDesktopApp && computers.identity &&
+    {hasLocalBackend && computers.identity &&
       <RemoteGuiWorkspaces key={JSON.stringify([computers.identity.baseUrl, computers.identity.userId])}
         active={props.active} current={remote} identity={computers.identity} computers={computers}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}

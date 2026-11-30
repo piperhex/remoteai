@@ -22,7 +22,7 @@ import { LoungeIcon } from "../../../../../shared/lounge/LoungeIcon";
 import { displayText } from "../../../../../shared/localization/messages";
 import { marketText } from "../../../../../shared/provider-market/i18n";
 import { guiLanguage } from "../../../../../shared/localization/uiText";
-import { isDesktopApp } from "../../../../../shared/platform/localBackend";
+import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 
 export type DashboardPage =
   | "accounts"
@@ -124,12 +124,12 @@ export function DashboardNavigation({
       <button key={item.page} type="button" className={selected ? "selected" : ""}
         aria-current={selected ? "page" : undefined}
         aria-label={collapsed || item.page === "downloads" || item.page === "lounge" ? label : undefined}
-        title={collapsed ? label : undefined}
+        title={label}
         onClick={() => onPageChange(selected ? page : item.page)}>
         {item.page === "downloads" && <DownloadNavigationIcon owner={downloadOwner} />}
         {item.page === "lounge" && <LoungeIcon unread={loungeUnread} />}
         {item.page !== "downloads" && item.page !== "lounge" && <Icon size={19} />}
-        <span>{label}</span>
+        <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
       </button>
     );
   };
@@ -143,18 +143,18 @@ export function DashboardNavigation({
         .map(navigationButton)}
       {variant === "toolbox" && loungeAvailable && navigationButton(LOUNGE_ITEM)}
       {variant === "toolbox" && navigationButton(DOWNLOADS_ITEM)}
-      {variant === "toolbox" && isDesktopApp && navigationButton(REMOTE_DESKTOP_ITEM)}
-      {variant === "toolbox" && isDesktopApp && navigationButton(PORT_MAPPINGS_ITEM)}
-      {variant === "toolbox" && isDesktopApp && navigationButton(SSH_ITEM)}
+      {variant === "toolbox" && hasLocalBackend && navigationButton(REMOTE_DESKTOP_ITEM)}
+      {variant === "toolbox" && hasLocalBackend && navigationButton(PORT_MAPPINGS_ITEM)}
+      {variant === "toolbox" && hasLocalBackend && navigationButton(SSH_ITEM)}
       {variant === "toolbox" && navigationButton(LOG_DIAGNOSTICS_ITEM)}
       {variant === "toolbox" && navigationButton(TOTP_ITEM)}
       {variant === "sidebar" && (
         <div className="sidebar-nav-tools" data-tauri-drag-region>
           {loungeAvailable && navigationButton(LOUNGE_ITEM)}
           {navigationButton(DOWNLOADS_ITEM)}
-          {isDesktopApp && navigationButton(REMOTE_DESKTOP_ITEM)}
-          {isDesktopApp && navigationButton(PORT_MAPPINGS_ITEM)}
-          {isDesktopApp && navigationButton(SSH_ITEM)}
+          {hasLocalBackend && navigationButton(REMOTE_DESKTOP_ITEM)}
+          {hasLocalBackend && navigationButton(PORT_MAPPINGS_ITEM)}
+          {hasLocalBackend && navigationButton(SSH_ITEM)}
           {navigationButton(LOG_DIAGNOSTICS_ITEM)}
           {navigationButton(TOTP_ITEM)}
           {navigationButton({ page: "settings", icon: Settings, labelKey: "nav.settings" })}

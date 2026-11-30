@@ -14,6 +14,7 @@ mod harness;
 mod hevc;
 #[cfg(all(test, windows))]
 mod hevc_fixture;
+pub(crate) mod hosted;
 mod media;
 #[cfg(all(test, windows))]
 mod media_fixture;

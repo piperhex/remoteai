@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
 import { PortForwardingService, type ForwardingClient } from './service';
 import { readPortMappings, savePortMappings } from './settings';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../../../../../shared/platform/localBackend';
 import { mappingSyncScope, type MappingDocument } from '../../../../../../shared/port-mapping/sync';
 import { useMappingSync } from '../../../../../../shared/port-mapping/useMappingSync';
 import { browserMappings } from '../../../../../../shared/port-mapping/browserMappings';

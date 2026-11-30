@@ -1,4 +1,5 @@
 import { displayError } from '../../../../../../shared/localization/uiText';
+import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 import { useState, type FormEvent } from 'react';
 import { Button, Input, InputNumber, Radio } from 'antd';
 import { ArrowRight } from 'lucide-react';
@@ -105,8 +106,9 @@ export function MappingForm(props: MappingFormProps) {
         <span>{t('client.portMappingEditing.optional')}</span></label>
       <Input id={`${formId}-domain`} aria-describedby={`${formId}-domain-hint`} value={form.localDomain}
         onChange={event => form.setLocalDomain(event.target.value)} placeholder={EXAMPLE_MAPPING_DOMAIN}
-        disabled={saving} autoComplete="off" spellCheck={false} />
-      <p className={styles.hint} id={`${formId}-domain-hint`}>{t('client.mappingEditor.localDomainHelp')}</p>
+        disabled={saving || isHostedWebApp} autoComplete="off" spellCheck={false} />
+      <p className={styles.hint} id={`${formId}-domain-hint`}>{t(isHostedWebApp
+        ? 'client.portForwarding.hostedDomainHint' : 'client.mappingEditor.localDomainHelp')}</p>
     </div>
     {entry && <MappingPreview remoteHost={form.remoteHost} remotePort={form.remotePort} localDomain={form.localDomain}
       localPort={form.localPort} updatedAt={entry.updatedAt} />}

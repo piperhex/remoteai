@@ -1,3 +1,7 @@
+import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
+import { HostedGuiSocket } from './hostedSocket';
+import { RtcPeer } from '../../../../../../shared/remote-chat/rtcPeer';
+import { createNativeRtcConnection } from '../../../nativeRtc/connection';
 import { ChatConnection, type ConnectionEvents } from '../../../../../../shared/remote-chat/client/connection';
 import { createDesktopPeer } from '../../../remoteChat/peer';
 import { desktopSessionCrypto } from '../../../remoteChat/sessionCipher';
@@ -11,15 +15,16 @@ import type { GuiCloudIdentity } from '../../../../../../shared/conversation/rem
 
 export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: string, events: ConnectionEvents) {
   return new ChatConnection({
-    ...events, ...desktopSessionCrypto, deviceId, tcpPunch: true, managePolicyMode: false,
+    ...events, ...desktopSessionCrypto, deviceId, tcpPunch: !isHostedWebApp, managePolicyMode: false,
     verifyHostKey: trustedHost(browserTrustStore, trustScope(identity.baseUrl, deviceId)),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     authorize: async () => ({ baseUrl: identity.baseUrl, accessToken: '' }),
-    createSocket: () => new NativeGuiSocket(identity),
-    createFileSocket: () => new NativeFileSocket(),
-    createPeer: createDesktopPeer,
-    createNativePath: createDesktopNativePath,
-    createPacketCompression: createDesktopPacketCompression,
-    registerMappingStream: registerDesktopMappingStream,
+    createSocket: () => isHostedWebApp ? new HostedGuiSocket(identity) : new NativeGuiSocket(identity),
+    createFileSocket: () => isHostedWebApp ? new HostedGuiSocket() : new NativeFileSocket(),
+    createPeer: isHostedWebApp ? options => new RtcPeer(options,
+      () => createNativeRtcConnection({ iceServers: options.iceServers })) : createDesktopPeer,
+    createNativePath: isHostedWebApp ? undefined : createDesktopNativePath,
+    createPacketCompression: isHostedWebApp ? undefined : createDesktopPacketCompression,
+    registerMappingStream: isHostedWebApp ? undefined : registerDesktopMappingStream,
   });
 }

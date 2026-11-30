@@ -11,7 +11,7 @@ const fixture = vi.hoisted(() => ({ current: null as GuiComputer | null, mounts:
   notificationTarget: undefined as ThreadNavigation | undefined, choose: vi.fn(),
   remoteMounts: vi.fn(), remoteStops: vi.fn(), replies: new Map<string, (reply: string) => void>(),
   notify: (_message: string) => {} }));
-vi.mock('../../api/backend', () => ({ isDesktopApp: true }));
+vi.mock('../../api/backend', () => ({ isDesktopApp: true, hasLocalBackend: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 const computers = () => ({
   current: fixture.current, identity: fixture.identity, devices: [], mappingDevices: [],

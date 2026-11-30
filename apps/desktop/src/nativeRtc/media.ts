@@ -3,6 +3,8 @@ import { NativeRtcAudio } from './audio';
 import type { BinaryHeader } from './types';
 import { videoCodec } from './videoCodec';
 import { hevcDimensions, type HevcDimensions } from './hevcDimensions';
+import { MseVideo } from './mseVideo';
+import { MseAudio } from './mseAudio';
 
 type MediaHeader = Extract<BinaryHeader, { kind: 'media' }>;
 const MAX_DECODE_QUEUE = 3;
@@ -12,6 +14,8 @@ export class NativeRtcMedia {
   readonly stream = new MediaStream();
   private readonly output: NativeVideoOutput;
   private audio?: NativeRtcAudio;
+  private fallback?: MseVideo;
+  private audioFallback?: MseAudio;
   private decoder?: VideoDecoder;
   private codec = '';
   private dimensions?: HevcDimensions;
@@ -28,6 +32,12 @@ export class NativeRtcMedia {
   receive(header: MediaHeader, data: Uint8Array) {
     if (this.stopped) return;
     if (header.codec.toLowerCase() === 'audio/opus') {
+      if (!('AudioDecoder' in globalThis)) {
+        this.audioFallback ??= new MseAudio(header.channels || 2, track => {
+          this.stream.addTrack(track); this.emit(track);
+        });
+        this.audioFallback.receive(data, header.timestamp); return;
+      }
       if (!this.audio) {
         this.audio = new NativeRtcAudio(header.sampleRate, header.channels || 2);
         this.stream.addTrack(this.audio.track); this.emit(this.audio.track);
@@ -35,6 +45,11 @@ export class NativeRtcMedia {
       this.audio.receive(data, header.timestamp); return;
     }
     this.bytes += data.length;
+    if (typeof VideoDecoder === 'undefined') {
+      this.fallback ??= new MseVideo(this.stream, this.emit, () => this.request());
+      this.fallback.receive(data, header.timestamp, header.keyframe);
+      return;
+    }
     if (!this.decoder || this.decoder.state === 'closed' || this.decoder.decodeQueueSize > MAX_DECODE_QUEUE) this.reset();
     if (this.awaitingKeyframe && !header.keyframe) { this.request(); return; }
     if (header.keyframe) {
@@ -72,8 +87,9 @@ export class NativeRtcMedia {
 
   stats() {
     return { id: 'native-video', type: 'inbound-rtp' as const, kind: 'video', timestamp: performance.now(),
-      framesDecoded: this.framesDecoded, bytesReceived: this.bytes, frameWidth: this.output.width,
-      frameHeight: this.output.height, codecId: 'native-video-codec' };
+      framesDecoded: this.fallback?.framesDecoded ?? this.framesDecoded, bytesReceived: this.bytes,
+      frameWidth: this.fallback?.width ?? this.output.width,
+      frameHeight: this.fallback?.height ?? this.output.height, codecId: 'native-video-codec' };
   }
 
   codecStats() {
@@ -85,6 +101,7 @@ export class NativeRtcMedia {
   close() {
     this.stopped = true;
     if (this.decoder && this.decoder.state !== 'closed') this.decoder.close();
-    this.output.close(); this.audio?.close(); this.stream.getTracks().forEach(track => track.stop());
+    this.output.close(); this.fallback?.close(); this.audio?.close(); this.audioFallback?.close();
+    this.stream.getTracks().forEach(track => track.stop());
   }
 }

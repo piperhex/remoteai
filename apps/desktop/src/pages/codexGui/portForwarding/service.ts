@@ -6,10 +6,12 @@ import type { PortMapping } from './settings';
 import { protocolTunnel } from '../../../../../../shared/port-mapping/protocolTunnel';
 import { UdpMappingTunnel } from '../../../../../../shared/port-mapping/udpTunnel';
 import { listenUdp } from './udpListener';
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isHostedWebApp } from '../../../../../../shared/platform/localBackend';
+import { HostedMappingTunnel } from './hostedTunnel';
 import { BrowserRoutes } from '../../../../../../shared/port-mapping/browserRoutes';
 import type { MappingConsumer } from '../../../../../../shared/remote-chat/files';
-export const browserRoutes = new BrowserRoutes(routes => invoke('configure_browser_mappings', { routes }));
+export const browserRoutes = new BrowserRoutes(routes => isHostedWebApp ? Promise.resolve()
+  : invoke('configure_browser_mappings', { routes }));
 export type { ForwardingClient, ForwardingEntry } from '../../../../../../shared/port-mapping/service';
 
 export class PortForwardingService extends SharedService {
@@ -18,7 +20,8 @@ export class PortForwardingService extends SharedService {
     super(client, saved, { createId: () => randomUUID(), validateTarget, consumer,
       createTunnel: (connection, options) => {
         const tunnel = protocolTunnel(options.protocol, {
-          tcp: () => new DesktopMappingTunnel(connection, options),
+          tcp: () => isHostedWebApp ? new HostedMappingTunnel(connection, options)
+            : new DesktopMappingTunnel(connection, options),
           udp: () => new UdpMappingTunnel(connection, options, listenUdp),
         });
         return options.protocol === 'udp' ? tunnel : browserRoutes.attach(tunnel, options.localPort);

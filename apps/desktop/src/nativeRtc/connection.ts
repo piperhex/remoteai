@@ -1,5 +1,7 @@
 import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke } from '@tauri-apps/api/core';
+import { isHostedWebApp } from '../../../../shared/platform/localBackend';
+import { HostedRtcTransport } from './hostedTransport';
 import { NativeRtcChannel } from './channel';
 import type { NativeRtcEvent, NativeRtcOperation } from './types';
 import { NativeRtcMedia } from './media';
@@ -7,6 +9,9 @@ import { readNativePackets } from './packets';
 
 /** Implements only the standard RTC subset consumed by the shared chat/desktop controllers. */
 export class NativeRtcConnection extends EventTarget {
+  private readonly hosted = isHostedWebApp ? new HostedRtcTransport(() => this.failed()) : undefined;
+  private readonly invoke = <T,>(command: string, args: Record<string, unknown> = {}) =>
+    this.hosted ? this.hosted.invoke<T>(command, args) : invoke<T>(command, args);
   id?: string;
   connectionState: RTCPeerConnectionState = 'new';
   iceConnectionState: RTCIceConnectionState = 'new';
@@ -33,7 +38,7 @@ export class NativeRtcConnection extends EventTarget {
     if (receiveMedia) this.media = new NativeRtcMedia(track => this.dispatchEvent(Object.assign(new Event('track'), {
       track, streams: [this.media!.stream],
     })), () => { void this.perform({ kind: 'keyFrame' }).catch(() => {}); });
-    this.ready = invoke<string>('native_rtc_open', { configuration: {
+    this.ready = this.invoke<string>('native_rtc_open', { configuration: {
       relayOnly: configuration.iceTransportPolicy === 'relay',
       receiveMedia,
       iceServers: (configuration.iceServers ?? []).map(server => ({
@@ -43,7 +48,7 @@ export class NativeRtcConnection extends EventTarget {
     } });
     void this.ready.then(id => {
       this.id = id;
-      if (this.disposed) void invoke('native_rtc_close', { id }).catch(() => {});
+      if (this.disposed) void this.invoke('native_rtc_close', { id }).catch(() => {});
       else void this.poll();
     }).catch(() => this.failed());
     if (!receiveMedia) this.syncChannel = this.createDataChannel('remote-ai-sync-v1', { negotiated: true, id: 43 });
@@ -53,7 +58,7 @@ export class NativeRtcConnection extends EventTarget {
     const task = this.outgoing.then(async () => {
       const id = await this.ready;
       if (this.disposed) throw new DOMException('RTC peer is closed', 'InvalidStateError');
-      return invoke<T>('native_rtc_operation', { request: { id, operation } });
+      return this.invoke<T>('native_rtc_operation', { request: { id, operation } });
     });
     this.outgoing = task.catch(() => undefined);
     return task;
@@ -87,6 +92,7 @@ export class NativeRtcConnection extends EventTarget {
   async send(key: string, bytes: Uint8Array, text: boolean) {
     const id = await this.ready;
     if (this.disposed) throw new DOMException('RTC peer is closed', 'InvalidStateError');
+    if (this.hosted) { await this.hosted.send(key, bytes, text); return; }
     await invoke('native_rtc_send', bytes, {
       headers: { 'x-rtc-peer': id, 'x-rtc-channel': key, 'x-rtc-type': text ? 'text' : 'binary' },
     });
@@ -109,7 +115,7 @@ export class NativeRtcConnection extends EventTarget {
   private async poll() {
     try {
       while (!this.disposed) {
-        const events = await invoke<NativeRtcEvent[]>('native_rtc_poll', { id: this.id });
+        const events = await this.invoke<NativeRtcEvent[]>('native_rtc_poll', { id: this.id });
         for (const event of events) { if (!this.disposed) this.receive(event); }
       }
     } catch (error) { if (!this.disposed) { console.error('Native RTC event poll failed', error); this.failed(); } }
@@ -151,7 +157,7 @@ export class NativeRtcConnection extends EventTarget {
       do {
         this.notified = false;
         while (!this.disposed) {
-          const packet = await invoke<ArrayBuffer>('native_rtc_receive', { id: this.id });
+          const packet = await this.invoke<ArrayBuffer>('native_rtc_receive', { id: this.id });
           if (!packet.byteLength) break;
           readNativePackets(packet, (header, bytes) => {
             if (header.kind === 'data') this.channels.get(header.key)?.receive(bytes.slice().buffer);
@@ -174,7 +180,7 @@ export class NativeRtcConnection extends EventTarget {
     for (const channel of this.channels.values()) channel.closed();
     this.channels.clear(); this.dispatchEvent(new Event('connectionstatechange'));
     this.earlyOpen.clear(); this.media?.close();
-    if (this.id) void invoke('native_rtc_close', { id: this.id }).catch(() => {});
+    if (this.id) void this.invoke('native_rtc_close', { id: this.id }).catch(() => {});
   }
 }
 

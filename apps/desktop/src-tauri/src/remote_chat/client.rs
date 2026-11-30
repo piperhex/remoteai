@@ -12,6 +12,10 @@ use tokio::sync::{mpsc, watch, Mutex};
 
 use super::{bridge::Batch, config::Config, protocol::Outgoing, ClientRequest};
 
+#[path = "client_hosted.rs"]
+mod hosted;
+pub(crate) use hosted::{hosted_close, hosted_file_open, hosted_open, hosted_request};
+
 const UNAVAILABLE: &str = "连接暂时不可用，请重新选择电脑。";
 const MAX_CLIENT_CONNECTIONS: usize = 64;
 
@@ -138,7 +142,7 @@ pub(crate) struct FileOpenRequest {
     pub(super) client_id: String,
     pub(super) session_id: String,
     pub(super) ticket: String,
-    bulk_events: tauri::ipc::JavaScriptChannelId,
+    bulk_events: Option<tauri::ipc::JavaScriptChannelId>,
 }
 
 #[tauri::command]
@@ -152,6 +156,22 @@ pub(crate) async fn gui_remote_file_open(
     for value in [&request.client_id, &request.session_id, &request.ticket] {
         uuid::Uuid::parse_str(value).map_err(|_| UNAVAILABLE)?;
     }
+    let bulk_events = Some(
+        request
+            .bulk_events
+            .as_ref()
+            .ok_or(UNAVAILABLE)?
+            .channel_on(window),
+    );
+    open_file(app, request, events, bulk_events).await
+}
+
+async fn open_file(
+    app: AppHandle,
+    request: FileOpenRequest,
+    events: Channel<Batch>,
+    bulk_events: Option<Channel<tauri::ipc::Response>>,
+) -> Result<(), String> {
     let state = app.try_state::<ClientState>().ok_or(UNAVAILABLE)?;
     let (commands, receiver) = mpsc::channel(super::protocol::COMMAND_LIMIT);
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -172,7 +192,7 @@ pub(crate) async fn gui_remote_file_open(
         configs: state.configs.clone(),
         cancelled: cancelled.clone(),
         tcp_authority: app.state::<super::tcp::State>().client_authority.clone(),
-        bulk_events: Some(request.bulk_events.channel_on(window)),
+        bulk_events,
         port_streams: app
             .state::<Arc<crate::port_mapping::State>>()
             .inner()
@@ -204,6 +224,16 @@ pub(crate) async fn gui_remote_open(
     if !request.validate() {
         return Err(UNAVAILABLE.into());
     }
+    let bulk_events = request.bulk_events.as_ref().map(|id| id.channel_on(window));
+    open_remote(app, request, events, bulk_events).await
+}
+
+async fn open_remote(
+    app: AppHandle,
+    request: OpenRequest,
+    events: Channel<Batch>,
+    bulk_events: Option<Channel<tauri::ipc::Response>>,
+) -> Result<(), String> {
     let state = app.try_state::<ClientState>().ok_or(UNAVAILABLE)?;
     let (commands, receiver) = mpsc::channel(super::protocol::COMMAND_LIMIT);
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -213,10 +243,14 @@ pub(crate) async fn gui_remote_open(
     };
     let client_id = request.client_id.clone();
     let connections = state.connections.clone();
-    connections.lock().await.insert(client_id.clone(), handle);
+    let mut guard = connections.lock().await;
+    if guard.0.len() >= MAX_CLIENT_CONNECTIONS {
+        return Err(UNAVAILABLE.into());
+    }
+    guard.insert(client_id.clone(), handle);
+    drop(guard);
     let configs = state.configs.clone();
     let tcp_authority = app.state::<super::tcp::State>().client_authority.clone();
-    let bulk_events = request.bulk_events.as_ref().map(|id| id.channel_on(window));
     let port_streams = app
         .state::<Arc<crate::port_mapping::State>>()
         .inner()

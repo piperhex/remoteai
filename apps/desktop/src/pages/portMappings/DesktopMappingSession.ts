@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke } from '../../../../../shared/platform/localBackend';
 import { createMappingConnection } from '../../../../../shared/port-mapping/connection';
 import { browserMappings } from '../../../../../shared/port-mapping/browserMappings';
 import { LocalMappingAliases } from '../../../../../shared/port-mapping/localAliases';

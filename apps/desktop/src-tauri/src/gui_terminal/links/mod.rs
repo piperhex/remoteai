@@ -15,6 +15,23 @@ use tauri::{AppHandle, Manager, Window};
 
 pub(crate) use sockets::LinkState;
 
+/// Hosted callers supply only a listener capability, never an arbitrary destination or terminal scope.
+pub(crate) async fn hosted_listener(
+    state: &Arc<LinkState>,
+    request: LinkRequest,
+) -> std::result::Result<LinkReply, String> {
+    if matches!(
+        request,
+        LinkRequest::Connect { .. } | LinkRequest::UdpConnect { .. }
+    ) {
+        return Err("INVALID_RECORD".into());
+    }
+    state
+        .perform(request)
+        .await
+        .map_err(|error| error.to_string())
+}
+
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum LinkError {
     #[error("链接无效，请检查后重试。")]

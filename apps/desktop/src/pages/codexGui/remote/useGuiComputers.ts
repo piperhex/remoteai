@@ -1,6 +1,7 @@
 import { uiText } from "../../../../../../shared/localization/uiText";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { invoke, isDesktopApp } from '../../../api/backend';
+import { invoke } from '../../../api/backend';
+import { hasLocalBackend } from '../../../../../../shared/platform/localBackend';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation, GuiDeviceDirectory } from '../../../../../../shared/conversation/remote/types';
 
 const DEVICE_REFRESH_MS = 15_000;
@@ -34,7 +35,7 @@ export function useGuiComputers(options: {
 
   useEffect(() => { setDirectory(null); setError(''); setLoading(false); }, [scope]);
   useEffect(() => {
-    if (!isDesktopApp || !options.active) return;
+    if (!hasLocalBackend || !options.active) return;
     let cancelled = false;
     let pending = false;
     const read = async () => {

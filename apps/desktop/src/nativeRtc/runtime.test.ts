@@ -20,3 +20,11 @@ it('preserves browser RTC for the standalone Web application', () => {
   vi.stubGlobal('window', {}); vi.stubGlobal('RTCPeerConnection', browser);
   createDesktopPeerConnection({}); expect(browser).toHaveBeenCalledWith({});
 });
+
+it('fails closed in hosted HTTP views until the client-owned RTC runtime is installed', () => {
+  const browser = vi.fn();
+  vi.stubGlobal('window', {}); vi.stubGlobal('RTCPeerConnection', browser);
+  vi.stubGlobal('document', { querySelector: () => ({ getAttribute: () => 'hosted' }) });
+  expect(() => createDesktopPeerConnection({})).toThrow('PATH_UNAVAILABLE');
+  expect(browser).not.toHaveBeenCalled();
+});

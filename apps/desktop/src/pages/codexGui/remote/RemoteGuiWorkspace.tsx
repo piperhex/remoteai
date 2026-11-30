@@ -12,6 +12,7 @@ import { RemoteGuiProject } from '../../../../../../shared/conversation/remote/R
 import { readClipboardImages } from '../clipboardImages';
 import { readDroppedFiles, subscribeFileDrop } from '../fileDrop';
 import { isDesktopApp } from '../../../api/backend';
+import { hasLocalBackend } from '../../../../../../shared/platform/localBackend';
 import { useRemoteTerminalPanel } from '../../../../../../shared/remote-chat/useRemoteTerminalPanel';
 import { TerminalWorkspaceProvider } from '../../../../../../shared/terminal/TerminalWorkspaceProvider';
 import { remoteTerminalApi } from './terminalApi';
@@ -84,7 +85,7 @@ export default function RemoteGuiWorkspace(props: {
       chooseDevice={(id) => { const device = computers.devices.find((entry) => entry.deviceId === id);
         if (device) computers.choose(device); }}
       headerConnectionActions={<>
-        {isDesktopApp && <PortForwarding client={chat.controller.guiTools.files} scope={scope}
+        {hasLocalBackend && <PortForwarding client={chat.controller.guiTools.files} scope={scope}
           active={active} connected={chat.state.ready} />}
         <GuiRemoteDesktop client={chat.controller.guiTools.desktop} active={active}
           connected={chat.state.mode === 'direct' || chat.state.mode === 'relay'} /></>}
@@ -96,7 +97,7 @@ export default function RemoteGuiWorkspace(props: {
         && <div className={styles.focusWindowControls}>{props.windowControls}</div>}
       conversationFooter={(terminal.open || terminal.tabs.length > 0) && <Suspense fallback={null}>
         <TerminalPanel panel={terminal} active={active && !syncing} api={terminalApi} notice={terminal.error}
-          nativeDrop={nativeSshDrop} />
+          nativeDrop={isDesktopApp ? nativeSshDrop : undefined} />
       </Suspense>}
       readClipboardImages={readClipboardImages}
       nativeFileDrop={isDesktopApp ? nativeFileDrop : undefined}
