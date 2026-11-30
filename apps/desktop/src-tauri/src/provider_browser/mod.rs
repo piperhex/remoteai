@@ -158,6 +158,7 @@ fn browser_builder(
         label,
         WebviewUrl::External(blank),
     )
+    .disable_tauri_bridge()
     .data_directory(
         owner
             .app_handle()

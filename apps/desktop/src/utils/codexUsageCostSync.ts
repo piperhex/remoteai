@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { isHostedWebApp } from '../../../../shared/platform/localBackend';
 import {
   loadStoredModelTokenCosts,
   MODEL_TOKEN_COSTS_EVENT,
@@ -83,7 +84,7 @@ function createCostRatesSynchronizer() {
 
 // The main window remains available while hidden and receives changes from auxiliary windows.
 export function installCodexUsageCostSync() {
-  if (!("__TAURI_INTERNALS__" in window)) return;
+  if (isHostedWebApp || !("__TAURI_INTERNALS__" in window)) return;
   const synchronizer = createCostRatesSynchronizer();
   const handleChange = synchronizer.sync;
   const handleStorage = (event: StorageEvent) => {

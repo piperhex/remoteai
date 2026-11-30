@@ -74,6 +74,7 @@ fn create(webview: &Webview, request: &WebsitePreviewRequest, label: &str) -> Re
         label,
         WebviewUrl::External(url),
     )
+    .disable_tauri_bridge()
     .on_navigation(move |url| is_website(url) && dev_origin.as_ref() != Some(&url.origin()))
     .on_new_window(move |url, _| {
         if is_website(&url) && popup_origin.as_ref() != Some(&url.origin()) {

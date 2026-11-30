@@ -55,7 +55,8 @@ async fn extension_panel_probe(
     let (send, receive) = tokio::sync::oneshot::channel();
     let send = std::sync::Mutex::new(Some(send));
     view.eval_with_callback("if (!globalThis.__panelIpcProbeStarted) { globalThis.__panelIpcProbeStarted = true; \
-        globalThis.__TAURI_INTERNALS__?.invoke('codex_gui_browser', {request:{threadId:'panel-isolation',\
+        if (!globalThis.__TAURI_INTERNALS__) { globalThis.__panelIpcAllowed = false; } else \
+        globalThis.__TAURI_INTERNALS__.invoke('codex_gui_browser', {request:{threadId:'panel-isolation',\
         command:{action:'extensions',request:{action:'preferences'}}}}).then(\
         () => {globalThis.__panelIpcAllowed = true}, () => {globalThis.__panelIpcAllowed = false}); } \
         JSON.stringify({text:document.body.innerText,value:document.querySelector('textarea')?.value,\

@@ -356,6 +356,7 @@ fn open(app: &AppHandle, catalog: &Catalog, id: &str) -> Result<()> {
     // This window receives no application capabilities. Only this extension's pages may navigate.
     let extension_id = id.to_owned();
     crate::webview_windows::builder(app, &label, tauri::WebviewUrl::External(url))
+        .disable_tauri_bridge()
         .data_directory(
             app.path()
                 .app_data_dir()

@@ -13,6 +13,24 @@ key and enter it in the browser. HTTP on a LAN address supports text copying, ma
 file selection and downloads. The browser's file picker selects files on the browsing device;
 terminal paths and project directories belong to the serving client or selected remote computer.
 
+## Built-in browser isolation
+
+Built-in browser documents, extension panels and extension popups do not receive Tauri's application
+bridge or plugin initialization scripts. This is a fixed application policy, not a user preference.
+Trusted application windows retain native IPC and continue to control browser navigation, screenshots
+and remote file/link routing. Website content does not need application IPC for those operations.
+
+The hosted HTML runtime marker takes precedence over native globals when selecting the frontend
+transport. This also lets updated hosted pages authenticate over HTTP when opened in an older
+Remote AI built-in browser that still injects Tauri globals. Removing the injection itself requires
+the updated desktop runtime; publishing updated web assets alone does not replace an installed client.
+
+`apps/desktop/src-tauri/tests/browser_bridge_isolation.rs` runs real WebView2 checks for browser redirects, navigation,
+reloads and popups, with a native application window as a control. After a desktop frontend build,
+`node apps/desktop/scripts/test-hosted-browser-runtime.mjs` checks the access-key prompt and Agent Hub
+in bundled Chromium, including compatibility with old injected globals. The HTTP fixture uses empty
+accounts and conversations and does not connect to a remote device.
+
 ## HTTPS through a local reverse proxy
 
 Trusted HTTPS enables browser capabilities such as microphone/camera capture, asynchronous clipboard

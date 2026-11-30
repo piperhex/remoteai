@@ -2,6 +2,7 @@ import React from "react";
 import './nativeRtc/install';
 import ReactDOM from "react-dom/client";
 import App from "./App";
+import { isDesktopApp } from '../../../shared/platform/localBackend';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { installBrowserDefaultsGuard } from '../../../shared/browser/installBrowserDefaultsGuard';
 import { refreshTokenCostPresetsOnce, subscribeToTokenCostPresetStorage } from "./utils/tokenCostPresetStartup";
@@ -26,20 +27,20 @@ function windowRoute() {
 }
 
 const currentWindowRoute = windowRoute();
-if (!currentWindowRoute && '__TAURI_INTERNALS__' in window) {
+if (!currentWindowRoute && isDesktopApp) {
   const updates = startRemoteUpdateBridge();
   void updates.catch((error: unknown) => console.error('Could not start remote updates', error));
   if (import.meta.hot) import.meta.hot.dispose(() => { void updates.then((stop) => stop()); });
 }
 const stopPresetStorage = subscribeToTokenCostPresetStorage();
-if (!currentWindowRoute && '__TAURI_INTERNALS__' in window) void refreshTokenCostPresetsOnce();
+if (!currentWindowRoute && isDesktopApp) void refreshTokenCostPresetsOnce();
 if (import.meta.hot) import.meta.hot.dispose(stopPresetStorage);
 document.documentElement.classList.toggle("floating-usage-page", currentWindowRoute === "bubble");
 document.documentElement.classList.toggle("token-usage-page", currentWindowRoute === "token-usage");
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {!currentWindowRoute && '__TAURI_INTERNALS__' in window && <RemoteChatHost />}
+    {!currentWindowRoute && isDesktopApp && <RemoteChatHost />}
     <ApplicationTypography><App /></ApplicationTypography>
   </React.StrictMode>,
 );

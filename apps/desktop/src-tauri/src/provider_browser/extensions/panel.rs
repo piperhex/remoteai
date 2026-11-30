@@ -163,6 +163,7 @@ fn open(app: &AppHandle, session: &str, extension: Option<&str>) -> Result<()> {
     let origin = address.origin();
     let builder =
         crate::webview_windows::child_builder(app, &label, tauri::WebviewUrl::External(address))
+            .disable_tauri_bridge()
             .data_directory(
                 app.path()
                     .app_data_dir()

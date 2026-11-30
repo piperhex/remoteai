@@ -114,6 +114,8 @@ default-features = false
 # See vendor/hyper-util/CODEX_SWITCH_PATCH.md for the narrow patch and removal criteria.
 [patch.crates-io]
 hyper-util = { path = "vendor/hyper-util" }
+# Browser content must not receive the application's Tauri bridge. See the patch provenance.
+tauri = { path = "vendor/tauri" }
 # Backport Tao's Windows/RDP input deadlock fix without changing Tauri's Tao API.
 # See vendor/tao/CODEX_SWITCH_PATCH.md for provenance and regression coverage.
 tao = { path = "vendor/tao" }
