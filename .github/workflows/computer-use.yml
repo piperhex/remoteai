@@ -10,7 +10,7 @@ on:
       - "scripts/build-desktop-video-macos.mjs"
       - "apps/desktop/src-tauri/desktop-privacy/**"
       - "scripts/*desktop-privacy.mjs"
-      - "apps/desktop/src-tauri/resources/codex-switch-computer-use/**"
+      - "apps/desktop/src-tauri/resources/remoteai-computer-use/**"
       - ".github/workflows/computer-use.yml"
       - "scripts/test-nextest.py"
   pull_request:
@@ -22,7 +22,7 @@ on:
       - "scripts/build-desktop-video-macos.mjs"
       - "apps/desktop/src-tauri/desktop-privacy/**"
       - "scripts/*desktop-privacy.mjs"
-      - "apps/desktop/src-tauri/resources/codex-switch-computer-use/**"
+      - "apps/desktop/src-tauri/resources/remoteai-computer-use/**"
       - ".github/workflows/computer-use.yml"
       - "scripts/test-nextest.py"
   workflow_dispatch:

@@ -245,9 +245,7 @@ fn foreign_config_or_skill_remains_untouched_and_upgrade_can_retry() {
             return;
         };
         let path = if foreign_skill {
-            fixture
-                .home
-                .join("skills/codex-switch-computer-use/SKILL.md")
+            fixture.home.join("skills/remoteai-computer-use/SKILL.md")
         } else {
             fixture.home.join("config.toml")
         };

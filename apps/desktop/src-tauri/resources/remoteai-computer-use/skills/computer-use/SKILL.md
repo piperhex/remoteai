@@ -1,9 +1,9 @@
 ---
-name: codex-switch-computer-use
+name: remoteai-computer-use
 description: Inspect and operate Windows and macOS desktop apps through the Remote AI computer-use MCP tools. Use for native app interactions, desktop screenshots, clicks, typing, scrolling, dragging, and keyboard shortcuts.
 ---
 
-<!-- managed:codex-switch-computer-use -->
+<!-- managed:remoteai-computer-use -->
 
 # Computer Use
 

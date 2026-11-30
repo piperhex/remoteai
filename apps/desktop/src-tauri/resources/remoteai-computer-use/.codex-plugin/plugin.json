@@ -1,5 +1,5 @@
 {
-  "name": "codex-switch-computer-use",
+  "name": "remoteai-computer-use",
   "version": "1.2.0",
   "description": "Use CUA Driver to inspect and operate Windows and macOS desktop apps from Codex.",
   "author": {

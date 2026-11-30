@@ -112,8 +112,10 @@ use screenshots to verify desktop actions.
   They are shared only as cached files. Uninstalling one Home retains this cache for other Homes and
   future reinstalls; it does not modify a separately installed CUA Driver or the user's PATH/autostart.
 - Each Home gets a `codex_switch_computer_use` MCP entry pointing to the current Remote AI executable
-  with `--computer-use-mcp=<home-hash>`, plus the managed `codex-switch-computer-use` skill.
+  with `--computer-use-mcp=<home-hash>`, plus the managed `remoteai-computer-use` skill.
   Existing unrelated settings and user-authored same-name skills are preserved; conflicts fail explicitly.
+  Installation and refresh migrate the managed `codex-switch-computer-use` skill to the new name.
+  Disable and removal clean up both managed names while preserving user-authored skills and sibling files.
 - The helper launches `cua-driver mcp --direct`, so each connection owns its native runtime instead of
   borrowing a global daemon. It uses the default `standard` permission mode, supplies no browser-profile
   grants, and disables CUA telemetry using `CUA_DRIVER_RS_TELEMETRY_ENABLED=0`.
@@ -135,7 +137,7 @@ ownership remain unchanged. Optional visual parsing models are not installed by 
 
 ## Portable source bundle
 
-`apps/desktop/src-tauri/resources/codex-switch-computer-use` also contains a validated Codex plugin
+`apps/desktop/src-tauri/resources/remoteai-computer-use` also contains a validated Codex plugin
 manifest, MCP companion file and skill. Its standalone MCP config expects an independently installed
 `cua-driver` on PATH. The desktop marketplace uses its own managed launcher and per-home lifecycle above;
 it does not automatically register this source bundle in OpenAI's official plugin marketplace.

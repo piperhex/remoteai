@@ -170,3 +170,82 @@ fn skill_line_endings_do_not_require_repair() {
         assert!(skill_matches(&home));
     }
 }
+
+fn write_legacy_skill(home: &Path, content: &str) -> PathBuf {
+    let path = home.join("skills").join(LEGACY_SKILL_NAME).join("SKILL.md");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, content).unwrap();
+    path
+}
+
+#[test]
+fn refresh_migrates_legacy_skill_without_revoking_sessions_or_removing_sibling_files() {
+    if super::super::platform::asset().is_err() {
+        return;
+    }
+    let fixture = Fixture::new();
+    let home = fixture.home("home");
+    install_with(&fixture.0, &home, || Ok(())).unwrap();
+    prepare_package(&fixture.0);
+    let id = state::home_id(&home);
+    let generation = state::read(&fixture.0, &id).unwrap().unwrap().generation;
+    fs::remove_file(skill_path(&home)).unwrap();
+    let legacy = write_legacy_skill(&home, LEGACY_MARKER);
+    let notes = legacy.with_file_name("notes.md");
+    fs::write(&notes, "user notes").unwrap();
+
+    refresh_installed(&fixture.0, &home).unwrap();
+    assert!(skill_matches(&home));
+    assert!(!legacy.exists());
+    assert_eq!(fs::read_to_string(notes).unwrap(), "user notes");
+    assert!(state::allowed(&fixture.0, &id, &generation));
+    // Also clean up a legacy entry recreated after the new skill is already current.
+    write_legacy_skill(&home, LEGACY_MARKER);
+    refresh_installed(&fixture.0, &home).unwrap();
+    assert!(!legacy.exists());
+}
+
+#[test]
+fn install_migrates_legacy_skill_only_after_successful_preparation() {
+    let fixture = Fixture::new();
+    let home = fixture.home("home");
+    let legacy = write_legacy_skill(&home, LEGACY_MARKER);
+    assert!(install_with(&fixture.0, &home, || Err(ComputerError::Download)).is_err());
+    assert!(legacy.exists());
+    assert!(!skill_path(&home).exists());
+    install_with(&fixture.0, &home, || Ok(())).unwrap();
+    assert!(skill_matches(&home));
+    assert!(!legacy.exists());
+}
+
+#[test]
+fn legacy_skill_survives_conflicts_and_foreign_legacy_content_is_preserved() {
+    let fixture = Fixture::new();
+    let home = fixture.home("home");
+    let legacy = write_legacy_skill(&home, LEGACY_MARKER);
+    fs::create_dir_all(skill_path(&home).parent().unwrap()).unwrap();
+    fs::write(skill_path(&home), "user skill").unwrap();
+    assert!(matches!(
+        install_with(&fixture.0, &home, || panic!("must not prepare")),
+        Err(ComputerError::Conflict)
+    ));
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), LEGACY_MARKER);
+    fs::remove_file(skill_path(&home)).unwrap();
+    fs::write(&legacy, "user legacy skill").unwrap();
+    install_with(&fixture.0, &home, || Ok(())).unwrap();
+    disable(&fixture.0, &home, true).unwrap();
+    assert_eq!(fs::read_to_string(legacy).unwrap(), "user legacy skill");
+}
+
+#[test]
+fn disable_and_remove_clean_up_both_managed_skill_names() {
+    for remove in [false, true] {
+        let fixture = Fixture::new();
+        let home = fixture.home("home");
+        install_with(&fixture.0, &home, || Ok(())).unwrap();
+        let legacy = write_legacy_skill(&home, LEGACY_MARKER);
+        disable(&fixture.0, &home, remove).unwrap();
+        assert!(!skill_path(&home).exists());
+        assert!(!legacy.exists());
+    }
+}

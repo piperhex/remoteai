@@ -9,10 +9,12 @@ use std::{
 };
 use toml_edit::{value, Array, Table};
 
-const SKILL_NAME: &str = "codex-switch-computer-use";
-const MARKER: &str = "<!-- managed:codex-switch-computer-use -->";
+const SKILL_NAME: &str = "remoteai-computer-use";
+const MARKER: &str = "<!-- managed:remoteai-computer-use -->";
+const LEGACY_SKILL_NAME: &str = "codex-switch-computer-use";
+const LEGACY_MARKER: &str = "<!-- managed:codex-switch-computer-use -->";
 const SKILL: &str =
-    include_str!("../../resources/codex-switch-computer-use/skills/computer-use/SKILL.md");
+    include_str!("../../resources/remoteai-computer-use/skills/computer-use/SKILL.md");
 
 fn entry(home: &Path, enabled: bool) -> Result<Table> {
     let executable = std::env::current_exe().map_err(|_| ComputerError::Storage)?;
@@ -73,6 +75,19 @@ pub(super) fn skill_matches(home: &Path) -> bool {
         .is_ok_and(|content| content.replace("\r\n", "\n") == SKILL.replace("\r\n", "\n"))
 }
 
+fn remove_managed_skill(home: &Path, name: &str, marker: &str) -> Result<()> {
+    let path = home.join("skills").join(name).join("SKILL.md");
+    match fs::read_to_string(&path) {
+        Ok(content) if content.contains(marker) => {
+            // Remove only our entry point; retain any user files beside it.
+            fs::remove_file(path).map_err(|_| ComputerError::Storage)
+        }
+        Ok(_) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(ComputerError::Storage),
+    }
+}
+
 /// Restore local registration for enabled installations without downloading or revoking sessions.
 pub(super) fn refresh_installed(root: &Path, home: &Path) -> Result<()> {
     let Some(record) = state::read(root, &state::home_id(home))? else {
@@ -91,7 +106,7 @@ pub(super) fn refresh_installed(root: &Path, home: &Path) -> Result<()> {
             .map_err(|_| ComputerError::Storage)?;
         crate::storage::write_text_atomic(&skill, SKILL).map_err(|_| ComputerError::Storage)?;
     }
-    Ok(())
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)
 }
 
 pub(super) fn install(app: &tauri::AppHandle, root: &Path, home: &Path) -> Result<()> {
@@ -115,6 +130,7 @@ fn install_with(root: &Path, home: &Path, prepare: impl FnOnce() -> Result<()>) 
     let skill = skill_path(home);
     fs::create_dir_all(home.join("skills").join(SKILL_NAME)).map_err(|_| ComputerError::Storage)?;
     crate::storage::write_text_atomic(&skill, SKILL).map_err(|_| ComputerError::Storage)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)?;
     update(home, Some(true))?;
     record.enabled = true;
     record.version = VERSION.to_owned();
@@ -137,10 +153,8 @@ pub(super) fn disable(root: &Path, home: &Path, remove: bool) -> Result<()> {
         state::save(root, &record)?;
     }
     update(home, if remove { None } else { Some(false) })?;
-    let skill = skill_path(home);
-    if skill.exists() && check_skill(home).is_ok() {
-        fs::remove_file(skill).map_err(|_| ComputerError::Storage)?;
-    }
+    remove_managed_skill(home, SKILL_NAME, MARKER)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)?;
     if remove {
         let record = state::path(root, &state::home_id(home))?;
         if record.exists() {
