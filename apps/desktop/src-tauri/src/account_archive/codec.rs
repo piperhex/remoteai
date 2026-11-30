@@ -1,3 +1,6 @@
+const MAX_ENCRYPTED_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_DECODED_ARCHIVE_BYTES: u64 = 128 * 1024 * 1024;
+
 fn encode_archive(payload: &AccountArchivePayload) -> Result<Vec<u8>, String> {
     let json = serde_json::to_vec(payload).map_err(|error| error.to_string())?;
     let compressed = gzip(&json)?;
@@ -21,11 +24,10 @@ fn decode_archive(path: &Path) -> Result<AccountArchivePayload, String> {
         File::open(path).map_err(|error| format!("Failed to open {}: {error}", path.display()))?;
     let mut zip = ZipArchive::new(file)
         .map_err(|error| format!("The selected file is not a valid .cs archive: {error}"))?;
-    let mut encrypted = Vec::new();
-    zip.by_name(ARCHIVE_PAYLOAD_FILE)
-        .map_err(|_| "The selected archive is missing its encrypted account payload".to_string())?
-        .read_to_end(&mut encrypted)
-        .map_err(|error| format!("Failed to read archive payload: {error}"))?;
+    let entry = zip
+        .by_name(ARCHIVE_PAYLOAD_FILE)
+        .map_err(|_| "The selected archive is missing its encrypted account payload".to_string())?;
+    let encrypted = read_bounded_archive(entry, MAX_ENCRYPTED_ARCHIVE_BYTES)?;
     let compressed = decrypt_payload(&encrypted)?;
     let json = gunzip(&compressed)?;
     let payload: AccountArchivePayload = serde_json::from_slice(&json)
@@ -44,11 +46,19 @@ fn gzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
 }
 
 fn gunzip(bytes: &[u8]) -> Result<Vec<u8>, String> {
-    let mut decoder = GzDecoder::new(bytes);
+    read_bounded_archive(GzDecoder::new(bytes), MAX_DECODED_ARCHIVE_BYTES)
+}
+
+fn read_bounded_archive(reader: impl Read, limit: u64) -> Result<Vec<u8>, String> {
     let mut decoded = Vec::new();
-    decoder
+    reader
+        .take(limit + 1)
         .read_to_end(&mut decoded)
         .map_err(|error| format!("Failed to decompress account archive: {error}"))?;
+    if decoded.len() as u64 > limit {
+        // Stable protocol error. Hosted callers map it to localized file-transfer feedback.
+        return Err("file_transfer_too_large".to_string());
+    }
     Ok(decoded)
 }
 

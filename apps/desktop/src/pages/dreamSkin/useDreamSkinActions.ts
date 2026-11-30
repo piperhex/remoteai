@@ -1,4 +1,5 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { releaseBrowserFileSelection } from "../../api/browserFileSelections";
 import {
   applyDreamSkinTheme,
   chooseDreamSkinImage,
@@ -40,6 +41,10 @@ function useImportActions(options: SharedOptions) {
   const [importPath, setImportPath] = useState<string | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const [importOptions, setImportOptions] = useState<DreamSkinImportOptions>(DEFAULT_IMPORT_OPTIONS);
+  useEffect(() => {
+    if (!importOpen) releaseBrowserFileSelection(importPath);
+    return () => releaseBrowserFileSelection(importPath);
+  }, [importOpen, importPath]);
   const chooseCustomImage = useCallback(async () => {
     setError(null);
     try {

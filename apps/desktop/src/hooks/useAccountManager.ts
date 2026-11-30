@@ -165,12 +165,13 @@ export function useAccountManager(
   }, [notify, refreshAddedAccounts, t]);
 
   const exportAccountArchive = useCallback(async () => {
-    notify(isDesktopApp ? t("toast.exportArchivePrompt") : t("toast.previewNoFile"));
+    notify(isDesktopApp ? t("toast.exportArchivePrompt") : hasLocalBackend
+      ? uiText("client.downloads.preparingDownload") : t("toast.previewNoFile"));
     setArchiveOperation("export");
     try {
       const result = await chooseAndExportAccountArchive();
       if (result.status === "exported") {
-        notify(t("toast.archiveExported"));
+        notify(isDesktopApp ? t("toast.archiveExported") : uiText("client.desktopMisc.browserDownloadStarted"));
       }
     } catch (error) {
       notify(accountOperationError(error));
@@ -180,7 +181,7 @@ export function useAccountManager(
   }, [notify, t]);
 
   const importAccountArchive = useCallback(async () => {
-    notify(isDesktopApp ? t("toast.importArchivePrompt") : t("toast.previewNoFile"));
+    notify(hasLocalBackend ? t("toast.importArchivePrompt") : t("toast.previewNoFile"));
     setArchiveOperation("import");
     try {
       const result = await chooseAndImportAccountArchive();
@@ -264,7 +265,7 @@ export function useAccountManager(
   }, [cloudSync, load, notify, t]);
 
   const copyAuthJson = useCallback(async (id: string) => {
-    if (!isDesktopApp) {
+    if (!hasLocalBackend) {
       notify(t("toast.previewCopyAuthJson"));
       return;
     }

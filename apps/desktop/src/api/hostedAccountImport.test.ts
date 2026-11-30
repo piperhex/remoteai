@@ -4,8 +4,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 prepareBackendTests();
 
-const native = vi.hoisted(() => ({ open: vi.fn(), invoke: vi.fn() }));
-vi.mock("@tauri-apps/plugin-dialog", () => ({ open: native.open, save: vi.fn() }));
+const native = vi.hoisted(() => ({ open: vi.fn(), save: vi.fn(), invoke: vi.fn() }));
+vi.mock("@tauri-apps/plugin-dialog", () => ({ open: native.open, save: native.save }));
 vi.mock("@tauri-apps/api/core", () => ({ invoke: native.invoke }));
 const fetchMock = vi.fn();
 
@@ -16,12 +16,16 @@ beforeEach(() => {
   sessionStorage.clear();
   sessionStorage.setItem("codex-switch:hosted-web-api-key", "test-lan-key");
   vi.stubGlobal("fetch", fetchMock);
-  fetchMock.mockResolvedValue(new Response(JSON.stringify({
-    ok: true, result: { importedIds: ["imported-account"], skipped: [] },
-  })));
+  fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
+    url.includes("/files/") ? { importedIds: ["imported-account"], skipped: [] } : { ok: true, result: {} },
+  )));
 });
 
-afterEach(() => { document.body.innerHTML = ""; vi.unstubAllGlobals(); });
+afterEach(() => {
+  document.body.innerHTML = "";
+  Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+  vi.unstubAllGlobals();
+});
 
 it("uploads the file selected in the browser with the LAN key and no host path", async () => {
   const { chooseAndImportAccountJson } = await import("./backend");
@@ -29,12 +33,14 @@ it("uploads the file selected in the browser with the LAN key and no host path",
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
   expect(input.accept).toContain(".jsonl");
   const content = '{"tokens":{"access_token":"fixture-token"}}';
-  Object.defineProperty(input, "files", { value: [{ size: content.length, text: async () => content }] });
+  const file = new File([content], "account.json");
+  Object.defineProperty(input, "files", { value: [file] });
   input.dispatchEvent(new Event("change"));
   await expect(pending).resolves.toEqual({ status: "imported", ids: ["imported-account"], skipped: [] });
   const [url, request] = fetchMock.mock.calls[0];
-  expect(url).toBe("/__codex_switch__/api/invoke");
-  expect(JSON.parse(request.body)).toEqual({ command: "import_account_json_text", args: { content } });
+  expect(url).toBe("/__codex_switch__/files/import/account-json");
+  expect(request.body).toBe(file);
+  expect(request.headers["content-type"]).toBe("application/octet-stream");
   expect(request.headers["X-API-Key"]).toBe("test-lan-key");
   expect(native.open).not.toHaveBeenCalled();
   expect(native.invoke).not.toHaveBeenCalled();
@@ -76,4 +82,20 @@ it("sends cloud login to the hosted backend without retrieving the desktop passw
   expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ command: "cloud_login", args: {
     email: "fixture@example.invalid", password: "fixture-password", rememberPassword: false,
   } });
+});
+
+it("preserves the native file picker, save dialog and existing commands", async () => {
+  document.head.innerHTML = "";
+  Object.defineProperty(window, "__TAURI_INTERNALS__", { configurable: true, value: {} });
+  native.open.mockResolvedValue("C:/browser-device/auth.json");
+  native.save.mockResolvedValue("C:/native-device/backup.cs");
+  native.invoke.mockResolvedValue("fixture-id");
+  const api = await import("./backend");
+  await expect(api.chooseAndImportAuth()).resolves.toEqual({ status: "imported", id: "fixture-id" });
+  expect(native.invoke).toHaveBeenCalledWith("import_auth_file", { path: "C:/browser-device/auth.json" });
+  await api.chooseAndExportAccountArchive();
+  expect(native.invoke).toHaveBeenCalledWith("export_accounts_archive", { path: "C:/native-device/backup.cs" });
+  await api.chooseAndExportDiagnosticLogs();
+  expect(native.invoke).toHaveBeenCalledWith("export_diagnostic_logs", { path: "C:/native-device/backup.cs" });
+  expect(fetchMock).not.toHaveBeenCalled();
 });

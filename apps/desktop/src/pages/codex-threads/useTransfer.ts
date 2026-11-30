@@ -1,5 +1,6 @@
 import { useSelectedCodexHome } from "../../components/CodexHomeScope";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { releaseBrowserFileSelection } from "../../api/browserFileSelections";
 import type { Dispatch, SetStateAction } from "react";
 import {
   chooseCodexThreadPackage,
@@ -28,6 +29,10 @@ export function useTransfer(options: TransferOptions) {
   const [preview, setPreview] = useState<CodexThreadBundlePreview | null>(null);
   const [path, setPath] = useState<string | null>(null);
   const [bundleSelected, setBundleSelected] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (!open) releaseBrowserFileSelection(path);
+    return () => releaseBrowserFileSelection(path);
+  }, [open, path]);
 
   const openExport = async () => {
     if (!selected.size) {
@@ -50,9 +55,11 @@ export function useTransfer(options: TransferOptions) {
   };
   const openImport = async () => {
     setBusy(true);
+    let selectedPath: string | null = null;
     try {
       const nextPath = await chooseCodexThreadPackage();
       if (!nextPath) return;
+      selectedPath = nextPath;
       const nextPreview = await previewCodexThreadImport(nextPath, homeId);
       setMode("import");
       setPreview(nextPreview);
@@ -62,6 +69,7 @@ export function useTransfer(options: TransferOptions) {
       setPath(nextPath);
       setOpen(true);
     } catch (error) {
+      releaseBrowserFileSelection(selectedPath);
       reportError(error);
     } finally {
       setBusy(false);
