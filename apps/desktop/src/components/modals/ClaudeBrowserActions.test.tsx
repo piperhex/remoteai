@@ -7,7 +7,7 @@ import { ClaudeBrowserActions } from '../../../../../shared/accounts/ClaudeBrows
 
 const runtime = vi.hoisted(() => ({ desktop: true, invoke: vi.fn(), copy: vi.fn() }));
 vi.mock('../../../../../shared/platform/localBackend', () => ({
-  get isDesktopApp() { return runtime.desktop; }, invoke: runtime.invoke,
+  get hasLocalBackend() { return runtime.desktop; }, isHostedWebApp: false, invoke: runtime.invoke,
 }));
 vi.mock('../../../../../shared/clipboard', () => ({ copyText: runtime.copy }));
 vi.mock('../../../../../shared/localization/uiText', () => ({ uiText: (key: string) => key }));

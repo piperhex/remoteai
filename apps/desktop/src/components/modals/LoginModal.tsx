@@ -1,12 +1,13 @@
 import {
   ClipboardPaste, ExternalLink, FileInput, Globe2, LayoutGrid, X,
 } from "lucide-react";
-import { Button, Modal } from "antd";
+import { Alert, Button, Modal } from "antd";
 import { useState } from "react";
 import { isHostedWebApp } from "../../api/backend";
 import { PasteAccountModal } from "./PasteAccountModal";
 import type { Translate } from "../../i18n";
 import { AccountLoginChoice, AccountLoginHeader } from '../../../../../shared/accounts/AccountLoginChoice';
+import { uiText } from '../../../../../shared/localization/uiText';
 
 export function LoginModal({ onClose, onWebSession, onStart, onImport, onImportClipboard, onImportText, t }: {
   onClose: () => void;
@@ -25,6 +26,7 @@ export function LoginModal({ onClose, onWebSession, onStart, onImport, onImportC
       title: t("login.webSessionConfirmTitle"),
       content: <span className="login-web-session-warning">{t("login.webSessionConfirmDescription")}</span>,
       centered: true,
+      width: 400,
       okText: t("login.webSessionConfirmButton"),
       cancelText: t("login.webSessionCancelButton"),
       onOk: onWebSession,
@@ -42,19 +44,22 @@ export function LoginModal({ onClose, onWebSession, onStart, onImport, onImportC
     }}>
       <section className="modal" onClick={(event) => event.stopPropagation()}>
         <button type="button" className="modal-close" aria-label={t("login.close")} onClick={onClose}><X size={19} /></button>
-        <AccountLoginHeader title={t(isHostedWebApp ? "login.importTitle" : "login.title")} />
-        {!isHostedWebApp && <>
-        <AccountLoginChoice title={t("login.browser.title")} description={t("login.browser.description")}
+        <AccountLoginHeader title={t("login.title")} />
+        {isHostedWebApp && <Alert type="info" showIcon style={{ maxWidth: 400, marginBottom: 12 }}
+          message={uiText("client.desktopMisc.loginOnClientNotice")} />}
+        <AccountLoginChoice title={isHostedWebApp ? uiText("client.desktopMisc.loginInClientBrowser")
+          : t("login.browser.title")} description={t("login.browser.description")}
           icon={<ExternalLink size={20} />} onClick={() => setBrowserModeConfirmOpen(true)} />
-        <AccountLoginChoice title={t("login.embedded.title")} description={t("login.embedded.description")}
+        <AccountLoginChoice title={isHostedWebApp ? uiText("client.desktopMisc.loginInClientWindow")
+          : t("login.embedded.title")} description={t("login.embedded.description")}
           icon={<LayoutGrid size={20} />} featured onClick={() => onStart(true)} />
-        </>}
         <AccountLoginChoice title={t("login.importMultiple")} description={t("login.importCompatible")}
           icon={<FileInput size={20} />} onClick={onImport} />
         <AccountLoginChoice title={t("login.importClipboard")} description={t("login.importClipboardDescription")}
           icon={<ClipboardPaste size={20} />} onClick={isHostedWebApp ? () => setPasteOpen(true) : onImportClipboard} />
-        {!isHostedWebApp && <AccountLoginChoice title={t("login.webSession.title")}
-          description={t("login.webSession.description")} icon={<Globe2 size={20} />} onClick={confirmWebSession} />}
+        <AccountLoginChoice title={isHostedWebApp ? uiText("client.desktopMisc.webSessionOnClient")
+          : t("login.webSession.title")} description={t("login.webSession.description")}
+          icon={<Globe2 size={20} />} onClick={confirmWebSession} />
       </section>
       {pasteOpen && <PasteAccountModal onClose={() => setPasteOpen(false)}
         onImported={onClose} onImport={onImportText} t={t} />}

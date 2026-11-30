@@ -102,28 +102,30 @@ export function useAccountManager(
   useEffect(() => subscribeToProviderEvents(() => void load()), [load]);
 
   const startLogin = useCallback(async (embedded: boolean, privateMode = false) => {
-    if (!isDesktopApp) {
+    if (!hasLocalBackend) {
       notify(t("toast.previewLogin"));
       return;
     }
-    notify(embedded ? t("toast.openingEmbedded") : t("toast.openingBrowser"));
+    notify(!isDesktopApp ? uiText("client.desktopMisc.openingClientLogin")
+      : t(embedded ? "toast.openingEmbedded" : "toast.openingBrowser"));
     try {
       await beginLogin(embedded, privateMode);
-      notify(embedded ? t("toast.embeddedOpened") : t("toast.browserOpened"));
+      notify(!isDesktopApp ? uiText("client.desktopMisc.clientLoginOpened")
+        : t(embedded ? "toast.embeddedOpened" : "toast.browserOpened"));
     } catch (error) {
       notify(accountOperationError(error));
     }
   }, [notify, t]);
 
   const startWebSessionLogin = useCallback(async () => {
-    if (!isDesktopApp) {
+    if (!hasLocalBackend) {
       notify(t("toast.previewLogin"));
       return;
     }
-    notify(t("toast.openingWebSession"));
+    notify(isDesktopApp ? t("toast.openingWebSession") : uiText("client.desktopMisc.openingClientLogin"));
     try {
       await beginWebSessionLogin();
-      notify(t("toast.webSessionOpened"));
+      notify(isDesktopApp ? t("toast.webSessionOpened") : uiText("client.desktopMisc.clientLoginOpened"));
     } catch (error) {
       notify(accountOperationError(error));
     }
