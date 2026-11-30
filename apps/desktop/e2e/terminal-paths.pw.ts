@@ -1,0 +1,71 @@
+import { expect, test, type Page } from '@playwright/test';
+import { clickTerminalLink } from './terminal-link-actions';
+
+declare global {
+  interface Window { terminalPathHarness: { output: (text: string) => void; calls: () => {
+    mode: string; path?: string; directory?: string; action?: string;
+  }[] } }
+}
+const directory = 'F:/projects/remoteai/apps/desktop/src-tauri/target/release/bundle/msi';
+const file = `${directory}/Remote AI_2.4.5_x64_en-US.msi`;
+const output = async (page: Page, text: string) => {
+  await expect(page.locator('.xterm-screen:visible')).toBeVisible();
+  await page.evaluate(text => window.terminalPathHarness.output(`\r\n${text}\r\n`), text);
+};
+const closeFiles = async (page: Page) => {
+  const drawer = page.getByRole('dialog', { name: '文件浏览', exact: true });
+  const close = drawer.getByRole('button', { name: '关闭', exact: true });
+  if (await close.isVisible()) await close.click();
+  else await page.getByRole('button', { name: '关闭详情抽屉' }).click();
+};
+
+for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true]) {
+  test(`${mode} ${dark ? 'dark narrow' : 'light'} file and folder navigation`, async ({ page }, info) => {
+    await page.setViewportSize({ width: dark ? 850 : 1280, height: 850 });
+    await page.goto(`e2e/terminal-path-harness.html?mode=${mode}${dark ? '&dark=1&font=20' : ''}`);
+    await page.getByRole('button', { name: '打开终端', exact: true }).click();
+    await output(page, `Info produce ${file.replaceAll('/', '\\')}`);
+    await clickTerminalLink(page, dark ? 'F:\\projects\\remoteai' : 'Remote AI_2.4.5');
+    await expect(page.locator('.pf-browser:visible')).toBeVisible();
+    await expect(page.locator('.pf-tree-heading:visible')).toContainText('msi');
+    await expect(page.locator('.pf-tree-row:visible').filter({ hasText: 'LICENSE' })).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.terminalPathHarness.calls().filter(call => call.path).length)).toBe(1);
+    await page.screenshot({ path: info.outputPath(`${mode}-file-folder.png`), animations: 'disabled' });
+    await closeFiles(page);
+    await output(page, `Folder "${directory.replaceAll('/', '\\\\')}"`);
+    await clickTerminalLink(page, 'F:\\\\projects\\\\remoteai');
+    await expect(page.locator('.pf-browser:visible')).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${mode}-directory.png`), animations: 'disabled' });
+    await closeFiles(page);
+    await output(page, `${directory}/LICENSE`);
+    await clickTerminalLink(page, 'F:/projects/remoteai');
+    await expect(page.locator('.pf-browser:visible')).toBeVisible();
+    await closeFiles(page);
+    await output(page, 'F:/missing/file.txt');
+    await clickTerminalLink(page, 'F:/missing/file.txt');
+    await expect(page.getByRole('alert')).toContainText('无法读取文件夹');
+    expect(await page.evaluate(() => window.terminalPathHarness.calls().filter(call => call.action)
+      .every(call => call.action === 'metadata'))).toBe(true);
+  });
+}
+
+test('mobile web taps wrapped paths and returns to the terminal', async ({ browser }, info) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const page = await context.newPage();
+  await page.goto('e2e/terminal-path-harness.html?mode=web');
+  await page.getByRole('button', { name: '打开终端', exact: true }).click();
+  await output(page, file.replaceAll('/', '\\'));
+  const row = page.locator('.xterm-rows:visible > div').filter({ hasText: 'F:\\projects' });
+  await expect(row).toBeVisible();
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(animation =>
+    animation.playState === 'running' && !(animation.effect as KeyframeEffect)?.target?.closest('.xterm')).length)).toBe(0);
+  await page.screenshot({ path: info.outputPath('mobile-web-terminal-path.png'), animations: 'disabled' });
+  const bounds = (await row.boundingBox())!;
+  await page.touchscreen.tap(bounds.x + 40, bounds.y + bounds.height / 2);
+  await expect(page.locator('.pf-browser:visible')).toBeVisible();
+  await expect(page.locator('.pf-tree-heading:visible')).toContainText('msi');
+  await page.screenshot({ path: info.outputPath('mobile-web-file-folder.png'), animations: 'disabled' });
+  await closeFiles(page);
+  await expect(page.locator('.xterm-screen:visible')).toBeVisible();
+  await context.close();
+});

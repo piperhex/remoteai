@@ -2,11 +2,13 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { sshApi, attachSsh, closeSsh } from './sshApi';
 import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 import { openHostedTerminal, terminalInvoke, closeHostedTerminal } from './hostedTransport';
+import { localTerminalFiles } from './pathFiles';
 
 import type { TerminalSize, TerminalInfo, TerminalEvent, TerminalLaunchOptions } from '../../../../../../shared/terminal/types';
 export type { TerminalSize, TerminalInfo, TerminalEvent, TerminalApi } from '../../../../../../shared/terminal/types';
 
 export const terminalApi = {
+  files: localTerminalFiles,
   ssh: sshApi,
   ...(isHostedWebApp ? { openLinkOnHost: (id: string, url: string) =>
     terminalInvoke<void>('hosted_terminal_open_link', { id, url }) } : {}),
