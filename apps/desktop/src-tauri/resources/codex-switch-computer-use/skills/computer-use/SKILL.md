@@ -29,7 +29,7 @@ window is blocked by UIPI, direct the user to the shield on the computer assista
 plugin card. They can opt into **Allow administrator windows**, then enter Codex GUI and confirm
 the Windows UAC prompt. The checkbox alone never elevates. Consent is requested once per Remote AI
 run; cancellation keeps ordinary control available and the dialog offers a manual retry. Never
-change UAC policy, register a global daemon, or attempt to control the UAC secure desktop. Newly
+change UAC policy or register a global daemon. Newly
 launched applications still use standard permissions; this grant controls already elevated windows.
 
 1. Inspect the available applications with `list_apps` and identify the user's intended application.
