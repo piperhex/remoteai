@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { object, type IceServer } from '../../../../shared/remote-chat/protocol';
 import { validateResolution, validateSettings, type DesktopDisplays, type DesktopInputFocus,
   type DesktopOffer, type DesktopResolution,
@@ -110,7 +111,7 @@ export class RemoteDesktopHostRegistry {
     if (replacing && (input.takeover !== live[0].group || live.some(entry => entry.group !== input.takeover))) {
       throw new Error(input.takeoverSupported ? desktopOccupied(live[0].group) : '已有远程桌面连接，请先关闭后再试。');
     }
-    const group = replacing ? crypto.randomUUID() : this.captureGroup(input, settings);
+    const group = replacing ? randomUUID() : this.captureGroup(input, settings);
     const expired = [...this.active.values()].filter(entry => entry.session.closed);
     const previous = replacing ? [...this.active.values()] : expired;
     previous.forEach(entry => this.active.delete(entry.id));
@@ -149,7 +150,7 @@ export class RemoteDesktopHostRegistry {
   }
   private captureGroup(input: { owner: string; id: string }, settings: DesktopSettings) {
     const live = [...this.active.values()].filter(entry => !entry.session.closed);
-    if (!live.length && !settings.retainedSession) return crypto.randomUUID();
+    if (!live.length && !settings.retainedSession) return randomUUID();
     const parent = this.active.get(settings.retainedSession ?? '');
     if (!parent || parent.owner !== input.owner || parent.session.closed || !parent.displaySessions
       || !settings.displayId || live.some(entry => entry.owner !== input.owner || entry.id === input.id

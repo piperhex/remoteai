@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import type { GuiEvent, Thread } from '../../../../shared/conversation/types';
 import { guiApi } from '../../../../shared/conversation/api';
 import { DIRECTORY_EVENT, validCheckpoint, type DirectoryEvent,
@@ -24,7 +25,7 @@ type Publish = (event: { method: string; params: DirectoryEvent<ChatDirectoryEnt
 
 /** Host lifetime, not connection lifetime: reconnecting and changing paths preserve retained logs. */
 export class ChatDirectory {
-  private readonly epoch = crypto.randomUUID();
+  private readonly epoch = randomUUID();
   private readonly views = new Map<string, View>();
   private readonly listeners = new Set<Publish>();
   private readonly icons = new DirectoryIcons();
@@ -61,7 +62,7 @@ export class ChatDirectory {
 
   private async create(query: DirectoryQuery, force = false): Promise<DirectoryReply<ChatDirectoryEntry>> {
     this.prune();
-    const stream = crypto.randomUUID();
+    const stream = randomUUID();
     const view: View = { query, touched: new Map(), lastUsed: Date.now(),
       silent: true,
       journal: new DirectoryJournal({ epoch: this.epoch, stream, scope: directoryScope(query) }) };

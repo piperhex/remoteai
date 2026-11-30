@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { guiApi } from '../../../../shared/conversation/api';
 import { isDesktopApp } from '../api/backend';
 import type { ChatLink } from '../../../../shared/remote-chat/link';
@@ -91,7 +92,7 @@ export class BulkSource {
     bulkAssert(sourceSlots.size < BULK_LIMITS.activeFiles, 'RESOURCE_LIMIT');
     // Retain epochs for the authenticated link's lifetime so cancel/reopen cannot reset a used nonce space.
     this.usedEpochs.add(open.epoch);
-    const slot = crypto.randomUUID(); sourceSlots.add(slot); this.slots.set(open.transferId, slot);
+    const slot = randomUUID(); sourceSlots.add(slot); this.slots.set(open.transferId, slot);
     // Install a reservation before awaiting the scan so concurrent OPENs cannot bypass the transfer cap.
     const controller = new AbortController();
     this.preparing.set(open.transferId, { open, controller });

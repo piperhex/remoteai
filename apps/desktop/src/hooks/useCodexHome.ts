@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { useCallback, useEffect, useState } from "react";
 import {
   chooseCodexHome,
@@ -15,11 +16,6 @@ interface CodexHomeOptions {
   notify: (message: string) => void;
   reload: () => Promise<void>;
   t: Translate;
-}
-
-function entryId() {
-  return globalThis.crypto?.randomUUID?.()
-    ?? `codex-home-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
 function defaultHomes(path?: string): CodexHomeEntry[] {
@@ -69,7 +65,7 @@ export function useCodexHome(options: CodexHomeOptions) {
       const existing = items.length ? items : defaultHomes(currentPath);
       return existing.some((home) => !home.path.trim())
         ? existing
-        : [...existing, { id: entryId(), path: "", enabled: true }];
+        : [...existing, { id: randomUUID(), path: "", enabled: true }];
     });
   }, [currentPath]);
 
@@ -82,7 +78,7 @@ export function useCodexHome(options: CodexHomeOptions) {
     const blank = existing.find((home) => !home.path.trim());
     const next = blank
       ? existing.map((home) => home.id === blank.id ? { ...home, path } : home)
-      : [...existing, { id: entryId(), path, enabled: true }];
+      : [...existing, { id: randomUUID(), path, enabled: true }];
     await save(next);
   }, [currentPath, homes, notify, save, t]);
 

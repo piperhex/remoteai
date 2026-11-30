@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke } from '@tauri-apps/api/core';
 import type { SyncTransfer, SyncRequest } from '../../../../shared/conversation/sync/types';
 import { monitorSync, type NativeSyncProgress } from './syncProgress';
@@ -14,7 +15,7 @@ export async function transferNativeSync(options: SyncTransfer): Promise<boolean
   if (!connection || remote.mode?.() !== 'direct') return false;
   const cipher = await connection.cipher;
   signal.throwIfAborted();
-  const transferId = crypto.randomUUID(), epoch = crypto.randomUUID();
+  const transferId = randomUUID(), epoch = randomUUID();
   const identity = { transferId, epoch, size: sourceBundle.size, sha256: sourceBundle.sha256, offset };
   const localDirection = source.nativeLocal ? 'send' : 'receive';
   const localBundle = source.nativeLocal ? sourceBundle : destinationBundle;

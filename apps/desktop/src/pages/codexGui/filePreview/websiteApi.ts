@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../../shared/crypto/randomUUID';
 import { invoke } from "@tauri-apps/api/core";
 
 export interface WebsitePreviewRequest {
@@ -14,7 +15,7 @@ export const websitePreviewApi = {
 
 /** Coalesce resize events and finish pending creation before closing its native view. */
 export function websitePreviewSession(onError: () => void) {
-  const id = crypto.randomUUID();
+  const id = randomUUID();
   let pending: WebsitePreviewRequest | undefined;
   let flight: Promise<void> | undefined;
   let closed = false;

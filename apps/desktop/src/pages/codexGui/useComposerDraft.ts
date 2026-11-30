@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../shared/crypto/randomUUID';
 import { useEffect, useRef, useState } from "react";
 import { useFilePaste } from "./useFilePaste";
 import { uiText } from "../../../../../shared/localization/uiText";
@@ -36,7 +37,7 @@ export function useComposerDraft(key: string, controller: GuiController) {
         mentions: [...previous.mentions, ...mentions],
         attachments: [...(previous.attachments ?? []), ...(recovered.attachments ?? [])],
         images: [...previous.images, ...recovered.images.map((url) =>
-          ({ id: crypto.randomUUID(), name: uiText("client.chat.image"), url }))] } };
+          ({ id: randomUUID(), name: uiText("client.chat.image"), url }))] } };
     });
   }, [controller, key, recovered]);
   const draft = drafts[key] ?? EMPTY_DRAFT;
@@ -59,7 +60,7 @@ export function useComposerDraft(key: string, controller: GuiController) {
     const message = controller.queue.take(key, id);
     if (!message) return false;
     const restored: Draft = { ...queuedMessageText(message), attachments: message.attachments,
-      images: message.images.map((url, index) => ({ id: crypto.randomUUID(),
+      images: message.images.map((url, index) => ({ id: randomUUID(),
         name: uiText("client.desktopComposerExtras.image", { value1: index + 1 }), url })) };
     update(() => restored);
     return true;
@@ -107,7 +108,7 @@ export function useComposerDraft(key: string, controller: GuiController) {
     const current = latestDrafts.current[key] ?? EMPTY_DRAFT;
     validateChatImages([...current.images.map(image => image.url ?? ''), url], 'direct');
     update(value => ({ ...value, images: [...value.images,
-      { id: crypto.randomUUID(), name: uiText('client.chat.image'), url }] }));
+      { id: randomUUID(), name: uiText('client.chat.image'), url }] }));
   };
   const addImages = (files: File[]) => {
     const valid = files.filter((file) => IMAGE_TYPES.includes(file.type) && file.size > 0
@@ -115,7 +116,7 @@ export function useComposerDraft(key: string, controller: GuiController) {
     if (valid.length !== files.length) controller.report("请添加 PNG、JPG、WebP 或 GIF 图片，每张不超过 20 MB。");
     if (valid.length + draft.images.length > MAX_IMAGES) controller.report("每条消息最多添加 8 张图片。");
     const additions = valid.slice(0, MAX_IMAGES - draft.images.length)
-      .map((file) => ({ file, id: crypto.randomUUID() }));
+      .map((file) => ({ file, id: randomUUID() }));
     update((value) => ({ ...value, images: [...value.images,
       ...additions.map(({ file, id }) => ({ id, name: file.name }))].slice(0, MAX_IMAGES) }));
     for (const { file, id } of additions) {

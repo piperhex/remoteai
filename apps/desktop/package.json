@@ -24,7 +24,8 @@
     "dev:app": "tauri dev",
     "build:app": "node ../../scripts/build-desktop-app.mjs",
     "build:app:mac": "node ../../scripts/build-desktop-app.mjs --target universal-apple-darwin",
-    "build:app:win-arm64": "node ../../scripts/build-desktop-app.mjs --target aarch64-pc-windows-msvc"
+    "build:app:win-arm64": "node ../../scripts/build-desktop-app.mjs --target aarch64-pc-windows-msvc",
+    "test:lan-http": "node scripts/test-lan-http.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",

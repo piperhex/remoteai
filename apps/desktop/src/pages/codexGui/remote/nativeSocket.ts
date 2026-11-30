@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../../shared/crypto/randomUUID';
 import { uiText } from "../../../../../../shared/localization/uiText";
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { ChatSocket } from '../../../../../../shared/remote-chat/client/socket';
@@ -12,7 +13,7 @@ let lifecycle = Promise.resolve();
 
 /** Peer frames and connection diagnostics cross IPC; Rust adds cloud authentication. */
 export class NativeGuiSocket implements ChatSocket {
-  readonly clientId = crypto.randomUUID();
+  readonly clientId = randomUUID();
   readyState = 0;
   bufferedAmount = 0;
   bulkAvailable = false;

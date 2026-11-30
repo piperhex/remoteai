@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../shared/crypto/randomUUID';
 import { guiApi } from '../../../../../shared/conversation/api';
 import { withSentMessage } from '../../../../../shared/conversation/sentMessages';
 import type { GuiState, MessageInput } from '../../../../../shared/conversation/types';
@@ -17,7 +18,7 @@ export async function sendImmediateMessage(host: Host, threadId: string, input: 
   if (!turnId) return false;
   const userMessageIndex = current.turns.find(turn => turn.id === turnId)
     ?.items.filter(item => item.type === 'userMessage').length ?? 0;
-  const message = { ...input, ...state.settings, id: crypto.randomUUID() };
+  const message = { ...input, ...state.settings, id: randomUUID() };
   host.patch({ sending: true, error: '' });
   try {
     await guiApi.request({ operation: 'steer', threadId, turnId, ...input });

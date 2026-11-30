@@ -23,6 +23,16 @@ Headless runs without a `channel` use the bundled headless shell. Headed and ext
 the bundled full browser. Missing browser binaries are an installation error; do not fall back
 to a system browser. WebKit projects and tests attached to Android Chrome keep their own browsers.
 
+## LAN HTTP compatibility
+
+After building desktop and Web (`npm run build:desktop` and `npm run check:web`), run
+`npm run test:lan-http -w @codex-switch/desktop`. The production-build smoke test covers
+desktop preview, the desktop HTTP listener's authentication screen, and standalone Web.
+It compares loopback with a non-loopback HTTP origin and verifies UUIDs, TOTP and saved
+port mappings with the actual browser API restrictions. It does not enable insecure
+origins as secure or install a crypto polyfill. Screenshots and capability results are
+written to `.codex-tmp/lan-http/`.
+
 ## Windows account lockouts
 
 Repeated system Edge launches with fresh profiles produced local Windows logon failures (Security

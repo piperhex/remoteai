@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import type { ChatSocket } from '../../../../shared/remote-chat/client/socket';
 import { decodeGuiBulkBatch } from '../../../../shared/remote-chat/nativeRelayBatch';
@@ -8,7 +9,7 @@ const MAX_FILE_BUFFER_BYTES = 512 * 1024;
 
 /** Rust supplies the configured cloud endpoint and proxy; this adapter carries only file capabilities and bytes. */
 export class NativeFileSocket implements ChatSocket {
-  private readonly clientId = crypto.randomUUID();
+  private readonly clientId = randomUUID();
   private readonly events = new Channel<Batch>();
   private readonly bulkEvents = new Channel<ArrayBuffer>();
   private started?: Promise<void>;

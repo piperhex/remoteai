@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke, isDesktopApp, isHostedWebApp, hasLocalBackend } from '../../../../shared/platform/localBackend';
 import { isClaudeAccountId, localClaudeAccounts } from '../../../../shared/accounts/claudeAccounts';
 export { invoke, isDesktopApp, isHostedWebApp, hasLocalBackend, subscribeToHostedWebApiKeyRequests }
@@ -407,11 +408,6 @@ function writePreviewProviders(providers: Provider[]) {
   window.dispatchEvent(new CustomEvent(PROVIDERS_EVENT));
 }
 
-function previewProviderId() {
-  if (typeof crypto !== "undefined" && "randomUUID" in crypto) return crypto.randomUUID();
-  return `provider-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
 function previewLocalProxyStatus(): LocalProxyStatus {
   const configuredPort = Number(window.localStorage.getItem(LOCAL_PROXY_PORT_PREVIEW_KEY));
   const configuredGlobalThreshold = Number(
@@ -756,7 +752,7 @@ export async function saveAggregateApiProfile(input: AggregateApiInput): Promise
     if (!validFailoverPolicy(failoverPolicy)) throw new Error("Check the failover settings and try again");
     const aggregate: AggregateApi = {
       ...input,
-      id: input.id ?? previewProviderId(),
+      id: input.id ?? randomUUID(),
       memberProviderIds: memberIds,
       memberModels,
       active: index >= 0 && aggregates[index].active && input.enabled,
@@ -824,7 +820,7 @@ export async function saveProviderProfile(provider: ProviderInput): Promise<Prov
     const requestOptions = retainedRequestOptions(existing, provider);
     const next: Provider = {
       balanceScript: provider.clearBalanceScript ? null : provider.balanceScript ?? existing?.balanceScript ?? null,
-      id: existing?.id ?? provider.id ?? previewProviderId(),
+      id: existing?.id ?? provider.id ?? randomUUID(),
       kind,
       name: provider.name.trim(),
       group: kind === "custom" ? provider.group?.trim() || existing?.group || "" : "",

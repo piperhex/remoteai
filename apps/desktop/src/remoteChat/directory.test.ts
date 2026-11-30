@@ -35,6 +35,22 @@ beforeEach(() => {
   mocks.sidebar = { revision: 0, threads: {}, readState: {}, grouping: { groups: [], projects: {}, threads: {} } };
 });
 
+it('initializes the exported directory and creates checkpoints without secure-context APIs', async () => {
+  const getRandomValues = crypto.getRandomValues.bind(crypto);
+  vi.stubGlobal('crypto', { getRandomValues });
+  try {
+    vi.resetModules();
+    const { chatDirectory } = await import('./directory');
+    mocks.read.mockResolvedValue({ data: [], nextCursor: null });
+    const snapshot = reply(await chatDirectory.request({ action: 'sync', query }));
+    expect(snapshot.kind).toBe('snapshot');
+    if (snapshot.kind !== 'snapshot') throw new Error('snapshot expected');
+    const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+    expect(snapshot.checkpoint.epoch).toMatch(uuid);
+    expect(snapshot.checkpoint.stream).toMatch(uuid);
+  } finally { vi.unstubAllGlobals(); }
+});
+
 it('publishes the total unread count even when the changed conversation is outside the loaded page', async () => {
   mocks.sidebar.readState = { loaded: { turnId: 'one', unread: true }, older: { turnId: 'two', unread: true } };
   mocks.read.mockResolvedValue({ data: [thread('loaded')], nextCursor: 'older' });

@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke } from '@tauri-apps/api/core';
 import { NativeRtcChannel } from './channel';
 import type { NativeRtcEvent, NativeRtcOperation } from './types';
@@ -62,7 +63,7 @@ export class NativeRtcConnection extends EventTarget {
     if (options.ordered === false || options.maxRetransmits != null || options.maxPacketLifeTime != null) {
       throw new DOMException('Unreliable channels are not supported', 'NotSupportedError');
     }
-    const spec = { key: crypto.randomUUID(), label, negotiated: options.negotiated ? options.id : null };
+    const spec = { key: randomUUID(), label, negotiated: options.negotiated ? options.id : null };
     const channel = new NativeRtcChannel(spec, this);
     this.channels.set(spec.key, channel);
     void this.perform({ kind: 'createChannel', channel: spec }).catch(() => channel.closed());

@@ -1,3 +1,5 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
+import { signHmac } from '../../../../shared/crypto/hmac';
 export type TotpAlgorithm = "SHA1" | "SHA256" | "SHA512";
 
 export const TOTP_STORAGE_KEY = "codex-switch:totp-entries:v1";
@@ -90,19 +92,9 @@ export function parseOtpAuthUri(value: string): TotpDraft {
   };
 }
 
-function createTotpId() {
-  if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = [...bytes].map((value) => value.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}`
-    + `-${hex.slice(16, 20)}-${hex.slice(20)}`;
-}
-
 export function createTotpEntry(
   draft: TotpDraft,
-  id: string = createTotpId(),
+  id: string = randomUUID(),
   updatedAt = new Date().toISOString(),
 ): TotpEntry {
   if (!Number.isInteger(draft.period)
@@ -245,20 +237,9 @@ function encodeCounter(counter: number) {
   return bytes;
 }
 
-function cryptoAlgorithm(algorithm: TotpAlgorithm) {
-  return algorithm.replace("SHA", "SHA-");
-}
-
 export async function generateTotp(entry: TotpEntry, now = Date.now()) {
-  const key = await crypto.subtle.importKey(
-    "raw",
-    decodeBase32(entry.secret),
-    { name: "HMAC", hash: cryptoAlgorithm(entry.algorithm) },
-    false,
-    ["sign"],
-  );
   const counter = Math.floor(now / 1000 / entry.period);
-  const signature = new Uint8Array(await crypto.subtle.sign("HMAC", key, encodeCounter(counter)));
+  const signature = signHmac(entry.algorithm, decodeBase32(entry.secret), encodeCounter(counter));
   const offset = signature[signature.length - 1] & 0x0f;
   const binary = ((signature[offset] & 0x7f) << 24)
     | ((signature[offset + 1] & 0xff) << 16)

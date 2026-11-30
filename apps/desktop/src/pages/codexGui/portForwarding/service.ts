@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../../shared/crypto/randomUUID';
 import { PortForwardingService as SharedService } from '../../../../../../shared/port-mapping/service';
 import { DesktopMappingTunnel } from './streamTunnel';
 import type { ForwardingClient } from '../../../../../../shared/port-mapping/service';
@@ -14,7 +15,7 @@ export type { ForwardingClient, ForwardingEntry } from '../../../../../../shared
 export class PortForwardingService extends SharedService {
   constructor(client: ForwardingClient | null, saved: PortMapping[] = [],
     validateTarget?: (target: Omit<PortMapping, 'id'>, id?: string) => void, consumer?: () => MappingConsumer | undefined) {
-    super(client, saved, { createId: () => crypto.randomUUID(), validateTarget, consumer,
+    super(client, saved, { createId: () => randomUUID(), validateTarget, consumer,
       createTunnel: (connection, options) => {
         const tunnel = protocolTunnel(options.protocol, {
           tcp: () => new DesktopMappingTunnel(connection, options),

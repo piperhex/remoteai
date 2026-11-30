@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { MappingWebSocket, type MappingSocketEvent } from '../../../../../../shared/port-mapping/websocket';
 import type { ForwardingClient } from '../../../../../../shared/port-mapping/service';
 import type { MappingRead, MappingSocket } from '../../../../../../shared/port-mapping/socket';
@@ -31,7 +31,10 @@ function fixture() {
   return { client, stream, finishRead: () => read?.({ data: new Uint8Array(), eof: true }) };
 }
 
-it('ends a socket exactly once after a write failure while the reader stays open, without replay', async () => {
+afterEach(() => vi.unstubAllGlobals());
+
+it.each([true, false])('validates the upgrade and ends failed writes once; SubtleCrypto available: %s', async secure => {
+  if (!secure) vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) });
   const { client, stream, finishRead } = fixture();
   const events: MappingSocketEvent[] = [];
   const socket = new MappingWebSocket({ client, resource: 'resource', origin: 'http://localhost:8080',

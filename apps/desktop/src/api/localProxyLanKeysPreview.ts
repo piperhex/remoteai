@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import type { LocalProxyLanApiKey, LocalProxyLanApiKeyInput } from "../types";
 import { DEFAULT_USAGE_REVIEW_THRESHOLD, unconfirmedRequests, usageReviewThreshold } from "./localProxyLanUsage";
 
@@ -53,7 +54,7 @@ export function previewSaveLocalProxyLanApiKey(input: LocalProxyLanApiKeyInput):
   if (keys.some((key) => key.id !== current?.id && key.apiKey === apiKey)) throw new Error("Duplicate key");
   const usedCostUsd = current?.usedCostUsd ?? 0;
   const pendingCount = input.acknowledgeUsage || !current ? 0 : unconfirmedRequests(current);
-  const saved: PreviewKey = { id: current?.id ?? crypto.randomUUID(), name: input.name.trim(),
+  const saved: PreviewKey = { id: current?.id ?? randomUUID(), name: input.name.trim(),
     apiKey, keyPreview: maskKey(apiKey), enabled: input.enabled, quotaUsd: input.quotaUsd,
     usedTokens: current?.usedTokens ?? 0, usedCostUsd,
     usageIncomplete: pendingCount > 0, unconfirmedRequests: pendingCount,

@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { Channel, invoke } from '@tauri-apps/api/core';
 import { encodeBulkIpc } from './bulkIpc';
 import { decodeGuiBulkBatch } from '../../../../shared/remote-chat/nativeRelayBatch';
@@ -14,7 +15,7 @@ let lifecycle = Promise.resolve();
 
 /** Rust owns registration and reconnect timers; IPC only carries peer protocol frames. */
 export class NativeChatTransport {
-  private readonly clientId = crypto.randomUUID();
+  private readonly clientId = randomUUID();
   private readonly channel = new Channel<Batch>();
   private readonly bulkChannel = new Channel<ArrayBuffer>();
   private readonly started: Promise<void>;

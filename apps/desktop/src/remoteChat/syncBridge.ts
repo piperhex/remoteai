@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke } from '@tauri-apps/api/core';
 import type { SyncTransfer } from '../../../../shared/conversation/sync/types';
 import { monitorSync, type NativeSyncProgress } from './syncProgress';
@@ -7,8 +8,8 @@ export async function transferNativeBridge(options: SyncTransfer): Promise<boole
   const { source, destination, sourceBundle, destinationBundle, signal, offset, progress } = options;
   const left = source.nativeLink?.(), right = destination.nativeLink?.();
   if (!left || !right || source.mode?.() !== 'direct' || destination.mode?.() !== 'direct') return false;
-  const first = { target: left.target, cipher: await left.cipher, transferId: crypto.randomUUID(), epoch: crypto.randomUUID() };
-  const second = { target: right.target, cipher: await right.cipher, transferId: crypto.randomUUID(), epoch: crypto.randomUUID() };
+  const first = { target: left.target, cipher: await left.cipher, transferId: randomUUID(), epoch: randomUUID() };
+  const second = { target: right.target, cipher: await right.cipher, transferId: randomUUID(), epoch: randomUUID() };
   const identity = { size: sourceBundle.size, sha256: sourceBundle.sha256, offset };
   let sourceJob: string | undefined, destinationJob: string | undefined, localJob: string | undefined;
   try {

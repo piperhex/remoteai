@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../shared/crypto/randomUUID';
 import { uiText } from "../../../../../shared/localization/uiText";
 import { guiApi } from "../../../../../shared/conversation/api";
 import { resumedConversationSnapshot as conversation } from './conversationSnapshot';
@@ -36,7 +37,7 @@ export class MessageQueue {
       this.host.report(uiText("client.conversation.theMessageQueueIsFullWaitForMessagesToSend"));
       return false;
     }
-    this.update(threadId, [...this.list(threadId), { ...input, id: crypto.randomUUID(),
+    this.update(threadId, [...this.list(threadId), { ...input, id: randomUUID(),
       model: settings.model, effort: settings.effort, access: settings.access }]);
     return true;
   };

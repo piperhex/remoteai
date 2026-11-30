@@ -1,3 +1,4 @@
+import { randomUUID } from '../../../../../../shared/crypto/randomUUID';
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ImagePlus, LoaderCircle, MessageSquareText, Send, Trash2, X } from "lucide-react";
 import { remoteErrorText } from "../../../../../../shared/localization/errors";
@@ -21,12 +22,6 @@ interface FeedbackModalProps {
   onClose: () => void;
   onSubmit: (content: string, contactEmail: string | null, images: File[]) => Promise<void>;
   t: Translate;
-}
-
-function fileId() {
-  return typeof crypto !== "undefined" && "randomUUID" in crypto
-    ? crypto.randomUUID()
-    : `${Date.now()}-${Math.random()}`;
 }
 
 export function FeedbackModal({ signedInEmail, onClose, onSubmit, t }: FeedbackModalProps) {
@@ -59,7 +54,7 @@ export function FeedbackModal({ signedInEmail, onClose, onSubmit, t }: FeedbackM
       for (const selectedFile of selected) {
         const result = await prepareFeedbackImage(selectedFile);
         prepared.push({
-          id: fileId(),
+          id: randomUUID(),
           file: result.file,
           compressed: result.compressed,
           previewUrl: URL.createObjectURL(result.file),
