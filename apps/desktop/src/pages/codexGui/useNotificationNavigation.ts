@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { invoke, isDesktopApp } from '../../api/backend';
+import { invoke, isDesktopApp, isHostedWebApp } from '../../../../../shared/platform/localBackend';
+import { subscribeHostedNotificationNavigation } from './hostedNotifications';
 import type { GuiController } from './controller';
 
 export interface ThreadNavigation { requestId: string; threadId: string }
@@ -11,6 +12,9 @@ export function useNotificationNavigation(onOpen: () => void) {
   const open = useRef(onOpen);
   open.current = onOpen;
   useEffect(() => {
+    if (isHostedWebApp) return subscribeHostedNotificationNavigation(next => {
+      setTarget(next); open.current();
+    });
     if (!isDesktopApp) return;
     let cancelled = false;
     let reading = false;

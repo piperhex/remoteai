@@ -144,6 +144,7 @@ export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModa
         </div>
       </Form>
       <TotpCameraScanner open={open && cameraOpen && !entry} t={t}
+        onChooseImage={() => { setCameraOpen(false); fileInputRef.current?.click(); }}
         onCancel={() => setCameraOpen(false)} onImport={(draft) => {
           applyImportedDraft(draft);
           setCameraOpen(false);

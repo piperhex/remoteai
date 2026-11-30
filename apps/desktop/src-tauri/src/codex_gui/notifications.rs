@@ -2,6 +2,15 @@
 mod windows;
 
 pub(super) fn show(app: &tauri::AppHandle, thread_id: &str, title: &str) {
+    super::web::publish(
+        app,
+        "codex-gui-completion",
+        serde_json::json!({
+            "requestId": uuid::Uuid::new_v4().to_string(),
+            "threadId": thread_id,
+            "title": title,
+        }),
+    );
     #[cfg(windows)]
     if let Err(error) = windows::show(app, thread_id, title) {
         eprintln!("Codex GUI could not show a completion notification: {error}");

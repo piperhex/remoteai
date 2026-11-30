@@ -20,6 +20,7 @@ interface TotpCameraScannerProps {
   open: boolean;
   onCancel: () => void;
   onImport: (draft: TotpDraft) => void;
+  onChooseImage?: () => void;
   t: Translate;
 }
 
@@ -44,7 +45,7 @@ function cameraErrorMessage(cause: unknown, t: Translate) {
   return t("totp.cameraFailed");
 }
 
-export function TotpCameraScanner({ open, onCancel, onImport, t }: TotpCameraScannerProps) {
+export function TotpCameraScanner({ open, onCancel, onImport, onChooseImage, t }: TotpCameraScannerProps) {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -116,7 +117,10 @@ export function TotpCameraScanner({ open, onCancel, onImport, t }: TotpCameraSca
 
   return <Modal className={`${styles.styleScope} totp-camera-modal`} open={open} centered width={560}
     title={t("totp.cameraTitle")} onCancel={onCancel} destroyOnHidden
-    footer={<Button onClick={onCancel}>{t("table.cancel")}</Button>}>
+    footer={<>
+      {error && onChooseImage && <Button onClick={onChooseImage}>{t('totp.scanQr')}</Button>}
+      <Button onClick={onCancel}>{t("table.cancel")}</Button>
+    </>}>
     <div className="totp-camera-view">
       <video ref={videoRef} muted playsInline aria-label={t("totp.cameraTitle")} />
       {!ready && !error && <div className="totp-camera-loading">

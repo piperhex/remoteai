@@ -8,7 +8,7 @@ const fixture = vi.hoisted(() => ({
   invoke: vi.fn(), listen: vi.fn(), stop: vi.fn(), open: vi.fn(),
   filter: vi.fn(), select: vi.fn(), show: vi.fn(), clicked: () => {},
 }));
-vi.mock('../../api/backend', () => ({ isDesktopApp: true, invoke: fixture.invoke }));
+vi.mock('../../api/backend', () => ({ isDesktopApp: true, isHostedWebApp: false, invoke: fixture.invoke }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 vi.mock('@tauri-apps/api/event', () => ({ listen: fixture.listen }));
 

@@ -9,7 +9,9 @@ import { subscribeGuiEvent } from '../../../../../../shared/conversation/webEven
 
 vi.mock('./client', () => ({ dictationClient: { prepare: vi.fn(), cancel: vi.fn(), transcribe: vi.fn(),
   subscribeAccountChange: (changed: () => void) => subscribeGuiEvent('codex-gui-account-changed', changed) } }));
-vi.mock('../../../../../../shared/chat/dictation/recording', () => ({ startRecording: vi.fn() }));
+vi.mock('../../../../../../shared/chat/dictation/recording', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../../../shared/chat/dictation/recording')>(), startRecording: vi.fn(),
+}));
 vi.mock('../../../../../../shared/conversation/webEvents', () => ({ subscribeGuiEvent: vi.fn() }));
 
 function deferred<T>() {
@@ -117,4 +119,28 @@ it('shows account validation failures before requesting microphone access', asyn
   expect(state.phase).toBe('error');
   expect(state.canRetry).toBeUndefined();
   expect(startRecording).not.toHaveBeenCalled();
+});
+
+it('transcribes an explicitly selected recording without microphone access and retries the same file', async () => {
+  vi.mocked(dictationClient.transcribe).mockRejectedValueOnce(new Error('Offline'));
+  const file = new File(['RIFF1234WAVEdata'], 'recording.wav', { type: 'audio/x-wav' });
+  await act(async () => { await state.start(file); });
+  expect(startRecording).not.toHaveBeenCalled();
+  expect(state.canRetry).toBe(true);
+  const audio = vi.mocked(dictationClient.transcribe).mock.calls[0][1];
+  expect(audio.type).toBe('audio/wav'); expect(audio.size).toBe(file.size);
+  await act(async () => state.retry());
+  expect(dictationClient.transcribe).toHaveBeenLastCalledWith('session', audio);
+  expect(state.phase).toBe('idle');
+});
+
+it('rejects unsupported, empty and oversized selected audio before preparing a session', async () => {
+  for (const file of [new File(['data'], 'music.mp3'), new File([], 'empty.wav'),
+    new File([new Uint8Array(10 * 1024 * 1024 + 1)], 'large.wav')]) {
+    await act(async () => { await state.start(file); });
+    expect(state.phase).toBe('error');
+    expect(dictationClient.prepare).not.toHaveBeenCalled();
+    expect(dictationClient.transcribe).not.toHaveBeenCalled();
+    act(() => state.cancel());
+  }
 });
