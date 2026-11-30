@@ -3,6 +3,7 @@ import { desktopSessionCrypto } from './sessionCipher';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true, invoke: mocks.invoke }));
+vi.mock('../../../../shared/platform/localBackend', () => ({ isDesktopApp: true }));
 const create = () => desktopSessionCrypto.createSessionCipher!({ secret: new Uint8Array(32).fill(7),
   publicKey: '09'.repeat(32), sessionId: 'test', desktop: true });
 beforeEach(() => {

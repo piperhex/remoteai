@@ -1,4 +1,5 @@
-import { invoke, isTauri } from '@tauri-apps/api/core';
+import { invoke } from '@tauri-apps/api/core';
+import { isDesktopApp } from '../../../../shared/platform/localBackend';
 import { keyPair } from '../../../../shared/remote-chat/cipher';
 import { BulkCipher } from '../../../../shared/remote-chat/bulkCipher';
 import type { NativeChatTarget, NativeSessionCipher, SessionOptions, TransferCipherContext }
@@ -109,14 +110,14 @@ class DesktopSessionCipher implements NativeSessionCipher {
 }
 
 export async function createDesktopKeyPair() {
-  if (!isTauri()) return keyPair(size => crypto.getRandomValues(new Uint8Array(size)));
+  if (!isDesktopApp) return keyPair(size => crypto.getRandomValues(new Uint8Array(size)));
   const pair = await invoke<{ secret: number[]; publicKey: string }>('remote_chat_crypto_keypair');
   const secret = Uint8Array.from(pair.secret); pair.secret.fill(0);
   return { secret, publicKey: pair.publicKey };
 }
 
-/** Browser fixtures keep the shared Web implementation; Tauri never falls back after a native failure. */
-export const desktopSessionCrypto = isTauri() ? {
+/** Hosted pages keep browser crypto even inside older WebViews that expose a native bridge. */
+export const desktopSessionCrypto = isDesktopApp ? {
   createSessionCipher: createDesktopSessionCipher,
   createKeyPair: createDesktopKeyPair,
 } : {};

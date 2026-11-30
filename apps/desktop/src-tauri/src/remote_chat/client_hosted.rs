@@ -11,7 +11,8 @@ pub(crate) async fn hosted_open(
 ) -> Result<(), String> {
     input["clientId"] = Value::String(client_id);
     input["bulkEvents"] = Value::Null;
-    let request: OpenRequest = serde_json::from_value(input).map_err(|_| UNAVAILABLE)?;
+    let mut request: OpenRequest = serde_json::from_value(input).map_err(|_| UNAVAILABLE)?;
+    request.rtc_only = true;
     if !request.validate() {
         return Err(UNAVAILABLE.into());
     }

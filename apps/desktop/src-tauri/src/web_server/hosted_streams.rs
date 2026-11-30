@@ -12,6 +12,8 @@ use std::{
 };
 use tauri::ipc::{Channel, InvokeResponseBody};
 
+#[path = "hosted_streams_batch.rs"]
+mod batch;
 #[path = "hosted_streams_http.rs"]
 mod http;
 #[path = "hosted_streams_registry.rs"]
@@ -171,6 +173,7 @@ impl HostedStream {
             Err(_) => None,
         };
         self.ready.notify_all();
+        batch::notify();
         if let Some(cleanup) = cleanup {
             run_cleanup(cleanup);
         }
@@ -196,10 +199,15 @@ impl HostedStream {
         buffer.events.push_back(Frame { sequence, ..frame });
         drop(buffer);
         self.ready.notify_all();
+        batch::notify();
         Ok(())
     }
 
     fn poll(&self, cursor: u64, wait: Duration) -> Result<Poll, String> {
+        self.poll_bounded(cursor, wait, MAX_FRAME_BYTES)
+    }
+
+    fn poll_bounded(&self, cursor: u64, wait: Duration, bytes: usize) -> Result<Poll, String> {
         if self.polling.swap(true, Ordering::AcqRel) {
             // A disconnected HTTP response can leave its old long poll running until its deadline.
             // Ask the replacement reader to back off; never queue another waiter or end its shell.
@@ -224,7 +232,7 @@ impl HostedStream {
                 value.events.is_empty() && value.reason.is_none()
             })
             .map_err(|_| CLOSED.to_owned())?;
-        let events = collect_frames(&buffer);
+        let events = collect_frames(&buffer, bytes);
         if let Some(last) = events.last() {
             buffer.delivered = buffer.delivered.max(last.sequence);
         }
@@ -300,7 +308,7 @@ fn acknowledge(buffer: &mut Buffer, cursor: u64) {
     buffer.acknowledged = cursor;
 }
 
-fn collect_frames(buffer: &Buffer) -> Vec<Frame> {
+fn collect_frames(buffer: &Buffer, limit: usize) -> Vec<Frame> {
     let mut bytes = 0;
     buffer
         .events
@@ -308,7 +316,7 @@ fn collect_frames(buffer: &Buffer) -> Vec<Frame> {
         .take(MAX_POLL_EVENTS)
         .take_while(|frame| {
             bytes += frame.bytes;
-            bytes <= MAX_FRAME_BYTES
+            bytes <= limit
         })
         .cloned()
         .collect()

@@ -57,13 +57,18 @@ try {
         streams.set(id, { endpoint: body.args.endpoint, sequence: 1, bytes: [], events: [
           { sequence: 1, channel: 'lounge', payload: { type: 'ready' } }], auth: undefined });
         result = { id, token: `token-${id}`, result: null };
+      } else if (body.action === 'pollMany') {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        result = body.streams.map(reader => {
+          const stream = streams.get(reader.id); assert.ok(stream);
+          assert.equal(reader.token, `token-${reader.id}`);
+          return { id: reader.id,
+            poll: { events: stream.events.filter(event => event.sequence > reader.cursor), closed: false } };
+        });
       } else {
         const stream = streams.get(body.id); assert.ok(stream);
         assert.equal(body.token, `token-${body.id}`);
-        if (body.action === 'poll') {
-          await new Promise(resolve => setTimeout(resolve, 25));
-          result = { events: stream.events.filter(event => event.sequence > body.cursor), closed: false };
-        } else if (body.action === 'invoke') {
+        if (body.action === 'invoke') {
           assert.equal(body.command, 'hosted_lounge_send');
           const bytes = Buffer.from(body.args.data, 'base64');
           assert.equal(body.args.offset, stream.bytes.reduce((sum, value) => sum + value.length, 0));

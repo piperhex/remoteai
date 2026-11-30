@@ -1,6 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 import { HostedRtcTransport } from './hostedTransport';
 import type { HostedChannel } from '../../../../shared/platform/hostedChannel';
+import { HostedRtcEvents } from './hostedEvents';
+import type { NativeRtcEvent } from './types';
 
 const mocks = vi.hoisted(() => ({ open: vi.fn(), request: vi.fn(), close: vi.fn() }));
 vi.mock('../../../../shared/platform/hostedChannel', () => ({ openHostedChannel: mocks.open }));
@@ -40,4 +42,42 @@ it('releases a peer that finishes opening after its view closes', async () => {
   expect(mocks.close).toHaveBeenCalled();
   await expect(transport.invoke('native_rtc_poll')).rejects.toThrow('PATH_UNAVAILABLE');
   expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it('receives RTC events through the shared stream without issuing an HTTP poll per peer', async () => {
+  const transport = new HostedRtcTransport(vi.fn());
+  await transport.invoke('native_rtc_open', { configuration: {} });
+  const options = mocks.open.mock.calls[0][0] as { args: { eventStream: boolean };
+    onEvent: (events: NativeRtcEvent[]) => void };
+  expect(options.args.eventStream).toBe(true);
+  options.onEvent([{ kind: 'state', state: 'connecting' }]);
+  expect(await transport.invoke('native_rtc_poll')).toEqual([{ kind: 'state', state: 'connecting' }]);
+  const waiting = transport.invoke('native_rtc_poll');
+  await transport.invoke('native_rtc_close');
+  expect(await waiting).toEqual([{ kind: 'closed' }]);
+  expect(mocks.request).not.toHaveBeenCalled();
+});
+
+it('bounds pushed events and closes the owning peer when its consumer cannot keep up', async () => {
+  const failed = vi.fn();
+  const transport = new HostedRtcTransport(failed);
+  await transport.invoke('native_rtc_open');
+  const options = mocks.open.mock.calls[0][0] as { onEvent: (events: NativeRtcEvent[]) => void };
+  options.onEvent(Array.from({ length: 128 }, () => ({ kind: 'binaryReady' })));
+  options.onEvent([{ kind: 'binaryReady' }]);
+  await vi.waitFor(() => expect(mocks.close).toHaveBeenCalledOnce());
+  expect(failed).toHaveBeenCalledOnce();
+  await expect(transport.invoke('native_rtc_poll')).rejects.toThrow('PATH_UNAVAILABLE');
+});
+
+it('limits RTC event bytes and keeps a single local reader without dropping queued state', async () => {
+  const events = new HostedRtcEvents();
+  expect(() => events.push([{ kind: 'text', key: 'data', text: 'a'.repeat(2 * 1024 * 1024) }])).toThrow();
+  const reading = events.poll();
+  await expect(events.poll()).rejects.toThrow('PATH_UNAVAILABLE');
+  events.push([{ kind: 'state', state: 'connected' }]);
+  expect(await reading).toEqual([{ kind: 'state', state: 'connected' }]);
+  events.close();
+  events.push([{ kind: 'state', state: 'failed' }]);
+  expect(await events.poll()).toEqual([{ kind: 'closed' }]);
 });

@@ -1,6 +1,7 @@
 import type { Page } from '@playwright/test';
 
 type Body = { action: string; command?: string; id?: string; token?: string; cursor?: number;
+  streams?: { id: string; token: string; cursor: number }[];
   args?: { id?: string; request?: { type?: string; data?: string; path?: string; offset?: number; length?: number } } };
 export async function hostedTerminalFixture(page: Page) {
   const requests: Body[] = [];
@@ -20,9 +21,10 @@ export async function hostedTerminalFixture(page: Page) {
       } };
       output(ssh ? 'Connected through Remote AI\r\nfixture@host:/srv/project$ '
         : 'Windows PowerShell\r\nPS C:\\project> ');
-    } else if (body.action === 'poll') {
+    } else if (body.action === 'pollMany') {
       await new Promise(resolve => setTimeout(resolve, 50));
-      result = { events: events.filter(event => event.sequence > (body.cursor || 0)), closed: false };
+      result = body.streams?.map(reader => ({ id: reader.id,
+        poll: { events: events.filter(event => event.sequence > reader.cursor), closed: false } }));
     } else if (body.command === 'codex_gui_ssh_files') {
       const request = body.args?.request;
       result = request?.type === 'list' ? { type: 'list', path: '/srv/project', truncated: false, entries: [

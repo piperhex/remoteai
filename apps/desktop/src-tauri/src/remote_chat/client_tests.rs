@@ -30,6 +30,7 @@ fn request() -> OpenRequest {
         resume: None,
         assistance_id: None,
         bulk_events: None,
+        rtc_only: false,
     }
 }
 

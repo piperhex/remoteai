@@ -2,7 +2,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke }));
+const browserCodec = vi.hoisted(() => ({ create: vi.fn() }));
+vi.mock('../../../../shared/remote-chat/browserPacketCompression', () => ({
+  createBrowserPacketCompression: browserCodec.create,
+}));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: native.invoke, isTauri: () => true }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: native.listen }));
 const fetcher = vi.fn();
 const transport = () => import('../../../../shared/platform/localBackend');
@@ -70,4 +74,35 @@ it('keeps independent Web preview separate from the hosted backend', async () =>
   expect(api.hasLocalBackend).toBe(false);
   await expect(api.invoke('list_accounts')).rejects.toThrow('unavailable in browser preview');
   expect(native.invoke).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('keeps remote session encryption in the hosted page even when an older browser exposes Tauri', async () => {
+  const { desktopSessionCrypto, createDesktopKeyPair } = await import('../remoteChat/sessionCipher');
+  expect(desktopSessionCrypto).toEqual({});
+  const pair = await createDesktopKeyPair();
+  expect(pair.secret).toHaveLength(32);
+  expect(pair.publicKey).toMatch(/^[a-f0-9]{64}$/);
+  expect(native.invoke).not.toHaveBeenCalled();
+  pair.secret.fill(0);
+});
+
+it('keeps packet compression in the hosted browser when an older container exposes Tauri', async () => {
+  const codec = { compress: vi.fn(), decompress: vi.fn(), close: vi.fn() };
+  browserCodec.create.mockReturnValue(codec);
+  const { createDesktopPacketCompression } = await import('../remoteChat/packetCompression');
+  expect(createDesktopPacketCompression()).toBe(codec);
+  expect(native.invoke).not.toHaveBeenCalled();
+});
+
+it('retains the native packet codec for the installed application', async () => {
+  document.head.innerHTML = '';
+  native.invoke.mockResolvedValue('AQI=');
+  const { createDesktopPacketCompression } = await import('../remoteChat/packetCompression');
+  const codec = createDesktopPacketCompression();
+  await expect(codec!.compress(Uint8Array.of(1, 2))).resolves.toEqual(Uint8Array.of(1, 2));
+  expect(native.invoke).toHaveBeenCalledWith('remote_chat_packet_codec', {
+    request: { action: 'compress', data: 'AQI=' },
+  });
+  expect(browserCodec.create).not.toHaveBeenCalled();
+  codec!.close();
 });

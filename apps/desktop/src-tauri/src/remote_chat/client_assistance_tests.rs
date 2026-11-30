@@ -24,3 +24,38 @@ fn assistance_authentication_uses_native_helper_identity_and_the_invited_host() 
     assert_eq!(frame["assistanceId"], invitation);
     assert_eq!(frame["accessToken"], "native-only-token");
 }
+
+#[test]
+fn hosted_rtc_only_handshake_does_not_negotiate_multipath_envelopes() {
+    let mut request: OpenRequest = serde_json::from_value(serde_json::json!({
+        "clientId": uuid::Uuid::new_v4(), "deviceId": "remote-host",
+        "identity": {"userId": "owner", "baseUrl": "https://example.test"},
+        "publicKey": "ab".repeat(32), "rtcOnly": true
+    }))
+    .unwrap();
+    let config = Config {
+        websocket_url: "wss://example.test/device-chat".into(),
+        owner: "\"owner\"".into(),
+        device_id: "serving-pc".into(),
+        access_token: "host-only-token".into(),
+    };
+    // Native clients keep their established capabilities; renderer JSON cannot choose this mode.
+    assert!(!request.rtc_only);
+    let native = authentication_message(&request, &config, true);
+    assert_eq!(native["tcpPunch"], true);
+    assert_eq!(native["nativeTraversal"], true);
+
+    request.rtc_only = true;
+    let hosted = authentication_message(&request, &config, true);
+    assert_eq!(hosted["tcpPunch"], false);
+    assert_eq!(hosted["nativeTraversal"], false);
+    for field in [
+        "transportVersion",
+        "binaryRelay",
+        "fileBulkV1",
+        "fileConnectionV1",
+    ] {
+        assert_eq!(hosted[field], native[field]);
+    }
+    assert_eq!(hosted["accessToken"], "host-only-token");
+}

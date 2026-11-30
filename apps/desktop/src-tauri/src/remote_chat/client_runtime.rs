@@ -118,7 +118,8 @@ fn authentication_message(request: &OpenRequest, config: &Config, bulk: bool) ->
     let mut message = serde_json::json!({
         "type": "authenticate", "role": "mobile", "accessToken": config.access_token,
         "deviceId": request.device_id, "publicKey": request.public_key,
-        "transportVersion": 2, "binaryRelay": true, "tcpPunch": true, "nativeTraversal": true,
+        "transportVersion": 2, "binaryRelay": true,
+        "tcpPunch": !request.rtc_only, "nativeTraversal": !request.rtc_only,
         "fileBulkV1": bulk, "fileConnectionV1": true,
         "clientInfo": { "name": "Remote AI PC", "platform": std::env::consts::OS },
     });

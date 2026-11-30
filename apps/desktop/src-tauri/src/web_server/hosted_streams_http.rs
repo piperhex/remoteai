@@ -1,4 +1,4 @@
-use super::{registry, CLOSED, POLL_WAIT};
+use super::{batch, registry, CLOSED, POLL_WAIT};
 use crate::web_server::{
     hosted_lounge, hosted_remote, hosted_terminal, respond_json, respond_text, WebRequestSecurity,
 };
@@ -22,6 +22,9 @@ enum StreamRequest {
         id: String,
         token: String,
         cursor: u64,
+    },
+    PollMany {
+        streams: Vec<batch::Reader>,
     },
     Invoke {
         id: String,
@@ -93,6 +96,9 @@ fn dispatch(app: AppHandle, request: StreamRequest) -> Result<Value, String> {
         StreamRequest::Poll { id, token, cursor } => {
             let poll = registry::owned(&id, &token)?.poll(cursor, POLL_WAIT)?;
             serde_json::to_value(poll).map_err(|_| CLOSED.to_owned())
+        }
+        StreamRequest::PollMany { streams } => {
+            serde_json::to_value(batch::poll(streams)?).map_err(|_| CLOSED.to_owned())
         }
         StreamRequest::Close { id, token } => {
             registry::owned(&id, &token)?;

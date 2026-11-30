@@ -29,6 +29,9 @@ pub(crate) struct OpenRequest {
     pub(super) resume: Option<ResumeRequest>,
     pub(super) assistance_id: Option<String>,
     pub(super) bulk_events: Option<tauri::ipc::JavaScriptChannelId>,
+    // Set by the hosted entry point, never by untrusted JSON. Its renderer implements RTC framing only.
+    #[serde(skip)]
+    pub(super) rtc_only: bool,
 }
 
 #[derive(Deserialize)]

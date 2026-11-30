@@ -7,7 +7,8 @@ vi.mock('../../../../shared/platform/localBackend', () => ({ hostedFetch: vi.fn(
 const channels: HostedChannel<unknown>[] = [];
 const reply = (result: unknown) => new Response(JSON.stringify({ ok: true, result }));
 const opened = () => reply({ id: 'stream-a', token: 'owner-secret', result: { id: 'terminal-a' } });
-type Operation = { action: string; cursor?: number; id?: string; token?: string; command?: string; args?: unknown };
+type Operation = { action: string; cursor?: number; id?: string; token?: string; command?: string; args?: unknown;
+  streams?: { id: string; token: string; cursor: number }[] };
 const calls: Operation[] = [];
 function server(handler: (body: Operation, init: RequestInit) => Promise<Response> | Response) {
   vi.mocked(hostedFetch).mockImplementation(async (path, init = {}) => {
@@ -16,6 +17,18 @@ function server(handler: (body: Operation, init: RequestInit) => Promise<Respons
     calls.push(body);
     if (body.action === 'open') return opened();
     if (body.action === 'close') return reply(null);
+    if (body.action === 'pollMany') {
+      const results = [];
+      for (const reader of body.streams ?? []) {
+        const operation = { ...reader, action: 'poll' };
+        calls.push(operation);
+        const response = await handler(operation, init);
+        if (!response.ok) return response;
+        const value = await response.json();
+        results.push({ id: reader.id, poll: value.result });
+      }
+      return reply(results);
+    }
     return handler(body, init);
   });
 }

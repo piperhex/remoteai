@@ -5,6 +5,8 @@ use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 #[path = "hosted_remote_links.rs"]
 mod links;
+#[path = "hosted_remote_rtc_events.rs"]
+mod rtc_events;
 
 pub(super) fn supports_open(command: &str) -> bool {
     matches!(
@@ -84,17 +86,22 @@ async fn open_rtc(
     let id = crate::native_rtc::hosted::open(&state, &owner, args["configuration"].clone()).await?;
     let cleanup_owner = owner.clone();
     let cleanup_id = id.clone();
+    let cleanup_state = state.clone();
     stream.set_cleanup(Box::new(move || {
         tauri::async_runtime::spawn(async move {
             if let Err(error) =
-                crate::native_rtc::hosted::close(&state, &cleanup_owner, &cleanup_id).await
+                crate::native_rtc::hosted::close(&cleanup_state, &cleanup_owner, &cleanup_id).await
             {
                 eprintln!("Hosted RTC cleanup failed: {error}");
             }
         });
     }));
-    stream.set_resource("rtc-owner", owner)?;
+    stream.set_resource("rtc-owner", owner.clone())?;
     stream.set_resource("rtc", id.clone())?;
+    if args["eventStream"].as_bool() == Some(true) {
+        stream.set_resource("rtc-events", "stream".into())?;
+        rtc_events::start(state, (owner, id.clone()), stream);
+    }
     Ok(json!(id))
 }
 
@@ -141,7 +148,9 @@ async fn rtc(
         "native_rtc_operation" => {
             hosted::request(&state, &owner, &id, args["request"]["operation"].clone()).await
         }
-        "native_rtc_poll" => hosted::poll(&state, &owner, &id).await,
+        "native_rtc_poll" if stream.resource_id("rtc-events").is_err() => {
+            hosted::poll(&state, &owner, &id).await
+        }
         "native_rtc_receive" => {
             use base64::Engine;
             let bytes = hosted::receive(&state, &owner, &id).await?;
