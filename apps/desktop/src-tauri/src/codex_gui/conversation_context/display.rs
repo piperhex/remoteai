@@ -22,6 +22,14 @@ fn closing_tag(text: &str) -> Option<usize> {
 
 fn reference(payload: &str) -> Option<Value> {
     let (id, name, prefix) = match serde_json::from_str(payload.trim()).ok()? {
+        Context::Computer { id, name, .. }
+            if super::super::computer_reference::reference_id(&format!(
+                "remote-computer://{id}"
+            ))
+            .is_ok() =>
+        {
+            (id, name, super::super::computer_reference::PREFIX)
+        }
         Context::Ssh { id, name, .. }
             if super::super::ssh_reference::reference_id(&format!("ssh-profile://{id}"))
                 .is_ok() =>

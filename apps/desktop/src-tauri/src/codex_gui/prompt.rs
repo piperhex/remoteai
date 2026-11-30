@@ -29,6 +29,7 @@ pub(crate) struct PromptInput {
 #[serde(rename_all = "camelCase")]
 pub(super) enum AttachmentKind {
     Ssh,
+    Computer,
     Coze,
     Conversation,
     File,
@@ -55,6 +56,9 @@ impl AttachmentInput {
             return Err(GuiError::InvalidRequest);
         }
         let path = std::path::Path::new(&self.path);
+        if matches!(self.kind, AttachmentKind::Computer) {
+            return super::computer_reference::inputs(&self.path, &self.name);
+        }
         if matches!(self.kind, AttachmentKind::Ssh) {
             return super::ssh_reference::inputs(&self.path, &self.name);
         }
@@ -68,7 +72,10 @@ impl AttachmentInput {
             ]);
         }
         let valid = match self.kind {
-            AttachmentKind::Conversation | AttachmentKind::Coze | AttachmentKind::Ssh => false,
+            AttachmentKind::Conversation
+            | AttachmentKind::Coze
+            | AttachmentKind::Ssh
+            | AttachmentKind::Computer => false,
             AttachmentKind::File => path.is_absolute() && path.is_file(),
             AttachmentKind::Folder => path.is_absolute() && path.is_dir(),
             AttachmentKind::Plugin => self.path.strip_prefix("plugin://").is_some_and(|id| {

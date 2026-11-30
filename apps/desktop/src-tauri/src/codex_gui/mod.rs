@@ -12,6 +12,8 @@ pub(crate) mod clipboard;
 mod clipboard_dingtalk;
 pub(crate) mod clipboard_images;
 mod clipboard_paths;
+mod computer_reference;
+mod computer_reference_copy;
 mod computer_use_setup;
 mod connection;
 pub(crate) mod context_settings;
@@ -267,6 +269,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
             .await
             .map_err(|_| GuiError::ModelCatalog)?;
         }
+        GuiRequest::RemoteComputers => return client.remote_computers().await,
         GuiRequest::CozeCatalog => return client.coze_catalog().await,
         GuiRequest::DownloadBrowse(options) => return downloads::browse(&client, options).await,
         GuiRequest::DownloadOpen(options) => {

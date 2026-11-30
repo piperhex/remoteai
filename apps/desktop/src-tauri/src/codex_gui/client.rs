@@ -1,4 +1,5 @@
 mod completion_notifications;
+mod computers;
 mod context_capacity;
 mod context_change;
 mod context_usage;

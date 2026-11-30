@@ -1,6 +1,8 @@
 #[derive(Debug, thiserror::Error)]
 pub(super) enum GuiError {
     #[error(transparent)]
+    RemoteComputer(crate::remote_command::RemoteError),
+    #[error(transparent)]
     Recovery(super::recovery::Error),
     #[error("client.taskRecovery.changed")]
     RecoveryChanged,

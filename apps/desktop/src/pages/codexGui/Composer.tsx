@@ -147,6 +147,7 @@ export const Composer = forwardRef<ComposerHandle, {
         suggestion={suggestion.text} onUserInput={suggestion.dismiss} onInputEnd={suggestion.restore}
         conversations={state} onConversation={(reference) => addAttachments([reference])}
         onCoze={(reference) => addAttachments([reference])}
+        onComputer={reference => addAttachments([reference])}
         sshProfiles={desktopSshProfiles} onSsh={reference => addAttachments([reference])}
         onFile={(reference) => addAttachments([reference])}
         connected={state.connection === "ready"} disabled={disabled}

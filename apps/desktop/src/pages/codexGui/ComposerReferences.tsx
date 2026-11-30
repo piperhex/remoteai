@@ -1,5 +1,5 @@
 import { uiText } from "../../../../../shared/localization/uiText";
-import { Blocks, File, Folder, GitBranch, MessageSquare, Terminal, X } from "lucide-react";
+import { Blocks, File, Folder, GitBranch, MessageSquare, Monitor, Terminal, X } from "lucide-react";
 import { attachmentKey, type AttachmentReference } from "../../../../../shared/conversation/attachmentTypes";
 import { isDesktopApp } from "../../api/backend";
 import { ComposerFileImage } from "./ComposerFileImage";
@@ -8,7 +8,7 @@ import styles from "./ComposerExtras.module.less";
 import { ComposerAttachment } from '../../../../../shared/chat/ComposerAttachment';
 import { AttachmentMetadataProvider } from './AttachmentMetadataProvider';
 
-const referencePrefix = { file: "", folder: "", plugin: "", conversation: "@", coze: "!", ssh: '#' } as const;
+const referencePrefix = { file: "", folder: "", plugin: "", conversation: "@", coze: "!", ssh: '#', computer: '#@' } as const;
 
 function isImage(item: AttachmentReference) {
   return isDesktopApp && item.kind === "file" && /\.(png|jpe?g|webp|gif)$/i.test(item.path);
@@ -31,7 +31,7 @@ export function ComposerReferences({ items, disabled, active = true, onRemove }:
           file={{ ...item, kind: item.kind }} t={uiText} active={active} disabled={disabled}
           onRemove={() => onRemove(attachmentKey(item))} />;
         const Icon = { plugin: Blocks, folder: Folder, file: File, conversation: MessageSquare,
-          coze: GitBranch, ssh: Terminal }[item.kind];
+          coze: GitBranch, ssh: Terminal, computer: Monitor }[item.kind];
         return <span className={styles.reference} key={attachmentKey(item)}>
           <Icon size={15} aria-hidden="true" /><span>{referencePrefix[item.kind]}{item.name}</span>
           <button type="button" disabled={disabled} aria-label={uiText("client.composer.removeAttachment", { value1: item.name })}

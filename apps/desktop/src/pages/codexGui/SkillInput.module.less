@@ -44,6 +44,8 @@
     &[aria-disabled='true'] { opacity: .5; cursor: default; }
     > svg, > img { flex-shrink: 0; color: #2786df; margin-top: 2px; }
     > span { min-width: 0; }
+    &[data-computer="true"] strong { overflow-wrap: anywhere; }
+    &[data-computer="true"] small { display: block; overflow: visible; overflow-wrap: anywhere; }
     strong { display: block; font-size: calc(var(--gui-font-size, 14px) - 1px); font-weight: 500; }
     small { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
       margin-top: 3px; font-size: calc(var(--gui-font-size, 14px) - 3px); line-height: 1.5;

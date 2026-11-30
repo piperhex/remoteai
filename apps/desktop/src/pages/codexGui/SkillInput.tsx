@@ -15,6 +15,8 @@ import { useComposerFileOptions } from './useComposerFileOptions';
 import { useSshCandidates, type ComposerSshProfiles } from '../../../../../shared/chat/useSshCandidates';
 import { sshCandidates, sshReference } from '../../../../../shared/conversation/sshReferences';
 import { sshLabel } from '../../../../../shared/terminal/sshProfiles';
+import { useComposerComputers } from './useComposerComputers';
+import type { LoadRemoteComputers } from '../../../../../shared/conversation/computerReferences';
 import { SkillMenu } from "./SkillMenu";
 import { useSuggestionInput } from './useSuggestionInput';
 import styles from "./SkillInput.module.less";
@@ -45,13 +47,15 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   onConversation?: (reference: AttachmentReference) => void;
   onCoze?: (reference: AttachmentReference) => void;
   onFile?: (reference: AttachmentReference) => void;
+  loadComputers?: LoadRemoteComputers;
+  onComputer?: (reference: AttachmentReference) => void;
   sshProfiles?: ComposerSshProfiles;
   onSsh?: (reference: AttachmentReference) => void;
   editing?: { onCancel: () => void; className: string };
   onPaste: (event: ClipboardEvent<HTMLElement>) => void; onSend: () => void;
   onPasteKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }>(function SkillInput({ value, draftKey, cwd, active, connected, disabled, placeholder,
-  compact, goal, conversations, onConversation, onCoze, onFile, sshProfiles, onSsh,
+  compact, goal, conversations, onConversation, onCoze, onFile, sshProfiles, onSsh, loadComputers, onComputer,
   editing, onChange, onPaste, onPasteKeyDown, onSend,
   suggestion, onUserInput, onInputEnd }, ref) {
   useGuiLanguage();
@@ -66,15 +70,19 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   const isConversation = trigger?.kind === "conversation";
   const isCoze = trigger?.kind === "coze";
   const isFile = trigger?.kind === 'file';
+  const isComputer = trigger?.kind === 'computer';
   const isSsh = trigger?.kind === 'ssh';
   const open = Boolean(trigger) && active && !disabled && (!isConversation || Boolean(onConversation))
-    && (!isCoze || Boolean(onCoze)) && (!isFile || Boolean(onFile)) && (!isSsh || Boolean(onSsh));
+    && (!isCoze || Boolean(onCoze)) && (!isFile || Boolean(onFile)) && (!isSsh || Boolean(onSsh))
+    && (!isComputer || Boolean(onComputer));
   const ghost = useSuggestionInput({ editor, value, text: suggestion,
     enabled: active && connected && !disabled && !open && !editing, onChange, onUserInput, onInputEnd });
-  const catalog = useComposerSkills({ cwd, active: open && !isConversation && !isCoze && !isFile && !isSsh, connected });
+  const catalog = useComposerSkills({ cwd, active: open && !isConversation && !isCoze && !isFile && !isSsh && !isComputer, connected });
   const coze = useComposerCoze(open && isCoze && connected);
   const ssh = useSshCandidates({ active: open && isSsh, connected, profiles: sshProfiles });
   const query = trigger?.query.toLocaleLowerCase() ?? "";
+  const computers = useComposerComputers({ active: open && isComputer, connected, load: loadComputers,
+    query, choose: onComputer });
   const files = useComposerFileOptions({ cwd, active: open && isFile, connected, query, choose: onFile });
   const candidates = useConversationCandidates({ active: open && isConversation, connected, query });
   const cozeOptions: ComposerOption[] = coze.items
@@ -92,6 +100,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
         value2: thread.cwd || uiText("client.chat.noProjectSelected") }),
       command: { enabled: true, run: () => onConversation?.(conversationReference(thread)) },
     }));
+  if (isComputer) options = computers.options;
   if (isCoze) options = cozeOptions;
   if (isFile) options = files.options;
   if (isSsh) options = sshCandidates(ssh.items, query).map(profile => ({ kind: 'ssh', key: profile.id,
@@ -99,6 +108,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
     command: { enabled: connected, run: () => onSsh?.(sshReference(profile)) } }));
   let menuState: { loading: boolean; error: string } = catalog;
   if (isConversation) menuState = candidates;
+  if (isComputer) menuState = computers;
   if (isCoze) menuState = coze;
   if (isFile) menuState = files;
   if (isSsh) menuState = { ...ssh, error: ssh.error ? displayError(ssh.error) : '' };
@@ -186,7 +196,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   return <div className={styles.inputWrap} data-suggesting={Boolean(ghost.text)}>
     {open && <SkillMenu id={listId} options={options} selected={selectedIndex}
       loading={menuState.loading} error={menuState.error}
-      conversations={isConversation} coze={isCoze} files={isFile} ssh={isSsh} truncated={isFile && files.truncated}
+      conversations={isConversation} coze={isCoze} files={isFile} ssh={isSsh} computers={isComputer} truncated={isFile && files.truncated}
       onChoose={choose} below={Boolean(editing)}
       skillsOnly={!compact && !goal} />}
     {ghost.text && <div className={styles.suggestion} data-testid="next-prompt-suggestion">

@@ -1,6 +1,7 @@
 //! Remote diagnostics for computers signed into the same cloud account.
 mod automatic;
 mod bridge;
+pub(crate) mod catalog;
 mod client;
 pub(crate) mod commands;
 mod executor;

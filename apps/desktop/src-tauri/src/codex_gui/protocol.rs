@@ -26,6 +26,7 @@ pub(crate) enum GuiRequest {
     GroupMembersPage(super::group_members::Query),
     GroupThreadSummaries(super::group_members::summaries::Query),
     CozeCatalog,
+    RemoteComputers,
     DownloadBrowse(super::downloads::Browse),
     DownloadOpen(super::downloads::Open),
     PreviewOpen(super::preview_download::Open),
@@ -270,7 +271,7 @@ impl GuiRequest {
             Self::EditMessage(_) | Self::DeleteMessage(_) => Err(GuiError::InvalidRequest),
             // Image previews are served locally, never forwarded as an app-server operation.
             Self::ImagePreview { .. } => Err(GuiError::InvalidRequest),
-            Self::CozeCatalog => Err(GuiError::InvalidRequest),
+            Self::CozeCatalog | Self::RemoteComputers => Err(GuiError::InvalidRequest),
             Self::Plugins { cwd } => {
                 if let Some(cwd) = &cwd {
                     directory(cwd)?;

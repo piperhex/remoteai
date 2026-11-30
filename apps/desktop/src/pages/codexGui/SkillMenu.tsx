@@ -1,12 +1,15 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { useEffect, useRef } from "react";
-import { File, Folder, GitBranch, MessageSquare, Target, Terminal } from "lucide-react";
+import { File, Folder, GitBranch, MessageSquare, Monitor, Target, Terminal } from "lucide-react";
 import { ComposerSkillIcon } from "./ComposerSkillIcon";
 import type { ComposerOption } from "./composerOptions";
 import styles from "./SkillInput.module.less";
 import { useChatSurfaceTheme } from "../../../../../shared/remote-chat/views/useChatSurfaceTheme";
 
-function menuLabels(kind: "coze" | "conversation" | "skill" | "command" | "file" | "ssh") {
+function menuLabels(kind: "coze" | "conversation" | "skill" | "command" | "file" | "ssh" | "computer") {
+  if (kind === 'computer') return { heading: `#@ ${uiText('client.settings.chooseAComputer')}`,
+    label: uiText('client.workspaceSettings.computers'), loading: uiText('client.mobile.loading'),
+    empty: uiText('client.workspaceSettings.noMatchingComputers') };
   if (kind === 'ssh') return { heading: uiText('client.ssh.savedConnections'), label: uiText('client.ssh.savedConnections'),
     loading: uiText('client.mobile.loading'), empty: uiText('client.ssh.noMatchingConnections') };
   if (kind === "file") return { heading: uiText("client.fileReferences.referenceAFileOrFolder"), label: uiText("client.projectBrowser.projectFiles"),
@@ -22,6 +25,7 @@ function menuLabels(kind: "coze" | "conversation" | "skill" | "command" | "file"
 }
 
 function OptionIcon({ option }: { option: ComposerOption }) {
+  if (option.kind === "computer") return <Monitor size={18} aria-hidden="true" />;
   if (option.kind === "file") return option.directory ? <Folder size={18} /> : <File size={18} />;
   if (option.kind === "skill") return <ComposerSkillIcon skill={option.skill} />;
   if (option.kind === "coze") return <GitBranch size={18} aria-hidden="true" />;
@@ -36,11 +40,11 @@ function OptionIcon({ option }: { option: ComposerOption }) {
 }
 
 export function SkillMenu({ id, options, selected, loading, error, onChoose, below,
-  skillsOnly, conversations, coze, files, ssh, truncated }: {
+  skillsOnly, conversations, coze, files, ssh, computers, truncated }: {
   id: string; options: ComposerOption[]; selected: number; loading: boolean; error: string;
   onChoose: (option: ComposerOption) => void;
   below?: boolean; skillsOnly?: boolean; conversations?: boolean; coze?: boolean; files?: boolean;
-  ssh?: boolean; truncated?: boolean;
+  ssh?: boolean; computers?: boolean; truncated?: boolean;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const surfaceTheme = useChatSurfaceTheme();
@@ -52,6 +56,7 @@ export function SkillMenu({ id, options, selected, loading, error, onChoose, bel
   if (coze) kind = "coze";
   if (files) kind = "file";
   if (ssh) kind = 'ssh';
+  if (computers) kind = 'computer';
   const labels = menuLabels(kind);
   return <div className={`${styles.menu} ${below ? styles.menuBelow : ""}`} style={surfaceTheme}
     onMouseDown={(event) => event.preventDefault()}>
@@ -60,7 +65,7 @@ export function SkillMenu({ id, options, selected, loading, error, onChoose, bel
       className={styles.options}>
       {options.map((option, index) => <button type="button" role="option" id={`${id}-${index}`}
         key={`${option.kind}-${option.key}`} tabIndex={-1}
-        aria-selected={selected === index} aria-disabled={!option.enabled}
+        aria-selected={selected === index} aria-disabled={!option.enabled} data-computer={option.kind === 'computer'}
         onClick={() => option.enabled && onChoose(option)}>
         <OptionIcon option={option} />
         <span><strong>{option.label}{option.kind === "skill" && !option.enabled && uiText("client.chat.disabled")}</strong>

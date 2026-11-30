@@ -15,6 +15,15 @@ beforeEach(() => {
   vi.mocked(guiComposer.validateSend).mockResolvedValue({ model: 'model', effort: 'high', access: 'workspace-write' });
 });
 
+it.each(['direct', 'relay'] as const)('loads computer mentions from the authenticated host over %s', async mode => {
+  const data = [{ deviceId: 'other-pc', name: 'Office', platform: 'windows', online: true, available: true }];
+  vi.mocked(guiApi.request).mockResolvedValueOnce(data);
+  const body = { operation: 'remoteComputers' };
+  const result = await new ChatOperations().execute({ kind: 'request', id: 'computers', method: 'request', body }, mode);
+  expect(result).toMatchObject({ data });
+  expect(guiApi.request).toHaveBeenCalledExactlyOnceWith(body);
+});
+
 it('discovers only on an explicit model refresh and deduplicates a retried refresh request', async () => {
   const composer = { models: [], settings: { model: '', effort: '', access: 'workspace-write' as const }, revision: 1 };
   vi.mocked(guiComposer.read).mockResolvedValue(composer);
