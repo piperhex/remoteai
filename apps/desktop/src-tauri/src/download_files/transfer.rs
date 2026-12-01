@@ -9,7 +9,12 @@ use super::{
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::path::Path;
 
-pub(super) fn perform(state: &DownloadFileState, root: &Path, action: Action) -> Result<Reply> {
+pub(super) fn perform(
+    state: &DownloadFileState,
+    root: &Path,
+    action: Action,
+    client: Option<&str>,
+) -> Result<Reply> {
     let id = match &action {
         Action::Put { task }
         | Action::Reset { task }
@@ -26,6 +31,7 @@ pub(super) fn perform(state: &DownloadFileState, root: &Path, action: Action) ->
     };
     let entry = state.get(root, id)?;
     let mut download = entry.lock().map_err(|_| DownloadError::Storage)?;
+    super::sessions::check_writer(&mut download, client)?;
     match action {
         Action::Put { task } => download.put(task).map(Reply::Task),
         Action::Reset { task } => download.reset(task, false).map(Reply::Task),

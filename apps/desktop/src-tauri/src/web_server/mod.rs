@@ -29,6 +29,8 @@ const WEB_CONTENT_SECURITY_POLICY: &str = concat!(
 const WEB_INVOKE_PATH: &str = "/__codex_switch__/api/invoke";
 const HOSTED_RUNTIME_MARKER: &str = r#"<meta name="codex-switch-runtime" content="hosted">"#;
 
+#[cfg(all(test, windows))]
+pub(crate) mod download_smoke;
 mod file_transfers;
 mod hosted_images;
 mod hosted_links;

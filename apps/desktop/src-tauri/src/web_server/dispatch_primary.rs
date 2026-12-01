@@ -1,6 +1,13 @@
 fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value, String> {
     use tauri::Manager;
     match command {
+        "download_file_action" => serialize(block_on(crate::download_files::download_file_action(
+            app, argument(&args, "request")?,
+        ))),
+        "browser_downloads" => serialize(block_on(crate::provider_browser::downloads::hosted_list(&app))),
+        "browser_download_action" => serialize(block_on(crate::provider_browser::downloads::hosted_action(
+            app, argument(&args, "id")?, argument(&args, "action")?,
+        ))),
         "open_claude_authorization" => serialize(block_on(
             crate::claude_accounts::authorization_browser::open_claude_authorization(
                 app, argument(&args, "url")?, argument(&args, "privateMode")?,

@@ -1,8 +1,12 @@
 //! Desktop download destination: persistent files, native verification and direct OS handoff.
 mod disk;
+pub(crate) mod hosted;
 mod manifest;
 mod model;
 mod receiver;
+#[cfg(test)]
+mod session_tests;
+mod sessions;
 #[cfg(all(test, windows))]
 mod smoke;
 mod storage;
@@ -19,6 +23,14 @@ use tauri_plugin_dialog::DialogExt;
 #[derive(Deserialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum DownloadFileAction {
+    Owned {
+        client: String,
+        request: Box<DownloadFileAction>,
+    },
+    Session {
+        client: String,
+        operation: sessions::Operation,
+    },
     List,
     Put {
         task: Task,
@@ -74,6 +86,7 @@ pub(crate) enum DownloadFileAction {
 #[derive(Serialize)]
 #[serde(untagged)]
 pub(crate) enum Reply {
+    Snapshot(sessions::Snapshot),
     Tasks(Vec<Task>),
     Task(Task),
     Pages { pages: usize },
@@ -92,6 +105,10 @@ pub(crate) async fn download_file_action(
         .map_err(|error| error.to_string())
 }
 fn root(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
+    #[cfg(all(test, windows))]
+    if let Some(root) = app.try_state::<crate::web_server::download_smoke::DownloadSmokeRoot>() {
+        return Ok(root.0.clone());
+    }
     Ok(app
         .path()
         .app_local_data_dir()
@@ -99,9 +116,28 @@ fn root(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
         .join("downloads"))
 }
 fn perform(app: &tauri::AppHandle, request: DownloadFileAction) -> Result<Reply> {
+    perform_owned(app, request, None)
+}
+fn perform_owned(
+    app: &tauri::AppHandle,
+    request: DownloadFileAction,
+    client: Option<&str>,
+) -> Result<Reply> {
     let root = root(app)?;
     let state = app.state::<DownloadFileState>();
     match request {
+        DownloadFileAction::Owned { client, request }
+            if !matches!(
+                *request,
+                DownloadFileAction::Owned { .. } | DownloadFileAction::Session { .. }
+            ) =>
+        {
+            sessions::validate_client(&client)?;
+            perform_owned(app, *request, Some(&client))
+        }
+        DownloadFileAction::Session { client, operation } => {
+            sessions::perform(&state, &root, &client, operation)
+        }
         DownloadFileAction::List => Ok(Reply::Tasks(state.list(&root)?)),
         DownloadFileAction::Remove { id } => {
             state.remove(&root, &id)?;
@@ -110,7 +146,7 @@ fn perform(app: &tauri::AppHandle, request: DownloadFileAction) -> Result<Reply>
         DownloadFileAction::Open { id } => launch(app, &id, "open"),
         DownloadFileAction::Reveal { id } => launch(app, &id, "reveal"),
         DownloadFileAction::Save { id } => launch(app, &id, "save"),
-        request => transfer::perform(&state, &root, request),
+        request => transfer::perform(&state, &root, request, client),
     }
 }
 fn launch(app: &tauri::AppHandle, id: &str, action: &str) -> Result<Reply> {

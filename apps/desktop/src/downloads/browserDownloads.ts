@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke, isHostedWebApp } from '../../../../shared/platform/localBackend';
 import { listen } from '@tauri-apps/api/event';
 import { downloadManager } from '../../../../shared/downloads/manager';
 import { registerBrowserDownloads } from '../../../../shared/downloads/browserTasks';
@@ -36,7 +36,8 @@ export async function connectBrowserDownloads(notify: (notice: BrowserDownloadNo
         bytesPerSecond: value.status === 'downloading' ? speed.sample(value.received, Date.now()) : undefined,
         message: value.awaitingConfirmation ? 'client.downloads.browser.warning'
           : value.status === 'failed' ? 'client.downloads.browser.failed' : '',
-        browser: { id: value.id, awaitingConfirmation: value.awaitingConfirmation, canResume: value.canResume } };
+        browser: { id: value.id, sequence: value.sequence,
+          awaitingConfirmation: value.awaitingConfirmation, canResume: value.canResume } };
       await downloadManager.updateBrowser(task);
       seen.set(value.id, value.sequence);
       if (first) notify(value.awaitingConfirmation ? 'confirmation' : 'added');
@@ -57,7 +58,19 @@ export async function connectBrowserDownloads(notify: (notice: BrowserDownloadNo
   });
   let unlisten: (() => void) | undefined;
   try {
-    unlisten = await listen<BrowserDownloadSnapshot>('browser-download', event => enqueue(event.payload));
+    if (!isHostedWebApp) {
+      unlisten = await listen<BrowserDownloadSnapshot>('browser-download', event => enqueue(event.payload));
+    } else {
+      let disposed = false;
+      let timer: ReturnType<typeof setTimeout>;
+      const poll = async () => {
+        try { (await invoke<BrowserDownloadSnapshot[]>('browser_downloads')).forEach(enqueue); }
+        catch { console.warn('Could not refresh browser downloads.'); }
+        finally { if (!disposed) timer = setTimeout(() => void poll(), 1000); }
+      };
+      timer = setTimeout(() => void poll(), 1000);
+      unlisten = () => { disposed = true; clearTimeout(timer); };
+    }
     const snapshots = await invoke<BrowserDownloadSnapshot[]>('browser_downloads');
     snapshots.forEach(enqueue);
   } catch (error) { unlisten?.(); unregister(); throw error; }

@@ -20,6 +20,7 @@ import { DEFAULT_CHAT_POLICY, setChatConnectionMode, setChatPolicy } from '../..
 import { nativeBulkFixture, nativeBulkStats } from './native-bulk-fixture';
 import { nativeDirectBulkFixture, nativeDirectStats, NATIVE_DIRECT_FILE_BYTES } from './native-direct-bulk-fixture';
 import { LOCAL_DOWNLOAD_OWNER } from '../src/downloads/localGitDownloads';
+import { useDownloadSynchronization } from '../src/downloads/useDownloadSynchronization';
 import 'antd/dist/reset.css';
 import '../src/styles.css';
 
@@ -105,6 +106,7 @@ function Workspace({ device, active }: { device: GuiComputer; active: boolean })
 }
 
 function Harness() {
+  useDownloadSynchronization();
   const [page, setPage] = useState<DashboardPage>('codexGui');
   const [device, setDevice] = useState('office');
   const [owner, setOwner] = useState('owner');

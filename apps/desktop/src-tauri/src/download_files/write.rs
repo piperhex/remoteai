@@ -25,28 +25,55 @@ pub(crate) async fn download_file_write(
         .map(str::parse::<u64>)
         .transpose()
         .map_err(|_| DownloadError::Invalid.to_string())?;
+    let client = header("x-download-client").map(str::to_owned);
     let bytes = bytes.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let entry = app
-            .state::<DownloadFileState>()
-            .get(&super::root(&app)?, &id)?;
-        let mut download = entry.lock().map_err(|_| DownloadError::Storage)?;
-        if let Some(offset) = offset {
-            let task = download.write(offset, &bytes)?;
-            return Ok(Receipt {
-                complete: true,
-                received: task.received,
-            });
-        }
-        let mut receiver = download.receiver.take().ok_or(DownloadError::Invalid)?;
-        let directory = download.directory.clone();
-        let receipt = receiver.accept_batch(&directory, download.record()?, &bytes);
-        if receipt.is_ok() {
-            download.receiver = Some(receiver);
-        }
-        receipt
+        write_bytes(
+            &app,
+            &id,
+            &bytes,
+            WriteOptions {
+                offset,
+                client: client.as_deref(),
+            },
+        )
     })
     .await
     .map_err(|_| DownloadError::Storage.to_string())?
-    .map_err(|error: DownloadError| error.to_string())
+    .map_err(|error| error.to_string())
+}
+
+pub(super) struct WriteOptions<'a> {
+    pub offset: Option<u64>,
+    pub client: Option<&'a str>,
+}
+
+pub(super) fn write_bytes(
+    app: &tauri::AppHandle,
+    id: &str,
+    bytes: &[u8],
+    options: WriteOptions<'_>,
+) -> super::model::Result<Receipt> {
+    if bytes.is_empty() || bytes.len() > MAX_WRITE_BYTES {
+        return Err(DownloadError::Invalid);
+    }
+    let entry = app
+        .state::<DownloadFileState>()
+        .get(&super::root(app)?, id)?;
+    let mut download = entry.lock().map_err(|_| DownloadError::Storage)?;
+    super::sessions::check_writer(&mut download, options.client)?;
+    if let Some(offset) = options.offset {
+        let task = download.write(offset, bytes)?;
+        return Ok(Receipt {
+            complete: true,
+            received: task.received,
+        });
+    }
+    let mut receiver = download.receiver.take().ok_or(DownloadError::Invalid)?;
+    let directory = download.directory.clone();
+    let receipt = receiver.accept_batch(&directory, download.record()?, bytes);
+    if receipt.is_ok() {
+        download.receiver = Some(receiver);
+    }
+    receipt
 }
