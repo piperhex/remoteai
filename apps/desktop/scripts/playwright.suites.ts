@@ -8,6 +8,7 @@ import browserHomeSuite from './playwright.browser-home.config';
 import browserMainSuite from './playwright.browser-main.config';
 import browserSettingsSuite from './playwright.browser-settings.config';
 import browserSuggestionsSuite from './playwright.browser-suggestions.config';
+import browserTabSortingSuite from './playwright.browser-tab-sorting.config';
 import changesSelectionSuite from './playwright.changes-selection.config';
 import chatSurfaceThemeSuite from './playwright.chat-surface-theme.config';
 import cliGuiSuite from './playwright.cli-gui.config';
@@ -78,6 +79,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.activity-groups.config.ts': activityGroupsSuite,
   'playwright.agent-drafts.config.ts': agentDraftsSuite,
   'playwright.browser-bookmarks.config.ts': browserBookmarksSuite,
+  'playwright.browser-tab-sorting.config.ts': browserTabSortingSuite,
   'playwright.browser-capture.config.ts': browserCaptureSuite,
   'playwright.browser-extensions.config.ts': browserExtensionsSuite,
   'playwright.browser-home.config.ts': browserHomeSuite,

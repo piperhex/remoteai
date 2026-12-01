@@ -7,7 +7,7 @@ import { createBrowserTab, moveTab, navigateTab, openBrowserDataTab, type Browse
   type BrowserTab }
   from '../../../../../shared/provider-market/browserState';
 import type { BrowserSurfaceProps } from '../../../../../shared/provider-market/ProviderBrowser';
-import { remainingBrowserTabs } from '../../../../../shared/provider-market/browserTabCommands';
+import { remainingBrowserTabs, reorderBrowserTabs } from '../../../../../shared/provider-market/browserTabCommands';
 
 export function useProviderBrowser() {
   const [open, setOpen] = useState(false);
@@ -54,6 +54,8 @@ export function useProviderBrowser() {
   };
   return { openProvider, openMarketItem, window: { open, tabs, activeId, commands, onSelect: setActiveId,
     onCloseTab: (id: string) => closeTabs([id]), onCloseTabs: closeTabs,
+    onReorderTab: (id: string, targetId: string, after: boolean) =>
+      setTabs(current => reorderBrowserTabs(current, id, targetId, after)),
     onNewTab: () => addTab(createBrowserTab()), onOpenDataPage: openDataPage, onClose: () => setOpen(false),
     onNavigate: navigate, onAction: action, onPopup: popup } };
 }
