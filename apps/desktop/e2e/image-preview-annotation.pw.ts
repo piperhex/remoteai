@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { longPress } from './project-browser-touch';
 
 async function localCommands(page: Page) {
   const source = await page.request.get('/src-tauri/icons/128x128.png').then(async response =>
@@ -142,12 +143,28 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
       await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
     };
     await open();
+    const source = () => editor.locator('#image-editor-config').evaluate(node => JSON.parse(node.textContent!).dataUrl);
+    const expectedSource = await source();
     await editor.getByRole('button', { name: '取消', exact: true }).click();
     await expect(settings).toBeVisible();
-    await settings.click();
-    await menu.getByRole('button', { name: '标注并引用' }).hover();
+    await page.getByRole('button', { name: '新标签页', exact: true }).click();
+    if (mobile) await page.getByRole('button', { name: /管理标签页/ }).click();
+    const tab = page.getByRole(mobile ? 'button' : 'tab', { name: '项目交付', exact: true });
+    const tabMenu = page.getByRole('menu', { name: '标签页操作' });
+    const action = tabMenu.getByRole('menuitem').last();
+    await tab.click({ button: 'right' });
+    await expect(tabMenu.getByRole('menuitem')).toHaveCount(mobile ? 2 : 6);
+    await expect(action).toHaveText('标注并引用');
+    await expect(tab).toHaveAttribute(mobile ? 'aria-pressed' : 'aria-selected', 'false');
+    await page.keyboard.press('Escape');
+    await expect(tabMenu).toBeHidden();
+    await longPress(page, tab, '标签页操作');
+    await expect(action).toHaveText('标注并引用');
+    await action.hover();
     await page.screenshot({ animations: 'disabled', path: info.outputPath(`${mode}-menu.png`) });
-    await menu.getByRole('button', { name: '标注并引用' }).click();
+    await action.click();
+    await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
+    expect(await source() === expectedSource).toBe(true);
     await draw(page);
     await page.screenshot({ path: info.outputPath(`${mode}-editor.png`) });
     await editor.getByRole('button', { name: '完成', exact: true }).click();

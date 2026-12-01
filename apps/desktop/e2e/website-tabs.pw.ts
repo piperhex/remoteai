@@ -74,7 +74,8 @@ for (const mode of ['local', 'remote', 'web']) {
         const label = `${mode}-${dark ? 'dark-narrow-font20' : 'light-wide'}`;
         await page.screenshot({ path: info.outputPath(`${label}-single-tab.png`) });
         await tabs.first().click({ button: 'right' });
-        await expect(menu.getByRole('menuitem')).toHaveCount(5);
+        await expect(menu.getByRole('menuitem')).toHaveCount(6);
+        await expect(menu.getByRole('menuitem').last()).toHaveText('标注并引用');
         for (const name of ['关闭左侧标签页', '关闭右侧标签页', '关闭其他标签页']) {
           await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
         }
@@ -94,7 +95,7 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
         await expect(menu).toBeHidden();
         await longPress(page, tabs.first(), '标签页操作');
-        await expect(menu.getByRole('menuitem')).toHaveCount(5);
+        await expect(menu.getByRole('menuitem')).toHaveCount(6);
         await page.screenshot({ path: info.outputPath(`${label}-long-press-menu.png`), animations: 'disabled' });
         await menu.getByRole('menuitem', { name: '关闭右侧标签页', exact: true }).click();
         await expect(tabs).toHaveCount(1);
@@ -159,8 +160,9 @@ test('tab menus switch languages and keep their resources available offline', as
     await page.context().setOffline(true);
     await page.locator('.pm-browser').getByRole('tab').click({ button: 'right' });
     const menu = page.getByRole('menu', { name: locale.menu, exact: true });
-    await expect(menu.getByRole('menuitem')).toHaveCount(5);
+    await expect(menu.getByRole('menuitem')).toHaveCount(6);
     await expect(menu.getByRole('menuitem', { name: locale.close, exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitem').last()).toHaveAttribute('aria-disabled', 'true');
     expect((await menu.boundingBox())!.width).toBeLessThanOrEqual(400);
     await page.screenshot({ path: info.outputPath(`provider-${locale.language}-offline-menu.png`) });
     await page.context().setOffline(false);
