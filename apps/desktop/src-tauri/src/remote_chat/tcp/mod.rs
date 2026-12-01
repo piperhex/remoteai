@@ -4,6 +4,7 @@ mod client;
 #[cfg(test)]
 mod client_tests;
 mod commands;
+pub(crate) mod hosted;
 mod network;
 mod service;
 #[cfg(test)]

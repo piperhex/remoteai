@@ -1,11 +1,5 @@
-import { Channel as IpcChannel, invoke } from '@tauri-apps/api/core';
 import type { TcpAddress, TcpNetwork, TcpSocket } from '../../../../shared/remote-chat/tcp/types';
-import { desktopTcpCrypto } from './tcpChannel';
-
-type Event = { socketId: string } & (
-  { type: 'open'; localAddress: string; localPort: number; incoming: boolean }
-  | { type: 'data'; data: number[] } | { type: 'closed' }
-);
+import { desktopTcpTransport, type TcpEvent, type TcpTransport } from './tcpTransport';
 const MAX_BUFFER_BYTES = 512 * 1024;
 const OPEN_TIMEOUT_MS = 8000;
 
@@ -56,9 +50,8 @@ class Socket implements TcpSocket {
 
 /** Rust validates every destination against the authenticated session before opening a socket. */
 export class DesktopTcpNetwork implements TcpNetwork {
-  readonly crypto = desktopTcpCrypto;
-  localAddresses() { return invoke<string[]>('remote_chat_local_addresses'); }
-  private readonly events = new IpcChannel<Event>();
+  get crypto() { return this.transport.crypto; }
+  async localAddresses() { await this.group; return this.transport.invoke<string[]>('remote_chat_local_addresses'); }
   private readonly group: Promise<string>;
   private readonly sockets = new Map<string, Socket>();
   private readonly opening = new Map<string, {
@@ -67,16 +60,16 @@ export class DesktopTcpNetwork implements TcpNetwork {
   private readonly listeners = new Map<boolean, (socket: TcpSocket) => void>();
   private stopped = false;
 
-  constructor(sessionId: string, generation: number) {
-    this.events.onmessage = event => this.receive(event);
-    this.group = invoke<string>('remote_tcp_open', { request: { sessionId, generation }, events: this.events });
+  constructor(sessionId: string, generation: number, private readonly transport: TcpTransport = desktopTcpTransport) {
+    this.group = transport.open(sessionId, generation, event => this.receive(event), () => this.close());
+    void this.group.catch(() => this.close());
   }
 
   private async command(socketId: string, action: { kind: string; data?: number[] }) {
-    await invoke('remote_tcp_socket', { request: { groupId: await this.group, socketId, action } });
+    await this.transport.invoke('remote_tcp_socket', { request: { groupId: await this.group, socketId, action } });
   }
 
-  private receive(event: Event) {
+  private receive(event: TcpEvent) {
     if (event.type === 'open') {
       const socket = new Socket(event.localAddress, event.localPort, action => this.command(event.socketId, action));
       this.sockets.set(event.socketId, socket);
@@ -101,10 +94,10 @@ export class DesktopTcpNetwork implements TcpNetwork {
     this.listeners.set(ipv6, accept);
     const groupId = await this.group;
     if (this.stopped) throw new Error('TCP paths stopped');
-    const port = await invoke<number>('remote_tcp_listen', { request: { groupId, ipv6 } });
+    const port = await this.transport.invoke<number>('remote_tcp_listen', { request: { groupId, ipv6 } });
     return { port, close: () => {
       this.listeners.delete(ipv6);
-      void invoke('remote_tcp_unlisten', { request: { groupId, ipv6 } }).catch(() => {
+      void this.transport.invoke('remote_tcp_unlisten', { request: { groupId, ipv6 } }).catch(() => {
         // Closing a generation also closes its listeners.
       });
     } };
@@ -113,7 +106,7 @@ export class DesktopTcpNetwork implements TcpNetwork {
   async connect(address: TcpAddress & { localPort: number; ipv6: boolean }) {
     const groupId = await this.group;
     if (this.stopped) throw new Error('TCP paths stopped');
-    const socketId = await invoke<string>('remote_tcp_connect', {
+    const socketId = await this.transport.invoke<string>('remote_tcp_connect', {
       request: { groupId, address: { host: address.host, port: address.port }, ipv6: address.ipv6 },
     });
     const socket = this.sockets.get(socketId);
@@ -132,11 +125,12 @@ export class DesktopTcpNetwork implements TcpNetwork {
   }
 
   close() {
+    if (this.stopped) return;
     this.stopped = true;
     this.opening.forEach(pending => pending.reject());
     this.sockets.forEach(socket => socket.end());
     this.sockets.clear();
-    void this.group.then(groupId => invoke('remote_tcp_close', { groupId })).catch(() => {
+    void this.group.then(groupId => this.transport.invoke('remote_tcp_close', { groupId })).catch(() => {
       // An attempt can close before native authorization/open completes.
     });
   }

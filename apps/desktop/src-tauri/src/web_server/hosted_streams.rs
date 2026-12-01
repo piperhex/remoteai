@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, VecDeque},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, Weak,
     },
     time::{Duration, Instant},
 };
@@ -30,6 +30,7 @@ const MAX_EVENTS: usize = 512;
 const MAX_POLL_EVENTS: usize = 64;
 const MAX_OPERATIONS: usize = 16;
 const MAX_RESOURCES: usize = 8;
+const MAX_CHILDREN: usize = 16;
 const POLL_WAIT: Duration = Duration::from_secs(20);
 const IDLE_LEASE: Duration = Duration::from_secs(90);
 const CLOSED: &str = "client.hostedStream.closed";
@@ -65,6 +66,7 @@ struct Buffer {
     reason: Option<String>,
     resources: HashMap<String, String>,
     cleanup: Option<Cleanup>,
+    children: Vec<Weak<HostedStream>>,
 }
 
 pub(crate) struct HostedStream {
@@ -87,6 +89,7 @@ impl HostedStream {
                 reason: None,
                 resources: HashMap::new(),
                 cleanup: None,
+                children: Vec::new(),
             }),
             ready: Condvar::new(),
             polling: AtomicBool::new(false),
@@ -165,13 +168,16 @@ impl HostedStream {
     }
 
     pub(crate) fn close(&self, reason: &str) {
-        let cleanup = match self.buffer.lock() {
+        let (cleanup, children) = match self.buffer.lock() {
             Ok(mut buffer) => {
                 buffer.reason.get_or_insert_with(|| reason.to_owned());
-                buffer.cleanup.take()
+                (buffer.cleanup.take(), std::mem::take(&mut buffer.children))
             }
-            Err(_) => None,
+            Err(_) => (None, Vec::new()),
         };
+        for child in children.into_iter().filter_map(|child| child.upgrade()) {
+            child.close(reason);
+        }
         self.ready.notify_all();
         batch::notify();
         if let Some(cleanup) = cleanup {
@@ -266,6 +272,36 @@ impl HostedStream {
         buffer.touched = Instant::now();
         Ok(guard)
     }
+}
+
+/// Child paths require the authenticated relay stream's capability, never a supplied session ID alone.
+pub(super) fn attach_remote_child(
+    args: &Value,
+    child: &Arc<HostedStream>,
+) -> Result<String, String> {
+    let parent = &args["parent"];
+    let parent = registry::owned(
+        parent["id"].as_str().ok_or(CLOSED)?,
+        parent["token"].as_str().ok_or(CLOSED)?,
+    )?;
+    if Arc::ptr_eq(&parent, child) {
+        return Err(CLOSED.into());
+    }
+    let owner = parent.resource_id("remote")?;
+    let mut buffer = parent.buffer.lock().map_err(|_| CLOSED)?;
+    buffer.children.retain(|child| {
+        child.upgrade().is_some_and(|child| {
+            child
+                .buffer
+                .lock()
+                .is_ok_and(|buffer| buffer.reason.is_none())
+        })
+    });
+    if buffer.reason.is_some() || buffer.children.len() >= MAX_CHILDREN {
+        return Err(CLOSED.into());
+    }
+    buffer.children.push(Arc::downgrade(child));
+    Ok(owner)
 }
 
 fn decode_frame(channel: &str, body: InvokeResponseBody) -> Result<Frame, String> {

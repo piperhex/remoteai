@@ -55,19 +55,17 @@ impl State {
         generation: u64,
         events: Channel<Event>,
     ) -> Result<String> {
-        let authority = self.authority.clone();
-        let client_authority = self.client_authority.clone();
-        let checked_id = session.clone();
-        let (authority, grant) = tauri::async_runtime::spawn_blocking(move || {
-            if let Ok(grant) = authority.grant(&checked_id, generation) {
-                return Ok((authority, grant));
-            }
-            client_authority
-                .grant(&checked_id, generation)
-                .map(|grant| (client_authority, grant))
-        })
-        .await
-        .map_err(|_| Error::Closed)??;
+        self.open_owned(session, generation, events, None).await
+    }
+
+    pub(super) async fn open_owned(
+        &self,
+        session: String,
+        generation: u64,
+        events: Channel<Event>,
+        owner: Option<String>,
+    ) -> Result<String> {
+        let (authority, grant) = self.authorize(session.clone(), generation, owner).await?;
         let group = Arc::new(Group {
             session,
             generation,
@@ -101,6 +99,33 @@ impl State {
         let id = uuid::Uuid::new_v4().to_string();
         groups.insert(id.clone(), group);
         Ok(id)
+    }
+
+    async fn authorize(
+        &self,
+        session: String,
+        generation: u64,
+        owner: Option<String>,
+    ) -> Result<(Arc<super::Authority>, Grant)> {
+        let host = self.authority.clone();
+        let client = self.client_authority.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Some(owner) = owner {
+                let grant = client.grant(&session, generation)?;
+                if grant.owner.as_deref() != Some(&owner) || *grant.revoked.borrow() {
+                    return Err(Error::Denied);
+                }
+                return Ok((client, grant));
+            }
+            if let Ok(grant) = host.grant(&session, generation) {
+                return Ok((host, grant));
+            }
+            client
+                .grant(&session, generation)
+                .map(|grant| (client, grant))
+        })
+        .await
+        .map_err(|_| Error::Closed)?
     }
 
     pub(super) async fn group(&self, id: &str) -> Result<Arc<Group>> {

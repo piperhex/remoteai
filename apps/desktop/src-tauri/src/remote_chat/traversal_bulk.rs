@@ -20,13 +20,17 @@ pub(crate) async fn remote_native_bulk_receive(
     id: String,
 ) -> Result<Response, String> {
     authorize(&window)?;
-    uuid::Uuid::parse_str(&id).map_err(|_| UNAVAILABLE)?;
+    receive(&app, &id).await.map(Response::new)
+}
+
+pub(super) async fn receive(app: &AppHandle, id: &str) -> Result<Vec<u8>, String> {
+    uuid::Uuid::parse_str(id).map_err(|_| UNAVAILABLE)?;
     let path = app
         .state::<State>()
         .0
         .lock()
         .await
-        .get(&id)
+        .get(id)
         .cloned()
         .ok_or(UNAVAILABLE)?;
     let _reader = path.bulk_reader.try_lock().map_err(|_| UNAVAILABLE)?;
@@ -36,7 +40,6 @@ pub(crate) async fn remote_native_bulk_receive(
         |record| streams.route(record),
     )
     .await
-    .map(Response::new)
     .map_err(|_| UNAVAILABLE.into())
 }
 
