@@ -3,31 +3,35 @@ use super::hosted_streams::HostedStream;
 use serde_json::{json, Value};
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
+#[path = "hosted_connectivity.rs"]
+mod connectivity;
 #[path = "hosted_remote_links.rs"]
 mod links;
 #[path = "hosted_remote_rtc_events.rs"]
 mod rtc_events;
 
 pub(super) fn supports_open(command: &str) -> bool {
-    matches!(
-        command,
-        "gui_remote_open" | "gui_remote_file_open" | "native_rtc_open" | "hosted_mapping_open"
-    )
+    connectivity::supports_open(command)
+        || matches!(
+            command,
+            "gui_remote_open" | "gui_remote_file_open" | "native_rtc_open" | "hosted_mapping_open"
+        )
 }
 
 pub(super) fn supports_invoke(command: &str) -> bool {
-    matches!(
-        command,
-        "gui_remote_send"
-            | "gui_remote_ack"
-            | "gui_remote_bulk_send"
-            | "native_rtc_operation"
-            | "native_rtc_poll"
-            | "native_rtc_receive"
-            | "native_rtc_send"
-            | "hosted_mapping_request"
-            | "hosted_mapping_open_link"
-    )
+    connectivity::supports_invoke(command)
+        || matches!(
+            command,
+            "gui_remote_send"
+                | "gui_remote_ack"
+                | "gui_remote_bulk_send"
+                | "native_rtc_operation"
+                | "native_rtc_poll"
+                | "native_rtc_receive"
+                | "native_rtc_send"
+                | "hosted_mapping_request"
+                | "hosted_mapping_open_link"
+        )
 }
 
 pub(super) async fn open(
@@ -36,6 +40,9 @@ pub(super) async fn open(
     args: Value,
     stream: &Arc<HostedStream>,
 ) -> Result<Value, String> {
+    if connectivity::supports_open(command) {
+        return connectivity::open(app, command, args, stream).await;
+    }
     match command {
         "gui_remote_open" | "gui_remote_file_open" => open_relay(app, command, args, stream).await,
         "native_rtc_open" => open_rtc(app, args, stream).await,
@@ -111,6 +118,9 @@ pub(super) async fn invoke(
     args: Value,
     stream: &Arc<HostedStream>,
 ) -> Result<Value, String> {
+    if connectivity::supports_invoke(command) {
+        return connectivity::invoke(app, command, args, stream).await;
+    }
     if command.starts_with("native_rtc_") {
         return rtc(app, command, args, stream).await;
     }

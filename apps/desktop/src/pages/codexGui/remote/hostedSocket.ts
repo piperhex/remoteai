@@ -22,8 +22,15 @@ export class HostedGuiSocket implements ChatSocket {
   private started?: Promise<HostedChannel<null>>;
   private outgoing = Promise.resolve();
 
-  constructor(private readonly identity?: GuiCloudIdentity) {
+  constructor(private readonly identity?: GuiCloudIdentity, private readonly nativeTraversal = false) {
     queueMicrotask(() => { if (this.readyState === 0) { this.readyState = 1; this.onopen?.(); } });
+  }
+
+  async hostChannel(): Promise<HostedChannel<unknown>> {
+    if (!this.started || this.readyState !== 1) throw new Error('PATH_UNAVAILABLE');
+    const channel = await this.started;
+    if (this.readyState !== 1) throw new Error('PATH_UNAVAILABLE');
+    return channel;
   }
 
   send(data: string) {
@@ -45,7 +52,8 @@ export class HostedGuiSocket implements ChatSocket {
     this.started = openHostedChannel<null, Batch>({
       command: file ? 'gui_remote_file_open' : 'gui_remote_open',
       args: { request: file ? { sessionId: frame.sessionId, ticket: frame.ticket }
-        : { deviceId: frame.deviceId, publicKey: frame.publicKey, resume: frame.resume, identity: this.identity } },
+        : { deviceId: frame.deviceId, publicKey: frame.publicKey, resume: frame.resume, identity: this.identity,
+          ...(this.nativeTraversal ? { nativeTraversal: true } : {}) } },
       onEvent: batch => this.deliver(batch), onBinary: data => this.deliverBulk(data),
       onState: state => { if (state === 'closed') this.finish(1006); },
     });

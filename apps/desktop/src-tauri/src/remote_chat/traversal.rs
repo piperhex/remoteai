@@ -8,6 +8,8 @@ use tokio::sync::Mutex;
 
 #[path = "traversal_bulk.rs"]
 mod bulk;
+#[path = "traversal_hosted.rs"]
+pub(crate) mod hosted;
 pub(crate) use bulk::*;
 
 const UNAVAILABLE: &str = "暂时无法直连，正在尝试其他连接方式。";
@@ -44,6 +46,10 @@ pub(crate) async fn remote_native_media(
     request: MediaRequest,
 ) -> Result<serde_json::Value, String> {
     authorize(&window)?;
+    media(&app, request).await
+}
+
+async fn media(app: &AppHandle, request: MediaRequest) -> Result<serde_json::Value, String> {
     let connection = app
         .state::<State>()
         .0
@@ -87,11 +93,18 @@ pub(crate) struct SendRequest {
     text: String,
 }
 
-async fn authorization(app: &AppHandle, session: String) -> Result<Config, String> {
+async fn authorization(
+    app: &AppHandle,
+    session: String,
+    owner: Option<String>,
+) -> Result<Config, String> {
     let state = app.state::<super::tcp::State>();
     let host = state.authority.clone();
     let client = state.client_authority.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        if let Some(owner) = owner {
+            return client.native_config_owned(&session, Some(&owner));
+        }
         host.native_config(&session)
             .or_else(|_| client.native_config(&session))
     })
@@ -116,7 +129,16 @@ pub(crate) async fn remote_native_path_open(
     events: Channel<Event>,
 ) -> Result<String, String> {
     authorize(&window)?;
-    let config = authorization(&app, request.session_id.clone()).await?;
+    open(app, request, events, None).await
+}
+
+async fn open(
+    app: AppHandle,
+    request: OpenRequest,
+    events: Channel<Event>,
+    owner: Option<String>,
+) -> Result<String, String> {
+    let config = authorization(&app, request.session_id.clone(), owner.clone()).await?;
     let state = app.state::<State>();
     let mut connections = state.0.lock().await;
     if connections.len() >= MAX_CONNECTIONS {
@@ -135,7 +157,7 @@ pub(crate) async fn remote_native_path_open(
     tauri::async_runtime::spawn(forward(
         app,
         id.clone(),
-        request.session_id,
+        (request.session_id, owner),
         (connection, events),
     ));
     Ok(id)
@@ -144,14 +166,14 @@ pub(crate) async fn remote_native_path_open(
 async fn forward(
     app: AppHandle,
     id: String,
-    session: String,
+    session: (String, Option<String>),
     output: (Arc<Connection>, Channel<Event>),
 ) {
     let (connection, events) = output;
     let mut timer = tokio::time::interval(Duration::from_secs(1));
     loop {
         tokio::select! {
-            _ = timer.tick() => match authorization(&app, session.clone()).await {
+            _ = timer.tick() => match authorization(&app, session.0.clone(), session.1.clone()).await {
                 Ok(config) => if connection.renew(config.expires_at).is_err() { break; },
                 Err(_) => break,
             },
@@ -177,6 +199,10 @@ pub(crate) async fn remote_native_path_send(
     request: SendRequest,
 ) -> Result<(), String> {
     authorize(&window)?;
+    send(&app, request).await
+}
+
+async fn send(app: &AppHandle, request: SendRequest) -> Result<(), String> {
     let connection = app
         .state::<State>()
         .0
@@ -198,10 +224,14 @@ pub(crate) async fn remote_native_path_close(
     id: String,
 ) -> Result<(), String> {
     authorize(&window)?;
-    if let Some(connection) = app.state::<State>().0.lock().await.remove(&id) {
+    close(&app, &id).await;
+    Ok(())
+}
+
+pub(crate) async fn close(app: &AppHandle, id: &str) {
+    if let Some(connection) = app.state::<State>().0.lock().await.remove(id) {
         connection.connection.close();
     }
-    Ok(())
 }
 
 #[tauri::command]
@@ -224,7 +254,6 @@ pub(crate) async fn remote_native_bulk_send(
     let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
         return Err(UNAVAILABLE.into());
     };
-    let _memory = super::bulk::reserve_bytes(bytes.len()).map_err(|_| UNAVAILABLE)?;
     let header = |name| {
         request
             .headers()
@@ -237,6 +266,11 @@ pub(crate) async fn remote_native_bulk_send(
     let generation = header("x-file-bulk-generation")?
         .parse::<u64>()
         .map_err(|_| UNAVAILABLE)?;
+    send_bulk(&app, id, generation, bytes).await
+}
+
+async fn send_bulk(app: &AppHandle, id: &str, generation: u64, bytes: &[u8]) -> Result<(), String> {
+    let _memory = super::bulk::reserve_bytes(bytes.len()).map_err(|_| UNAVAILABLE)?;
     let connection = app
         .state::<State>()
         .0
@@ -246,7 +280,7 @@ pub(crate) async fn remote_native_bulk_send(
         .map(|path| path.connection.clone())
         .ok_or(UNAVAILABLE)?;
     connection
-        .send_bulk(generation, bytes.clone())
+        .send_bulk(generation, bytes.to_vec())
         .await
         .map_err(|_| UNAVAILABLE.into())
 }

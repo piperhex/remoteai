@@ -46,6 +46,19 @@ pub(super) struct Grant {
 pub(crate) struct Authority(pub(super) RwLock<HashMap<String, Grant>>);
 
 impl Authority {
+    pub(crate) fn require_owner(&self, session: &str, owner: &str) -> Result<()> {
+        let grants = self.0.read().map_err(|_| Error::Closed)?;
+        grants
+            .get(session)
+            .filter(|grant| {
+                grant.owner.as_deref() == Some(owner)
+                    && grant.expires > super::super::sessions::now_ms()
+                    && !*grant.revoked.borrow()
+            })
+            .map(|_| ())
+            .ok_or(Error::Denied)
+    }
+
     #[cfg(test)]
     pub(crate) fn has_client_session(&self, id: &str) -> bool {
         self.0
@@ -98,12 +111,22 @@ impl Authority {
     }
 
     pub(crate) fn native_config(&self, id: &str) -> Result<csw_chat_connectivity::Config> {
+        self.native_config_owned(id, None)
+    }
+
+    pub(crate) fn native_config_owned(
+        &self,
+        id: &str,
+        owner: Option<&str>,
+    ) -> Result<csw_chat_connectivity::Config> {
         self.0
             .read()
             .map_err(|_| Error::Closed)?
             .get(id)
             .filter(|grant| {
-                grant.expires > super::super::sessions::now_ms() && !*grant.revoked.borrow()
+                grant.expires > super::super::sessions::now_ms()
+                    && !*grant.revoked.borrow()
+                    && owner.is_none_or(|owner| grant.owner.as_deref() == Some(owner))
             })
             .and_then(|grant| grant.native.clone())
             .ok_or(Error::Denied)

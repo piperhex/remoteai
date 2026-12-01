@@ -72,6 +72,10 @@ pub(crate) async fn remote_tcp_listen(
     request: PathRequest,
 ) -> Result<u16, String> {
     authorize(&window)?;
+    listen(&app, request).await
+}
+
+pub(super) async fn listen(app: &AppHandle, request: PathRequest) -> Result<u16, String> {
     let group = app
         .state::<State>()
         .group(&request.group_id)
@@ -89,6 +93,10 @@ pub(crate) async fn remote_tcp_unlisten(
     request: PathRequest,
 ) -> Result<(), String> {
     authorize(&window)?;
+    unlisten(&app, request).await
+}
+
+pub(super) async fn unlisten(app: &AppHandle, request: PathRequest) -> Result<(), String> {
     let group = app
         .state::<State>()
         .group(&request.group_id)
@@ -107,6 +115,10 @@ pub(crate) async fn remote_tcp_connect(
     request: ConnectRequest,
 ) -> Result<String, String> {
     authorize(&window)?;
+    connect(&app, request).await
+}
+
+pub(super) async fn connect(app: &AppHandle, request: ConnectRequest) -> Result<String, String> {
     app.state::<State>()
         .connect(&request.group_id, request.address, request.ipv6)
         .await
@@ -120,6 +132,10 @@ pub(crate) async fn remote_tcp_socket(
     request: SocketRequest,
 ) -> Result<(), String> {
     authorize(&window)?;
+    socket(&app, request).await
+}
+
+pub(super) async fn socket(app: &AppHandle, request: SocketRequest) -> Result<(), String> {
     let group = app
         .state::<State>()
         .group(&request.group_id)

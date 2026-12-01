@@ -12,6 +12,90 @@ fn candidates(generation: u64) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn hosted_paths_cannot_replace_another_viewers_or_the_local_hosts_connections() {
+    let state = State::default();
+    let mut client = ClientSession::new(state.client_authority.clone(), "viewer-a".into());
+    client.receive(&paired("paired")).unwrap();
+    let events = || tauri::ipc::Channel::new(|_| Ok(()));
+    let id = state
+        .open_owned(
+            "remote-session".into(),
+            0,
+            events(),
+            Some("viewer-a".into()),
+        )
+        .await
+        .unwrap();
+    assert!(state
+        .open_owned(
+            "remote-session".into(),
+            1,
+            events(),
+            Some("viewer-b".into())
+        )
+        .await
+        .is_err());
+    assert!(state.group(&id).await.is_ok());
+    assert!(state
+        .client_authority
+        .require_owner("remote-session", "viewer-a")
+        .is_ok());
+    assert!(state
+        .client_authority
+        .require_owner("remote-session", "viewer-b")
+        .is_err());
+    let mut host = paired("peer-open");
+    host["sessionId"] = json!("local-session");
+    state.authority.receive(&host).unwrap();
+    assert!(state
+        .open_owned("local-session".into(), 0, events(), Some("viewer-a".into()))
+        .await
+        .is_err());
+    drop(client);
+    assert!(state
+        .client_authority
+        .require_owner("remote-session", "viewer-a")
+        .is_err());
+    assert!(state.group(&id).await.is_err());
+}
+
+#[test]
+fn hosted_native_configuration_remains_owned_after_resume_and_revocation() {
+    let state = State::default();
+    let mut frame = paired("paired");
+    frame["nativeTraversal"] = json!({"secret":"ab".repeat(32), "servers":["udp://example.test:11010"],
+        "stunServers":["stun.example.test:3478"]});
+    let mut client = ClientSession::new(state.client_authority.clone(), "viewer".into());
+    client.receive(&frame).unwrap();
+    let config = state
+        .client_authority
+        .native_config_owned("remote-session", Some("viewer"))
+        .unwrap();
+    assert!(!config.desktop);
+    assert!(state
+        .client_authority
+        .native_config_owned("remote-session", Some("other"))
+        .is_err());
+    let mut resumed = ClientSession::new(state.client_authority.clone(), "resumed-viewer".into());
+    frame["type"] = json!("resumed");
+    resumed.receive(&frame).unwrap();
+    assert!(state
+        .client_authority
+        .native_config_owned("remote-session", Some("viewer"))
+        .is_err());
+    drop(client);
+    assert!(state
+        .client_authority
+        .native_config_owned("remote-session", Some("resumed-viewer"))
+        .is_ok());
+    drop(resumed);
+    assert!(state
+        .client_authority
+        .native_config("remote-session")
+        .is_err());
+}
+
+#[tokio::test]
 async fn pc_client_authorizes_before_ipc_and_revokes_its_groups_on_disconnect() {
     let state = State::default();
     let mut client = ClientSession::new(state.client_authority.clone(), "client".into());
@@ -108,6 +192,11 @@ fn old_coordinators_do_not_grant_tcp_or_break_relay() {
 
 #[tokio::test]
 async fn pc_client_tcp_group_transfers_bytes_through_its_authorized_socket() {
+    tcp_roundtrip(false).await;
+    tcp_roundtrip(true).await;
+}
+
+async fn tcp_roundtrip(hosted: bool) {
     use tokio::io::AsyncReadExt;
     let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = Address {
@@ -120,10 +209,11 @@ async fn pc_client_tcp_group_transfers_bytes_through_its_authorized_socket() {
     frame["tcpPunch"]["servers"] = json!([address]);
     client.receive(&frame).unwrap();
     let id = state
-        .open(
+        .open_owned(
             "remote-session".into(),
             0,
             tauri::ipc::Channel::new(|_| Ok(())),
+            hosted.then(|| "client".into()),
         )
         .await
         .unwrap();

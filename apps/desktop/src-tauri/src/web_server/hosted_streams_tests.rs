@@ -1,6 +1,46 @@
 use super::*;
 
 #[test]
+fn child_paths_require_parent_capability_and_close_with_the_parent() {
+    let (id, token, parent) = registry::create().unwrap();
+    parent.set_resource("remote", "relay-owner".into()).unwrap();
+    let child = Arc::new(HostedStream::new());
+    assert!(attach_remote_child(&json!({"parent":{"id":id,"token":"wrong"}}), &child).is_err());
+    let proof = json!({"parent":{"id":id,"token":token}});
+    assert!(attach_remote_child(&proof, &parent).is_err());
+    assert_eq!(attach_remote_child(&proof, &child).unwrap(), "relay-owner");
+    child.set_resource("tcp", "group".into()).unwrap();
+    parent.close(CLOSED);
+    assert!(child.resource_id("tcp").is_err());
+    assert!(attach_remote_child(&proof, &Arc::new(HostedStream::new())).is_err());
+    // Late successful socket creation is also cleaned when its parent closed during open.
+    let (send, receive) = std::sync::mpsc::channel();
+    child.set_cleanup(Box::new(move || send.send(()).unwrap()));
+    receive.recv_timeout(Duration::from_secs(2)).unwrap();
+    registry::remove(&id);
+}
+
+#[test]
+fn child_limit_is_reclaimed_after_old_ice_generations_close() {
+    let (id, token, parent) = registry::create().unwrap();
+    let proof = json!({"parent":{"id":id,"token":token}});
+    let children: Vec<_> = (0..MAX_CHILDREN)
+        .map(|_| Arc::new(HostedStream::new()))
+        .collect();
+    assert!(attach_remote_child(&proof, &children[0]).is_err());
+    parent.set_resource("remote", "relay-owner".into()).unwrap();
+    for child in &children {
+        attach_remote_child(&proof, child).unwrap();
+    }
+    let next = Arc::new(HostedStream::new());
+    assert!(attach_remote_child(&proof, &next).is_err());
+    children[0].close(CLOSED);
+    attach_remote_child(&proof, &next).unwrap();
+    registry::remove(&id);
+    assert!(next.poll(0, Duration::ZERO).unwrap().closed);
+}
+
+#[test]
 fn producer_waits_for_acknowledgement_without_growing_the_buffer() {
     let stream = Arc::new(HostedStream::new());
     for _ in 0..MAX_EVENTS {

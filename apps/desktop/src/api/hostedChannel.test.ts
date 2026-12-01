@@ -127,3 +127,25 @@ it('rejects server authentication failures without a reconnect loop', async () =
   await vi.waitFor(() => expect(onState).toHaveBeenCalledWith('closed', 'client.hostedStream.closed'));
   expect(calls.filter(body => body.action === 'poll')).toHaveLength(1);
 });
+
+it('authorizes child paths with the parent capability and refuses children after parent close', async () => {
+  let sequence = 0;
+  vi.mocked(hostedFetch).mockImplementation(async (_path, init = {}) => {
+    const body = JSON.parse(String(init.body)) as Operation;
+    calls.push(body);
+    if (body.action === 'open') return reply({ id: `stream-${++sequence}`, token: `secret-${sequence}`, result: null });
+    if (body.action === 'close') return reply(null);
+    return pending(init);
+  });
+  const parent = await openHostedChannel({ command: 'gui_remote_open', onEvent: vi.fn() });
+  channels.push(parent);
+  const child = await openHostedChannel({ parent, command: 'remote_tcp_open', onEvent: vi.fn(),
+    args: { request: { sessionId: 'chat', generation: 2 } } });
+  channels.push(child);
+  expect(calls.filter(call => call.action === 'open')[1]).toEqual({ action: 'open', command: 'remote_tcp_open',
+    args: { request: { sessionId: 'chat', generation: 2 }, parent: { id: 'stream-1', token: 'secret-1' } } });
+  await parent.close();
+  await expect(openHostedChannel({ parent, command: 'remote_tcp_open', onEvent: vi.fn() }))
+    .rejects.toThrow('client.hostedStream.closed');
+  expect(calls.filter(call => call.action === 'open')).toHaveLength(2);
+});

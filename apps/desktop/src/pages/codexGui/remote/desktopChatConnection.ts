@@ -1,7 +1,6 @@
 import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 import { HostedGuiSocket } from './hostedSocket';
-import { RtcPeer } from '../../../../../../shared/remote-chat/rtcPeer';
-import { createNativeRtcConnection } from '../../../nativeRtc/connection';
+import { hostedTcpTransport, createHostedNativePath } from '../../../remoteChat/hostedConnectivity';
 import { ChatConnection, type ConnectionEvents } from '../../../../../../shared/remote-chat/client/connection';
 import { createDesktopPeer } from '../../../remoteChat/peer';
 import { desktopSessionCrypto } from '../../../remoteChat/sessionCipher';
@@ -14,16 +13,20 @@ import { browserTrustStore, trustedHost, trustScope } from '../../../../../../sh
 import type { GuiCloudIdentity } from '../../../../../../shared/conversation/remote/types';
 
 export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: string, events: ConnectionEvents) {
+  let socket: HostedGuiSocket | undefined;
+  const parent = () => {
+    if (!socket) throw new Error('PATH_UNAVAILABLE');
+    return socket.hostChannel();
+  };
   return new ChatConnection({
-    ...events, ...desktopSessionCrypto, deviceId, tcpPunch: !isHostedWebApp, managePolicyMode: false,
+    ...events, ...desktopSessionCrypto, deviceId, tcpPunch: true, managePolicyMode: false,
     verifyHostKey: trustedHost(browserTrustStore, trustScope(identity.baseUrl, deviceId)),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     authorize: async () => ({ baseUrl: identity.baseUrl, accessToken: '' }),
-    createSocket: () => isHostedWebApp ? new HostedGuiSocket(identity) : new NativeGuiSocket(identity),
+    createSocket: () => isHostedWebApp ? (socket = new HostedGuiSocket(identity, true)) : new NativeGuiSocket(identity),
     createFileSocket: () => isHostedWebApp ? new HostedGuiSocket() : new NativeFileSocket(),
-    createPeer: isHostedWebApp ? options => new RtcPeer(options,
-      () => createNativeRtcConnection({ iceServers: options.iceServers })) : createDesktopPeer,
-    createNativePath: isHostedWebApp ? undefined : createDesktopNativePath,
+    createPeer: options => createDesktopPeer(options, isHostedWebApp ? hostedTcpTransport(parent) : undefined),
+    createNativePath: isHostedWebApp ? options => createHostedNativePath(options, parent) : createDesktopNativePath,
     createPacketCompression: isHostedWebApp ? undefined : createDesktopPacketCompression,
     registerMappingStream: isHostedWebApp ? undefined : registerDesktopMappingStream,
   });
