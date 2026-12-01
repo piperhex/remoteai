@@ -90,7 +90,7 @@ test('text keeps its outside anchor, canceled gestures restore bounds, and erasi
     await tools.getByRole('button', { name: '文字', exact: true }).click();
     await page.mouse.click(box.x + box.width + 10, box.y + box.height - 10);
     await tools.getByRole('textbox', { name: '标注文字' }).fill('图外标注\n第二行说明');
-    await tools.getByRole('button', { name: '添加', exact: true }).click();
+    await tools.getByRole('textbox', { name: '标注文字' }).press('Enter');
     const text = await snapshot(page);
     expect(text.width).toBeGreaterThan(initial.width);
     expect(text.height).toBeGreaterThan(initial.height);
