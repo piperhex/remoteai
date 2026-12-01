@@ -39,6 +39,7 @@ it('requires a completed final answer and a supported model', () => {
   expect(remotePromptSuggestion({ ...readyState(), models: [] }, vi.fn()).target).toBeNull();
 });
 it.each(['direct', 'relay'] as const)('routes phone predictions through the authenticated host over %s', async mode => {
+  const phoneTurn = { ...target, sourceTurnId: mode + '-turn' };
   const answer = { suggestion: '继续实现' };
   vi.mocked(guiApi.request).mockResolvedValue(answer);
   const host = new ChatOperations();
@@ -50,9 +51,9 @@ it.each(['direct', 'relay'] as const)('routes phone predictions through the auth
   const controller = new ChatController(() => ({ start: vi.fn(), stop: vi.fn(),
     request: async <T,>(method: 'request' | 'connect' | 'respond', body?: unknown) => await request(method, body) as T,
   }));
-  expect(await controller.suggestNextPrompt(target)).toEqual(answer);
-  expect(request).toHaveBeenCalledExactlyOnceWith('request', { operation: 'suggestNextPrompt', ...target });
-  expect(guiApi.request).toHaveBeenCalledExactlyOnceWith({ operation: 'suggestNextPrompt', ...target });
+  expect(await controller.suggestNextPrompt(phoneTurn)).toEqual(answer);
+  expect(request).toHaveBeenCalledExactlyOnceWith('request', { operation: 'suggestNextPrompt', ...phoneTurn });
+  expect(guiApi.request).toHaveBeenCalledExactlyOnceWith({ operation: 'suggestNextPrompt', ...phoneTurn });
   expect(controller.snapshot().sending).toBe(false);
 });
 it('lets ordinary requests complete while a prediction is pending', async () => {
@@ -60,8 +61,9 @@ it('lets ordinary requests complete while a prediction is pending', async () => 
   vi.mocked(guiApi.request).mockReturnValueOnce(new Promise(resolve => { release = resolve; }))
     .mockResolvedValueOnce({ thread: { id: 'remote' } });
   const host = new ChatOperations();
-  const prediction = host.execute({ kind: 'request', id: 'prediction', method: 'request',
-    body: { operation: 'suggestNextPrompt', ...target } });
+  const body = { operation: 'suggestNextPrompt', ...target };
+  const prediction = host.execute({ kind: 'request', id: 'prediction', method: 'request', body });
+  await vi.waitFor(() => expect(guiApi.request).toHaveBeenCalledExactlyOnceWith(body));
   const read = await host.execute({ kind: 'request', id: 'read', method: 'request',
     body: { operation: 'read', threadId: 'remote' } });
   expect(read.data).toEqual({ thread: { id: 'remote' } });

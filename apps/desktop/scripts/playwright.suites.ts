@@ -59,6 +59,7 @@ import resourceNavigationSuite from './playwright.resource-navigation.config';
 import runningConversationsSuite from './playwright.running-conversations.config';
 import shortcutsSuite from './playwright.shortcuts.config';
 import sshMentionsSuite from './playwright.ssh-mentions.config';
+import storageCleanupSuite from './playwright.storage-cleanup.config';
 import streamRenderingSuite from './playwright.stream-rendering.config';
 import taskRecoverySuite from './playwright.task-recovery.config';
 import terminalPathsSuite from './playwright.terminal-paths.config';
@@ -136,6 +137,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.running-conversations.config.ts': runningConversationsSuite,
   'playwright.shortcuts.config.ts': shortcutsSuite,
   'playwright.ssh-mentions.config.ts': sshMentionsSuite,
+  'playwright.storage-cleanup.config.ts': storageCleanupSuite,
   'playwright.stream-rendering.config.ts': streamRenderingSuite,
   'playwright.task-recovery.config.ts': taskRecoverySuite,
   'playwright.terminal-paths.config.ts': terminalPathsSuite,
