@@ -343,7 +343,7 @@ pub(crate) async fn codex_gui_undo(
         .await
         .map_err(|error| error.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard.lock().map_err(|_| UndoError::Io)?;
+        let _guard = guard.write().map_err(|_| UndoError::Io)?;
         let root = protocol::directory(&cwd).map_err(|_| UndoError::Invalid)?;
         perform(&root, edits, &receipt, &request)
     })
