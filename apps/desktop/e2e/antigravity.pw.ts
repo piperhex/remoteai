@@ -21,6 +21,12 @@ for (const mode of ['desktop-local', 'desktop-remote', 'web-desktop'] as const) 
         await page.getByRole('button', { name: '账户管理', exact: true }).click();
         if (enlarged) await page.getByRole('button', { name: '切换到暗黑主题' }).click();
         await page.getByRole('button', { name: '添加/更新账户', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Codex', exact: true }).click();
+        const reference = page.locator('section.modal:visible');
+        await expect(reference).toBeVisible();
+        await capture(page, info, `${mode}-codex-reference`);
+        await reference.locator('.modal-close').click();
+        await page.getByRole('button', { name: '添加/更新账户', exact: true }).click();
       } else if (mode === 'web-desktop') await page.locator('.official-account-add').click();
       if (mode !== 'desktop-remote') {
         await expect(page.getByRole('menuitem', { name: 'Antigravity', exact: true })).toBeVisible();
@@ -47,6 +53,13 @@ for (const mode of ['desktop-local', 'desktop-remote', 'web-desktop'] as const) 
       await dialog.getByRole('button', { name: /使用 Google 账户登录/ }).click();
       await expect(dialog.getByLabel('授权返回链接', { exact: true })).toBeVisible();
       await capture(page, info, `${mode}-authorization`);
+      await dialog.locator('summary').click();
+      const authorizationLink = dialog.getByLabel('授权链接', { exact: true });
+      await expect(authorizationLink).toBeVisible();
+      await expect(authorizationLink).toHaveValue(/^https:\/\/accounts\.google\.com\//);
+      await capture(page, info, `${mode}-authorization-link`);
+      await dialog.locator('summary').press('Space');
+      await expect(authorizationLink).toBeHidden();
       await dialog.getByLabel('授权返回链接', { exact: true }).fill('http://localhost:8085/callback?state=wrong&code=x');
       await dialog.getByRole('button', { name: '验证并保存' }).click();
       await expect(dialog.getByText(/授权信息与本次登录不一致/)).toBeVisible();
