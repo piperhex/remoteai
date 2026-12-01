@@ -2,6 +2,7 @@ import type { PlaywrightTestConfig } from '@playwright/test';
 import activityGroupsSuite from './playwright.activity-groups.config';
 import agentDraftsSuite from './playwright.agent-drafts.config';
 import antigravitySuite from './playwright.antigravity.config';
+import browserAnnotationSuite from './playwright.browser-annotation.config';
 import browserBookmarksSuite from './playwright.browser-bookmarks.config';
 import browserCaptureSuite from './playwright.browser-capture.config';
 import browserExtensionsSuite from './playwright.browser-extensions.config';
@@ -86,6 +87,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.activity-groups.config.ts': activityGroupsSuite,
   'playwright.agent-drafts.config.ts': agentDraftsSuite,
   'playwright.antigravity.config.ts': antigravitySuite,
+  'playwright.browser-annotation.config.ts': browserAnnotationSuite,
   'playwright.browser-bookmarks.config.ts': browserBookmarksSuite,
   'playwright.browser-tab-sorting.config.ts': browserTabSortingSuite,
   'playwright.browser-capture.config.ts': browserCaptureSuite,
