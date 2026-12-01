@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
-import { BrowserAnnotationHarness } from './BrowserAnnotationHarness';
+import { BrowserAnnotationHarness, OpenSidebarBrowser } from './BrowserAnnotationHarness';
 import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
 import { testModels } from '../../../shared/conversation/testing/models';
@@ -61,7 +61,8 @@ function Harness() {
   const algorithm = [dark ? theme.darkAlgorithm : theme.defaultAlgorithm];
   if (desktop) algorithm.push(theme.compactAlgorithm);
   const chat = (browser: boolean) => <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
-    active={!browser} acceptBrowserAnnotation={browser} scope="annotation-test" email="test@example.test" chooseDevice={() => {}} />;
+    active={!browser} acceptBrowserAnnotation={browser} headerEnd={<OpenSidebarBrowser />}
+    scope="annotation-test" email="test@example.test" chooseDevice={() => {}} />;
   return <ConfigProvider theme={{ algorithm, token: { colorPrimary: '#28837f' } }}>
     <ApplicationTypography><main className={desktop ? 'chat-page gui-remote-workspace' : ''}
       style={{ height: '100dvh' }}>
