@@ -3,10 +3,10 @@ import { lazy, Suspense, useState, type ComponentProps } from 'react';
 import type { GuiComputer } from '../../../../../../shared/conversation/remote/types';
 
 const RemoteGuiWorkspace = lazy(() => import('./RemoteGuiWorkspace'));
-type WorkspaceProps = ComponentProps<typeof RemoteGuiWorkspace>;
+type WorkspaceProps = Omit<ComponentProps<typeof RemoteGuiWorkspace>, 'device' | 'selected'>;
 
 /** The parent keys this collection by cloud identity so logout releases every connection. */
-export function RemoteGuiWorkspaces(props: Omit<WorkspaceProps, 'device'> & { current: GuiComputer | null; sshDevice?: GuiComputer }) {
+export function RemoteGuiWorkspaces(props: WorkspaceProps & { current: GuiComputer | null; sshDevice?: GuiComputer }) {
   const [visited, setVisited] = useState<GuiComputer[]>([]);
   const { current, sshDevice, active, ...workspace } = props;
   const devices = [...visited];
@@ -19,7 +19,7 @@ export function RemoteGuiWorkspaces(props: Omit<WorkspaceProps, 'device'> & { cu
     return <div key={device.deviceId} hidden={!selected} style={{ height: '100%' }}>
       <Suspense fallback={<p role="status">{uiText("client.workspaceActions.connectingToTheComputer")}</p>}>
         <RemoteGuiWorkspace {...workspace} acceptBrowserAnnotation={workspace.acceptBrowserAnnotation && selected}
-          device={selected && current ? current : device} active={active && selected} />
+          device={selected && current ? current : device} active={active && selected} selected={selected} />
       </Suspense>
     </div>;
   });

@@ -20,8 +20,8 @@ const computers = () => ({
 vi.mock('./useGuiLayout', () => ({ useGuiLayout: () => ({ focused: false, onToggleFocus() {} }) }));
 vi.mock('./useGuiAccountSelection', () => ({ useGuiAccountSelection: () => ({ accounts: [], providers: [] }) }));
 vi.mock('./ProxyAccountPicker', () => ({ ProxyAccountPicker: () => null }));
-vi.mock('./remote/RemoteGuiWorkspace', () => ({ default: function RemoteConversation({ device, active }: {
-  device: GuiComputer; active: boolean;
+vi.mock('./remote/RemoteGuiWorkspace', () => ({ default: function RemoteConversation({ device, active, selected }: {
+  device: GuiComputer; active: boolean; selected: boolean;
 }) {
   const [draft, setDraft] = useState(`draft for ${device.deviceId}`);
   const [reply, setReply] = useState('streaming');
@@ -29,7 +29,7 @@ vi.mock('./remote/RemoteGuiWorkspace', () => ({ default: function RemoteConversa
     fixture.remoteMounts(device.deviceId); fixture.replies.set(device.deviceId, setReply);
     return () => { fixture.remoteStops(device.deviceId); fixture.replies.delete(device.deviceId); };
   }, [device.deviceId]);
-  return <div data-remote-device={device.deviceId} data-active={active}>
+  return <div data-remote-device={device.deviceId} data-active={active} data-selected={selected}>
     <input value={draft} onChange={event => setDraft(event.target.value)} /><output>{reply}</output>
   </div>;
 } }));
@@ -119,6 +119,8 @@ it('keeps remote conversations connected and receiving replies across local and 
   expect(fixture.remoteStops).not.toHaveBeenCalled();
   fixture.active = false; await render();
   expect(officeView.getAttribute('data-active')).toBe('false');
+  expect(officeView.getAttribute('data-selected')).toBe('true');
+  expect(homeView.getAttribute('data-selected')).toBe('false');
   expect(fixture.remoteStops).not.toHaveBeenCalled();
 });
 

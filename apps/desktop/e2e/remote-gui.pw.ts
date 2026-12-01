@@ -14,6 +14,7 @@ import { checkRemoteHistory } from './remote-history-checks';
 import { checkRemoteWindowLayout } from './remote-window-layout';
 import { checkModelAvailability } from './model-availability-checks';
 import { checkRemoteAccountPrompt } from './gui-account-prompt-check';
+import { checkRemoteBrowserRetention } from './remote-browser-retention-checks';
 
 declare global { interface Window { desktopTest: typeof desktopTest } }
 
@@ -56,6 +57,14 @@ async function chooseComputer(page: Page, name: string) {
   await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
   await page.getByRole('button', { name: '切换设备', exact: true }).click();
   await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: new RegExp(name) }).click();
+}
+
+for (const mode of ['light', 'dark'] as const) for (const blocked of [false, true]) {
+  test(`browser navigation retains remote chat in ${mode} ${blocked ? 'relay' : 'direct'} mode`,
+    async ({ context, page }, info) => {
+      test.slow();
+      await checkRemoteBrowserRetention({ context, page, info, endpoint, mode, blocked });
+    });
 }
 
 async function chooseHost(page: Page, name: string) {
@@ -560,10 +569,12 @@ test(`keeps remote connections across device switches over ${blocked ? 'Relay' :
     .some(thread => thread.turns?.some(turn => turn.status === 'inProgress')))).toBe(true);
   expect(await office.evaluate(() => window.chatTest.demoState().operations
     .some(operation => operation.operation === 'interrupt'))).toBe(false);
-  const officeProcessing = page.locator('[aria-label="Codex GUI：Office PC"] .chat-processing-status');
-  await expect(officeProcessing).toHaveCount(1);
+  const officeWorkspace = page.locator('.gui-remote-workspace[aria-label$="Office PC"]');
+  await expect(officeWorkspace).toHaveCount(1);
+  await expect(officeWorkspace).toBeHidden();
+  // Changing computers releases its message window while the host continues its task.
+  await expect(officeWorkspace.locator('[data-message-id]')).toHaveCount(0);
   await office.evaluate(() => window.chatTest.setSidebar('complete'));
-  await expect(officeProcessing).toHaveCount(0);
   await page.getByRole('button', { name: 'Home conversation', exact: true }).click();
   await page.getByRole('textbox', { name: '聊天消息', exact: true }).fill('Unsent home draft');
   await page.screenshot({ path: '../../.codex-tmp/gui-remote-home.png' });
@@ -574,6 +585,10 @@ test(`keeps remote connections across device switches over ${blocked ? 'Relay' :
     await chooseHost(page, name);
     await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible();
     await expect(page.getByRole('textbox', { name: '聊天消息', exact: true })).toHaveValue(draft);
+    if (name === 'Office PC') {
+      await expect(officeWorkspace.getByText('Continue slow task on the office computer', { exact: true })).toBeVisible();
+      await expect(officeWorkspace.locator('.chat-processing-status')).toHaveCount(0);
+    }
     await expect(page.locator('.gui-remote-workspace:visible .chat-connection-status'))
       .toContainText(blocked ? 'Relay' : 'P2P');
   }
