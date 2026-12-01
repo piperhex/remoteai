@@ -293,6 +293,7 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  const [cleanupOpen, setCleanupOpen] = useState(false);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
   const notificationTarget = useNotificationNavigation(() => setPage("codexGui"));
   const [diagnosticsTab, setDiagnosticsTab] = useState<LogDiagnosticsTab>("errorLogs");
@@ -1446,7 +1447,7 @@ export function DashboardApp() {
                     providerCount: providerManager.providers.length,
                   })}</h1>
                   {page === "skills" && <div id="skills-market-tabs" className="skills-market-tabs-slot" />}
-                  {page === "settings" && <SettingsGroupsNav t={t} />}
+                  {page === "settings" && !cleanupOpen && <SettingsGroupsNav t={t} />}
                   {page === "codexConfig" && <p className={codexConfigStyles.subtitle}>
                     {uiText("client.desktopMisc.manageCodexConfigTomlSettings", {}, language)}
                   </p>}
@@ -1547,6 +1548,7 @@ export function DashboardApp() {
           <section className="page-panel" hidden={page !== "settings"}>
             <RetainedView active={page === "settings"}>
             <MemoSettingsPage providers={providerManager.providers}
+              cleanupOpen={cleanupOpen} onCleanupOpenChange={setCleanupOpen}
               cloudIdentity={cloud.state.authenticated && <CloudAccountIdentity controller={lounge.controller}
                 email={cloud.state.userEmail ?? ''} onDetails={openCloudAccount} />}
               info={manager.info} autoRefreshEnabled={autoRefresh.enabled}

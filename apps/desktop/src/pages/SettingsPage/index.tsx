@@ -21,6 +21,10 @@ import styles from "./index.module.less";
 import { TokenCostSettingsCard } from "../../components/TokenCostUnitSettings";
 import { ProjectBrowserSettingsCard } from '../settings/ProjectBrowserSettingsCard';
 import { CodexStatusSettingsCard } from '../settings/CodexStatusSettingsCard';
+import { CleanupSettingsCard } from '../settings/CleanupSettingsCard';
+import { CleanupPage } from '../../../../../shared/storage-cleanup/CleanupPage';
+import { localCleanup } from '../../../../../shared/storage-cleanup/local';
+import { uiText } from '../../../../../shared/localization/uiText';
 
 interface SettingsSectionProps {
   children: ReactNode;
@@ -65,6 +69,8 @@ function SettingsSection({ children, description, id, title }: SettingsSectionPr
 
 export function SettingsPage(settings: SettingsPageProps) {
   const [bubbleStyleModalOpen, setBubbleStyleModalOpen] = useState(false);
+  if (settings.cleanupOpen) return <CleanupPage service={localCleanup} t={uiText}
+    onBack={() => settings.onCleanupOpenChange(false)} />;
 
   return (
     <div className={`${styles.styleScope} settings-page`}>
@@ -110,6 +116,7 @@ export function SettingsPage(settings: SettingsPageProps) {
       <SettingsSection id="settings-storage" title={settings.t("settings.sections.storage.title")}
         description={settings.t("settings.sections.storage.description")}>
         <StorageSettingsCards settings={settings} />
+        <CleanupSettingsCard onOpen={() => settings.onCleanupOpenChange(true)} />
       </SettingsSection>
     </div>
   );

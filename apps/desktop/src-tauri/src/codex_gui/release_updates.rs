@@ -22,6 +22,19 @@ pub(crate) struct CliUpdateState {
     download: tokio::sync::Mutex<()>,
 }
 
+/// Cleanup runs only on a blocking worker and cannot overlap publication or activation.
+pub(crate) fn with_cleanup_guard<T>(
+    app: &AppHandle,
+    action: impl FnOnce() -> std::result::Result<T, crate::storage_cleanup::Error>,
+) -> std::result::Result<T, crate::storage_cleanup::Error> {
+    let state = app.state::<CliUpdateState>();
+    let busy = || crate::storage_cleanup::Error::Busy;
+    let _download = state.download.try_lock().map_err(|_| busy())?;
+    let _publication = state.publication.try_lock().map_err(|_| busy())?;
+    let _metadata = state.metadata.try_lock().map_err(|_| busy())?;
+    action()
+}
+
 /// Every reader shares this barrier, including plugins and scheduled conversations.
 /// Only cached packages from a previous run can be activated here.
 pub(super) fn initialize(app: &AppHandle) {
