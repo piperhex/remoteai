@@ -155,9 +155,10 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
     } }}><DiffTextContext.Provider value={diffText}><WorkspaceOperationContext.Provider value={{ busy: Boolean(state.workspaceBusy),
     setBusy: controller.setWorkspaceBusy }}>
     <TerminalWorkspaceProvider panel={hasLocalBackend ? terminal : undefined}>
+    <ImageAnnotationsProvider shareWithParent={acceptBrowserAnnotation}>
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={external ? `cli:${cli?.state.engine}:${cli?.state.selected?.id ?? 'draft'}` : state.selected}>
-    <ChatFileReferencesProvider><ImageAnnotationsProvider shareWithParent={acceptBrowserAnnotation}>
+    <ChatFileReferencesProvider>
     <div className={`${styles.page} ${collapsed ? styles.collapsed : ""}`}
       data-dream-skin={skinStyle ? "true" : undefined} style={skinStyle}>
     {!collapsed && <ThreadSidebar state={external ? { ...state, selected: null } : state}
@@ -260,7 +261,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
       </Suspense>}
     </div>
     </div>
-  </ImageAnnotationsProvider></ChatFileReferencesProvider></DetailsWorkspace>
+  </ChatFileReferencesProvider></DetailsWorkspace></ImageAnnotationsProvider>
   </TerminalWorkspaceProvider>
   </WorkspaceOperationContext.Provider></DiffTextContext.Provider></ImageAiContext.Provider>
   </DesktopUsageContext.Provider></ToolDetailsContext.Provider>;
