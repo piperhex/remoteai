@@ -84,6 +84,7 @@ mod remote_websocket;
 mod rollout_metadata;
 mod skills_market;
 mod storage;
+mod storage_cleanup;
 mod system_proxy;
 mod system_tray;
 mod task_pet;
@@ -174,6 +175,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .manage(AppState::default())
+        .manage(storage_cleanup::State::default())
         .manage(native_rtc::State::default())
         .manage(remote_chat::crypto::State::default())
         .manage(conversation_hub::synchronization::native::State::default())
@@ -551,6 +553,8 @@ pub fn run() {
             local_proxy::gui_runtime::codex_gui_set_fast_mode,
             local_proxy::gui_runtime::codex_gui_set_request_speed,
             commands::get_app_info,
+            storage_cleanup::scan_storage_cleanup,
+            storage_cleanup::clean_storage_cleanup,
             ccs_import::take_ccswitch_import_request,
             ccs_import::cancel_ccswitch_provider_import,
             ccs_import::confirm_ccswitch_provider_import,
