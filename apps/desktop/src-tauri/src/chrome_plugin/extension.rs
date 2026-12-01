@@ -67,6 +67,10 @@ const ASSETS: &[(&str, &[u8])] = assets![
 
 const BUNDLE_PLACEHOLDER: &str = "__CODEX_SWITCH_CHROME_BUNDLE__";
 const READY_FILE: &str = "bundle-ready.json";
+const SKILL_NAME: &str = "remoteai-chrome";
+const MARKER: &str = "<!-- managed:remoteai-chrome -->";
+const LEGACY_SKILL_NAME: &str = "codex-switch-chrome";
+const LEGACY_MARKER: &str = "<!-- managed:codex-switch-chrome -->";
 
 fn bundle_revision() -> &'static str {
     static REVISION: OnceLock<String> = OnceLock::new();
@@ -139,34 +143,38 @@ fn write_asset(target: &Path, bytes: &[u8]) -> Result<()> {
 }
 
 pub(super) fn skill(home: &Path) -> Result<()> {
-    let path = home.join("skills").join("codex-switch-chrome");
+    let path = home.join("skills").join(SKILL_NAME);
     let manifest = path.join("SKILL.md");
     if manifest.exists() {
         let existing = fs::read_to_string(&manifest).map_err(|_| BrowserError::Storage)?;
-        if !existing.contains("<!-- managed:codex-switch-chrome -->") {
+        if !existing.contains(MARKER) {
             return Err(BrowserError::Conflict);
         }
     }
     fs::create_dir_all(path).map_err(|_| BrowserError::Storage)?;
-    crate::storage::write_text_atomic(
+    crate::storage::write_text_if_changed(
         &manifest,
         include_str!("../../resources/chrome-extension/SKILL.md"),
     )
-    .map_err(|_| BrowserError::Storage)
+    .map_err(|_| BrowserError::Storage)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)
 }
 
 pub(super) fn remove_skill(home: &Path) -> Result<()> {
-    let path = home
-        .join("skills")
-        .join("codex-switch-chrome")
-        .join("SKILL.md");
+    remove_managed_skill(home, SKILL_NAME, MARKER)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)
+}
+
+fn remove_managed_skill(home: &Path, name: &str, marker: &str) -> Result<()> {
+    let path = home.join("skills").join(name).join("SKILL.md");
     if !path.exists() {
         return Ok(());
     }
     let existing = fs::read_to_string(&path).map_err(|_| BrowserError::Storage)?;
-    if !existing.contains("<!-- managed:codex-switch-chrome -->") {
+    if !existing.contains(marker) {
         return Ok(());
     }
+    // User files alongside our entry point are never removed.
     fs::remove_file(path).map_err(|_| BrowserError::Storage)
 }
 

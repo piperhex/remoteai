@@ -48,6 +48,7 @@ mod images;
 mod journal_worker;
 mod live_history;
 mod local_file;
+mod managed_skills;
 mod mcp_approval;
 mod message_edit;
 mod model_catalog_cache;
@@ -271,6 +272,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
         }
         GuiRequest::RemoteComputers => return client.remote_computers().await,
         GuiRequest::CozeCatalog => return client.coze_catalog().await,
+        GuiRequest::Skills { .. } => managed_skills::refresh(client.home.clone()).await,
         GuiRequest::DownloadBrowse(options) => return downloads::browse(&client, options).await,
         GuiRequest::DownloadOpen(options) => {
             return downloads::open(&client, Arc::clone(&state.downloads.0), options).await

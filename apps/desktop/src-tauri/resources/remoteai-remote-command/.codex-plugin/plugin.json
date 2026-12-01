@@ -1,5 +1,5 @@
 {
-  "name": "codex-switch-remote-command",
+  "name": "remoteai-remote-command",
   "version": "1.0.0",
   "description": "Discover computers signed into the same Remote AI account and run remote diagnostic commands.",
   "author": { "name": "Remote AI" },

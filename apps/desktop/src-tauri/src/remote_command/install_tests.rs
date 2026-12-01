@@ -99,3 +99,67 @@ fn startup_repairs_owned_config_without_enabling_disabled_homes_or_rotating_toke
     assert!(configured(&f.home, false).unwrap());
     assert!(!skill_path(&f.home).exists());
 }
+
+fn legacy_skill(home: &Path, content: &str) -> PathBuf {
+    let path = home.join("skills").join(LEGACY_SKILL_NAME).join("SKILL.md");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(&path, content).unwrap();
+    path
+}
+
+#[test]
+fn catalog_refresh_migrates_skills_without_changing_connections_or_user_files() {
+    let f = Fixture::new();
+    install(&f.root, &f.home).unwrap();
+    let config = fs::read(f.home.join("config.toml")).unwrap();
+    let (id, token) = state::incoming(&f.root).unwrap();
+    fs::remove_file(skill_path(&f.home)).unwrap();
+    let legacy = legacy_skill(&f.home, LEGACY_MARKER);
+    let notes = legacy.with_file_name("notes.md");
+    fs::write(&notes, "user notes").unwrap();
+    refresh_skill_at(&f.root, &f.home).unwrap();
+    assert!(configured(&f.home, true).unwrap());
+    assert!(!legacy.exists());
+    assert_eq!(fs::read_to_string(notes).unwrap(), "user notes");
+    assert_eq!(fs::read(f.home.join("config.toml")).unwrap(), config);
+    assert!(state::authorized(&f.root, &id, &token));
+    legacy_skill(&f.home, LEGACY_MARKER);
+    refresh_skill_at(&f.root, &f.home).unwrap();
+    assert!(!legacy.exists());
+}
+
+#[test]
+fn refresh_does_not_install_or_enable_and_preserves_foreign_skills() {
+    let f = Fixture::new();
+    refresh_skill_at(&f.root, &f.home).unwrap();
+    assert!(!skill_path(&f.home).exists());
+    let legacy = legacy_skill(&f.home, LEGACY_MARKER);
+    fs::create_dir_all(skill_path(&f.home).parent().unwrap()).unwrap();
+    fs::write(skill_path(&f.home), "user skill").unwrap();
+    assert!(matches!(
+        install(&f.root, &f.home),
+        Err(RemoteError::Conflict)
+    ));
+    assert!(legacy.exists());
+    fs::remove_file(skill_path(&f.home)).unwrap();
+    fs::write(&legacy, "user legacy skill").unwrap();
+    install(&f.root, &f.home).unwrap();
+    disable(&f.root, &f.home, false).unwrap();
+    refresh_skill_at(&f.root, &f.home).unwrap();
+    assert!(!skill_path(&f.home).exists());
+    assert_eq!(fs::read_to_string(legacy).unwrap(), "user legacy skill");
+}
+
+#[test]
+fn install_and_disable_migrate_both_managed_names() {
+    for remove in [false, true] {
+        let f = Fixture::new();
+        let legacy = legacy_skill(&f.home, LEGACY_MARKER);
+        install(&f.root, &f.home).unwrap();
+        assert!(!legacy.exists());
+        legacy_skill(&f.home, LEGACY_MARKER);
+        disable(&f.root, &f.home, remove).unwrap();
+        assert!(!skill_path(&f.home).exists());
+        assert!(!legacy.exists());
+    }
+}

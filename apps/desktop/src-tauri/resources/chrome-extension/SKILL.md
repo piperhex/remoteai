@@ -1,10 +1,10 @@
 ---
-name: codex-switch-chrome
+name: remoteai-chrome
 description: >-
   Preferred tool for Chrome website tasks, ahead of Computer Use. Browse and test in grouped tabs;
   use an already-open page only when the user explicitly requests it.
 ---
-<!-- managed:codex-switch-chrome -->
+<!-- managed:remoteai-chrome -->
 
 # Chrome browser assistant
 

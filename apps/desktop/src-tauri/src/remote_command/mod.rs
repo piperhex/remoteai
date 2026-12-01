@@ -18,6 +18,7 @@ mod state;
 mod windows_job;
 
 pub(crate) use automatic::setup_gui;
+pub(crate) use install::refresh_skill;
 pub(crate) use protocol::default_concurrency_limit;
 pub(crate) use protocol::CommandRequest;
 use std::{path::PathBuf, sync::Mutex};
