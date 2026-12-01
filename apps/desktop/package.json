@@ -46,7 +46,7 @@
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0",
     "@reduxjs/toolkit": "^2.8.2",
-    "@remoteai/i18n": "0.1.56",
+    "@remoteai/i18n": "0.1.58",
     "@tauri-apps/api": "^2.8.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "@tauri-apps/plugin-opener": "^2.5.0",
@@ -60,6 +60,7 @@
     "base64-js": "1.5.1",
     "dayjs": "^1.11.21",
     "echarts": "^6.1.0",
+    "es-module-lexer": "^2.3.0",
     "html2canvas": "^1.4.1",
     "jsqr": "^1.4.0",
     "katex": "^0.16.47",
@@ -78,8 +79,7 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
-    "zmodem.js": "^0.1.10",
-    "es-module-lexer": "^2.3.0"
+    "zmodem.js": "^0.1.10"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

@@ -128,3 +128,13 @@ it('announces only fresh incoming private alerts and releases sound listeners', 
   unsubscribe(); socket.message('released', true);
   expect(notify).toHaveBeenCalledTimes(2);
 });
+
+it('clears unread alerts outside the recent transcript when private history is erased', async () => {
+  const socket = Socket.instances[0]; socket.ready();
+  for (let index = 0; index < 205; index++) socket.message(`private-${index}`, true);
+  expect(controller.unreadDirectNotifications()).toHaveLength(205);
+  await controller.clearHistory('bob');
+  expect(controller.unreadDirectNotifications()).toEqual([]);
+  expect(controller.snapshot().unreadByConversation.bob).toBe(0);
+  expect(controller.snapshot().contacts.some(contact => contact.user.id === 'bob')).toBe(true);
+});
