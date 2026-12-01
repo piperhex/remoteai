@@ -11,7 +11,7 @@ export async function sendRemoteMessage(request: Extract<Request, { operation: '
     // thread/started already supplies a new thread; its history may not be readable until the first send.
     if (!controller.getSnapshot().conversations[request.threadId]) await controller.loadRemoteThread(request.threadId);
     const current = controller.getSnapshot().conversations[request.threadId];
-    const input = { ...request, skills: request.skills ?? [] };
+    const input = { ...request, images: request.images ?? [], skills: request.skills ?? [] };
     const inputs = await continuationInputs(request.threadId, current?.turns.at(-1), input);
     const result = await startWithInputs({ threadId: request.threadId, model: request.model,
       effort: request.effort, access: request.access, cwd: request.cwd }, inputs);
