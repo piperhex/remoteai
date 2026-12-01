@@ -3,7 +3,8 @@ import chatConfig from './playwright.base';
 
 export default defineConfig({
   ...chatConfig,
-  testMatch: ['image-preview-annotation.pw.ts', 'image-preview-toolbar.pw.ts', 'image-annotation.pw.ts'],
+  testMatch: ['image-preview-annotation.pw.ts', 'image-preview-toolbar.pw.ts', 'image-annotation.pw.ts',
+    'image-annotation-expansion.pw.ts'],
   outputDir: '../../../.codex-tmp/image-preview-annotation-playwright',
   use: { ...chatConfig.use, baseURL: 'http://127.0.0.1:1497' },
   webServer: { cwd: '..',
