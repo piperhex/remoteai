@@ -78,6 +78,7 @@ fn opens_conversation_browser() {
             super::super::provider_browser_close,
             super::super::zoom::browser_set_zoom,
             super::super::preview::provider_browser_preview,
+            super::super::annotation::browser_annotation_menu,
             super::super::tab_memory::browser_tab_memory,
             super::super::overlays::browser_overlay_prepare,
             super::super::overlays::browser_overlay_place,
@@ -87,6 +88,7 @@ fn opens_conversation_browser() {
             super::super::inspector::browser_inspector,
             super::super::inspector::tests::open_inspector_fixture,
             super::super::inspector::windows::fixture::context_menu_fixture,
+            super::super::inspector::windows::fixture::annotation_menu_fixture,
         ])
         .setup(move |app| {
             let url = "http://127.0.0.1:1552/e2e/website-tabs-harness.html?mode=local&native=1&origin=http://127.0.0.1:1553";

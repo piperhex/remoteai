@@ -1,11 +1,13 @@
 import type { PlaywrightTestConfig } from '@playwright/test';
 import activityGroupsSuite from './playwright.activity-groups.config';
 import agentDraftsSuite from './playwright.agent-drafts.config';
+import antigravitySuite from './playwright.antigravity.config';
 import browserBookmarksSuite from './playwright.browser-bookmarks.config';
 import browserCaptureSuite from './playwright.browser-capture.config';
 import browserExtensionsSuite from './playwright.browser-extensions.config';
 import browserHomeSuite from './playwright.browser-home.config';
 import browserMainSuite from './playwright.browser-main.config';
+import browserPageMenuSuite from './playwright.browser-page-menu.config';
 import browserSettingsSuite from './playwright.browser-settings.config';
 import browserSuggestionsSuite from './playwright.browser-suggestions.config';
 import browserTabSortingSuite from './playwright.browser-tab-sorting.config';
@@ -38,6 +40,7 @@ import jsonPreviewSuite from './playwright.json-preview.config';
 import languageSuite from './playwright.language.config';
 import loungeAttachmentsSuite from './playwright.lounge-attachments.config';
 import loungeCompatSuite from './playwright.lounge-compat.config';
+import loungeHistoryRemovalSuite from './playwright.lounge-history-removal.config';
 import loungeReceiptsSuite from './playwright.lounge-receipts.config';
 import loungeSuite from './playwright.lounge.config';
 import macPermissionsSuite from './playwright.mac-permissions.config';
@@ -78,8 +81,10 @@ import workspaceSidebarSuite from './playwright.workspace-sidebar.config';
 
 // Register new specialized configurations here; the suite audit checks this list.
 export const specializedSuites: Record<string, PlaywrightTestConfig> = {
+  'playwright.browser-page-menu.config.ts': browserPageMenuSuite,
   'playwright.activity-groups.config.ts': activityGroupsSuite,
   'playwright.agent-drafts.config.ts': agentDraftsSuite,
+  'playwright.antigravity.config.ts': antigravitySuite,
   'playwright.browser-bookmarks.config.ts': browserBookmarksSuite,
   'playwright.browser-tab-sorting.config.ts': browserTabSortingSuite,
   'playwright.browser-capture.config.ts': browserCaptureSuite,
@@ -117,6 +122,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.language.config.ts': languageSuite,
   'playwright.lounge-attachments.config.ts': loungeAttachmentsSuite,
   'playwright.lounge-compat.config.ts': loungeCompatSuite,
+  'playwright.lounge-history-removal.config.ts': loungeHistoryRemovalSuite,
   'playwright.lounge-receipts.config.ts': loungeReceiptsSuite,
   'playwright.lounge.config.ts': loungeSuite,
   'playwright.mac-permissions.config.ts': macPermissionsSuite,

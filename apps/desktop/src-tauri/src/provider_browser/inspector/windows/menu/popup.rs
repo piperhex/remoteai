@@ -5,6 +5,7 @@ use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 pub(super) struct Menu {
     handle: HMENU,
     pub(super) inspect: Option<u32>,
+    commands: std::collections::HashSet<u32>,
 }
 
 impl Menu {
@@ -18,6 +19,7 @@ impl Menu {
             let mut menu = Self {
                 handle,
                 inspect: None,
+                commands: Default::default(),
             };
             let mut count = 0;
             items.Count(&mut count)?;
@@ -55,7 +57,7 @@ impl Menu {
                 | if enabled.as_bool() { 0 } else { MF_GRAYED }
                 | if checked.as_bool() { MF_CHECKED } else { 0 };
             if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU {
-                let submenu = Self::read(&item.Children()?)?;
+                let mut submenu = Self::read(&item.Children()?)?;
                 check(AppendMenuW(
                     self.handle,
                     flags | MF_POPUP,
@@ -65,10 +67,12 @@ impl Menu {
                 if submenu.inspect.is_some() {
                     self.inspect = submenu.inspect;
                 }
+                self.commands.extend(std::mem::take(&mut submenu.commands));
                 std::mem::forget(submenu); // The parent now owns the appended submenu.
             } else {
                 let mut command = 0;
                 item.CommandId(&mut command)?;
+                self.commands.insert(command as u32);
                 check(AppendMenuW(
                     self.handle,
                     flags,
@@ -83,6 +87,43 @@ impl Menu {
             }
             Ok(())
         }
+    }
+
+    pub(super) fn prepend_annotation(&self, label: &str, enabled: bool) -> Result<u32> {
+        // Allocate outside ALL original commands, including submenu commands. This ID is never
+        // passed to WebView2's SelectedCommandId; the original IDs stay completely unchanged.
+        let command = (1..i32::MAX as u32)
+            .find(|id| !self.commands.contains(id))
+            .ok_or_else(Error::from_win32)?;
+        let text: Vec<u16> = label
+            .replace('&', "&&")
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
+        // SAFETY: The uniquely owned popup is live on the UI thread; InsertMenuW copies the label.
+        unsafe {
+            let flags = MF_BYPOSITION | MF_STRING | if enabled { 0 } else { MF_GRAYED };
+            check(InsertMenuW(
+                self.handle,
+                0,
+                flags,
+                command as usize,
+                text.as_ptr(),
+            ))?;
+            if let Err(error) = check(InsertMenuW(
+                self.handle,
+                1,
+                MF_BYPOSITION | MF_SEPARATOR,
+                0,
+                std::ptr::null(),
+            )) {
+                if DeleteMenu(self.handle, 0, MF_BYPOSITION) == 0 {
+                    eprintln!("Browser annotation menu rollback failed");
+                }
+                return Err(error);
+            }
+        }
+        Ok(command)
     }
 
     pub(super) fn show(&self, owner: HWND, point: POINT) -> Result<u32> {

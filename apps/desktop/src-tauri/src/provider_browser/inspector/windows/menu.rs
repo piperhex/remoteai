@@ -4,6 +4,7 @@ mod deferred;
 pub(crate) mod fixture;
 mod popup;
 mod position;
+use crate::provider_browser::annotation::{self, Binding};
 use tauri::Manager;
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler,
@@ -45,9 +46,9 @@ fn context_menu(
     args: &ICoreWebView2ContextMenuRequestedEventArgs,
     target: &(tauri::AppHandle, String),
     point: windows_sys::Win32::Foundation::POINT,
-) -> windows::core::Result<()> {
+) -> windows::core::Result<Option<Binding>> {
     let Some(view) = target.0.get_webview(&target.1) else {
-        return Ok(());
+        return Ok(None);
     };
     let owner = view
         .window()
@@ -57,10 +58,19 @@ fn context_menu(
     // supplies keyboard navigation and touch-invoked menu interaction; no Rust locks are held.
     unsafe {
         let menu = popup::Menu::read(&args.MenuItems()?)?;
+        let binding = annotation::current(&target.1);
+        let annotation_id = binding.as_ref().and_then(|binding| {
+            menu.prepend_annotation(&binding.label, binding.enabled)
+                .map_err(|error| eprintln!("Browser annotation menu unavailable: {error}"))
+                .ok()
+        });
         let selection = menu.show(owner.0, point)?;
         args.SetHandled(true)?;
         if selection == 0 {
-            return Ok(());
+            return Ok(None);
+        }
+        if Some(selection) == annotation_id {
+            return Ok(binding.filter(|binding| binding.enabled));
         }
         if Some(selection) == menu.inspect {
             let mut process = 0;
@@ -72,7 +82,7 @@ fn context_menu(
             args.SetSelectedCommandId(selection as i32)?;
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn install_shortcuts(

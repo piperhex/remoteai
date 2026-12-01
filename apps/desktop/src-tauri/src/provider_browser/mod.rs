@@ -1,4 +1,5 @@
 //! Unprivileged browser tabs hosted inside the Provider list window.
+pub(crate) mod annotation;
 pub(crate) mod assistant;
 pub(crate) mod automation;
 #[cfg(windows)]
