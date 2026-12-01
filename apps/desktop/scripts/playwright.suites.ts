@@ -24,6 +24,7 @@ import directorySuite from './playwright.directory.config';
 import downloadsSuite from './playwright.downloads.config';
 import filePreviewSuite from './playwright.file-preview.config';
 import fontSizeSuite from './playwright.font-size.config';
+import gitLoadingSuite from './playwright.git-loading.config';
 import gitUpdateSuite from './playwright.git-update.config';
 import helpSuite from './playwright.help.config';
 import hostedNotificationsSuite from './playwright.hosted-notifications.config';
@@ -59,6 +60,7 @@ import resourceNavigationSuite from './playwright.resource-navigation.config';
 import runningConversationsSuite from './playwright.running-conversations.config';
 import shortcutsSuite from './playwright.shortcuts.config';
 import sshMentionsSuite from './playwright.ssh-mentions.config';
+import storageCleanupSuite from './playwright.storage-cleanup.config';
 import streamRenderingSuite from './playwright.stream-rendering.config';
 import taskRecoverySuite from './playwright.task-recovery.config';
 import terminalPathsSuite from './playwright.terminal-paths.config';
@@ -101,6 +103,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.downloads.config.ts': downloadsSuite,
   'playwright.file-preview.config.ts': filePreviewSuite,
   'playwright.font-size.config.ts': fontSizeSuite,
+  'playwright.git-loading.config.ts': gitLoadingSuite,
   'playwright.git-update.config.ts': gitUpdateSuite,
   'playwright.help.config.ts': helpSuite,
   'playwright.hosted-notifications.config.ts': hostedNotificationsSuite,
@@ -136,6 +139,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.running-conversations.config.ts': runningConversationsSuite,
   'playwright.shortcuts.config.ts': shortcutsSuite,
   'playwright.ssh-mentions.config.ts': sshMentionsSuite,
+  'playwright.storage-cleanup.config.ts': storageCleanupSuite,
   'playwright.stream-rendering.config.ts': streamRenderingSuite,
   'playwright.task-recovery.config.ts': taskRecoverySuite,
   'playwright.terminal-paths.config.ts': terminalPathsSuite,
@@ -153,5 +157,6 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
 };
 
 export const specializedPatterns = Object.values(specializedSuites)
-  .filter(config => config.testDir === '../e2e')
+  // Filtered suites own only part of a file; keep its remaining scenarios in chat.
+  .filter(config => config.testDir === '../e2e' && !config.grep && !config.grepInvert)
   .flatMap(config => config.testMatch ? [config.testMatch].flat() : []);
