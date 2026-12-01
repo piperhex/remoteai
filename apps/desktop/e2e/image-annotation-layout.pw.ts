@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { verifyImageEditorLayout } from '../../../shared/testing/imageEditorLayout.mts';
 
 for (const mode of ['local', 'remote']) for (const fontSize of [14, 20]) {
@@ -14,6 +14,19 @@ for (const mode of ['local', 'remote']) for (const fontSize of [14, 20]) {
       await page.getByRole('button', { name: '放大查看：界面截图', exact: true }).click();
       await page.getByRole('button', { name: '标注', exact: true }).click();
     }
-    await verifyImageEditorLayout(page, info, `${mode}-${fontSize === 20 ? 'dark-large-font' : 'light-default-font'}`);
+    const label = `${mode}-${fontSize === 20 ? 'dark-large-font' : 'light-default-font'}`;
+    const editor = page.frameLocator('iframe[title="图片标注"]');
+    const canvas = editor.locator('canvas');
+    await expect(editor.locator('#done')).toBeEnabled();
+    const original = await canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL());
+    await editor.getByRole('button', { name: '裁剪', exact: true }).click();
+    await expect(editor.getByRole('button', { name: '放大图片', exact: true })).toBeDisabled();
+    await editor.locator('[data-crop-handle="e"]').press('Shift+ArrowLeft');
+    await page.screenshot({ path: info.outputPath(`${label}-crop.png`) });
+    await editor.getByRole('button', { name: '完成裁剪', exact: true }).click();
+    expect(await canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL())).not.toBe(original);
+    await editor.getByRole('button', { name: '撤销', exact: true }).click();
+    expect(await canvas.evaluate((node: HTMLCanvasElement) => node.toDataURL())).toBe(original);
+    await verifyImageEditorLayout(page, info, label);
   });
 }
