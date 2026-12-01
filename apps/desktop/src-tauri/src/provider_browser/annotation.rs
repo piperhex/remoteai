@@ -12,6 +12,13 @@ const MAX_MENU_LABEL_BYTES: usize = 256;
 pub(crate) struct Binding {
     pub token: uuid::Uuid,
     pub label: String,
+    #[cfg_attr(
+        not(windows),
+        expect(
+            dead_code,
+            reason = "Only the WebView2 native menu reads this required IPC field"
+        )
+    )]
     pub enabled: bool,
 }
 
