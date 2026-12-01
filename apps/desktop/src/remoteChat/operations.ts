@@ -250,6 +250,7 @@ export class ChatOperations {
     if (request.method === 'request') {
       const body = object(request.body);
       if (body.operation === 'claudeAccounts') return invoke('claude_account_request', { request: body.request });
+      if (body.operation === 'antigravityAccounts') return invoke('antigravity_account_request', { request: body.request });
       if (body.operation === 'cliGui') {
         const result = await invoke<unknown>('cli_gui_request', { request: body.request });
         if (result && typeof result === 'object' && 'checkpoint' in result) {
