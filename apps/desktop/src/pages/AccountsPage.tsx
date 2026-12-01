@@ -9,6 +9,9 @@ import type {
 import { AccountTable } from "../components/accounts/AccountTable";
 import { AddOfficialAccountButton } from "../../../../shared/accounts/AddOfficialAccountButton";
 import type { OfficialAccountSource } from "../../../../shared/accounts/source";
+import { AntigravityAccountsPanel } from "../../../../shared/accounts/AntigravityAccountsPanel";
+import { localAntigravityAccounts } from "../../../../shared/accounts/antigravityAccounts";
+import { hasLocalBackend } from "../../../../shared/platform/localBackend";
 
 export function AccountsPage({
   active,
@@ -113,6 +116,8 @@ export function AccountsPage({
       </div>
     );
   }
+  const antigravity = <AntigravityAccountsPanel transport={localAntigravityAccounts}
+    ready={active && hasLocalBackend} privacyMode={privacyMode} revision={providers} />;
   if (!accounts.length) {
     return (
       <div className="accounts-page">
@@ -121,11 +126,13 @@ export function AccountsPage({
           <p>{t("accounts.empty.description")}</p>
           <AddOfficialAccountButton label={t("accounts.empty.addFirst")} onSelect={onAdd} />
         </div>
+        {antigravity}
       </div>
     );
   }
   return (
     <div className={`accounts-page${displayMode === "table" ? " accounts-table-page" : ""}`}>
+      {antigravity}
       <AccountTable active={active} accounts={accounts} accountGroups={accountGroups}
         proxySpeedControl={proxySpeedControl}
         providers={providers} busyAccountId={busyAccountId}

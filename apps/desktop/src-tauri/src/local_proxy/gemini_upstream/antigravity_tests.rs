@@ -1,0 +1,107 @@
+use super::*;
+use std::{io::Read, thread, time::Duration};
+use tiny_http::{Header, Response, Server};
+
+#[test]
+fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() {
+    for streaming in [false, true] {
+        let server = Server::http("127.0.0.1:0").unwrap();
+        let base = format!("http://{}", server.server_addr());
+        let worker = thread::spawn(move || {
+            let mut request = server
+                .recv_timeout(Duration::from_secs(5))
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                request.url(),
+                if streaming {
+                    "/v1internal:streamGenerateContent?alt=sse"
+                } else {
+                    "/v1internal:generateContent"
+                }
+            );
+            let authorization = request
+                .headers()
+                .iter()
+                .find(|header| header.field.equiv("Authorization"))
+                .unwrap();
+            assert_eq!(authorization.value.as_str(), "Bearer private-access");
+            assert!(!request
+                .headers()
+                .iter()
+                .any(|header| header.field.equiv("x-goog-api-key")));
+            let body: Value = serde_json::from_reader(request.as_reader()).unwrap();
+            assert_eq!(body["project"], "project-1");
+            assert_eq!(body["model"], "claude-test");
+            assert_eq!(
+                body["request"]["tools"][0]["functionDeclarations"][0]["parameters"]["type"],
+                "object"
+            );
+            let value = json!({"response":{"candidates":[{"content":{"parts":[
+                {"functionCall":{"name":"read_file","args":{"path":"README.md"}},"thoughtSignature":"signed"}
+            ]},"finishReason":"STOP"}], "usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":4}}});
+            let body = if streaming {
+                format!("data: {value}\n\n")
+            } else {
+                value.to_string()
+            };
+            request
+                .respond(
+                    Response::from_string(body).with_header(
+                        Header::from_bytes(
+                            "Content-Type",
+                            if streaming {
+                                "text/event-stream"
+                            } else {
+                                "application/json"
+                            },
+                        )
+                        .unwrap(),
+                    ),
+                )
+                .unwrap();
+        });
+        let input = json!({"model":"claude-test", "input":"read", "stream":streaming,
+            "tools":[{"type":"function","name":"read_file","parameters":{"type":"object"}}]});
+        let mut context = super::super::tests::context(&input);
+        context.streaming = streaming;
+        let body = super::super::request::convert(&input, &context).unwrap();
+        let credentials = Credentials {
+            access_token: "private-access".into(),
+            refresh_token: "private-refresh".into(),
+            expires_at: 0,
+            project: "project-1".into(),
+            tier: "free-tier".into(),
+        };
+        let response = send_to(&body, &credentials, &context, &base).unwrap();
+        let payload = super::super::framing::receive(response, context, None).unwrap();
+        // Both Claude CLI and the Gemini CLI adapter consume the Messages protocol.
+        let payload =
+            super::super::super::convert_responses_payload(payload, streaming, "claude-test")
+                .unwrap();
+        let text = match payload.body {
+            super::super::super::UpstreamBody::Buffered(bytes) => String::from_utf8(bytes).unwrap(),
+            super::super::super::UpstreamBody::Streaming(mut reader) => {
+                let mut text = String::new();
+                reader.read_to_string(&mut text).unwrap();
+                text
+            }
+        };
+        assert!(text.contains("read_file"), "{text}");
+        assert!(text.contains("tool_use"), "{text}");
+        assert!(text.contains("README.md"), "{text}");
+        assert!(text.contains("input_tokens"), "{text}");
+        assert!(!text.contains("private-access"));
+        worker.join().unwrap();
+    }
+}
+
+#[test]
+fn antigravity_envelope_does_not_mutate_input_and_preserves_top_level_errors() {
+    let input =
+        json!({"contents":[{"role":"model","parts":[{"thoughtSignature":"proof","text":""}]}]});
+    let wrapped = envelope(&input, "gemini-test", "project");
+    assert_eq!(wrapped["request"], input);
+    let error = json!({"response":{},"error":{"code":403}});
+    assert_eq!(unwrap(&error), &error);
+}

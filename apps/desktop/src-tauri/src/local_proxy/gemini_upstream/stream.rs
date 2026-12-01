@@ -43,7 +43,7 @@ impl<R: BufRead> GenerateContentReader<R> {
             .map_err(|error| io::Error::other(RequestError::json(Stage::Gemini, &error)))?;
         let delta = self
             .state
-            .observe(&value)
+            .observe(super::antigravity::unwrap(&value))
             .map_err(|error| io::Error::other(error.detail()))?;
         self.emit(json!({ "choices": [{ "index": 0, "delta": delta }], "usage": response::usage(&self.state.usage) }));
         Ok(())

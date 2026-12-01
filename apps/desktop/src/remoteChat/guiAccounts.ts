@@ -7,6 +7,7 @@ import { providerWebsiteOrigin } from '../../../../shared/provider-market/provid
 import { switchGuiAccount } from '../pages/codexGui/session';
 import { uiText } from "../../../../shared/localization/uiText";
 import { accountSource, accountSourceLabel } from '../../../../shared/accounts/source';
+import { isAntigravityAccountId } from '../../../../shared/accounts/antigravityAccounts';
 import type { GuiEngine } from '../../../../shared/cli-gui/types';
 
 function remainingPercent(value: number | undefined) {
@@ -48,7 +49,8 @@ export async function readGuiAccounts(): Promise<GuiAccountsSnapshot> {
       })),
       ...providers.map((provider) => ({
         kind: 'provider' as const, id: provider.id, name: provider.name,
-        detail: guiAccountBalances.detail(provider), searchDetail: provider.model, available: true,
+        detail: isAntigravityAccountId(provider.id) ? provider.model : guiAccountBalances.detail(provider),
+        searchDetail: provider.model, available: true,
         websiteUrl: providerWebsiteOrigin(provider),
       })),
       ...(aggregates ?? []).map((aggregate) => ({

@@ -16,7 +16,8 @@ import { readGuiAccounts, selectGuiAccount } from '../src/remoteChat/guiAccounts
 import { ProxyAccountPicker } from '../src/pages/codexGui/ProxyAccountPicker';
 import { useGuiAccountSelection } from '../src/pages/codexGui/useGuiAccountSelection';
 import { invoke } from '../src/api/backend';
-import type { Account } from '../src/types';
+import type { Account, Provider } from '../src/types';
+import { localAntigravityAccounts } from '../../../shared/accounts/antigravityAccounts';
 import 'antd/dist/reset.css';
 import '../src/styles.css';
 
@@ -31,7 +32,8 @@ const noop = () => {};
 const device = { deviceId: 'test-computer', name: '工作电脑', platform: 'windows', online: true };
 const computers = { current: mode === 'local' ? null : device, devices: [device],
   authenticated: true, loading: false, error: '', refresh: noop, choose: noop, login: noop };
-const client = { read: readGuiAccounts, select: selectGuiAccount, subscribe: (listener: () => void) => {
+const client = { antigravity: localAntigravityAccounts,
+  read: readGuiAccounts, select: selectGuiAccount, subscribe: (listener: () => void) => {
   const stop = subscribeGuiEvent<{ method: string }>('codex-gui-event', event => {
     if (event.method === 'claudeAccounts/changed') listener();
   });
@@ -42,8 +44,10 @@ const transport: CliTransport = { request: request => invoke('cli_gui_request', 
 
 function LocalPicker() {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [providers, setProviders] = useState<Provider[]>([]);
   useEffect(() => { void invoke<Account[]>('list_accounts').then(setAccounts); }, []);
-  const selection = useGuiAccountSelection({ active: true, accounts, providers: [] });
+  useEffect(() => { void invoke<Provider[]>('list_providers').then(setProviders); }, []);
+  const selection = useGuiAccountSelection({ active: true, accounts, providers });
   return <ProxyAccountPicker active computers={computers} privacyMode={false} accounts={selection.accounts}
     providers={selection.providers} aggregateApis={selection.aggregateApis} busy={false}
     loading={selection.loading} onSwitchAccount={selection.switchAccount} onSwitchProvider={selection.switchProvider} />;

@@ -12,6 +12,9 @@ pub(crate) fn switch_provider_blocking<R: Runtime>(
     app: tauri::AppHandle<R>,
     id: String,
 ) -> Result<(), String> {
+    if crate::antigravity_accounts::is_id(&id) {
+        return Err("client.antigravity.managedAccount".into());
+    }
     let paths = resolve_paths(&app)?;
     let provider = read_provider(&paths, &id)?;
     activate_provider_profile(&app, &paths, &provider)
@@ -415,6 +418,9 @@ pub(crate) fn delete_provider<R: Runtime>(
     app: tauri::AppHandle<R>,
     id: String,
 ) -> Result<(), String> {
+    if crate::antigravity_accounts::is_id(&id) {
+        return Err("client.antigravity.managedAccount".into());
+    }
     let paths = resolve_paths(&app)?;
     validate_provider_id(&id)?;
     let original_state = try_read_state(&paths)?;

@@ -80,6 +80,26 @@ fn forward_active_request<R: Runtime>(
             })
         }
         ActiveTarget::Provider(provider) => {
+            if crate::antigravity_accounts::is_id(&provider.id) {
+                let credentials = crate::antigravity_accounts::credentials(app, &provider.id, None)
+                    .map_err(|error| error.to_string())?;
+                let first = gemini_upstream::forward_managed(
+                    gemini_upstream::ManagedRequest {
+                        method, url, headers, body: body.clone(), provider,
+                    },
+                    &credentials,
+                )?;
+                if first.status != 401 {
+                    return Ok(first);
+                }
+                let refreshed = crate::antigravity_accounts::credentials(
+                    app, &provider.id, Some(&credentials.access_token),
+                ).map_err(|error| error.to_string())?;
+                return gemini_upstream::forward_managed(
+                    gemini_upstream::ManagedRequest { method, url, headers, body, provider },
+                    &refreshed,
+                );
+            }
             if let Some(account_id) = aggregate_api::member_account_id(&provider.id) {
                 return forward_account_member(OfficialForwardRequest {
                     app, method, url, headers, body, model: &provider.model, session_id,

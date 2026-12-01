@@ -7,6 +7,7 @@ import { useCliGui } from '../../../../../shared/cli-gui/context';
 import { guiAccountSelectionForEngine, isGuiAccountSelected } from '../../../../../shared/remote-chat/guiAccounts';
 import type { GuiAccountSelection } from '../../../../../shared/remote-chat/guiAccounts';
 import { claudeAccountError } from '../../../../../shared/accounts/claudeAccounts';
+import { antigravityDisplayName } from '../../../../../shared/accounts/antigravityAccounts';
 import type { Account, AggregateApi, Provider } from "../../types";
 import { maskAccountEmail } from "../../../../../shared/accounts/privacy";
 import { GuiAccountList } from "../../../../../shared/conversation/GuiAccountList";
@@ -49,7 +50,8 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
   const account = props.accounts.find(entry => selected('account', entry.id));
   const thirdParty = Boolean(provider || aggregate);
   const email = account?.email && (props.privacyMode ? maskAccountEmail(account.email) : account.email);
-  const name = aggregate?.name || provider?.name || email || uiText("client.conversation.chooseGuiAccount");
+  const providerName = provider && antigravityDisplayName(provider.id, provider.name, props.privacyMode);
+  const name = aggregate?.name || providerName || email || uiText("client.conversation.chooseGuiAccount");
   const disabled = props.busy || props.loading || saving;
   // `official` describes account-pool provenance, not whether the account can use the official API.
   const accounts = props.accounts.map((entry) => ({
@@ -62,7 +64,8 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
     disabled: accountSource(entry) !== 'claudeCode' && !entry.localProxyCompatible,
   }));
   const providers = props.providers.map((entry) => ({
-    kind: "provider" as const, id: entry.id, name: entry.name, detail: entry.group || entry.model,
+    kind: "provider" as const, id: entry.id,
+    name: antigravityDisplayName(entry.id, entry.name, props.privacyMode), detail: entry.group || entry.model,
     websiteUrl: providerWebsiteOrigin(entry),
     selected: selected('provider', entry.id),
   }));

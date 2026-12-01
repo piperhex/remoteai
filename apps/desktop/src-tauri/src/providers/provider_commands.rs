@@ -12,7 +12,10 @@ pub(crate) fn list_providers_blocking<R: Runtime>(
 ) -> Result<Vec<ProviderSummary>, String> {
     let paths = resolve_paths(&app)?;
     let state = read_state(&paths);
-    let mut providers = list_provider_profiles(&paths)?
+    let mut profiles = list_provider_profiles(&paths)?;
+    // Managed OAuth accounts participate in Agent Hub catalogs, never in Provider sync or archives.
+    profiles.extend(crate::antigravity_accounts::providers(&paths)?);
+    let mut providers = profiles
         .into_iter()
         .map(|provider| {
             let active_in_group = state
@@ -44,6 +47,9 @@ pub(crate) fn save_provider_blocking<R: Runtime>(
     app: tauri::AppHandle<R>,
     provider: ProviderInput,
 ) -> Result<ProviderSummary, String> {
+    if provider.id.as_deref().is_some_and(crate::antigravity_accounts::is_id) {
+        return Err("client.antigravity.managedAccount".into());
+    }
     let paths = resolve_paths(&app)?;
     fs::create_dir_all(&paths.providers)
         .map_err(|error| format!("Failed to create provider store: {error}"))?;
