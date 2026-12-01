@@ -5,10 +5,12 @@ use std::{
 };
 use toml_edit::{value, Array, Table};
 
-const SKILL_NAME: &str = "codex-switch-remote-command";
-const MARKER: &str = "<!-- managed:codex-switch-remote-command -->";
+const SKILL_NAME: &str = "remoteai-remote-command";
+const MARKER: &str = "<!-- managed:remoteai-remote-command -->";
+const LEGACY_SKILL_NAME: &str = "codex-switch-remote-command";
+const LEGACY_MARKER: &str = "<!-- managed:codex-switch-remote-command -->";
 const SKILL: &str =
-    include_str!("../../resources/codex-switch-remote-command/skills/remote-command/SKILL.md");
+    include_str!("../../resources/remoteai-remote-command/skills/remote-command/SKILL.md");
 
 fn entry(home: &Path, enabled: bool) -> Result<Table> {
     let executable = std::env::current_exe().map_err(|_| RemoteError::Storage)?;
@@ -47,6 +49,46 @@ fn check_skill(home: &Path) -> Result<()> {
     match fs::read_to_string(skill_path(home)) {
         Ok(content) if content.contains(MARKER) => Ok(()),
         Ok(_) => Err(RemoteError::Conflict),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err(RemoteError::Storage),
+    }
+}
+
+fn write_skill(home: &Path) -> Result<()> {
+    check_skill(home)?;
+    let path = skill_path(home);
+    fs::create_dir_all(path.parent().ok_or(RemoteError::Storage)?)
+        .map_err(|_| RemoteError::Storage)?;
+    crate::storage::write_text_if_changed(&path, SKILL).map_err(|_| RemoteError::Storage)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)
+}
+
+/// Refresh skill files for existing grants without changing the MCP connection.
+pub(crate) fn refresh_skill(home: &Path) -> std::result::Result<(), String> {
+    let refresh = || {
+        let _guard = super::INSTALL_CHANGES
+            .lock()
+            .map_err(|_| RemoteError::Storage)?;
+        refresh_skill_at(&super::root()?, home)
+    };
+    refresh().map_err(|error: RemoteError| error.to_string())
+}
+
+fn refresh_skill_at(root: &Path, home: &Path) -> Result<()> {
+    if state::read(root, &state::home_id(home))?.is_some_and(|record| record.enabled) {
+        write_skill(home)?;
+    }
+    Ok(())
+}
+
+fn remove_managed_skill(home: &Path, name: &str, marker: &str) -> Result<()> {
+    let path = home.join("skills").join(name).join("SKILL.md");
+    match fs::read_to_string(&path) {
+        Ok(content) if content.contains(marker) => {
+            // Remove only our entry point; retain any user files beside it.
+            fs::remove_file(path).map_err(|_| RemoteError::Storage)
+        }
+        Ok(_) => Ok(()),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
         Err(_) => Err(RemoteError::Storage),
     }
@@ -97,12 +139,9 @@ fn refresh_home(root: &Path, id: &str) -> Result<()> {
     check_skill(&record.home)?;
     update(&record.home, Some(record.enabled))?;
     if record.enabled {
-        let path = skill_path(&record.home);
-        fs::create_dir_all(path.parent().ok_or(RemoteError::Storage)?)
-            .map_err(|_| RemoteError::Storage)?;
-        crate::storage::write_text_atomic(&path, SKILL).map_err(|_| RemoteError::Storage)?;
+        write_skill(&record.home)?;
     }
-    Ok(())
+    remove_managed_skill(&record.home, LEGACY_SKILL_NAME, LEGACY_MARKER)
 }
 
 pub(super) fn install(root: &Path, home: &Path) -> Result<()> {
@@ -119,9 +158,7 @@ pub(super) fn install(root: &Path, home: &Path) -> Result<()> {
         ),
     };
     state::save(root, &record)?;
-    fs::create_dir_all(home.join("skills").join(SKILL_NAME)).map_err(|_| RemoteError::Storage)?;
-    crate::storage::write_text_atomic(&skill_path(home), SKILL)
-        .map_err(|_| RemoteError::Storage)?;
+    write_skill(home)?;
     update(home, Some(true))?;
     record.enabled = true;
     state::save(root, &record)
@@ -134,10 +171,8 @@ pub(super) fn disable(root: &Path, home: &Path, remove: bool) -> Result<()> {
         state::save(root, &record)?;
     }
     update(home, if remove { None } else { Some(false) })?;
-    let skill = skill_path(home);
-    if skill.exists() && check_skill(home).is_ok() {
-        fs::remove_file(skill).map_err(|_| RemoteError::Storage)?;
-    }
+    remove_managed_skill(home, SKILL_NAME, MARKER)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)?;
     let record = state::record_path(root, &state::home_id(home))?;
     if remove && record.exists() {
         fs::remove_file(record).map_err(|_| RemoteError::Storage)?;

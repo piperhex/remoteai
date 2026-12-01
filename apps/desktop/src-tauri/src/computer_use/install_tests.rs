@@ -249,3 +249,29 @@ fn disable_and_remove_clean_up_both_managed_skill_names() {
         assert!(!legacy.exists());
     }
 }
+
+#[test]
+fn browser_catalog_refresh_migrates_without_driver_setup_or_connection_changes() {
+    let fixture = Fixture::new();
+    let home = fixture.home("home");
+    refresh_skill_at(&fixture.0, &home).unwrap();
+    assert!(!home.exists());
+    install_with(&fixture.0, &home, || Ok(())).unwrap();
+    let config = fs::read(home.join("config.toml")).unwrap();
+    let id = state::home_id(&home);
+    let record = fs::read(state::path(&fixture.0, &id).unwrap()).unwrap();
+    fs::remove_file(skill_path(&home)).unwrap();
+    let legacy = write_legacy_skill(&home, LEGACY_MARKER);
+
+    refresh_skill_at(&fixture.0, &home).unwrap();
+    assert!(skill_matches(&home));
+    assert!(!legacy.exists());
+    assert_eq!(fs::read(home.join("config.toml")).unwrap(), config);
+    assert_eq!(
+        fs::read(state::path(&fixture.0, &id).unwrap()).unwrap(),
+        record
+    );
+    disable(&fixture.0, &home, false).unwrap();
+    refresh_skill_at(&fixture.0, &home).unwrap();
+    assert!(!skill_path(&home).exists());
+}

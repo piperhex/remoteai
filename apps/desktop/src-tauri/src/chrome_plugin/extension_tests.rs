@@ -1,6 +1,34 @@
 use super::*;
 
 #[test]
+fn skill_rename_preserves_foreign_skills_and_sibling_files() {
+    let home = std::env::temp_dir().join(format!("chrome-skill-{}", uuid::Uuid::new_v4()));
+    let legacy = home.join("skills").join(LEGACY_SKILL_NAME).join("SKILL.md");
+    let current = home.join("skills").join(SKILL_NAME).join("SKILL.md");
+    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    fs::write(&legacy, LEGACY_MARKER).unwrap();
+    let notes = legacy.with_file_name("notes.md");
+    fs::write(&notes, "user notes").unwrap();
+    fs::create_dir_all(current.parent().unwrap()).unwrap();
+    fs::write(&current, "user skill").unwrap();
+    assert!(matches!(skill(&home), Err(BrowserError::Conflict)));
+    assert!(legacy.exists());
+    fs::remove_file(&current).unwrap();
+    skill(&home).unwrap();
+    assert!(fs::read_to_string(&current).unwrap().contains(MARKER));
+    assert!(!legacy.exists());
+    assert_eq!(fs::read_to_string(notes).unwrap(), "user notes");
+    fs::write(&legacy, "user legacy skill").unwrap();
+    remove_skill(&home).unwrap();
+    assert!(!current.exists());
+    assert_eq!(fs::read_to_string(&legacy).unwrap(), "user legacy skill");
+    fs::write(&legacy, LEGACY_MARKER).unwrap();
+    remove_skill(&home).unwrap();
+    assert!(!legacy.exists());
+    fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn export_publishes_a_complete_bundle_and_repairs_previous_or_missing_files() {
     let root = std::env::temp_dir().join(format!("chrome-assets-{}", uuid::Uuid::new_v4()));
     assert!(!is_current(&root).unwrap());

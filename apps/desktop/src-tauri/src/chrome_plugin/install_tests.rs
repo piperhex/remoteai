@@ -3,6 +3,33 @@ use std::path::PathBuf;
 
 struct Fixture(PathBuf);
 
+#[test]
+fn browser_catalog_refresh_preserves_legacy_plugin_identity_and_grants() {
+    let fixture = Fixture::new();
+    let home = fixture.home("home");
+    let executable = std::env::current_exe().unwrap();
+    refresh_skill_at(&fixture.0, &home).unwrap();
+    assert!(!home.join("skills").exists());
+    install_home(&fixture.0, &home, &executable, || Ok(())).unwrap();
+    let config_before = fs::read(home.join("config.toml")).unwrap();
+    let client_path = config::client_path(&fixture.0, &config::client_id(&home)).unwrap();
+    let record_before = fs::read(&client_path).unwrap();
+    let current = home.join("skills/remoteai-chrome/SKILL.md");
+    let legacy = home.join("skills/codex-switch-chrome/SKILL.md");
+    fs::remove_file(&current).unwrap();
+    fs::create_dir_all(legacy.parent().unwrap()).unwrap();
+    fs::write(&legacy, "<!-- managed:codex-switch-chrome -->").unwrap();
+    refresh_skill_at(&fixture.0, &home).unwrap();
+    assert!(current.exists());
+    assert!(!legacy.exists());
+    assert_eq!(fs::read(home.join("config.toml")).unwrap(), config_before);
+    assert_eq!(fs::read(client_path).unwrap(), record_before);
+    assert_eq!(MCP_SERVER, "codex_switch_chrome");
+    disable(&fixture.0, &home, &executable).unwrap();
+    refresh_skill_at(&fixture.0, &home).unwrap();
+    assert!(!current.exists());
+}
+
 impl Fixture {
     fn new() -> Self {
         Self(std::env::temp_dir().join(format!("csw-chrome-install-{}", uuid::Uuid::new_v4())))
@@ -40,7 +67,7 @@ fn default_installation_is_idempotent_and_preserves_explicit_disable() {
     ensure_home(&fixture.0, &home, || panic!("must not re-enable")).unwrap();
     assert!(configured(&home, false).unwrap());
     assert_eq!(fs::read(home.join("config.toml")).unwrap(), disabled_config);
-    assert!(!home.join("skills/codex-switch-chrome/SKILL.md").exists());
+    assert!(!home.join("skills/remoteai-chrome/SKILL.md").exists());
 }
 
 #[test]
@@ -82,7 +109,7 @@ fn install_disable_repair_and_remove_preserve_other_homes_and_settings() {
     let token = config::load(&fixture.0, &first_id).unwrap().token;
     disable(&fixture.0, &first, &executable).unwrap();
     assert!(config::authorize(&fixture.0, &first_id, &token).is_err());
-    assert!(!first.join("skills/codex-switch-chrome/SKILL.md").exists());
+    assert!(!first.join("skills/remoteai-chrome/SKILL.md").exists());
     install_home(&fixture.0, &first, &executable, || Ok(())).unwrap();
     assert!(config::authorize(&fixture.0, &first_id, &token).is_ok());
     remove(&fixture.0, &first).unwrap();
@@ -110,7 +137,7 @@ fn foreign_configuration_or_skill_is_never_overwritten() {
     );
     assert!(!fixture.0.join("clients").exists());
     fs::write(home.join("config.toml"), "").unwrap();
-    let skill = home.join("skills/codex-switch-chrome/SKILL.md");
+    let skill = home.join("skills/remoteai-chrome/SKILL.md");
     fs::create_dir_all(skill.parent().unwrap()).unwrap();
     fs::write(&skill, "user-owned").unwrap();
     assert!(install_home(&fixture.0, &home, &executable, || Ok(())).is_err());

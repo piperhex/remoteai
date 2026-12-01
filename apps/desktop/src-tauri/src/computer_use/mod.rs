@@ -18,6 +18,7 @@ use std::path::PathBuf;
 
 pub(crate) use automatic::{setup_gui, SetupKind};
 pub(crate) use client::ComputerSession;
+pub(crate) use install::refresh_skill;
 pub(crate) use upgrade::start;
 static CHANGES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

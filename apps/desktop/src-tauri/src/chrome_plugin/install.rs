@@ -57,6 +57,25 @@ pub(super) fn refresh_home(root: &Path, home: &Path, executable: &Path) -> Resul
     Ok(())
 }
 
+/// Refresh only skill files; retain the installed extension and its existing connection identity.
+pub(crate) fn refresh_skill(home: &Path) -> std::result::Result<(), String> {
+    let refresh = || {
+        let _guard = super::INSTALL_CHANGES
+            .lock()
+            .map_err(|_| BrowserError::Storage)?;
+        refresh_skill_at(&super::bridge_root()?, home)
+    };
+    refresh().map_err(|error: BrowserError| error.to_string())
+}
+
+fn refresh_skill_at(root: &Path, home: &Path) -> Result<()> {
+    match config::load(root, &config::client_id(home)) {
+        Ok(record) if record.enabled => extension::skill(home),
+        Ok(_) | Err(BrowserError::Disabled) => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
 fn ensure_home(root: &Path, home: &Path, prepare: impl FnOnce() -> Result<()>) -> Result<()> {
     match config::load(root, &config::client_id(home)) {
         Ok(_) => Ok(()),

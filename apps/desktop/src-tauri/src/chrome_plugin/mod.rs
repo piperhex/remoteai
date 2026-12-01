@@ -17,6 +17,7 @@ mod transport;
 use std::{path::PathBuf, sync::Mutex};
 
 pub(crate) use automatic::refresh_on_startup;
+pub(crate) use install::refresh_skill;
 static INSTALL_CHANGES: Mutex<()> = Mutex::new(());
 
 const HOST_NAME: &str = "dev.codex_switch.chrome";

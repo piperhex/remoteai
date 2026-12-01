@@ -50,12 +50,8 @@ fn startup_updates_existing_homes_without_changing_credentials_or_disabled_state
         assert!(extension::is_current(&fixture.0).unwrap());
         assert!(install::configured(&enabled, true).unwrap());
         assert!(install::configured(&disabled, false).unwrap());
-        assert!(enabled
-            .join("skills/codex-switch-chrome/SKILL.md")
-            .is_file());
-        assert!(!disabled
-            .join("skills/codex-switch-chrome/SKILL.md")
-            .exists());
+        assert!(enabled.join("skills/remoteai-chrome/SKILL.md").is_file());
+        assert!(!disabled.join("skills/remoteai-chrome/SKILL.md").exists());
         assert_eq!(
             fs::read(config::client_path(&fixture.0, &config::client_id(&enabled)).unwrap())
                 .unwrap(),

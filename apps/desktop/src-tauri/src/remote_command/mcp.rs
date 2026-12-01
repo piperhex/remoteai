@@ -6,7 +6,7 @@ use super::{
 use serde_json::{json, Value};
 use std::{io, path::Path};
 
-const TOOLS: &str = include_str!("../../resources/codex-switch-remote-command/tools.json");
+const TOOLS: &str = include_str!("../../resources/remoteai-remote-command/tools.json");
 
 pub(super) fn run(root: &Path, id: &str) -> Result<()> {
     let record = state::read(root, id)?

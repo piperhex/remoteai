@@ -75,6 +75,31 @@ pub(super) fn skill_matches(home: &Path) -> bool {
         .is_ok_and(|content| content.replace("\r\n", "\n") == SKILL.replace("\r\n", "\n"))
 }
 
+/// Browsers may refresh existing skill files without installing or elevating the driver.
+pub(crate) fn refresh_skill(home: &Path) -> std::result::Result<(), String> {
+    let refresh = || {
+        let _guard = super::CHANGES.lock().map_err(|_| ComputerError::Storage)?;
+        refresh_skill_at(&super::root()?, home)
+    };
+    refresh().map_err(|error: ComputerError| error.to_string())
+}
+
+fn refresh_skill_at(root: &Path, home: &Path) -> Result<()> {
+    if state::read(root, &state::home_id(home))?.is_some_and(|record| record.enabled) {
+        write_skill(home)?;
+    }
+    Ok(())
+}
+
+fn write_skill(home: &Path) -> Result<()> {
+    check_skill(home)?;
+    let skill = skill_path(home);
+    fs::create_dir_all(skill.parent().ok_or(ComputerError::Storage)?)
+        .map_err(|_| ComputerError::Storage)?;
+    crate::storage::write_text_if_changed(&skill, SKILL).map_err(|_| ComputerError::Storage)?;
+    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)
+}
+
 fn remove_managed_skill(home: &Path, name: &str, marker: &str) -> Result<()> {
     let path = home.join("skills").join(name).join("SKILL.md");
     match fs::read_to_string(&path) {
@@ -100,13 +125,7 @@ pub(super) fn refresh_installed(root: &Path, home: &Path) -> Result<()> {
     if !configured(home, true)? {
         update(home, Some(true))?;
     }
-    if !skill_matches(home) {
-        let skill = skill_path(home);
-        fs::create_dir_all(skill.parent().ok_or(ComputerError::Storage)?)
-            .map_err(|_| ComputerError::Storage)?;
-        crate::storage::write_text_atomic(&skill, SKILL).map_err(|_| ComputerError::Storage)?;
-    }
-    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)
+    write_skill(home)
 }
 
 pub(super) fn install(app: &tauri::AppHandle, root: &Path, home: &Path) -> Result<()> {
@@ -127,10 +146,7 @@ fn install_with(root: &Path, home: &Path, prepare: impl FnOnce() -> Result<()>) 
     };
     state::save(root, &record)?;
     prepare()?;
-    let skill = skill_path(home);
-    fs::create_dir_all(home.join("skills").join(SKILL_NAME)).map_err(|_| ComputerError::Storage)?;
-    crate::storage::write_text_atomic(&skill, SKILL).map_err(|_| ComputerError::Storage)?;
-    remove_managed_skill(home, LEGACY_SKILL_NAME, LEGACY_MARKER)?;
+    write_skill(home)?;
     update(home, Some(true))?;
     record.enabled = true;
     record.version = VERSION.to_owned();
