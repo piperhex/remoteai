@@ -1,7 +1,7 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { remoteErrorText } from "../../../../../shared/localization/errors";
-import { Button, Dropdown } from "antd";
-import { ArrowDown, ArrowUp, CornerDownRight, MoreHorizontal, Trash2 } from "lucide-react";
+import { Button } from "antd";
+import { ArrowDown, ArrowUp, CornerDownRight, Pencil, Trash2 } from "lucide-react";
 import type { QueuedMessage } from "../../../../../shared/conversation/types";
 import type { MessageQueue } from "./messageQueue";
 import styles from "./QueuedMessages.module.less";
@@ -39,11 +39,9 @@ function QueueItem({ item, context, canMoveUp, canMoveDown }: QueueItemProps) {
         onClick={() => void queue.steer(threadId, item.id)}>{uiText("client.conversation.moveDirection")}</Button>
       <Button type="text" size="small" aria-label={uiText("client.chat.deleteQueuedMessage")} icon={<Trash2 size={14} />}
         disabled={item.busy} onClick={() => queue.remove(threadId, item.id)} />
-      <Dropdown trigger={["click"]} menu={{ items: [{ key: "edit", label: uiText("client.chat.edit.051836") }],
-        onClick: () => onEdit(item.id) }} overlayStyle={{ maxWidth: 400 }}>
-        <Button type="text" size="small" aria-label={uiText("client.conversation.queuedMessageOptions")} icon={<MoreHorizontal size={16} />}
-          disabled={item.busy || editDisabled} />
-      </Dropdown>
+      <Button type="text" size="small" aria-label={uiText("client.chat.editQueuedMessage")}
+        title={uiText("client.chat.edit.051836")} icon={<Pencil size={14} />}
+        disabled={item.busy || editDisabled} onClick={() => onEdit(item.id)} />
     </div>
     {item.error && <div role="status" style={{ maxWidth: 400, whiteSpace: 'normal' }}>{remoteErrorText(item.error)}</div>}
   </li>;
