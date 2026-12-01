@@ -55,7 +55,12 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
       }
       if (command === "codex_gui_queue_read") result = queue;
       if (command === "codex_gui_queue_save") {
+        if (args.snapshot.revision !== queue.revision) {
+          await route.fulfill({ json: { ok: false, error: '待发送消息已在另一窗口更新，请重新打开聊天。' } });
+          return;
+        }
         queue = { ...args.snapshot, revision: queue.revision + 1 };
+        events.push({ name: 'codex-gui-queue-changed', payload: queue.revision });
         result = queue;
       }
       if (command === "codex_gui_model_settings") {
@@ -87,7 +92,7 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
         if (["read", "resume", "start"].includes(String(request.operation))) {
           data = { thread: thread(String(request.threadId ?? "created")) };
         }
-        if (request.operation === "send") {
+        if (request.operation === "send" || request.operation === 'sendBatch') {
           sends.push(request); data = { turn: { id: "reply", status: "completed", items: [] } };
         }
         if (request.operation === "steer") sends.push(request);
@@ -101,6 +106,10 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
     });
   }
   return { attach, sends, saved, contextDefaults, contextOverrides, queue: () => queue,
+    updateQueue: (threads: QueueSnapshot['threads'], notify = true) => {
+      queue = { revision: queue.revision + 1, threads: structuredClone(threads) };
+      if (notify) events.push({ name: 'codex-gui-queue-changed', payload: queue.revision });
+    },
     availableModels: (ids?: string[]) => { availableModels = ids; },
     contextUsage: (threadId: string, tokenUsage: ThreadTokenUsage) => events.push({ name: 'codex-gui-event',
       payload: { method: 'thread/tokenUsage/updated', params: { threadId, tokenUsage } } }),

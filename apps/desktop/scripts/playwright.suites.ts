@@ -24,6 +24,7 @@ import directorySuite from './playwright.directory.config';
 import downloadsSuite from './playwright.downloads.config';
 import filePreviewSuite from './playwright.file-preview.config';
 import fontSizeSuite from './playwright.font-size.config';
+import gitLoadingSuite from './playwright.git-loading.config';
 import gitUpdateSuite from './playwright.git-update.config';
 import helpSuite from './playwright.help.config';
 import hostedNotificationsSuite from './playwright.hosted-notifications.config';
@@ -102,6 +103,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.downloads.config.ts': downloadsSuite,
   'playwright.file-preview.config.ts': filePreviewSuite,
   'playwright.font-size.config.ts': fontSizeSuite,
+  'playwright.git-loading.config.ts': gitLoadingSuite,
   'playwright.git-update.config.ts': gitUpdateSuite,
   'playwright.help.config.ts': helpSuite,
   'playwright.hosted-notifications.config.ts': hostedNotificationsSuite,
@@ -155,5 +157,6 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
 };
 
 export const specializedPatterns = Object.values(specializedSuites)
-  .filter(config => config.testDir === '../e2e')
+  // Filtered suites own only part of a file; keep its remaining scenarios in chat.
+  .filter(config => config.testDir === '../e2e' && !config.grep && !config.grepInvert)
   .flatMap(config => config.testMatch ? [config.testMatch].flat() : []);

@@ -76,6 +76,7 @@ const ScheduledTasksPage = lazy(() => import("./codexGui/scheduledTasks/Schedule
 const TerminalPanel = lazy(() => import("../../../../shared/terminal/views/TerminalPanel"));
 
 type CodexGuiPageProps = {
+  acceptBrowserAnnotation?: boolean;
   active: boolean; accountPicker: ReactNode; providers: Provider[]; aggregateApis: AggregateApi[];
   windowControls?: ReactNode; plugins: Omit<SkillsMarketPageProps, "active">;
   hostPicker?: ReactNode; accountRequired?: boolean;
@@ -96,7 +97,7 @@ export function CodexGuiPage(props: CodexGuiPageProps) {
   </CliGuiProvider>;
 }
 
-function Workspace({ active, accountPicker, windowControls, plugins, hostPicker, notificationTarget, syncComputers,
+function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowControls, plugins, hostPicker, notificationTarget, syncComputers,
   focused, onToggleFocus, accountRequired = false }: CodexGuiPageProps & GuiFocusMode) {
   const language = useGuiLanguage();
   const cli = useCliGui();
@@ -106,7 +107,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
   const [controller] = useState(getGuiController);
   const [view, setView] = useState<GuiView>("conversation");
   const external = Boolean(cli && cli.state.engine !== 'codex' && view === 'conversation');
-  const { state, visible } = useVisibleGuiState(controller, active);
+  const { state, visible } = useVisibleGuiState(controller, active, acceptBrowserAnnotation);
   const conversationActive = visible && view === "conversation" && !external;
   const { usage } = useUsageStatus(visible);
   useConversationReadState(conversationActive, controller);
@@ -127,9 +128,9 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
   useTitleSettings(active, controller.titles.settings);
   useEffect(() => {
     if (isDesktopApp || !installer.version) return;
-    if (active) void controller.connect();
+    if (active || acceptBrowserAnnotation) void controller.connect();
     else controller.suspend();
-  }, [active, controller, installer.version]);
+  }, [active, acceptBrowserAnnotation, controller, installer.version]);
   const current = state.selected ? state.conversations[state.selected] : undefined;
   const thread = current?.thread ?? state.threads.find((entry) => entry.id === state.selected);
   const project = state.selected
@@ -156,7 +157,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
     <TerminalWorkspaceProvider panel={hasLocalBackend ? terminal : undefined}>
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={external ? `cli:${cli?.state.engine}:${cli?.state.selected?.id ?? 'draft'}` : state.selected}>
-    <ChatFileReferencesProvider><ImageAnnotationsProvider>
+    <ChatFileReferencesProvider><ImageAnnotationsProvider shareWithParent={acceptBrowserAnnotation}>
     <div className={`${styles.page} ${collapsed ? styles.collapsed : ""}`}
       data-dream-skin={skinStyle ? "true" : undefined} style={skinStyle}>
     {!collapsed && <ThreadSidebar state={external ? { ...state, selected: null } : state}
@@ -200,7 +201,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
         <LocalRunningConversations state={state} visible={visible} onSelect={openTaskConversation}
           onOpen={() => setView('conversation')} />
       </header>
-      {external && cli && <CliConversationPane cwd={project} dictation={dictationClient}
+      {external && cli && <CliConversationPane cwd={project} dictation={dictationClient} acceptBrowserAnnotation={acceptBrowserAnnotation}
         active={workspaceActive} renderMessages={props => <CliLocalMessages {...props} />}
         renderComposer={props => <CliLocalComposer {...props} />}
         projectPicker={<ProjectPicker value={workspaceProject} projects={state.projects} hostPicker={hostPicker}
@@ -248,6 +249,7 @@ function Workspace({ active, accountPicker, windowControls, plugins, hostPicker,
             disabled={state.connection !== "ready" || state.sending || state.archived || Boolean(state.workspaceBusy)
               || Boolean(state.deleting) || state.compacting === state.selected} />
           <Composer ref={composer} state={state} controller={controller} active={conversationActive}
+            acceptBrowserAnnotation={acceptBrowserAnnotation && !external}
             hostPicker={hostPicker} cliVersion={installer.version} chooseAccount={accountRequired ? accounts.open : undefined} />
         </>} /></ConversationRetryProvider>}
       </div>

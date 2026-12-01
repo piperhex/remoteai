@@ -4,10 +4,13 @@ use serde::{Deserialize, Serialize};
 use std::{
     path::{Path, PathBuf},
     process::{Command, Output},
-    sync::{Arc, Mutex},
+    sync::{Arc, RwLock},
 };
 use tauri::{AppHandle, Manager, State};
 
+mod access;
+#[cfg(test)]
+mod access_tests;
 #[cfg(test)]
 #[path = "git_tests.rs"]
 mod tests;
@@ -114,9 +117,9 @@ pub(super) enum GitError {
 }
 pub(super) type Result<T> = std::result::Result<T, GitError>;
 
-/// Serializes file mutations initiated by this GUI, including undo.
+/// Reads may overlap; mutations (including undo) exclude every reader and writer.
 #[derive(Default)]
-pub(crate) struct GitState(pub(super) Arc<Mutex<()>>);
+pub(crate) struct GitState(pub(super) Arc<RwLock<()>>);
 
 #[derive(Deserialize)]
 #[serde(
@@ -157,7 +160,10 @@ struct Branch {
 }
 
 pub(super) fn command(cwd: &Path) -> Command {
-    command_options(cwd, true)
+    let mut command = command_options(cwd, true);
+    // Background reads must not refresh the index while another reader fingerprints it.
+    command.env("GIT_OPTIONAL_LOCKS", "0");
+    command
 }
 
 fn command_options(cwd: &Path, disable_hooks: bool) -> Command {
@@ -361,13 +367,17 @@ pub(crate) async fn codex_gui_git(
     let guard = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _workspace = workspace;
-        let _guard = guard.lock().map_err(|_| GitError::Operation)?;
         let storage = app
             .path()
             .app_data_dir()
             .map_err(|_| GitError::Directory)?
             .join("git-worktrees");
-        execute(request, &storage)
+        let access = if matches!(request, GitRequest::Status { .. }) {
+            access::Access::Read
+        } else {
+            access::Access::Write
+        };
+        access::with_guard(&guard, access, || execute(request, &storage))
     })
     .await
     .map_err(|_| GitError::Operation.to_string())?

@@ -9,6 +9,8 @@ mod registry;
 mod screenshot;
 #[cfg(test)]
 mod tests;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod webkit_snapshot;
 
 pub(crate) use protocol::{Action, Request};
 pub(crate) use registry::State;
@@ -30,7 +32,7 @@ pub(crate) enum Error {
     Limit,
     #[error("{0}")]
     Extensions(#[from] super::extensions::Error),
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     #[error("market.browserCaptureUnsupported")]
     CaptureUnsupported,
 }

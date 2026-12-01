@@ -4,9 +4,11 @@ mod service_manifest;
 fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         let source = "src/provider_browser/platform/mapping_domains.m";
+        let capture = "src/provider_browser/platform/page_snapshot.m";
         println!("cargo:rerun-if-changed={source}");
+        println!("cargo:rerun-if-changed={capture}");
         cc::Build::new()
-            .file(source)
+            .files([source, capture])
             .flag("-fobjc-arc")
             .compile("browser_mapping_domains");
         println!("cargo:rustc-link-lib=framework=Network");

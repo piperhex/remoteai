@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { longPress } from './project-browser-touch';
 
 async function localCommands(page: Page) {
   const source = await page.request.get('/src-tauri/icons/128x128.png').then(async response =>
@@ -22,6 +23,7 @@ async function localCommands(page: Page) {
       let data: unknown = { data: [], nextCursor: null };
       if (request.operation === 'list') data = { data: [thread], nextCursor: null };
       if (request.operation === 'read' || request.operation === 'resume') data = { thread };
+      if (request.operation === 'recoveryList') data = { batchId: '', candidates: [] };
       if (request.operation === 'goals') data = { goals: [] };
       if (request.operation === 'models') data = { data: [{ id: 'test', model: 'test', displayName: 'GPT-6',
         isDefault: true, defaultReasoningEffort: 'high',
@@ -112,4 +114,64 @@ for (const mode of ['local', 'remote', 'web']) {
         expect((await sent())[0]).toMatchObject({ text: '请查看我圈出的内容', images: [existing, edited] });
       });
   }
+}
+
+for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
+  test(`${mode}: browser screenshot is annotated and appended to the selected draft`, async ({ page }, info) => {
+    const mobile = mode === 'mobile-web';
+    await page.setViewportSize({ width: mobile ? 390 : 1280, height: mobile ? 844 : 800 });
+    await page.route('https://fonts.googleapis.com/**', route => route.abort());
+    const local = mode === 'local' ? await localCommands(page) : null;
+    await page.goto(local ? '/e2e/gui-features-harness.html?browserAnnotation'
+      : `/e2e/image-preview-annotation-harness.html?browserAnnotation&mode=${mode}`);
+    if (local) {
+      const expand = page.getByRole('button', { name: '展开对话列表', exact: true });
+      if (await expand.isVisible()) await expand.click();
+      await page.getByRole('button', { name: '图片标注', exact: true }).click();
+    }
+    const input = page.getByRole('textbox', { name: /^(聊天)?消息$/ });
+    await input.fill('请查看我圈出的内容');
+    await page.getByRole('button', { name: '打开网页' }).click();
+    await expect(page.frameLocator('iframe[title="项目交付"]').getByText('交付清单')).toBeVisible();
+    const settings = page.getByRole('button', { name: '浏览器设置' });
+    const menu = page.locator('.browser-settings-list');
+    const editor = page.frameLocator('iframe[title="图片标注"]');
+    const open = async () => {
+      await settings.click();
+      await expect(menu.locator('button').first()).toHaveText('标注并引用');
+      await menu.getByRole('button', { name: '标注并引用' }).click();
+      await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
+    };
+    await open();
+    const source = () => editor.locator('#image-editor-config').evaluate(node => JSON.parse(node.textContent!).dataUrl);
+    const expectedSource = await source();
+    await editor.getByRole('button', { name: '取消', exact: true }).click();
+    await expect(settings).toBeVisible();
+    await page.getByRole('button', { name: '新标签页', exact: true }).click();
+    if (mobile) await page.getByRole('button', { name: /管理标签页/ }).click();
+    const tab = page.getByRole(mobile ? 'button' : 'tab', { name: '项目交付', exact: true });
+    const tabMenu = page.getByRole('menu', { name: '标签页操作' });
+    const action = tabMenu.getByRole('menuitem').last();
+    await tab.click({ button: 'right' });
+    await expect(tabMenu.getByRole('menuitem')).toHaveCount(mobile ? 2 : 6);
+    await expect(action).toHaveText('标注并引用');
+    await expect(tab).toHaveAttribute(mobile ? 'aria-pressed' : 'aria-selected', 'false');
+    await page.keyboard.press('Escape');
+    await expect(tabMenu).toBeHidden();
+    await longPress(page, tab, '标签页操作');
+    await expect(action).toHaveText('标注并引用');
+    await action.hover();
+    await page.screenshot({ animations: 'disabled', path: info.outputPath(`${mode}-menu.png`) });
+    await action.click();
+    await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
+    expect(await source() === expectedSource).toBe(true);
+    await draw(page);
+    await page.screenshot({ path: info.outputPath(`${mode}-editor.png`) });
+    await editor.getByRole('button', { name: '完成', exact: true }).click();
+    await expectDraftText(page);
+    const attachment = page.locator(local ? '[aria-label="图片附件"] img' : '.chat-attachment-preview img');
+    await expect(attachment).toHaveCount(1);
+    expect(await attachment.first().getAttribute('src')).toMatch(/^data:image\//);
+    await page.screenshot({ path: info.outputPath(`${mode}-draft.png`) });
+  });
 }

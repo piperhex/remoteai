@@ -20,7 +20,16 @@ declare global { interface Window { desktopTest: typeof desktopTest } }
 let server: Server;
 let endpoint: string;
 
-test.beforeEach(async () => {
+test.beforeEach(async ({ context }) => {
+  // This browser-hosted IPC fixture has no Rust crypto or RTC worker. Keep real encrypted
+  // messages and data channels using the shared browser cipher and Chromium's RTC peer.
+  await context.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
+    contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
+  }));
+  await context.route('**/src/nativeRtc/connection.ts*', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: 'export const createNativeRtcConnection = configuration => new RTCPeerConnection(configuration);',
+  }));
   const sessions = new ChatSessionsFixture();
   server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await once(server, 'listening');
@@ -459,6 +468,7 @@ for (const blocked of [false, true]) {
       .some(operation => operation.operation === 'guiReconnect'))).toBe(true);
     await page.getByRole('button', { name: '查看文件更改' }).click();
     const details = page.getByRole('dialog', { name: '文件更改详情' });
+    await details.locator('.ant-segmented-item-label').filter({ hasText: /^本轮修改$/ }).click();
     await expect(details).toContainText('remote edit');
     await page.getByRole('button', { name: '关闭详情抽屉' }).click();
     const summary = page.getByRole('region', { name: '本轮修改', exact: true });
@@ -482,7 +492,7 @@ for (const blocked of [false, true]) {
     await page.getByRole('button', { name: '远程 Codex CLI 更新' }).click();
     await page.getByRole('button', { name: '检查版本', exact: true }).click();
     await page.getByRole('button', { name: '更新到 0.156.0' }).click();
-    await expect(page.getByText('正在下载 Codex…')).toBeVisible();
+    await expect(page.locator('[data-install-phase="downloading"] .ant-progress-text')).toHaveText('50%');
     const beats = await page.evaluate(() => window.remoteGuiFixture.beats());
     await page.getByRole('button', { name: '远程 Codex CLI 更新' }).click();
     await page.getByRole('textbox', { name: '聊天消息', exact: true }).fill('Draft while remote tools are active');

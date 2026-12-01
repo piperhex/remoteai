@@ -9,19 +9,16 @@ use std::{
 pub(super) const RETENTION: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 const MAX_ENTRIES: usize = 100_000;
 
+#[cfg(windows)]
 fn linked(metadata: &fs::Metadata) -> bool {
-    if metadata.file_type().is_symlink() {
-        return true;
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::fs::MetadataExt;
-        const REPARSE_POINT: u32 = 0x400;
-        if metadata.file_attributes() & REPARSE_POINT != 0 {
-            return true;
-        }
-    }
-    false
+    use std::os::windows::fs::MetadataExt;
+    const REPARSE_POINT: u32 = 0x400;
+    metadata.file_type().is_symlink() || metadata.file_attributes() & REPARSE_POINT != 0
+}
+
+#[cfg(not(windows))]
+fn linked(metadata: &fs::Metadata) -> bool {
+    metadata.file_type().is_symlink()
 }
 
 /// Check every ancestor again before deletion; junctions must never expand the scope.

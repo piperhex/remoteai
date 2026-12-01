@@ -76,14 +76,23 @@ export class MessageQueue {
     this.remove(threadId, id);
     return { text: item.text, images: item.images, skills: item.skills, attachments: item.attachments };
   };
-  private markBusy = (threadId: string, ids: Set<string>, busy: boolean) => {
-    this.update(threadId, this.list(threadId).map((item) => ids.has(item.id)
-      ? { ...item, busy, ...(busy ? { error: undefined } : {}) } : item));
+  private claim = (threadId: string, ids: Set<string>) => {
+    const messages = this.list(threadId).map((item) => ids.has(item.id)
+      ? { ...item, busy: true, error: undefined } : item);
+    this.update(threadId, messages);
+    return messages.filter(item => ids.has(item.id));
   };
-  private fail = (threadId: string, ids: Set<string>, error: unknown, dispatched = true) => {
+  // Reconciliation replaces contested objects, invalidating only this window's pending dispatch.
+  private owns = (threadId: string, messages: QueuedMessage[]) =>
+    messages.every(message => this.list(threadId).includes(message));
+  private release = (threadId: string, messages: QueuedMessage[]) => {
+    if (!this.list(threadId).some(item => messages.includes(item))) return;
+    this.update(threadId, this.list(threadId).map(item => messages.includes(item) ? { ...item, busy: false } : item));
+  };
+  private fail = (threadId: string, messages: QueuedMessage[], error: unknown, dispatched = true) => {
     this.host.report(error);
-    this.update(threadId, this.list(threadId).map((item) => ids.has(item.id)
-      ? { ...item, needsReview: dispatched,
+    this.update(threadId, this.list(threadId).map((item) => messages.includes(item)
+      ? { ...item, busy: false, needsReview: dispatched,
         error: queueSendError(error, dispatched) } : item));
   };
   private completeSend = (threadId: string, turnId: string, messages: QueuedMessage[], userMessageIndex: number) => {
@@ -116,17 +125,20 @@ export class MessageQueue {
       || state.compacting === threadId
       || this.pending.has(threadId)
       || state.conversations[threadId]?.activeTurn || !messages.length
+      || messages.some(item => item.busy)
       || modelSelectionError(state.models, messages[0])
       || (!retry && messages.some(item => item.needsReview))) return;
     this.pending.add(threadId);
     const ids = new Set(messages.map((item) => item.id));
-    this.markBusy(threadId, ids, true);
+    const claimed = this.claim(threadId, ids);
     const currentCatalog = this.host.catalogGuard?.() ?? (() => true);
     let sent = false;
     let dispatched = false;
     try {
       await this.host.saved();
+      if (!this.owns(threadId, claimed)) return;
       if (!await this.resume(threadId, messages[0]) || !currentCatalog()) return;
+      if (!this.owns(threadId, claimed)) return;
       const thread = this.host.getSnapshot().conversations[threadId]?.thread;
       dispatched = true;
       const { turn } = await guiApi.request<{ turn: Turn }>({ operation: "sendBatch", threadId,
@@ -139,9 +151,9 @@ export class MessageQueue {
       this.completeSend(threadId, turn.id, messages, 0);
       if (thread) void this.host.generateTitle?.(thread, messages.map((message) => message.text).join('\n'));
       sent = true;
-    } catch (error) { this.fail(threadId, ids, error, dispatched); }
+    } catch (error) { this.fail(threadId, claimed, error, dispatched); }
     finally {
-      this.pending.delete(threadId); this.markBusy(threadId, ids, false);
+      this.pending.delete(threadId); this.release(threadId, claimed);
       if (!currentCatalog()) {
         const selection = this.host.selection?.(threadId);
         if (selection) this.updateSettings(threadId, selection);
@@ -161,16 +173,19 @@ export class MessageQueue {
     const ids = new Set([id]);
     const userMessageIndex = state.conversations[threadId].turns.find((turn) => turn.id === turnId)
       ?.items.filter((entry) => entry.type === "userMessage").length ?? 0;
-    this.markBusy(threadId, ids, true);
+    const claimed = this.claim(threadId, ids);
+    let dispatched = false;
     try {
       await this.host.saved();
+      if (!this.owns(threadId, claimed)) return;
+      dispatched = true;
       await guiApi.request({ operation: "steer", threadId, turnId,
         ...(item.transferMode ? { transferMode: item.transferMode } : {}),
         text: item.text, images: item.images, skills: item.skills,
         ...(item.attachments?.length ? { attachments: item.attachments } : {}) });
       this.completeSend(threadId, turnId, [item], userMessageIndex);
-    } catch (error) { this.fail(threadId, ids, error); }
-    finally { this.pending.delete(threadId); this.markBusy(threadId, ids, false); }
+    } catch (error) { this.fail(threadId, claimed, error, dispatched); }
+    finally { this.pending.delete(threadId); this.release(threadId, claimed); }
     void this.flush(threadId);
   };
 }

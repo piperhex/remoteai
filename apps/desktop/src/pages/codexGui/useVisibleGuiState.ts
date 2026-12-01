@@ -8,9 +8,9 @@ const subscribeVisibility = (listener: () => void) => {
 const isVisible = () => document.visibilityState !== 'hidden';
 
 /** Suspend presentation only; the shared controller, queue and remote host continue receiving events. */
-export function useVisibleGuiState(controller: GuiController, active: boolean) {
+export function useVisibleGuiState(controller: GuiController, active: boolean, observeDraft = false) {
   const visible = useSyncExternalStore(subscribeVisibility, isVisible);
-  const enabled = active && visible;
+  const enabled = (active || observeDraft) && visible;
   const last = useRef(controller.getSnapshot());
   const subscribe = useCallback((listener: () => void) =>
     enabled ? controller.subscribe(listener) : () => {}, [controller, enabled]);
@@ -28,5 +28,5 @@ export function useVisibleGuiState(controller: GuiController, active: boolean) {
     }
     return last.current;
   }, [controller, enabled]);
-  return { state: useSyncExternalStore(subscribe, snapshot), visible: enabled };
+  return { state: useSyncExternalStore(subscribe, snapshot), visible: active && visible };
 }

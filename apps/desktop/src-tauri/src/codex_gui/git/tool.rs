@@ -1,5 +1,8 @@
 //! Remote repository tools share the desktop mutation guard and run entirely off the UI thread.
-use super::{directory, repository, GitError, GitState, Result};
+use super::{
+    access::{self, Access},
+    directory, repository, GitError, GitState, Result,
+};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use tauri::{AppHandle, Manager, State};
@@ -34,6 +37,8 @@ mod message_transport;
 pub(crate) mod patch;
 #[cfg(test)]
 mod patch_tests;
+#[cfg(test)]
+mod performance_tests;
 pub(super) mod repositories;
 #[cfg(test)]
 mod repository_tests;
@@ -127,6 +132,33 @@ pub(crate) enum Request {
         cwd: String,
         version: String,
     },
+}
+
+impl Request {
+    pub(super) fn access(&self) -> Access {
+        match self {
+            Self::Repository { .. }
+            | Self::Changes { .. }
+            | Self::Diff { .. }
+            | Self::History { .. }
+            | Self::CommitFiles { .. }
+            | Self::Conflict { .. } => Access::Read,
+            // Preserve the network-only GitHub path: it never held the local mutation guard.
+            Self::Review {
+                request: review::Action::PullRequest | review::Action::CreatePullRequest { .. },
+                ..
+            } => Access::Unlocked,
+            Self::GenerateMessage { .. }
+            | Self::Settings { .. }
+            | Self::Review { .. }
+            | Self::Action { .. }
+            | Self::Revision { .. }
+            | Self::Commit { .. }
+            | Self::FileAction { .. }
+            | Self::ResolveConflict { .. }
+            | Self::ContinueIntegration { .. } => Access::Write,
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -274,34 +306,23 @@ pub(crate) async fn codex_gui_git_tool(
     let activity = app.state::<crate::codex_gui::GuiState>().workspaces.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let _workspace = workspace;
-        // GitHub requests do not mutate local files and must not block unrelated Git tools during network waits.
-        let needs_guard = !matches!(
-            &request,
-            Request::Review {
-                request: review::Action::PullRequest | review::Action::CreatePullRequest { .. },
-                ..
+        access::with_guard(&guard, request.access(), || {
+            let _files = file_activity::reserve(&request, &activity)?;
+            match request {
+                Request::Settings { auto_message } => {
+                    let data = app.path().app_data_dir().map_err(|_| GitError::Settings)?;
+                    settings::access(&data, auto_message).map(Response::Settings)
+                }
+                Request::Review { cwd, request } => {
+                    let data = app
+                        .path()
+                        .app_data_dir()
+                        .map_err(|_| GitError::ReviewStorage)?;
+                    review::execute(&cwd, &data, request).map(Response::Review)
+                }
+                request => execute(request),
             }
-        );
-        let _guard = if needs_guard {
-            Some(guard.lock().map_err(|_| GitError::Operation)?)
-        } else {
-            None
-        };
-        let _files = file_activity::reserve(&request, &activity)?;
-        match request {
-            Request::Settings { auto_message } => {
-                let data = app.path().app_data_dir().map_err(|_| GitError::Settings)?;
-                settings::access(&data, auto_message).map(Response::Settings)
-            }
-            Request::Review { cwd, request } => {
-                let data = app
-                    .path()
-                    .app_data_dir()
-                    .map_err(|_| GitError::ReviewStorage)?;
-                review::execute(&cwd, &data, request).map(Response::Review)
-            }
-            request => execute(request),
-        }
+        })
     })
     .await
     .map_err(|_| GitError::Operation.to_string())?

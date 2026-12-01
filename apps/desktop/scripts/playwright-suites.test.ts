@@ -20,10 +20,17 @@ it('registers every specialized entry point so chat cannot rediscover their spec
   const specs = readdirSync(new URL('../e2e/', import.meta.url)).filter(file => file.endsWith('.pw.ts'));
   for (const file of specs) {
     const owners = Object.values(specializedSuites)
-      .filter(config => config.testDir === '../e2e' && matches(config.testMatch, file));
+      .filter(config => config.testDir === '../e2e' && !config.grep && !config.grepInvert
+        && matches(config.testMatch, file));
     const inChat = matches(chat.testMatch, file) && !matches(chat.testIgnore, file);
     expect(inChat, file).toBe(owners.length === 0);
   }
+});
+
+it('keeps remote GUI scenarios in chat when a specialized suite selects only Git tests', () => {
+  expect(specializedSuites['playwright.git-loading.config.ts'].grep).toBeDefined();
+  expect(matches(chat.testMatch, 'remote-gui.pw.ts')).toBe(true);
+  expect(matches(chat.testIgnore, 'remote-gui.pw.ts')).toBe(false);
 });
 
 it('keeps one CLI server and all merged scenarios with their required timeout', () => {
@@ -43,9 +50,11 @@ it('preserves only deliberate overlaps with different fixture modes', () => {
       .map(([name]) => name);
     if (owners.length > 1) overlaps[file] = owners;
   }
-  // Image tools cover dev and production; clipboard also exercises an isolated HTTP-compatible fixture.
+  // Image/clipboard suites use distinct fixtures; remote GUI suites select different scenarios.
   expect(overlaps).toEqual({ 'image-preview-toolbar.pw.ts': [
     'playwright.image-ai.config.ts', 'playwright.image-annotation.config.ts',
+  ], 'remote-gui.pw.ts': [
+    'playwright.git-loading.config.ts', 'playwright.stream-rendering.config.ts',
   ], 'terminal-clipboard.pw.ts': [
     'playwright.clipboard-regression.config.ts', 'playwright.terminal.config.ts',
   ] });

@@ -22,7 +22,9 @@ function Harness() {
   const [open, setOpen] = useState(false);
   useGuiLanguage();
   return <ConfigProvider theme={{ algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
-    theme.compactAlgorithm], token: { motion: false } }}><ApplicationTypography>
+    theme.compactAlgorithm], token: {
+      motion: false, fontFamily: '"DM Sans", "Microsoft YaHei UI", sans-serif',
+    } }}><ApplicationTypography>
     <div className="app-shell" style={{ display: 'block', minHeight: '100vh' }}>
       <header style={{ padding: '16px 24px', borderBottom: '1px solid var(--line)' }}>
         Remote AI · {params.get('mode')}
