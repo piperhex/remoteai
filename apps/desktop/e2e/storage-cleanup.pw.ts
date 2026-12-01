@@ -46,7 +46,14 @@ for (const mode of ['local', 'remote']) for (const enlarged of [false, true]) {
       .toBe(enlarged ? '16px' : '12px');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: `../../.codex-tmp/cleanup-${mode}-${enlarged ? '20px-dark-narrow' : '14px-light'}-scan.png`, fullPage: true });
-    await page.getByRole('checkbox', { name: '过期临时文件' }).uncheck();
+    const temporary = page.getByRole('checkbox', { name: '过期临时文件' });
+    await page.getByText('过期临时文件', { exact: true }).click();
+    await expect(temporary).not.toBeChecked();
+    await temporary.focus();
+    await temporary.press('Space');
+    await expect(temporary).toBeChecked();
+    await temporary.press('Space');
+    await expect(temporary).not.toBeChecked();
     await page.getByRole('button', { name: '清理所选', exact: true }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expect(page.getByRole('dialog')).toHaveCSS('opacity', '1');
@@ -94,6 +101,13 @@ for (const enlarged of [false, true]) test(`web ${enlarged ? 'enlarged narrow da
   await expect(page.locator('.adm-toast-main')).toHaveCount(0);
   expect(await page.locator('.storage-cleanup').evaluate(element => getComputedStyle(element).fontSize))
     .toBe(enlarged ? '20px' : '14px');
+  const primaryColor = await page.locator('.storage-cleanup').evaluate(element => {
+    const style = document.createElement('span').style;
+    style.color = getComputedStyle(element).getPropertyValue('--cleanup-accent');
+    return style.color;
+  });
+  await expect(page.getByRole('button', { name: '清理所选', exact: true }))
+    .toHaveCSS('background-color', primaryColor);
   await page.screenshot({ path: `../../.codex-tmp/cleanup-web-${enlarged ? '20px-dark-narrow' : '14px-light'}-scan.png`, fullPage: true });
   await page.getByRole('button', { name: '清理所选', exact: true }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
