@@ -100,7 +100,7 @@ export default function RemoteGuiWorkspace(props: {
         <TerminalPanel panel={terminal} active={active && !syncing} api={terminalApi} notice={terminal.error}
           nativeDrop={isDesktopApp ? nativeSshDrop : undefined} />
       </Suspense>}
-      readClipboardImages={readClipboardImages}
+      readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
       nativeFileDrop={isDesktopApp ? nativeFileDrop : undefined}
       composerHeader={<RemoteGuiProject state={chat.state} controller={chat.controller} computers={computers}
         active={active} />}

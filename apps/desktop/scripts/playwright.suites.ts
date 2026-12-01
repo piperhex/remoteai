@@ -16,6 +16,7 @@ import chatSurfaceThemeSuite from './playwright.chat-surface-theme.config';
 import cliGuiSuite from './playwright.cli-gui.config';
 import clipboardHttpSuite from './playwright.clipboard-http.config';
 import clipboardRegressionSuite from './playwright.clipboard-regression.config';
+import clipboardTextSuite from './playwright.clipboard-text.config';
 import codexStatusSuite from './playwright.codex-status.config';
 import commandDetailsNavigationSuite from './playwright.command-details-navigation.config';
 import computerUseAdminSuite from './playwright.computer-use-admin.config';
@@ -98,6 +99,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.cli-gui.config.ts': cliGuiSuite,
   'playwright.clipboard-http.config.ts': clipboardHttpSuite,
   'playwright.clipboard-regression.config.ts': clipboardRegressionSuite,
+  'playwright.clipboard-text.config.ts': clipboardTextSuite,
   'playwright.codex-status.config.ts': codexStatusSuite,
   'playwright.command-details-navigation.config.ts': commandDetailsNavigationSuite,
   'playwright.computer-use-admin.config.ts': computerUseAdminSuite,
