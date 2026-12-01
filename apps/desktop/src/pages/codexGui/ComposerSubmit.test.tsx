@@ -87,6 +87,25 @@ it("changes stop to play and continues in the same conversation only once on a d
   expect(onSend).not.toHaveBeenCalled();
 });
 
+it("resends the original referenced input with both images after an immediate stop and model switch", async () => {
+  const empty: Turn = { id: "first", status: "interrupted", items: [] };
+  const input = { text: '看看图片<codex_gui_conversation_context>{"kind":"reference","id":"old","name":"参考"}'
+    + '</codex_gui_conversation_context>', skills: [], images: ["data:image/png;base64,QQ==", "data:image/png;base64,Qg=="] };
+  const original = vi.mocked(guiApi.request).getMockImplementation()!;
+  vi.mocked(guiApi.request).mockImplementation(async request =>
+    request.operation === "read" || request.operation === "resume" ? { thread: { ...thread, turns: [empty] } }
+      : original(request));
+  await act(async () => {
+    controller.acceptSentTurn(thread.id, { ...empty, status: "inProgress" }, input);
+    receive({ method: "turn/completed", params: { threadId: thread.id, turn: empty } });
+    controller.settings({ model: "next-model", effort: "low" });
+  });
+  await click();
+  const sends = vi.mocked(guiApi.request).mock.calls.map(([request]) => request).filter(r => r.operation === "send");
+  expect(sends).toEqual([expect.objectContaining({ ...input, model: "next-model", effort: "low" })]);
+  expect(button().getAttribute("aria-label")).toBe("停止生成");
+});
+
 it("sends a draft instead of a continuation and waits for attachments to finish reading", async () => {
   hasDraft = true;
   reading = true;

@@ -18,7 +18,6 @@ import { parseHistoryVersion } from '../../../../shared/remote-chat/historySync'
 import { prepareBrowserHistoryDelta } from '../../../../shared/remote-chat/browserHistory';
 import { RemoteImages } from './images';
 import { parseHistoryWindow, sliceHistory, type HistoryPage } from '../../../../shared/remote-chat/historyPage';
-import { residentHistory, residentPage } from '../../../../shared/remote-chat/client/residentHistory';
 import { getChatPolicy } from '../../../../shared/remote-chat/policy';
 import { historyNotification } from '../../../../shared/remote-chat/historyNotification';
 import { LiveHistory } from './liveHistory';
@@ -360,16 +359,16 @@ export class ChatOperations {
       });
       const current = effectiveProjectThread(this.views.deferred(owner) ? summarizeTools(thread) : thread);
       this.commandMetrics.seed(current);
-      const sliced = sliceHistory(acknowledgedMessages.merge(current),
-        page ? { start: page.start, deferProcesses: window.deferProcesses } : window);
-      const bounded = window.bounded ? residentHistory(sliced.thread, window.older)
-        : { thread: sliced.thread, cut: false };
-      const { delta, images } = await prepareBrowserHistoryDelta(bounded.thread, known);
+      const acknowledged = acknowledgedMessages.merge(current);
+      const first = acknowledged.turns?.find(turn => turn.items.length);
+      const start = !page?.hasMore && first ? { turnId: first.id, itemId: first.items[0].id } : page?.start;
+      const sliced = sliceHistory(acknowledged, page ? { start, deferProcesses: window.deferProcesses } : window);
+      const { delta, images, page: sentPage, cut } = await prepareBrowserHistoryDelta(sliced.thread, known, window);
       this.images.rememberHistory(thread.id, images);
-      const hasMore = Boolean(page?.hasMore || sliced.page.hasMore || (bounded.cut && !window.older));
+      const hasMore = Boolean(page?.hasMore || sliced.page.hasMore || (cut && !window.older));
       return { ...delta,
-        page: { ...residentPage(bounded.thread, hasMore),
-          ...(bounded.cut && (window.older ? { hasNewer: true } : { trimmedOlder: true })) } };
+        page: { ...sentPage, hasMore: Boolean(sentPage.start && hasMore),
+          ...(cut && (window.older ? { hasNewer: true } : { trimmedOlder: true })) } };
     }
     if (request.method === 'request' && body.operation === 'historyItem') {
       const { threadId, turnId, itemId } = body;

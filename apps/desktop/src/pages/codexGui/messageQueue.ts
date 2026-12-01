@@ -4,6 +4,7 @@ import { guiApi } from "../../../../../shared/conversation/api";
 import { resumedConversationSnapshot as conversation } from './conversationSnapshot';
 import { withSentMessage } from "../../../../../shared/conversation/sentMessages";
 import { queueSendError } from "./queueSendError";
+import { continuationInputs, startWithInputs } from './interruptedInput';
 import { modelSelectionError } from "../../../../../shared/conversation/modelSelection";
 import type { GuiState, MessageInput, QueuedMessage, Settings, Thread, Turn } from "../../../../../shared/conversation/types";
 
@@ -140,16 +141,21 @@ export class MessageQueue {
       if (!await this.resume(threadId, messages[0]) || !currentCatalog()) return;
       if (!this.owns(threadId, claimed)) return;
       const thread = this.host.getSnapshot().conversations[threadId]?.thread;
+      const latest = this.host.getSnapshot().conversations[threadId]?.turns.at(-1);
+      // Two viewers can resume the same stopped turn before either receives the new lifecycle.
+      const continuation = messages.find(message => message.continueTurnId);
+      const batch = messages.filter(message => !message.continueTurnId || message === continuation
+        || message.continueTurnId !== continuation?.continueTurnId);
+      const inputs = (await Promise.all(batch.map(message => continuationInputs(threadId, latest, message)))).flat();
+      if (!this.owns(threadId, claimed) || !currentCatalog()) return;
+      if (continuation && this.host.getSnapshot().conversations[threadId]?.activeTurn) return;
       dispatched = true;
-      const { turn } = await guiApi.request<{ turn: Turn }>({ operation: "sendBatch", threadId,
-        cwd: this.host.getSnapshot().projectOverrides[threadId],
-        messages: messages.map(({ text, images, skills, attachments, transferMode }) => ({ text, images, skills,
-          ...(transferMode ? { transferMode } : {}),
-          ...(attachments?.length ? { attachments: attachments } : {}) })),
-        model: messages[0].model || undefined, effort: messages[0].effort || undefined, access: messages[0].access });
-      this.host.acceptTurn(threadId, turn);
+      const { turn } = await startWithInputs({ threadId, cwd: this.host.getSnapshot().projectOverrides[threadId],
+        model: messages[0].model || undefined, effort: messages[0].effort || undefined, access: messages[0].access },
+      inputs, true);
+      this.host.acceptTurn(threadId, withSentMessage(turn, inputs.map(input => ({ ...input, id: messages[0].id })), 0));
       this.completeSend(threadId, turn.id, messages, 0);
-      if (thread) void this.host.generateTitle?.(thread, messages.map((message) => message.text).join('\n'));
+      if (thread) void this.host.generateTitle?.(thread, inputs.map(message => message.text).join('\n'));
       sent = true;
     } catch (error) { this.fail(threadId, claimed, error, dispatched); }
     finally {
@@ -166,7 +172,7 @@ export class MessageQueue {
     const state = this.host.getSnapshot();
     const turnId = state.conversations[threadId]?.activeTurn;
     const item = this.list(threadId).find((entry) => entry.id === id);
-    if (!this.host.active() || state.connection !== "ready" || !turnId || !item || item.busy
+    if (!this.host.active() || state.connection !== "ready" || !turnId || !item || item.busy || item.continueTurnId
       || state.modelCatalogLoading || modelSelectionError(state.models, item)
       || this.pending.has(threadId)) return;
     this.pending.add(threadId);

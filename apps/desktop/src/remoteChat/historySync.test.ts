@@ -89,3 +89,21 @@ it('skips the request when the selected conversation changes during fingerprint 
   await expect(read).rejects.toThrow();
   expect(request).not.toHaveBeenCalled();
 });
+
+it('keeps a short message, both photos and a conversation reference through a bounded history refresh', async () => {
+  const images = ['A', 'B'].map(char => 'data:image/png;base64,' + char.repeat(700_000));
+  const mention = { type: 'mention', path: 'codex-thread://previous', name: 'Earlier chat' };
+  const item = { id: 'question', type: 'userMessage', content: [
+    { type: 'text', text: 'Two photos' }, ...images.map(url => ({ type: 'image', url })), mention,
+  ] };
+  const raw = { ...thread, turns: [{ ...thread.turns![0], items: [item] }] };
+  const cached = { ...thread, turns: [{ ...thread.turns![0], items: [{ id: item.id, type: item.type,
+    text: 'Two photos', deferredBody: true }] }] };
+  const reply = await prepareBrowserHistoryDelta(raw, historyVersion(cached), { bounded: true });
+  const read = applyHistoryDelta(cached, reply.delta).turns![0].items[0];
+  expect(read).toEqual({ ...item, content: [item.content[0], ...images.map(source => ({
+    type: 'image', url: 'chat-image://' + contentHash(source) })), mention] });
+  expect(reply.images.map(image => image.source)).toEqual(images);
+  expect(JSON.stringify(reply.delta).length).toBeLessThan(2000);
+  expect(reply.cut).toBe(false);
+});

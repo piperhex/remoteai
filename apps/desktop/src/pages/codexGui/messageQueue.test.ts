@@ -40,6 +40,25 @@ beforeEach(async () => {
 });
 afterEach(() => { controller.dispose(); localStorage.clear(); });
 
+it("replays the original once when two clients queue a continuation of the same empty interrupted turn", async () => {
+  const empty = { id: "live", status: "interrupted", items: [] };
+  const input = { text: "Compare the charts", images: ["data:image/png;base64,QQ=="], skills: [] };
+  controller.acceptSentTurn("one", { ...empty, status: "inProgress" }, input);
+  receive({ method: "turn/completed", params: { threadId: "one", turn: empty } });
+  const original = vi.mocked(guiApi.request).getMockImplementation()!;
+  vi.mocked(guiApi.request).mockImplementation(async request =>
+    request.operation === "read" || request.operation === "resume" ? { thread: { ...thread, turns: [empty] } }
+      : original(request));
+  const message = { text: "Continue", images: [], skills: [], continueTurnId: empty.id };
+  controller.settings({ model: "next-model", effort: "low" });
+  controller.queue.enqueue("one", message);
+  controller.queue.enqueue("one", message);
+  await controller.queue.flush("one");
+  const batch = vi.mocked(guiApi.request).mock.calls.map(([request]) => request).filter(r => r.operation === "sendBatch");
+  expect(batch).toEqual([expect.objectContaining({ messages: [input], model: "next-model" })]);
+  expect(messages()).toEqual([]);
+});
+
 it("sends immediately with all content when queuing is disabled and leaves waiting messages intact", async () => {
   await controller.send("already queued", []);
   saveMessageQueueEnabled(false);
