@@ -22,6 +22,8 @@ import 'antd/dist/reset.css';
 import { previewBrowserRequest, setPreviewFiles, previewReads } from './browser-preview-fixture';
 import { cmapPdf } from './cmap-pdf-fixture';
 import { DEFAULT_CHAT_POLICY, setChatPolicy, setChatConnectionMode } from '../../../shared/remote-chat/policy';
+import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
+import { DEFAULT_THEME_COLOR } from '../../../shared/appearance/themeColor';
 
 const params = new URLSearchParams(location.search);
 const dark = params.has('dark');
@@ -76,17 +78,21 @@ function App() {
     <ProjectBrowser client={client.projectBrowser} cwd={project} connected={connected} t={displayText}
       host={fixtureHost} onClose={() => {}} preferences={{ delay: 0, change: () => {} }} />
   </div>;
-  return <ConfigProvider theme={{ algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
+  return <ApplicationTypography><ConfigProvider theme={{ token: { colorPrimary: DEFAULT_THEME_COLOR }, algorithm: [
+    isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+    ...(mode === 'web' || mode === 'mobile' ? [] : [theme.compactAlgorithm]),
+  ] }}>
     <div style={{ height: '100dvh', background: isDark ? '#121614' : '#f5f8f6' }}>
       <ChatFileReferencesProvider><Workspace selected={null} active enabled>
         <QuoteComposer />
         <div style={{ padding: 16, display: 'flex', alignItems: 'center', gap: 16 }}>
           <span>聊天</span>
           {mode === 'local' && <LocalProjectBrowser cwd={project} active connected={connected} />}
-          {(mode === 'remote' || mode === 'web') && <ProjectBrowserButton client={client.projectBrowser}
+          {(mode === 'remote' || mode === 'web' && !params.has('webTools')) && <ProjectBrowserButton client={client.projectBrowser}
             cwd={params.get('cwd') ?? 'D:/remote'}
-            active connected={connected} />}
-          {mode === 'mobile' && <ChatTools client={client} cwd={browserRoot} active connected={connected} />}
+            active connected={connected} desktopStyle={mode === 'remote'} />}
+          {(mode === 'mobile' || params.has('webTools')) &&
+            <ChatTools client={client} cwd={browserRoot} active connected={connected} />}
           <button type="button" onClick={() => setConnected(value => !value)}>切换连接</button>
           <button type="button" onClick={() => {
             applyThemeMode(isDark ? 'light' : 'dark'); setDark(!isDark);
@@ -96,6 +102,6 @@ function App() {
         </div>
       </Workspace></ChatFileReferencesProvider>
     </div>
-  </ConfigProvider>;
+  </ConfigProvider></ApplicationTypography>;
 }
 createRoot(document.getElementById('root')!).render(<App />);
