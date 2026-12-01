@@ -12,7 +12,7 @@ const fetcher = vi.fn();
 const transport = () => import('../../../../shared/platform/localBackend');
 
 beforeEach(() => {
-  vi.resetModules(); vi.resetAllMocks(); sessionStorage.clear();
+  vi.resetModules(); vi.resetAllMocks(); sessionStorage.clear(); localStorage.clear();
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
   vi.stubGlobal('__TAURI_INTERNALS__', {});
   vi.stubGlobal('fetch', fetcher);

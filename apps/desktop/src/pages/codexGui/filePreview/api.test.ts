@@ -11,10 +11,10 @@ const data = { sessionId: "session-one", path: "C:/docs/说明.md", name: "说�
 beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks();
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
-  sessionStorage.setItem("codex-switch:hosted-web-api-key", "lan-key");
+  localStorage.setItem("codex-switch:hosted-web-api-key", "lan-key");
   vi.stubGlobal("fetch", fetchMock);
 });
-afterEach(() => { document.head.innerHTML = ""; sessionStorage.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { document.head.innerHTML = ""; localStorage.clear(); vi.unstubAllGlobals(); });
 
 it("opens and releases previews through authenticated HTTP with a browser-resolvable asset URL", async () => {
   fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, result: data })))

@@ -41,8 +41,8 @@ test('hosted account credentials isolate cached data and clearing credentials by
   await page.waitForFunction(() => !!window.dashboardQuery);
   for (const identity of ['account-a', 'account-b', '', 'account-a']) {
     const value = await page.evaluate(async identity => {
-      if (identity) sessionStorage.setItem('codex-switch:hosted-web-api-key', identity);
-      else sessionStorage.clear();
+      if (identity) localStorage.setItem('codex-switch:hosted-web-api-key', identity);
+      else { localStorage.removeItem('codex-switch:hosted-web-api-key'); localStorage.clear(); }
       return window.dashboardQuery(100, 128000);
     }, identity);
     expect(value).toMatchObject({ entries: [{ provider: identity || 'signed-out' }] });
@@ -88,14 +88,14 @@ test('does not publish or retain a response after its hosted identity changes', 
   });
   await page.goto('/e2e/token-query-harness.html?hosted');
   await page.waitForFunction(() => !!window.dashboardQuery);
-  await page.evaluate(() => sessionStorage.setItem('codex-switch:hosted-web-api-key', 'account-a'));
+  await page.evaluate(() => localStorage.setItem('codex-switch:hosted-web-api-key', 'account-a'));
   const reading = page.evaluate(() => window.dashboardQuery(100, 128000)
     .then(() => 'published', () => 'source-changed'));
   await expect.poll(() => requests).toBe(4);
-  await page.evaluate(() => sessionStorage.setItem('codex-switch:hosted-web-api-key', 'account-b'));
+  await page.evaluate(() => localStorage.setItem('codex-switch:hosted-web-api-key', 'account-b'));
   release();
   expect(await reading).toBe('source-changed');
-  await page.evaluate(() => sessionStorage.setItem('codex-switch:hosted-web-api-key', 'account-a'));
+  await page.evaluate(() => localStorage.setItem('codex-switch:hosted-web-api-key', 'account-a'));
   await page.evaluate(() => window.dashboardQuery(100, 128000));
   expect(requests).toBe(8);
 });
@@ -135,14 +135,14 @@ test('rejects an old account response after switching away and back while it is 
   });
   await page.goto('/e2e/token-query-harness.html?hosted');
   await page.waitForFunction(() => !!window.dashboardQuery);
-  await page.evaluate(() => sessionStorage.setItem('codex-switch:hosted-web-api-key', 'account-a'));
+  await page.evaluate(() => localStorage.setItem('codex-switch:hosted-web-api-key', 'account-a'));
   const old = page.evaluate(() => window.dashboardQuery(100, 128000)
     .then(() => 'published', () => 'source-changed'));
   await expect.poll(() => requests).toBe(4);
   await page.evaluate(async () => {
-    sessionStorage.setItem('codex-switch:hosted-web-api-key', 'account-b');
+    localStorage.setItem('codex-switch:hosted-web-api-key', 'account-b');
     await window.dashboardQuery(100, 128000);
-    sessionStorage.setItem('codex-switch:hosted-web-api-key', 'account-a');
+    localStorage.setItem('codex-switch:hosted-web-api-key', 'account-a');
   });
   const latest = page.evaluate(() => window.dashboardQuery(100, 128000));
   // New A waits for the old A Web Lock. Release only after its new generation has entered the service.

@@ -3,37 +3,33 @@ import {
   loadTokenUsageBreakdown, loadTokenUsageEntries,
 } from '../../api/backend';
 import { invalidateTokenQueries, readTokenQuery } from '../../../../../shared/token-usage/queryCache';
+import { readHostedWebApiKey } from '../../../../../shared/platform/hostedWebCredentials';
 
 interface Query { startTs: number; thresholdTokens: number; maxAgeMs: number }
 let previousSource: string | null = null;
 let previousCredential: string | undefined;
 let sourceGeneration = 0;
 
-function hostedCredential() {
-  try { return sessionStorage.getItem('codex-switch:hosted-web-api-key') ?? ''; }
-  catch { return ''; }
-}
-
 async function dataSource(key: string) {
   // These four datasets belong to this machine's app profile, across its Provider accounts.
   // Cloud-account official usage is deliberately loaded separately and never stored in this cache.
   if (isDesktopApp) return 'desktop-local';
   if (!isHostedWebApp) return 'preview';
-  // Hosted credentials are per tab. Never let a different authenticated source reuse another tab's result.
+  // Never let a different authenticated source reuse another credential's result.
   if (!key || !crypto.subtle) return null;
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(key));
   return `hosted:${Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')}`;
 }
 
 export async function readDashboardQuery({ startTs, thresholdTokens, maxAgeMs }: Query) {
-  const credential = isHostedWebApp ? hostedCredential() : '';
+  const credential = isHostedWebApp ? readHostedWebApiKey() : '';
   if (credential !== previousCredential) {
     previousCredential = credential;
     sourceGeneration++;
   }
   const generation = sourceGeneration;
   const currentSource = () => generation === sourceGeneration &&
-    (!isHostedWebApp || credential === hostedCredential());
+    (!isHostedWebApp || credential === readHostedWebApiKey());
   const source = await dataSource(credential).catch(() => null);
   if (!currentSource()) throw new Error('Token usage source changed during the request');
   if (source !== previousSource) {
