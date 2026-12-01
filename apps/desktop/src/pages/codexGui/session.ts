@@ -4,7 +4,7 @@ import { guiSidebar } from './sidebarBridge';
 import { hasLocalBackend, invoke } from '../../api/backend';
 import type { GuiAccountSelection } from '../../../../../shared/remote-chat/guiAccounts';
 import { modelSettingsApi } from './modelSettingsApi';
-import { queueStorage } from './queueStorage';
+import { queueStorage, watchQueueJournal } from './queueStorage';
 import { watchModelCatalog } from './modelCatalogRefresh';
 import { readGuiProviderModels } from './providerModelSource';
 import { isClaudeAccountId } from '../../../../../shared/accounts/claudeAccounts';
@@ -36,10 +36,11 @@ export function retainGuiSession() {
     current.activate();
     if (hasLocalBackend) current.modelCatalog.setProviderSource(readGuiProviderModels);
     const models = hasLocalBackend ? current.modelSettings.start(modelSettingsApi) : undefined;
+    const queue = hasLocalBackend ? watchQueueJournal(current.queueJournal, current.report) : undefined;
     const catalog = hasLocalBackend ? watchModelCatalog(current.modelCatalog, current.report) : undefined;
     const composer = guiComposer.attach(current);
     const sidebar = guiSidebar.attach(current);
-    detach = () => { models?.(); catalog?.(); composer(); sidebar(); current.dispose(); };
+    detach = () => { models?.(); queue?.(); catalog?.(); composer(); sidebar(); current.dispose(); };
   }
   return () => { if (--owners === 0) { detach?.(); detach = undefined; } };
 }

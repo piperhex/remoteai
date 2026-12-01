@@ -88,7 +88,10 @@ export class RemoteQueue {
     const controller = this.controller();
     if (controller.getSnapshot().connection !== 'ready') await controller.connect({ reuseExisting: true });
     if (controller.getSnapshot().connection !== 'ready') throw new Error('电脑暂未就绪，请稍后重试。');
-    if (body.operation === 'queueRead') return this.read();
+    if (body.operation === 'queueRead') {
+      await controller.queueJournal.synchronize();
+      return this.read();
+    }
     const threadId = identifier(body.threadId);
     if (body.operation === 'queueEnqueue') return this.enqueue(controller, threadId, body, mode);
     if (body.operation === 'queueFlush') await controller.queue.flush(threadId, true);

@@ -252,7 +252,7 @@ export class GuiController {
     this.modelCatalog.suspend();
     this.patch({ connection: "connecting", error: "" });
     try {
-      await this.queueJournal.restore();
+      await this.queueJournal.synchronize();
       if (!this.unlisten) {
         const stop = await guiApi.subscribe(this.receive);
         if (this.disposed) { stop(); return; }
@@ -334,7 +334,7 @@ export class GuiController {
     const generation = ++this.selectionGeneration;
     this.patch({ selected: id, error: "" });
     try {
-      await Promise.all([watchConversation(this, id), this.modelSettings.select(id)]);
+      await Promise.all([watchConversation(this, id), this.modelSettings.select(id), this.queueJournal.synchronize()]);
       if (generation !== this.selectionGeneration) return;
       await this.history.select(id, () => generation === this.selectionGeneration);
     }

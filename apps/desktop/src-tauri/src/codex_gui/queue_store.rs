@@ -214,9 +214,11 @@ pub(crate) async fn codex_gui_queue_save(
     app: AppHandle,
     snapshot: QueueSnapshot,
 ) -> std::result::Result<QueueSnapshot, String> {
-    access(app, Some(snapshot))
+    let saved = access(app.clone(), Some(snapshot))
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    super::web::publish(&app, "codex-gui-queue-changed", saved.revision);
+    Ok(saved)
 }
 
 #[cfg(test)]

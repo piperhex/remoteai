@@ -1,4 +1,5 @@
 import type { GuiState, QueuedMessage } from '../../../../../shared/conversation/types';
+import { mergeQueue } from './queueMerge';
 
 export interface QueueSnapshot { revision: number; threads: GuiState['queued'] }
 export interface QueueStorage {
@@ -6,10 +7,13 @@ export interface QueueStorage {
   save(snapshot: QueueSnapshot): Promise<QueueSnapshot>;
 }
 const UNCERTAIN_MESSAGE = '上次发送结果尚未确认，请查看聊天后决定是否重发。';
+const MAX_SAVE_ATTEMPTS = 3;
 
 /** Persist before acknowledging or dispatching. An interrupted dispatch requires a deliberate retry. */
 export class QueueJournal {
-  private revision = 0;
+  private snapshot: QueueSnapshot = { revision: 0, threads: {} };
+  private desired: GuiState['queued'] = {};
+  private publishing = false;
   private initialized = false;
   private loading?: Promise<void>;
   private writing: Promise<void> = Promise.resolve();
@@ -23,22 +27,60 @@ export class QueueJournal {
   private async load() {
     if (this.storage) {
       const snapshot = await this.storage.read();
-      this.revision = snapshot.revision;
+      this.snapshot = snapshot;
       const threads = Object.fromEntries(Object.entries(snapshot.threads).map(([id, messages]) => [id,
         messages.map((message): QueuedMessage => message.busy
           ? { ...message, busy: false, needsReview: true, error: UNCERTAIN_MESSAGE } : message)]));
-      this.restoreQueue(threads);
+      this.publish(threads);
     }
     this.initialized = true;
   }
   remember(threads: GuiState['queued']) {
-    if (!this.storage || !this.initialized) return;
+    if (!this.storage || !this.initialized || (this.publishing && threads === this.desired)) return;
+    this.desired = threads;
     this.writing = this.writing.then(async () => {
       try {
-        const snapshot = await this.storage!.save({ revision: this.revision, threads });
-        this.revision = snapshot.revision; this.error = undefined;
+        await this.persist();
+        this.error = undefined;
       } catch (error) { this.error = error; this.failed(error); }
     });
+  }
+  private publish(threads: GuiState['queued']) {
+    this.desired = threads;
+    this.publishing = true;
+    try { this.restoreQueue(threads); }
+    finally { this.publishing = false; }
+  }
+  async synchronize(revision?: number) {
+    await this.restore();
+    const read = this.writing.then(async () => {
+      if (!this.storage || (revision !== undefined && revision <= this.snapshot.revision)) return;
+      const latest = await this.storage.read();
+      if (latest.revision === this.snapshot.revision) return;
+      const merged = mergeQueue(this.snapshot.threads, this.desired, latest.threads);
+      this.snapshot = latest;
+      this.publish(merged);
+    });
+    this.writing = read.catch(error => { this.error = error; this.failed(error); });
+    return read;
+  }
+  private async persist() {
+    const storage = this.storage!;
+    for (let attempt = 0; attempt < MAX_SAVE_ATTEMPTS; attempt++) {
+      try {
+        this.snapshot = await storage.save({ revision: this.snapshot.revision, threads: this.desired });
+        return;
+      } catch (error) {
+        // Re-read instead of interpreting translated error text. A storage failure with an
+        // unchanged revision remains a failure; only a newer snapshot permits reconciliation.
+        const latest = await storage.read();
+        if (latest.revision === this.snapshot.revision) throw error;
+        const merged = mergeQueue(this.snapshot.threads, this.desired, latest.threads);
+        this.snapshot = latest;
+        this.publish(merged);
+        if (attempt === MAX_SAVE_ATTEMPTS - 1) throw error;
+      }
+    }
   }
   async saved() {
     await this.restore();
