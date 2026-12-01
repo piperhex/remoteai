@@ -15,7 +15,6 @@ beforeEach(() => {
   vi.resetAllMocks();
   document.head.innerHTML = '';
   localStorage.clear();
-  sessionStorage.clear();
   vi.stubGlobal('fetch', fetcher);
   Object.defineProperty(navigator, 'platform', { configurable: true, value: 'Win32' });
 });
@@ -77,7 +76,7 @@ it('retains valid desktop settings on request failures or malformed responses', 
 
 it('routes hosted requests through the authenticated local backend', async () => {
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
-  sessionStorage.setItem('codex-switch:hosted-web-api-key', 'test-key');
+  localStorage.setItem('codex-switch:hosted-web-api-key', 'test-key');
   fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, result: title })))
     .mockResolvedValueOnce(new Response(JSON.stringify({ ok: true, result: presets })));
   const { fetchCloudTitleSettings } = await import('./cloudTitleSettings');

@@ -1,7 +1,7 @@
 {
   "name": "@codex-switch/desktop",
   "private": true,
-  "version": "2.4.7",
+  "version": "2.4.8",
   "license": "Apache-2.0",
   "type": "module",
   "scripts": {
@@ -25,7 +25,8 @@
     "build:app": "node ../../scripts/build-desktop-app.mjs",
     "build:app:mac": "node ../../scripts/build-desktop-app.mjs --target universal-apple-darwin",
     "build:app:win-arm64": "node ../../scripts/build-desktop-app.mjs --target aarch64-pc-windows-msvc",
-    "test:lan-http": "node scripts/test-lan-http.mjs"
+    "test:lan-http": "node scripts/test-lan-http.mjs",
+    "test:hosted-credentials": "node scripts/test-hosted-credentials.mjs"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.4",
@@ -45,7 +46,7 @@
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0",
     "@reduxjs/toolkit": "^2.8.2",
-    "@remoteai/i18n": "0.1.56",
+    "@remoteai/i18n": "0.1.59",
     "@tauri-apps/api": "^2.8.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "@tauri-apps/plugin-opener": "^2.5.0",
@@ -59,6 +60,7 @@
     "base64-js": "1.5.1",
     "dayjs": "^1.11.21",
     "echarts": "^6.1.0",
+    "es-module-lexer": "^2.3.0",
     "html2canvas": "^1.4.1",
     "jsqr": "^1.4.0",
     "katex": "^0.16.47",
@@ -77,8 +79,7 @@
     "remark-breaks": "^4.0.0",
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
-    "zmodem.js": "^0.1.10",
-    "es-module-lexer": "^2.3.0"
+    "zmodem.js": "^0.1.10"
   },
   "devDependencies": {
     "@playwright/test": "^1.63.0",

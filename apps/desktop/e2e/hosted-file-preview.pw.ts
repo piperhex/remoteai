@@ -14,7 +14,7 @@ async function setup(page: Page, kind: FilePreviewData["kind"]) {
     image: "preview-sample.svg", video: "video-preview.mp4", audio: "sample.wav", pdf: "sample.pdf" };
   const text = kind === "markdown" ? "# 浏览器预览\n\n![相对图片](preview-sample.svg)\n\n[配置](settings.yaml#L2)"
     : "name: preview\nenabled: true\n";
-  await page.addInitScript(() => sessionStorage.setItem("codex-switch:hosted-web-api-key", "test-lan-key"));
+  await page.addInitScript(() => localStorage.setItem("codex-switch:hosted-web-api-key", "test-lan-key"));
   await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
   await page.route("**/__codex_switch__/api/invoke", async route => {
     const { command, args } = route.request().postDataJSON();

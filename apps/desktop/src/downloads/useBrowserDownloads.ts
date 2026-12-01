@@ -1,13 +1,15 @@
 import { useEffect } from 'react';
-import { isTauri } from '@tauri-apps/api/core';
+import { hasLocalBackend } from '../../../../shared/platform/localBackend';
+import { useDownloadSynchronization } from './useDownloadSynchronization';
 import { message } from 'antd';
 import { uiText } from '../../../../shared/localization/uiText';
 import { connectBrowserDownloads } from './browserDownloads';
 
 export function useBrowserDownloads() {
+  useDownloadSynchronization();
   const [messages, contextHolder] = message.useMessage();
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!hasLocalBackend) return;
     let disposed = false;
     let cleanup: (() => void) | undefined;
     void connectBrowserDownloads(notice => {

@@ -14,6 +14,7 @@ use std::{
 #[derive(Default)]
 pub(crate) struct DownloadFileState(Mutex<HashMap<String, Arc<Mutex<Download>>>>);
 pub(super) struct Download {
+    pub lease: Option<super::sessions::Lease>,
     pub directory: PathBuf,
     pub record: Option<Record>,
     pub manifest: Option<ManifestBuilder>,
@@ -39,6 +40,7 @@ impl DownloadFileState {
             return Err(DownloadError::Invalid);
         }
         let entry = Arc::new(Mutex::new(Download {
+            lease: None,
             directory,
             record,
             manifest: None,
@@ -79,6 +81,13 @@ impl DownloadFileState {
     pub(super) fn remove(&self, root: &Path, id: &str) -> Result<()> {
         let entry = self.get(root, id)?;
         let mut download = entry.lock().map_err(|_| DownloadError::Storage)?;
+        if download
+            .lease
+            .as_ref()
+            .is_some_and(super::sessions::Lease::active)
+        {
+            return Err(DownloadError::Replay);
+        }
         download.receiver = None;
         if download.directory.exists() {
             std::fs::remove_dir_all(&download.directory)?;
@@ -97,6 +106,16 @@ impl Download {
     }
     pub(super) fn put(&mut self, task: Task) -> Result<Task> {
         task.validate()?;
+        // Independent desktop and LAN observers can deliver browser progress out of order.
+        let sequence = |task: &Task| task.extra.get("browser")?.get("sequence")?.as_u64();
+        if let Some(record) = &self.record {
+            if sequence(&task)
+                .zip(sequence(&record.task))
+                .is_some_and(|(next, previous)| next < previous)
+            {
+                return Ok(record.task.clone());
+            }
+        }
         let mut record = self.record.clone().unwrap_or(Record {
             task: task.clone(),
             ranges: vec![],

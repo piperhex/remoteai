@@ -17,7 +17,7 @@ const params = new URLSearchParams(location.search);
 const dark = params.has('dark');
 setGuiLanguage('zh');
 localStorage.setItem('codex-switch:global-font-size', params.get('font') || '14');
-sessionStorage.setItem('codex-switch:hosted-web-api-key', 'hosted-terminal-smoke-test-key');
+localStorage.setItem('codex-switch:hosted-web-api-key', 'hosted-terminal-smoke-test-key');
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 
 function HostedTerminalFixture() {

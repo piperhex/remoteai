@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const fetcher = vi.fn();
 beforeEach(() => {
-  vi.resetModules(); vi.resetAllMocks(); sessionStorage.clear();
+  vi.resetModules(); vi.resetAllMocks(); localStorage.clear();
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
   vi.stubGlobal('fetch', fetcher);
 });
@@ -12,7 +12,7 @@ const transport = () => import('../../../../shared/platform/localBackend');
 const ok = () => new Response('{}');
 
 it('keeps the key on same-origin API paths and refuses redirects and external credentials', async () => {
-  sessionStorage.setItem('codex-switch:hosted-web-api-key', 'lan-key');
+  localStorage.setItem('codex-switch:hosted-web-api-key', 'lan-key');
   const { hostedFetch } = await transport();
   fetcher.mockResolvedValue(ok());
   await hostedFetch('/__codex_switch__/streams', { method: 'POST', body: '{}',

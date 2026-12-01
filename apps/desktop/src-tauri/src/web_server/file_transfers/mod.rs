@@ -8,6 +8,7 @@ use tiny_http::{Method, Request, StatusCode};
 use super::{request_header, respond_json, WebRequestSecurity};
 
 mod conversation;
+mod managed;
 mod operations;
 mod specialized;
 #[cfg(test)]
@@ -139,6 +140,9 @@ fn process(
     security: &WebRequestSecurity,
 ) -> Result<operations::TransferResult, TransferError> {
     let _permit = OperationPermit::acquire()?;
+    if matches!(route, "managed-write" | "managed-save") {
+        return managed::process(app, request, route, security);
+    }
     if let Some(route) = route.strip_prefix("specialized/") {
         return specialized::process(app, request, route, security);
     }

@@ -17,7 +17,7 @@ const market = () => import('../../../../shared/browser/extensions/market');
 beforeEach(() => {
   vi.resetModules(); vi.resetAllMocks();
   document.head.innerHTML = '';
-  sessionStorage.clear();
+  localStorage.clear();
   Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: {} });
   vi.stubGlobal('fetch', fetcher.mockRejectedValue(new TypeError('Blocked by desktop CSP')));
 });
@@ -73,7 +73,7 @@ it('cancels the caller promptly and ignores a late native response', async () =>
 it('routes hosted desktop requests through the authenticated local backend', async () => {
   Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
-  sessionStorage.setItem('codex-switch:hosted-web-api-key', 'test-key');
+  localStorage.setItem('codex-switch:hosted-web-api-key', 'test-key');
   fetcher.mockResolvedValueOnce(Response.json({ ok: true, result: encode('{"items":[]}') }));
   const { listMarket } = await market();
   expect(await listMarket('https://market.test', new AbortController().signal)).toEqual([]);

@@ -13,8 +13,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
-  sessionStorage.clear();
-  sessionStorage.setItem("codex-switch:hosted-web-api-key", "test-lan-key");
+  localStorage.clear();
+  localStorage.setItem("codex-switch:hosted-web-api-key", "test-lan-key");
   vi.stubGlobal("fetch", fetchMock);
   fetchMock.mockImplementation(async (url: string) => new Response(JSON.stringify(
     url.includes("/files/") ? { importedIds: ["imported-account"], skipped: [] } : { ok: true, result: {} },

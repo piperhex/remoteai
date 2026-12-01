@@ -9,7 +9,7 @@ const fetchMock = vi.fn();
 beforeEach(() => {
   vi.resetModules(); vi.clearAllMocks();
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
-  sessionStorage.clear(); sessionStorage.setItem('codex-switch:hosted-web-api-key', 'fixture-key');
+  localStorage.clear(); localStorage.setItem('codex-switch:hosted-web-api-key', 'fixture-key');
   vi.stubGlobal('fetch', fetchMock);
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ ok: true, result: {} })));
 });

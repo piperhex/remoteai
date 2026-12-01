@@ -1,9 +1,11 @@
-import { isDesktopApp } from '../../../../shared/platform/localBackend';
+import { isDesktopApp, isHostedWebApp } from '../../../../shared/platform/localBackend';
+import { saveHostedDownload } from './nativeSynchronization';
 import { openBrowserDownload } from '../../../../shared/downloads/openDownload';
 import type { DownloadTask } from '../../../../shared/downloads/types';
 import { downloadCommand } from './nativeApi';
 
 export async function openDesktopDownload(task: DownloadTask) {
+  if (isHostedWebApp) { await saveHostedDownload(task.id); return; }
   if (!isDesktopApp) return openBrowserDownload(task);
   await downloadCommand({ action: 'open', id: task.id });
 }

@@ -99,12 +99,20 @@ pub(crate) async fn browser_downloads(
     if webview.label() != "main" {
         return Err(Error::Invalid.to_string());
     }
+    hosted_list(webview.app_handle()).await
+}
+
+pub(crate) async fn hosted_list(
+    app: &tauri::AppHandle,
+) -> std::result::Result<Vec<Snapshot>, String> {
     #[cfg(windows)]
-    return windows::list(webview.app_handle())
-        .await
-        .map_err(|error| error.to_string());
+    return windows::list(app).await.map_err(|error| error.to_string());
     #[cfg(not(windows))]
-    Ok(Vec::new())
+    {
+        // Native browser download tracking is currently implemented by the Windows engine.
+        let _ = app;
+        Ok(Vec::new())
+    }
 }
 
 #[tauri::command]
@@ -117,6 +125,17 @@ pub(crate) async fn browser_download_action(
         return Err(Error::Invalid.to_string());
     }
     let app = webview.app_handle().clone();
+    hosted_action(app, id, action).await
+}
+
+pub(crate) async fn hosted_action(
+    app: tauri::AppHandle,
+    id: String,
+    action: Action,
+) -> std::result::Result<(), String> {
+    if uuid::Uuid::parse_str(&id).is_err() {
+        return Err(Error::Invalid.to_string());
+    }
     if matches!(action, Action::Open | Action::Reveal) {
         #[cfg(windows)]
         let path = windows::completed_path(&app, id.clone())

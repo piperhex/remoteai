@@ -10,7 +10,7 @@ import '../src/styles.css';
 const dark = new URLSearchParams(location.search).has('dark');
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 setGuiLanguage('en');
-sessionStorage.setItem('codex-switch:hosted-web-api-key', 'hosted-lounge-fixture-key');
+localStorage.setItem('codex-switch:hosted-web-api-key', 'hosted-lounge-fixture-key');
 
 function Fixture() {
   const { controller } = useDesktopLounge({ enabled: true, authenticated: true,

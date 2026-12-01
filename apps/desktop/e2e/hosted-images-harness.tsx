@@ -27,7 +27,7 @@ document.body.style.minWidth = '0';
 document.body.style.overflow = 'auto';
 setGuiLanguage('zh');
 localStorage.setItem('codex-switch:global-font-size', params.get('font') || '14');
-sessionStorage.setItem('codex-switch:hosted-web-api-key', 'image-fixture-key');
+localStorage.setItem('codex-switch:hosted-web-api-key', 'image-fixture-key');
 const plugin: OfficialPluginItem = { id: 'plugin', name: 'plugin', title: 'Client plugin', description: '',
   version: '1.0', category: '', developer: '', installed: true, enabled: true,
   iconUrl: 'https://images.example/plugin.png' };

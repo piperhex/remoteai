@@ -13,8 +13,8 @@ beforeEach(() => {
   vi.resetModules();
   vi.clearAllMocks();
   document.head.innerHTML = '<meta name="codex-switch-runtime" content="hosted">';
-  sessionStorage.clear();
-  sessionStorage.setItem("codex-switch:hosted-web-api-key", "web-access-key");
+  localStorage.clear();
+  localStorage.setItem("codex-switch:hosted-web-api-key", "web-access-key");
   vi.stubGlobal("fetch", fetchMock);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   writeText.mockResolvedValue(undefined);

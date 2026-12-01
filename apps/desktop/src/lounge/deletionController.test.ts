@@ -2,6 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { LoungeController } from '../../../../shared/lounge/controller';
 import type { LoungeHistoryStore } from '../../../../shared/lounge/archive';
+import type { LoungeMessage } from '../../../../shared/lounge/types';
 
 const alice = { id: 'alice', account: 'alice' };
 const bob = { id: 'bob', account: 'bob' };
@@ -107,4 +108,39 @@ it('deletes already received messages even when their timestamp is ahead of this
   expect(controller.snapshot().deletedConversations?.bob).toBeGreaterThanOrEqual(ahead);
   expect(controller.snapshot().contacts).toHaveLength(0);
   expect(controller.snapshot().messages).toHaveLength(0);
+});
+
+it('clears group history and private selections without removing contacts, switching chats or restoring late records', async () => {
+  const { controller, socket } = await start();
+  const before = Date.now() - 1000;
+  socket.frame({ ...message('group-old', before), recipient: undefined, receipts: undefined });
+  socket.frame(message('private-old', before));
+  socket.frame(message('private-keep', before + 1));
+  await settle();
+  await controller.clearHistory('');
+  expect(controller.snapshot().messages).toEqual([]);
+  expect(controller.snapshot().contacts.some(contact => contact.user.id === 'bob')).toBe(true);
+  controller.selectConversation(bob); await settle();
+  await controller.deleteHistory({ conversation: 'bob', keys: ['["bob","private-old"]'] });
+  expect(controller.snapshot().conversation).toBe('bob');
+  expect(controller.snapshot().messages.map(row => row.id)).toEqual(['private-keep']);
+  expect(await controller.lookupMessage({ id: 'private-old', senderId: 'bob' }, 'bob')).toBeUndefined();
+  socket.frame(message('private-old', before)); await settle();
+  expect(controller.snapshot().messages.map(row => row.id)).toEqual(['private-keep']);
+  await controller.clearHistory('bob');
+  expect(controller.snapshot().conversation).toBe('bob');
+  expect(controller.snapshot().contacts.some(contact => contact.user.id === 'bob')).toBe(true);
+  expect(controller.snapshot().messages).toEqual([]);
+});
+
+it('keeps the current messages when history removal storage fails', async () => {
+  const rows = new Map<string, LoungeMessage>();
+  const history: LoungeHistoryStore = { save: async row => { rows.set(row.id, row); },
+    page: async () => ({ messages: [...rows.values()] }),
+    removals: { load: async () => ({}), apply: async () => { throw new Error('storage unavailable'); } } };
+  const { controller, socket } = await start(history);
+  socket.frame({ ...message('keep-history', Date.now() - 1000), recipient: undefined, receipts: undefined });
+  await settle();
+  await expect(controller.clearHistory('')).rejects.toThrow('storage unavailable');
+  expect(controller.snapshot().messages.map(row => row.id)).toEqual(['keep-history']);
 });

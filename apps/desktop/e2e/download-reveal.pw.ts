@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type {} from './download-manager-harness';
 
 interface FileRequest { action: string; id?: string; name?: string; size?: number; reveal?: boolean;
+  request?: FileRequest; operation?: { action: string; id?: string; active?: string[] };
   task?: import('../../../shared/downloads/types').DownloadTask; offset?: number; data?: string }
 declare global { interface Window { downloadRevealFixture: { requests: FileRequest[]; fail: boolean } } }
 
@@ -18,12 +19,19 @@ test.beforeEach(async ({ page }) => {
       transformCallback: () => 1, unregisterCallback: () => {},
       invoke: async (command: string, args: { request?: FileRequest } | ArrayBuffer,
         options?: { headers: Record<string, string> }) => {
+        if (command === 'browser_downloads') return [];
         if (command === 'download_file_write' && args instanceof ArrayBuffer) {
           fixture.requests.push({ action: 'write', id: options?.headers['x-download-id'], size: args.byteLength });
           return null;
         }
         if (args instanceof ArrayBuffer) throw new Error('Unexpected binary request');
         if (command !== 'download_file_action' || !args.request) throw new Error('Unused fixture command');
+        if (args.request.action === 'session') {
+          const operation = args.request.operation!;
+          if (operation.action === 'snapshot') return { tasks: [...tasks.values()], activeIds: operation.active!, pauseIds: [] };
+          return true;
+        }
+        if (args.request.action === 'owned') args.request = args.request.request!;
         fixture.requests.push(args.request);
         if (fixture.fail && (args.request.action === 'reveal' || args.request.reveal)) {
           throw new Error('Private system path');

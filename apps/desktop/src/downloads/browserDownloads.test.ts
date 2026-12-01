@@ -6,7 +6,7 @@ import type { DownloadTask } from '../../../../shared/downloads/types';
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), update: vi.fn(async (_task: DownloadTask) => {}), unlisten: vi.fn(),
   unregister: vi.fn(), listener: undefined as undefined | ((event: { payload: BrowserDownloadSnapshot }) => void),
   control: undefined as undefined | ((id: string, action: BrowserDownloadAction) => Promise<void>) }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
+vi.mock('../../../../shared/platform/localBackend', () => ({ invoke: mocks.invoke, isHostedWebApp: false }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async (_name, listener) => {
   mocks.listener = listener; return mocks.unlisten;
 }) }));
