@@ -32,6 +32,7 @@ import { chatHandshake, validateChatHandshake } from '../../../../shared/remote-
 import { guiConnectionError } from '../../../../shared/remote-chat/connectionErrors';
 import { invoke } from '../api/backend';
 import type { UsageSummary } from '../../../../shared/remote-chat/usage';
+import { PET_USAGE_READ, PET_USAGE_REFRESH } from '../../../../shared/companionPet/usage';
 import { CONVERSATION_METRICS_OPERATION, type ConversationMetrics }
   from '../../../../shared/remote-chat/conversationMetrics';
 import { TOKEN_SUMMARY_OPERATION } from '../../../../shared/remote-chat/tokenSummary';
@@ -119,6 +120,8 @@ const READ_OPERATIONS = new Set([
   CONTEXT_READ_OPERATION,
   TOKEN_SUMMARY_OPERATION,
   'usageSummary',
+  PET_USAGE_READ,
+  'petReplyRead',
   CONVERSATION_METRICS_OPERATION,
   'projectDirectories',
   'videoOpen', 'videoRead', 'videoClose',
@@ -330,6 +333,18 @@ export class ChatOperations {
     if (request.method === 'request' && body.operation === 'usageSummary') {
       return invoke<UsageSummary>('codex_gui_usage_summary');
     }
+    if (request.method === 'request' && (body.operation === 'petReplyRead' || body.operation === 'petReplySend')) {
+      if (typeof body.threadId !== 'string' || !body.threadId || body.threadId.length > 256
+        || typeof body.turnId !== 'string' || !body.turnId || body.turnId.length > 256) return null;
+      const { desktopPetReplies } = await import('../taskPet/replySource');
+      const target = { threadId: body.threadId, turnId: body.turnId };
+      return body.operation === 'petReplyRead' ? desktopPetReplies.readPetReply(target)
+        : typeof body.text === 'string' && desktopPetReplies.sendPetReply(target, body.text);
+    }
+    if (request.method === 'request' && (body.operation === PET_USAGE_READ || body.operation === PET_USAGE_REFRESH)) {
+      const { desktopPetUsageSource } = await import('../taskPet/usageSource');
+      return body.operation === PET_USAGE_REFRESH ? desktopPetUsageSource.refresh() : desktopPetUsageSource.read();
+    }
     if (request.method === 'request' && body.operation === CONVERSATION_METRICS_OPERATION) {
       if (typeof body.threadId !== 'string' || !body.threadId.trim()) throw new Error('请选择聊天后重试。');
       const metrics = await invoke<ConversationMetrics>('get_proxy_session_metrics', { threadId: body.threadId });
@@ -397,6 +412,10 @@ export class ChatOperations {
     }
     if (request.method !== 'request' || !OPERATIONS.has(String(body.operation))) {
       throw new Error('当前手机端暂不支持此操作。');
+    }
+    if (body.operation === 'suggestNextPrompt') {
+      const { completedTurnSuggestion } = await import('../pages/codexGui/completedTurnSuggestion');
+      return completedTurnSuggestion(body as Extract<Request, { operation: 'suggestNextPrompt' }>);
     }
     if (body.operation === 'start' || body.operation === 'send') {
       const settings = await guiComposer.validateSend({

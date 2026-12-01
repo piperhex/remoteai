@@ -1,0 +1,140 @@
+use super::*;
+use std::{path::Path, process::Command, time::Duration};
+use tauri::{Emitter, Listener};
+
+/// Exercise WebView2 creation, the frontend-ready handshake and teardown using the real pet page.
+#[test]
+#[ignore = "requires the desktop Vite server on port 1420 and a Windows desktop session"]
+fn optional_window_lifecycle() {
+    let mut context = tauri::generate_context!();
+    context.config_mut().identifier = "dev.remoteai.test.task-pet".into();
+    let main = &mut context.config_mut().app.windows[0];
+    main.visible = false;
+    main.url = WebviewUrl::External("about:blank".parse().unwrap());
+    let guarded_args = Command::new("node")
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."))
+        .args(["--input-type=module", "-e",
+            "import {testBrowserArguments} from './scripts/test-browser.mjs'; console.log(testBrowserArguments().join(' '))"])
+        .output().unwrap();
+    assert!(guarded_args.status.success());
+    let browser_args = main.additional_browser_args.get_or_insert_default();
+    browser_args.push(' ');
+    browser_args.push_str(std::str::from_utf8(&guarded_args.stdout).unwrap().trim());
+    let (finished, result) = std::sync::mpsc::channel();
+    tauri::Builder::default()
+        .any_thread()
+        .invoke_handler(tauri::generate_handler![
+            super::focus_task_pet_main,
+            super::resize_task_pet_window,
+            super::drag_task_pet_window
+        ])
+        .setup(move |app| {
+            let owner = app.handle().clone();
+            tauri::async_runtime::spawn(async move {
+                let outcome = exercise(&owner).await;
+                finished.send(outcome).unwrap();
+                owner.exit(0);
+            });
+            Ok(())
+        })
+        .build(context)
+        .unwrap()
+        .run_return(|_, _| {});
+    result
+        .recv_timeout(Duration::from_secs(3))
+        .unwrap()
+        .unwrap();
+}
+
+async fn exercise(app: &AppHandle) -> Result<(), &'static str> {
+    let main = app.get_webview_window("main").ok_or("main")?;
+    if app.get_webview_window(LABEL).is_some() {
+        return Err("pet window was loaded before opt-in");
+    }
+    let (send, ready) = tokio::sync::oneshot::channel();
+    main.once("task-pet-ready", move |_| {
+        let _closed = send.send(());
+    });
+    set_task_pet_open(main.clone(), true, Some(200), Some(true)).await?;
+    let pet = app.get_webview_window(LABEL).ok_or("missing pet")?;
+    tokio::time::timeout(Duration::from_secs(45), ready)
+        .await
+        .map_err(|_| "frontend timed out")?
+        .map_err(|_| "frontend did not report ready")?;
+    if !pet.is_visible().map_err(window_error)? {
+        return Err("pet is hidden");
+    }
+    assert_window_dimensions(&pet, Some(200), true)?;
+    let origin = pet.outer_position().map_err(window_error)?;
+    resize_task_pet_window(pet.clone(), true, Some(200), Some(true)).await?;
+    assert_window_dimensions(&pet, Some(200), true)?;
+    if pet.outer_position().map_err(window_error)? != origin {
+        return Err("opening the task panel moved the pet");
+    }
+    resize_task_pet_window(pet.clone(), true, Some(250), Some(true)).await?;
+    assert_window_dimensions(&pet, Some(250), true)?;
+    verify_click(app, &main, &pet).await?;
+    resize_task_pet_window(pet.clone(), false, Some(100), Some(false)).await?;
+    assert_window_dimensions(&pet, Some(100), false)?;
+    set_task_pet_open(main.clone(), false, None, None).await?;
+    if app.get_webview_window(LABEL).is_some() {
+        return Err("pet window was not released");
+    }
+    set_task_pet_open(main.clone(), true, None, None).await?;
+    if app.get_webview_window(LABEL).is_none() {
+        return Err("pet window was not reopened");
+    }
+    set_task_pet_open(main.clone(), false, None, None).await?;
+    set_task_pet_open(main, false, None, None).await?;
+    Ok(())
+}
+
+fn assert_window_dimensions(
+    pet: &WebviewWindow,
+    size: Option<u16>,
+    usage: bool,
+) -> Result<(), &'static str> {
+    let scale = pet.scale_factor().map_err(window_error)?;
+    let compact = dimensions::window_size(size, false, usage)?.to_physical::<u32>(scale);
+    let expected = canvas::frame(compact, canvas::inset(scale));
+    if pet.inner_size().map_err(window_error)? != expected {
+        return Err("unexpected native window dimensions");
+    }
+    Ok(())
+}
+
+async fn verify_click(
+    app: &AppHandle,
+    main: &WebviewWindow,
+    pet: &WebviewWindow,
+) -> Result<(), &'static str> {
+    let (send, opened) = tokio::sync::oneshot::channel();
+    main.once("task-pet-open-task", move |event| {
+        let _closed = send.send(event.payload().to_string());
+    });
+    app.emit_to(
+        LABEL,
+        "task-pet-state",
+        serde_json::json!({"items": [{"id":"review","title":"Review","status":"waiting"}], "language":"en"}),
+    )
+    .map_err(window_error)?;
+    pet.eval(
+        r#"(() => {
+      const click = () => {
+        const button = document.querySelector('.companion-pet-trigger');
+        if (!button) return requestAnimationFrame(click);
+        button.click();
+      };
+      click();
+    })()"#,
+    )
+    .map_err(window_error)?;
+    let value = tokio::time::timeout(Duration::from_secs(10), opened)
+        .await
+        .map_err(|_| "click timed out")?
+        .map_err(|_| "missing click")?;
+    if serde_json::from_str::<serde_json::Value>(&value).map_err(window_error)?["id"] != "review" {
+        return Err("wrong task");
+    }
+    Ok(())
+}

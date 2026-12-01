@@ -21,16 +21,18 @@ import styles from "./index.module.less";
 import { TokenCostSettingsCard } from "../../components/TokenCostUnitSettings";
 import { ProjectBrowserSettingsCard } from '../settings/ProjectBrowserSettingsCard';
 import { CodexStatusSettingsCard } from '../settings/CodexStatusSettingsCard';
+import { CompanionPetSettingsCard } from '../settings/CompanionPetSettingsCard';
 
 interface SettingsSectionProps {
   children: ReactNode;
-  description: string;
+  description?: string;
   id: string;
   title: string;
 }
 
 const SETTINGS_SECTIONS = [
   "appearance",
+  "pets",
   "system",
   "shortcuts",
   "usage",
@@ -56,7 +58,7 @@ function SettingsSection({ children, description, id, title }: SettingsSectionPr
     <section className="settings-group" id={id}>
       <header className="settings-group-heading">
         <h2>{title}</h2>
-        <p>{description}</p>
+        {description && <p>{description}</p>}
       </header>
       <div className="settings-group-cards">{children}</div>
     </section>
@@ -74,6 +76,9 @@ export function SettingsPage(settings: SettingsPageProps) {
         description={settings.t("settings.sections.appearance.description")}>
         <AppearanceSettingsCards bubbleStyleModalOpen={bubbleStyleModalOpen}
           onBubbleStyleModalOpenChange={setBubbleStyleModalOpen} settings={settings} />
+      </SettingsSection>
+      <SettingsSection id="settings-pets" title={settings.t("settings.sections.pets.title")}>
+        <CompanionPetSettingsCard t={settings.t} />
       </SettingsSection>
       <SettingsSection id="settings-system" title={settings.t("settings.sections.system.title")}
         description={settings.t("settings.sections.system.description")}>

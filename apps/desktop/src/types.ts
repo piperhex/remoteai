@@ -527,8 +527,6 @@ export interface AppSettings {
   nonProxyEnhancementsEnabled?: boolean;
   floatingBubbleEnabled: boolean;
   quotaDisplayAllAccounts?: boolean;
-  petDockEnabled?: boolean;
-  petDockShowLabels?: boolean;
   privacyMode: boolean;
   hideAccountNotes: boolean;
   bubbleResetDisplay: BubbleResetDisplay;

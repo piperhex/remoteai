@@ -10,6 +10,7 @@ import { useGuiLayout } from "./useGuiLayout";
 import { GuiHostPicker } from "../../../../../shared/conversation/GuiHostPicker";
 import { RemoteGuiWorkspaces } from "./remote/RemoteGuiWorkspaces";
 import type { ThreadNavigation } from "./useNotificationNavigation";
+import { accountScopeOf } from '../../taskPet/targets';
 import type { ReportSshHost } from '../../../../../shared/terminal/workspace/useSshHosts';
 
 export function GuiWorkspace(props: {
@@ -23,19 +24,22 @@ export function GuiWorkspace(props: {
 }) {
   const { computers } = props;
   const { choose } = computers;
-  const notificationRequest = props.notificationTarget?.requestId;
+  const target = props.notificationTarget;
   const handledNotification = useRef<string>();
   useEffect(() => {
-    if (!notificationRequest || handledNotification.current === notificationRequest) return;
-    handledNotification.current = notificationRequest;
-    choose(null);
-  }, [notificationRequest, choose]);
+    if (!target || handledNotification.current === target.requestId) return;
+    const destination = target.deviceId && computers.devices.find(device => device.deviceId === target.deviceId);
+    if (target.deviceId && (!destination || !destination.online || !computers.identity
+      || target.accountScope !== accountScopeOf(computers.identity))) return;
+    handledNotification.current = target.requestId;
+    choose(destination || null);
+  }, [target, computers.devices, computers.identity, choose]);
   const remote = hasLocalBackend ? computers.current : null;
   const localActive = props.active && !remote;
   const focusMode = useGuiLayout(props.active);
   const selection = useGuiAccountSelection({ ...props, active: localActive });
   return <><div hidden={Boolean(remote)} style={{ height: '100%' }}>
-    <CodexGuiPage active={localActive} notificationTarget={props.notificationTarget}
+    <CodexGuiPage active={localActive} notificationTarget={target?.deviceId ? undefined : target}
     syncComputers={computers} accountRequired={selection.accountRequired}
     focusMode={focusMode} providers={selection.providers} aggregateApis={selection.aggregateApis ?? []}
     hostPicker={hasLocalBackend && <GuiHostPicker navigation={computers} active={localActive} />}
@@ -50,6 +54,7 @@ export function GuiWorkspace(props: {
     {hasLocalBackend && computers.identity &&
       <RemoteGuiWorkspaces key={JSON.stringify([computers.identity.baseUrl, computers.identity.userId])}
         active={props.active} current={remote} identity={computers.identity} computers={computers}
+        taskRequest={target?.deviceId && target.accountScope === accountScopeOf(computers.identity) ? target : undefined}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}
         privacyMode={props.privacyMode} focusMode={focusMode} windowControls={props.windowControls} />
     }

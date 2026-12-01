@@ -14,7 +14,7 @@ const fixture = vi.hoisted(() => ({ current: null as GuiComputer | null, mounts:
 vi.mock('../../api/backend', () => ({ isDesktopApp: true, hasLocalBackend: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 const computers = () => ({
-  current: fixture.current, identity: fixture.identity, devices: [], mappingDevices: [],
+  current: fixture.current, identity: fixture.identity, devices: [office, home], mappingDevices: [],
   choose: fixture.choose, authenticated: !!fixture.identity, loading: false, error: '', refresh() {}, login() {},
 });
 vi.mock('./useGuiLayout', () => ({ useGuiLayout: () => ({ focused: false, onToggleFocus() {} }) }));
@@ -73,6 +73,19 @@ it('returns to the local host for a notification without preventing later remote
   fixture.current = home; await render();
   expect(fixture.choose).toHaveBeenCalledOnce();
   expect(host.querySelector('[data-local-active="false"]')).not.toBeNull();
+});
+
+it('opens a pet task on its originating remote computer and never routes across cloud accounts', async () => {
+  await render();
+  fixture.notificationTarget = { requestId: 'pet-1', threadId: 'task', deviceId: office.deviceId,
+    accountScope: JSON.stringify(['https://fixture.test', 'another-account']) };
+  await render();
+  expect(fixture.choose).not.toHaveBeenCalled();
+  fixture.notificationTarget = { ...fixture.notificationTarget, requestId: 'pet-2',
+    accountScope: JSON.stringify(['https://fixture.test', 'owner']) };
+  await render(); await render();
+  expect(fixture.choose).toHaveBeenCalledExactlyOnceWith(office);
+  expect(host.querySelector('[data-remote-device="one"][data-active="true"]')).not.toBeNull();
 });
 
 it('keeps the local conversation mounted, receiving replies and preserving its draft across remote switches', async () => {

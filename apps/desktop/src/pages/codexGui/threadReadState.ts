@@ -58,7 +58,8 @@ export class GuiReadState {
       ? { ...thread, status: { type: running ? "active" : "idle" } } : thread) });
     if (event.method !== "turn/completed") return;
     const unread = !(this.viewing && state.selected === threadId && state.conversations[threadId]);
-    this.host.patch({ threadReadState: { ...state.threadReadState, [threadId]: { turnId: turn.id, unread } } });
+    const receipt = { turnId: turn.id, unread, ...(turn.status === 'failed' && { failed: true }) };
+    this.host.patch({ threadReadState: { ...state.threadReadState, [threadId]: receipt } });
     savePreferences(this.host.getSnapshot());
   };
 }

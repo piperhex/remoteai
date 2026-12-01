@@ -56,6 +56,24 @@ it('ignores a late list failure after another filter has loaded successfully', a
   expect(controller.snapshot()).toMatchObject({ archived: true, error: '' });
 });
 
+it.each(['resolve', 'reject'])('preserves the newer task when the older read finishes last (%s)', async outcome => {
+  const { request } = await harness();
+  let finish!: () => void;
+  request.mockImplementationOnce(() => new Promise((resolve, reject) => {
+    finish = () => outcome === 'reject' ? reject(new Error('stale')) : resolve({ thread: { ...thread, id: 'older' } });
+  }));
+  request.mockResolvedValueOnce({ thread });
+  const old = controller.openRecoveryThread('older');
+  await controller.openRecoveryThread(thread.id);
+  const selections: (string | undefined)[] = [];
+  const unsubscribe = controller.subscribe(() => selections.push(controller.snapshot().selected?.id));
+  finish();
+  await old;
+  unsubscribe();
+  expect(selections).not.toContain('older');
+  expect(controller.snapshot()).toMatchObject({ selected: { id: thread.id }, error: '' });
+});
+
 it('clears recovered history errors without clearing unrelated errors during background reads', async () => {
   const { events, request } = await harness();
   await controller.select(thread);
