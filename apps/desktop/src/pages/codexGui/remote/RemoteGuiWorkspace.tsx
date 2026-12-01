@@ -35,6 +35,7 @@ const TerminalPanel = lazy(() => import('../../../../../../shared/terminal/views
 const nativeFileDrop = { subscribe: subscribeFileDrop, readFiles: readDroppedFiles };
 
 export default function RemoteGuiWorkspace(props: {
+  acceptBrowserAnnotation?: boolean;
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
@@ -71,7 +72,7 @@ export default function RemoteGuiWorkspace(props: {
     <ConfigProvider getPopupContainer={popupContainer}>
     <TerminalWorkspaceProvider panel={terminal}>
     <RemoteFileEnvironment controller={chat.controller} ready={chat.state.ready} threadId={chat.state.selected?.id ?? null}>
-    <ConnectedChat chat={chat} active={active} device={device} devices={computers.devices} email="" desktopDiffs
+    <ConnectedChat acceptBrowserAnnotation={props.acceptBrowserAnnotation} chat={chat} active={active} device={device} devices={computers.devices} email="" desktopDiffs
       workspacePage={syncing ? { title: uiText('client.workspaceSettings.conversationSync'),
         onClose: () => setSyncing(false),
         content: <RemoteConversationSync identity={identity} devices={computers.devices} device={device} active={active}

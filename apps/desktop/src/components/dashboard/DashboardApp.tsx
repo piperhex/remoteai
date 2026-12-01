@@ -1499,7 +1499,7 @@ export function DashboardApp() {
             </Suspense>
           </RetainedView>
           <RetainedView active={page === "browser"}>
-            <BrowserPage language={language} active={page === "browser"} onClose={() => setPage("codexGui")}
+            <BrowserPage onReferenced={() => setPage("codexGui")} language={language} active={page === "browser"} onClose={() => setPage("codexGui")}
               sidebarToggle={sidebarToggle} tabBarHost={browserTabBarHost}
               windowControls={page === "browser" && NATIVE_WINDOW_CONTROLS_ENABLED
                 && <WindowControls onError={notify} t={t} />}
@@ -1652,7 +1652,7 @@ export function DashboardApp() {
             <RetainedView active={page === "codexGui" || (page === "ssh" && !!sshHosts.requestedId)}
               scope={JSON.stringify([cloud.state.authenticated, cloud.state.baseUrl, cloud.state.userId,
                 manager.info?.codexHome])}>
-            <GuiWorkspace active={page === "codexGui"} computers={computers} onSshHost={sshHosts.report}
+            <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"} active={page === "codexGui"} computers={computers} onSshHost={sshHosts.report}
               sshDeviceId={sshHosts.requestedId} notificationTarget={notificationTarget}
               plugins={{ baseUrl: cloud.state.baseUrl, authenticated: cloud.state.authenticated,
                 currentUserId: cloud.state.userId, onLogin: openCloudLogin, notify, t }}

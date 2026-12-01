@@ -26,6 +26,19 @@ it.each(['claude', 'gemini'] as const)('%s accepts image-only sends and clears a
   expect(calls).toContainEqual(expect.objectContaining({ action: 'send', text: '', images: [image.url] }));
   expect(controller.getSnapshot().images).toEqual([]);
 });
+it.each(['claude', 'gemini'] as const)('%s appends an annotation to its current draft', async engine => {
+  const { controller } = setup(engine);
+  await controller.refresh(); controller.chooseEngine(engine); await controller.loadCatalog();
+  controller.edit('Review this'); controller.editImages([image]);
+  controller.addAnnotatedImage(image.url);
+  expect(controller.getSnapshot()).toMatchObject({ draft: 'Review this', images: [image, { url: image.url }] });
+  expect(() => controller.addAnnotatedImage('invalid')).toThrow();
+  expect(controller.getSnapshot().images).toHaveLength(2);
+  controller.patch({ cwd: 'another-project' });
+  expect(controller.getSnapshot().images).toEqual([]);
+  controller.patch({ cwd: '' });
+  expect(controller.getSnapshot().images).toHaveLength(2);
+});
 it('keeps failed image drafts with the new session and isolates engines and conversations', async () => {
   const { controller, session } = setup('claude', true);
   await controller.refresh(); controller.chooseEngine('claude'); await controller.loadCatalog();

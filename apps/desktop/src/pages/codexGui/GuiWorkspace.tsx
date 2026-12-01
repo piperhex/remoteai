@@ -13,6 +13,7 @@ import type { ThreadNavigation } from "./useNotificationNavigation";
 import type { ReportSshHost } from '../../../../../shared/terminal/workspace/useSshHosts';
 
 export function GuiWorkspace(props: {
+  acceptBrowserAnnotation?: boolean;
   computers: ReturnType<typeof useGuiComputers>;
   onSshHost?: ReportSshHost;
   sshDeviceId?: string;
@@ -35,7 +36,7 @@ export function GuiWorkspace(props: {
   const focusMode = useGuiLayout(props.active);
   const selection = useGuiAccountSelection({ ...props, active: localActive });
   return <><div hidden={Boolean(remote)} style={{ height: '100%' }}>
-    <CodexGuiPage active={localActive} notificationTarget={props.notificationTarget}
+    <CodexGuiPage acceptBrowserAnnotation={props.acceptBrowserAnnotation && !remote} active={localActive} notificationTarget={props.notificationTarget}
     syncComputers={computers} accountRequired={selection.accountRequired}
     focusMode={focusMode} providers={selection.providers} aggregateApis={selection.aggregateApis ?? []}
     hostPicker={hasLocalBackend && <GuiHostPicker navigation={computers} active={localActive} />}
@@ -49,7 +50,7 @@ export function GuiWorkspace(props: {
     } /></div>
     {hasLocalBackend && computers.identity &&
       <RemoteGuiWorkspaces key={JSON.stringify([computers.identity.baseUrl, computers.identity.userId])}
-        active={props.active} current={remote} identity={computers.identity} computers={computers}
+        acceptBrowserAnnotation={props.acceptBrowserAnnotation} active={props.active} current={remote} identity={computers.identity} computers={computers}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}
         privacyMode={props.privacyMode} focusMode={focusMode} windowControls={props.windowControls} />
     }

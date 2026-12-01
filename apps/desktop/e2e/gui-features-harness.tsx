@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { App, ConfigProvider, theme } from "antd";
+import { BrowserAnnotationHarness } from "./BrowserAnnotationHarness";
 import { CodexGuiPage } from "../src/pages/CodexGuiPage";
 import { GuiWorkspace } from "../src/pages/codexGui/GuiWorkspace";
 import { useGuiComputers } from "../src/pages/codexGui/remote/useGuiComputers";
@@ -22,7 +23,10 @@ function Harness() {
   }, []);
   return <ConfigProvider theme={{ algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm],
     token: { fontSize: 14, colorPrimary: "#28837f" } }}><App>
-    <div style={{ height: "100vh" }}>{new URLSearchParams(location.search).has('accounts')
+    <div style={{ height: "100vh" }}>{new URLSearchParams(location.search).has('browserAnnotation')
+      ? <BrowserAnnotationHarness chat={browser => <CodexGuiPage active={!browser} acceptBrowserAnnotation={browser}
+          accountPicker={null} providers={[]} aggregateApis={[]} plugins={plugins} />} />
+      : new URLSearchParams(location.search).has('accounts')
       ? <GuiWorkspace active accounts={DEMO_ACCOUNTS} providers={[]} privacyMode={false} loading={false}
           computers={computers} plugins={plugins} />
       : <CodexGuiPage active accountPicker={null} providers={[]} aggregateApis={[]} plugins={plugins} />}</div>

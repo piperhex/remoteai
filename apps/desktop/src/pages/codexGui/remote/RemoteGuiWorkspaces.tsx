@@ -18,7 +18,8 @@ export function RemoteGuiWorkspaces(props: Omit<WorkspaceProps, 'device'> & { cu
     const selected = device.deviceId === current?.deviceId;
     return <div key={device.deviceId} hidden={!selected} style={{ height: '100%' }}>
       <Suspense fallback={<p role="status">{uiText("client.workspaceActions.connectingToTheComputer")}</p>}>
-        <RemoteGuiWorkspace {...workspace} device={selected && current ? current : device} active={active && selected} />
+        <RemoteGuiWorkspace {...workspace} acceptBrowserAnnotation={workspace.acceptBrowserAnnotation && selected}
+          device={selected && current ? current : device} active={active && selected} />
       </Suspense>
     </div>;
   });

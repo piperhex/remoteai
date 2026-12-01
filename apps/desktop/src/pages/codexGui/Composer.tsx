@@ -52,9 +52,9 @@ import styles from "../../../../../shared/conversation/styles.module.less";
 export interface ComposerHandle { addQuote: (quote: ReplyQuote) => boolean }
 
 export const Composer = forwardRef<ComposerHandle, {
-  state: GuiState; controller: GuiController; active: boolean; hostPicker?: ReactNode;
+  state: GuiState; controller: GuiController; active: boolean; acceptBrowserAnnotation?: boolean; hostPicker?: ReactNode;
   cliVersion?: string | null; chooseAccount?: () => void;
-}>(function Composer({ state, controller, active, hostPicker, cliVersion, chooseAccount }, ref) {
+}>(function Composer({ state, controller, active, acceptBrowserAnnotation, hostPicker, cliVersion, chooseAccount }, ref) {
   useLocalGitDownloads();
   const fileInput = useRef<HTMLInputElement>(null);
   const composer = useRef<HTMLDivElement>(null);
@@ -87,7 +87,7 @@ export const Composer = forwardRef<ComposerHandle, {
     setProject: controller.setProject, report: controller.report, focus: () => skillInput.current?.focus() });
   const reading = draftReading || drop.reading || dictating;
   useComposerImageAnnotations({ scope: `${key}:${project}`, mode: 'direct',
-    enabled: active && !disabled && !reading && !goalMode.enabled,
+    enabled: !!(active || acceptBrowserAnnotation) && !disabled && !reading && !goalMode.enabled,
     add: addAnnotatedImage, focus: () => skillInput.current?.focus() });
   useComposerFileReferences({ scope: `${key}:${project}`,
     enabled: active && !disabled && !reading && !goalMode.enabled,
