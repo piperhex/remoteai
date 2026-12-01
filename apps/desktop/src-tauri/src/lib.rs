@@ -244,6 +244,7 @@ pub fn run() {
             codex_gui::releases::start(app.handle());
             codex_gui::push_notifications::start(app.handle(), &settings);
             chrome_plugin::refresh_on_startup();
+            antigravity_accounts::setup(app.handle());
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             if let Err(error) = app.deep_link().register_all() {
                 eprintln!("failed to register desktop import links: {error}");

@@ -1,4 +1,4 @@
-use super::{client, store, Error, Result};
+use super::{client, oauth_settings::OAuthClient, store, Error, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -15,6 +15,7 @@ const MAX_PENDING: usize = 8;
 static SESSIONS: OnceLock<Mutex<HashMap<String, Arc<Mutex<Session>>>>> = OnceLock::new();
 
 struct Session {
+    oauth: Arc<OAuthClient>,
     root: PathBuf,
     state: String,
     verifier: Option<Zeroizing<String>>,
@@ -43,12 +44,12 @@ fn find(root: &Path, id: &str) -> Result<Arc<Mutex<Session>>> {
     Ok(session)
 }
 
-pub(super) fn authorization(state: &str, verifier: &str) -> Result<String> {
+pub(super) fn authorization(state: &str, verifier: &str, client_id: &str) -> Result<String> {
     let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
         .map_err(|_| Error::Invalid)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     url.query_pairs_mut().extend_pairs([
-        ("client_id", client::CLIENT_ID),
+        ("client_id", client_id),
         ("redirect_uri", client::REDIRECT),
         ("response_type", "code"),
         ("scope", client::SCOPES),
@@ -62,13 +63,17 @@ pub(super) fn authorization(state: &str, verifier: &str) -> Result<String> {
     Ok(url.into())
 }
 
-pub(super) fn start(root: &Path, expected: Option<String>) -> Result<Value> {
+pub(super) fn start(
+    root: &Path,
+    expected: Option<String>,
+    oauth: Arc<OAuthClient>,
+) -> Result<Value> {
     if let Some(id) = &expected {
         store::read(root, id)?;
     }
     let state = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
     let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
-    let url = authorization(&state, &verifier)?;
+    let url = authorization(&state, &verifier, &oauth.client_id)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let mut map = sessions().lock().map_err(|_| Error::Busy)?;
     map.retain(|_, session| {
@@ -82,6 +87,7 @@ pub(super) fn start(root: &Path, expected: Option<String>) -> Result<Value> {
     map.insert(
         id.clone(),
         Arc::new(Mutex::new(Session {
+            oauth,
             root: root.into(),
             state,
             verifier: Some(verifier),
@@ -128,16 +134,17 @@ pub(super) fn callback(input: &str, expected_state: &str) -> Result<String> {
 
 pub(super) fn submit(root: &Path, id: &str, input: &str) -> Result<String> {
     let session = find(root, id)?;
-    let (code, verifier, expected) = {
+    let (code, verifier, expected, oauth) = {
         let mut value = session.lock().map_err(|_| Error::Busy)?;
         let code = callback(input, &value.state)?;
         (
             code,
             value.verifier.take().ok_or(Error::Expired)?,
             value.expected.clone(),
+            Arc::clone(&value.oauth),
         )
     };
-    let (subject, email, credentials) = client::exchange(&code, &verifier)?;
+    let (subject, email, credentials) = client::exchange(&code, &verifier, &oauth)?;
     let models = client::models(&credentials)?;
     let mut value = session.lock().map_err(|_| Error::Busy)?;
     if value.cancelled || value.started.elapsed() >= TTL {
@@ -172,7 +179,12 @@ mod tests {
     #[test]
     fn expired_authorization_rejects_submit_before_network_access() {
         let root = tempfile::tempdir().unwrap();
-        let status = start(root.path(), None).unwrap();
+        let status = start(
+            root.path(),
+            None,
+            crate::antigravity_accounts::tests::oauth(),
+        )
+        .unwrap();
         let id = status["loginId"].as_str().unwrap();
         find(root.path(), id).unwrap().lock().unwrap().started = Instant::now() - TTL;
         assert!(matches!(

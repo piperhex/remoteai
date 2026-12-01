@@ -1,4 +1,4 @@
-use super::{client, vault, Credentials, Error, Result};
+use super::{client, oauth_settings::OAuthClient, vault, Credentials, Error, Result};
 use crate::models::ProviderProfile;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -7,7 +7,7 @@ use std::{
     fs,
     io::Write,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
 };
 
 // Request workers serialize refresh and deletion so a late refresh cannot resurrect a deleted account.
@@ -163,6 +163,7 @@ pub(super) fn credentials(
     root: &Path,
     id: &str,
     rejected_token: Option<&str>,
+    oauth: impl FnOnce() -> Result<Arc<OAuthClient>>,
 ) -> Result<Credentials> {
     let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
     let mut profile = read(root, id)?;
@@ -170,18 +171,18 @@ pub(super) fn credentials(
     if credentials.expires_at <= chrono::Utc::now().timestamp() + 300
         || rejected_token.is_some_and(|token| token == credentials.access_token)
     {
-        client::refresh(&mut credentials)?;
+        client::refresh(&mut credentials, &*oauth()?)?;
         profile.oauth = vault::seal(id, &credentials)?;
         save(root, &profile)?;
     }
     Ok(credentials)
 }
 
-pub(super) fn refresh(root: &Path, id: &str) -> Result<()> {
+pub(super) fn refresh(root: &Path, id: &str, oauth: &OAuthClient) -> Result<()> {
     let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
     let mut profile = read(root, id)?;
     let mut credentials = vault::open(id, &profile.oauth)?;
-    client::refresh(&mut credentials)?;
+    client::refresh(&mut credentials, oauth)?;
     client::discover(&mut credentials)?;
     profile.oauth = vault::seal(id, &credentials)?;
     profile.tier.clone_from(&credentials.tier);
