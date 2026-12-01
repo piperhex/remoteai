@@ -7,7 +7,12 @@ import { demoProjectDirectories } from './demo-project-directories';
 import { demoGuiSettings } from './gui-settings-fixture';
 import { conversationSyncFixture } from '../../../shared/testing/conversationSyncFixture';
 import type { SyncRequest } from '../../../shared/conversation/sync/types';
+import { setNativeDesktopRuntime } from '../../../shared/remote-desktop/runtime';
 import '../src/styles.css';
+
+// This fixture renders in Chromium and has no native video receiver.
+setNativeDesktopRuntime({ createPeer: configuration => new RTCPeerConnection(configuration),
+  videoCodecs: async () => ['h264'] });
 
 const endpoint = new URLSearchParams(location.search).get('socket')!;
 const parameters = new URLSearchParams(location.search);
