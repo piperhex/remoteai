@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import type { TableProps } from "antd";
-import type { Account } from "../../../types";
+import type { AccountTableRow } from "./rows";
 import { ACCOUNT_ORDER_STORAGE_KEY, applyAccountOrder, loadAccountOrder } from "./accountOrder";
 
 const COLUMN_SORT_STORAGE_KEY = "codex-switch:account-table-usage-sort";
@@ -25,11 +25,11 @@ function loadColumnSort(): ColumnSort | null {
   }
 }
 
-export function useAccountOrder(accounts: Account[]) {
+export function useAccountOrder(accounts: AccountTableRow[]) {
   const [order, setOrder] = useState(loadAccountOrder);
   const [columnSort, setColumnSort] = useState(loadColumnSort);
   const orderedAccounts = useMemo(() => applyAccountOrder(accounts, order), [accounts, order]);
-  const handleTableChange: NonNullable<TableProps<Account>["onChange"]> = (_, __, sorter) => {
+  const handleTableChange: NonNullable<TableProps<AccountTableRow>["onChange"]> = (_, __, sorter) => {
     const active = Array.isArray(sorter) ? sorter[0] : sorter;
     const next = isSortColumn(active.columnKey) && active.order
       ? { column: active.columnKey, order: active.order } : null;

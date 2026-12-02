@@ -12,8 +12,11 @@ export default mergeConfig(base, defineConfig({ cacheDir: '../../.codex-tmp/anti
         return antigravityFixture.request(args.request);
       }
       if (isDesktopApp) return invokeTauri<T>(command, args);`);
-    if (file.endsWith('/apps/desktop/src/pages/AccountsPage.tsx')) {
-      return code.replace('ready={active && hasLocalBackend}', 'ready={active}');
+    if (file.endsWith('/apps/desktop/src/demo.ts')) return code +
+      `
+if (new URLSearchParams(location.search).has('antigravityOnly')) DEMO_ACCOUNTS.length = 0;`;
+    if (file.endsWith('/apps/desktop/src/components/dashboard/DashboardApp.tsx')) {
+      return code.replace('page === "accounts" && hasLocalBackend', 'page === "accounts"');
     }
     if (file.endsWith('/apps/web/src/chat/useChat.ts')) return code
       .replace("const controller = { claudeAccounts: claudeFixture };", `

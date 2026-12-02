@@ -9,13 +9,14 @@ import type {
 import { AccountTable } from "../components/accounts/AccountTable";
 import { AddOfficialAccountButton } from "../../../../shared/accounts/AddOfficialAccountButton";
 import type { OfficialAccountSource } from "../../../../shared/accounts/source";
-import { AntigravityAccountsPanel } from "../../../../shared/accounts/AntigravityAccountsPanel";
-import { localAntigravityAccounts } from "../../../../shared/accounts/antigravityAccounts";
-import { hasLocalBackend } from "../../../../shared/platform/localBackend";
+import { Alert } from "antd";
+import { AntigravityAccountDialogs } from "../../../../shared/accounts/AntigravityAccountActions";
+import type { AntigravityManagement } from "../../../../shared/accounts/useAntigravityAccounts";
 
 export function AccountsPage({
   active,
   accounts,
+  antigravity,
   accountGroups,
   providers,
   loading,
@@ -63,6 +64,7 @@ export function AccountsPage({
 }: {
   active: boolean;
   accounts: Account[];
+  antigravity: AntigravityManagement;
   accountGroups: string[];
   providers: Provider[];
   loading: boolean;
@@ -109,16 +111,15 @@ export function AccountsPage({
   t: Translate;
 }) {
   const hotSwitchEnabled = Boolean(localProxy?.running);
-  if (loading) {
+  if (loading || (!accounts.length && !antigravity.accounts.length && antigravity.loading)) {
     return (
       <div className="accounts-page">
         <div className="loading-state"><RefreshCw className="spin" />{t("accounts.loading")}</div>
       </div>
     );
   }
-  const antigravity = <AntigravityAccountsPanel transport={localAntigravityAccounts}
-    ready={active && hasLocalBackend} privacyMode={privacyMode} revision={providers} />;
-  if (!accounts.length) {
+  const error = antigravity.error && <Alert type="error" showIcon message={antigravity.error} />;
+  if (!accounts.length && !antigravity.accounts.length) {
     return (
       <div className="accounts-page">
         <div className="empty-state">
@@ -126,14 +127,15 @@ export function AccountsPage({
           <p>{t("accounts.empty.description")}</p>
           <AddOfficialAccountButton label={t("accounts.empty.addFirst")} onSelect={onAdd} />
         </div>
-        {antigravity}
+        {error}
       </div>
     );
   }
   return (
     <div className={`accounts-page${displayMode === "table" ? " accounts-table-page" : ""}`}>
-      {antigravity}
-      <AccountTable active={active} accounts={accounts} accountGroups={accountGroups}
+      {error}
+      <AntigravityAccountDialogs manager={antigravity} />
+      <AccountTable antigravity={antigravity} active={active} accounts={accounts} accountGroups={accountGroups}
         proxySpeedControl={proxySpeedControl}
         providers={providers} busyAccountId={busyAccountId}
         onSwitch={onSwitch} onDeactivate={onDeactivate}

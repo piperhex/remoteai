@@ -2,6 +2,7 @@
 mod client;
 mod login;
 mod oauth_settings;
+mod quota;
 mod store;
 #[cfg(test)]
 mod tests;

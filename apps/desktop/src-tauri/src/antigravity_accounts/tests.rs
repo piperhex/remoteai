@@ -67,7 +67,7 @@ fn vault_binds_ciphertext_to_account_and_metadata_excludes_credentials() {
             subject: "user".into(),
             email: "user@example.test".into(),
             credentials: credentials(),
-            models: vec!["gemini-test".into()],
+            catalog: quota::catalog(&json!({"models":{"gemini-test":{}}})).unwrap(),
             expected: None,
         },
     )
@@ -79,8 +79,16 @@ fn vault_binds_ciphertext_to_account_and_metadata_excludes_credentials() {
         .join("accounts")
         .join(&id)
         .join("antigravity.json");
-    let saved = std::fs::read_to_string(path).unwrap();
+    let saved = std::fs::read_to_string(&path).unwrap();
     assert!(!saved.contains("private-"));
+    // Profiles created before quota discovery remain usable until their first refresh.
+    let mut legacy: serde_json::Value = serde_json::from_str(&saved).unwrap();
+    legacy.as_object_mut().unwrap().remove("usage");
+    std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
+    assert_eq!(
+        store::list(root.path()).unwrap()[0]["usage"]["windows"],
+        json!([])
+    );
     let sealed = vault::seal(&id, &credentials()).unwrap();
     assert!(vault::open("another-account", &sealed).is_err());
     assert_eq!(
@@ -102,7 +110,7 @@ fn reauthorization_cannot_replace_another_identity() {
             subject: "other".into(),
             email: "other@example.test".into(),
             credentials: credentials(),
-            models: vec!["gemini-test".into()],
+            catalog: quota::catalog(&json!({"models":{"gemini-test":{}}})).unwrap(),
             expected: Some("antigravity_00000000000000000000000000000000".into())
         }
     )
