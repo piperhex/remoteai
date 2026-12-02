@@ -5,8 +5,8 @@ export const sampleClaudeAccount: ClaudeAccountSummary = {
   id: `claude_${'a'.repeat(32)}`, email: 'claude@example.test', plan: 'Pro', accountSource: 'claudeCode',
   active: false, usage: { fetchedAt: '2026-11-11T00:00:00Z' },
 };
-export function createClaudeFixture() {
-  let accounts = [structuredClone(sampleClaudeAccount)];
+export function createClaudeFixture(email = sampleClaudeAccount.email) {
+  let accounts = [{ ...structuredClone(sampleClaudeAccount), email }];
   let pending: ClaudeLoginStatus | undefined;
   const calls: ClaudeAccountRequest[] = [];
   return { calls, request: async <T,>(request: ClaudeAccountRequest): Promise<T> => {

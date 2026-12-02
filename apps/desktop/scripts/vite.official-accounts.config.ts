@@ -19,9 +19,14 @@ export default mergeConfig(base, defineConfig({ cacheDir: '../../.codex-tmp/offi
         autoSwitchEnabled: false,
         localProxyCompatible: false, directSwitchCompatible: true, usage: {} });`;
     if (file.endsWith('/apps/web/src/chat/useChat.ts')) return `
-      import { claudeFixture } from '/e2e/official-accounts-fixture.ts';
-      const controller = { claudeAccounts: claudeFixture };
-      export function useChat() { return { controller, state: { ready: true }, foreground: true }; }`;
+      import { claudeFixture, createClaudeFixture } from '/e2e/official-accounts-fixture.ts';
+      import { antigravityFixture } from '/e2e/antigravity-fixture.ts';
+      const controller = { claudeAccounts: claudeFixture, antigravityAccounts: antigravityFixture };
+      const second = { claudeAccounts: createClaudeFixture('second@example.test'),
+        antigravityAccounts: { request: async () => [] } };
+      export function useChat(session, deviceId) {
+        return { controller: deviceId === 'second-pc' ? second : controller, state: { ready: true }, foreground: true };
+      }`;
     return undefined;
   },
 }], optimizeDeps: { force: true }, server: { port: 1498, strictPort: true } }));

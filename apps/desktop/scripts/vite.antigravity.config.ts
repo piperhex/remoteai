@@ -18,10 +18,6 @@ if (new URLSearchParams(location.search).has('antigravityOnly')) DEMO_ACCOUNTS.l
     if (file.endsWith('/apps/desktop/src/components/dashboard/DashboardApp.tsx')) {
       return code.replace('page === "accounts" && hasLocalBackend', 'page === "accounts"');
     }
-    if (file.endsWith('/apps/web/src/chat/useChat.ts')) return code
-      .replace("const controller = { claudeAccounts: claudeFixture };", `
-        import { antigravityFixture } from '/e2e/antigravity-fixture.ts';
-        const controller = { claudeAccounts: claudeFixture, antigravityAccounts: antigravityFixture };`);
     if (file.endsWith('/e2e/official-accounts-remote.tsx')) return code
       .replaceAll('ClaudeAccountsPanel', 'AntigravityAccountsPanel')
       .replace("import { claudeFixture } from './official-accounts-fixture';",

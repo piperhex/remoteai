@@ -13,11 +13,19 @@ import 'antd-mobile/es/global';
 import '../../web/src/styles.css';
 
 initializeTheme(); setGuiLanguage('zh');
-saveGlobalFontSize(Number(new URLSearchParams(location.search).get('font') || 14));
+const params = new URLSearchParams(location.search);
+saveGlobalFontSize(Number(params.get('font') || 14));
 const session = { baseUrl: 'https://fixture.invalid', email: 'review@example.test', accessToken: 'mock', refreshToken: 'mock' };
 store.dispatch({ type: 'data/refreshAll/fulfilled', payload: {
-  accounts: [{ id: 'mock-codex', email: 'codex@example.test', plan: 'plus', usage: {}, active: true }],
-  devices: [{ deviceId: 'mock-pc', name: 'Work PC', platform: 'Windows', online: true }],
+  accounts: params.has('claudeOnly') ? [] : [
+    { id: 'mock-codex', email: 'codex@example.test', plan: 'plus', usage: {}, active: true },
+  ],
+  devices: [
+    { deviceId: 'mock-pc', name: 'Work PC', platform: 'Windows', online: true, capabilities: ['account-usage'] },
+    ...(params.has('twoDevices') ? [
+      { deviceId: 'second-pc', name: 'Laptop', platform: 'Windows', online: true, capabilities: ['account-usage'] },
+    ] : []),
+  ],
 } });
 createRoot(document.getElementById('root')!).render(<Provider store={store}>
   <ApplicationTypography><WebLocaleProvider><App><AccountsPage session={session} /></App></WebLocaleProvider></ApplicationTypography>
