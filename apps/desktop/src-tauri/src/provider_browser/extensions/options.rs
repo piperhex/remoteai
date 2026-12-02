@@ -45,13 +45,16 @@ pub(super) fn declared(root: &Path, id: &str) -> Option<Url> {
     Some(url)
 }
 
+pub(super) fn owns(id: &str, url: &Url) -> bool {
+    url.scheme() == "chrome-extension"
+        && url.host_str() == Some(id)
+        && url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+}
+
 pub(super) fn package_page(root: &Path, id: &str, url: &Url) -> Result<()> {
-    if url.scheme() != "chrome-extension"
-        || url.host_str() != Some(id)
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.port().is_some()
-    {
+    if !owns(id, url) {
         return Err(Error::Invalid);
     }
     let path = percent_decode_str(url.path().strip_prefix('/').ok_or(Error::Invalid)?)

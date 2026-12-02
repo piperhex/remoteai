@@ -48,7 +48,11 @@ fn location(
         core.Source(&mut value)?;
         take_pwstr(value)
     };
-    if Url::parse(&source).is_ok_and(|url| super::super::options::matches(declared, &url)) {
+    if Url::parse(&source).is_ok_and(|url| {
+        declared
+            .host_str()
+            .is_some_and(|id| super::super::options::owns(id, &url))
+    }) {
         // SAFETY: Same live controller and owned COM string as Source above.
         let title = unsafe {
             let mut value = PWSTR::null();

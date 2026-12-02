@@ -13,7 +13,7 @@ pub(super) const INITIAL: Size = Size {
 };
 
 #[cfg(windows)]
-pub(super) async fn measure(view: &tauri::Webview) -> Result<Size> {
+pub(super) async fn measure(view: &tauri::Webview) -> Result<Option<Size>> {
     let reply = crate::provider_browser::automation::devtools::call(
         view,
         "Runtime.evaluate",
@@ -23,17 +23,16 @@ pub(super) async fn measure(view: &tauri::Webview) -> Result<Size> {
     .map_err(|_| Error::Engine)?;
     let value = &reply["result"]["value"];
     if value.is_null() {
-        // The first resize can precede layout in the newly created extension document.
-        return Ok(INITIAL);
+        return Ok(None);
     }
     let size: Size = serde_json::from_value(value.clone()).map_err(|_| Error::Engine)?;
-    Ok(Size {
+    Ok(Some(Size {
         width: size.width.clamp(25, 800),
         height: size.height.clamp(25, 600),
-    })
+    }))
 }
 
 #[cfg(not(windows))]
-pub(super) async fn measure(_: &tauri::Webview) -> Result<Size> {
+pub(super) async fn measure(_: &tauri::Webview) -> Result<Option<Size>> {
     Err(Error::Unsupported)
 }

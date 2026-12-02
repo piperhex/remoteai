@@ -53,13 +53,15 @@ safety rules continue to apply. Existing tabs retain their destination and ownin
 - Standalone browser-hosted iframe previews do not gain extensions. Without a connected host the UI reports
   the unavailable connection. macOS/Linux hosts report unsupported installation rather than pretending to load
   Chrome extensions into WebKit.
-- Action popups size to their contents and close when dismissed or when the viewer changes tabs.
+- Action popups are measured offscreen and appear at their content size. Connected viewers reveal the
+  popup when its first image loads. Popups close when dismissed or when the viewer changes tabs.
   A popup's current-tab query uses the originating WebView's Chromium window ID. This keeps tabs with
   identical URLs distinct and preserves the extension's own site permissions. React Developer Tools uses
   its worker-selected action popup and the matching build-type icon from its installed package.
 - Extensions declaring `options_ui.page` or `options_page` can open settings in a full browser tab
-  from extension management. Requests from a popup for the declared settings document reuse that tab
-  and retain its fragment route. Extensions declaring `side_panel.default_path` can open their panel.
+  from extension management. Requests from a popup for the declared settings document reuse that tab.
+  The extension can redirect to another of its packaged pages, including query strings and fragment
+  routes, and the address bar follows it. Extensions declaring `side_panel.default_path` can open their panel.
   Local Windows surfaces use native child WebViews. Remote desktop and Web viewers display captures and
   forward input to the same host. Extension pages share their extension profile.
 - Compatibility with other Chrome integrations varies. Dynamic side-panel registration, action-click

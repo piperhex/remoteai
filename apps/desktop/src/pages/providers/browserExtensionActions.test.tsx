@@ -65,6 +65,17 @@ it('routes only the declared settings document to the viewer that opened the pop
   expect(openOptions).toHaveBeenCalledWith({ id, name: entry.name, optionsUrl, client }, services);
 });
 
+it('retains the settings tab after the extension routes to another of its documents', () => {
+  const first = openExtensionOptionsTab([], page, optionsUrl);
+  const settings = new URL('ui/preferences.html?layout=wide#appearance', optionsUrl).href;
+  const redirected = navigateTab(first.tabs[0], settings);
+  expect(redirected.url).toBe(settings);
+  expect(openExtensionOptionsTab([redirected], page, optionsUrl).tabs).toEqual([redirected]);
+  expect(navigateTab(redirected, settings.replace(id, 'another-extension'))).toBe(redirected);
+  expect(navigateTab(redirected, settings.replace(id, 'user@' + id))).toBe(redirected);
+  expect(moveTab(redirected, -1).url).toBe(optionsUrl);
+});
+
 it('ignores late action replies for a different tab and refreshes the clicked extension', async () => {
   let current: ReturnType<typeof useExtensionActions>;
   const complete: ((value: BrowserReply) => void)[] = [];

@@ -23,10 +23,16 @@ await copyFile(new URL('../src-tauri/resources/chrome-extension/icon.png', impor
 await writeFile(folder + '/content.js', `const label = document.createElement('p');
   label.id = 'extension-marker'; label.textContent = 'Extension is running';
   document.body.append(label);`);
-await writeFile(folder + '/popup.html', '<!doctype html><title>Extension popup</title><p>Extension popup works</p>'
-  + '<button>Settings</button><script src="popup.js"></script>');
-await writeFile(folder + '/popup.js', "document.querySelector('button').onclick = () => chrome.runtime.openOptionsPage();");
-await writeFile(folder + '/options.html', '<!doctype html><title>Extension settings</title><p>Options are ready</p>');
+await writeFile(folder + '/popup.html', '<!doctype html><title>Extension popup</title>'
+  + '<style>body { display: flow-root; margin: 0; width: 248px; min-height: 142px }</style>'
+  + '<body><script src="popup.js"></script>');
+await writeFile(folder + '/popup.js', `setTimeout(() => {
+  document.body.insertAdjacentHTML('beforeend', '<p>Extension popup works</p><button>Settings</button>');
+  document.querySelector('button').onclick = () => chrome.runtime.openOptionsPage();
+}, 150);`);
+await writeFile(folder + '/options.html', '<!doctype html><title>Options</title><script src="options.js"></script>');
+await writeFile(folder + '/options.js', "location.replace('preferences.html?layout=wide#appearance');");
+await writeFile(folder + '/preferences.html', '<!doctype html><title>Extension settings</title><p>Options are ready</p>');
 const fixture = createServer((_request, response) => {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.end('<!doctype html><title>Extension fixture</title><h1>Browser extension verification</h1>');
@@ -201,7 +207,8 @@ try {
     await extension({ action: 'remove', id: added.id });
     await viewer.getByRole('button', { name: '刷新列表', exact: true }).click();
     await expect(viewer.locator('.browser-extension-cards')).toHaveAttribute('aria-busy', 'false');
-    const filesInExtension = ['manifest.json', 'icon.png', 'content.js', 'popup.html', 'popup.js', 'options.html'];
+    const filesInExtension = ['manifest.json', 'icon.png', 'content.js', 'popup.html', 'popup.js',
+      'options.html', 'options.js', 'preferences.html'];
     const files = await Promise.all(filesInExtension.map(async name =>
       ({ name, bytes: [...await readFile(folder + '/' + name)] })));
     await viewer.evaluate(files => {
@@ -227,9 +234,20 @@ try {
   launch(); await connect();
   const persisted = (await extension({ action: 'list' })).entries.find(entry => entry.id === installed.id);
   assert.ok(persisted?.enabled && persisted?.pinned, 'installation and pin survive a browser restart');
+  await page.evaluate(() => {
+    window.firstPopupSize = new Promise(resolve => {
+      const sample = () => {
+        const popup = document.querySelector('.browser-extension-popup');
+        if (!popup || getComputedStyle(popup).visibility !== 'visible') return requestAnimationFrame(sample);
+        resolve([popup.clientWidth, popup.clientHeight]);
+      };
+      requestAnimationFrame(sample);
+    });
+  });
   await page.locator(`[data-extension-id="${installed.id}"]`).click();
   const surface = page.locator('.browser-extension-popup .browser-panel-surface');
   await expect(surface).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => window.firstPopupSize), [248, 142]);
   const session = await surface.getAttribute('data-session');
   const probe = (session, text) => page.evaluate(async ({ session, text }) => {
     try { return await window.__TAURI_INTERNALS__.invoke('extension_panel_probe', { session, text }); }
@@ -239,7 +257,8 @@ try {
   await expect.poll(async () => { target = (await probe(session, 'Settings')).point; return Boolean(target); }).toBe(true);
   await extension({ action: 'panel', session, command: { action: 'click', ...target } });
   await expect(surface).toHaveCount(0);
-  await expect(page.getByRole('combobox').first()).toHaveValue(persisted.optionsUrl);
+  await expect(page.getByRole('combobox').first()).toHaveValue(
+    new URL('preferences.html?layout=wide#appearance', persisted.optionsUrl).href);
   const options = page.locator('[role="tabpanel"]:visible .browser-panel-surface');
   await expect(options).toBeVisible();
   await expect.poll(async () => (await probe(await options.getAttribute('data-session'))).text).toContain('Options are ready');

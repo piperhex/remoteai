@@ -1,7 +1,11 @@
 (() => {
   const root = document.documentElement;
   const body = document.body;
-  if (!root || !body || (!body.childElementCount && !body.textContent?.trim())) return null;
+  if (location.protocol !== "chrome-extension:" || document.readyState === "loading" || !root || !body) return null;
+  // An extension can mount asynchronously into an empty document after DOMContentLoaded.
+  // Pure CSS backgrounds and deliberately empty popups may never produce a contentful paint.
+  const maxPaintWaitMs = 1500;
+  if (!performance.getEntriesByName("first-contentful-paint").length && performance.now() < maxPaintWaitMs) return null;
   // Measure the extension's intrinsic width independently of the last host allocation. Restore
   // authored declarations synchronously so subsequent extension handlers see their original styles.
   const previous = [];

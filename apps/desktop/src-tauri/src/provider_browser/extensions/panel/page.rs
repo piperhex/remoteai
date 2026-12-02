@@ -84,10 +84,8 @@ impl Page {
         let package = root.join(&record.directory);
         match (&request.options_url, &request.popup_url) {
             (Some(url), None) => {
-                let declared = options::declared(&package, id).ok_or(Error::Missing)?;
-                if !options::matches(&declared, url) {
-                    return Err(Error::Invalid);
-                }
+                options::declared(&package, id).ok_or(Error::Missing)?;
+                options::package_page(&package, id, url)?;
                 Ok(Self {
                     options: true,
                     ..Self::new(url.clone())
@@ -128,7 +126,9 @@ impl Page {
 
     pub(super) fn reopen(&self, browser: &Webview) -> Result<()> {
         let current = browser.url().map_err(|_| Error::Engine)?;
-        if !allowed(&self.address, &current, self.options || self.popup) {
+        if !allowed(&self.address, &current)
+            || self.popup && !super::super::options::matches(&self.address, &current)
+        {
             return Err(Error::Invalid);
         }
         if self.options && current != self.address {
@@ -150,21 +150,16 @@ impl Page {
             return super::super::popup::route_child(builder, route, &self.address);
         }
         let declared = self.address.clone();
-        let options = self.options;
-        builder.on_navigation(move |url| allowed(&declared, url, options))
+        builder.on_navigation(move |url| allowed(&declared, url))
     }
 }
 
-fn allowed(declared: &Url, url: &Url, only_document: bool) -> bool {
+fn allowed(declared: &Url, url: &Url) -> bool {
     if declared.scheme() == "chrome-extension" {
         // url::Origin treats chrome-extension origins as opaque. Compare the authority explicitly.
-        return url.scheme() == declared.scheme()
-            && url.host_str() == declared.host_str()
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.port().is_none()
-            && (!only_document
-                || (url.path() == declared.path() && url.query() == declared.query()));
+        return declared
+            .host_str()
+            .is_some_and(|id| super::super::options::owns(id, url));
     }
     url.origin() == declared.origin()
 }
