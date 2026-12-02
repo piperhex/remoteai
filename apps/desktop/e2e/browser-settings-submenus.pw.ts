@@ -50,7 +50,9 @@ for (const mode of ['local', 'remote']) for (const enlarged of [false, true]) {
     await expect(menu.getByRole('menuitem', { name: '工作', exact: true })).toBeFocused();
     await page.keyboard.press('End');
     await expect(footer).toBeFocused(); await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog', { name: '管理书签', exact: true })).toBeVisible();
+    await expect(page.getByRole('tabpanel', { name: '管理书签', exact: true })).toBeVisible();
     await expect(settings).toBeHidden();
+    await page.screenshot({ path: info.outputPath(`${mode}-${enlarged ? 'dark-20px-narrow' : 'light-14px'}-manager.png`),
+      animations: 'disabled' });
   });
 }

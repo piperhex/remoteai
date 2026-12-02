@@ -50,11 +50,10 @@ export async function verifyWebsiteIcons(options: {
   await expect(menu.getByRole('menuitem', { name: 'Website icon fixture', exact: true }).locator('img'))
     .toHaveAttribute('data-loaded', 'true');
   await menu.getByRole('menuitem', { name: '管理书签', exact: true }).click();
-  const manager = page.getByRole('dialog', { name: '管理书签', exact: true });
+  const manager = page.getByRole('tabpanel', { name: '管理书签', exact: true });
   await expect(manager.locator('.browser-bookmark-row').filter({ hasText: 'Website icon fixture' }).locator('img'))
     .toHaveAttribute('src', url);
   await expect(manager.locator('.browser-bookmark-row').filter({ hasText: 'Missing icon' }).locator('.lucide-globe'))
     .toBeVisible();
-  await expect(page.locator('.ant-modal:visible')).not.toHaveClass(/-appear|-enter/);
   await page.screenshot({ path: info.outputPath(`${label}-bookmark-manager.png`) });
 }
