@@ -89,7 +89,7 @@ async function startMedia() {
   const frames = accessUnits(new Uint8Array(await (await fetch('/fixture.h264')).arrayBuffer()));
   const audio = opusPackets(new Uint8Array(await (await fetch('/fixture.ogg')).arrayBuffer()));
   const video = document.getElementById('media') as HTMLVideoElement;
-  const media = new NativeRtcMedia(() => { video.srcObject = media.stream; }, () => {});
+  const media = await NativeRtcMedia.create(() => { video.srcObject = media.stream; }, () => {});
   const context = new AudioContext(); await context.resume();
   const analyser = context.createAnalyser(); analyser.fftSize = 256;
   let connectedAudio = false, peak = 0;
