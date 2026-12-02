@@ -32,6 +32,9 @@ pub(crate) enum DownloadFileAction {
         operation: sessions::Operation,
     },
     List,
+    Icon {
+        id: String,
+    },
     Put {
         task: Task,
     },
@@ -92,6 +95,7 @@ pub(crate) enum Reply {
     Pages { pages: usize },
     Request(Option<receiver::BlockRequest>),
     Saved(bool),
+    Icon(Option<String>),
     Empty,
 }
 #[tauri::command]
@@ -139,6 +143,7 @@ fn perform_owned(
             sessions::perform(&state, &root, &client, operation)
         }
         DownloadFileAction::List => Ok(Reply::Tasks(state.list(&root)?)),
+        DownloadFileAction::Icon { id } => icon(app, &id),
         DownloadFileAction::Remove { id } => {
             state.remove(&root, &id)?;
             Ok(Reply::Empty)
@@ -149,15 +154,42 @@ fn perform_owned(
         request => transfer::perform(&state, &root, request, client),
     }
 }
-fn launch(app: &tauri::AppHandle, id: &str, action: &str) -> Result<Reply> {
+fn ready_path(app: &tauri::AppHandle, id: &str) -> Result<std::path::PathBuf> {
     let entry = app.state::<DownloadFileState>().get(&root(app)?, id)?;
-    let path = {
-        let download = entry.lock().map_err(|_| DownloadError::Storage)?;
-        disk::ready_path(
-            &download.directory,
-            download.record.as_ref().ok_or(DownloadError::Missing)?,
-        )?
-    };
+    let download = entry.lock().map_err(|_| DownloadError::Storage)?;
+    disk::ready_path(
+        &download.directory,
+        download.record.as_ref().ok_or(DownloadError::Missing)?,
+    )
+}
+
+fn icon(app: &tauri::AppHandle, id: &str) -> Result<Reply> {
+    #[cfg(windows)]
+    if let Some(uuid) = id
+        .strip_prefix("browser-")
+        .and_then(|value| uuid::Uuid::parse_str(value).ok())
+    {
+        let entry = app.state::<DownloadFileState>().get(&root(app)?, id)?;
+        let name = {
+            let download = entry.lock().map_err(|_| DownloadError::Storage)?;
+            let record = download
+                .record
+                .as_ref()
+                .filter(|record| record.task.ready() && record.task.extra.contains_key("browser"))
+                .ok_or(DownloadError::Missing)?;
+            record.task.name.clone()
+        };
+        return Ok(Reply::Icon(
+            crate::provider_browser::downloads::completed_icon(app, uuid, &name),
+        ));
+    }
+    Ok(Reply::Icon(crate::file_icons::download(&ready_path(
+        app, id,
+    )?)))
+}
+
+fn launch(app: &tauri::AppHandle, id: &str, action: &str) -> Result<Reply> {
+    let path = ready_path(app, id)?;
     // No shared lock, file reads, hashing or materialization while launching the OS handler.
     match action {
         "reveal" => {

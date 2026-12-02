@@ -72,6 +72,8 @@ pub(super) struct StreamInfo {
     mime_type: String,
     name: String,
     revision: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
 }
 #[derive(Serialize)]
 pub(super) struct StreamChunk {

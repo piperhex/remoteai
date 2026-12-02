@@ -1,6 +1,14 @@
 use super::*;
 use std::{fs, path::Path};
 
+#[cfg(windows)]
+#[test]
+#[ignore = "exports local application artwork for UI smoke testing; set FILE_MENU_ICON_OUTPUT"]
+fn exports_installed_application_icons() {
+    let output = std::env::var_os("FILE_MENU_ICON_OUTPUT").expect("set FILE_MENU_ICON_OUTPUT");
+    std::fs::write(output, serde_json::to_vec(&apps::available()).unwrap()).unwrap();
+}
+
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {

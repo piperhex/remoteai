@@ -1,4 +1,4 @@
-//! Read installed application artwork on the file-action worker, never on the UI thread.
+//! Render Shell icons to small transparent PNGs on a blocking worker.
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::{
     mem::size_of,
@@ -17,8 +17,10 @@ use windows::{
 use windows_sys::Win32::{
     Graphics::Gdi::*,
     UI::{
-        Shell::{SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON},
-        WindowsAndMessaging::{DestroyIcon, DrawIconEx, DI_NORMAL, HICON},
+        Shell::{
+            SHGetFileInfoW, SHFILEINFOW, SHGFI_ICON, SHGFI_LARGEICON, SHGFI_USEFILEATTRIBUTES,
+        },
+        WindowsAndMessaging::{DestroyIcon, DrawIconEx, PrivateExtractIconsW, DI_NORMAL, HICON},
     },
 };
 
@@ -47,7 +49,7 @@ impl Drop for Apartment {
 
 struct Icon(HICON);
 impl Icon {
-    fn load(path: &Path) -> Option<Self> {
+    fn load(path: &Path, association: bool) -> Option<Self> {
         // Unlike filesystem APIs, the Shell does not accept forward slashes in executable paths.
         let mut wide: Vec<u16> = path
             .as_os_str()
@@ -60,7 +62,7 @@ impl Icon {
                 }
             })
             .collect();
-        if !path.is_absolute() || wide.contains(&0) {
+        if (!association && !path.is_absolute()) || wide.contains(&0) {
             return None;
         }
         wide.push(0);
@@ -69,16 +71,45 @@ impl Icon {
         let result = unsafe {
             SHGetFileInfoW(
                 wide.as_ptr(),
-                0,
+                windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_NORMAL,
                 &mut info,
                 size_of::<SHFILEINFOW>() as u32,
-                SHGFI_ICON | SHGFI_LARGEICON,
+                SHGFI_ICON
+                    | SHGFI_LARGEICON
+                    | if association {
+                        SHGFI_USEFILEATTRIBUTES
+                    } else {
+                        0
+                    },
             )
         };
         if result == 0 || info.hIcon.is_null() {
             return None;
         }
-        Some(Self(info.hIcon))
+        let icon = Self(info.hIcon);
+        if association && super::association::is_unassociated(info.iIcon) {
+            return None;
+        }
+        Some(icon)
+    }
+
+    fn extract(path: &Path) -> Option<Self> {
+        let wide: Vec<_> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+        let mut icon = ptr::null_mut();
+        // SAFETY: The terminated local path and output handle live through the call.
+        let count = unsafe {
+            PrivateExtractIconsW(
+                wide.as_ptr(),
+                0,
+                ICON_SIZE,
+                ICON_SIZE,
+                &mut icon,
+                ptr::null_mut(),
+                1,
+                0,
+            )
+        };
+        (count == 1 && !icon.is_null()).then(|| Self(icon))
     }
 }
 impl Drop for Icon {
@@ -213,12 +244,38 @@ fn transparent_rgba(black: &[u8], white: &[u8]) -> Vec<u8> {
 }
 
 /// Return small, self-contained artwork; unavailable icons fall back to the menu's standard glyph.
-pub(super) fn read(path: &Path) -> Option<String> {
+pub(crate) fn application(path: &Path) -> Option<String> {
     let _apartment = Apartment::enter()?;
     let terminal = terminal_icon_source(path);
-    let icon = Icon::load(terminal.as_deref().unwrap_or(path))?;
+    png(&Icon::load(terminal.as_deref().unwrap_or(path), false)?)
+}
+
+pub(super) fn download(path: &Path) -> Option<String> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    let _apartment = Apartment::enter()?;
+    let local = crate::codex_gui::execution_path(path);
+    let local = Path::new(&local);
+    let embedded = match extension.as_str() {
+        "msi" => super::msi::product_icon(local, |file| {
+            Icon::extract(file).and_then(|icon| png(&icon))
+        }),
+        "exe" | "ico" | "dll" => Icon::extract(local).and_then(|icon| png(&icon)),
+        _ => None,
+    };
+    // A type lookup never follows a downloaded shortcut or opens a document to obtain its icon.
+    embedded.or_else(|| {
+        let icon = Icon::load(Path::new(&format!("file.{extension}")), true)
+            .or_else(|| Icon::extract(&super::association::executable(&extension)?))?;
+        png(&icon)
+    })
+}
+
+fn png(icon: &Icon) -> Option<String> {
     let mut surface = Surface::new()?;
-    let rgba = transparent_rgba(&surface.render(&icon, 0)?, &surface.render(&icon, 255)?);
+    let rgba = transparent_rgba(&surface.render(icon, 0)?, &surface.render(icon, 255)?);
+    if !rgba.chunks_exact(4).any(|pixel| pixel[3] != 0) {
+        return None;
+    }
     let mut png = Vec::new();
     image::ImageEncoder::write_image(
         image::codecs::png::PngEncoder::new(&mut png),
@@ -276,20 +333,12 @@ mod tests {
     }
 
     fn assert_visible_icon(path: &Path) {
-        let icon = read(path).expect("Explorer icon");
+        let icon = application(path).expect("Explorer icon");
         let bytes = STANDARD
             .decode(icon.strip_prefix("data:image/png;base64,").unwrap())
             .unwrap();
         let pixels = image::load_from_memory(&bytes).unwrap().into_rgba8();
         assert_eq!(pixels.dimensions(), (ICON_SIZE as u32, ICON_SIZE as u32));
         assert!(pixels.pixels().any(|pixel| pixel.0[3] > 0));
-    }
-
-    #[test]
-    #[ignore = "exports local application artwork for UI smoke testing; set FILE_MENU_ICON_OUTPUT"]
-    fn exports_installed_application_icons() {
-        let output = std::env::var_os("FILE_MENU_ICON_OUTPUT").expect("set FILE_MENU_ICON_OUTPUT");
-        let applications = super::super::apps::available();
-        std::fs::write(output, serde_json::to_vec(&applications).unwrap()).unwrap();
     }
 }

@@ -48,6 +48,7 @@ mod dream_skin_native;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod dream_skin_resources;
 mod error_logs;
+mod file_icons;
 mod floating_bubble;
 mod grok_provider;
 mod gui_terminal;
