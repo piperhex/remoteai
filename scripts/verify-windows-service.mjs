@@ -15,6 +15,7 @@ const requiredFiles = [
   'resources/remote-desktop/runtime/privacy-driver/MttVDD.inf',
   'resources/remote-desktop/runtime/privacy-driver/MttVDD.dll',
   'resources/remote-desktop/runtime/privacy-driver/mttvdd.cat',
+  'resources/remote-desktop/runtime/privacy-driver/vdd_settings.xml',
   'resources/remote-desktop/runtime/privacy-driver/LICENSE.txt',
 ];
 
