@@ -8,6 +8,7 @@ import { FileEnvironmentContext, type FileEnvironment } from '../../../../shared
 import { captureVirtualScroll } from '../../../../shared/chat/virtualScroll';
 
 const observers = new Set<Observer>();
+const resizes = new Set<() => void>();
 class Observer {
   targets = new Set<Element>();
   constructor(private callback: IntersectionObserverCallback) { observers.add(this); }
@@ -23,7 +24,11 @@ let container: HTMLDivElement;
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('IntersectionObserver', Observer);
-  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(private callback: () => void) { resizes.add(callback); }
+    observe() {}
+    disconnect() { resizes.delete(this.callback); }
+  });
   container = document.createElement('div'); document.body.append(container);
   root = createRoot(container);
 });
@@ -31,6 +36,7 @@ afterEach(async () => {
   await act(async () => root.unmount());
   expect(observers.size).toBe(0);
   container.remove(); vi.unstubAllGlobals();
+  resizes.clear();
 });
 async function visible(target: Element, next: boolean) {
   await act(async () => {
@@ -64,6 +70,17 @@ it('releases a focused row after focus leaves instead of retaining historical co
   expect(container.querySelector('button')).not.toBeNull();
   await act(async () => { container.querySelector('button')!.blur(); });
   expect(container.querySelector('button')).toBeNull();
+});
+
+it('keeps the measured row height when a hidden chat page reports zero layout size', async () => {
+  await act(async () => root.render(<MobileHistoryContent>{() => <p>Saved message</p>}</MobileHistoryContent>));
+  const slot = container.firstElementChild as HTMLElement;
+  slot.getBoundingClientRect = () => ({ height: 432, width: 390 }) as DOMRect;
+  await visible(slot, true);
+  slot.getBoundingClientRect = () => ({ height: 0, width: 0 }) as DOMRect;
+  await act(async () => { for (const resize of resizes) resize(); });
+  await visible(slot, false);
+  expect(slot.style.height).toBe('432px');
 });
 
 it('retains only the row that owns a dialog and releases it when that dialog closes', async () => {

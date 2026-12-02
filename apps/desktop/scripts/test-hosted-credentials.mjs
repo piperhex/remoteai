@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { verifyDelayedCredentialRejection } from './hosted-credential-races.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const assets = path.join(root, 'apps/desktop/dist');
@@ -106,7 +107,12 @@ if (serveOnly) {
       args: ['--host-resolver-rules=MAP credential-lan.test 127.0.0.1'],
     }));
     const results = [];
-    for (const hostname of ['127.0.0.1', 'credential-lan.test']) results.push(await verify(browser, hostname));
+    for (const hostname of ['127.0.0.1', 'credential-lan.test']) {
+      results.push(await verify(browser, hostname));
+      results.push(await verifyDelayedCredentialRejection(browser, {
+        url: `http://${hostname}:${port}/#token-usage`, acceptedKey, output, hostname,
+      }));
+    }
     await writeFile(path.join(output, 'results.json'), JSON.stringify(results, null, 2) + '\n');
     console.log(JSON.stringify(results));
   } finally {

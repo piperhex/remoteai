@@ -10,6 +10,25 @@ use windows::{
 };
 
 #[tauri::command]
+pub(crate) async fn annotation_menu_fixture(
+    webview: Webview,
+    label: String,
+) -> Result<serde_json::Value, String> {
+    if webview.label() != "main" {
+        return Err("invalid fixture request".into());
+    }
+    let (send, receive) = tokio::sync::oneshot::channel();
+    webview.run_on_main_thread(move || {
+        let binding = crate::provider_browser::annotation::current(&label).map(|binding|
+            serde_json::json!({ "token": binding.token, "label": binding.label, "enabled": binding.enabled }));
+        if send.send(serde_json::json!(binding)).is_err() {
+            eprintln!("Annotation fixture receiver closed");
+        }
+    }).map_err(|error| error.to_string())?;
+    receive.await.map_err(|error| error.to_string())
+}
+
+#[tauri::command]
 pub(crate) async fn context_menu_fixture(
     webview: Webview,
     scale: f64,

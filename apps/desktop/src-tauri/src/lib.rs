@@ -5,6 +5,7 @@ mod aggregate_api;
 mod aggregate_failover;
 mod aggregate_scheduler;
 mod aggregate_sync;
+mod antigravity_accounts;
 mod antigravity_provider;
 mod auth;
 mod autostart;
@@ -243,6 +244,7 @@ pub fn run() {
             codex_gui::releases::start(app.handle());
             codex_gui::push_notifications::start(app.handle(), &settings);
             chrome_plugin::refresh_on_startup();
+            antigravity_accounts::setup(app.handle());
             #[cfg(any(target_os = "linux", all(debug_assertions, windows)))]
             if let Err(error) = app.deep_link().register_all() {
                 eprintln!("failed to register desktop import links: {error}");
@@ -403,6 +405,7 @@ pub fn run() {
             codex_gui::codex_gui_connect,
             cli_gui::cli_gui_request,
             claude_accounts::claude_account_request,
+            antigravity_accounts::antigravity_account_request,
             claude_accounts::authorization_browser::open_claude_authorization,
             codex_gui::dictation::codex_gui_dictation_prepare,
             codex_gui::dictation::codex_gui_dictation_transcribe,
@@ -531,6 +534,7 @@ pub fn run() {
             browser_home::browser_home_cached,
             browser_home::browser_home_check,
             provider_browser::preview::provider_browser_preview,
+            provider_browser::annotation::browser_annotation_menu,
             provider_browser::tab_memory::browser_tab_memory,
             provider_browser::overlays::browser_overlay_prepare,
             provider_browser::overlays::browser_overlay_place,

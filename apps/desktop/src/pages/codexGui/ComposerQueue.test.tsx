@@ -98,12 +98,10 @@ it("moves a queued message into the focused composer and only queues it again on
   await act(async () => {
     editor().textContent = "将被替换的草稿";
     editor().dispatchEvent(new InputEvent("input", { bubbles: true }));
-    host.querySelector<HTMLButtonElement>('[aria-label="待发送消息选项"]')!.click();
   });
-  const edit = Array.from(document.querySelectorAll<HTMLElement>('[role="menuitem"]'))
-    .find((item) => item.textContent === "编辑")!;
-  expect(edit).toBeDefined();
-  await act(async () => edit.click());
+  const edit = host.querySelector<HTMLButtonElement>('[aria-label="编辑待发送消息"]');
+  expect(edit).not.toBeNull();
+  await act(async () => edit!.click());
   expect(queued()).toEqual([]);
   expect(host.querySelector('[aria-label="待发送消息"]')).toBeNull();
   expect(host.querySelector('[aria-label="编辑待发送消息"]')).toBeNull();

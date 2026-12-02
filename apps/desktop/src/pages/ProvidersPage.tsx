@@ -18,6 +18,7 @@ import type {
   Provider, ProviderInput,
 } from "../types";
 import { isAntigravityProvider } from "../utils/antigravityProvider";
+import { isAntigravityAccountId } from '../../../../shared/accounts/antigravityAccounts';
 import { isClaudeCodeProvider } from "../utils/claudeCodeProvider";
 import { isGrokProvider } from "../utils/grokProvider";
 import { findProviderPreset, type ProviderPresetId } from "../utils/providerCatalog";
@@ -75,7 +76,7 @@ interface ProvidersPageProps {
   t: Translate;
 }
 export function ProvidersPage({
-  providers,
+  providers: allProviders,
   aggregateApis,
   providerGroups,
   accounts,
@@ -111,6 +112,7 @@ export function ProvidersPage({
   language,
   t,
 }: ProvidersPageProps) {
+  const providers = useMemo(() => allProviders.filter(provider => !isAntigravityAccountId(provider.id)), [allProviders]);
   const marketClient = useMemo(() => desktopProviderMarket(onSave), [onSave]);
   const browser = useProviderBrowser();
   const [editingProvider, setEditingProvider] = useState<Provider | null>(null);

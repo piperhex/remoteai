@@ -37,7 +37,7 @@ const TerminalPanel = lazy(() => import('../../../../../../shared/terminal/views
 const nativeFileDrop = { subscribe: subscribeFileDrop, readFiles: readDroppedFiles };
 
 export default function RemoteGuiWorkspace(props: {
-  acceptBrowserAnnotation?: boolean;
+  acceptBrowserAnnotation?: boolean; selected?: boolean;
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
@@ -45,7 +45,7 @@ export default function RemoteGuiWorkspace(props: {
 }) {
   const { active, identity, device, computers } = props;
   const [syncing, setSyncing] = useState(false);
-  const chat = useRemoteGui(identity, device.deviceId, active);
+  const chat = useRemoteGui(identity, device.deviceId, active, props.selected);
   const [workspaceCwd, setWorkspaceCwd] = useState('');
   const installer = useRemoteCliInstaller(chat.controller.guiTools,
     active && (chat.state.mode === 'direct' || chat.state.mode === 'relay'));
@@ -105,7 +105,7 @@ export default function RemoteGuiWorkspace(props: {
         <TerminalPanel panel={terminal} active={active && !syncing} api={terminalApi} notice={terminal.error}
           nativeDrop={isDesktopApp ? nativeSshDrop : undefined} />
       </Suspense>}
-      readClipboardImages={readClipboardImages}
+      readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
       nativeFileDrop={isDesktopApp ? nativeFileDrop : undefined}
       composerHeader={<RemoteGuiProject state={chat.state} controller={chat.controller} computers={computers}
         active={active} />}

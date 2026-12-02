@@ -1,0 +1,197 @@
+use super::{client, oauth_settings::OAuthClient, vault, Credentials, Error, Result};
+use crate::models::ProviderProfile;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+};
+
+// Request workers serialize refresh and deletion so a late refresh cannot resurrect a deleted account.
+static MUTATION: Mutex<()> = Mutex::new(());
+const FILE: &str = "antigravity.json";
+
+#[derive(Serialize, Deserialize)]
+pub(super) struct Profile {
+    id: String,
+    subject: String,
+    email: String,
+    tier: String,
+    models: Vec<String>,
+    updated_at: String,
+    oauth: Value,
+}
+
+pub(super) struct Login {
+    pub subject: String,
+    pub email: String,
+    pub credentials: Credentials,
+    pub models: Vec<String>,
+    pub expected: Option<String>,
+}
+
+pub(crate) fn is_id(id: &str) -> bool {
+    id.strip_prefix("antigravity_").is_some_and(|suffix| {
+        suffix.len() == 32 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit())
+    })
+}
+
+fn path(root: &Path, id: &str) -> Result<PathBuf> {
+    if !is_id(id) {
+        return Err(Error::Invalid);
+    }
+    Ok(root.join("accounts").join(id).join(FILE))
+}
+
+pub(super) fn read(root: &Path, id: &str) -> Result<Profile> {
+    let bytes = fs::read(path(root, id)?).map_err(|_| Error::SignedOut)?;
+    let profile: Profile = serde_json::from_slice(&bytes).map_err(|_| Error::Storage)?;
+    if profile.id != id || profile.models.is_empty() {
+        return Err(Error::Storage);
+    }
+    Ok(profile)
+}
+
+fn save(root: &Path, profile: &Profile) -> Result<()> {
+    let path = path(root, &profile.id)?;
+    let parent = path.parent().ok_or(Error::Storage)?;
+    fs::create_dir_all(parent).map_err(|_| Error::Storage)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent).map_err(|_| Error::Storage)?;
+    serde_json::to_writer_pretty(&mut temporary, profile).map_err(|_| Error::Storage)?;
+    temporary.flush().map_err(|_| Error::Storage)?;
+    temporary.as_file().sync_all().map_err(|_| Error::Storage)?;
+    crate::storage::replace_file(temporary.path(), &path).map_err(|_| Error::Storage)
+}
+
+pub(super) fn save_login(root: &Path, login: Login) -> Result<String> {
+    let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
+    let hash = Sha256::digest(login.subject.as_bytes());
+    let id = format!(
+        "antigravity_{}",
+        hash[..16]
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    );
+    if login
+        .expected
+        .as_deref()
+        .is_some_and(|expected| expected != id)
+    {
+        return Err(Error::State);
+    }
+    let profile = Profile {
+        oauth: vault::seal(&id, &login.credentials)?,
+        id: id.clone(),
+        subject: login.subject,
+        email: login.email,
+        tier: login.credentials.tier,
+        models: login.models,
+        updated_at: chrono::Utc::now().to_rfc3339(),
+    };
+    save(root, &profile)?;
+    Ok(id)
+}
+
+fn profiles(root: &Path) -> Result<Vec<Profile>> {
+    let directory = root.join("accounts");
+    if !directory.exists() {
+        return Ok(Vec::new());
+    }
+    let mut results = Vec::new();
+    for entry in fs::read_dir(directory).map_err(|_| Error::Storage)? {
+        let entry = entry.map_err(|_| Error::Storage)?;
+        let id = entry.file_name().to_string_lossy().into_owned();
+        if is_id(&id) && entry.path().join(FILE).is_file() {
+            results.push(read(root, &id)?);
+        }
+    }
+    results.sort_by(|a, b| a.email.cmp(&b.email));
+    Ok(results)
+}
+
+pub(super) fn list(root: &Path) -> Result<Value> {
+    Ok(Value::Array(
+        profiles(root)?
+            .iter()
+            .map(|profile| {
+                json!({
+                    "id": profile.id, "email": profile.email, "plan": profile.tier,
+                    "models": profile.models, "updatedAt": profile.updated_at,
+                })
+            })
+            .collect(),
+    ))
+}
+
+fn root(paths: &crate::storage::Paths) -> Result<&Path> {
+    paths.accounts.parent().ok_or(Error::Storage)
+}
+
+/// A virtual Provider exposes a model catalog without putting tokens into Provider exports or sync.
+fn as_provider(profile: Profile) -> Result<ProviderProfile> {
+    serde_json::from_value(json!({"id": profile.id, "kind":"custom", "name":format!("Antigravity · {}", profile.email),
+        "baseUrl":client::BASE_URL, "apiKey":"", "model": profile.models[0], "models":profile.models,
+        "apiFormat":"geminiGenerateContent", "modelSelectionControlledByCodex":true,
+        "imageInputModels":profile.models, "imageInputModelsConfigured":true,
+    })).map_err(|_| Error::Storage)
+}
+
+pub(crate) fn provider(
+    paths: &crate::storage::Paths,
+    id: &str,
+) -> std::result::Result<ProviderProfile, String> {
+    root(paths)
+        .and_then(|root| read(root, id))
+        .and_then(as_provider)
+        .map_err(|error| error.to_string())
+}
+
+pub(crate) fn providers(
+    paths: &crate::storage::Paths,
+) -> std::result::Result<Vec<ProviderProfile>, String> {
+    root(paths)
+        .and_then(profiles)
+        .and_then(|items| items.into_iter().map(as_provider).collect())
+        .map_err(|error| error.to_string())
+}
+
+pub(super) fn credentials(
+    root: &Path,
+    id: &str,
+    rejected_token: Option<&str>,
+    oauth: impl FnOnce() -> Result<Arc<OAuthClient>>,
+) -> Result<Credentials> {
+    let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
+    let mut profile = read(root, id)?;
+    let mut credentials = vault::open(id, &profile.oauth)?;
+    if credentials.expires_at <= chrono::Utc::now().timestamp() + 300
+        || rejected_token.is_some_and(|token| token == credentials.access_token)
+    {
+        client::refresh(&mut credentials, &*oauth()?)?;
+        profile.oauth = vault::seal(id, &credentials)?;
+        save(root, &profile)?;
+    }
+    Ok(credentials)
+}
+
+pub(super) fn refresh(root: &Path, id: &str, oauth: &OAuthClient) -> Result<()> {
+    let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
+    let mut profile = read(root, id)?;
+    let mut credentials = vault::open(id, &profile.oauth)?;
+    client::refresh(&mut credentials, oauth)?;
+    client::discover(&mut credentials)?;
+    profile.oauth = vault::seal(id, &credentials)?;
+    profile.tier.clone_from(&credentials.tier);
+    profile.models = client::models(&credentials)?;
+    profile.updated_at = chrono::Utc::now().to_rfc3339();
+    save(root, &profile)
+}
+
+pub(super) fn delete(root: &Path, id: &str) -> Result<()> {
+    let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
+    fs::remove_file(path(root, id)?).map_err(|_| Error::Storage)
+}

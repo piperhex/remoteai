@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { ConfigProvider, theme } from 'antd';
+import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { ImageAttachments } from '../src/pages/codexGui/ImageAttachments';
 import type { DraftImage } from '../src/pages/codexGui/draftImages';
 import '../src/styles.css';
@@ -25,4 +27,10 @@ function Harness() {
   </div>;
 }
 
-createRoot(document.getElementById('root')!).render(<Harness />);
+const dark = new URLSearchParams(location.search).has('dark');
+document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+createRoot(document.getElementById('root')!).render(
+  <ConfigProvider theme={{ algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm, theme.compactAlgorithm] }}>
+    <ApplicationTypography><Harness /></ApplicationTypography>
+  </ConfigProvider>,
+);

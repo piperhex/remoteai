@@ -22,6 +22,7 @@ pub(crate) fn handle_page_load(webview: &Webview, payload: &PageLoadPayload<'_>)
     if webview.label() != "main" || !matches!(payload.event(), PageLoadEvent::Started) {
         return;
     }
+    super::annotation::reset(webview);
     let app = webview.app_handle().clone();
     if let Some(state) = app.try_state::<super::mappings::State>() {
         if let Err(error) = state.revoke() {

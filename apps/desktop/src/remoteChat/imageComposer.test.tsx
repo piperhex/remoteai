@@ -211,7 +211,8 @@ it('pauses with no draft, continues after interruption, and sends a photo draft 
   expect(props.send).not.toHaveBeenCalled();
   await render({ running: false, interrupted: true });
   await act(async () => button('继续生成')!.click());
-  expect(props.send).toHaveBeenCalledWith({ text: '请继续完成刚才中断的任务。', images: [], ...props.selection });
+  expect(props.send).toHaveBeenCalledWith({ text: '请继续完成刚才中断的任务。', images: [], continueInterrupted: true,
+    ...props.selection });
   await render({ running: true, interrupted: false });
   await choose();
   await act(async () => button('发送消息')!.click());

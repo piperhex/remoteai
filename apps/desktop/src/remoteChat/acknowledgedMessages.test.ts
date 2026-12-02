@@ -1,6 +1,8 @@
 import { expect, it } from 'vitest';
 import { acknowledgedEvents } from '../../../../shared/chat/acknowledgedMessages';
 import { updateThread } from '../../../../shared/remote-chat/client/events';
+import { mergeHistory } from '../../../../shared/remote-chat/client/history';
+import { currentRunningTurn } from '../../../../shared/chat/runningTurn';
 import type { Item, Thread, Turn } from '../../../../shared/conversation/types';
 
 it('reuses scans of immutable historical turns while preserving ordinals and neighbouring anchors', () => {
@@ -38,4 +40,19 @@ it('keeps a newer stop when a running receipt arrives late', () => {
   const stopped: Thread = { ...thread, turns: [{ ...turn, status: 'interrupted', items: [] }] };
   const restored = acknowledgedEvents(thread).reduce(updateThread, stopped);
   expect(restored.turns![0]).toMatchObject({ status: 'interrupted', items: turn.items });
+});
+
+it('puts an interrupted receipt before the resumed turn on both host and remote history reads', () => {
+  const old: Turn = { id: 'first', startedAt: 100, status: 'interrupted', items: [
+    { id: 'sent', type: 'userMessage', localEcho: true, content: [{ type: 'text', text: 'original' }] },
+  ] };
+  const active: Turn = { id: 'continued', startedAt: 113, status: 'inProgress', items: [] };
+  const live: Thread = { id: 'chat', cwd: '', preview: '', updatedAt: 113, turns: [old, active] };
+  const disk = { ...live, turns: [active] };
+  const receipts = acknowledgedEvents(live);
+  const remote = receipts.reduce(updateThread, disk);
+  for (const read of [mergeHistory(disk, live, live), receipts.reduce(updateThread, remote)]) {
+    expect(read.turns?.map(turn => turn.id)).toEqual(['first', 'continued']);
+    expect(currentRunningTurn(read.turns)?.id).toBe(active.id);
+  }
 });

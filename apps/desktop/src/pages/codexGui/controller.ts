@@ -20,6 +20,8 @@ import { deleteGuiThread } from "./deleteThread";
 import { reduceEvent } from "../../../../../shared/conversation/events";
 import { resumedConversationSnapshot as conversation } from './conversationSnapshot';
 import { withSentMessage } from '../../../../../shared/conversation/sentMessages';
+import { CONTINUE_MESSAGE } from '../../../../../shared/conversation/continuation';
+import { continuationInputs, startWithInputs } from './interruptedInput';
 import { acceptGuiTurn } from './acceptedTurn';
 import { MessageQueue } from "./messageQueue";
 import { isMessageQueueEnabled } from "../../../../../shared/chat/messageQueueSettings";
@@ -175,8 +177,9 @@ export class GuiController {
   }
 
   /** Keep confirmed local and remote sends visible even if interruption precedes the user item. */
-  acceptSentTurn = (threadId: string, turn: Turn, input: MessageInput) => {
-    this.acceptTurn(threadId, withSentMessage(turn, [{ ...input, id: turn.id }], 0));
+  acceptSentTurn = (threadId: string, turn: Turn, input: MessageInput | MessageInput[]) => {
+    const messages = Array.isArray(input) ? input : [input];
+    this.acceptTurn(threadId, withSentMessage(turn, messages.map(message => ({ ...message, id: turn.id })), 0));
   };
 
   private flushStream = () => {
@@ -380,7 +383,14 @@ export class GuiController {
     this.modelSettings.catalogChanged();
   }
 
-  send = async (text: string, images: string[], skills: SkillReference[] = [], attachments: AttachmentReference[] = []) => {
+  send = (text: string, images: string[], skills: SkillReference[] = [], attachments: AttachmentReference[] = []) =>
+    this.sendInput({ text, images, skills, attachments });
+
+  continueInterrupted = (continueTurnId: string) =>
+    this.sendInput({ text: CONTINUE_MESSAGE, images: [], skills: [], continueTurnId });
+
+  private sendInput = async (input: MessageInput) => {
+    const { text, images, skills, attachments = [] } = input;
     const { selected, settings, conversations } = this.state;
     const projectOverride = selected ? this.state.projectOverrides[selected] : undefined;
     if (this.state.modelCatalogLoading || this.state.modelSettingsLoading
@@ -390,13 +400,15 @@ export class GuiController {
       || this.state.connection !== "ready" || this.state.archived
       || (!text.trim() && !images.length && !skills.length && !attachments.length)) return false;
     const queueEnabled = isMessageQueueEnabled();
+    if (input.continueTurnId && (!selected || conversations[selected]?.activeTurn
+      || conversations[selected]?.turns.at(-1)?.id !== input.continueTurnId)) return false;
     if (!queueEnabled && selected && conversations[selected]?.activeTurn) {
       return sendImmediateMessage({ getSnapshot: this.getSnapshot, patch: this.patch, report: this.report,
         flushQueue: () => Object.keys(this.state.queued).forEach(id => void this.queue.flush(id)),
       }, selected, { text, images, skills, ...(attachments.length ? { attachments } : {}) });
     }
     if (queueEnabled && selected && (conversations[selected]?.activeTurn || this.state.queued[selected]?.length)) {
-      const accepted = this.queue.enqueue(selected, { text, images, skills, ...(attachments.length ? { attachments } : {}) });
+      const accepted = this.queue.enqueue(selected, input);
       if (accepted) {
         try { await this.queueJournal.saved(); }
         catch (error) { this.queue.hold(selected); this.report(error); return false; }
@@ -418,12 +430,13 @@ export class GuiController {
       this.acceptSentThread(thread, { selected, startedAtMs, projectOverride, settings });
       await watchConversation(this, this.state.selected);
       // Loaded threads can ignore resume overrides; apply project and access settings to each new turn.
-      const { turn } = await guiApi.request<{ turn: Turn }>({ operation: "send", threadId: thread.id,
-        text, images, skills, ...(attachments.length ? { attachments } : {}), model: settings.model || undefined,
-        effort: settings.effort || undefined, cwd: projectOverride, access: settings.access });
+      const inputs = await continuationInputs(thread.id, this.state.conversations[thread.id]?.turns.at(-1), input);
+      if (!currentCatalog()) return false;
+      const { turn } = await startWithInputs({ threadId: thread.id, model: settings.model || undefined,
+        effort: settings.effort || undefined, cwd: projectOverride, access: settings.access }, inputs);
       // Completion can arrive before the request promise resolves. Never resurrect a completed turn.
-      this.acceptSentTurn(thread.id, turn, { text, images, skills, attachments });
-      void this.titles.generate(thread, text);
+      this.acceptSentTurn(thread.id, turn, inputs);
+      void this.titles.generate(thread, inputs.map(message => message.text).join('\n'));
       void this.refresh(false, false);
       return true;
     } catch (error) { this.report(error); return false; }

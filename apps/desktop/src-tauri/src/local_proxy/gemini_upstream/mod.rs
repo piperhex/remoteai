@@ -1,5 +1,6 @@
 //! Native GenerateContent transport with Responses-compatible output events.
 
+mod antigravity;
 mod continuation;
 mod framing;
 mod grounding;
@@ -81,6 +82,67 @@ pub(super) fn forward(
     body: Vec<u8>,
     provider: &ProviderProfile,
 ) -> Result<UpstreamPayload, String> {
+    if crate::antigravity_accounts::is_id(&provider.id) {
+        return Err("client.officialAccounts.signInRequired".into());
+    }
+    forward_with_transport(
+        ManagedRequest {
+            method,
+            url: "/v1/responses",
+            headers,
+            body,
+            provider,
+        },
+        None,
+    )
+}
+
+pub(super) struct ManagedRequest<'a> {
+    pub method: &'a Method,
+    pub url: &'a str,
+    pub headers: &'a [(String, String)],
+    pub body: Vec<u8>,
+    pub provider: &'a ProviderProfile,
+}
+
+pub(super) fn forward_managed(
+    mut request: ManagedRequest<'_>,
+    credentials: &crate::antigravity_accounts::Credentials,
+) -> Result<UpstreamPayload, String> {
+    if super::is_anthropic_messages_endpoint(super::request_path(request.url)) {
+        let input: Value = serde_json::from_slice(&request.body)
+            .map_err(|_| "client.officialAccounts.invalidRequest")?;
+        let model = super::selected_provider_model(&input, request.provider);
+        let body = super::anthropic_to_responses(&input, &model);
+        request.body =
+            serde_json::to_vec(&body).map_err(|_| "client.officialAccounts.invalidRequest")?;
+        let payload = forward_with_transport(request, Some(credentials))?;
+        return super::convert_responses_payload(
+            payload,
+            input["stream"].as_bool().unwrap_or(false),
+            &model,
+        );
+    }
+    if !matches!(
+        super::request_path(request.url),
+        "/responses" | "/v1/responses"
+    ) {
+        return Err("client.officialAccounts.invalidRequest".into());
+    }
+    forward_with_transport(request, Some(credentials))
+}
+
+fn forward_with_transport(
+    request: ManagedRequest<'_>,
+    credentials: Option<&crate::antigravity_accounts::Credentials>,
+) -> Result<UpstreamPayload, String> {
+    let ManagedRequest {
+        method,
+        headers,
+        body,
+        provider,
+        ..
+    } = request;
     if *method != Method::Post {
         return Err("Content generation requests must use POST".into());
     }
@@ -107,7 +169,11 @@ pub(super) fn forward(
     let mut body = request::convert(&input, &context).map_err(|error| error.to_string())?;
     super::provider_request_options::body(&mut body, provider);
     request_options::validate(&body).map_err(|error| error.to_string())?;
-    let response = send(&body, headers, provider, &context)?;
+    let response = if let Some(credentials) = credentials {
+        antigravity::send(&body, credentials, &context)?
+    } else {
+        send(&body, headers, provider, &context)?
+    };
     let pending = history::Pending::new(&context, &body);
     receive(response, context, pending)
 }
@@ -155,21 +221,22 @@ fn buffered(
 ) -> Result<UpstreamBody, String> {
     let value: Value = serde_json::from_slice(bytes)
         .map_err(|error| RequestError::json(Stage::Gemini, &error).wire())?;
-    let chat = response::to_chat(&value, context).map_err(|error| error.detail().wire())?;
+    let value = antigravity::unwrap(&value);
+    let chat = response::to_chat(value, context).map_err(|error| error.detail().wire())?;
     if context.streaming {
         let mut chunk = chat.clone();
         chunk["choices"][0]["delta"] = chunk["choices"][0]["message"].take();
         let reader = Cursor::new(format!("data: {chunk}\n\ndata: [DONE]\n\n").into_bytes());
         let reader =
             super::ChatSseReader::new(reader, context.model.clone(), context.tools.clone(), None);
-        capture_buffered(pending, reader.response_id(), &value, &chat);
+        capture_buffered(pending, reader.response_id(), value, &chat);
         return Ok(UpstreamBody::Streaming(Box::new(reader)));
     }
     let response = super::chat_to_responses_json(&chat, &context.tools, None);
     capture_buffered(
         pending,
         response["id"].as_str().unwrap_or_default(),
-        &value,
+        value,
         &chat,
     );
     serde_json::to_vec(&response)

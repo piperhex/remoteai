@@ -1,11 +1,13 @@
 param(
     [Parameter(Mandatory = $true)][uint32]$ProcessId,
-    [ValidateSet('read', 'prepare', 'dismiss', 'long-press')][string]$Action = 'read',
+    [ValidateSet('read', 'prepare', 'dismiss', 'long-press', 'select')][string]$Action = 'read',
+    [int]$Index = 0,
     [string]$Screenshot,
     [int]$X,
     [int]$Y
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false
 Add-Type -AssemblyName System.Drawing
 Add-Type -TypeDefinition @'
 using System;
@@ -47,6 +49,11 @@ public static class ContextMenuProbe {
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr window, uint msg, IntPtr w, IntPtr l);
     [DllImport("user32.dll")] static extern int GetMenuItemCount(IntPtr menu);
+    [DllImport("user32.dll")] static extern uint GetMenuItemID(IntPtr menu, int index);
+    [DllImport("user32.dll")] static extern uint GetMenuState(IntPtr menu, uint item, uint flags);
+    [DllImport("user32.dll")] static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint index, out Rect bounds);
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
     [DllImport("user32.dll", SetLastError=true)] static extern bool InitializeTouchInjection(uint count, uint mode);
     [DllImport("user32.dll", SetLastError=true)] static extern bool InjectTouchInput(uint count, ref Touch touch);
     [DllImport("user32.dll", CharSet=CharSet.Unicode)]
@@ -73,6 +80,25 @@ public static class ContextMenuProbe {
             items.Add(text.ToString());
         }
         return items.ToArray();
+    }
+    public static uint[] States(IntPtr window) {
+        var menu = SendMessage(window, 0x01E1, IntPtr.Zero, IntPtr.Zero);
+        var states = new List<uint>();
+        for (uint i=0; i<GetMenuItemCount(menu); i++) states.Add(GetMenuState(menu, i, 0x400));
+        return states.ToArray();
+    }
+    public static void Select(IntPtr window, int index) {
+        var menu = SendMessage(window, 0x01E1, IntPtr.Zero, IntPtr.Zero);
+        if (index < 0 || index >= GetMenuItemCount(menu)) throw new InvalidOperationException("Invalid item");
+        if ((GetMenuState(menu, (uint)index, 0x400) & 0x803) != 0)
+            throw new InvalidOperationException("Disabled item or separator");
+        Rect bounds;
+        if (!GetMenuItemRect(IntPtr.Zero, menu, (uint)index, out bounds))
+            throw new System.ComponentModel.Win32Exception();
+        if (!SetCursorPos((bounds.Left+bounds.Right)/2, (bounds.Top+bounds.Bottom)/2))
+            throw new System.ComponentModel.Win32Exception();
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
     public static void LongPress(int x, int y) {
         if (!InitializeTouchInjection(1, 3)) throw new System.ComponentModel.Win32Exception();
@@ -121,6 +147,7 @@ try {
     }
     $menu = [ContextMenuProbe]::Find($ProcessId, $true)
     if ($menu -eq [IntPtr]::Zero) { throw 'Native context menu not found' }
+    if ($Action -eq 'select') { [ContextMenuProbe]::Select($menu, $Index); return }
     $bounds = New-Object ContextMenuProbe+Rect
     $menuBounds = New-Object ContextMenuProbe+Rect
     if (-not [ContextMenuProbe]::GetWindowRect($window, [ref]$bounds)) { throw 'Cannot read fixture bounds' }
@@ -136,5 +163,6 @@ try {
             $bitmap.Save($Screenshot, [System.Drawing.Imaging.ImageFormat]::Png)
         } finally { $graphics.Dispose(); $bitmap.Dispose() }
     }
-    @{ window=$bounds; menu=$menuBounds; items=[ContextMenuProbe]::Items($menu) } | ConvertTo-Json -Compress
+    @{ window=$bounds; menu=$menuBounds; items=[ContextMenuProbe]::Items($menu);
+        states=[ContextMenuProbe]::States($menu) } | ConvertTo-Json -Compress
 } finally { $null = [ContextMenuProbe]::SetThreadDpiAwarenessContext($previousDpi) }

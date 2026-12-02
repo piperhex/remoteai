@@ -43,10 +43,10 @@ for (const mode of ['local', 'remote', 'web']) {
       await expect.poll(() => active.locator('audio').evaluate((element: HTMLAudioElement) => element.duration)).toBe(1);
       await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark-narrow' : 'light-wide'}-audio.png`) });
       await open('report.PDF');
-      await expect(active.locator('canvas')).toBeVisible();
+      await expect(active.locator('.file-pdf-page[data-pdf-page="1"] canvas')).toBeVisible();
       await active.getByRole('button', { name: '下一页', exact: true }).click();
       await expect(active.getByText('2 / 2', { exact: true })).toBeVisible();
-      await expect(active.locator('canvas')).toBeVisible();
+      await expect(active.locator('.file-pdf-page[data-pdf-page="2"] canvas')).toBeVisible();
       await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark-narrow' : 'light-wide'}-pdf.png`) });
       await open('guide.md');
       await expect(active.getByRole('heading', { name: 'Preview heading' })).toBeVisible();
@@ -60,17 +60,23 @@ for (const mode of ['local', 'remote', 'web']) {
       await open('archive.zip');
       const card = active.locator('.resource-download-card');
       await expect(card).toContainText('archive.zip');
-      await expect(card.getByRole('button', { name: '下载', exact: true })).toBeVisible();
+      const primary = card.getByRole('button', { name: mode === 'local' ? '打开' : '下载', exact: true });
+      await expect(primary).toBeVisible();
       const cardBounds = (await card.boundingBox())!;
       const pageBounds = (await active.boundingBox())!;
       expect(Math.abs(cardBounds.x + cardBounds.width / 2 - pageBounds.x - pageBounds.width / 2)).toBeLessThan(2);
       await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark-narrow' : 'light-wide'}-archive.png`) });
       if (mode === 'web') {
         const download = page.waitForEvent('download');
-        await card.getByRole('button', { name: '下载', exact: true }).click();
+        await primary.click();
         expect((await download).suggestedFilename()).toBe('archive.zip');
       } else {
-        await card.getByRole('button', { name: '下载', exact: true }).click();
+        await primary.click();
+        if (mode === 'local') {
+          await expect(page.locator('body')).toHaveAttribute('data-action', /"type":"open","application":"default"/);
+          await card.getByRole('button', { name: /文件操作/ }).click();
+          await page.getByRole('menuitem', { name: /^另存为/ }).click();
+        }
         await expect(page.locator('body')).toHaveAttribute('data-action', /"type":"saveAs"/);
       }
       await open('setup.exe');

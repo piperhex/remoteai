@@ -48,6 +48,7 @@ function messageInput(body: Record<string, unknown>, mode: ConnectionMode) {
     throw new Error('消息内容无效，请检查后重试。');
   }
   return { text, images: images as string[], skills, ...(mode === 'direct' ? { transferMode: 'direct' as const } : {}),
+    ...(body.continueTurnId !== undefined && { continueTurnId: identifier(body.continueTurnId) }),
     ...(typeof body.clientId === 'string' && body.clientId.length <= MAX_REQUEST_ID_LENGTH
       ? { clientId: body.clientId } : {}),
     ...(attachments.length ? { attachments } : {}) };

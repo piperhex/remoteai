@@ -59,15 +59,9 @@ fn default_help_effort() -> Effort {
 pub(crate) fn load_help_settings<R: Runtime>(
     app: &AppHandle<R>,
 ) -> Result<CloudHelpSettings, SettingsError> {
-    let settings = read_app_settings(app).map_err(|_| SettingsError::Configuration)?;
-    let base = settings
-        .cloud_base_url
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or(crate::models::DEFAULT_CLOUD_BASE_URL);
     request_settings_limited(
         &settings_client()?,
-        settings_url(base, "/help-assistant/settings")?,
+        app_settings_url(app, "/help-assistant/settings")?,
         MAX_HELP_SETTINGS_BYTES,
     )
 }
@@ -103,6 +97,23 @@ fn settings_url(base: &str, path: &str) -> Result<Url, SettingsError> {
     Ok(url)
 }
 
+fn app_settings_url<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<Url, SettingsError> {
+    let settings = read_app_settings(app).map_err(|_| SettingsError::Configuration)?;
+    let base = settings
+        .cloud_base_url
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(crate::models::DEFAULT_CLOUD_BASE_URL);
+    settings_url(base, path)
+}
+
+pub(crate) fn load_public_settings<R: Runtime, T: DeserializeOwned>(
+    app: &AppHandle<R>,
+    path: &str,
+) -> Result<T, SettingsError> {
+    request_settings(&settings_client()?, app_settings_url(app, path)?)
+}
+
 fn request_settings<T: DeserializeOwned>(client: &Client, url: Url) -> Result<T, SettingsError> {
     request_settings_limited(client, url, MAX_SETTINGS_BYTES)
 }
@@ -134,16 +145,7 @@ fn settings_client() -> Result<Client, SettingsError> {
 }
 
 fn load_title_settings<R: Runtime>(app: &AppHandle<R>) -> Result<TitleSettings, SettingsError> {
-    let settings = read_app_settings(app).map_err(|_| SettingsError::Configuration)?;
-    let base = settings
-        .cloud_base_url
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or(crate::models::DEFAULT_CLOUD_BASE_URL);
-    let mut title: TitleSettings = request_settings(
-        &settings_client()?,
-        settings_url(base, "/chat/title-settings")?,
-    )?;
+    let mut title: TitleSettings = load_public_settings(app, "/chat/title-settings")?;
     title.model = title.model.trim().to_owned();
     if !title.is_valid() {
         return Err(SettingsError::InvalidResponse);

@@ -17,6 +17,9 @@ import { WindowControls } from '../src/components/WindowControls';
 import { translate } from '../src/i18n';
 import { useGuiLanguage } from '../../../shared/localization/useGuiLanguage';
 import { DesktopUsageContext } from '../../../shared/chat/DesktopUsageContext';
+import { BrowserNavigationProvider } from '../../../shared/browser/BrowserNavigationProvider';
+import { BrowserPage } from '../../../shared/browser/BrowserPage';
+import { RemoteBrowserNavigation } from './remote-browser-navigation';
 import 'antd/dist/reset.css';
 
 const localGit = createAsyncGitFixture();
@@ -31,16 +34,20 @@ function Harness() {
   const [localDraft, setLocalDraft] = useState('Local unsent draft');
   const [project, setProject] = useState('/local/workspace');
   const [focused, setFocused] = useState(false);
+  const [browser, setBrowser] = useState(false);
+  const retention = new URLSearchParams(location.search).has('retention');
   const computers = useGuiComputers({ active: true, identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
     login: () => {} });
   const device = computers.current;
-  return <ApplicationTypography><ConfigProvider theme={new URLSearchParams(location.search).has('settings')
+  return <BrowserNavigationProvider onOpen={() => setBrowser(true)}>
+    <ApplicationTypography><ConfigProvider theme={retention || new URLSearchParams(location.search).has('settings')
     ? { algorithm: [new URLSearchParams(location.search).has('dark') ? theme.darkAlgorithm : theme.defaultAlgorithm,
       theme.compactAlgorithm], token: {
         colorPrimary: getComputedStyle(document.documentElement).getPropertyValue('--green').trim(),
       } } : undefined}>
-    <header hidden={focused} style={{ height: 48 }}>Codex GUI</header>
-    <main style={{ ...guiFontStyle(fontSize), height: focused ? '100vh' : 'calc(100vh - 48px)' }}>
+    <header hidden={focused} style={{ height: 48 }}>Codex GUI
+      {retention && <RemoteBrowserNavigation returnToChat={() => setBrowser(false)} />}</header>
+    <main hidden={browser} style={{ ...guiFontStyle(fontSize), height: focused ? '100vh' : 'calc(100vh - 48px)' }}>
     <DesktopUsageContext.Provider value={{ usage: localUsage, visible: !device }}>
     <div hidden={Boolean(device)} style={{ height: '100%' }}>
       <DetailsWorkspace active={!device} selected={project}>
@@ -59,12 +66,14 @@ function Harness() {
           <textarea aria-label="本机草稿" value={localDraft} onChange={event => setLocalDraft(event.target.value)} />
         </div>
       </div></div></DetailsWorkspace></div></DesktopUsageContext.Provider>
-    {computers.identity && <RemoteGuiWorkspaces active identity={computers.identity}
+    {computers.identity && <RemoteGuiWorkspaces active={!browser} identity={computers.identity}
       current={device} computers={computers} privacyMode={false}
       focusMode={{ focused, onToggleFocus: () => setFocused(value => !value) }}
       windowControls={<WindowControls t={(key, values) => translate('zh', key, values)}
         onError={error => { throw new Error(error); }} />} />}
-  </main></ConfigProvider></ApplicationTypography>;
+  </main>
+    {browser && <div style={{ height: 'calc(100vh - 48px)' }}><BrowserPage active language="zh" /></div>}
+  </ConfigProvider></ApplicationTypography></BrowserNavigationProvider>;
 }
 
 const style = document.createElement('style');

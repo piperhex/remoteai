@@ -78,6 +78,8 @@ import { CloudAccountModal } from "../modals/CloudAccountModal";
 import { CloudRecycleBin } from "../CloudRecycleBin";
 import { LoginModal } from "../modals/LoginModal";
 import { AddOfficialAccountButton } from "../../../../../shared/accounts/AddOfficialAccountButton";
+import { AntigravityAccountModal } from "../../../../../shared/accounts/AntigravityAccountModal";
+import { localAntigravityAccounts } from "../../../../../shared/accounts/antigravityAccounts";
 import type { OfficialAccountSource } from "../../../../../shared/accounts/source";
 import { ClaudeAccountModal } from "../../../../../shared/accounts/ClaudeAccountModal";
 import { localClaudeAccounts } from "../../../../../shared/accounts/claudeAccounts";
@@ -1781,6 +1783,10 @@ export function DashboardApp() {
         })}
           onError={() => notify(t('companionPet.windowError'))} />
 
+        {showLogin && loginSource === "antigravity" && <AntigravityAccountModal transport={localAntigravityAccounts}
+          onClose={() => setShowLogin(false)} onSaved={() => {
+            setShowLogin(false); void manager.reload(); notify(uiText("client.antigravity.saved"));
+          }} />}
         {showLogin && loginSource === "claudeCode" && <ClaudeAccountModal transport={localClaudeAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {
             setShowLogin(false); void manager.reload(); notify(uiText("client.officialAccounts.saved"));

@@ -142,3 +142,26 @@ it('rejects an invalid engine before switching accounts', async () => {
   await expect(selectGuiAccount({ kind: 'account', id: 'proxy', engine: 'unknown' })).rejects.toThrow();
   expect(invoke).not.toHaveBeenCalled();
 });
+
+it.each(['codex', 'claude', 'gemini'] as const)('selects one Antigravity account for %s', async engine => {
+  const selection = { kind: 'provider', id: `antigravity_${'c'.repeat(32)}` };
+  vi.mocked(invoke).mockResolvedValue(selection);
+  await expect(selectGuiAccount({ ...selection, engine })).resolves.toEqual(selection);
+  expect(invoke).toHaveBeenNthCalledWith(1, 'codex_gui_switch_account', { selection });
+  if (engine === 'claude') {
+    expect(invoke).toHaveBeenNthCalledWith(2, 'claude_account_request', { request: { action: 'deactivate' } });
+  } else expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('publishes Antigravity picker metadata without account credentials', async () => {
+  const id = `antigravity_${'c'.repeat(32)}`;
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'codex_gui_account_selection') return { kind: 'provider', id };
+    if (command === 'list_providers') return [{ id, name: 'Antigravity · user@example.test',
+      model: 'gemini-test', oauth: { accessToken: 'private-token' } }];
+    return [];
+  });
+  const snapshot = await readGuiAccounts();
+  expect(snapshot.choices[0]).toMatchObject({ kind: 'provider', id, available: true });
+  expect(JSON.stringify(snapshot)).not.toMatch(/oauth|private-token|accessToken/);
+});

@@ -53,9 +53,8 @@ fn run(id: uuid::Uuid) {
     let Some(pending) = pending else {
         return;
     };
-    if let Err(error) =
-        super::context_menu(&pending.core, &pending.args, &pending.target, pending.point)
-    {
+    let result = super::context_menu(&pending.core, &pending.args, &pending.target, pending.point);
+    if let Err(error) = &result {
         eprintln!("Browser context menu failed: {error}");
         // SAFETY: Restore the system menu on this same apartment if building our menu fails.
         if let Err(error) = unsafe { pending.args.SetHandled(false) } {
@@ -65,5 +64,10 @@ fn run(id: uuid::Uuid) {
     // SAFETY: The native popup is closed; allow WebView2 to execute the selected original command.
     if let Err(error) = unsafe { pending.deferral.Complete() } {
         eprintln!("Browser context menu completion failed: {error}");
+        return;
+    }
+    // Capture starts only after the popup and its WebView2 deferral have both completed.
+    if let Ok(Some(binding)) = result {
+        crate::provider_browser::annotation::notify(&pending.target.0, &pending.target.1, binding);
     }
 }

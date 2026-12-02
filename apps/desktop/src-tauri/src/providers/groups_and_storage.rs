@@ -158,6 +158,9 @@ fn group_visible_models(provider: &ProviderProfile) -> Vec<&str> {
 }
 
 pub(crate) fn read_provider(paths: &Paths, id: &str) -> Result<ProviderProfile, String> {
+    if crate::antigravity_accounts::is_id(id) {
+        return crate::antigravity_accounts::provider(paths, id);
+    }
     validate_provider_id(id)?;
     read_provider_file(provider_path(paths, id))
 }
@@ -171,6 +174,9 @@ fn read_provider_file(path: PathBuf) -> Result<ProviderProfile, String> {
 }
 
 fn write_provider(paths: &Paths, provider: &ProviderProfile) -> Result<(), String> {
+    if crate::antigravity_accounts::is_id(&provider.id) {
+        return Err("client.antigravity.managedAccount".into());
+    }
     let value = serde_json::to_value(provider).map_err(|error| error.to_string())?;
     write_json_atomic(&provider_path(paths, &provider.id), &value)
 }
