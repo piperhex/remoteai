@@ -3,6 +3,7 @@ mod actions;
 mod opening;
 mod output;
 mod protocol;
+mod scripts;
 #[cfg(test)]
 mod tests;
 mod viewports;
@@ -33,6 +34,7 @@ type Result<T> = std::result::Result<T, Error>;
 #[derive(Default)]
 pub(crate) struct Registry {
     owners: Mutex<std::collections::HashMap<Option<String>, Owner>>,
+    scripts: scripts::Starts,
     device: OnceCell<String>,
 }
 
@@ -53,6 +55,7 @@ struct Session {
     id: String,
     info: Value,
     project: String,
+    script: Option<scripts::Key>,
     ssh: bool,
     output: Arc<Output>,
     flow: tokio::sync::Mutex<Option<actions::Lease>>,
@@ -141,29 +144,51 @@ async fn local_owner<R: tauri::Runtime>(
             if route.base_url == identity.base_url.trim_end_matches('/')
                 && route.owner_id == identity.user_id =>
         {
-            let registry = app.state::<Registry>();
-            let instance = app.clone();
-            let account = route.clone();
-            let device = registry
-                .device
-                .get_or_try_init(|| async move {
-                    tauri::async_runtime::spawn_blocking(move || {
-                        push_identity_for_route(&instance, &account)
-                    })
-                    .await
-                    .map_err(|_| Error::Closed)?
-                    .map(|info| info.device_id)
-                    .map_err(|_| Error::Closed)
-                })
-                .await?;
-            let url = crate::cloud::device_websocket_url(&route.base_url, "device-chat")
-                .map_err(|_| Error::Closed)?;
-            Ok(Some(
-                json!([url, json!(route.owner_id).to_string(), device]).to_string(),
-            ))
+            Ok(Some(account_owner(app, &route).await?))
         }
         _ => Err(Error::Closed),
     }
+}
+
+async fn account_owner<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    route: &crate::cloud::PushRoute,
+) -> Result<String> {
+    let registry = app.state::<Registry>();
+    let instance = app.clone();
+    let account = route.clone();
+    let device = registry
+        .device
+        .get_or_try_init(|| async move {
+            tauri::async_runtime::spawn_blocking(move || {
+                push_identity_for_route(&instance, &account)
+            })
+            .await
+            .map_err(|_| Error::Closed)?
+            .map(|info| info.device_id)
+            .map_err(|_| Error::Closed)
+        })
+        .await?;
+    let url = crate::cloud::device_websocket_url(&route.base_url, "device-chat")
+        .map_err(|_| Error::Closed)?;
+    Ok(json!([url, json!(route.owner_id).to_string(), device]).to_string())
+}
+
+async fn peer<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    owner: String,
+    request: Request,
+) -> Result<Value> {
+    if matches!(request, Request::Open { .. } | Request::SshOpen { .. }) {
+        // A transport session ID expires on disconnect and can never own a recoverable terminal.
+        let route = push_route(app)
+            .map_err(|_| Error::Closed)?
+            .ok_or(Error::Closed)?;
+        if owner != account_owner(app, &route).await? {
+            return Err(Error::Closed);
+        }
+    }
+    execute(app, Some(owner), request).await
 }
 
 /// The hosted HTTP adapter resolves its identity locally. Only the main window can forward a peer's namespace.
@@ -199,9 +224,7 @@ pub(crate) async fn agent_hub_peer_terminal(
     request: Request,
 ) -> std::result::Result<Value, String> {
     super::authorize(&window).map_err(|e| e.to_string())?;
-    execute(&app, Some(owner), request)
-        .await
-        .map_err(|e| e.to_string())
+    peer(&app, owner, request).await.map_err(|e| e.to_string())
 }
 
 async fn execute<R: tauri::Runtime>(

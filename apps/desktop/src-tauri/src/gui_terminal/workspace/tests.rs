@@ -6,8 +6,7 @@ fn request(value: Value) -> Request {
     serde_json::from_value(value).unwrap()
 }
 
-#[tokio::test]
-async fn local_hosted_and_peer_share_a_real_pty_and_independent_cursors() {
+fn test_app() -> tauri::App<tauri::test::MockRuntime> {
     let mut context = mock_context(noop_assets());
     context.config_mut().identifier =
         format!("com.remoteai.terminal-test.{}", uuid::Uuid::new_v4());
@@ -23,12 +22,19 @@ async fn local_hosted_and_peer_share_a_real_pty_and_independent_cursors() {
         ..Default::default()
     };
     crate::cloud::initialize_push_routing(app.handle(), &route);
-    let identity = || {
-        Some(GuiCloudIdentity {
-            base_url: "https://example.test/api".into(),
-            user_id: "owner".into(),
-        })
-    };
+    app
+}
+
+fn identity() -> Option<GuiCloudIdentity> {
+    Some(GuiCloudIdentity {
+        base_url: "https://example.test/api".into(),
+        user_id: "owner".into(),
+    })
+}
+
+#[tokio::test]
+async fn local_hosted_and_peer_share_a_real_pty_and_independent_cursors() {
+    let app = test_app();
     let owner = local_owner(app.handle(), identity()).await.unwrap();
     assert!(owner
         .as_ref()
@@ -90,6 +96,10 @@ async fn local_hosted_and_peer_share_a_real_pty_and_independent_cursors() {
         execute(app.handle(), owner, list()).await.unwrap(),
         json!([])
     );
+    cleanup_app(app);
+}
+
+fn cleanup_app(app: tauri::App<tauri::test::MockRuntime>) {
     let directory = app.path().app_data_dir().unwrap();
     assert!(directory
         .file_name()
@@ -176,3 +186,6 @@ fn windows_project_aliases_and_posix_case_are_preserved() {
         protocol::project_key("/demo")
     );
 }
+
+#[path = "script_tests.rs"]
+mod script_tests;
