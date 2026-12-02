@@ -76,6 +76,7 @@ const OPERATIONS = new Set([
   'videoOpen', 'videoRead', 'videoClose',
   'projectDirectories',
   'models', 'list', 'read', 'start', 'resume', 'send', 'steer', 'interrupt', 'rename', 'archive', 'unarchive',
+  'retryCapacity',
   'compact', 'skills', 'cozeCatalog', 'remoteComputers', 'projectFiles', 'imagePreview', 'textPreview', 'goalGet', 'goalSet', 'goalClear',
 ]);
 const CACHE_TTL_MS = 5 * 60_000;

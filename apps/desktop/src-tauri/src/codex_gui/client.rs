@@ -1,3 +1,4 @@
+mod capacity_retry;
 mod completion_notifications;
 mod computers;
 mod context_capacity;
@@ -128,6 +129,11 @@ impl Client {
                 }
             }
         }
+        if method == "gui/retryCapacity" {
+            return self
+                .retry_capacity(&params, crate::local_proxy::gui_capacity_retry::deadline)
+                .await;
+        }
         if method == "turn/interrupt" {
             return self.interrupt_with_context(params).await;
         }
@@ -232,6 +238,7 @@ impl Client {
                 params: value["params"].clone(),
                 id: value.get("id").cloned(),
             };
+            capacity_retry::attach_deadline(&mut event);
             let submit_review = self.prepare_review(&event).await;
             workspaces::hide_project_paths(&mut event.params, &self.projectless_root);
             super::push_notifications::identify(&mut event, &self.notification_session);

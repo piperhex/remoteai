@@ -52,6 +52,21 @@ it('rejects stale actions after another turn starts or the selection changes', a
   expect(vi.mocked(guiApi.request).mock.calls.filter(([request]) => request.operation === 'send')).toHaveLength(0);
 });
 
+it('targets only the current stream deadline and leaves the automatic attempt to Codex', async () => {
+  vi.useFakeTimers();
+  const retryAtMs = Date.now() + 180_000;
+  const live = { threadId: 'one', turnId: 'busy', retryAtMs };
+  receive({ method: 'turn/started', params: { threadId: 'one', turn: { id: 'busy', status: 'inProgress', items: [] } } });
+  receive({ method: 'error', params: { ...live, willRetry: true, error: { message: 'Reconnecting... 1/5', retryAtMs } } });
+  expect(await retryConversation(controller, { ...live, retryAtMs: retryAtMs - 1 })).toBe(false);
+  vi.mocked(guiApi.request).mockResolvedValueOnce(true);
+  expect(await retryConversation(controller, live)).toBe(true);
+  expect(guiApi.request).toHaveBeenCalledWith({ ...live, operation: 'retryCapacity' });
+  vi.advanceTimersByTime(180_000);
+  expect(await retryConversation(controller, live)).toBe(false);
+  expect(guiApi.request).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'send' }));
+});
+
 it('cancels the capacity countdown before a manual retry so it cannot submit again', async () => {
   vi.useFakeTimers();
   receive({ method: 'turn/started', params: { threadId: 'one',

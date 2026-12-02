@@ -140,6 +140,11 @@ pub(crate) enum GuiRequest {
         thread_id: String,
         turn_id: String,
     },
+    RetryCapacity {
+        thread_id: String,
+        turn_id: String,
+        retry_at_ms: u64,
+    },
     Steer {
         #[serde(default)]
         transfer_mode: super::upload_policy::TransferMode,
@@ -388,6 +393,17 @@ impl GuiRequest {
                     access,
                 },
             ),
+            Self::RetryCapacity {
+                thread_id,
+                turn_id,
+                retry_at_ms,
+            } => {
+                id(&turn_id)?;
+                let mut params = thread_params(thread_id)?;
+                params["turnId"] = turn_id.into();
+                params["retryAtMs"] = retry_at_ms.into();
+                Ok(("gui/retryCapacity", params))
+            }
             Self::Interrupt { thread_id, turn_id } => {
                 id(&turn_id)?;
                 let mut params = thread_params(thread_id)?;

@@ -121,6 +121,7 @@ fn begin_proxy_session_request(
         request_id = session.request_count;
         session.requests.push_back(ProxySessionRequestState {
             id: request_id,
+            capacity_retry_at_ms: None,
             started_at: now,
             model,
             reasoning_effort,

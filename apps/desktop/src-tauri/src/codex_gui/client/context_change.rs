@@ -71,7 +71,7 @@ impl Client {
         Ok(())
     }
 
-    async fn context_snapshot(&self, id: &str) -> Result<Value> {
+    pub(super) async fn context_snapshot(&self, id: &str) -> Result<Value> {
         let mut params = json!({"threadId": id, "excludeTurns": true});
         crate::codex_gui::home::scope_thread_request("thread/resume", &mut params);
         self.request_raw("thread/resume", params).await
@@ -88,6 +88,10 @@ impl Client {
             .get(id)
             .cloned()
             .ok_or(GuiError::Busy)?;
+        self.interrupt_exact(id, &turn_id).await
+    }
+
+    pub(super) async fn interrupt_exact(&self, id: &str, turn_id: &str) -> Result<bool> {
         // A nonempty turn id is acknowledged only after the CLI has stopped that specific turn.
         match self
             .request_raw("turn/interrupt", json!({"threadId": id, "turnId": turn_id}))
@@ -103,7 +107,7 @@ impl Client {
         // The CLI acknowledges interruption before publishing turn/completed. Wait for our event reader
         // to observe completion before testing its active-turn map or unloading the conversation.
         timeout(INTERRUPT_EVENT_TIMEOUT, async {
-            while self.active_turns.lock().await.get(id) == Some(&turn_id) {
+            while self.active_turns.lock().await.get(id).map(String::as_str) == Some(turn_id) {
                 sleep(INTERRUPT_EVENT_POLL).await;
             }
         })
@@ -129,7 +133,7 @@ pub(super) fn continuation_overrides(params: &Value) -> Value {
     overrides
 }
 
-fn continuation_params(id: &str, snapshot: &Value, previous: Option<&Value>) -> Value {
+pub(super) fn continuation_params(id: &str, snapshot: &Value, previous: Option<&Value>) -> Value {
     let mut params = json!({"threadId": id,
         "input": [{"type": "text", "text": "请继续完成刚才中断的任务。"}]});
     if let Some(previous) = previous {

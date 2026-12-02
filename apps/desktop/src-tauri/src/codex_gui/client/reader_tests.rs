@@ -7,15 +7,26 @@ const SERVER: &str = r#"
 const lines = require('node:readline').createInterface({input: process.stdin});
 const send = value => console.log(JSON.stringify(value));
 const event = (method, params, id) => send({method, params: {threadId:'thread', ...params}, id});
-let decision;
+let decision, cwd, starts = 0;
 lines.on('line', line => {
-    const {id, method, result} = JSON.parse(line);
+    const {id, method, params, result} = JSON.parse(line);
     if (!method) { decision = result.decision; return; }
     const turn = {id:'first',status:'inProgress'};
     if (method === 'turn/start') {
+        starts++;
         event('turn/started', {turn});
         return send({id, result:{turn}});
     }
+    if (method === 'test/waitForCapacity') {
+        cwd = params.cwd;
+        event('turn/started', {turn: {id:'busy', status:'inProgress'}});
+        event('error', {turnId:'busy', willRetry:true, error:{message:'Reconnecting...',retryAtMs:params.retryAtMs}});
+    }
+    if (method === 'thread/read' && cwd) return send({id,result:{thread:{id:'thread',cwd}}});
+    if (method === 'turn/interrupt') {
+        event('turn/completed', {turn:{id:params.turnId,status:'interrupted'}});
+    }
+    if (method === 'test/countStarts') return send({id,result:starts});
     if (method === 'test/complete') {
         event('item/started', {turnId:'first',item:{id:'edit',type:'fileChange',changes:[],status:'inProgress'}});
         event('turn/diff/updated', {turnId:'first',diff:'diff --git a/file b/file\n+after\n'});
@@ -191,5 +202,49 @@ async fn locked_journals_leave_the_same_app_server_reader_responsive() {
         .query_row("SELECT turn_id FROM active_turns", [], |row| row.get(0))
         .unwrap();
     assert_eq!(active, "next");
+    client.stop().await;
+}
+
+#[tokio::test]
+async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_once() {
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.config_mut().app.windows.clear();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .manage(GuiState::default())
+        .manage(web::WebEventState::default())
+        .build(context)
+        .unwrap();
+    crate::cloud::initialize_push_routing(app.handle(), &Default::default());
+    let home = tempfile::tempdir().unwrap();
+    let client = attach(app.handle(), home.path()).await;
+    let at = 180_000;
+    let params = json!({"threadId":"thread","turnId":"busy","retryAtMs":at});
+    client
+        .request_raw(
+            "test/waitForCapacity",
+            json!({"retryAtMs":at,"cwd":home.path()}),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        client.retry_capacity(&params, |_| None).await.unwrap(),
+        false
+    );
+    let (one, two) = tokio::join!(
+        client.retry_capacity(&params, |_| Some(at)),
+        client.retry_capacity(&params, |_| Some(at)),
+    );
+    assert_ne!(
+        one.unwrap().as_bool().unwrap(),
+        two.unwrap().as_bool().unwrap()
+    );
+    assert_eq!(
+        client
+            .request_raw("test/countStarts", json!({}))
+            .await
+            .unwrap(),
+        1
+    );
     client.stop().await;
 }
