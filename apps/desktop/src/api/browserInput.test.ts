@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
 import { browserInput } from '../../../../shared/browser/addressInput';
+import { browserFileAddress } from '../../../../shared/file-preview/resourceAddress';
 import { SearchPreference, SEARCH_ENGINE_KEY } from '../../../../shared/browser/searchPreference';
 
 it('searches words, spaces, Chinese and search operators with an encoded query', () => {
@@ -23,6 +24,17 @@ it('keeps URLs, local ports and IPv6 separate from searches', () => {
   for (const input of ['', 'javascript:alert(1)', 'javascript:123', 'data:text/html,hello',
     'file:///secret', 'https://', 'http://user:secret@localhost', 'example.com:99999']) {
     expect(browserInput(input)).toBeNull();
+  }
+});
+
+it('opens Chrome file addresses without losing encoded filenames, queries or fragments', () => {
+  const url = 'file:///C:/Downloads/%E5%85%A5%E5%BA%93%20%2523%23.html?view=1#details';
+  expect(browserFileAddress('  ' + url + '  ')?.url.href).toBe(url);
+  expect(browserFileAddress(url)).toMatchObject({ path: 'C:/Downloads/入库 %23#.html', name: '入库 %23#.html' });
+  expect(browserFileAddress('file:///tmp/工作 报告.html')?.url.href).toBe(new URL('file:///tmp/工作 报告.html').href);
+  for (const invalid of ['file:relative', 'file://server/share/a.html', 'file:////server/share/a.html',
+    'file:///C:/bad%2fpath.html', 'file:///C:/bad%5cpath.html', 'file:///tmp/bad%00.html', 'file:///bad%']) {
+    expect(browserFileAddress(invalid)).toBeUndefined();
   }
 });
 

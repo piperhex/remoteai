@@ -3,11 +3,12 @@ import { isTauri } from '@tauri-apps/api/core';
 import type { Provider } from '../../types';
 import { hasMarketPage, validPageLink } from '../../../../../shared/provider-market/pageLink';
 import type { MarketItem } from '../../../../../shared/provider-market/types';
-import { createBrowserTab, moveTab, navigateTab, openBrowserDataTab, type BrowserAction, type BrowserDataPageKind,
-  type BrowserTab }
+import { createBrowserTab, moveTab, navigateTab, openFileInTab, openBrowserDataTab,
+  type BrowserAction, type BrowserDataPageKind, type BrowserTab }
   from '../../../../../shared/provider-market/browserState';
 import type { BrowserSurfaceProps } from '../../../../../shared/provider-market/ProviderBrowser';
 import { remainingBrowserTabs, reorderBrowserTabs } from '../../../../../shared/provider-market/browserTabCommands';
+import type { BrowserFileAddress } from '../../../../../shared/file-preview/resourceAddress';
 
 export function useProviderBrowser() {
   const [open, setOpen] = useState(false);
@@ -45,7 +46,8 @@ export function useProviderBrowser() {
     addTab({ ...next, title: new URL(url).hostname, headers: { ...parent.headers }, headerOrigin: parent.headerOrigin });
   };
   const action = (id: string, action: BrowserAction) => {
-    if (!isTauri() && (action === 'back' || action === 'forward')) {
+    const hasFiles = tabs.find(tab => tab.id === id)?.localFiles?.size;
+    if ((!isTauri() || hasFiles) && (action === 'back' || action === 'forward')) {
       setTabs((current) => current.map((tab) => tab.id === id ? moveTab(tab, action === 'back' ? -1 : 1) : tab));
       return;
     }
@@ -57,5 +59,7 @@ export function useProviderBrowser() {
     onReorderTab: (id: string, targetId: string, after: boolean) =>
       setTabs(current => reorderBrowserTabs(current, id, targetId, after)),
     onNewTab: () => addTab(createBrowserTab()), onOpenDataPage: openDataPage, onClose: () => setOpen(false),
+    onOpenFile: (id: string, address: BrowserFileAddress) =>
+      setTabs(current => current.map(tab => tab.id === id ? openFileInTab(tab, address) : tab)),
     onNavigate: navigate, onAction: action, onPopup: popup } };
 }

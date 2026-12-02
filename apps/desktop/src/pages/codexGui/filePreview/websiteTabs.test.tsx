@@ -6,6 +6,7 @@ import { FileEnvironmentContext, type FileEnvironment } from '../../../../../../
 import { useWebsiteTabs } from '../../../../../../shared/file-preview/workspace/useWebsiteTabs';
 import { placeBrowser } from '../../../../../../shared/file-preview/workspace/nativeBrowserPlacement';
 import { invoke } from '@tauri-apps/api/core';
+import { browserFileAddress } from '../../../../../../shared/file-preview/resourceAddress';
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => false, invoke: vi.fn() }));
 let tabs: ReturnType<typeof useWebsiteTabs>;
@@ -38,6 +39,30 @@ it('preserves click order and the selected tab when remote addresses finish in r
   expect(tabs.activeId).toBe(second);
   await act(async () => tabs.open('https://one.test'));
   expect(tabs.tabs).toHaveLength(2); expect(tabs.activeId).toBe(first);
+});
+
+it('keeps a pasted file on the viewing computer when an earlier remote navigation finishes', async () => {
+  await act(async () => tabs.open('https://pending.test'));
+  const id = tabs.activeId;
+  const file = browserFileAddress('file:///C:/Downloads/report.html')!;
+  await act(async () => tabs.onOpenFile(id, file));
+  await act(async () => resolves.get('https://pending.test')!('https://pending.test'));
+  expect(tabs.tabs[0]).toMatchObject({ id, url: file.url.href, title: file.name, history: [file.url.href] });
+  await act(async () => tabs.onPageNavigate(id, 'file:///other.html'));
+  expect(tabs.tabs[0].url).toBe(file.url.href);
+  expect([...resolves.keys()]).toEqual(['https://pending.test']);
+});
+
+it('opens a viewer-local file separately from a conversation-controlled tab', async () => {
+  const owner = { native: false, request: vi.fn(), subscribe: async () => () => {} };
+  const managed = { id: 'tab', threadId: 'thread', url: 'https://example.test', title: 'Example' };
+  await act(async () => tabs.adopt(managed, owner));
+  const file = browserFileAddress('file:///C:/Downloads/report.html')!;
+  await act(async () => tabs.onOpenFile(managed.id, file));
+  expect(tabs.tabs.map(tab => tab.url)).toEqual([managed.url, file.url.href]);
+  expect(tabs.activeId).toBe(tabs.tabs[1].id);
+  expect(tabs.tabs[1].automationThread).toBeUndefined();
+  expect(owner.request).not.toHaveBeenCalled();
 });
 
 it('does not restore closed tabs or previous conversations when a pending address resolves', async () => {
