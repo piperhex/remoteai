@@ -31,9 +31,15 @@ The viewer works on Android/iOS through `react-native-webrtc` and on Web through
 
 ## Privacy screen (opt-in)
 
-Native and Web viewers expose **隐私屏 / Privacy screen** in the desktop toolbar. It is off for
-every new connection and is never stored in display settings or re-enabled by reconnect recovery.
-Normal desktop sessions do not launch a guardian, install/enable a virtual display, or lock the host.
+Native and Web viewers expose **隐私屏 / Privacy screen** in the desktop toolbar. Windows applies
+a saved host privacy preference before capture for an authorized control session.
+With the host screen on, ordinary desktop sessions use the selected display directly.
+After an explicit Windows screen-off command, capture isolates a virtual output and uses DXGI.
+It can reuse an available Windows indirect virtual output, a GameViewer or Oray virtual monitor,
+or the installed Remote AI display driver. Enabling a disabled Remote AI driver requires the unattended service.
+On a host without a virtual display, set up the Remote AI driver through the privacy-screen control while the screen is on.
+Closing a screen-off capture restores the original layout and keeps the requested power state.
+An explicit privacy session keeps its virtual output when the host turns the screen back on.
 The existing authentication, video, audio, quality and clipboard paths remain in use.
 The privacy transition runs in the media worker. Native IPC returns a ticket immediately, and the host
 queries its result with short requests so the service can continue processing transport traffic.
@@ -53,6 +59,8 @@ Installation is attempted only on the first explicit toggle. The helper refuses 
 owned by another application, preserves other virtual-display drivers, and never changes signing policy or
 imports certificates. Windows may refuse the signed third-party package under its driver policy; this is
 a feature failure, not a reason to bypass system checks. Subsequent toggles enable/disable our device.
+When Windows requests a restart after a successful installation, setup retains the registered device
+in its disabled state and defers use until the next boot.
 
 macOS 13+ uses DeskPad's MIT virtual-display declarations and dynamically checked private CoreGraphics/login
 APIs. Intel and Apple Silicon helper binaries are built together. API availability is checked before changes;

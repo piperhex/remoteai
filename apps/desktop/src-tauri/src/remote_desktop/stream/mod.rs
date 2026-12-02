@@ -170,9 +170,31 @@ pub(super) async fn open_at(
     {
         return Err(safe_error(DesktopError::Invalid));
     }
-    let (stream, offer) = native::Stream::open(path, request)
-        .await
-        .map_err(safe_error)?;
+    #[cfg(windows)]
+    let session_id = request.id.clone();
+    let (stream, offer) = match native::Stream::open(path, request).await {
+        Ok(opened) => opened,
+        Err(error) => {
+            #[cfg(windows)]
+            if let Err(cleanup) = tauri::async_runtime::spawn_blocking(move || {
+                if super::with_lease(&session_id, |session| {
+                    Ok(session
+                        .privacy
+                        .as_ref()
+                        .is_some_and(|guard| !guard.is_privacy()))
+                })? {
+                    super::close(&session_id)?;
+                }
+                Ok(())
+            })
+            .await
+            .unwrap_or(Err(DesktopError::Platform))
+            {
+                eprintln!("screen-off capture cleanup: {cleanup}");
+            }
+            return Err(safe_error(error));
+        }
+    };
     active.retain(|_, stream| !*stream.cancel.borrow());
     active.insert(stream.id.clone(), stream);
     Ok(offer)

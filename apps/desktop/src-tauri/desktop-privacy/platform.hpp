@@ -9,7 +9,11 @@ public:
     virtual std::string prepare() = 0;
     virtual void commit() = 0;
     virtual void verify() = 0;
+    virtual void follow_screen_power() {}
     virtual void restore(bool lock) = 0;
 };
 std::unique_ptr<PrivacyPlatform> privacy_platform();
+#ifdef _WIN32
+std::unique_ptr<PrivacyPlatform> screen_off_platform();
+#endif
 bool platform_command(int argc, char** argv);

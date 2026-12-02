@@ -15,6 +15,7 @@
 
 namespace {
 constexpr wchar_t registry[] = L"SOFTWARE\\RemoteAI\\PrivacyDisplay";
+constexpr wchar_t pending_restart[] = L"SOFTWARE\\RemoteAI\\PrivacyDisplay\\PendingRestart";
 constexpr wchar_t hardware[] = L"Root\\MttVDD";
 constexpr DWORD driver_missing = 2;
 constexpr DWORD desktop_locked = 3;
@@ -35,7 +36,7 @@ bool trusted(const std::filesystem::path& path) {
     WinVerifyTrust(nullptr, &policy, &data);
     return result == ERROR_SUCCESS;
 }
-std::vector<std::wstring> driver_devices() {
+std::vector<std::wstring> driver_devices(const wchar_t* hardware_id = hardware) {
     const auto devices = SetupDiGetClassDevsW(&GUID_DEVCLASS_DISPLAY, nullptr, nullptr, 0);
     if (devices == INVALID_HANDLE_VALUE) throw std::runtime_error("display device query failed");
     std::vector<std::wstring> result;
@@ -44,7 +45,7 @@ std::vector<std::wstring> driver_devices() {
         std::array<wchar_t, 4096> ids{}, instance{};
         if (!SetupDiGetDeviceRegistryPropertyW(devices, &device, SPDRP_HARDWAREID, nullptr,
             reinterpret_cast<BYTE*>(ids.data()), sizeof(ids), nullptr)) continue;
-        if (_wcsicmp(ids.data(), hardware)) continue;
+        if (_wcsicmp(ids.data(), hardware_id)) continue;
         if (SetupDiGetDeviceInstanceIdW(devices, &device, instance.data(),
             static_cast<DWORD>(instance.size()), nullptr)) result.emplace_back(instance.data());
     }
@@ -79,7 +80,22 @@ void configure_driver() {
         path.c_str(), static_cast<DWORD>((path.size() + 1) * sizeof(wchar_t)));
     if (result) throw std::runtime_error("privacy mode configuration failed");
 }
-void install() {
+bool restart_pending() {
+    HKEY key = nullptr;
+    const auto result = RegOpenKeyExW(HKEY_LOCAL_MACHINE, pending_restart, 0, KEY_QUERY_VALUE, &key);
+    if (result == ERROR_FILE_NOT_FOUND || result == ERROR_PATH_NOT_FOUND) return false;
+    if (result != ERROR_SUCCESS) throw std::runtime_error("driver restart state unavailable");
+    RegCloseKey(key);
+    return true;
+}
+void mark_restart_pending() {
+    // A volatile HKLM key survives helper/service exits and is removed when Windows restarts.
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(HKEY_LOCAL_MACHINE, pending_restart, 0, nullptr, REG_OPTION_VOLATILE,
+        KEY_QUERY_VALUE, nullptr, &key, nullptr)) throw std::runtime_error("driver restart state unavailable");
+    RegCloseKey(key);
+}
+DWORD install() {
     if (!driver_devices().empty()) throw std::runtime_error("another virtual display driver exists");
     const auto root = executable().parent_path() / "privacy-driver";
     if (!trusted(root / "MttVDD.dll") || !trusted(root / "mttvdd.cat"))
@@ -89,6 +105,7 @@ void install() {
     if (devices == INVALID_HANDLE_VALUE) throw std::runtime_error("driver install unavailable");
     SP_DEVINFO_DATA device{}; device.cbSize = sizeof(device);
     bool registered = false;
+    BOOL reboot = FALSE;
     try {
         if (!SetupDiCreateDeviceInfoW(devices, L"Display", &GUID_DEVCLASS_DISPLAY,
             L"Remote AI Privacy Display", nullptr, DICD_GENERATE_ID, &device)) throw std::runtime_error("device create failed");
@@ -97,17 +114,18 @@ void install() {
             reinterpret_cast<const BYTE*>(ids), sizeof(ids))
             || !SetupDiCallClassInstaller(DIF_REGISTERDEVICE, devices, &device)) throw std::runtime_error("device register failed");
         registered = true;
-        BOOL reboot = FALSE;
         if (!UpdateDriverForPlugAndPlayDevicesW(nullptr, hardware, (root / "MttVDD.inf").c_str(),
             0, &reboot))
             throw std::runtime_error("driver install failed");
-        if (reboot) throw std::runtime_error("driver needs restart");
         record_device(devices, device);
+        set_privacy_device_enabled(false);
+        if (reboot) mark_restart_pending();
     } catch (...) {
         if (registered && !SetupDiRemoveDevice(devices, &device)) OutputDebugStringW(L"Privacy device cleanup failed");
         SetupDiDestroyDeviceInfoList(devices); throw;
     }
     SetupDiDestroyDeviceInfoList(devices);
+    return reboot ? ERROR_SUCCESS_REBOOT_REQUIRED : ERROR_SUCCESS;
 }
 
 }
@@ -122,6 +140,7 @@ void ensure_privacy_driver() {
     if (devices.empty()) throw std::runtime_error("privacy driver installation required");
     if (devices.size() != 1 || _wcsicmp(devices[0].c_str(), privacy_device_instance().c_str()))
         throw std::runtime_error("virtual driver owned by another application");
+    if (restart_pending()) throw std::runtime_error("privacy driver restart pending");
     configure_driver();
 }
 void set_privacy_device_enabled(bool enabled) {
@@ -160,38 +179,63 @@ bool bind_desktop(bool interactive) {
     return true;
 }
 DWORD check_driver() {
+    if (restart_pending()) return ERROR_SUCCESS_REBOOT_REQUIRED;
     const auto devices = driver_devices();
     if (!devices.empty()) { ensure_privacy_driver(); return 0; }
     // Do not place an installation prompt on the lock/sign-in/secure desktop.
     return bind_desktop(true) ? driver_missing : desktop_locked;
 }
-void interactive_install() {
+DWORD interactive_install() {
     const auto exclusive = CreateMutexW(nullptr, TRUE, L"Global\\RemoteAI.PrivacyDisplay");
     if (!exclusive) throw std::runtime_error("privacy setup unavailable");
     const bool already_open = GetLastError() == ERROR_ALREADY_EXISTS;
     // The same mutex excludes other setup windows and active privacy guardians.
     auto guard = std::unique_ptr<void, decltype(&CloseHandle)>(exclusive, CloseHandle);
-    if (already_open || !driver_devices().empty()) return;
+    if (already_open) return ERROR_BUSY;
+    if (restart_pending()) return ERROR_SUCCESS_REBOOT_REQUIRED;
+    if (!driver_devices().empty()) return check_driver();
     const auto answer = MessageBoxW(nullptr,
         L"首次使用隐私屏需要安装显示组件。\n是否现在安装？", L"Remote AI · 隐私屏",
         MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND);
-    if (answer != IDYES) return;
+    if (answer != IDYES) return ERROR_CANCELLED;
     // Windows owns publisher confirmation. Never import certificates or weaken signature policy.
-    install();
-    set_privacy_device_enabled(false);
+    const auto status = install();
     guard.reset();
-    MessageBoxW(nullptr, L"安装完成。\n请重新开启隐私屏。", L"Remote AI · 隐私屏",
+    std::array<wchar_t, 1024> system_message{};
+    if (status == ERROR_SUCCESS_REBOOT_REQUIRED &&
+        !FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, nullptr, status,
+            0, system_message.data(), static_cast<DWORD>(system_message.size()), nullptr))
+        throw std::runtime_error("system restart message unavailable");
+    MessageBoxW(nullptr, status == ERROR_SUCCESS ? L"安装完成。\n请重新开启隐私屏。" : system_message.data(),
+        L"Remote AI · 隐私屏",
         MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    return status;
 }
 }
 
+std::vector<std::wstring> capture_virtual_devices() {
+    // These drivers expose emulated monitors even when the reported connector type is HDMI.
+    auto devices = driver_devices(L"Root\\GameViewerIddDriver");
+    const auto oray = driver_devices(L"Root\\OrayIddDriver");
+    devices.insert(devices.end(), oray.begin(), oray.end());
+    const auto owned = privacy_device_instance();
+    for (const auto& device : driver_devices()) {
+        if (!_wcsicmp(device.c_str(), owned.c_str())) devices.push_back(device);
+    }
+    return devices;
+}
+
 bool platform_command(int argc, char** argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--screen-off-capture") == 0) {
+        if (!bind_desktop(false)) ExitProcess(1);
+        return false;
+    }
     if (argc == 2) {
         const bool setup = std::strcmp(argv[1], "--install-driver") == 0;
         if (setup && !bind_desktop(true)) ExitProcess(desktop_locked);
         try {
             if (std::strcmp(argv[1], "--check-driver") == 0) ExitProcess(check_driver());
-            if (setup) { interactive_install(); return true; }
+            if (setup) ExitProcess(interactive_install());
         } catch (const std::exception&) {
             if (setup) MessageBoxW(nullptr, L"安装未完成。\n可以稍后重新开启隐私屏再试。",
                 L"Remote AI · 隐私屏", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);

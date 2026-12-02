@@ -31,7 +31,7 @@ const TRANSITION_TIMEOUT: Duration = Duration::from_secs(5);
 const RESTORE_OBSERVATION: Duration = Duration::from_secs(30);
 static DISPLAY_STATE: AtomicU32 = AtomicU32::new(UNKNOWN);
 static OFF_EVENTS: AtomicU32 = AtomicU32::new(0);
-static AWAKE_EVENTS: AtomicU32 = AtomicU32::new(0);
+static NON_ISOLATED_AWAKE_EVENTS: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "system" fn on_power_change(
     _context: *const c_void,
@@ -53,8 +53,8 @@ unsafe extern "system" fn on_power_change(
     println!("display-state={state}");
     if state == DISPLAY_OFF {
         OFF_EVENTS.fetch_add(1, Ordering::SeqCst);
-    } else {
-        AWAKE_EVENTS.fetch_add(1, Ordering::SeqCst);
+    } else if !screen_power::virtual_output_awake() {
+        NON_ISOLATED_AWAKE_EVENTS.fetch_add(1, Ordering::SeqCst);
     }
     0
 }
@@ -194,7 +194,7 @@ fn manual_off_during_remote_connection() {
     let _restore_on_failure = RestoreDisplay;
     screen_power::set(screen_power::Action::Off).unwrap();
     wait_for(DISPLAY_OFF);
-    let awake_events = AWAKE_EVENTS.load(Ordering::SeqCst);
+    let awake_events = NON_ISOLATED_AWAKE_EVENTS.load(Ordering::SeqCst);
     std::fs::write(directory.join("ready"), b"off").unwrap();
     let deadline = Instant::now() + Duration::from_secs(240);
     while !directory.join("finish").is_file() {
@@ -206,9 +206,9 @@ fn manual_off_during_remote_connection() {
     }
     wait_for(DISPLAY_OFF);
     assert_eq!(
-        AWAKE_EVENTS.load(Ordering::SeqCst),
+        NON_ISOLATED_AWAKE_EVENTS.load(Ordering::SeqCst),
         awake_events,
-        "remote connection briefly woke the display"
+        "remote connection woke a display outside verified virtual-only capture"
     );
     assert!(
         screen_power::is_off(),

@@ -225,7 +225,10 @@ async fn switch_privacy(
             if !session.permissions.control {
                 return Err(DesktopError::Denied);
             }
-            Ok(session.privacy.is_some())
+            Ok(session
+                .privacy
+                .as_ref()
+                .is_some_and(privacy::Guardian::is_privacy))
         })
     })
     .await
@@ -236,19 +239,32 @@ async fn switch_privacy(
     encoder.stop().await;
     if enabled {
         let (id, runtime) = (stream.id.clone(), path.to_owned());
-        tauri::async_runtime::spawn_blocking(move || privacy::prepare(&id, &runtime))
-            .await
-            .map_err(|_| DesktopError::Privacy)??;
+        tauri::async_runtime::spawn_blocking(move || {
+            #[cfg(windows)]
+            privacy::release_screen_off(&id)?;
+            privacy::prepare(&id, &runtime)
+        })
+        .await
+        .map_err(|_| DesktopError::Privacy)??;
         // Verify capture before disconnecting physical screens. Discard these probe frames.
         reopen(stream, path, encoder).await?;
         encoder.stop().await;
     }
     let id = stream.id.clone();
+    #[cfg(windows)]
+    let runtime = path.to_owned();
     let state = tauri::async_runtime::spawn_blocking(move || {
         if enabled {
             privacy::commit(&id)
         } else {
-            privacy::disable(&id)
+            let snapshot = privacy::disable(&id)?;
+            #[cfg(windows)]
+            if privacy::sync_screen_power(&id, &runtime)? {
+                return crate::remote_desktop::with_session(&id, |session| {
+                    privacy::snapshot(session)
+                });
+            }
+            Ok(snapshot)
         }
     })
     .await
