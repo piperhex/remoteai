@@ -37,7 +37,8 @@ With the host screen on, ordinary desktop sessions use the selected display dire
 After an explicit Windows screen-off command, capture isolates a virtual output and uses DXGI.
 It can reuse an available Windows indirect virtual output, a GameViewer or Oray virtual monitor,
 or the installed Remote AI display driver. Enabling a disabled Remote AI driver requires the unattended service.
-On a host without a virtual display, set up the Remote AI driver through the privacy-screen control while the screen is on.
+The Windows x64 MSI and EXE offer to install the signed driver by default during interactive setup.
+If you skipped it, turn on Privacy screen while the host screen is on to install it later.
 Closing a screen-off capture restores the original layout and keeps the requested power state.
 An explicit privacy session keeps its virtual output when the host turns the screen back on.
 The existing authentication, video, audio, quality and clipboard paths remain in use.

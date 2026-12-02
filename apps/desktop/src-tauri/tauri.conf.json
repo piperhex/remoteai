@@ -91,10 +91,12 @@
         "upgradeCode": "f65516b1-807b-5d58-952e-3cd240f3fbad",
         "version": "2.4.10",
         "fragmentPaths": [
-          "windows/installer-lifecycle.wxs"
+          "windows/installer-lifecycle.wxs",
+          "windows/installer-display.wxs"
         ],
         "featureRefs": [
-          "CswInstallerLifecycle"
+          "CswInstallerLifecycle",
+          "CswDisplayDriverOption"
         ]
       },
       "nsis": {

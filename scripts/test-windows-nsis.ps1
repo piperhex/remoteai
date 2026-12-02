@@ -88,6 +88,51 @@ function Invoke-TestNsis([string]$Executable, [string]$Arguments, [int]$Expected
     if (Test-Path -LiteralPath $helper) { throw 'NSIS left its helper executable behind.' }
 }
 
+# Reuse the real selection handler with the inert helper prepared by the MSI fixture.
+# A sentinel distinguishes an explicit skip from an executed helper returning success.
+$displaySetup = Join-Path $TestRoot 'display-choice.exe'
+$displaySource = @'
+Unicode true
+!include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "x64.nsh"
+!include "DISPLAY_HOOK"
+Name "Remote AI display option test"
+OutFile "DISPLAY_EXE"
+RequestExecutionLevel user
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_LANGUAGE "English"
+Section
+  StrCpy $CswDisplayResult "skipped"
+  ${GetParameters} $0
+  ${GetOptions} $0 "/CHOICE=" $1
+  StrCpy $CswDisplaySelected $1
+  Call CswInstallDisplay
+  ${If} $1 == 1
+    StrCmp $CswDisplayResult 0 done
+  ${Else}
+    StrCmp $CswDisplayResult "skipped" done
+  ${EndIf}
+  SetErrorLevel 1
+  done:
+SectionEnd
+'@
+$displaySource = $displaySource.Replace('DISPLAY_HOOK', (Join-Path $TestRoot 'windows\installer-display.nsh'))
+$displaySource = $displaySource.Replace('DISPLAY_EXE', $displaySetup)
+$displayScript = Join-Path $TestRoot 'display-choice.nsi'
+[IO.File]::WriteAllText($displayScript, $displaySource)
+& $Compiler /V2 $displayScript
+if ($LASTEXITCODE) { throw 'NSIS display option compilation failed.' }
+foreach ($choice in '0','1') { Invoke-TestNsis $displaySetup "/S /CHOICE=$choice /D=$TestRoot" }
+Invoke-TestNsis $displaySetup "/S /D=$TestRoot"
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$isAdmin = (New-Object Security.Principal.WindowsPrincipal $identity).IsInRole(
+    [Security.Principal.WindowsBuiltInRole]::Administrator)
+$childExitCode = if ($isAdmin) { 0 } else { 1 }
+Invoke-TestNsis $displaySetup '/REMOTEAI-DISPLAY-DRIVER-ONLY' $childExitCode
+Write-Output 'PASS NSIS runs the helper only for a selected display driver.'
+
 $children = @()
 try {
     Invoke-TestNsis $installer "/S /D=$InstallRoot"

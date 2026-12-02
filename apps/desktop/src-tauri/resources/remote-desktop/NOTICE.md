@@ -23,13 +23,15 @@ installation is required. `scripts/test-desktop-damage.mjs` runs the opt-in inte
 
 ## Optional privacy display
 
-`desktop-privacy` is a separate helper, launched only by an explicit privacy-screen request.
+`desktop-privacy` manages virtual outputs for privacy mode and Windows screen-off capture.
+Windows x64 installers also use it when the virtual display driver option is selected.
 `scripts/prepare-desktop-privacy.mjs` builds it and verifies the pinned Windows driver archive.
 It does not install drivers or change displays at build time.
 
 - Windows: [VirtualDrivers/Virtual-Display-Driver 25.7.23](https://github.com/VirtualDrivers/Virtual-Display-Driver/tree/25.7.23),
   MIT. SHA-256: `e24210692b442b39af763536330ce78b423f19342b7a7792c26de3944e418b3a`.
-  Original signed DLL, CAT and INF are distributed unmodified in `runtime/privacy-driver`, with its MIT license.
+  The driver files and MIT license ship in `runtime/privacy-driver` and in the Windows setup helper.
+  Both copies preserve the upstream DLL, CAT and INF.
   Despite the archive name, this driver is for Windows x64. No UU components are used.
 - macOS: private virtual-display declarations from [Stengo/DeskPad](https://github.com/Stengo/DeskPad), MIT.
   The original header and license are in `desktop-privacy/CGVirtualDisplayPrivate.h` and `LICENSE-DeskPad`;

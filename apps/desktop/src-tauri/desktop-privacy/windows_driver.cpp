@@ -1,5 +1,6 @@
 #include "platform.hpp"
 #include "windows_driver.hpp"
+#include "windows_driver_package.hpp"
 #include <initguid.h>
 #include <devguid.h>
 #include <setupapi.h>
@@ -63,8 +64,7 @@ void record_device(HDEVINFO devices, SP_DEVINFO_DATA& device) {
     RegCloseKey(key);
     if (result) throw std::runtime_error("device ownership write failed");
 }
-void configure_driver() {
-    const auto folder = executable().parent_path() / "privacy-driver";
+void configure_driver(const std::filesystem::path& folder) {
     if (!std::filesystem::is_regular_file(folder / "vdd_settings.xml"))
         throw std::runtime_error("privacy display modes missing");
     // This driver instance is exclusively owned by Remote AI. Point it at the packaged
@@ -95,12 +95,11 @@ void mark_restart_pending() {
         KEY_QUERY_VALUE, nullptr, &key, nullptr)) throw std::runtime_error("driver restart state unavailable");
     RegCloseKey(key);
 }
-DWORD install() {
+DWORD install(const std::filesystem::path& root, DWORD flags) {
     if (!driver_devices().empty()) throw std::runtime_error("another virtual display driver exists");
-    const auto root = executable().parent_path() / "privacy-driver";
     if (!trusted(root / "MttVDD.dll") || !trusted(root / "mttvdd.cat"))
         throw std::runtime_error("untrusted privacy driver");
-    configure_driver();
+    configure_driver(root);
     const auto devices = SetupDiCreateDeviceInfoList(&GUID_DEVCLASS_DISPLAY, nullptr);
     if (devices == INVALID_HANDLE_VALUE) throw std::runtime_error("driver install unavailable");
     SP_DEVINFO_DATA device{}; device.cbSize = sizeof(device);
@@ -115,7 +114,7 @@ DWORD install() {
             || !SetupDiCallClassInstaller(DIF_REGISTERDEVICE, devices, &device)) throw std::runtime_error("device register failed");
         registered = true;
         if (!UpdateDriverForPlugAndPlayDevicesW(nullptr, hardware, (root / "MttVDD.inf").c_str(),
-            0, &reboot))
+            flags, &reboot))
             throw std::runtime_error("driver install failed");
         record_device(devices, device);
         set_privacy_device_enabled(false);
@@ -141,7 +140,10 @@ void ensure_privacy_driver() {
     if (devices.size() != 1 || _wcsicmp(devices[0].c_str(), privacy_device_instance().c_str()))
         throw std::runtime_error("virtual driver owned by another application");
     if (restart_pending()) throw std::runtime_error("privacy driver restart pending");
-    configure_driver();
+    const auto folder = machine_display_driver_directory();
+    // Older installations used the configuration beside the application.
+    configure_driver(std::filesystem::is_regular_file(folder / L"vdd_settings.xml")
+        ? folder : executable().parent_path() / L"privacy-driver");
 }
 void set_privacy_device_enabled(bool enabled) {
     const auto devices = SetupDiCreateDeviceInfoList(&GUID_DEVCLASS_DISPLAY, nullptr);
@@ -185,6 +187,36 @@ DWORD check_driver() {
     // Do not place an installation prompt on the lock/sign-in/secure desktop.
     return bind_desktop(true) ? driver_missing : desktop_locked;
 }
+DWORD package_driver_status() {
+    const auto devices = driver_devices();
+    if (devices.empty()) return driver_missing;
+    if (devices.size() != 1 || _wcsicmp(devices.front().c_str(), privacy_device_instance().c_str()))
+        return ERROR_ALREADY_EXISTS;
+    return restart_pending() ? ERROR_SUCCESS_REBOOT_REQUIRED : ERROR_SUCCESS;
+}
+DWORD provision_driver(bool interactive) {
+    const auto mutex = CreateMutexW(nullptr, TRUE, L"Global\\RemoteAI.PrivacyDisplay");
+    if (!mutex) return ERROR_ACCESS_DENIED;
+    const bool busy = GetLastError() == ERROR_ALREADY_EXISTS;
+    auto guard = std::unique_ptr<void, decltype(&CloseHandle)>(mutex, CloseHandle);
+    const auto status = package_driver_status();
+    if (status != driver_missing) return status;
+    if (busy) return ERROR_BUSY;
+    return install(unpack_display_driver(), interactive ? 0 : INSTALLFLAG_NONINTERACTIVE);
+}
+
+// MSI runs the commit action in session zero. Display optional-component feedback
+// from its interactive UI sequence, after Windows Installer has committed the app.
+void report_driver_status() {
+    DWORD status = ERROR_INSTALL_FAILURE;
+    try { status = package_driver_status(); } catch (const std::exception&) {}
+    if (status == ERROR_SUCCESS) return;
+    int count = 0;
+    const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
+    if (args && count == 4) MessageBoxW(nullptr, args[status == ERROR_SUCCESS_REBOOT_REQUIRED ? 3 : 2],
+        L"Remote AI", MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    if (args) LocalFree(args);
+}
 DWORD interactive_install() {
     const auto exclusive = CreateMutexW(nullptr, TRUE, L"Global\\RemoteAI.PrivacyDisplay");
     if (!exclusive) throw std::runtime_error("privacy setup unavailable");
@@ -199,7 +231,7 @@ DWORD interactive_install() {
         MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION | MB_SETFOREGROUND);
     if (answer != IDYES) return ERROR_CANCELLED;
     // Windows owns publisher confirmation. Never import certificates or weaken signature policy.
-    const auto status = install();
+    const auto status = install(unpack_display_driver(), 0);
     guard.reset();
     std::array<wchar_t, 1024> system_message{};
     if (status == ERROR_SUCCESS_REBOOT_REQUIRED &&
@@ -226,6 +258,10 @@ std::vector<std::wstring> capture_virtual_devices() {
 }
 
 bool platform_command(int argc, char** argv) {
+    if (argc == 4 && std::strcmp(argv[1], "--report-driver-status") == 0) {
+        report_driver_status();
+        return true;
+    }
     if (argc == 2 && std::strcmp(argv[1], "--screen-off-capture") == 0) {
         if (!bind_desktop(false)) ExitProcess(1);
         return false;
@@ -234,6 +270,9 @@ bool platform_command(int argc, char** argv) {
         const bool setup = std::strcmp(argv[1], "--install-driver") == 0;
         if (setup && !bind_desktop(true)) ExitProcess(desktop_locked);
         try {
+            if (std::strcmp(argv[1], "--driver-status") == 0) ExitProcess(package_driver_status());
+            if (std::strcmp(argv[1], "--provision-driver") == 0) ExitProcess(provision_driver(false));
+            if (std::strcmp(argv[1], "--provision-driver-interactive") == 0) ExitProcess(provision_driver(true));
             if (std::strcmp(argv[1], "--check-driver") == 0) ExitProcess(check_driver());
             if (setup) ExitProcess(interactive_install());
         } catch (const std::exception&) {

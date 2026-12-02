@@ -19,6 +19,20 @@ successful upgrade and left rollback files requiring a reboot. WiX's process-nam
 shutdown also cannot isolate another installation directory. Removing the MSI
 helper requires a separate design that preserves these protections.
 
+## Optional virtual display driver
+
+Interactive Windows x64 setup selects **Install the virtual display driver** by default in both
+the MSI and the EXE. Clear it to skip registration. The current-user EXE requests administrator
+approval if the driver is missing. Declining the request still completes application setup.
+The driver stays disabled after registration. Remote AI enables its output for privacy mode or
+screen-off capture and restores the previous layout afterward.
+
+Silent and passive installations skip registration by default. To request it during an unattended
+MSI installation, pass `CSW_INSTALL_DISPLAY_DRIVER=1` to `msiexec /i`. Windows driver-signing
+policy applies. If registration needs interactive approval, turn on **Privacy screen** later
+while the host screen is on and complete Windows setup. When Windows requires a restart,
+restart the host before using the virtual display.
+
 ## Regression checks
 
 On Windows with the Tauri NSIS and WiX 3 tools installed:
@@ -36,6 +50,9 @@ upgrades, uninstall, isolation from another directory, relaunch attempts,
 concurrent installers, failure before/after replacement, interrupted-install
 recovery, and preservation of unmarked files. The suite works in Windows
 PowerShell 5.1 and PowerShell 7. GitHub runs it in `windows-installer.yml`.
+Both installer tests exercise the display-driver choices with an inert helper. The MSI
+test also verifies that a silent upgrade skips registration and that optional driver
+failure leaves the main installation usable.
 
 ## Historical release verification, 2026-09-12
 

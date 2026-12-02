@@ -58,6 +58,7 @@ export async function prepareDesktopPrivacy() {
   await mkdir(cache, { recursive: true });
   await mkdir(destination, { recursive: true });
   const build = join(cache, 'build');
+  if (process.platform === 'win32') await driver();
   const platform = process.platform === 'win32'
     ? ['-G', resolveVisualStudioGenerator(cmake), '-A', 'x64']
     : ['-DCMAKE_OSX_ARCHITECTURES=arm64;x86_64', '-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0', '-DCMAKE_BUILD_TYPE=Release'];
@@ -67,7 +68,6 @@ export async function prepareDesktopPrivacy() {
     join(build, process.platform === 'win32' ? 'Release/privacy-protocol-test.exe' : 'privacy-protocol-test')]);
   if (process.platform === 'win32') {
     run(join(build, 'Release/privacy-windows-restore-test.exe'), []);
-    await driver();
   } else run('codesign', ['--force', '--sign', '-', join(destination, 'desktop-privacy')]);
   await cp(join(source, 'LICENSE-DeskPad'), join(destination, 'LICENSE-DeskPad'));
 }
