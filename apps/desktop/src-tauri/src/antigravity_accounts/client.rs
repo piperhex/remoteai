@@ -1,5 +1,5 @@
 //! Protocol references: Wei-Shaw/sub2api, internal/pkg/antigravity (c6167a25).
-use super::{oauth_settings::OAuthClient, Error, Result};
+use super::{oauth_settings::OAuthClient, quota, Error, Result};
 use reqwest::blocking::{Client, Response};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -134,7 +134,6 @@ pub(super) fn exchange(
     if user["verified_email"] != true {
         return Err(Error::SignedOut);
     }
-    discover(&mut credentials)?;
     Ok((subject, email, credentials))
 }
 
@@ -168,7 +167,7 @@ pub(super) fn project_id(value: &Value) -> Option<&str> {
         .filter(|text| !text.trim().is_empty())
 }
 
-pub(super) fn discover(credentials: &mut Credentials) -> Result<()> {
+pub(super) fn discover(credentials: &mut Credentials) -> Result<Vec<quota::Credit>> {
     let metadata = json!({"ideType":"ANTIGRAVITY", "ideName":"antigravity", "platform":"PLATFORM_UNSPECIFIED",
         "pluginType":"GEMINI", "ideVersion":"2.23.0"});
     let value = rpc(
@@ -176,15 +175,14 @@ pub(super) fn discover(credentials: &mut Credentials) -> Result<()> {
         "loadCodeAssist",
         &json!({"metadata": metadata}),
     )?;
-    credentials.tier = value
-        .pointer("/paidTier/id")
-        .or_else(|| value.pointer("/currentTier/id"))
-        .and_then(Value::as_str)
+    credentials.tier = project_id(&value["paidTier"])
+        .or_else(|| project_id(&value["currentTier"]))
         .unwrap_or("free-tier")
         .into();
+    let credits = quota::credits(&value);
     if let Some(project) = project_id(&value["cloudaicompanionProject"]) {
         credentials.project = project.into();
-        return Ok(());
+        return Ok(credits);
     }
     let tier = value["allowedTiers"]
         .as_array()
@@ -201,31 +199,22 @@ pub(super) fn discover(credentials: &mut Credentials) -> Result<()> {
             credentials.project = project_id(&result["response"]["cloudaicompanionProject"])
                 .ok_or(Error::Project)?
                 .into();
-            return Ok(());
+            return Ok(credits);
         }
         std::thread::sleep(Duration::from_secs(2));
     }
     Err(Error::Project)
 }
 
-pub(super) fn models(credentials: &Credentials) -> Result<Vec<String>> {
-    let value = rpc(
-        credentials,
-        "fetchAvailableModels",
-        &json!({"project": credentials.project}),
-    )?;
-    let models = value["models"]
-        .as_object()
-        .ok_or(Error::Models)?
-        .keys()
-        .filter(|id| id.starts_with("gemini-") || id.starts_with("claude-"))
-        .cloned()
-        .collect::<Vec<_>>();
-    if models.is_empty() {
-        Err(Error::Models)
-    } else {
-        Ok(models)
+pub(super) fn catalog(credentials: &Credentials) -> Result<quota::Catalog> {
+    let project = json!({"project": credentials.project});
+    let models = rpc(credentials, "fetchAvailableModels", &project)?;
+    let mut catalog = quota::catalog(&models)?;
+    // Some accounts only expose per-model quotas. The optional summary must not prevent sign-in.
+    if let Ok(summary) = rpc(credentials, "retrieveUserQuotaSummary", &project) {
+        catalog.usage.windows = quota::windows(&summary);
     }
+    Ok(catalog)
 }
 
 fn required(value: &Value, field: &str) -> Result<String> {

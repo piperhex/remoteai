@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Alert, Button, Modal, Tag } from "antd";
 import { ArrowDown, ArrowUp, GripVertical } from "lucide-react";
 import type { Language } from "../../../i18n";
-import type { Account } from "../../../types";
+import type { AccountTableRow } from "./rows";
 import { maskAccountEmail } from "../../../../../../shared/accounts/privacy";
 import { applyAccountOrder, moveAccount } from "./accountOrder";
 import { accountOrderLabels } from "@remoteai/i18n/copy/desktop/accountOrderLabels";
@@ -10,7 +10,7 @@ import { useAccountOrderDrag } from "./useAccountOrderDrag";
 import styles from "./AccountOrderModal.module.less";
 
 interface AccountOrderModalProps {
-  accounts: Account[];
+  accounts: AccountTableRow[];
   privacyMode: boolean;
   hideAccountNotes: boolean;
   language: Language;

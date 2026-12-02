@@ -34,6 +34,12 @@ import type {
 import { accountExpirationDate } from "../../../utils/expiration";
 import { maskAccountEmail } from "../../../../../../shared/accounts/privacy";
 import { accountSource, accountSourceLabel } from "../../../../../../shared/accounts/source";
+import {
+  AntigravityWindowUsage, AntigravityUsageDetails, AntigravityCredits,
+} from "../../../../../../shared/accounts/AntigravityUsage";
+import { AntigravityAccountActions } from "../../../../../../shared/accounts/AntigravityAccountActions";
+import type { AntigravityManagement } from "../../../../../../shared/accounts/useAntigravityAccounts";
+import { accountUsageCell, antigravityTableRow, isAntigravityRow, type AccountTableRow } from "./rows";
 import { ClaudeAccountActions } from "../ClaudeAccountActions";
 import { useThreadLongPress } from "../../../../../../shared/chat/useThreadLongPress";
 import { shouldShowUsageError } from "../../../utils/usageErrors";
@@ -93,6 +99,7 @@ import {
 interface AccountTableProps {
   active: boolean;
   accounts: Account[];
+  antigravity?: AntigravityManagement;
   accountGroups: string[];
   providers: Provider[];
   busyAccountId: string | null;
@@ -246,16 +253,14 @@ function persistColumnOrder(columns: ReorderableAccountTableColumnKey[]) {
   }
 }
 
-function usageRemainingSortValue(window: Account["usage"]["primary"]) {
-  return typeof window?.remainingPercent === "number" ? window.remainingPercent : Number.NEGATIVE_INFINITY;
-}
-
-function compareUsageRemaining(
-  left: Account,
-  right: Account,
-  usageWindow: "primary" | "secondary",
-) {
-  return usageRemainingSortValue(left.usage[usageWindow]) - usageRemainingSortValue(right.usage[usageWindow]);
+function usageRemainingSortValue(row: AccountTableRow, window: "primary" | "secondary") {
+  if (isAntigravityRow(row)) {
+    const period = window === "primary" ? "5h" : "weekly";
+    const values = row.quota?.windows.filter(quota => quota.window === period)
+      .flatMap(quota => quota.remainingPercent ?? []) ?? [];
+    return values.length ? Math.min(...values) : Number.NEGATIVE_INFINITY;
+  }
+  return row.usage[window]?.remainingPercent ?? Number.NEGATIVE_INFINITY;
 }
 
 function isAccountDisabled(account: Account, hotSwitchEnabled: boolean) {
@@ -274,16 +279,20 @@ function isAccountHighlighted(
     : account.active;
 }
 
+function rowNeedsAttention(row: AccountTableRow, hotSwitch: boolean, showNetworkErrors: boolean) {
+  return !isAntigravityRow(row) && needsAccountAttention(row, hotSwitch, showNetworkErrors);
+}
+
 function compareKeepingAttentionLast(
-  left: Account,
-  right: Account,
+  left: AccountTableRow,
+  right: AccountTableRow,
   hotSwitchEnabled: boolean,
   showUsageNetworkErrors: boolean,
   sortOrder: AccountSortOrder | null | undefined,
-  compare: (left: Account, right: Account) => number,
+  compare: (left: AccountTableRow, right: AccountTableRow) => number,
 ) {
-  const attentionOrder = Number(needsAccountAttention(left, hotSwitchEnabled, showUsageNetworkErrors))
-    - Number(needsAccountAttention(right, hotSwitchEnabled, showUsageNetworkErrors));
+  const attentionOrder = Number(rowNeedsAttention(left, hotSwitchEnabled, showUsageNetworkErrors))
+    - Number(rowNeedsAttention(right, hotSwitchEnabled, showUsageNetworkErrors));
   if (attentionOrder !== 0) return sortOrder === "descend" ? -attentionOrder : attentionOrder;
   return compare(left, right);
 }
@@ -291,6 +300,7 @@ function compareKeepingAttentionLast(
 export function AccountTable({
   active,
   accounts,
+  antigravity,
   accountGroups,
   providers,
   busyAccountId,
@@ -526,10 +536,12 @@ export function AccountTable({
     () => createAccountTokenUsageLookup(accounts, accountTokenUsage),
     [accounts, accountTokenUsage],
   );
-  const defaultOrderedAccounts = useMemo(() => [...accounts].sort(
-    (left, right) => Number(needsAccountAttention(left, hotSwitchEnabled, showUsageNetworkErrors))
-      - Number(needsAccountAttention(right, hotSwitchEnabled, showUsageNetworkErrors)),
-  ), [accounts, hotSwitchEnabled, showUsageNetworkErrors]);
+  const tableRows = useMemo(() => [...accounts, ...(antigravity?.accounts.map(antigravityTableRow) ?? [])],
+    [accounts, antigravity?.accounts, language]);
+  const defaultOrderedAccounts = useMemo(() => [...tableRows].sort(
+    (left, right) => Number(rowNeedsAttention(left, hotSwitchEnabled, showUsageNetworkErrors))
+      - Number(rowNeedsAttention(right, hotSwitchEnabled, showUsageNetworkErrors)),
+  ), [tableRows, hotSwitchEnabled, showUsageNetworkErrors]);
   const { orderedAccounts, columnSort, handleTableChange, saveOrder } = useAccountOrder(defaultOrderedAccounts);
   const selectedAccountIdSet = new Set(selectedAccountIds);
   const consumableSelectedAccountIds = accounts
@@ -581,8 +593,10 @@ export function AccountTable({
     value: account.id,
     disabled: !switchableAccountIds.has(account.id),
   }));
-  const columns: ColumnsType<Account> = [
-    Table.EXPAND_COLUMN as ColumnsType<Account>[number],
+  const antigravityActions = (id: string, onChoose?: () => void) => antigravity &&
+    <AntigravityAccountActions manager={antigravity} id={id} label={t("table.moreActions")} onChoose={onChoose} />;
+  const columns: ColumnsType<AccountTableRow> = [
+    Table.EXPAND_COLUMN as ColumnsType<AccountTableRow>[number],
     {
       title: (
         <span className="account-column-title">
@@ -612,9 +626,19 @@ export function AccountTable({
         { text: t("table.filterError"), value: "error" },
       ],
       onFilter: (value, account) => value === "error"
-        ? needsAccountAttention(account, hotSwitchEnabled, showUsageNetworkErrors)
-        : !needsAccountAttention(account, hotSwitchEnabled, showUsageNetworkErrors),
-      render: (_, account) => (
+        ? rowNeedsAttention(account, hotSwitchEnabled, showUsageNetworkErrors)
+        : !rowNeedsAttention(account, hotSwitchEnabled, showUsageNetworkErrors),
+      render: (_, account) => isAntigravityRow(account) ? (
+        <div className="account-cell">
+          <div className="table-avatar-wrap"><AccountAvatar email={account.email} disabled={false}
+            officialAuthActive={false} busy={false} variant="table" onClearOfficialAuth={() => undefined} t={t} /></div>
+          <div className="account-primary">
+            <CopyableAccountEmail email={account.email}
+              displayEmail={privacyMode ? maskAccountEmail(account.email) : account.email} t={t} />
+            <div className="account-meta"><Tag className="plan-tag">{account.plan}</Tag></div>
+          </div>
+        </div>
+      ) : (
         <div className="account-cell">
           <div className="table-avatar-wrap">
             <AccountAvatar email={account.email} disabled={isAccountDisabled(account, hotSwitchEnabled)}
@@ -662,7 +686,7 @@ export function AccountTable({
     },
     {
       title: uiText("client.officialAccounts.source"), key: "source", width: 130,
-      filters: [...new Set(accounts.map(accountSource))].map((source) => ({
+      filters: [...new Set(tableRows.map(accountSource))].map((source) => ({
         text: accountSourceLabel({ accountSource: source }), value: source,
       })),
       onFilter: (value, account) => accountSource(account) === value,
@@ -671,14 +695,14 @@ export function AccountTable({
     {
       title: t("accounts.group.column"), key: "group", dataIndex: "group", width: 150,
       sortOrder: columnSort?.column === "group" ? columnSort.order : null,
-      sorter: (left, right) => left.group.localeCompare(right.group),
+      sorter: (left, right) => (left.group ?? "").localeCompare(right.group ?? ""),
       filters: [
         { text: t("accounts.group.ungrouped"), value: "" },
         ...groups.map((group) => ({ text: group, value: group })),
       ],
       onFilter: (value, account) => account.group === value,
-      render: (_, account) => <AccountGroupCell account={account} groups={groups}
-        onChange={onAccountGroupChange} t={t} />,
+      render: accountUsageCell(account => <AccountGroupCell account={account} groups={groups}
+        onChange={onAccountGroupChange} t={t} />),
     },
     {
       title: t("table.fiveHours"), key: "fiveHours", width: 260,
@@ -688,12 +712,14 @@ export function AccountTable({
         hotSwitchEnabled,
         showUsageNetworkErrors,
         sortOrder,
-        (first, second) => compareUsageRemaining(first, second, "primary"),
+        (first, second) => usageRemainingSortValue(first, "primary") - usageRemainingSortValue(second, "primary"),
       ),
       sortOrder: columnSort?.column === "fiveHours" ? columnSort.order : null,
       // OpenAI currently reports the primary (5-hour) quota with a weekly reset window.
       // Render its reset time like the weekly quota so it does not show a misleading 5-hour countdown.
-      render: (_, account) => <UsageMeter window={account.usage.primary} resetWindow="oneWeek"
+      render: (_, account) => isAntigravityRow(account)
+        ? <AntigravityWindowUsage usage={account.quota} window="5h" />
+        : <UsageMeter window={account.usage.primary} resetWindow="oneWeek"
         fetchedAt={account.usage.fetchedAt} language={language} t={t} />,
     },
     {
@@ -704,33 +730,35 @@ export function AccountTable({
         hotSwitchEnabled,
         showUsageNetworkErrors,
         sortOrder,
-        (first, second) => compareUsageRemaining(first, second, "secondary"),
+        (first, second) => usageRemainingSortValue(first, "secondary") - usageRemainingSortValue(second, "secondary"),
       ),
       sortOrder: columnSort?.column === "oneWeek" ? columnSort.order : null,
-      render: (_, account) => <UsageMeter window={account.usage.secondary} resetWindow="oneWeek"
+      render: (_, account) => isAntigravityRow(account)
+        ? <AntigravityWindowUsage usage={account.quota} window="weekly" />
+        : <UsageMeter window={account.usage.secondary} resetWindow="oneWeek"
         language={language} t={t} />,
     },
     {
       title: <AccountCreditsTitle refreshing={refreshingAllUsage} onRefresh={onRefreshAllUsage} t={t} />,
       key: "credits", width: 140, align: "center" as const,
-      render: (_: unknown, account: Account) => <AccountCredits credits={account.usage.credits}
-        language={language} t={t} />,
+      render: (_, account) => isAntigravityRow(account) ? <AntigravityCredits usage={account.quota} />
+        : <AccountCredits credits={account.usage.credits} language={language} t={t} />,
     },
     {
       title: t("table.tokenTotals"), key: "tokenTotals", width: 92, align: "center" as const,
-      render: (_: unknown, account: Account) => (
+      render: accountUsageCell(account => (
         <div className="account-token-chart-cell">
           <CompactDailyTokenChart
             totals={usageForAccount(account).totals}
             language={language} />
         </div>
-      ),
+      )),
     },
     {
       title: <TokenCostColumnTitle label={t("table.estimatedTokenCost")}
         settings={tokenCostDisplay} providers={providers} t={t} />,
       key: "estimatedCost", width: 145, align: "center" as const,
-      render: (_: unknown, account: Account) => {
+      render: accountUsageCell(account => {
         const usage = usageForAccount(account);
         return <Tooltip title={t("table.estimatedTokenCostHint", { unit: tokenCostDisplay.unit })}
           styles={{ root: { maxWidth: 400 } }}>
@@ -738,23 +766,23 @@ export function AccountTable({
             {formatEstimatedCost(usage.estimatedCost, tokenCostDisplay)}
           </strong>
         </Tooltip>;
-      },
+      }),
     },
     {
       title: officialUsageLabels(language, tokenCostDisplay.unit).remaining,
       key: "availableQuota", width: 190, align: "center" as const,
-      render: (_: unknown, account: Account) => <strong>
+      render: accountUsageCell(account => <strong>
         <AvailableQuota account={officialUsageById.get(account.id)} language={language} settings={tokenCostDisplay} />
-      </strong>,
+      </strong>),
     },
     ...(customPriorityActive ? [{
       title: t("table.autoSwitchPriority"), key: "autoSwitchPriority", width: 150,
       align: "center" as const, fixed: "right" as const,
-      render: (_: unknown, account: Account) => (
+      render: accountUsageCell(account => (
         <AutoSwitchPriorityInput account={account} t={t}
           disabled={account.accountSource === "claudeCode" || autoSwitchPriorityBusyAccountId !== null}
           onSave={onAutoSwitchPriorityChange} />
-      ),
+      )),
     }] : []),
     ...(customThresholdActive ? [{
       title: <GlobalAutoSwitchThresholdControl threshold={globalAutoSwitchThreshold}
@@ -762,16 +790,17 @@ export function AccountTable({
         onSave={onGlobalAutoSwitchThresholdChange} t={t} />,
       key: "autoSwitchThreshold", width: 170,
       align: "center" as const, fixed: "right" as const,
-      render: (_: unknown, account: Account) => (
+      render: accountUsageCell(account => (
         <AutoSwitchThresholdInput account={account}
           disabled={account.accountSource === "claudeCode" || autoSwitchThresholdBusyAccountId !== null}
           onSave={onAutoSwitchThresholdChange} t={t} />
-      ),
+      )),
     }] : []),
     {
       title: t("table.actions"), key: "actions", width: 95, align: "center", fixed: "right",
       className: "account-actions-column",
       render: (_, account) => {
+        if (isAntigravityRow(account)) return antigravityActions(account.id);
         if (account.accountSource === "claudeCode") return <ClaudeAccountActions account={account}
           busy={busyAccountId === account.id} onSwitch={onSwitch} onDeactivate={onDeactivate}
           onRefresh={onRefresh} onDelete={onDelete} t={t} />;
@@ -995,10 +1024,14 @@ export function AccountTable({
   };
 
   const tableContextAccount = contextMenu
-    ? accounts.find((account) => account.id === contextMenu.accountId) ?? null
+    ? tableRows.find((account) => account.id === contextMenu.accountId) ?? null
     : null;
   const tableContextMenu = tableContextAccount && contextMenu ? (() => {
     const account = tableContextAccount;
+    if (isAntigravityRow(account)) return <div ref={contextMenuRef} className="context-menu account-row-context-menu"
+      style={{ left: contextMenu.x, top: contextMenu.y }}>
+      {antigravityActions(account.id, () => setContextMenu(null))}
+    </div>;
     if (account.accountSource === "claudeCode") return <div ref={contextMenuRef}
       className="context-menu account-row-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
       <ClaudeAccountActions account={account} busy={busyAccountId === account.id}
@@ -1221,11 +1254,12 @@ export function AccountTable({
     )}
     <div className={`${styles.styleScope} account-card-grid`}>
       {orderedAccounts.map((account) => {
-        if (account.accountSource === "claudeCode") return <article key={account.id}
+        if (isAntigravityRow(account) || account.accountSource === "claudeCode") return <article key={account.id}
           data-account-id={account.id} {...accountGestures}
           onContextMenu={event => { event.preventDefault(); setContextMenu({ accountId: account.id,
             ...contextMenuPosition(event, ACCOUNT_CONTEXT_MENU_HEIGHT.directSwitch) }); }}
-          className={`account-card claude-account-card${account.active ? " active" : ""}`}>
+          className={`account-card claude-account-card${!isAntigravityRow(account) && account.active
+            ? " active" : ""}`}>
           <header className="account-head">
             <div className="account-card-avatar">
               <AccountAvatar email={account.email} disabled={false} officialAuthActive={false}
@@ -1235,15 +1269,20 @@ export function AccountTable({
               <CopyableAccountEmail email={account.email}
                 displayEmail={privacyMode ? maskAccountEmail(account.email) : account.email} t={t} />
               <Tag>{accountSourceLabel(account)}</Tag><Tag>{account.plan}</Tag>
-            </div><AccountNoteEditButton account={account} hideAccountNotes={hideAccountNotes}
-              onEdit={() => openAccountDetails(account)} t={t} /></div>
+            </div>{!isAntigravityRow(account) && <AccountNoteEditButton account={account}
+              hideAccountNotes={hideAccountNotes}
+              onEdit={() => openAccountDetails(account)} t={t} />}</div>
           </header>
-          {account.usage.error && <div className="account-card-usage">
+          {isAntigravityRow(account) && <div className="account-card-usage">
+            <AntigravityUsageDetails usage={account.quota} includeWindows />
+          </div>}
+          {account.usage?.error && <div className="account-card-usage">
             {formatRemoteError(language, account.usage.error)}</div>}
           <footer className="account-card-actions">
-            <ClaudeAccountActions account={account} busy={busyAccountId === account.id}
-              onSwitch={onSwitch} onDeactivate={onDeactivate} onRefresh={onRefresh} onDelete={onDelete} t={t} />
-            <UsageRefreshAge fetchedAt={account.usage.fetchedAt} t={t} />
+            {isAntigravityRow(account) ? antigravityActions(account.id) : <ClaudeAccountActions account={account}
+              busy={busyAccountId === account.id} onSwitch={onSwitch} onDeactivate={onDeactivate}
+              onRefresh={onRefresh} onDelete={onDelete} t={t} />}
+            {!isAntigravityRow(account) && <UsageRefreshAge fetchedAt={account.usage.fetchedAt} t={t} />}
           </footer>
         </article>;
         const waiting = busyAccountId === account.id;
@@ -1512,10 +1551,11 @@ export function AccountTable({
         rowSelection={{
           fixed: true,
           columnWidth: 36,
+          getCheckboxProps: account => ({ disabled: isAntigravityRow(account) }),
           selectedRowKeys: selectedAccountIds,
           onChange: (keys) => setSelectedAccountIds(keys.map(String)),
         }}
-        rowClassName={(account) => [
+        rowClassName={(account) => isAntigravityRow(account) ? "" : [
           canSwitchFromAccountArea(account) ? "account-switchable-row" : "",
           isAccountHighlighted(
             account,
@@ -1531,7 +1571,7 @@ export function AccountTable({
         ].filter(Boolean).join(" ")}
         onRow={(account) => ({
           ...accountGestures,
-          onClick: (event) => handleAccountAreaClick(event, account),
+          onClick: (event) => { if (!isAntigravityRow(account)) handleAccountAreaClick(event, account); },
           onContextMenu: (event) => {
             event.preventDefault();
             setTableActionMenuAccountId(null);
@@ -1544,13 +1584,17 @@ export function AccountTable({
           },
         })}
         expandable={{
-          rowExpandable: account => account.accountSource !== "claudeCode",
+          rowExpandable: account => isAntigravityRow(account) ? Boolean(account.quota?.models.length)
+            : account.accountSource !== "claudeCode",
           columnWidth: 32,
           fixed: "left",
-          expandedRowRender: (account) => <AccountExpandedPanel account={account}
+          expandedRowRender: (account) => isAntigravityRow(account) ? <AntigravityUsageDetails usage={account.quota} />
+            : <AccountExpandedPanel account={account}
             resetCredits={resetCredits[account.id]} privacyMode={privacyMode} hideAccountNotes={hideAccountNotes}
             onRefreshResetCredits={() => onLoadResetCredits(account.id, true)} language={language} t={t} />,
-          onExpand: (expanded, account) => { if (expanded) void onLoadAccountDetails(account.id); },
+          onExpand: (expanded, account) => {
+            if (expanded && !isAntigravityRow(account)) void onLoadAccountDetails(account.id);
+          },
         }}
         scroll={{ x: tableScrollX, y: tableScrollY }} />
     </div>

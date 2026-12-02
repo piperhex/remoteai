@@ -79,6 +79,7 @@ import { CloudRecycleBin } from "../CloudRecycleBin";
 import { LoginModal } from "../modals/LoginModal";
 import { AddOfficialAccountButton } from "../../../../../shared/accounts/AddOfficialAccountButton";
 import { AntigravityAccountModal } from "../../../../../shared/accounts/AntigravityAccountModal";
+import { useAntigravityAccounts } from "../../../../../shared/accounts/useAntigravityAccounts";
 import { localAntigravityAccounts } from "../../../../../shared/accounts/antigravityAccounts";
 import type { OfficialAccountSource } from "../../../../../shared/accounts/source";
 import { ClaudeAccountModal } from "../../../../../shared/accounts/ClaudeAccountModal";
@@ -442,6 +443,8 @@ export function DashboardApp() {
   const upstream429RetryTimeout = useUpstream429RetryTimeout(notify);
   const manager = useAccountManager(notify, t, accountCloudSync);
   const providerManager = useProviderManager(notify, t, providerCloudSync);
+  const antigravity = useAntigravityAccounts(localAntigravityAccounts, page === "accounts" && hasLocalBackend,
+    providerManager.providers);
   const handleCcSwitchImported = useCallback((provider: Provider) => {
     setPage("providers");
     notify(t("toast.providerImported", { name: provider.name }));
@@ -905,6 +908,7 @@ export function DashboardApp() {
   };
   const refreshAll = () => {
     void manager.refreshAll();
+    void antigravity.refreshAll();
     void refreshConfiguredProviderBalances();
     void refreshTokenCostCurrency();
     void loadAnnouncement();
@@ -1204,12 +1208,12 @@ export function DashboardApp() {
             {
               key: "usage",
               icon: <RefreshCw
-                className={manager.refreshingAll || refreshingProviderBalances ? "spin" : undefined}
+                className={manager.refreshingAll || antigravity.busy || refreshingProviderBalances ? "spin" : undefined}
                 size={15} />,
               label: t("actions.refreshAll"),
-              disabled: manager.refreshingAll
+              disabled: manager.refreshingAll || antigravity.busy
                 || refreshingProviderBalances
-                || (!manager.accounts.length && !configuredBalanceProviders.length),
+                || (!manager.accounts.length && !configuredBalanceProviders.length && !antigravity.accounts.length),
             },
             {
               key: "resetCredits",
@@ -1225,9 +1229,10 @@ export function DashboardApp() {
         }}
       >
         <button type="button" className="refresh-all"
-          disabled={!manager.accounts.length && !configuredBalanceProviders.length}>
+          disabled={!manager.accounts.length && !configuredBalanceProviders.length && !antigravity.accounts.length}>
           <RefreshCw
-            className={manager.refreshingAll || refreshingProviderBalances || resetCredits.refreshingAll
+            className={manager.refreshingAll || antigravity.busy
+              || refreshingProviderBalances || resetCredits.refreshingAll
               ? "spin" : undefined}
             size={17} />
           {t("actions.refresh")}
@@ -1727,7 +1732,7 @@ export function DashboardApp() {
           <section id="account-panel-accounts" className="page-panel accounts-page-panel"
             role="tabpanel" aria-labelledby="account-section-accounts" hidden={page !== "accounts"}>
             <RetainedView active={page === "accounts"}>
-            <MemoAccountsPage active={page === "accounts"}
+            <MemoAccountsPage active={page === "accounts"} antigravity={antigravity}
               proxySpeedControl={proxySpeedControl}
               accounts={manager.accounts}
               accountGroups={managedAccountGroups}
@@ -1739,8 +1744,8 @@ export function DashboardApp() {
               onDeactivate={(id) => void manager.deactivateAccount(id)}
               onCopyAuthJson={manager.copyAuthJson}
               onRefresh={refreshUsage}
-              onRefreshAllUsage={() => void manager.refreshAll()}
-              refreshingAllUsage={manager.refreshingAll}
+              onRefreshAllUsage={() => { void manager.refreshAll(); void antigravity.refreshAll(); }}
+              refreshingAllUsage={manager.refreshingAll || antigravity.busy}
               onDelete={deleteAccount}
               onConsumeQuotaMany={manager.consumeAccountsQuota}
               onDeleteMany={manager.deleteAccounts}
@@ -1778,7 +1783,7 @@ export function DashboardApp() {
 
         {showLogin && loginSource === "antigravity" && <AntigravityAccountModal transport={localAntigravityAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {
-            setShowLogin(false); void manager.reload(); notify(uiText("client.antigravity.saved"));
+            setShowLogin(false); antigravity.reload(); notify(uiText("client.antigravity.saved"));
           }} />}
         {showLogin && loginSource === "claudeCode" && <ClaudeAccountModal transport={localClaudeAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {

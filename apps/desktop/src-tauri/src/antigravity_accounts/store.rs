@@ -1,4 +1,4 @@
-use super::{client, oauth_settings::OAuthClient, vault, Credentials, Error, Result};
+use super::{client, oauth_settings::OAuthClient, quota, vault, Credentials, Error, Result};
 use crate::models::ProviderProfile;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -21,6 +21,8 @@ pub(super) struct Profile {
     email: String,
     tier: String,
     models: Vec<String>,
+    #[serde(default)]
+    usage: quota::Usage,
     updated_at: String,
     oauth: Value,
 }
@@ -29,7 +31,7 @@ pub(super) struct Login {
     pub subject: String,
     pub email: String,
     pub credentials: Credentials,
-    pub models: Vec<String>,
+    pub catalog: quota::Catalog,
     pub expected: Option<String>,
 }
 
@@ -89,7 +91,8 @@ pub(super) fn save_login(root: &Path, login: Login) -> Result<String> {
         subject: login.subject,
         email: login.email,
         tier: login.credentials.tier,
-        models: login.models,
+        models: login.catalog.models,
+        usage: login.catalog.usage,
         updated_at: chrono::Utc::now().to_rfc3339(),
     };
     save(root, &profile)?;
@@ -120,7 +123,7 @@ pub(super) fn list(root: &Path) -> Result<Value> {
             .map(|profile| {
                 json!({
                     "id": profile.id, "email": profile.email, "plan": profile.tier,
-                    "models": profile.models, "updatedAt": profile.updated_at,
+                    "models": profile.models, "usage": profile.usage, "updatedAt": profile.updated_at,
                 })
             })
             .collect(),
@@ -179,14 +182,32 @@ pub(super) fn credentials(
 }
 
 pub(super) fn refresh(root: &Path, id: &str, oauth: &OAuthClient) -> Result<()> {
+    let (mut credentials, revision) = {
+        let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
+        let mut profile = read(root, id)?;
+        let mut credentials = vault::open(id, &profile.oauth)?;
+        client::refresh(&mut credentials, oauth)?;
+        // Save rotated tokens even if a later quota request fails.
+        profile.oauth = vault::seal(id, &credentials)?;
+        save(root, &profile)?;
+        (credentials, profile.updated_at)
+    };
+    let credits = client::discover(&mut credentials)?;
+    let mut catalog = client::catalog(&credentials)?;
     let _guard = MUTATION.lock().map_err(|_| Error::Busy)?;
     let mut profile = read(root, id)?;
-    let mut credentials = vault::open(id, &profile.oauth)?;
-    client::refresh(&mut credentials, oauth)?;
-    client::discover(&mut credentials)?;
-    profile.oauth = vault::seal(id, &credentials)?;
-    profile.tier.clone_from(&credentials.tier);
-    profile.models = client::models(&credentials)?;
+    if profile.updated_at != revision {
+        return Err(Error::Busy);
+    }
+    // A proxy request may have renewed the credentials during discovery.
+    let mut current = vault::open(id, &profile.oauth)?;
+    current.project = credentials.project;
+    current.tier.clone_from(&credentials.tier);
+    profile.oauth = vault::seal(id, &current)?;
+    profile.tier = credentials.tier;
+    catalog.usage.credits = credits;
+    profile.models = catalog.models;
+    profile.usage = catalog.usage;
     profile.updated_at = chrono::Utc::now().to_rfc3339();
     save(root, &profile)
 }

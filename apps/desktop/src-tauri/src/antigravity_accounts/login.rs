@@ -144,8 +144,10 @@ pub(super) fn submit(root: &Path, id: &str, input: &str) -> Result<String> {
             Arc::clone(&value.oauth),
         )
     };
-    let (subject, email, credentials) = client::exchange(&code, &verifier, &oauth)?;
-    let models = client::models(&credentials)?;
+    let (subject, email, mut credentials) = client::exchange(&code, &verifier, &oauth)?;
+    let credits = client::discover(&mut credentials)?;
+    let mut catalog = client::catalog(&credentials)?;
+    catalog.usage.credits = credits;
     let mut value = session.lock().map_err(|_| Error::Busy)?;
     if value.cancelled || value.started.elapsed() >= TTL {
         return Err(Error::Expired);
@@ -156,7 +158,7 @@ pub(super) fn submit(root: &Path, id: &str, input: &str) -> Result<String> {
             subject,
             email,
             credentials,
-            models,
+            catalog,
             expected,
         },
     );

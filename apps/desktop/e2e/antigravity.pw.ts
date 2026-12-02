@@ -68,9 +68,36 @@ for (const mode of ['desktop-local', 'desktop-remote', 'web-desktop'] as const) 
         .fill('http://localhost:8085/callback?state=fixture-state&code=fixture-code');
       await dialog.getByRole('button', { name: '验证并保存' }).click();
       await expect(dialog).toBeHidden();
-      await expect(page.locator('tr[data-row-key^="antigravity_"]')).toBeVisible();
+      const row = mode === 'web-desktop' ? page.locator('.accounts-grid [data-account-source="antigravity"]')
+        : page.locator('tr[data-row-key^="antigravity_"]');
+      await expect(row).toBeVisible();
+      await expect(row.getByText(/Antigravity$/)).toBeVisible();
+      if (mode === 'desktop-local') {
+        const table = page.locator('.account-table-wrap');
+        await expect(table.locator(row)).toHaveCount(1);
+        await expect(table.locator('tr[data-row-key]').filter({ hasText: 'Codex' }).first()).toBeVisible();
+        await expect(row.getByRole('checkbox')).toBeDisabled();
+      }
+      if (mode === 'desktop-remote') await row.locator('.ant-table-row-expand-icon').click();
+      if (mode !== 'desktop-remote') {
+        await expect(row.getByText(/80%/)).toBeVisible();
+        await expect(row.getByText(/^0%/)).toBeVisible();
+      }
+      if (enlarged && mode === 'desktop-local') await row.scrollIntoViewIfNeeded();
       await capture(page, info, `${mode}-saved-account`);
-      if (mode === 'desktop-remote') {
+      if (mode !== 'desktop-remote') {
+        const menu = row.getByRole('button', { name: /更多/ });
+        await menu.click();
+        await page.getByRole('menuitem', { name: '刷新账户状态' }).click();
+        await menu.click();
+        await page.getByRole('menuitem', { name: '重新授权' }).click();
+        await expect(dialog).toBeVisible();
+        await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+        await menu.click();
+        await page.getByRole('menuitem', { name: '删除账户' }).click();
+        await page.getByRole('dialog', { name: '删除账户' }).getByRole('button', { name: '删除账户' }).click();
+        await expect(row).toHaveCount(0);
+      } else {
         await page.getByRole('button', { name: '重新授权', exact: true }).click();
         await dialog.getByRole('button', { name: /使用 Google 账户登录/ }).click();
         await dialog.getByRole('button', { name: 'Close', exact: true }).click();
@@ -83,3 +110,61 @@ for (const mode of ['desktop-local', 'desktop-remote', 'web-desktop'] as const) 
     });
   }
 }
+
+test('source filter, window mapping and row gestures', async ({ page }, info) => {
+  await page.addInitScript(() => localStorage.setItem('codex-switch:language', 'zh'));
+  await page.goto('/?saved');
+  await page.getByRole('button', { name: '账户管理', exact: true }).click();
+  const table = page.locator('.account-table-wrap');
+  const row = table.locator('tr[data-row-key^="antigravity_"]');
+  const source = table.getByRole('columnheader', { name: /账户来源/ });
+  await source.locator('.ant-table-filter-trigger').click();
+  const filter = page.locator('.ant-table-filter-dropdown:visible');
+  await filter.getByText('Antigravity', { exact: true }).click();
+  await filter.locator('.ant-btn-primary').click();
+  await expect(table.locator('tr[data-row-key]')).toHaveCount(1);
+  const headers = await table.locator('thead th').allTextContents();
+  const primary = row.locator('td').nth(headers.findIndex(text => text.includes('主用量窗口')));
+  const secondary = row.locator('td').nth(headers.findIndex(text => text.includes('次用量窗口')));
+  await expect(primary).toContainText('80%'); await expect(secondary).toContainText('60%');
+  await row.locator('.ant-table-row-expand-icon').click();
+  await expect(table.locator('.ant-table-expanded-row')).toContainText('gemini-3.1-pro-high');
+  await capture(page, info, 'desktop-local-filtered-details');
+  await row.click({ button: 'right' });
+  const menu = page.locator('.account-row-context-menu');
+  await expect(menu.getByRole('menuitem')).toHaveCount(3);
+  const labels = await menu.getByRole('menuitem').allTextContents();
+  await page.keyboard.press('Escape');
+  await row.dispatchEvent('pointerdown', {
+    pointerType: 'touch', isPrimary: true, button: 0, clientX: 450, clientY: 430,
+  });
+  await expect(menu.getByRole('menuitem')).toHaveText(labels);
+  await row.dispatchEvent('pointerup', { pointerType: 'touch', isPrimary: true });
+});
+
+test('existing Antigravity account alone in card mode', async ({ page }, info) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('codex-switch:language', 'zh');
+    localStorage.setItem('codex-switch:account-display-mode', 'cards');
+  });
+  await page.goto('/?saved&antigravityOnly');
+  await page.getByRole('button', { name: '账户管理', exact: true }).click();
+  const card = page.locator('.account-card-grid .account-card');
+  await expect(card).toHaveCount(1);
+  await expect(card.getByText('Antigravity', { exact: true })).toBeVisible();
+  await expect(card).toContainText('80%');
+  await expect(page.locator('.accounts-page .empty-state')).toHaveCount(0);
+  await capture(page, info, 'desktop-local-card');
+});
+
+test('web mobile shows both windows on the account card', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/e2e/official-accounts-web.html?saved');
+  const card = page.locator('.accounts-grid [data-account-source="antigravity"]');
+  await expect(card).toContainText('主用量窗口');
+  await expect(card).toContainText('次用量窗口');
+  const bounds = await card.boundingBox();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(391);
+  await card.scrollIntoViewIfNeeded();
+  await capture(page, info, 'web-mobile-account');
+});
