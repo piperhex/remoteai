@@ -55,7 +55,6 @@ async function loginMethods(page: Page, info: TestInfo, mode: string) {
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     localStorage.setItem('codex-switch:language', 'zh');
-    localStorage.setItem('codex-switch:account-display-mode', 'table');
     window.open = () => null;
   });
 });
@@ -137,9 +136,13 @@ test('remote account panel: manage connected computer and preserve typography', 
 });
 
 test('web desktop: shared source menu and host-owned Claude accounts', async ({ page }, info) => {
-  await page.goto('/e2e/official-accounts-web.html');
-  await expect(page.getByText('账户来源: Codex')).toBeVisible();
-  await expect(page.getByRole('columnheader', { name: '账户来源' })).toBeVisible();
+  await page.goto('/e2e/official-accounts-web.html?saved');
+  const grid = page.locator('.accounts-grid');
+  for (const source of ['Codex', 'Claude Code', 'Antigravity']) {
+    await expect(grid.getByText(`账户来源: ${source}`, { exact: true })).toBeVisible();
+  }
+  await expect(page.locator('.accounts-stat b').first()).toHaveText('3');
+  await expect(page.getByRole('table')).toHaveCount(0);
   await capture(page, info, 'web-desktop-accounts');
   await page.locator('.official-account-add').click();
   await capture(page, info, 'web-desktop-source-menu');
@@ -164,6 +167,71 @@ test('web desktop: shared source menu and host-owned Claude accounts', async ({ 
   });
   await expect(page.getByRole('button', { name: 'Sign in with the official CLI' })).toBeVisible();
   await capture(page, info, 'web-english-login');
+});
+
+test('mobile web: one device selector controls both sources in the account list', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/e2e/official-accounts-web.html?saved&twoDevices');
+  const grid = page.locator('.accounts-grid');
+  const claude = grid.locator('[data-account-source="claudeCode"]');
+  const antigravity = grid.locator('[data-account-source="antigravity"]');
+  await expect(grid.locator('article')).toHaveCount(3);
+  await expect(claude).not.toContainText('claude@example.test');
+  await page.getByRole('button', { name: '显示账号邮箱' }).click();
+  await expect(claude).toContainText('claude@example.test');
+  await expect(antigravity).toContainText('antigravity@example.test');
+  await capture(page, info, 'web-mobile-unified-accounts');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await expect(page.getByRole('combobox')).toHaveCount(1);
+  const select = page.locator('.accounts-device-selector');
+  await select.click();
+  await page.locator('.ant-select-item-option').filter({ hasText: 'Laptop' }).click();
+  await expect(claude).toContainText('second@example.test');
+  await expect(antigravity).toHaveCount(0);
+  await expect(page.locator('.accounts-stat b').first()).toHaveText('2');
+  await page.locator('.accounts-consume').click();
+  await expect(page.locator('.quota-consumption-notice')).toContainText('Laptop');
+  await page.locator('.quota-consumption-actions button').first().click();
+  await select.click();
+  await page.locator('.ant-select-item-option').filter({ hasText: 'Work PC' }).click();
+  await expect(claude).toContainText('claude@example.test');
+  await expect(antigravity).toHaveCount(1);
+});
+
+test('web: manage the only Claude account from the unified list', async ({ page }, info) => {
+  await page.goto('/e2e/official-accounts-web.html?claudeOnly');
+  const card = page.locator('.accounts-grid [data-account-source="claudeCode"]');
+  const more = card.getByRole('button', { name: /更多/ });
+  const choose = async (name: string) => {
+    await more.click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+  };
+  await expect(page.locator('.accounts-stat b').first()).toHaveText('1');
+  await expect(page.locator('.accounts-consume')).toBeDisabled();
+  await page.getByRole('button', { name: '批量刷新用量' }).click();
+  await expect.poll(() => page.evaluate(async () => {
+    const path = '/e2e/official-accounts-fixture.ts';
+    const { claudeFixture } = await import(path);
+    return claudeFixture.calls.filter((call: { action: string }) => call.action === 'refresh').length;
+  })).toBe(1);
+  await choose('切换');
+  await expect(card.getByText('当前默认')).toBeVisible();
+  await more.click();
+  await expect(page.getByRole('menuitem', { name: '删除账户' })).toHaveAttribute('aria-disabled', 'true');
+  await capture(page, info, 'web-claude-actions');
+  await page.getByRole('menuitem', { name: '取消默认账户' }).click();
+  await expect(card.getByText('当前默认')).toHaveCount(0);
+  await choose('刷新账户状态');
+  await choose('重新授权');
+  const login = page.getByRole('dialog', { name: '添加 / 更新 Claude Code 账户' });
+  await expect(login).toBeVisible();
+  await expect(login.getByRole('button', { name: '导入本机账户' })).toHaveCount(0);
+  await login.getByRole('button', { name: 'Close' }).click();
+  await choose('删除账户');
+  await page.getByRole('dialog', { name: '删除账户' }).getByRole('button', { name: '删除账户' }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.locator('.accounts-stat b').first()).toHaveText('0');
+  await expect(page.locator('.adm-empty')).toBeVisible();
 });
 
 test('desktop local: dark account cards show source and Claude actions', async ({ page }, info) => {
