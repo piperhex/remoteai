@@ -98,6 +98,28 @@ async function verifyContextGestures(main, popup) {
   await expect(popup.getByRole('menu')).toHaveCount(0);
 }
 
+async function verifyPreviewToolbar(main, mode, label, narrow) {
+  await main.goto(`${origin}/e2e/file-preview-harness.html?kind=rs&browser&mode=${mode}${narrow ? '&dark' : ''}`);
+  const preview = main.getByRole('region', { name: '文件预览' });
+  const more = preview.getByRole('button', { name: /^文件操作：/ });
+  const menu = main.getByRole('menu').first();
+  await more.click();
+  const action = menu.getByRole('menuitem', { name: '在 VS Code 中打开', exact: true });
+  await expect(action).toBeVisible();
+  await main.screenshot({ path: fileURLToPath(new URL(`${label}-preview-menu.png`, output)), animations: 'disabled' });
+  await action.click();
+  await expect(main.locator('body')).toHaveAttribute('data-action', /"application":"vscode"/);
+  await more.press('Enter');
+  await expect(action).toBeVisible();
+  const button = await more.boundingBox();
+  await expect.poll(async () => {
+    const popup = await menu.boundingBox();
+    return popup ? Math.abs(button.x + button.width - popup.x - popup.width) : Infinity;
+  }).toBeLessThan(10);
+  await menu.press('Escape');
+  await expect(preview).toBeVisible();
+}
+
 const native = spawn(executable, ['provider_browser::automation::tests::opens_conversation_browser',
   '--ignored', '--nocapture'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
   BROWSER_TEST_IDENTIFIER: 'dev.codex.switch.file-menu-overlay-smoke',
@@ -108,7 +130,10 @@ native.stdout.on('data', chunk => { log += chunk; });
 native.stderr.on('data', chunk => { log += chunk; });
 try {
   await expect.poll(async () => {
-    try { return (await fetch(`http://127.0.0.1:${debugPort}/json/version`)).ok; } catch { return false; }
+    try {
+      const pages = await fetch(`http://127.0.0.1:${debugPort}/json/list`).then(response => response.json());
+      return pages.some(page => page.url.includes('website-tabs-harness'));
+    } catch { return false; }
   }, { timeout: 60_000 }).toBe(true);
   browser = await chromium.connectOverCDP(`http://127.0.0.1:${debugPort}`);
   main = browser.contexts()[0].pages().find(page => page.url().includes('website-tabs-harness'));
@@ -125,6 +150,7 @@ try {
     main = pages.find(page => page.url().includes('file-menu-overlay-harness'));
     const popup = pages.find(page => page.url().startsWith('about:blank#remoteai-browser-overlay'));
     await verifyMenu({ main, popup, nativePid: native.pid, label, local: mode === 'local' });
+    await verifyPreviewToolbar(main, mode, label, narrow);
   }
   web = await chromium.launch({ headless: true, ...testBrowserLaunchOptions() });
   const page = await web.newPage({ locale: 'zh-CN' });

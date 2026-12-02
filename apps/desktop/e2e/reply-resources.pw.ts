@@ -1,6 +1,55 @@
 import { expect, test } from '@playwright/test';
 import { previewSamples } from './preview-samples';
 
+for (const mode of ['local', 'remote', 'lan', 'web']) {
+  test(`${mode} code preview keeps copy and file actions together`, async ({ page }, info) => {
+    const text = 'package accounts\n\nfunc quota() int {\n  return 100\n}\n';
+    await page.route('**/resource/usage.go', route => route.fulfill({ contentType: 'text/plain', body: text }));
+    await page.goto(`/e2e/reply-resources-harness.html?code&mode=${mode}`);
+    await page.locator('main').getByRole('button').filter({ hasText: 'usage.go' }).click();
+    const preview = page.getByRole('region', { name: '文件预览' });
+    const copy = preview.getByRole('button', { name: '复制文件内容', exact: true });
+    const more = preview.getByRole('button', { name: '文件操作：C:/project/usage.go', exact: true });
+    await expect(preview.getByLabel('文件内容', { exact: true })).toContainText('return 100');
+    await expect(preview).toContainText('第 4 行');
+    await expect(copy).toHaveText('');
+    await expect(more).toHaveText('');
+    await more.click();
+    const menu = page.getByRole('menu').first();
+    const open = menu.getByRole('menuitem', { name: mode === 'local' ? '打开文件' : '在远程电脑上打开', exact: true });
+    await expect(open).toBeVisible();
+    const labels = await menu.getByRole('menuitem').allTextContents();
+    await page.screenshot({ path: info.outputPath(`${mode}-code-menu.png`), animations: 'disabled' });
+    await open.click();
+    await expect(page.locator('body')).toHaveAttribute('data-action', /"threadId":"resource-thread"/);
+    const result = JSON.parse((await page.locator('body').getAttribute('data-action'))!);
+    expect(result).toMatchObject({ target: { path: 'C:/project/usage.go', line: 4, column: 3 },
+      action: { type: 'open', application: 'default' } });
+    await copy.click();
+    await expect(preview.getByRole('button', { name: '已复制', exact: true })).toBeVisible();
+    await more.press('Enter');
+    await expect(open).toBeVisible();
+    const button = (await more.boundingBox())!;
+    await expect.poll(async () => {
+      const popup = await menu.boundingBox();
+      return popup ? Math.abs(popup.x + popup.width - button.x - button.width) : Infinity;
+    }).toBeLessThan(10);
+    await menu.press('Escape');
+    await more.click({ button: 'right' });
+    await expect(open).toBeVisible();
+    expect(await menu.getByRole('menuitem').allTextContents()).toEqual(labels);
+    await menu.press('Escape');
+    const touch = { pointerType: 'touch', pointerId: 7, isPrimary: true, button: 0 };
+    await more.dispatchEvent('pointerdown', touch);
+    await expect(open).toBeVisible();
+    await more.dispatchEvent('pointerup', touch);
+    expect(await menu.getByRole('menuitem').allTextContents()).toEqual(labels);
+    await menu.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(preview).toBeVisible();
+  });
+}
+
 for (const mode of ['local', 'remote', 'web']) {
   for (const dark of [false, true]) {
     test(`${mode} ${dark ? 'dark narrow' : 'light wide'} reply resources use browser tabs`, async ({ page }, info) => {

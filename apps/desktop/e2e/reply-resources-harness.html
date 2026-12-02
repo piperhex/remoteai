@@ -1,3 +1,11 @@
 <!doctype html>
-<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
+<html><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+  if (new URLSearchParams(location.search).get('mode') === 'lan') {
+    const marker = document.createElement('meta');
+    marker.name = 'codex-switch-runtime';
+    marker.content = 'hosted';
+    document.head.append(marker);
+  }
+</script></head>
 <body><div id="root"></div><script type="module" src="./reply-resources-harness.tsx"></script></body></html>
