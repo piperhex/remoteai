@@ -9,6 +9,7 @@ pub(crate) mod ssh_drop;
 #[cfg(test)]
 mod tests;
 mod types;
+pub(crate) mod workspace;
 
 pub(crate) use service::TerminalState;
 use std::sync::{atomic::Ordering, Arc};

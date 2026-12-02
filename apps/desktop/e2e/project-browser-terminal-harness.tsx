@@ -11,7 +11,7 @@ import { ProjectBrowserButton } from '../../../shared/project-browser/views/Proj
 import { ChatTerminal } from '../../web/src/chat/ChatTerminal';
 import { ChatTerminalLayout } from '../../../shared/remote-chat/views/ChatTerminalLayout';
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
-import { RemoteTerminals } from '../src/remoteChat/terminals';
+import { RemoteTerminals } from './terminal-host';
 import { LocalProjectBrowser } from '../src/pages/codexGui/LocalProjectBrowser';
 import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace';
 import { useTerminalPanel, type TerminalPanelState } from '../../../shared/terminal/views/useTerminalPanel';

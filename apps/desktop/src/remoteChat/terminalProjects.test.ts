@@ -1,16 +1,26 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { RemoteTerminals } from './terminals';
+import { RemoteTerminals } from '../../e2e/terminal-host';
 import { terminalApi } from '../pages/codexGui/terminal/api';
 import { createGuiToolsClient } from '../../../../shared/remote-chat/guiTools';
 import { terminalProjectKey } from '../../../../shared/remote-chat/terminalProject';
+import { remoteTerminals } from './terminals';
+import { invoke } from '../api/backend';
 
+vi.mock('../api/backend', () => ({ invoke: vi.fn() }));
 vi.mock('../pages/codexGui/terminal/api', () => ({
   terminalApi: { open: vi.fn(), write: vi.fn(), resize: vi.fn(), close: vi.fn() },
 }));
 beforeEach(() => vi.resetAllMocks());
 const list = (cwd: string) => ({ operation: 'guiTerminalList', cwd });
 const open = (cwd: string) => ({ operation: 'guiTerminalOpen', cwd, size: { cols: 80, rows: 24 } });
+
+it('forwards the host-assigned namespace independently of peer-supplied fields', async () => {
+  const request = { ...list('/project'), owner: 'from-request' };
+  vi.mocked(invoke).mockResolvedValue([{ id: 'shell' }]);
+  expect(await remoteTerminals.request(request, 'authenticated')).toEqual([{ id: 'shell' }]);
+  expect(invoke).toHaveBeenCalledWith('agent_hub_peer_terminal', { owner: 'authenticated', request });
+});
 
 it('forwards npm scripts and restores their original directory and completed state', async () => {
   const terminals = new RemoteTerminals();

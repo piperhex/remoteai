@@ -119,6 +119,7 @@ it('keeps a dismissed loading drawer closed when a late shell opens and reuses i
     expect(test.panel().open).toBe(true);
     await act(async () => test.panel().hide());
     await act(async () => finish(info));
+    test.client.list.mockResolvedValue([info]);
     expect(test.panel().open).toBe(false);
     expect(test.client.close).not.toHaveBeenCalled();
     await act(async () => test.panel().toggle());

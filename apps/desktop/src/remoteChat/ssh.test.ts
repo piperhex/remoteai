@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
-import { RemoteTerminals } from './terminals';
+import { RemoteTerminals } from '../../e2e/terminal-host';
 import { ensureSshX11, openNativeSsh, sshFiles } from '../pages/codexGui/terminal/sshApi';
 import type { TerminalEvent } from '../../../../shared/terminal/types';
 import { createGuiToolsClient } from '../../../../shared/remote-chat/guiTools';

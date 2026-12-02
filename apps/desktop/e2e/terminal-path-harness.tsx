@@ -13,7 +13,7 @@ import { remoteTerminalApi } from '../../../shared/remote-chat/terminalApi';
 import { terminalApi } from '../src/pages/codexGui/terminal/api';
 import { fileApi } from '../../../shared/conversation/fileApi';
 import { guiApi } from '../../../shared/conversation/api';
-import { RemoteTerminals } from '../src/remoteChat/terminals';
+import { RemoteTerminals } from './terminal-host';
 import { setGuiLanguage } from '../../../shared/localization/uiText';
 import type { TerminalEvent } from '../../../shared/terminal/types';
 import '../src/styles.css';

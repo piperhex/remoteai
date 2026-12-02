@@ -3,6 +3,9 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
     use tauri::Manager;
 
     match command {
+        "agent_hub_terminal" => block_on(crate::gui_terminal::workspace::local(
+            app, argument(&args, "identity")?, argument(&args, "request")?,
+        )),
         "codex_gui_browser" => serialize(block_on(crate::provider_browser::automation::codex_gui_browser(
             app, argument(&args, "request")?,
         ))),

@@ -6,7 +6,7 @@ import { translate } from '../src/i18n';
 import { sshFixtureIdentity } from './ssh-cloud-fixture';
 import type { TerminalApi } from '../../../shared/terminal/types';
 import { createGuiToolsClient, type GuiToolsClient } from '../../../shared/remote-chat/guiTools';
-import { RemoteTerminals } from '../src/remoteChat/terminals';
+import { RemoteTerminals } from './terminal-host';
 import { remoteTerminalApi } from '../../../shared/remote-chat/terminalApi';
 
 const device = { deviceId: 'workstation', name: 'Workstation', online: true, platform: 'linux', ipAddress: '192.168.1.21',

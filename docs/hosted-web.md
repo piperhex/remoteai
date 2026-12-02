@@ -71,9 +71,10 @@ notifications, asynchronous image clipboard or remembered nonextractable vault k
 HTTPS for supported permission-gated browser features. Browser downloads/manual paste remain
 available without weakening those restrictions.
 
-Browser tabs may be suspended in the background. Event connections recover using bounded replay;
-after a gap, views refresh authoritative state. Closing a browser session releases its transient
-terminal and remote resources after the connection lease expires.
+Browser tabs may be suspended in the background. Event connections recover using bounded replay.
+AgentHub project terminals keep running on the serving computer when a viewer disconnects. Opening
+the same project on that computer from desktop, Web or mobile restores its tabs and recent output.
+Closing a terminal tab ends that session for all its viewers. The host releases the sessions on exit.
 
 | Capability | LAN HTTP behavior |
 | --- | --- |

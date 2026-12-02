@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatOperations } from './operations';
-import { RemoteTerminals } from './terminals';
+import { RemoteTerminals } from '../../e2e/terminal-host';
 
 afterEach(() => vi.restoreAllMocks());
 

@@ -44,7 +44,7 @@ import { GUI_FILE_OPERATIONS } from '../../../../shared/remote-chat/files';
 import { RemoteFiles } from './files';
 import { RemoteDocumentTransfers } from './documentTransfers';
 import { guiToolRequest } from './guiTools';
-import { remoteTerminals, type RemoteTerminals } from './terminals';
+import { remoteTerminals } from './terminals';
 import { deleteRemoteThread, pinRemoteThread } from './threadActions';
 import { forkRemoteConversation } from './forkConversation';
 import { changeRemoteMessage } from './messageEdit';
@@ -155,7 +155,7 @@ export class ChatOperations {
     this.conversationSync.attach(owner, link);
   }
   readonly desktop = new RemoteDesktopHost();
-  constructor(private readonly terminals: RemoteTerminals = remoteTerminals) {}
+  constructor(private readonly terminals: typeof remoteTerminals = remoteTerminals) {}
   private readonly cache = new Map<string, Cached>();
   private readonly images = new RemoteImages();
   private readonly liveHistory = new LiveHistory();
