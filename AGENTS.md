@@ -135,6 +135,24 @@ Keep all instructions in this `AGENTS.md` file in English.
   spacing, and interaction patterns consistent. Use clear visual hierarchy, balanced layouts, and restrained
   effects or motion that improve usability without compromising readability, accessibility, or performance.
 
+## In-App Scrollbars
+
+- Use the chat list scrollbar for new or updated scrollable lists and popovers across desktop local and remote
+  modes, desktop and mobile Web, and native apps. Align the vertical track with the panel's right edge. Apply
+  horizontal padding to the rows so the scroll viewport spans the full panel width. Show the scrollbar only
+  when the content overflows.
+- On desktop and Web, apply `.thread-scrollbar(@muted)` from `shared/chat/threadScrollbar.less` to the scrolling
+  element and pass the host theme's muted color. The mixin owns the transparent, buttonless 8 px track and the
+  rounded thumb with 4 px of visible width and a 36 px minimum height. Thumb opacity is 35% at rest, 55% when
+  hovering over the scroll area, and 70% when hovering over the thumb.
+- On native, follow `apps/native/src/lounge/LoungeReaderScrollView.tsx`. Use a rounded, theme-muted 4 dp thumb
+  inset 2 dp from the edge. Size it by the ratio of viewport height to content height, with a 36 dp minimum
+  capped by the track length. Keep it synchronized with the native scroll offset. Let touches pass through
+  the thumb and keep accessibility focus on the list. Show a single indicator.
+- When changing a scrollbar, verify both a list that fits and one that overflows. In light and dark themes and
+  at default and enlarged font sizes, check the edge alignment and scroll to the last item using the platform's
+  usual input. Follow the screenshot and platform parity rules for each affected entry point.
+
 ## Unified UI Typography
 
 - For desktop local mode, desktop remote mode, and web application UI, the shared font preference defaults

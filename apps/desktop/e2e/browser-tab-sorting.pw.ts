@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { verifyBrowserTabSorting, verifyBrowserTabSortOverflow, verifyBrowserTabMotion }
+import { dockTabAtEnd, verifyBrowserTabSorting, verifyBrowserTabSortOverflow, verifyBrowserTabMotion }
   from '../../../shared/testing/browserTabSorting.mts';
 
 test.use({ video: { mode: 'on', size: { width: 1440, height: 800 } } });
@@ -30,7 +30,7 @@ test('application titlebar sorts portalled browser tabs and keeps page contents'
     localStorage.setItem('codex-switch:navigation-style', 'sidebar');
   });
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
-  await page.route('**/titlebar-sort/*', route => route.fulfill({ contentType: 'text/html; charset=utf-8',
+  await page.context().route('**/titlebar-sort/*', route => route.fulfill({ contentType: 'text/html; charset=utf-8',
     body: `<title>${decodeURIComponent(new URL(route.request().url()).pathname.split('/').at(-1)!)}</title>
       <input aria-label="draft">` }));
   await page.goto('/', { waitUntil: 'domcontentloaded' });
@@ -55,4 +55,15 @@ test('application titlebar sorts portalled browser tabs and keeps page contents'
   await expect(browser.locator('.pm-browser-page:visible iframe').contentFrame().getByRole('textbox'))
     .toHaveValue('Help');
   await page.screenshot({ path: info.outputPath('desktop-titlebar-sorted.png'), animations: 'disabled' });
+  await tabs.first().hover();
+  await page.mouse.down();
+  await page.mouse.move(430, 215, { steps: 12 });
+  const opened = page.waitForEvent('popup');
+  await page.mouse.up();
+  const popup = await opened;
+  await expect(popup.getByRole('tab')).toHaveText('Help');
+  await expect(popup.frameLocator('iframe[data-browser-frame]').getByRole('textbox')).toHaveValue('Help');
+  await dockTabAtEnd(page, popup, titlebar.locator('.pm-browser-titlebar'));
+  await expect(tabs).toHaveText(['WMS', 'Remote AI', 'Help']);
+  await expect.poll(() => popup.isClosed()).toBe(true);
 });

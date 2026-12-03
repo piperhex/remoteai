@@ -76,6 +76,8 @@ fn opens_conversation_browser() {
             super::super::mappings::configure_browser_mappings,
             super::super::provider_browser_sync, super::super::provider_browser_action,
             super::super::provider_browser_close,
+            super::super::tab_windows::browser_move_tab,
+            super::super::tab_windows::browser_position_tab_window,
             super::super::zoom::browser_set_zoom,
             super::super::preview::provider_browser_preview,
             super::super::annotation::browser_annotation_menu,
@@ -92,11 +94,12 @@ fn opens_conversation_browser() {
         ])
         .setup(move |app| {
             let url = "http://127.0.0.1:1552/e2e/website-tabs-harness.html?mode=local&native=1&origin=http://127.0.0.1:1553";
-            crate::webview_windows::builder(app.handle(), "main", WebviewUrl::External(url.parse()?))
+            let main = crate::webview_windows::builder(app.handle(), "main", WebviewUrl::External(url.parse()?))
                 .additional_browser_args(&main_arguments)
                 // Match the production Windows host, including its fullscreen client-area calculation.
                 .decorations(false)
-                .title("Conversation browser verification").inner_size(1440.0, 900.0).focused(false).build()?;
+                .title("Conversation browser verification").inner_size(1440.0, 900.0).focused(false);
+            super::super::tab_windows::with_tab_windows(app.handle(), main).build()?;
             Ok(())
         }).run(context).unwrap();
 }
