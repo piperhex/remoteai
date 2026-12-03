@@ -63,6 +63,46 @@ async function seedAccount(page, site) {
   await expect(save).toBeHidden();
 }
 
+async function verifyPickerManagement({ page, site, choices, mode }) {
+  const footer = choices.getByRole('button', { name: '密码管理', exact: true });
+  const rows = choices.locator('.password-suggestions-scroll');
+  await expect(choices.getByText('选择要填入的账号', { exact: true })).toHaveCount(0);
+  assert.ok(await rows.evaluate(el => el.scrollHeight === el.clientHeight));
+  if (mode === 'remote') {
+    await site.getByLabel('Email').press('Escape');
+    await expect(choices).toBeHidden();
+    await site.getByLabel('Email').click();
+    await site.getByLabel('Email').press('ArrowDown');
+    await expect(choices.locator('[data-browser-password-entry]').first()).toBeFocused();
+    await choices.page().keyboard.press('Tab');
+    await expect(footer).toBeFocused();
+    await choices.page().keyboard.press('Enter');
+  } else await footer.click();
+  const manager = page.getByRole('tabpanel', { name: '密码管理', exact: true });
+  await expect(manager).toContainText(username);
+  await expect(choices).toBeHidden();
+  await manager.screenshot({ path: `${output}${mode}-picker-manager.png` });
+  for (let index = 0; index < 6; index++) {
+    await manager.getByRole('button', { name: '添加密码' }).click();
+    const editor = page.getByRole('dialog', { name: '添加密码' });
+    await editor.getByLabel('用户名', { exact: true }).fill(`fixture-account-${index + 1}`);
+    await editor.getByLabel('密码', { exact: true }).fill('another-fictional-password');
+    await editor.getByRole('button', { name: /保\s*存/ }).click();
+    await expect(editor).toBeHidden();
+  }
+  await page.getByRole('button', { name: '关闭 密码管理', exact: true }).click();
+  await site.getByLabel('Email').click();
+  await expect(choices).toBeVisible();
+  await expect(choices.locator('[data-browser-password-entry]')).toHaveCount(7);
+  const footerTop = (await footer.boundingBox()).y;
+  assert.ok(await rows.evaluate(el => el.scrollHeight > el.clientHeight));
+  await rows.hover();
+  await rows.page().mouse.wheel(0, 750);
+  await expect.poll(() => rows.evaluate(el => el.scrollTop + el.clientHeight >= el.scrollHeight - 1)).toBe(true);
+  assert.equal((await footer.boundingBox()).y, footerTop);
+  await choices.screenshot({ path: `${output}${mode}-scroll-end.png` });
+}
+
 async function verifyFill(page, mode) {
   let engine, overlay;
   try {
@@ -84,6 +124,7 @@ async function verifyFill(page, mode) {
     const choices = overlay.popup.getByRole('dialog', { name: '选择要填入的账号', exact: true });
     await expect(choices).toBeVisible();
     await choices.screenshot({ path: `${output}${mode}-email-suggestions.png` });
+    await verifyPickerManagement({ page, site, choices, mode });
     await choices.getByRole('button', { name: new RegExp(username) }).click();
     await expect(site.getByLabel('Email')).toHaveValue(username);
     await expect(site.getByLabel('Password')).toHaveCount(0);
