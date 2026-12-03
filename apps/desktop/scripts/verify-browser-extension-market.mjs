@@ -136,7 +136,8 @@ try {
     await page.goto(url); await market(page); await install(page, `windows-${mode}-light`);
     await page.setViewportSize({ width: 960, height: 900 }); await page.goto(url + '&dark=1&font=20');
     await market(page); await page.screenshot({ animations: 'disabled', path: `${output}/windows-${mode}-dark-enlarged.png` });
-    assert.equal(await page.getByRole('dialog').evaluate(element => element.scrollWidth <= element.clientWidth), true);
+    const manager = page.getByRole('tabpanel', { name: '管理扩展程序', exact: true });
+    assert.equal(await manager.evaluate(element => element.scrollWidth <= element.clientWidth), true);
     if (mode === 'web') {
       await page.route(base + '/browser-extensions', route => route.abort());
       await page.locator('.browser-extension-market').getByRole('button', { name: '刷新列表' }).click();

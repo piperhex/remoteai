@@ -11,7 +11,7 @@ import { setGuiLanguage } from '../../../shared/localization/uiText';
 import { marketText } from '../../../shared/provider-market/i18n';
 import '../src/styles.css';
 import 'antd/dist/reset.css';
-import { BrowserContents } from '../../../shared/provider-market/ProviderBrowser';
+import { BrowserContents, ProviderBrowser } from '../../../shared/provider-market/ProviderBrowser';
 import { NavigationBrowserSurface } from '../../../shared/browser/NavigationBrowserSurface';
 import { useWebsiteTabs } from '../../../shared/file-preview/workspace/useWebsiteTabs';
 import { useManagedBrowserTabs } from '../../../shared/file-preview/workspace/useManagedBrowserTabs';
@@ -87,6 +87,8 @@ function HarnessBrowser() {
   const browser = useWebsiteTabs();
   useManagedBrowserTabs({ threadId: params.get('thread'), active: true, open: browser.adopt, close: browser.remove });
   useEffect(() => { browser.onNewTab(); }, []);
+  if (params.get('entry') === 'provider') return <ProviderBrowser {...browser} open language={language}
+    Surface={NavigationBrowserSurface} onClose={() => {}} />;
   if (params.get('entry') !== 'agentHub') return <BrowserPage language={language} />;
   return <section className="pm-browser browser-main-page" aria-label="AgentHub browser">
     <BrowserContents {...browser} open embedded language={language} Surface={NavigationBrowserSurface}

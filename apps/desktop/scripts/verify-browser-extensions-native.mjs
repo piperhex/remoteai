@@ -88,16 +88,16 @@ try {
   // Exercise installation through the actual management UI.
   await page.getByRole('button', { name: '扩展程序', exact: true }).click();
   await page.getByRole('button', { name: '管理扩展程序', exact: true }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('button', { name: '从 Chrome 导入', exact: true }).click();
+  const manager = page.getByRole('tabpanel', { name: '管理扩展程序', exact: true });
+  await manager.getByRole('button', { name: '从 Chrome 导入', exact: true }).click();
   if (chrome.candidates.length) {
-    await expect(dialog.getByText(chrome.candidates[0].name, { exact: true }).first()).toBeVisible();
-    await expect.poll(() => dialog.locator('img').evaluateAll(images =>
+    await expect(manager.getByText(chrome.candidates[0].name, { exact: true }).first()).toBeVisible();
+    await expect.poll(() => manager.locator('img').evaluateAll(images =>
       images.every(image => image.complete && image.naturalWidth > 0))).toBe(true);
     await page.screenshot({ animations: 'disabled', path: output + '/windows-chrome-extension-icons.png' });
   }
-  await dialog.getByRole('button', { name: '返回扩展列表', exact: true }).click();
-  await dialog.getByRole('button', { name: '浏览文件', exact: true }).click();
+  await manager.getByRole('button', { name: '返回扩展列表', exact: true }).click();
+  await manager.getByRole('button', { name: '浏览文件', exact: true }).click();
   const picker = page.getByRole('dialog', { name: '选择扩展文件或文件夹', exact: true });
   await picker.locator('.pe-address-edit').click();
   await picker.locator('.pe-address input').fill(folder);
@@ -105,12 +105,12 @@ try {
   await expect(picker.getByRole('option', { name: 'manifest.json', exact: false })).toBeVisible();
   await page.screenshot({ animations: 'disabled', path: output + '/windows-local-file-browser.png' });
   await picker.getByRole('button', { name: '安装', exact: true }).click();
-  await expect(dialog.getByText('Remote AI extension verification', { exact: true })).toBeVisible();
+  await expect(manager.getByText('Remote AI extension verification', { exact: true })).toBeVisible();
   list = await extension({ action: 'list' });
   const installed = list.entries.find(entry => entry.name === 'Remote AI extension verification');
   assert.ok(installed?.enabled);
   assert.match(installed.icon, /^data:image\/png;base64,/);
-  await expect.poll(() => dialog.locator('.browser-extension-card img').last()
+  await expect.poll(() => manager.locator('.browser-extension-card img').last()
     .evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await extension({ action: 'pin', id: installed.id, pinned: true });
   await page.screenshot({ animations: 'disabled', path: output + '/windows-local-installed.png' });
@@ -130,14 +130,14 @@ try {
     await expect.poll(async () => (await extension({ action: 'list' })).entries.length).toBe(2);
     const added = (await extension({ action: 'list' })).entries.find(entry => entry.id !== installed.id);
     await extension({ action: 'remove', id: added.id });
-    await dialog.getByRole('button', { name: '刷新列表', exact: true }).click();
-    await expect(dialog.locator('.browser-extension-cards')).toHaveAttribute('aria-busy', 'false');
+    await manager.getByRole('button', { name: '刷新列表', exact: true }).click();
+    await expect(manager.locator('.browser-extension-cards')).toHaveAttribute('aria-busy', 'false');
   }
   // Exercise a native viewer's local export -> connected-browser upload route, even with equal host paths.
   await page.goto('http://127.0.0.1:1582/e2e/browser-extensions-harness.html?mode=remote&native=1');
   await page.getByRole('button', { name: '扩展程序', exact: true }).click();
   await page.getByRole('button', { name: '管理扩展程序', exact: true }).click();
-  await expect(dialog.locator('.browser-extension-cards')).toHaveAttribute('aria-busy', 'false');
+  await expect(manager.locator('.browser-extension-cards')).toHaveAttribute('aria-busy', 'false');
   await nativeDrop(folder);
   await expect.poll(async () => (await extension({ action: 'list' })).entries.length).toBe(2);
   const remoteNativeAdded = (await extension({ action: 'list' })).entries.find(entry => entry.id !== installed.id);
@@ -201,7 +201,7 @@ try {
       document.querySelector('.browser-extension-drop').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: data }));
     }, [...Buffer.concat([Buffer.from('Cr24\x03\0\0\0\0\0\0\0', 'binary'), archive])]);
     await expect.poll(async () => (await extension({ action: 'list' })).entries.length).toBe(2);
-    await expect(viewer.getByRole('dialog').getByText('Remote AI extension verification', { exact: true })).toHaveCount(2);
+    await expect(viewer.getByRole('tabpanel', { name: '管理扩展程序', exact: true }).getByText('Remote AI extension verification', { exact: true })).toHaveCount(2);
     await viewer.screenshot({ animations: 'disabled', path: output + '/windows-' + mode + '-drop-installed.png' });
     const added = (await extension({ action: 'list' })).entries.find(entry => entry.id !== installed.id);
     await extension({ action: 'remove', id: added.id });
@@ -223,7 +223,7 @@ try {
       document.querySelector('.browser-extension-drop').dispatchEvent(new DragEvent('drop', { bubbles: true, dataTransfer: data }));
     }, files);
     await expect.poll(async () => (await extension({ action: 'list' })).entries.length,
-      { message: 'Folder drop failed: ' + await viewer.getByRole('dialog').innerText() }).toBe(2);
+      { message: 'Folder drop failed: ' + await viewer.getByRole('tabpanel', { name: '管理扩展程序', exact: true }).innerText() }).toBe(2);
     const folderAdded = (await extension({ action: 'list' })).entries.find(entry => entry.id !== installed.id);
     await extension({ action: 'remove', id: folderAdded.id });
     await viewer.close();

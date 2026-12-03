@@ -10,6 +10,7 @@ import type { BrowserSurfaceProps } from '../../../../../shared/provider-market/
 import { remainingBrowserTabs, reorderBrowserTabs } from '../../../../../shared/provider-market/browserTabCommands';
 import type { BrowserFileAddress } from '../../../../../shared/file-preview/resourceAddress';
 import type { ExtensionOptionsPage } from '../../../../../shared/browser/extensions/optionsPage';
+import type { BrowserClient } from '../../../../../shared/browser/automation';
 
 export function useProviderBrowser() {
   const [open, setOpen] = useState(false);
@@ -20,8 +21,8 @@ export function useProviderBrowser() {
   const addTab = (tab: BrowserTab) => {
     setTabs((current) => [...current, tab]); setActiveId(tab.id); setOpen(true);
   };
-  const openDataPage = (kind: BrowserDataPageKind, opener: string) => {
-    const next = openBrowserDataTab(tabs, kind, opener);
+  const openDataPage = (kind: BrowserDataPageKind, opener: string, client?: BrowserClient) => {
+    const next = openBrowserDataTab(tabs, kind, opener, client);
     setTabs(next.tabs); setActiveId(next.activeId);
   };
   const openProvider = (provider: Provider) => {

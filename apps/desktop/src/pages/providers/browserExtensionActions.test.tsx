@@ -7,7 +7,8 @@ import { BrowserClientContext } from '../../../../../shared/file-preview/workspa
 import { useExtensionActions } from '../../../../../shared/browser/extensions/useExtensionActions';
 import { useExtensionOptions } from '../../../../../shared/browser/extensions/useExtensionOptions';
 import { matchesOptionsPage } from '../../../../../shared/browser/extensions/optionsPage';
-import { moveTab, navigateTab, openExtensionOptionsTab } from '../../../../../shared/provider-market/browserState';
+import { createBrowserTab, moveTab, navigateTab, openBrowserDataTab, openExtensionOptionsTab }
+  from '../../../../../shared/provider-market/browserState';
 
 const id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const optionsUrl = `chrome-extension://${id}/options.html`;
@@ -28,6 +29,18 @@ beforeEach(() => {
   root = createRoot(document.createElement('div'));
 });
 afterEach(async () => { await act(async () => root.unmount()); listeners.clear(); vi.unstubAllGlobals(); });
+
+it('reuses the extension manager for its computer and remembers the last website that opened it', () => {
+  const first = createBrowserTab(), second = createBrowserTab();
+  const manager = openBrowserDataTab([first, second], 'extensions', first.id, client);
+  const reopened = openBrowserDataTab(manager.tabs, 'extensions', second.id, client);
+  expect(reopened.activeId).toBe(manager.activeId);
+  expect(reopened.tabs).toHaveLength(3);
+  expect(reopened.tabs[2].dataPage).toEqual({ kind: 'extensions', client, sourceId: second.id });
+  const other = openBrowserDataTab(reopened.tabs, 'extensions', first.id, { ...client });
+  expect(other.activeId).not.toBe(manager.activeId);
+  expect(other.tabs).toHaveLength(4);
+});
 
 it('reuses options on the owning computer, preserves fragments and isolates options history', () => {
   const first = openExtensionOptionsTab([], page, general);
