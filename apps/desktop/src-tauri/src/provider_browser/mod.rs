@@ -18,6 +18,7 @@ pub(crate) mod passwords;
 mod platform;
 pub(crate) mod preview;
 pub(crate) mod tab_memory;
+pub(crate) mod tab_windows;
 pub(crate) mod vault_key;
 pub(crate) mod zoom;
 pub(crate) use lifecycle::handle_page_load;
@@ -80,6 +81,7 @@ pub(crate) struct Bounds {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct BrowserRequest {
     id: String,
+    window_id: Option<uuid::Uuid>,
     url: String,
     header_origin: String,
     headers: BTreeMap<String, String>,
@@ -266,8 +268,7 @@ fn create(
         None => builder,
     };
     let bounds = request.bounds;
-    let view = owner
-        .window()
+    let view = tab_windows::destination(owner, request.window_id)?
         .add_child(
             builder,
             LogicalPosition::new(bounds.x, bounds.y),
@@ -310,7 +311,15 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     }
     let created = existing.is_none();
     let view = match existing {
-        Some(view) => view,
+        Some(view) => {
+            // A first navigation can still be creating the child when the tab changes windows.
+            let target = tab_windows::destination(owner, request.window_id)?;
+            if view.window().label() != target.label() {
+                view.reparent(&target)
+                    .map_err(|_| BrowserError::Unavailable)?;
+            }
+            view
+        }
         None => create(owner, &request, &label, mapping.as_ref())?,
     };
     if created || request.navigate {

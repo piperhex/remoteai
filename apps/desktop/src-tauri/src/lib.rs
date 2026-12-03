@@ -157,6 +157,14 @@ pub fn run() {
     let mut context = tauri::generate_context!();
     if launch_options.headless {
         context.config_mut().app.windows.clear();
+    } else if let Some(main) = context
+        .config_mut()
+        .app
+        .windows
+        .iter_mut()
+        .find(|w| w.label == "main")
+    {
+        main.create = false;
     }
 
     tauri::Builder::default()
@@ -218,6 +226,10 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                let main = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
+                provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;
+            }
             #[cfg(windows)]
             app.manage(system_tray::quick_menu::QuickMenuState::default());
             #[cfg(windows)]
@@ -533,6 +545,8 @@ pub fn run() {
             codex_gui::file_preview::codex_gui_file_preview_host,
             codex_gui::file_preview::website::codex_gui_sync_website_preview,
             provider_browser::provider_browser_sync,
+            provider_browser::tab_windows::browser_move_tab,
+            provider_browser::tab_windows::browser_position_tab_window,
             provider_browser::downloads::browser_downloads,
             provider_browser::downloads::browser_download_action,
             browser_home::browser_home_cached,
