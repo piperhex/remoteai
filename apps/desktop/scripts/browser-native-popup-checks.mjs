@@ -92,12 +92,15 @@ export async function verifyPasswords({ main, popup, child, capture }) {
   await expect(entry).toBeVisible();
   await child.keyboard.press('Escape');
   await expect(entry).toHaveCount(0);
+  await password.fill('replace-with-selected-account');
   await username.click();
   await expect(entry).toBeVisible();
   await child.keyboard.press('ArrowDown');
   await expect.poll(() => entry.evaluate(element => element === document.activeElement)).toBe(true);
+  await capture('password-keyboard-selection');
   await popup.keyboard.press('Enter');
   await expect(entry).toHaveCount(0);
+  await expect(password).toHaveValue('fixture-only-secret');
 }
 
 export async function verifyAddress({ main, popup, child, capture }) {
