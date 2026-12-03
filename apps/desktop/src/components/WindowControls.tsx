@@ -1,15 +1,17 @@
 import { useEffect, useState } from "react";
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { getCurrentWindow, type Window as NativeWindow } from "@tauri-apps/api/window";
 import { Copy, Minus, Square, X } from "lucide-react";
 import type { Translate } from "../i18n";
 
-export function WindowControls({ onError, t }: { onError: (message: string) => void; t: Translate }) {
+export function WindowControls({ onError, t, target }: {
+  onError: (message: string) => void; t: Translate; target?: NativeWindow;
+}) {
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
     if (!isTauri()) return;
-    const appWindow = getCurrentWindow();
+    const appWindow = target ?? getCurrentWindow();
     let active = true;
     let unlisten: (() => void) | undefined;
     const refresh = () => {
@@ -27,12 +29,13 @@ export function WindowControls({ onError, t }: { onError: (message: string) => v
       if (active) onError(String(error));
     });
     return () => { active = false; unlisten?.(); };
-  }, [onError]);
+  }, [onError, target]);
 
   const run = (action: "minimize" | "toggleMaximize" | "close") => {
-    void getCurrentWindow()[action]().then(() => {
+    const appWindow = target ?? getCurrentWindow();
+    void appWindow[action]().then(() => {
       if (action === "toggleMaximize") {
-        void getCurrentWindow().isMaximized().then(setMaximized).catch((error: unknown) => onError(String(error)));
+        void appWindow.isMaximized().then(setMaximized).catch((error: unknown) => onError(String(error)));
       }
     }).catch((error: unknown) => onError(String(error)));
   };

@@ -24,6 +24,8 @@ pub(crate) fn with_tab_windows<'a>(
         let popup =
             crate::webview_windows::builder(&app, &label, WebviewUrl::External(url.clone()))
                 .window_features(features)
+                .decorations(false)
+                .shadow(false)
                 .disable_tauri_bridge()
                 .on_navigation(move |next| next.as_str() == "about:blank" || next == &url)
                 .on_new_window(|_, _| NewWindowResponse::Deny)

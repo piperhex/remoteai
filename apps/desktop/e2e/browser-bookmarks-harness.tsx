@@ -8,6 +8,7 @@ import { useWebsiteTabs } from '../../../shared/file-preview/workspace/useWebsit
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { applyThemeColor, DEFAULT_THEME_COLOR } from '../../../shared/appearance/themeColor';
 import { DashboardNavigation } from '../src/components/dashboard/DashboardNavigation';
+import { WindowControls } from '../src/components/WindowControls';
 import { translate } from '../src/i18n';
 import { setGuiLanguage } from '../../../shared/localization/uiText';
 import { browserMappings } from '../../../shared/port-mapping/browserMappings';
@@ -69,6 +70,8 @@ function Harness() {
           {params.has('sidebar') ? <><section style={{ flex: 1, padding: 24 }}>Remote AI</section>
             <aside className={workspaceStyles.host} style={{ width: '65%', display: 'flex' }}>
               <SidebarBrowser /></aside></> : <BrowserPage language="zh" active={active} onClose={() => setActive(false)}
+                detachedWindowControls={target =>
+                  <WindowControls target={target} t={key => translate('zh', key)} onError={console.error} />}
                 homeBaseUrl={params.get('homeBase') ?? undefined}
                 homeTransport={params.has('nativeHome') ? nativeHomeTransport : undefined} />}
         </main>

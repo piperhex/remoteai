@@ -1508,6 +1508,7 @@ export function DashboardApp() {
           <RetainedView active={page === "browser"}>
             <BrowserPage onReferenced={() => setPage("codexGui")} language={language} active={page === "browser"} onClose={() => setPage("codexGui")}
               sidebarToggle={sidebarToggle} tabBarHost={browserTabBarHost}
+              detachedWindowControls={target => <WindowControls target={target} onError={notify} t={t} />}
               windowControls={page === "browser" && NATIVE_WINDOW_CONTROLS_ENABLED
                 && <WindowControls onError={notify} t={t} />}
               homeBaseUrl={cloud.state.baseUrl?.trim() || DEFAULT_CLOUD_BASE_URL}
