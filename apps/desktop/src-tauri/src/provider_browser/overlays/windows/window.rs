@@ -1,4 +1,4 @@
-use super::super::Placement;
+use super::super::{Placement, Region};
 use std::{cell::Cell, rc::Rc};
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2Controller, COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC,
@@ -21,6 +21,9 @@ const CLASS: &[u16] = &[
     0,
 ];
 const SUBCLASS: usize = 0x52414950;
+
+#[cfg(test)]
+mod tests;
 
 pub(super) struct Popup {
     pub(super) hwnd: HWND,
@@ -69,6 +72,7 @@ impl Popup {
                 owned: true,
                 previous_focus: Rc::new(Cell::new(std::ptr::null_mut())),
             };
+            popup.set_input_region(&[], 1.0)?;
             popup.align()?;
             Ok(popup)
         }
@@ -166,24 +170,38 @@ impl Popup {
     }
 
     pub(super) fn place(&self, placement: &Placement) -> Result<()> {
+        // Restoring the owner can show a previously visible owned popup even after SW_HIDE.
+        // Leave it with no hit-testable pixels once the last menu has closed.
+        if placement.regions.is_empty() {
+            self.hide();
+            return self.set_input_region(&[], placement.scale);
+        }
         self.align()?;
+        self.set_input_region(&placement.regions, placement.scale)?;
+        // SAFETY: The controller and its clipped HWND belong to this UI apartment.
+        unsafe {
+            if let Some(controller) = &self.controller {
+                controller.SetIsVisible(true)?;
+            }
+            ShowWindow(self.hwnd.0, SW_SHOWNOACTIVATE);
+        }
+        Ok(())
+    }
+
+    fn set_input_region(&self, rects: &[Region], scale: f64) -> Result<()> {
         // SAFETY: Validated CSS rectangles are scaled to this popup's client coordinates. A successful
         // SetWindowRgn transfers region ownership to Windows; failures release it here.
         unsafe {
-            if placement.regions.is_empty() {
-                self.hide();
-                return Ok(());
-            }
             let region = CreateRectRgn(0, 0, 0, 0);
             if region.is_null() {
                 return Err(Error::from_win32());
             }
-            for rect in &placement.regions {
+            for rect in rects {
                 let part = CreateRectRgn(
-                    (rect.x * placement.scale).floor() as i32,
-                    (rect.y * placement.scale).floor() as i32,
-                    ((rect.x + rect.width) * placement.scale).ceil() as i32,
-                    ((rect.y + rect.height) * placement.scale).ceil() as i32,
+                    (rect.x * scale).floor() as i32,
+                    (rect.y * scale).floor() as i32,
+                    ((rect.x + rect.width) * scale).ceil() as i32,
+                    ((rect.y + rect.height) * scale).ceil() as i32,
                 );
                 if part.is_null() {
                     DeleteObject(region);
@@ -200,10 +218,6 @@ impl Popup {
                 DeleteObject(region);
                 return Err(Error::from_win32());
             }
-            if let Some(controller) = &self.controller {
-                controller.SetIsVisible(true)?;
-            }
-            ShowWindow(self.hwnd.0, SW_SHOWNOACTIVATE);
             Ok(())
         }
     }
