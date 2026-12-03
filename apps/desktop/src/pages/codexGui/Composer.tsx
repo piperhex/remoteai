@@ -23,7 +23,6 @@ import { ComposerSubmit } from "./ComposerSubmit";
 import { ComposerDictation } from "./ComposerDictation";
 import type { GuiController } from "./controller";
 import type { AccessMode, GuiState } from "../../../../../shared/conversation/types";
-import { ImageAttachments } from "./ImageAttachments";
 import { useComposerDrop } from './useComposerDrop';
 import { IMAGE_TYPES, useComposerDraft } from "./useComposerDraft";
 import { ModelPicker } from "./ModelPicker";
@@ -68,7 +67,7 @@ export const Composer = forwardRef<ComposerHandle, {
   const usageSnapshot = useContext(DesktopUsageContext);
   const metrics = useConversationMetrics(loadConversationMetrics, state.selected, active && state.connection === 'ready');
   const workspaceBusy = Boolean(state.workspaceBusy);
-  const { draft, reading: draftReading, editContent, appendDictation, removeImage, editImage, addImages,
+  const { draft, reading: draftReading, editContent, appendDictation, editImage, addImages,
     paste, pasteKeyDown, send: sendDraft, addAttachments, removeAttachment, addQuote, removeQuote,
     clearQuotes, editQueued, addAnnotatedImage }
     = useComposerDraft(key, controller);
@@ -133,10 +132,8 @@ export const Composer = forwardRef<ComposerHandle, {
       editDisabled={disabled || reading || !active} onEdit={editQueuedMessage} />}
     <div ref={composer} className={styles.composer} {...drop.handlers}
       data-file-dragging={drop.dragging || undefined}>
-      <ImageAttachments key={`images:${key}`} images={draft.images} active={active}
-        disabled={state.sending} onRemove={removeImage} onEdit={editImage} />
-      <ComposerReferences key={`references:${key}`} items={draft.attachments ?? []} disabled={disabled}
-        active={active} onRemove={removeAttachment} />
+      <ComposerReferences key={key} items={draft.attachments ?? []} images={draft.images} disabled={disabled}
+        active={active} onRemove={removeAttachment} onEdit={editImage} />
       <ComposerQuotes quotes={draft.quotes ?? []} draftKey={key} active={active} disabled={disabled}
         onRemove={removeQuote} onClear={() => { clearQuotes(); skillInput.current?.focus(); }} />
       <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} multiple hidden disabled={disabled}

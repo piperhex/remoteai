@@ -223,3 +223,23 @@ it("reports inaccessible native clipboard files and allows retry", async () => {
   await act(async () => keydown());
   expect(editor.draft.attachments).toEqual([attachment]);
 });
+
+it("keeps the annotated copy across a repeated file paste, draft switch and failed send", async () => {
+  const photo = { ...attachment, name: "photo.JPG", path: "C:/files/photo.JPG" };
+  const edited = "data:image/jpeg;base64,ZWRpdGVk";
+  vi.mocked(invoke).mockImplementation(async command => command === "codex_gui_clipboard_files"
+    ? [photo, attachment] : { url: "data:image/jpeg;base64,YQ==" });
+  await act(async () => keydown());
+  await act(async () => editor.editImage(photo.path, edited));
+  await act(async () => keydown());
+  await render("other");
+  expect(editor.draft.attachments).toBeUndefined();
+  await render();
+  expect(host.querySelector("img")?.src).toBe(edited);
+  vi.mocked(controller.send).mockResolvedValueOnce(false);
+  await act(async () => editor.send());
+  expect(host.querySelector("img")?.src).toBe(edited);
+  await act(async () => editor.send());
+  expect(controller.send).toHaveBeenLastCalledWith("", [edited], [], [attachment]);
+  expect(editor.draft.attachments).toBeUndefined();
+});

@@ -1,30 +1,27 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { Blocks, File, Folder, GitBranch, MessageSquare, Monitor, Terminal, X } from "lucide-react";
-import { attachmentKey, type AttachmentReference } from "../../../../../shared/conversation/attachmentTypes";
-import { isDesktopApp } from "../../api/backend";
-import { ComposerFileImage } from "./ComposerFileImage";
-import imageStyles from "../../../../../shared/chat/ImageAttachments.module.less";
+import { attachmentKey } from "../../../../../shared/conversation/attachmentTypes";
+import { ImageAttachments } from './ImageAttachments';
+import type { DraftImage } from './draftImages';
+import { isFileImage, readFileImage, type DraftReference } from './fileImageDraft';
 import styles from "./ComposerExtras.module.less";
 import { ComposerAttachment } from '../../../../../shared/chat/ComposerAttachment';
 import { AttachmentMetadataProvider } from './AttachmentMetadataProvider';
 
 const referencePrefix = { file: "", folder: "", plugin: "", conversation: "@", coze: "!", ssh: '#', computer: '#@' } as const;
 
-function isImage(item: AttachmentReference) {
-  return isDesktopApp && item.kind === "file" && /\.(png|jpe?g|webp|gif)$/i.test(item.path);
-}
-
-export function ComposerReferences({ items, disabled, active = true, onRemove }: {
-  items: AttachmentReference[]; disabled: boolean; active?: boolean; onRemove: (path: string) => void;
+export function ComposerReferences({ items, images = [], disabled, active = true, onRemove, onEdit }: {
+  items: DraftReference[]; images?: DraftImage[]; disabled: boolean; active?: boolean;
+  onRemove: (id: string) => void; onEdit?: (id: string, url: string) => void;
 }) {
-  if (!items.length) return null;
-  const images = items.filter(isImage);
-  const references = items.filter((item) => !isImage(item));
+  if (!items.length && !images.length) return null;
+  const files = items.filter(isFileImage).map(item => ({
+    id: item.path, name: item.name, url: item.annotatedUrl, file: { path: item.path, read: readFileImage },
+  }));
+  const references = items.filter(item => !isFileImage(item));
   return <AttachmentMetadataProvider>
-    {images.length > 0 && <div className={imageStyles.attachments} aria-label={uiText("client.composer.localImageAttachments")}>
-      {images.map((item) => <ComposerFileImage key={item.path} item={item} images={images} disabled={disabled}
-        active={active} onRemove={onRemove} />)}
-    </div>}
+    <ImageAttachments images={[...images, ...files]} active={active} disabled={disabled}
+      onRemove={onRemove} onEdit={onEdit} />
     {references.length > 0 && <div className={styles.references} aria-label={uiText("client.composer.filePluginAndConversationReferences")}>
       {references.map((item) => {
         if (item.kind === 'file' || item.kind === 'folder') return <ComposerAttachment key={attachmentKey(item)}

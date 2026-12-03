@@ -10,12 +10,13 @@ import { MAX_REPLY_QUOTES, MAX_QUOTE_CHARACTERS, quoteKey, quotedReply, type Rep
 import { queuedMessageText } from "../../../../../shared/conversation/queuedMessageDraft";
 import { MAX_CONVERSATION_REFERENCES } from "../../../../../shared/conversation/conversationReferences";
 import { validateChatImages } from '../../../../../shared/remote-chat/attachments';
+import { annotatedFiles, draftImageUrls, mergeDraftReferences, type DraftReference } from './fileImageDraft';
 
 import { IMAGE_TYPES, MAX_IMAGES, MAX_IMAGE_BYTES, readImage, type DraftImage } from "./draftImages";
 export { IMAGE_TYPES, MAX_IMAGES, MAX_IMAGE_BYTES, readImage, type DraftImage } from "./draftImages";
 interface Draft extends ComposerText {
   images: DraftImage[];
-  attachments?: AttachmentReference[];
+  attachments?: DraftReference[];
   quotes?: ReplyQuote[];
 }
 const EMPTY_DRAFT: Draft = { text: "", mentions: [], images: [] };
@@ -83,8 +84,7 @@ export function useComposerDraft(key: string, controller: GuiController) {
   const clearQuotes = () => update((value) => ({ ...value, quotes: [] }));
   const addAttachments = (attachments: AttachmentReference[], draftKey = key) => {
     const current = latestDrafts.current[draftKey] ?? EMPTY_DRAFT;
-    const combined = [...new Map([...(current.attachments ?? []), ...attachments]
-      .map((item) => [attachmentKey(item), item])).values()];
+    const combined = mergeDraftReferences(current.attachments ?? [], attachments);
     if (combined.filter((item) => item.kind === "conversation").length > MAX_CONVERSATION_REFERENCES) {
       controller.report("每条消息最多引用 8 个对话。"); return false;
     }
@@ -98,15 +98,21 @@ export function useComposerDraft(key: string, controller: GuiController) {
     update((value) => ({ ...value, attachments: combined }), draftKey);
     return true;
   };
-  const removeAttachment = (path: string) => update((value) =>
-    ({ ...value, attachments: value.attachments?.filter((item) => attachmentKey(item) !== path) }));
+  const removeAttachment = (id: string) => update(value => ({ ...value,
+    images: value.images.filter(image => image.id !== id),
+    attachments: value.attachments?.filter(item => attachmentKey(item) !== id) }));
   const removeImage = (id: string) => update((value) =>
     ({ ...value, images: value.images.filter((image) => image.id !== id) }));
-  const editImage = (id: string, url: string) => update((value) =>
-    ({ ...value, images: value.images.map((image) => image.id === id ? { ...image, url } : image) }));
+  const editImage = (id: string, url: string) => update(value => {
+    const images = value.images.map(image => image.id === id ? { ...image, url } : image);
+    const attachments = value.attachments?.map(item => item.kind === 'file' && item.path === id
+      ? { ...item, annotatedUrl: url } : item);
+    validateChatImages(draftImageUrls(images, attachments), 'direct');
+    return { ...value, images, attachments };
+  });
   const addAnnotatedImage = (url: string) => {
     const current = latestDrafts.current[key] ?? EMPTY_DRAFT;
-    validateChatImages([...current.images.map(image => image.url ?? ''), url], 'direct');
+    validateChatImages([...draftImageUrls(current.images, current.attachments), url], 'direct');
     update(value => ({ ...value, images: [...value.images,
       { id: randomUUID(), name: uiText('client.chat.image'), url }] }));
   };
@@ -114,8 +120,10 @@ export function useComposerDraft(key: string, controller: GuiController) {
     const valid = files.filter((file) => IMAGE_TYPES.includes(file.type) && file.size > 0
       && file.size <= MAX_IMAGE_BYTES);
     if (valid.length !== files.length) controller.report("请添加 PNG、JPG、WebP 或 GIF 图片，每张不超过 20 MB。");
-    if (valid.length + draft.images.length > MAX_IMAGES) controller.report("每条消息最多添加 8 张图片。");
-    const additions = valid.slice(0, MAX_IMAGES - draft.images.length)
+    const current = latestDrafts.current[key] ?? EMPTY_DRAFT;
+    const remaining = Math.max(0, MAX_IMAGES - current.images.length - annotatedFiles(current.attachments).length);
+    if (valid.length > remaining) controller.report("每条消息最多添加 8 张图片。");
+    const additions = valid.slice(0, remaining)
       .map((file) => ({ file, id: randomUUID() }));
     update((value) => ({ ...value, images: [...value.images,
       ...additions.map(({ file, id }) => ({ id, name: file.name }))].slice(0, MAX_IMAGES) }));
@@ -139,11 +147,12 @@ export function useComposerDraft(key: string, controller: GuiController) {
     const skills = [...new Map(draft.mentions.map(({ skill }) =>
       [skill.path, { name: skill.name, path: skill.path }])).values()];
     try {
-      const images = draft.images.flatMap((image) => image.url ? [image.url] : []);
+      const images = draftImageUrls(draft.images, draft.attachments);
+      const references = draft.attachments?.filter(item => !item.annotatedUrl);
       const text = quotedReply(draft.text, draft.quotes);
       const accepted = goalMode ? await controller.goals.set({ objective: text, status: "active" })
-        : draft.attachments?.length
-        ? await controller.send(text, images, skills, draft.attachments)
+        : references?.length
+        ? await controller.send(text, images, skills, references)
         : await controller.send(text, images, skills);
       if (accepted) {
         setDrafts((values) => values[key] === draft ? { ...values, [key]: EMPTY_DRAFT } : values);

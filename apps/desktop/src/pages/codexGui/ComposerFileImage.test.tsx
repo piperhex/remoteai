@@ -3,9 +3,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../../api/backend";
-import { ComposerFileImage } from "./ComposerFileImage";
+import { ComposerReferences } from "./ComposerReferences";
 
-vi.mock("../../api/backend", () => ({ invoke: vi.fn() }));
+vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isDesktopApp: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: () => false }));
 const thumbnail = "data:image/jpeg;base64,dGh1bWJuYWls";
@@ -15,9 +15,11 @@ let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
+  vi.resetAllMocks();
+  const getComputedStyle = window.getComputedStyle;
+  vi.spyOn(window, 'getComputedStyle').mockImplementation(element => getComputedStyle(element));
   vi.stubGlobal('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.resetAllMocks();
   HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   host = document.createElement("div");
   document.body.append(host);
@@ -27,11 +29,12 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   host.remove();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
-const render = () => act(async () => root.render(
-  <ComposerFileImage item={item} disabled={false} active onRemove={vi.fn()} />,
+const render = (active = true) => act(async () => root.render(
+  <ComposerReferences items={[item]} disabled={false} active={active} onRemove={vi.fn()} onEdit={vi.fn()} />,
 ));
 
 it("loads a small thumbnail first and reads the original when the preview opens", async () => {
@@ -65,4 +68,25 @@ it("shows a safe message for unreadable or invalid files", async () => {
   await render();
   expect(host.textContent).toContain("图片无法读取，请重新选择。");
   expect(host.textContent).not.toContain("C:/secret");
+});
+
+it("discards a pending original when leaving the editor and retries a failed read on demand", async () => {
+  let finish!: (result: { url: string }) => void;
+  vi.mocked(invoke).mockResolvedValueOnce({ url: thumbnail })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await render();
+  const open = () => act(async () => host.querySelector<HTMLButtonElement>('[aria-label="标注图片 1"]')!.click());
+  await open();
+  expect(invoke).toHaveBeenLastCalledWith("codex_gui_attachment_preview", {
+    request: { path: item.path, variant: "original" },
+  });
+  await render(false);
+  await act(async () => finish({ url: original }));
+  await render();
+  expect(document.querySelector("iframe")).toBeNull();
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("private path")).mockResolvedValueOnce({ url: original });
+  await open();
+  expect(host.textContent).toContain("图片无法读取，请重新选择。");
+  await act(async () => host.querySelector<HTMLButtonElement>('[role="status"] button')!.click());
+  expect(document.querySelector("iframe")?.srcdoc).toContain(original);
 });

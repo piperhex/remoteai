@@ -5,6 +5,8 @@ import { setThemeMode } from '../../web/src/theme/preference';
 import { ChatFileReferencesProvider } from '../../../shared/chat/ChatFileReferences';
 import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace';
 import { Composer } from '../src/pages/codexGui/Composer';
+import { readClipboardImages } from '../src/pages/codexGui/clipboardImages';
+import { isDesktopApp } from '../src/api/backend';
 import { GuiController } from '../src/pages/codexGui/controller';
 import { guiApi } from '../../../shared/conversation/api';
 import { testModels } from '../../../shared/conversation/testing/models';
@@ -33,6 +35,7 @@ controller.send = async (text, images, skills, attachments) => {
 };
 const noop = () => {};
 const remote: ComposerProps = {
+  readClipboardImages: mode === 'remote' && isDesktopApp ? readClipboardImages : undefined,
   models: testModels, selection: { model: 'gpt-test', effort: 'high', access: 'workspace-write' },
   threadId: 'remote', cwd, active: true, ready: true, sending: false, running: false,
   settingsBusy: false, settingsError: '', compacting: false, compactReason: null,
