@@ -3,6 +3,7 @@ import { BulkCipher } from '../../../../../../shared/remote-chat/bulkCipher';
 import { BulkTransport, type BinaryChannel } from '../../../../../../shared/remote-chat/bulkTransport';
 import { MappingStreamMux, STREAM_MANIFEST } from '../../../../../../shared/port-mapping/streamMux';
 import type { MappingByteStream } from '../../../../../../shared/port-mapping/stream';
+import { DEFAULT_CHAT_POLICY, setChatPolicy } from '../../../../../../shared/remote-chat/policy';
 
 const identity = { transferId: '11111111-1111-4111-8111-111111111111', epoch: '22222222-2222-4222-8222-222222222222' };
 const SOCKET = '33333333-3333-4333-8333-333333333333';
@@ -34,7 +35,7 @@ function fixture(latency = 30) {
   }
   const muxes = transports.map((transport, side) => new MappingStreamMux({ transport, cipher: cipher(side === 0), identity }));
   const streams = muxes.map(mux => mux.open(SOCKET, () => {}));
-  return { streams, wire, transports,
+  return { streams, muxes, wire, transports,
     shrink: (limit: number) => { recordLimit = limit; streams.forEach(stream => stream.retry()); },
     switchPath: () => {
     direct = false; transports.forEach(transport => transport.setMode('relay'));
@@ -48,6 +49,21 @@ async function collect(stream: MappingByteStream) {
     if (result.eof) return Buffer.concat(parts);
   }
 }
+
+it('admits more than 24 streams and applies a lower policy to new opens on the same link', () => {
+  const connection = fixture();
+  try {
+    setChatPolicy({ ...DEFAULT_CHAT_POLICY, portMappingStreamLimit: 26 });
+    const mux = connection.muxes[0];
+    const added = Array.from({ length: 25 }, (_, i) => mux.open(String(i), () => {}));
+    expect(() => mux.open('full', () => {})).toThrow();
+    setChatPolicy({ ...DEFAULT_CHAT_POLICY, portMappingStreamLimit: 2 });
+    expect(added.every(stream => !stream.closed)).toBe(true);
+    added.forEach(stream => stream.close());
+    expect(() => mux.open('new', () => {})).not.toThrow();
+    expect(() => mux.open('full', () => {})).toThrow();
+  } finally { connection.close(); setChatPolicy(DEFAULT_CHAT_POLICY); }
+});
 
 it('sends relay payloads once when delivery and consumption exceed the UDP retry interval', async () => {
   vi.useFakeTimers();

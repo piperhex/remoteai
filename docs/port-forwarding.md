@@ -151,8 +151,9 @@ Each socket has independent offsets, a 2 MiB window per direction, cumulative ac
 bounded retry storage. Acknowledgements replenish credit only after the consumer reads the bytes.
 Late/out-of-order records are authenticated and deduplicated, and a P2P/relay switch retransmits only
 unacknowledged bytes without reopening TCP. Records are at most 16 KiB and adapt to smaller negotiated
-path limits. Stalled writes fail after 30 seconds. A link permits at most 24 stream handles, covering the
-eight active requests, bounded idle connections and sockets awaiting cleanup. Resource/session closure
+path limits. Stalled writes fail after 30 seconds. Each open TCP socket occupies one stream handle on
+its authenticated link, including idle keep-alive sockets and sockets awaiting cleanup. Admin chat
+settings control the per-link stream limit, with a default of 24. Resource/session closure
 releases the remote sockets, ciphers, timers and native receive routes.
 
 Mobile port mappings require `portStreamsV1` and an available binary path. Unsupported peers report
@@ -165,8 +166,8 @@ its accepted loopback TCP socket to the authenticated stream identity. Download 
 native: a bounded reassembler handles overlaps and gaps, then a single-flight worker writes contiguous
 bytes directly to that socket. Only coalesced consumed offsets, EOF and small control frames cross JS.
 Credit advances after a socket write completes. Each receive window is 2 MiB, including any in-flight
-write, with at most 4,096 fragments and 384 KiB per write. At most 24 sockets can be bound across receivers;
-slow writes do not block other sockets or decrypt workers and close after 30 seconds. Closing a stream
+write, with at most 4,096 fragments and 384 KiB per write. Each receiver applies the configured stream
+limit when binding sockets. Slow writes run independently and close after 30 seconds. Closing a stream
 releases its binding, queued bytes and socket. The dependency patch exposes only accepted, connected,
 plaintext loopback sockets through a focused in-process API and rejects source/version drift.
 Uploads still use the bounded JS stream path. Shared consumers without a local TCP socket retain the
@@ -180,8 +181,10 @@ Desktop manual TCP mappings use `DesktopMappingTunnel` and require `portStreamsV
 `TerminalLinkTunnels` remains the separate terminal-link preview implementation.
 The asynchronous Rust listener validates the requested port and
 releases its bound socket before completing a stop, even with a pending accept. Manual mappings
-share an eight-stream concurrency budget per computer to retain chat RPC and cleanup capacity. Additional
-connections wait in FIFO order for up to 30 seconds instead of being closed as soon as the budget is full.
+share a TCP connection budget per computer, configured in Admin chat settings and defaulting to 15.
+The first of the connection and stream limits reached controls admission. Additional connections wait
+in FIFO order for up to 30 seconds. Raising a limit can release waiting connections immediately.
+Lowering it preserves open connections and restricts new ones until capacity is available.
 The desktop accepts at most one waiting socket per listener and leaves further connections in the TCP backlog.
 Native sockets pause while waiting to preserve their initial request bytes. Stopping a mapping cancels
 its queued connections without affecting other mappings.
@@ -194,7 +197,8 @@ receiver. All paths share one replay state and socket offset; there is no RPC fa
 consumed offsets, EOF and control frames return to the renderer. Uploads use raw local read batches
 and the continuous encrypted binary stream, rather than remote read/write RPCs.
 Receivers are application-owned, main-WebView-only and expire after 30 seconds without control polling.
-There are at most eight receivers and 24 native sockets. Each socket retains at most 2 MiB including
+There are at most eight receivers. Each applies the per-link stream limit when binding a socket.
+Each socket retains at most 2 MiB including
 an in-flight write, at most 4,096 fragments and 384 KiB per write. Writers run independently, cancel on
 mapping/receiver closure, and fail blocked writes after 30 seconds. Only an accepted socket belonging
 to an active local listener can be transferred into the sink; terminal and remote socket handles cannot.

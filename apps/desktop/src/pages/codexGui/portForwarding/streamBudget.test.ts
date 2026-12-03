@@ -3,6 +3,23 @@ import { StreamBudget } from '../../../../../../shared/port-mapping/streamBudget
 
 afterEach(() => vi.useRealTimers());
 
+it('wakes waiters on a policy increase and drains existing connections after a decrease', async () => {
+  const budget = new StreamBudget(1);
+  const signal = new AbortController().signal;
+  const first = await budget.acquire(signal);
+  const second = budget.acquire(signal);
+  const third = budget.acquire(signal);
+  budget.setLimit(3);
+  const [releaseSecond, releaseThird] = await Promise.all([second, third]);
+  budget.setLimit(1);
+  const next = budget.acquire(signal);
+  first!(); releaseSecond!();
+  expect(budget.active).toBe(1);
+  releaseThird!();
+  (await next)!();
+  expect(budget.active).toBe(0);
+});
+
 it('serves queued mappings in order and releases each reservation only once', async () => {
   const budget = new StreamBudget(1);
   const signal = new AbortController().signal;

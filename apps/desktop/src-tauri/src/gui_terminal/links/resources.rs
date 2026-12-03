@@ -49,17 +49,19 @@ pub(crate) async fn codex_gui_resource_link(
     app: AppHandle,
     window: Window,
     request: LinkRequest,
+    stream_limit: Option<u64>,
 ) -> Result<LinkReply, String> {
     super::super::authorize(&window).map_err(|error| error.to_string())?;
     let state = app.state::<Arc<LinkState>>();
-    resource_request(&state, request)
+    resource_request_with_limit(&state, request, stream_limit)
         .await
         .map_err(|error| error.to_string())
 }
 
-async fn resource_request(
+async fn resource_request_with_limit(
     state: &Arc<LinkState>,
     request: LinkRequest,
+    stream_limit: Option<u64>,
 ) -> super::Result<LinkReply> {
     let scope = resource_scope(&request)
         .ok_or(LinkError::Invalid)?
@@ -82,7 +84,12 @@ async fn resource_request(
             resources.remove(&scope);
         }
     }
-    let reply = state.perform(request).await?;
+    let reply = match (request, stream_limit) {
+        (LinkRequest::Connect { scope, url }, Some(limit)) => {
+            state.connect(scope, url, Some(limit)).await?
+        }
+        (request, _) => state.perform(request).await?,
+    };
     if connecting && !state.resources.lock().await.contains_key(&scope) {
         state.perform(LinkRequest::Stop { scope }).await?;
         return Err(LinkError::Closed);

@@ -1,4 +1,4 @@
-use super::{buffer::Buffer, cipher::Cipher, lock, sockets::Socket, Error, Result, MAX_SOCKETS};
+use super::{buffer::Buffer, cipher::Cipher, lock, sockets::Socket, Error, Result};
 use serde::Serialize;
 use std::{
     collections::{HashMap, VecDeque},
@@ -97,7 +97,7 @@ impl Receiver {
             return Err(Error::Closed);
         }
         let mut sinks = lock(&self.sinks)?;
-        if sinks.len() >= MAX_SOCKETS || sinks.contains_key(&id) {
+        if sinks.len() as u64 >= socket.stream_limit || sinks.contains_key(&id) {
             return Err(Error::Limit);
         }
         let writer = lock(&socket.writer)?.take().ok_or(Error::Invalid)?;

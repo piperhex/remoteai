@@ -41,8 +41,15 @@ pub(crate) enum CloseReason {
 #[derive(Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum SocketRequest {
-    Attach { scope: String, id: String },
-    Close { id: u32 },
+    Attach {
+        scope: String,
+        id: String,
+        #[serde(default = "super::default_stream_limit", rename = "streamLimit")]
+        stream_limit: u64,
+    },
+    Close {
+        id: u32,
+    },
 }
 #[derive(Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -132,14 +139,18 @@ pub(crate) async fn port_mapping_socket(
     authorize(&window)?;
     let state = app.state::<Arc<State>>();
     match request {
-        SocketRequest::Attach { scope, id } => {
+        SocketRequest::Attach {
+            scope,
+            id,
+            stream_limit,
+        } => {
             let links = app.state::<Arc<crate::gui_terminal::links::LinkState>>();
             let halves = links
                 .take_loopback_socket(&scope, &id)
                 .await
                 .map_err(|error| error.to_string())?;
             state
-                .attach(halves)
+                .attach(halves, stream_limit)
                 .map(|id| SocketReply::Socket { id })
                 .map_err(|error| error.to_string())
         }

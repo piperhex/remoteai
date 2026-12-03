@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { DEFAULT_CHAT_POLICY, parseChatPolicy } from '../../../../shared/chat/chatPolicy';
 
-it('defaults older chat settings to five connections per computer', () => {
+it('defaults older chat settings to ten connections per computer', () => {
   const legacy: Record<string, unknown> = { ...DEFAULT_CHAT_POLICY };
   delete legacy.chatSessionLimit;
-  expect(parseChatPolicy(legacy).chatSessionLimit).toBe(5);
+  expect(parseChatPolicy(legacy).chatSessionLimit).toBe(10);
 });
 
 it('accepts positive whole connection limits and rejects invalid values', () => {

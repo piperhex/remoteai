@@ -1,4 +1,4 @@
-use super::{lock, Error, Result, State, BATCH_BYTES, MAX_SOCKETS};
+use super::{lock, Error, Result, State, BATCH_BYTES, MAX_RECEIVERS};
 use std::{
     sync::{atomic::Ordering, Arc, Mutex},
     time::{Duration, Instant},
@@ -13,6 +13,7 @@ const READ_WAIT: Duration = Duration::from_secs(10);
 const IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub(super) struct Socket {
+    pub stream_limit: u64,
     reader: AsyncMutex<OwnedReadHalf>,
     pub writer: Mutex<Option<OwnedWriteHalf>>,
     pub cancel: watch::Sender<bool>,
@@ -52,9 +53,13 @@ impl Drop for Socket {
 }
 
 impl State {
-    pub fn attach(&self, halves: (OwnedReadHalf, OwnedWriteHalf)) -> Result<u32> {
+    pub fn attach(
+        &self,
+        halves: (OwnedReadHalf, OwnedWriteHalf),
+        stream_limit: u64,
+    ) -> Result<u32> {
         let mut sockets = lock(&self.sockets)?;
-        if sockets.len() >= MAX_SOCKETS {
+        if sockets.len() as u64 >= stream_limit.saturating_mul(MAX_RECEIVERS as u64) {
             return Err(Error::Limit);
         }
         let id = self
@@ -65,6 +70,7 @@ impl State {
         sockets.insert(
             id,
             Arc::new(Socket {
+                stream_limit,
                 reader: AsyncMutex::new(halves.0),
                 writer: Mutex::new(Some(halves.1)),
                 cancel: watch::channel(false).0,

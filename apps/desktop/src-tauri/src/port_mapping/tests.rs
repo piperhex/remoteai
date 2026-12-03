@@ -150,13 +150,47 @@ async fn blocked_socket_keeps_a_bounded_window_while_another_socket_continues() 
 }
 
 async fn socket_pair(state: &State) -> (u32, TcpStream) {
+    socket_pair_with_limit(state, super::default_stream_limit()).await
+}
+
+async fn socket_pair_with_limit(state: &State, limit: u64) -> (u32, TcpStream) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let connect = TcpStream::connect(listener.local_addr().unwrap());
     let (browser, accepted) = tokio::join!(connect, listener.accept());
     (
-        state.attach(accepted.unwrap().0.into_split()).unwrap(),
+        state
+            .attach(accepted.unwrap().0.into_split(), limit)
+            .unwrap(),
         browser.unwrap(),
     )
+}
+
+#[tokio::test]
+async fn receiver_admits_above_the_default_and_checks_new_binds_after_a_limit_change() {
+    let state = State::default();
+    let id = Uuid::new_v4();
+    state.register(id, Uuid::new_v4(), &[7; 32]).unwrap();
+    let receiver = state.receiver(&id).unwrap();
+    let mut browsers = Vec::new();
+    for _ in 0..32 {
+        let (socket, browser) = socket_pair_with_limit(&state, 32).await;
+        receiver
+            .bind(Uuid::new_v4(), state.socket(socket).unwrap())
+            .unwrap();
+        browsers.push(browser);
+    }
+    for limit in [32, 12] {
+        let (socket, _browser) = socket_pair_with_limit(&state, limit).await;
+        assert!(receiver
+            .bind(Uuid::new_v4(), state.socket(socket).unwrap())
+            .is_err());
+        state.close_socket(socket).unwrap();
+    }
+    let (socket, _browser) = socket_pair_with_limit(&state, 33).await;
+    receiver
+        .bind(Uuid::new_v4(), state.socket(socket).unwrap())
+        .unwrap();
+    state.close(&id).unwrap();
 }
 
 #[tokio::test]

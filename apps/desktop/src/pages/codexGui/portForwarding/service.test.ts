@@ -2,6 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { PortForwardingService, type ForwardingClient } from './service';
 import { PortForwardingService as SharedService } from '../../../../../../shared/port-mapping/service';
+import type { MappingTunnelOptions } from '../../../../../../shared/port-mapping/types';
+import { DEFAULT_CHAT_POLICY, setChatPolicy } from '../../../../../../shared/remote-chat/policy';
 import type { TerminalLinkReply } from '../../../../../../shared/terminal/links';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
@@ -25,6 +27,39 @@ beforeEach(() => {
   service = new PortForwardingService(client); service.setConnected(true);
 });
 afterEach(async () => { service.dispose(); await flush(); });
+
+it('shares the smaller live policy limit across this computer’s mappings', async () => {
+  const options: MappingTunnelOptions[] = [];
+  const manager = new SharedService(client, [], {
+    createId: () => String(++nextId),
+    createTunnel: (_, value) => {
+      options.push(value);
+      return { resolve: async (_, url) => url, close: async () => {} };
+    },
+  });
+  const setLimits = (connections: number, streams: number) => setChatPolicy({ ...DEFAULT_CHAT_POLICY,
+    portMappingConnectionLimit: connections, portMappingStreamLimit: streams });
+  const abort = new AbortController();
+  try {
+    setLimits(3, 1);
+    manager.setConnected(true);
+    manager.add(3000, 13000); manager.add(3001, 13001);
+    const [first, second] = options.map(option => option.bridgeBudget);
+    expect(first).toBe(second);
+    const release = await first.acquire(abort.signal);
+    const waiting = second.acquire(abort.signal);
+    expect(first.active).toBe(1);
+    setLimits(2, 40);
+    const releaseSecond = await waiting;
+    expect(first.active).toBe(2);
+    const third = first.acquire(abort.signal);
+    setLimits(3, 40);
+    expect(first.active).toBe(3);
+    release!(); releaseSecond!(); (await third)!();
+  } finally {
+    abort.abort(); manager.dispose(); setChatPolicy(DEFAULT_CHAT_POLICY);
+  }
+});
 
 it('publishes the consumer only after a listener starts and tolerates hosts without reporting support', async () => {
   const device = { deviceId: 'office', name: 'Office PC' };

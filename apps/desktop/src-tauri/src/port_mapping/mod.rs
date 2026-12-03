@@ -15,7 +15,9 @@ use std::{
 use uuid::Uuid;
 
 const MAX_RECEIVERS: usize = 8;
-const MAX_SOCKETS: usize = 24;
+fn default_stream_limit() -> u64 {
+    24
+}
 const MAX_RECORD_BYTES: usize = 16 * 1024;
 const WINDOW_BYTES: u64 = 2 * 1024 * 1024;
 const BATCH_BYTES: usize = 384 * 1024;

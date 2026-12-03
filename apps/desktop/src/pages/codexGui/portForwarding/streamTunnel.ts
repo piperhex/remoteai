@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import { getChatPolicy } from '../../../../../../shared/remote-chat/policy';
 import type { ForwardingClient } from '../../../../../../shared/port-mapping/service';
 import type { MappingTunnel, MappingTunnelOptions } from '../../../../../../shared/port-mapping/types';
 import { openMappingSocket, type MappingSocket } from '../../../../../../shared/port-mapping/socket';
@@ -61,7 +62,8 @@ export class DesktopMappingTunnel implements MappingTunnel {
     this.bridges.add(close);
     try {
       const attached = await invoke<{ type: 'socket'; id: number }>('port_mapping_socket', {
-        request: { type: 'attach', scope: target.scope, id: accepted },
+        request: { type: 'attach', scope: target.scope, id: accepted,
+          streamLimit: getChatPolicy().portMappingStreamLimit },
       });
       socket = attached.id;
       if (abort.signal.aborted) { await closeSocket(socket); return; }

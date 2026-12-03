@@ -53,6 +53,7 @@ impl Lifetime {
 }
 struct Socket {
     scope: String,
+    mapping: bool,
     reader: Mutex<OwnedReadHalf>,
     writer: Mutex<OwnedWriteHalf>,
     life: Lifetime,
@@ -116,14 +117,7 @@ impl LinkState {
             LinkRequest::UdpClose { scope, id } => self.udp.close(&scope, &id).await,
             LinkRequest::Listen { port } => self.listen(port).await,
             LinkRequest::Accept { scope } => self.accept(&scope).await,
-            LinkRequest::Connect { scope, url } => {
-                let destination = destination(&url)?;
-                let stream = timeout(READ_WAIT, TcpStream::connect(destination))
-                    .await
-                    .map_err(|_| LinkError::Network)?
-                    .map_err(|_| LinkError::Network)?;
-                self.insert(scope, stream).await
-            }
+            LinkRequest::Connect { scope, url } => self.connect(scope, url, None).await,
             LinkRequest::Read { scope, id } => read(self.get(&scope, &id).await?).await,
             LinkRequest::Write { scope, id, data } => {
                 write(self.get(&scope, &id).await?, &data).await
@@ -159,10 +153,38 @@ impl LinkState {
         Ok(socket)
     }
 
-    async fn insert(self: &Arc<Self>, scope: String, stream: TcpStream) -> Result<LinkReply> {
+    pub(super) async fn connect(
+        self: &Arc<Self>,
+        scope: String,
+        url: String,
+        stream_limit: Option<u64>,
+    ) -> Result<LinkReply> {
+        let stream = timeout(READ_WAIT, TcpStream::connect(destination(&url)?))
+            .await
+            .map_err(|_| LinkError::Network)?
+            .map_err(|_| LinkError::Network)?;
+        self.insert(scope, stream, stream_limit).await
+    }
+
+    async fn insert(
+        self: &Arc<Self>,
+        scope: String,
+        stream: TcpStream,
+        stream_limit: Option<u64>,
+    ) -> Result<LinkReply> {
         stream.set_nodelay(true).map_err(|_| LinkError::Network)?;
         let mut sockets = self.sockets.lock().await;
-        if sockets.len() >= MAX_SOCKETS {
+        let full = match stream_limit {
+            Some(limit) => {
+                sockets
+                    .values()
+                    .filter(|s| s.mapping && s.scope == scope)
+                    .count() as u64
+                    >= limit
+            }
+            None => sockets.values().filter(|s| !s.mapping).count() >= MAX_SOCKETS,
+        };
+        if full {
             return Err(LinkError::Limit);
         }
         let id = uuid::Uuid::new_v4().to_string();
@@ -171,6 +193,7 @@ impl LinkState {
             id.clone(),
             Arc::new(Socket {
                 scope,
+                mapping: stream_limit.is_some(),
                 reader: Mutex::new(reader),
                 writer: Mutex::new(writer),
                 life: Lifetime::new(),
@@ -236,7 +259,7 @@ impl LinkState {
         if !source.ip().is_loopback() {
             return Err(LinkError::Invalid);
         }
-        self.insert(scope.into(), stream).await
+        self.insert(scope.into(), stream, None).await
     }
 
     async fn stop(&self, scope: &str) {

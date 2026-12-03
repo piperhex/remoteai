@@ -8,7 +8,7 @@ it('shares remote command defaults and validation across desktop, remote and web
   for (const value of [1, 5, 8, 32]) {
     const parsed = parseChatPolicy({ ...legacy, remoteCommandConcurrencyLimit: value });
     expect(parsed.remoteCommandConcurrencyLimit).toBe(value);
-    expect(parsed.chatSessionLimit).toBe(5);
+    expect(parsed.chatSessionLimit).toBe(10);
   }
   for (const value of [0, -1, 1.5, 33, Infinity, NaN, null, '8']) {
     expect(() => parseChatPolicy({ ...legacy, remoteCommandConcurrencyLimit: value })).toThrow();

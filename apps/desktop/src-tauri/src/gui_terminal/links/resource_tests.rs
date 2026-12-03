@@ -1,6 +1,13 @@
 use super::*;
 use tokio::net::TcpListener;
 
+async fn resource_request(
+    state: &Arc<LinkState>,
+    request: LinkRequest,
+) -> super::super::Result<LinkReply> {
+    resource_request_with_limit(state, request, None).await
+}
+
 #[tokio::test]
 async fn udp_resources_reject_other_targets_owners_and_remote_listeners() {
     let state = Arc::new(LinkState::default());
