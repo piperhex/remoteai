@@ -16,6 +16,21 @@ if (!fs.existsSync(path.join(child, 'scripts/cli.mjs'))) {
 const run = args => execFileSync(process.execPath, args, { cwd: root, stdio: 'inherit' });
 const cli = (action, ...args) => run([path.join(child, 'scripts/cli.mjs'), action, ...args]);
 
+// Desktop tools must also resolve the public exports when Windows blocks npm's workspace junction.
+const desktop = path.join(root, 'apps/desktop');
+const metadata = JSON.parse(fs.readFileSync(path.join(child, 'package.json'), 'utf8'));
+const paths = Object.fromEntries(Object.entries(metadata.exports).map(([entry, target]) => [
+  metadata.name + entry.slice(1),
+  [path.relative(desktop, path.join(child, target)).split(path.sep).join('/')],
+]));
+const config = path.join(desktop, 'tsconfig.i18n.json');
+const contents = JSON.stringify({ compilerOptions: { paths } }, null, 2) + '\n';
+if (command === 'generate') {
+  fs.writeFileSync(config, contents);
+} else if (!fs.existsSync(config) || fs.readFileSync(config, 'utf8').replaceAll('\r\n', '\n') !== contents) {
+  throw new Error('Desktop language package paths are outdated. Run npm run generate:i18n.');
+}
+
 withHostManifest(root, manifest => {
   if (command === 'generate') {
     cli('generate');

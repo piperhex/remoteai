@@ -11,6 +11,7 @@ await build({
 
 const result = await build({
   entryPoints: [fileURLToPath(new URL('../cli-gui/host.ts', import.meta.url))],
+  tsconfig: fileURLToPath(new URL('../cli-gui/tsconfig.json', import.meta.url)),
   outfile: fileURLToPath(new URL('../src-tauri/resources/cli-gui/host.mjs', import.meta.url)),
   bundle: true, platform: 'node', target: 'node22', format: 'esm', legalComments: 'linked',
   metafile: true,

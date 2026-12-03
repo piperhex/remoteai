@@ -16,6 +16,7 @@ const output = resolve(root, 'apps/desktop/src-tauri/resources/desktop-service')
 
 export function bundleDesktopService({ write = true, metafile = false } = {}) {
   return build({ entryPoints: [resolve(root, 'apps/desktop/service/host.ts')],
+    tsconfig: resolve(root, 'apps/desktop/service/tsconfig.json'),
     outfile: resolve(output, 'host.mjs'), bundle: true, platform: 'node', target: 'node24', format: 'esm',
     legalComments: 'linked', alias: { '@tauri-apps/api/core': resolve(root, 'apps/desktop/service/rpc.ts') },
     write, metafile });

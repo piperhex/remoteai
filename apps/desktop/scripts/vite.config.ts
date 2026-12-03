@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { workspaceI18nAlias } from './workspaceI18nAlias';
 import { imageEditorPlugin } from '../../../shared/chat/imageEditorPlugin';
 import { fontSizePlugin } from '../../../shared/appearance/fontSizePlugin';
 import { pdfAssetsPlugin } from '../../../shared/file-preview/pdfAssetsPlugin';
@@ -9,7 +10,7 @@ export default defineConfig({
   plugins: [react(), imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,
-  resolve: { dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs', '@remoteai/i18n'] },
+  resolve: { alias: [workspaceI18nAlias], dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs'] },
   optimizeDeps: { include: ['pdfjs-dist/legacy/build/pdf.mjs'] },
   server: {
     // Cargo artifacts and test output are not frontend inputs. Avoid expensive
