@@ -145,10 +145,11 @@ test('mosaic stays aligned with the original after expanding the top and left', 
     await tools.getByRole('button', { name: '马赛克', exact: true }).click();
     const bounds = (await tools.locator('canvas').boundingBox())!;
     const size = await snapshot(page);
-    const scale = bounds.width / size.width;
-    await page.mouse.move(bounds.x + (offset.x + 180) * scale, bounds.y + (offset.y + 200) * scale);
+    const scaleX = bounds.width / size.width;
+    const y = bounds.y + (offset.y + 200) * bounds.height / size.height;
+    await page.mouse.move(bounds.x + (offset.x + 180) * scaleX, y);
     await page.mouse.down();
-    await page.mouse.move(bounds.x + (offset.x + 220) * scale, bounds.y + (offset.y + 200) * scale, { steps: 10 });
+    await page.mouse.move(bounds.x + (offset.x + 220) * scaleX, y, { steps: 10 });
     await page.mouse.up();
   };
   const original = await snapshot(page);
