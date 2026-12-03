@@ -1,5 +1,7 @@
+@import (reference) "../../../../../../shared/chat/threadScrollbar.less";
+
 .notificationPanel {
-  width: min(380px, calc(100vw - 32px));
+  width: min(400px, calc(100vw - 16px));
   color: var(--ink);
 }
 
@@ -8,7 +10,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 4px 4px 12px;
+  padding: 4px 16px 12px;
   border-bottom: 1px solid var(--line);
 
   strong {
@@ -21,13 +23,15 @@
   }
 }
 
-.notificationList {
+:global(:root[data-theme]) .notificationPanel .notificationList {
+  .thread-scrollbar(var(--muted));
   max-height: min(520px, calc(100vh - 120px));
   overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
 
 .notificationItem {
-  padding: 15px 4px;
+  padding: 15px 16px;
   border-bottom: 1px solid var(--line);
 
   &:last-child {

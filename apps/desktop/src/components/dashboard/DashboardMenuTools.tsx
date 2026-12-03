@@ -141,6 +141,7 @@ export function DashboardMenuTools(options: DashboardMenuToolsProps) {
         </Tooltip>
       )}
       <Popover placement="bottomRight" trigger="click" open={cloudContent.notificationsOpen}
+        styles={{ body: { paddingInline: 0 } }}
         content={<NotificationPanel language={language} notifications={cloudContent.notifications}
           onOpenLink={actions.openNotificationLink} t={t} />}
         onOpenChange={(open) => {
