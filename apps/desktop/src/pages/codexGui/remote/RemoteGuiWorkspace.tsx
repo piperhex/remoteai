@@ -30,6 +30,8 @@ import { RemoteUserMessage } from './RemoteUserMessage';
 import { RemoteConversationSync } from './RemoteConversationSync';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 import { uiText } from '../../../../../../shared/localization/uiText';
+import { RemotePetGate } from '../../../taskPet/PetGate';
+import type { ThreadNavigation } from '../useNotificationNavigation';
 
 const TerminalPanel = lazy(() => import('../../../../../../shared/terminal/views/TerminalPanel'));
 const nativeFileDrop = { subscribe: subscribeFileDrop, readFiles: readDroppedFiles };
@@ -39,6 +41,7 @@ export default function RemoteGuiWorkspace(props: {
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
+  taskRequest?: ThreadNavigation;
 }) {
   const { active, identity, device, computers } = props;
   const [syncing, setSyncing] = useState(false);
@@ -70,9 +73,11 @@ export default function RemoteGuiWorkspace(props: {
     data-dream-skin={skinStyle ? 'true' : undefined} style={skinStyle}
     aria-label={uiText("client.agentHub.workspace", { device: device.name })}>
     <ConfigProvider getPopupContainer={popupContainer}>
+    <RemotePetGate identity={identity} device={device} state={chat.state} controller={chat.controller} />
     <TerminalWorkspaceProvider panel={terminal}>
     <RemoteFileEnvironment controller={chat.controller} ready={chat.state.ready} threadId={chat.state.selected?.id ?? null}>
     <ConnectedChat acceptBrowserAnnotation={props.acceptBrowserAnnotation} chat={chat} active={active} device={device} devices={computers.devices} email="" desktopDiffs
+      requestedThread={props.taskRequest?.deviceId === device.deviceId ? props.taskRequest : undefined}
       workspacePage={syncing ? { title: uiText('client.workspaceSettings.conversationSync'),
         onClose: () => setSyncing(false),
         content: <RemoteConversationSync identity={identity} devices={computers.devices} device={device} active={active}

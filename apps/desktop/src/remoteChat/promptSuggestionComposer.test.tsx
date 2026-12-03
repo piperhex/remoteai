@@ -17,7 +17,7 @@ let host: HTMLDivElement;
 let root: Root;
 let props: ComposerProps;
 
-beforeEach(async () => {
+beforeEach(async ({ task }) => {
   localStorage.clear();
   vi.useFakeTimers(); vi.clearAllMocks(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: false,
@@ -39,7 +39,7 @@ beforeEach(async () => {
     settingsBusy: false, settingsError: '', updateSettings: vi.fn(), refreshModels: vi.fn(), active: true, ready: true,
     sending: false, running: false, threadId: 'current', send: vi.fn().mockResolvedValue(true), interrupt: vi.fn() };
   props.suggestions = { enabled: true,
-    target: { threadId: 'current', sourceTurnId: 'turn', model: 'astra', effort: 'low' },
+    target: { threadId: 'current', sourceTurnId: task.id, model: 'astra', effort: 'low' },
     request: vi.fn().mockResolvedValue({ suggestion: '按这个方案实现' }) };
   await render();
 });

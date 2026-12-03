@@ -206,6 +206,10 @@ wss.on('connection', (socket, request) => {
         if (blockMobileConnections) { socket.close(4004, 'Emulator unavailable test'); return; }
         if (initialRelayIssue) socket.send(JSON.stringify(relayIssueFrame(initialRelayIssue)));
       }
+      // Keep the single emulated host while preserving the selected device for per-peer usage responses.
+      if (frame.role === 'mobile') {
+        frame.clientInfo = { ...frame.clientInfo, fixtureDeviceId: frame.deviceId };
+      }
       session.join(socket, { role: frame.role, deviceId: 'computer', ownerId: profile.id,
         expiresAt: Date.now() + 3600_000 }, frame, []);
     } else {
