@@ -29,6 +29,7 @@
     "test:hosted-credentials": "node scripts/test-hosted-credentials.mjs"
   },
   "dependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
     "@codemirror/autocomplete": "^6.20.4",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/lang-json": "^6.0.2",
@@ -59,6 +60,7 @@
     "antd-mobile": "^5.41.1",
     "base64-js": "1.5.1",
     "dayjs": "^1.11.21",
+    "docx-preview": "0.4.1",
     "echarts": "^6.1.0",
     "es-module-lexer": "^2.3.0",
     "html2canvas": "^1.4.1",

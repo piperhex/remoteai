@@ -3,9 +3,10 @@ import react from "@vitejs/plugin-react";
 import { imageEditorPlugin } from '../../../shared/chat/imageEditorPlugin';
 import { fontSizePlugin } from '../../../shared/appearance/fontSizePlugin';
 import { pdfAssetsPlugin } from '../../../shared/file-preview/pdfAssetsPlugin';
+import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAssetsPlugin';
 
 export default defineConfig({
-  plugins: [react(), imageEditorPlugin(), pdfAssetsPlugin()],
+  plugins: [react(), imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,
   resolve: { dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs', '@remoteai/i18n'] },

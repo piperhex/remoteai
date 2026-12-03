@@ -191,7 +191,7 @@ fn snapshot(path: &Path) -> Result<Document> {
             "data:{mime};base64,{}",
             STANDARD.encode(&scan.inline)
         ));
-    } else if scan.text && !is_pdf(path) {
+    } else if scan.text && !is_read_only_document(path) {
         document.kind = "text";
         document.chunked = scan.size > INLINE_BYTES as u64;
         if !document.chunked {
@@ -215,10 +215,14 @@ fn image_mime(path: &Path) -> Option<&'static str> {
     }
 }
 
-fn is_pdf(path: &Path) -> bool {
+fn is_read_only_document(path: &Path) -> bool {
     path.extension()
         .and_then(|extension| extension.to_str())
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("pdf"))
+        .is_some_and(|extension| {
+            ["pdf", "docx", "pptx"]
+                .iter()
+                .any(|suffix| extension.eq_ignore_ascii_case(suffix))
+        })
 }
 
 fn save(request: Save) -> Result<Document> {

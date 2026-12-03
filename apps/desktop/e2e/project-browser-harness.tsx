@@ -1,3 +1,4 @@
+import { TerminalLaunchContext } from '../../../shared/terminal/TerminalLaunchContext';
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
@@ -78,7 +79,10 @@ function App() {
     <ProjectBrowser client={client.projectBrowser} cwd={project} connected={connected} t={displayText}
       host={fixtureHost} onClose={() => {}} preferences={{ delay: 0, change: () => {} }} />
   </div>;
-  return <ApplicationTypography><ConfigProvider theme={{ token: { colorPrimary: DEFAULT_THEME_COLOR }, algorithm: [
+  // Chat refreshes can replace a host callback while the document stays open.
+  const launchTerminal = params.has('refreshHost')
+    ? (path: string) => { browserActions.push({ path, action: 'terminal' }); } : undefined;
+  return <TerminalLaunchContext.Provider value={launchTerminal}><ApplicationTypography><ConfigProvider theme={{ token: { colorPrimary: DEFAULT_THEME_COLOR }, algorithm: [
     isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     ...(mode === 'web' || mode === 'mobile' ? [] : [theme.compactAlgorithm]),
   ] }}>
@@ -102,6 +106,6 @@ function App() {
         </div>
       </Workspace></ChatFileReferencesProvider>
     </div>
-  </ConfigProvider></ApplicationTypography>;
+  </ConfigProvider></ApplicationTypography></TerminalLaunchContext.Provider>;
 }
 createRoot(document.getElementById('root')!).render(<App />);

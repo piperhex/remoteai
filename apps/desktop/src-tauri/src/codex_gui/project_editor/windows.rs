@@ -254,7 +254,7 @@ fn read_view(target: &Target, view: &View, request: &Request) -> Result<Document
         let metadata = fs::metadata(&view.path).map_err(|_| GuiError::FileRead)?;
         if metadata.len() <= INLINE_BYTES as u64
             || image_mime(&view.path).is_some()
-            || is_pdf(&view.path)
+            || is_read_only_document(&view.path)
         {
             return snapshot(&view.path);
         }
