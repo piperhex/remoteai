@@ -18,7 +18,7 @@ const MAX_SESSIONS: usize = 128;
 
 struct HostedSession {
     scope: Arc<server::Scope>,
-    last_used: Instant,
+    expires_at: Instant,
 }
 
 #[derive(Default)]
@@ -26,8 +26,8 @@ pub(super) struct HostedSessions(HashMap<String, HostedSession>);
 
 impl HostedSessions {
     fn prune(&mut self) {
-        self.0
-            .retain(|_, session| session.last_used.elapsed() < IDLE_TIMEOUT);
+        let now = Instant::now();
+        self.0.retain(|_, session| now < session.expires_at);
     }
 
     fn insert(&mut self, id: String, scope: server::Scope) {
@@ -36,7 +36,7 @@ impl HostedSessions {
             if let Some(oldest) = self
                 .0
                 .iter()
-                .min_by_key(|(_, session)| session.last_used)
+                .min_by_key(|(_, session)| session.expires_at)
                 .map(|(id, _)| id.clone())
             {
                 self.0.remove(&oldest);
@@ -46,7 +46,7 @@ impl HostedSessions {
             id,
             HostedSession {
                 scope: Arc::new(scope),
-                last_used: Instant::now(),
+                expires_at: Instant::now() + IDLE_TIMEOUT,
             },
         );
     }
@@ -55,7 +55,7 @@ impl HostedSessions {
         self.prune();
         let (id, _) = url.strip_prefix(PATH_PREFIX)?.split_once('/')?;
         let session = self.0.get_mut(id)?;
-        session.last_used = Instant::now();
+        session.expires_at = Instant::now() + IDLE_TIMEOUT;
         Some(Arc::clone(&session.scope))
     }
 }

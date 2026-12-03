@@ -27,7 +27,7 @@ enum DropError {
 struct Source {
     file: File,
     size: u64,
-    touched: Instant,
+    expires_at: Instant,
 }
 
 #[derive(Default, Clone)]
@@ -95,7 +95,7 @@ fn open_file(path: PathBuf) -> Result<(FileInfo, Source), DropError> {
         Source {
             file,
             size: metadata.len(),
-            touched: Instant::now(),
+            expires_at: Instant::now() + IDLE_LIFETIME,
         },
     ))
 }
@@ -104,7 +104,8 @@ impl SshDropState {
     fn perform(&self, request: Request) -> Result<Reply, DropError> {
         // This service is only invoked from the blocking pool; no UI/async thread waits for its lock.
         let mut sources = self.0.lock().map_err(|_| DropError::Read)?;
-        sources.retain(|_, source| source.touched.elapsed() <= IDLE_LIFETIME);
+        let now = Instant::now();
+        sources.retain(|_, source| now <= source.expires_at);
         match request {
             Request::Open { paths } => {
                 if paths.is_empty() || paths.len() + sources.len() > MAX_HANDLES {
@@ -157,7 +158,7 @@ fn read_chunk(source: &mut Source, offset: u64, length: usize) -> Result<Reply, 
         .file
         .read_exact(&mut bytes)
         .map_err(|_| DropError::Read)?;
-    source.touched = Instant::now();
+    source.expires_at = Instant::now() + IDLE_LIFETIME;
     Ok(Reply::Data {
         data: STANDARD.encode(bytes),
     })

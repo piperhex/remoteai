@@ -66,7 +66,7 @@ fn stale_handles_cannot_be_read() {
     let path = root.path().join("empty");
     std::fs::write(&path, []).unwrap();
     let (info, mut source) = open_file(path).unwrap();
-    source.touched = Instant::now() - IDLE_LIFETIME - Duration::from_secs(1);
+    source.expires_at = Instant::now() - Duration::from_secs(1);
     let state = SshDropState::default();
     state.0.lock().unwrap().insert(info.token.clone(), source);
     assert!(state

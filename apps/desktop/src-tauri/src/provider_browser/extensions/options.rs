@@ -1,6 +1,9 @@
 //! Resolve extension-origin documents against the installed, application-owned package.
+#[cfg(any(windows, test))]
 use super::{manifest, Error, Result};
+#[cfg(any(windows, test))]
 use percent_encoding::percent_decode_str;
+#[cfg(any(windows, test))]
 use std::path::Path;
 use url::{Position, Url};
 
@@ -22,6 +25,7 @@ pub(super) fn index_installed(root: &Path, catalog: &mut super::Catalog) -> Resu
 }
 
 /// The immutable package is also the source for installations predating options-page support.
+#[cfg(any(windows, test))]
 pub(super) fn declared(root: &Path, id: &str) -> Option<Url> {
     let document = manifest::document(root).ok()?;
     let relative = document["options_ui"]["page"]
@@ -53,6 +57,7 @@ pub(super) fn owns(id: &str, url: &Url) -> bool {
         && url.port().is_none()
 }
 
+#[cfg(any(windows, test))]
 pub(super) fn package_page(root: &Path, id: &str, url: &Url) -> Result<()> {
     if !owns(id, url) {
         return Err(Error::Invalid);

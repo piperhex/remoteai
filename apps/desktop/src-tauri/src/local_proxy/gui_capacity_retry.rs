@@ -13,9 +13,9 @@ pub(super) fn attach(
     let Some(session) = session else {
         return payload;
     };
-    if !super::is_event_stream(payload.content_type.as_deref())
-        && !(payload.content_type.is_none() && session.expects_event_stream)
-    {
+    let event_stream = super::is_event_stream(payload.content_type.as_deref())
+        || (payload.content_type.is_none() && session.expects_event_stream);
+    if !event_stream {
         return payload;
     }
     let scope = (session.session_id().to_owned(), session.request_id());

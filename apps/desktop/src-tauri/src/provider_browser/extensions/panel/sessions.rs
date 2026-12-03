@@ -6,6 +6,7 @@ use tauri::{AppHandle, Manager};
 struct Surfaces(Mutex<HashMap<String, Owner>>);
 
 struct Owner {
+    #[cfg(windows)]
     extension: String,
     popup: bool,
     focus_on_show: bool,
@@ -15,6 +16,7 @@ pub(super) fn remember(app: &AppHandle, label: String, page: &Page) -> Result<()
     if page.address.scheme() != "chrome-extension" {
         return Ok(());
     }
+    #[cfg(windows)]
     let extension = page.address.host_str().ok_or(Error::Invalid)?.to_owned();
     if app.try_state::<Surfaces>().is_none() {
         app.manage(Surfaces::default());
@@ -23,6 +25,7 @@ pub(super) fn remember(app: &AppHandle, label: String, page: &Page) -> Result<()
     state.0.lock().map_err(|_| Error::Engine)?.insert(
         label,
         Owner {
+            #[cfg(windows)]
             extension,
             popup: page.is_popup(),
             focus_on_show: page.is_popup(),

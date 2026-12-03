@@ -3,7 +3,11 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const desktop = fileURLToPath(new URL('../apps/desktop/', import.meta.url));
-const nodeTests = ['src/pages/codexConfig/schema.test.mjs', 'scripts/cli-gui-acp-process.test.mjs'];
+const nodeTests = [
+  'src/pages/codexConfig/schema.test.mjs',
+  'scripts/cli-gui-acp-process.test.mjs',
+  'scripts/browser-extension-popup-context.test.mjs',
+];
 
 export function behaviorTestArguments(changes) {
   const args = ['run', '--config', 'scripts/vitest.config.ts',

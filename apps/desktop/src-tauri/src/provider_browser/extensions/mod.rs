@@ -5,7 +5,6 @@ mod actions;
 mod chrome;
 mod manifest;
 mod market;
-#[cfg(any(windows, test))]
 mod options;
 mod package;
 pub(crate) mod panel;

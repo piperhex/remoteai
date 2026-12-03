@@ -160,7 +160,7 @@ fn open(app: &AppHandle, session: &str, page: &page::Page) -> Result<()> {
     } else {
         (380, 700)
     };
-    let browser = owner
+    let _browser = owner
         .window()
         .add_child(
             page.builder(builder),
@@ -169,8 +169,8 @@ fn open(app: &AppHandle, session: &str, page: &page::Page) -> Result<()> {
         )
         .map_err(|_| Error::Engine)?;
     #[cfg(windows)]
-    if let Err(error) = events::install(&browser, session, page) {
-        browser.close().map_err(|_| Error::Engine)?;
+    if let Err(error) = events::install(&_browser, session, page) {
+        _browser.close().map_err(|_| Error::Engine)?;
         return Err(error);
     }
     sessions::remember(app, label, page)?;
