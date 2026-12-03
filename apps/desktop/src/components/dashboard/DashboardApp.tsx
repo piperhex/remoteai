@@ -139,7 +139,8 @@ import { WindowControls } from "../WindowControls";
 import { GuiWorkspace } from "../../pages/codexGui/GuiWorkspace";
 import { CozeTab } from "../../pages/coze/CozeTab";
 import cozeStyles from "../../pages/coze/CozePage.module.less";
-import { useNotificationNavigation } from "../../pages/codexGui/useNotificationNavigation";
+import { useNotificationNavigation, type ThreadNavigation } from "../../pages/codexGui/useNotificationNavigation";
+import { PetGate } from '../../taskPet/PetGate';
 import { useGuiTheme } from "../../pages/codexGui/guiTheme";
 import { RemoteAssistance } from '../../remoteAssistance/RemoteAssistance';
 import { assistanceStore } from '../../remoteAssistance/store';
@@ -298,7 +299,9 @@ export function DashboardApp() {
   const [page, setPage] = useState<DashboardPage>("codexGui");
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
-  const notificationTarget = useNotificationNavigation(() => setPage("codexGui"));
+  const petRequestNumber = useRef(0);
+  const [petRequest, setPetRequest] = useState<ThreadNavigation>();
+  const notificationTarget = useNotificationNavigation(() => setPage("codexGui"), petRequest);
   const [diagnosticsTab, setDiagnosticsTab] = useState<LogDiagnosticsTab>("errorLogs");
   const openProxySessions = () => {
     setDiagnosticsTab("proxySessions");
@@ -1781,6 +1784,10 @@ export function DashboardApp() {
         </main>
 
         <HelpAssistant language={language} page={page} onOpenCodex={() => setPage("codexGui")} />
+        <PetGate language={language} onOpen={target => setPetRequest({
+          ...target, requestId: `task-pet-${++petRequestNumber.current}`,
+        })}
+          onError={() => notify(t('companionPet.windowError'))} />
 
         {showLogin && loginSource === "antigravity" && <AntigravityAccountModal transport={localAntigravityAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {

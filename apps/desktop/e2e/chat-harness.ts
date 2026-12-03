@@ -10,6 +10,7 @@ import { changeDemoComposer } from './demo-composer';
 import { demoSkillsDelay, setDemoSkills } from './demo-skills';
 import { downloadFixture, fileDownloadResponse } from './file-download-fixture';
 import { setChatConnectionMode } from '../../../shared/remote-chat/policy';
+import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/client/historyReader';
 
 const query = new URLSearchParams(location.search);
 const desktopFixture = query.has('remote-desktop') ? import('../../web/e2e/remote-desktop-fixture') : undefined;
@@ -58,6 +59,7 @@ async function receive({ data }: MessageEvent<string>) {
   const frame = parseMessage(data);
   if (frame.type === 'registered') { document.querySelector('#status')!.textContent = 'registered'; return; }
   if (frame.type === 'paired' || frame.type === 'peer-open') {
+    const fixtureDeviceId = (frame.clientInfo as { fixtureDeviceId?: string } | undefined)?.fixtureDeviceId;
     const sessionLink: ChatLink = new ChatLink({ sessionId: String(frame.sessionId), desktop, secret: keys.secret,
       transportVersion: Number(frame.transportVersion),
       publicKey: desktop ? String(frame.publicKey) : undefined, iceServers: frame.iceServers as IceServer[],
@@ -90,10 +92,13 @@ async function receive({ data }: MessageEvent<string>) {
               ? { kind: 'response', id: message.id, error: '当前手机端暂不支持此操作。' }
               : { kind: 'response', id: message.id,
                 data: query.has('download') ? fileDownloadResponse(message.body)
-                  : query.has('demo') ? structuredClone(demoResponse(message, broadcastLink)) : message.body };
-          } catch {
+                  : query.has('demo') ? structuredClone(demoResponse(message, broadcastLink, fixtureDeviceId))
+                    : message.body };
+          } catch (error) {
             // Match the desktop boundary: a failed operation must not tear down the encrypted connection.
-            response = { kind: 'response', id: message.id, error: '暂时无法完成此操作，请重试。' };
+            response = { kind: 'response', id: message.id,
+              error: error instanceof Error && error.message === UNSUPPORTED_OPERATION
+                ? UNSUPPORTED_OPERATION : '暂时无法完成此操作，请重试。' };
           }
           if ((message.body as { operation?: string })?.operation !== 'fileRead') requests.set(message.id, response);
         }

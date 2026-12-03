@@ -13,7 +13,7 @@ import { ProxyTransportCard } from "./ProxyTransportCard";
 import { ResponseHeaderTimeoutCard } from "./ResponseHeaderTimeoutCard";
 import { DurationTimePicker } from "./DurationTimePicker";
 import type { SettingsPageProps } from "./types";
-import { PetDockSettingsCard } from "./PetDockSettingsCard";
+import { QuotaDisplaySettingsCard } from "./QuotaDisplaySettingsCard";
 import { QuotaWindowSyncCard } from "./QuotaWindowSyncCard";
 
 function TokenUsageCard({ settings }: { settings: SettingsPageProps }) {
@@ -220,9 +220,9 @@ function AutoDisableStatusCodesCard({ settings }: { settings: SettingsPageProps 
 export function UsageSettingsCards({ settings }: { settings: SettingsPageProps }) {
   return (
     <>
-      <PetDockSettingsCard t={settings.t} />
       <CodexUsageSummaryCard settings={settings} />
       <TokenUsageCard settings={settings} />
+      <QuotaDisplaySettingsCard t={settings.t} />
       <QuotaWindowSyncCard t={settings.t} />
       <Upstream429RetryCard settings={settings} />
       <SseIdleTimeoutCard settings={settings} />

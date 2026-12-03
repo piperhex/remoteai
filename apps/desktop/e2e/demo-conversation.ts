@@ -28,6 +28,8 @@ import { configureDownloadFixture, demoDownloads, seedDownloads } from './demo-d
 import { CHAT_PROTOCOL_VERSION } from '../../../shared/remote-chat/handshake';
 import { updateThread } from '../../../shared/remote-chat/client/events';
 import { demoConversationSync } from './demo-conversation-sync';
+import { PET_USAGE_READ, PET_USAGE_REFRESH, type PetUsageSnapshot } from '../../../shared/companionPet/usage';
+import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/client/historyReader';
 
 type DemoLink = Pick<ChatLink, 'send'>;
 
@@ -78,7 +80,7 @@ export async function emitDemoEvent(event: GuiEvent, link: DemoLink): Promise<vo
   await link.send({ kind: 'event', event });
 }
 
-export function demoResponse(request: RpcRequest, link: DemoLink): unknown {
+export function demoResponse(request: RpcRequest, link: DemoLink, petUsageDeviceId?: string): unknown {
   sidebarLink = link;
   if (request.method === 'connect') {
     const events = [...approvals.values()].map(({ event }) => event);
@@ -87,6 +89,18 @@ export function demoResponse(request: RpcRequest, link: DemoLink): unknown {
       : { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
+  if (input.operation === 'petReplyRead' || input.operation === 'petReplySend') {
+    operations.push({ ...input, method: request.method, deviceId: petUsageDeviceId });
+    return input.operation === 'petReplyRead' ? { turnId: input.turnId, text: '展开龙娘的用量详情我看看' } : true;
+  }
+  if (input.operation === PET_USAGE_READ || input.operation === PET_USAGE_REFRESH) {
+    operations.push({ ...input, method: request.method, deviceId: petUsageDeviceId });
+    if (petUsageDeviceId === 'laptop') throw new Error(UNSUPPORTED_OPERATION);
+    const now = Math.floor(Date.now() / 1000);
+    return { kind: 'quota', primary: { remaining: input.operation === PET_USAGE_REFRESH ? 63 : 61,
+      resetsAt: now + 3600, minutes: 300 }, secondary: { remaining: 42, resetsAt: now + 86400, minutes: 10080 },
+      credits: 2 } satisfies PetUsageSnapshot;
+  }
   operations.push({ ...input, method: request.method });
   if (input.operation === 'conversationSync') {
     return demoConversationSync(input.request);

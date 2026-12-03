@@ -65,7 +65,6 @@ mod oauth;
 mod official_models;
 mod official_plugins;
 mod open_code;
-mod pet_dock;
 mod platform;
 mod port_mapping;
 mod preset_provider;
@@ -90,6 +89,7 @@ mod storage;
 mod storage_cleanup;
 mod system_proxy;
 mod system_tray;
+mod task_pet;
 mod third_party_apps;
 mod totp_qr;
 mod update_peers;
@@ -278,7 +278,6 @@ pub fn run() {
                     codex_gui::notification_navigation::handle_url(&import_app, &url);
                 }
             });
-            pet_dock::setup(app.handle().clone());
             if !launch_options.headless {
                 dream_skin::start_background_updates();
                 if let Err(error) = codex_runtime::setup(app.handle()) {
@@ -349,6 +348,7 @@ pub fn run() {
                     let _ = window.destroy();
                 }
             }
+            task_pet::handle_close(window, event);
             if window.label() == web_session_login::WINDOW_LABEL {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
@@ -760,9 +760,10 @@ pub fn run() {
             floating_bubble::set_floating_bubble,
             quota_display::get_quota_display_status,
             quota_display::set_quota_display_all_accounts,
-            pet_dock::get_pet_dock_status,
-            pet_dock::set_pet_dock_enabled,
-            pet_dock::set_pet_dock_labels_visible,
+            task_pet::set_task_pet_open,
+            task_pet::resize_task_pet_window,
+            task_pet::drag_task_pet_window,
+            task_pet::focus_task_pet_main,
             floating_bubble::set_privacy_mode,
             floating_bubble::set_hide_account_notes,
             floating_bubble::set_show_usage_network_errors,
