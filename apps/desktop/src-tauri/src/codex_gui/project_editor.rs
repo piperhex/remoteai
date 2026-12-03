@@ -21,6 +21,7 @@ pub(super) mod locks;
 mod stream;
 mod transfer;
 mod windows;
+mod workbook;
 
 #[derive(Debug, Deserialize, Clone)]
 pub(crate) struct Target {
@@ -58,8 +59,24 @@ struct Document {
     window: Option<windows::Window>,
 }
 
-pub(super) async fn read(target: Target) -> Result<GuiResponse> {
+#[derive(Debug, Deserialize)]
+pub(crate) struct ReadRequest {
+    #[serde(flatten)]
+    target: Target,
+    #[serde(default)]
+    workbook: bool,
+}
+
+pub(super) async fn read(request: ReadRequest) -> Result<GuiResponse> {
     tauri::async_runtime::spawn_blocking(move || {
+        let target = request.target;
+        if request.workbook
+            && workbook::is_xlsx(Path::new(&target.path))
+            && target.chunk.is_none()
+            && !target.window.as_ref().is_some_and(|window| window.cancel)
+        {
+            return workbook::read(&target);
+        }
         if target.window.is_some() {
             return windows::read(target);
         }
@@ -77,8 +94,22 @@ pub(super) async fn read(target: Target) -> Result<GuiResponse> {
     .map_err(|_| GuiError::FileRead)?
 }
 
-pub(super) async fn write(request: Save) -> Result<GuiResponse> {
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum WriteRequest {
+    Workbook(workbook::Patch),
+    Text(Save),
+}
+
+pub(super) async fn write(request: WriteRequest) -> Result<GuiResponse> {
     tauri::async_runtime::spawn_blocking(move || {
+        let request = match request {
+            WriteRequest::Workbook(patch) => return workbook::save(patch),
+            WriteRequest::Text(request) => request,
+        };
+        if workbook::is_xlsx(Path::new(&request.target.path)) {
+            return Err(GuiError::ProjectFileWrite);
+        }
         if request.target.window.is_some() {
             windows::save(request)
         } else if request.upload.is_some() {
@@ -133,6 +164,11 @@ fn snapshot(path: &Path) -> Result<Document> {
         chunked: false,
         window: None,
     };
+    // A text or chunk-upload request may reach the canonical workbook through a differently named link.
+    if workbook::is_xlsx(path) {
+        document.kind = "binary";
+        return Ok(document);
+    }
     if metadata.len() > IMAGE_PREVIEW_BYTES as u64 && image_mime(path).is_some() {
         return Ok(document);
     }

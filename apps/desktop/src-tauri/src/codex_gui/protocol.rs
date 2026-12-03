@@ -45,9 +45,9 @@ pub(crate) enum GuiRequest {
         max_bytes: Option<u64>,
     },
     ProjectFiles(super::project_files::ProjectFilesRequest),
-    ProjectFileRead(super::project_editor::Target),
+    ProjectFileRead(super::project_editor::ReadRequest),
     ProjectFileBlame(super::project_editor::blame::Request),
-    ProjectFileWrite(super::project_editor::Save),
+    ProjectFileWrite(super::project_editor::WriteRequest),
     ProjectEntryAction(super::project_entries::Request),
     ProjectDirectories {
         directory: String,

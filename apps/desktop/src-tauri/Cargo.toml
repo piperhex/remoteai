@@ -95,6 +95,7 @@ tungstenite = { version = "0.28", default-features = false, features = ["handsha
 url = "2"
 uuid = { version = "1", features = ["v4", "serde"] }
 zip = { version = "2", default-features = false, features = ["deflate"] }
+roxmltree = "0.21"
 zstd = "0.13"
 xcap = "=0.9.8"
 rusqlite = { version = "0.32.1", default-features = false, features = ["bundled", "functions", "backup", "blob"] }

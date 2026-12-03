@@ -26,7 +26,7 @@ pub(super) struct Request {
     #[serde(default)]
     open: bool,
     #[serde(default)]
-    cancel: bool,
+    pub(super) cancel: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -193,7 +193,7 @@ fn capture_file(path: &Path, cancelled: &AtomicBool) -> Result<Captured> {
     let scan = stream::scan(&mut source, Some(&mut file), 0, Some(cancelled))?;
     stream::unchanged(path, &before)?;
     // Binary files need metadata for the media preview, never an editable UTF-8 window.
-    if !scan.text {
+    if !scan.text || workbook::is_xlsx(path) {
         return Ok(Captured::Binary(Document {
             path: execution_path(path),
             kind: "binary",

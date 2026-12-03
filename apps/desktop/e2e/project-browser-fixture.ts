@@ -39,6 +39,7 @@ export function seedLargeText(atThreshold = false) {
 }
 
 function writeText(request: Extract<ProjectBrowserRequest, { operation: 'projectFileWrite' }>) {
+  if ('edits' in request) throw new Error('Workbook edits require the project editor service');
   if ('text' in request) {
     if (!request.window) return request.text;
     const original = utf8ToBytes(documents[request.path.replace(request.cwd + '/', '')] ?? '');
