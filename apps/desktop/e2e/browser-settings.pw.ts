@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, true]) {
   test(`${mode} search engine ${enlarged ? 'dark enlarged narrow' : 'light default wide'}`, async ({ page }, info) => {
@@ -23,12 +23,12 @@ for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, tr
     for (const [name, engine, host] of [['百度', 'baidu', 'www.baidu.com'], ['必应', 'bing', 'www.bing.com'],
       ['DuckDuckGo', 'duckduckgo', 'duckduckgo.com']]) {
       await settings.click();
-      await page.locator('.browser-bookmark-settings-popup .ant-select-selector').click();
+      await page.getByRole('button', { name: /默认搜索引擎/ }).click({ position: { x: 14, y: 12 } });
       if (engine === 'baidu') await page.screenshot({
         path: info.outputPath(`${mode}-${enlarged ? 'dark-20px' : 'light-14px'}-options.png`), animations: 'disabled',
       });
-      await page.getByTitle(name, { exact: true }).last().click();
-      await expect(page.locator('.browser-bookmark-settings-popup .ant-select-dropdown:visible')).toHaveCount(0);
+      await page.getByRole('menuitem', { name, exact: true }).click();
+      await expect(page.getByRole('menuitem', { name, exact: true })).toBeHidden();
       expect(await page.evaluate(() => localStorage.getItem('remoteai:browser-search-engine'))).toBe(engine);
       await page.screenshot({ path: info.outputPath(`${mode}-${enlarged ? 'dark-20px' : 'light-14px'}-${engine}.png`),
         animations: 'disabled' });
@@ -44,6 +44,80 @@ for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, tr
     await address.fill('http://127.0.0.1:18306'); await address.press('Enter');
     await expect(address).toHaveValue('http://127.0.0.1:18306/');
   });
+}
+
+for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, true]) {
+  test(`${mode} manages custom search engines ${enlarged ? 'dark narrow' : 'light wide'}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: enlarged ? 1000 : 1440, height: 900 });
+    const entry = `/e2e/browser-bookmarks-harness.html?mode=${mode}${enlarged ? '&dark=1&font=20' : ''}`;
+    await page.route('https://search.example.test/**', route => route.fulfill({ body: 'Search results' }));
+    await page.goto(entry, { waitUntil: 'domcontentloaded' });
+    const settings = page.getByRole('button', { name: '浏览器设置', exact: true });
+    const row = page.getByRole('button', { name: /默认搜索引擎/ });
+    const manage = page.getByRole('menuitem', { name: '搜索引擎管理' });
+    const section = page.getByRole('region', { name: '搜索引擎管理' });
+    const screenshot = (state: string) => page.screenshot({
+      path: info.outputPath(`${mode}-${enlarged ? 'dark-20px' : 'light-14px'}-${state}.png`), animations: 'disabled',
+    });
+    await settings.click();
+    await expect(row).toBeVisible();
+    await expect(page.locator('.browser-bookmark-settings')).not.toContainText('浏览器设置');
+    await screenshot('settings');
+    await row.getByText('默认搜索引擎').click();
+    await expect(page.getByRole('menuitem').last()).toHaveText('搜索引擎管理');
+    await expect(manage).toBeVisible();
+    const menu = page.getByRole('menu').filter({ has: manage });
+    expect(await menu.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+    await screenshot('dropdown');
+    await manage.click();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await expect(section.getByText('内置', { exact: true })).toHaveCount(4);
+    await expect(section.getByRole('button', { name: /删除/ })).toHaveCount(0);
+    expect(await section.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+    await section.getByRole('button', { name: '添加搜索引擎' }).click();
+    await section.getByLabel('名称').fill('Atlas');
+    await section.getByLabel('搜索网址').fill('https://search.example.test/');
+    await section.getByRole('button', { name: '添加搜索引擎' }).click();
+    await expect(section.getByRole('alert')).toBeVisible();
+    await section.getByLabel('搜索网址').fill('https://search.example.test/?query=%s');
+    await screenshot('add');
+    await section.getByRole('button', { name: '添加搜索引擎' }).click();
+    await expect(section.getByRole('button', { name: '删除「Atlas」' })).toBeVisible();
+    await screenshot('manager');
+    await page.getByRole('tab').first().click();
+    await settings.click(); await row.getByText('谷歌').click();
+    await page.getByRole('menuitem', { name: 'Atlas' }).click();
+    await settings.click();
+    const address = page.getByLabel('页面地址', { exact: true });
+    await address.fill('中文 & docs'); await address.press('Enter');
+    await expect(address).toHaveValue(`https://search.example.test/?query=${encodeURIComponent('中文 & docs')}`);
+    await settings.click(); await row.click(); await manage.click();
+    await expect(page.getByRole('tab')).toHaveCount(2);
+    await page.reload(); await settings.click(); await expect(row).toContainText('Atlas');
+    await row.click(); await manage.click(); await section.getByRole('button', { name: '删除「Atlas」' }).click();
+    await expect(section.getByText('Atlas', { exact: true })).toHaveCount(0);
+    await settings.click(); await expect(row).toContainText('谷歌');
+    await page.evaluate(() => {
+      const custom = Array.from({ length: 30 }, (_, i) => ({
+        id: `custom-${i}`, name: `Atlas ${i}`, template: `https://search.example.test/${i}?q=%s`,
+      }));
+      localStorage.setItem('remoteai:browser-search-engine', JSON.stringify({ selected: 'google', custom }));
+    });
+    await page.reload({ waitUntil: 'domcontentloaded' }); await settings.click(); await row.click();
+    await scrollToLastItem(page, menu);
+    await expect(manage).toBeInViewport();
+    await screenshot('dropdown-overflow');
+    await manage.click(); await scrollToLastItem(page, section);
+    await expect(section.getByRole('button', { name: '删除「Atlas 29」' })).toBeInViewport();
+    await screenshot('manager-overflow');
+  });
+}
+
+async function scrollToLastItem(page: Page, viewport: Locator) {
+  expect(await viewport.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect(await viewport.evaluate(el => getComputedStyle(el, '::-webkit-scrollbar').width)).toBe('8px');
+  await viewport.hover(); await page.mouse.wheel(0, 5000);
+  await expect.poll(() => viewport.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop)).toBeLessThan(2);
 }
 
 for (const mode of ['local', 'remote', 'web']) {

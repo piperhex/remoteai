@@ -63,7 +63,33 @@ it('persists the engine, falls back to Google and reports failed storage without
   expect(new SearchPreference(storage).snapshot().engine).toBe('baidu');
   storage.setItem = () => { throw new Error('disk full'); };
   preference.select('bing');
-  expect(preference.snapshot()).toEqual({ engine: 'baidu', saveError: true });
+  expect(preference.snapshot()).toMatchObject({ engine: 'baidu', saveError: true });
   values.set(SEARCH_ENGINE_KEY, 'unknown');
   expect(new SearchPreference(storage).snapshot().engine).toBe('google');
+});
+
+it('persists and removes only custom engines, keeping the selection and encoded search URL consistent', () => {
+  let raw: string | null = 'bing';
+  const storage = { getItem: () => raw, setItem: (_key: string, value: string) => { raw = value; } };
+  const preference = new SearchPreference(storage);
+  for (const template of ['javascript:%s', 'https://%s.example/', 'https://user:pass@example.com/?q=%s',
+    'https://example.com/no-placeholder', 'https:///%s', '/search?q=%s']) {
+    expect(preference.add('Example', template)).toBe(false);
+  }
+  expect(preference.add(' ', 'https://example.com/?q=%s')).toBe(false);
+  expect(preference.add(' Docs ', ' https://example.com/find/%s?a=%s ')).toBe(true);
+  const [docs] = preference.snapshot().custom;
+  expect(docs.name).toBe('Docs');
+  preference.select(docs.id);
+  const restored = new SearchPreference(storage);
+  expect(restored.snapshot().engine).toEqual(docs);
+  const url = browserInput('中文 /?#&', restored.snapshot().engine)!;
+  expect(decodeURIComponent(url.pathname)).toBe('/find/中文 /?#&');
+  expect(url.searchParams.get('a')).toBe('中文 /?#&');
+  expect(url.hash).toBe('');
+  restored.remove('google');
+  expect(restored.snapshot().engine).toEqual(docs);
+  expect(preference.add('Other', 'https://example.com/?q=%s')).toBe(true);
+  restored.remove(docs.id);
+  expect(new SearchPreference(storage).snapshot()).toMatchObject({ engine: 'google', custom: [{ name: 'Other' }] });
 });
