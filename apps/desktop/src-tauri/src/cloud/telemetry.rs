@@ -20,7 +20,7 @@ pub(super) fn read_or_create_installation_state<R: Runtime>(
     let path = installation_state_path(app)?;
     #[cfg(windows)]
     {
-        windows_identity::load(&path)
+        windows_identity::load(&path, &app.config().identifier)
     }
     #[cfg(not(windows))]
     {

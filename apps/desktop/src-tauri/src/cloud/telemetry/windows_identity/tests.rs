@@ -15,6 +15,10 @@ impl RegistryFixture {
             .open_subkey(&self.0)
             .unwrap()
     }
+
+    fn load(&self, path: &Path) -> Result<InstallationState, String> {
+        load_from(path, Some(&self.0))
+    }
 }
 
 impl Drop for RegistryFixture {
@@ -44,7 +48,7 @@ fn migrates_existing_id_and_recovers_it_after_all_application_files_are_removed(
     let id = Uuid::new_v4().to_string();
     write_legacy_file(&path, &id);
 
-    let migrated = load_from(&path, &registry.0).unwrap();
+    let migrated = registry.load(&path).unwrap();
     assert_eq!(migrated.device_id, id);
     assert_eq!(migrated.reported_version.as_deref(), Some("1.0.0"));
     assert_eq!(
@@ -59,7 +63,7 @@ fn migrates_existing_id_and_recovers_it_after_all_application_files_are_removed(
 
     let reinstalled = tempdir().unwrap();
     let path = reinstalled.path().join("installation.json");
-    let recovered = load_from(&path, &registry.0).unwrap();
+    let recovered = registry.load(&path).unwrap();
     assert_eq!(recovered.device_id, id);
     assert!(recovered.reported_at.is_none());
     assert!(recovered.reported_version.is_none());
@@ -74,19 +78,16 @@ fn registry_id_recovers_damaged_files_and_wins_over_a_foreign_backup() {
     let registry = RegistryFixture::new();
     let app_data = tempdir().unwrap();
     let path = app_data.path().join("installation.json");
-    let first = load_from(&path, &registry.0).unwrap();
+    let first = registry.load(&path).unwrap();
     assert_eq!(
         Uuid::parse_str(&first.device_id).unwrap().get_version_num(),
         4
     );
 
     fs::write(&path, b"broken").unwrap();
-    assert_eq!(
-        load_from(&path, &registry.0).unwrap().device_id,
-        first.device_id
-    );
+    assert_eq!(registry.load(&path).unwrap().device_id, first.device_id);
     write_legacy_file(&path, &Uuid::new_v4().to_string());
-    let recovered = load_from(&path, &registry.0).unwrap();
+    let recovered = registry.load(&path).unwrap();
     assert_eq!(recovered.device_id, first.device_id);
     assert!(recovered.reported_version.is_none());
 }
@@ -103,9 +104,9 @@ fn inaccessible_legacy_file_cannot_register_a_new_id() {
         .share_mode(0)
         .open(&path)
         .unwrap();
-    assert!(load_from(&path, &registry.0).is_err());
+    assert!(registry.load(&path).is_err());
     drop(exclusive);
-    assert_eq!(load_from(&path, &registry.0).unwrap().device_id, id);
+    assert_eq!(registry.load(&path).unwrap().device_id, id);
 }
 
 #[test]
@@ -117,13 +118,13 @@ fn a_registry_read_error_leaves_both_stores_untouched_until_retry() {
         .create_subkey(&registry.0)
         .unwrap();
     key.set_value(DEVICE_ID, &42u32).unwrap();
-    assert!(load_from(&path, &registry.0).is_err());
+    assert!(registry.load(&path).is_err());
     assert_eq!(key.get_value::<u32, _>(DEVICE_ID).unwrap(), 42);
     assert!(!path.exists());
 
     let original = Uuid::new_v4().to_string();
     key.set_value(DEVICE_ID, &original).unwrap();
-    assert_eq!(load_from(&path, &registry.0).unwrap().device_id, original);
+    assert_eq!(registry.load(&path).unwrap().device_id, original);
 }
 
 #[test]
@@ -138,7 +139,7 @@ fn simultaneous_first_launches_share_the_persisted_id() {
             .map(|_| {
                 scope.spawn(|| {
                     start.wait();
-                    load_from(&path, &registry.0).unwrap().device_id
+                    registry.load(&path).unwrap().device_id
                 })
             })
             .collect();
@@ -152,4 +153,12 @@ fn simultaneous_first_launches_share_the_persisted_id() {
             ids[0]
         );
     });
+}
+
+#[test]
+fn test_build_rejects_the_desktop_identifier_before_opening_identity_storage() {
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("installation.json");
+    assert!(load(&path, DESKTOP_IDENTIFIER).is_err());
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
 }

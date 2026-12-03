@@ -2,6 +2,16 @@ use super::*;
 use std::io::{Read, Write};
 
 #[test]
+fn mock_logins_keep_a_stable_device_id_per_application_directory() {
+    let first = Fixture::new();
+    let second = Fixture::new();
+    let original = first.credentials().device_id.unwrap();
+    assert_ne!(second.credentials().device_id.unwrap(), original);
+    first.login("another-owner");
+    assert_eq!(first.credentials().device_id.unwrap(), original);
+}
+
+#[test]
 fn rejection_of_old_credentials_does_not_cancel_a_new_login_already_in_progress() {
     let fixture = Fixture::new();
     let old = fixture.request("/protected");

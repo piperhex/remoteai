@@ -6,17 +6,32 @@ use winreg::{
     RegKey,
 };
 
+const DESKTOP_IDENTIFIER: &str = "dev.codex.switch";
+#[cfg(not(test))]
 const REGISTRY_KEY: &str = r"Software\Remote AI\Telemetry";
 const DEVICE_ID: &str = "DeviceId";
 
-pub(super) fn load(path: &Path) -> Result<InstallationState, String> {
-    load_from(path, REGISTRY_KEY)
+pub(super) fn load(path: &Path, identifier: &str) -> Result<InstallationState, String> {
+    // Isolated app profiles (including standalone test harnesses) own only their local file.
+    if identifier.eq_ignore_ascii_case(DESKTOP_IDENTIFIER) {
+        #[cfg(test)]
+        return Err("Device identity tests require an isolated application identifier".into());
+        #[cfg(not(test))]
+        return load_from(path, Some(REGISTRY_KEY));
+    }
+    load_from(path, None)
 }
 
-fn load_from(path: &Path, registry_key: &str) -> Result<InstallationState, String> {
+fn load_from(path: &Path, registry_key: Option<&str>) -> Result<InstallationState, String> {
     // Keep concurrent startup and activity workers (including other processes) on the same ID.
     let _guard = lock_installation(path).map_err(|err| err.to_string())?;
     let state = read_installation_file(path).map_err(|err| err.to_string())?;
+    let Some(registry_key) = registry_key else {
+        return match state {
+            Some(state) => Ok(state),
+            None => write_new_installation(path, Uuid::new_v4().to_string()),
+        };
+    };
     let root = RegKey::predef(HKEY_CURRENT_USER_LOCAL_SETTINGS);
     let (key, _) = root
         .create_subkey_with_flags(registry_key, KEY_QUERY_VALUE | KEY_SET_VALUE)
