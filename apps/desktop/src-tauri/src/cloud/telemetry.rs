@@ -1,4 +1,8 @@
 use super::*;
+use std::{io, path::Path};
+
+#[cfg(windows)]
+mod windows_identity;
 
 pub(super) fn installation_state_path<R: Runtime>(
     app: &tauri::AppHandle<R>,
@@ -14,21 +18,39 @@ pub(super) fn read_or_create_installation_state<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<InstallationState, String> {
     let path = installation_state_path(app)?;
-    if let Ok(bytes) = fs::read(&path) {
-        if let Ok(state) = serde_json::from_slice::<InstallationState>(&bytes) {
-            if Uuid::parse_str(&state.device_id).is_ok() {
-                return Ok(state);
-            }
-        }
+    #[cfg(windows)]
+    {
+        windows_identity::load(&path)
     }
+    #[cfg(not(windows))]
+    {
+        if let Ok(Some(state)) = read_installation_file(&path) {
+            return Ok(state);
+        }
+        write_new_installation(&path, Uuid::new_v4().to_string())
+    }
+}
+
+fn read_installation_file(path: &Path) -> io::Result<Option<InstallationState>> {
+    let bytes = match fs::read(path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(serde_json::from_slice::<InstallationState>(&bytes)
+        .ok()
+        .filter(|state| Uuid::parse_str(&state.device_id).is_ok()))
+}
+
+fn write_new_installation(path: &Path, device_id: String) -> Result<InstallationState, String> {
     let state = InstallationState {
-        device_id: Uuid::new_v4().to_string(),
+        device_id,
         platform: std::env::consts::OS.to_string(),
         reported_at: None,
         reported_version: None,
     };
     let value = serde_json::to_value(&state).map_err(|error| error.to_string())?;
-    write_json_atomic(&path, &value)?;
+    write_json_atomic(path, &value)?;
     Ok(state)
 }
 
