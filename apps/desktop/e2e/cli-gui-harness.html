@@ -1,3 +1,9 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="codex-switch-runtime" content="hosted"></head>
+<meta name="codex-switch-runtime" content="hosted">
+<script>
+  if (new URLSearchParams(location.search).has('native')) {
+    document.querySelector('meta[name="codex-switch-runtime"]').remove();
+  }
+</script>
+</head>
 <body><div id="root"></div><script type="module" src="./cli-gui-harness.tsx"></script></body></html>

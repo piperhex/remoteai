@@ -57,6 +57,29 @@ async function pasteImage(input: Locator, source: string, copiedFile: boolean) {
 }
 
 for (const mode of ['local', 'remote', 'web']) {
+  test(`${mode}: a copied JPG stays original after closing annotation without changes`, async ({ page }, info) => {
+    const path = info.outputPath('photo.JPG');
+    if (mode !== 'web') await nativeBridge(page, path);
+    await page.goto(mode === 'web' ? '/e2e/image-preview-annotation-harness.html?mode=web'
+      : `/e2e/project-reference-harness.html?mode=${mode}`);
+    const source = await sampleJpeg(page);
+    const bytes = Buffer.from(source.split(',')[1], 'base64');
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, bytes);
+    await pasteImage(page.getByRole('textbox', { name: /^(聊天)?消息$/ }), source, true);
+    await page.getByRole('button', { name: '标注图片 1', exact: true }).click();
+    const editor = page.frameLocator('iframe[title="图片标注"]');
+    await editor.getByRole('button', { name: '完成', exact: true }).click();
+    await expect(page.locator('iframe[title="图片标注"]')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`${mode}-original-draft.png`) });
+    await page.getByRole('button', { name: '发送消息', exact: true }).click();
+    const payload = () => page.evaluate(() => document.body.dataset.sent ? JSON.parse(document.body.dataset.sent)
+      : (window as unknown as { imageAnnotationFixture?: { sent: unknown[] } }).imageAnnotationFixture?.sent[0]);
+    await expect.poll(payload).toMatchObject(mode === 'local'
+      ? { images: [], attachments: [{ path, kind: 'file' }] } : { images: [source] });
+    expect(await readFile(path)).toEqual(bytes);
+  });
+
   test(`${mode}: a copied JPG shares the image row and sends only the saved edit`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1200, height: 800 });
     const path = info.outputPath('photo.JPG');
@@ -94,6 +117,7 @@ for (const mode of ['local', 'remote', 'web']) {
     await expect(page.locator('iframe[title="图片标注"]')).toHaveCount(0);
     await expect(cards).toHaveCount(2);
     const images = await cards.evaluateAll(items => items.map(item => item.getAttribute('src')));
+    expect(images[0]).toBe(source);
     expect(images[1]).not.toBe(original);
     await page.getByRole('button', { name: '发送消息', exact: true }).click();
     const payload = () => page.evaluate(() => document.body.dataset.sent ? JSON.parse(document.body.dataset.sent)

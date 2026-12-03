@@ -74,7 +74,7 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
       await page.locator(`[data-cli-thread="${engine}-history"] button`).click();
       await expect(page.locator('.cli-gui-pane button').filter({ hasText: 'GPT-6' })).toBeVisible();
       const image = await sample(page);
-      const input = page.locator('.cli-gui-pane input[type=file]');
+      const input = page.locator('.cli-gui-pane').getByLabel('选择图片', { exact: true });
       const chooser = page.waitForEvent('filechooser');
       await page.locator('.cli-gui-pane').getByRole('button', { name: mode === 'local' ? '添加' : '添加内容', exact: true }).click();
       await page.getByRole('menuitem', { name: '选择图片', exact: true }).click();
@@ -109,6 +109,7 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
       const sent = calls.find(call => call.action === 'send');
       expect(sent).toMatchObject({ engine, text: large ? '请查看图片中标注的位置。' : '' });
       expect(sent?.action === 'send' && sent.images?.length).toBe(2);
+      expect(sent?.action === 'send' && sent.images?.[1]).toBe(image);
       await expect(page.locator('.cli-gui-pane img').filter({ visible: true })).toHaveCount(2);
       await page.locator('.cli-gui-pane img').first().scrollIntoViewIfNeeded();
       await page.screenshot({ path: resolve(evidence, `${label}-sent.png`) });

@@ -92,11 +92,20 @@ it('keeps original web image bytes on P2P without applying the source, compressi
   await expect(pickChatImages([file], 8)).rejects.toThrow('1 MB');
 });
 
-it('corrects P2P web file metadata without changing the original PNG payload', async () => {
-  setChatConnectionMode('direct');
+it.each(['relay', 'direct'] as const)('corrects %s file metadata without changing the PNG payload', async mode => {
+  setChatConnectionMode(mode);
   const bytes = Uint8Array.from('\x89PNG\r\n\x1a\noriginal-pixels', character => character.charCodeAt(0));
   const [image] = await pickChatImages([new File([bytes], 'photo.jpg', { type: 'image/jpeg' })], 8);
   expect(image.url).toBe(`data:image/png;base64,${Buffer.from(bytes).toString('base64')}`);
+});
+
+it('sends originals above the relay compression target and rejects those above the message limit', async () => {
+  const bytes = new Uint8Array(64 * 1024);
+  setChatPolicy({ ...DEFAULT_CHAT_POLICY, imageTargetKb: 32 });
+  const [image] = await pickChatImages([new File([bytes], 'photo.webp')], 1, 'relay');
+  expect(image.url).toBe(`data:image/webp;base64,${Buffer.from(bytes).toString('base64')}`);
+  const oversized = new File([new Uint8Array(5 * MIB)], 'large.png');
+  await expect(pickChatImages([oversized], 1, 'relay')).rejects.toThrow('较大');
 });
 
 it('can prepare bounded CLI images without changing the active P2P policy', async () => {
