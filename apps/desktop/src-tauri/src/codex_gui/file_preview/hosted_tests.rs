@@ -150,7 +150,7 @@ fn missing_closed_and_expired_sessions_cannot_serve_files() {
     assert!(sessions.scope(&data.url).is_none());
     sessions.insert(data.session_id.clone(), scope);
     assert!(sessions.scope(&data.url).is_some());
-    sessions.0.get_mut(&data.session_id).unwrap().last_used = Instant::now() - IDLE_TIMEOUT;
+    sessions.0.get_mut(&data.session_id).unwrap().expires_at = Instant::now();
     assert!(sessions.scope(&data.url).is_none());
     assert!(sessions.0.is_empty());
     let (data, scope) = fixture.load("readme.md", b"hello");
@@ -169,7 +169,7 @@ fn abandoned_browser_sessions_remain_bounded() {
     let mut sessions = HostedSessions::default();
     let (oldest, scope) = fixture.load("readme.md", b"hello");
     sessions.insert(oldest.session_id.clone(), scope);
-    sessions.0.get_mut(&oldest.session_id).unwrap().last_used -= Duration::from_secs(1);
+    sessions.0.get_mut(&oldest.session_id).unwrap().expires_at -= Duration::from_secs(1);
     for _ in 0..MAX_SESSIONS {
         let (data, scope) = fixture.load("readme.md", b"hello");
         sessions.insert(data.session_id, scope);

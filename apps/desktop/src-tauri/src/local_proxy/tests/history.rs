@@ -28,6 +28,7 @@ impl Drop for HistoryTestDirectory {
 fn history_test_request(id: u64) -> ProxySessionRequestState {
     ProxySessionRequestState {
         id,
+        capacity_retry_at_ms: None,
         started_at: 100,
         model: Some("image-model".to_string()),
         reasoning_effort: None,

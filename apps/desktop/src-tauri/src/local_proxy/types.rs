@@ -36,6 +36,8 @@ struct GuiSessionContext {
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct ProxySessionRequestState {
     id: u64,
+    #[serde(skip)]
+    capacity_retry_at_ms: Option<u64>,
     started_at: u64,
     model: Option<String>,
     reasoning_effort: Option<String>,

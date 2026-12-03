@@ -17,6 +17,7 @@ const files = [
   'resources/remote-desktop/runtime/privacy-driver/MttVDD.inf',
   'resources/remote-desktop/runtime/privacy-driver/MttVDD.dll',
   'resources/remote-desktop/runtime/privacy-driver/mttvdd.cat',
+  'resources/remote-desktop/runtime/privacy-driver/vdd_settings.xml',
   'resources/remote-desktop/runtime/privacy-driver/LICENSE.txt',
 ].sort();
 
@@ -50,11 +51,13 @@ test('rejects missing or empty video helpers', t => {
   assert.throws(() => verifyWindowsService(root), /Missing Windows unattended service asset/);
 });
 
-test('rejects a privacy helper without its signed driver catalog', t => {
-  const root = fixture(t);
-  rmSync(join(root, 'resources/remote-desktop/runtime/privacy-driver/mttvdd.cat'));
-  assert.throws(() => verifyWindowsService(root), /Missing Windows unattended service asset/);
-});
+for (const asset of ['mttvdd.cat', 'vdd_settings.xml']) {
+  test(`rejects a bundled virtual display driver without ${asset}`, t => {
+    const root = fixture(t);
+    rmSync(join(root, 'resources/remote-desktop/runtime/privacy-driver', asset));
+    assert.throws(() => verifyWindowsService(root), /Missing Windows unattended service asset/);
+  });
+}
 
 test('rejects resources changed after the executable was compiled', t => {
   const root = fixture(t);

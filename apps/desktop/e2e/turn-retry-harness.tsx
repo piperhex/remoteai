@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { TurnRetryProvider } from '../../../shared/chat/TurnRetryContext';
-import { failedTurnTarget, type TurnRetryTarget } from '../../../shared/chat/turnRetry';
+import { retryableTurnTarget, type TurnRetryTarget } from '../../../shared/chat/turnRetry';
 import { CONTINUE_MESSAGE } from '../../../shared/remote-chat/composerAction';
 import { Messages } from '../src/pages/codexGui/Messages';
 import { conversation } from '../../../shared/conversation/events';
@@ -17,6 +17,7 @@ const query = new URLSearchParams(location.search);
 const capacity = query.has('capacity');
 const remote = query.has('remote');
 const desktop = query.has('desktop');
+const stream = query.has('stream');
 
 const initial: Thread = { id: 'retry-thread', cwd: '', preview: '', updatedAt: 1, turns: [{
   id: 'failed', status: 'failed', error: capacity ? { message: MODEL_CAPACITY_MESSAGE }
@@ -24,6 +25,13 @@ const initial: Thread = { id: 'retry-thread', cwd: '', preview: '', updatedAt: 1
   items: [{ id: 'question', type: 'userMessage', text: '请继续检查项目。' },
     { id: 'progress', type: 'agentMessage', text: '正在检查连接。', phase: 'commentary' }],
 }] };
+if (stream) {
+  const turn = initial.turns![0];
+  turn.status = 'inProgress';
+  turn.error = null;
+  turn.retryError = { message: 'Reconnecting... 1/5', codexErrorInfo: 'serverOverloaded',
+    additionalDetails: MODEL_CAPACITY_MESSAGE, retryAtMs: Date.now() + 180_000 };
+}
 const ACK_DELAY_MS = 400;
 
 function Harness() {
@@ -34,14 +42,15 @@ function Harness() {
     if (target.threadId !== thread.id || target.turnId !== thread.turns?.at(-1)?.id) return false;
     setAttempts(value => value + 1);
     await new Promise(resolve => setTimeout(resolve, ACK_DELAY_MS));
-    if (attempts === 0) return false;
-    setThread({ ...thread, turns: [...thread.turns!, { id: 'continued', status: 'inProgress', items: [
+    if (attempts === 0 && !stream) return false;
+    const previous = thread.turns!.map(turn => stream ? { ...turn, status: 'interrupted' } : turn);
+    setThread({ ...thread, turns: [...previous, { id: 'continued', status: 'inProgress', items: [
       { id: 'continue', type: 'userMessage', content: [{ type: 'text', text: CONTINUE_MESSAGE }] },
       { id: 'reply', type: 'agentMessage', text: '已继续检查项目。' },
     ] }] });
     return true;
   };
-  return <TurnRetryProvider target={failedTurnTarget(thread.id, thread.turns)} disabled={unavailable} onRetry={retry}>
+  return <TurnRetryProvider target={retryableTurnTarget(thread.id, thread.turns)} disabled={unavailable} onRetry={retry}>
     <main style={{ height: '100vh', display: 'flex', flexDirection: 'column' }}>
       <nav><label><input type="checkbox" checked={unavailable}
         onChange={event => setUnavailable(event.target.checked)} />暂不可用</label>

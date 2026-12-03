@@ -35,9 +35,6 @@ export class NativeRtcConnection extends EventTarget {
 
   constructor(configuration: RTCConfiguration, receiveMedia = false) {
     super();
-    if (receiveMedia) this.media = new NativeRtcMedia(track => this.dispatchEvent(Object.assign(new Event('track'), {
-      track, streams: [this.media!.stream],
-    })), () => { void this.perform({ kind: 'keyFrame' }).catch(() => {}); });
     this.ready = this.invoke<string>('native_rtc_open', { configuration: {
       relayOnly: configuration.iceTransportPolicy === 'relay',
       receiveMedia,
@@ -46,12 +43,24 @@ export class NativeRtcConnection extends EventTarget {
         username: server.username ?? '', credential: server.credential ?? '',
       })),
     } });
-    void this.ready.then(id => {
+    void this.ready.then(async id => {
       this.id = id;
-      if (this.disposed) void this.invoke('native_rtc_close', { id }).catch(() => {});
-      else void this.poll();
+      if (this.disposed) {
+        void this.invoke('native_rtc_close', { id }).catch(() => {});
+        return;
+      }
+      if (receiveMedia) await this.prepareMedia();
+      if (!this.disposed) void this.poll();
     }).catch(() => this.failed());
     if (!receiveMedia) this.syncChannel = this.createDataChannel('remote-ai-sync-v1', { negotiated: true, id: 43 });
+  }
+
+  private async prepareMedia() {
+    const media = await NativeRtcMedia.create(track => this.dispatchEvent(Object.assign(new Event('track'), {
+      track, streams: [media.stream],
+    })), () => { void this.perform({ kind: 'keyFrame' }).catch(() => {}); });
+    if (this.disposed) media.close();
+    else this.media = media;
   }
 
   perform<T>(operation: NativeRtcOperation): Promise<T> {

@@ -47,7 +47,7 @@ test('folder bookmark context actions and manager drag sorting', async ({ page }
   await page.locator('.browser-bookmark-settings-popup').getByRole('button', { name: '所有书签', exact: true }).click();
   await page.getByRole('menu', { name: '所有书签', exact: true })
     .getByRole('menuitem', { name: '管理书签', exact: true }).click();
-  await expect(page.locator('.ant-modal:visible')).not.toHaveClass(/-appear|-enter/);
+  await expect(page.getByRole('tab', { name: '管理书签', exact: true })).toHaveAttribute('aria-selected', 'true');
   const rows = page.locator('.browser-bookmark-row');
   const first = rows.filter({ hasText: '第一项' }), second = rows.filter({ hasText: '第二项' });
   await first.locator('.browser-bookmark-row-name').hover();
@@ -57,6 +57,13 @@ test('folder bookmark context actions and manager drag sorting', async ({ page }
   await page.mouse.move(target.x + 30, target.y + target.height - 3, { steps: 8 });
   await expect(second).toHaveClass(/bookmark-drop-after/); await page.mouse.up();
   await expect(rows.locator('strong')).toHaveText(['工作', '第二项', '第一项']);
+  await first.getByRole('button', { name: '编辑书签', exact: true }).click();
+  await editor.getByRole('textbox', { name: '名称' }).fill('已整理');
+  await editor.getByRole('button', { name: /保\s*存/ }).click();
+  const updated = rows.filter({ hasText: '已整理' });
+  await updated.getByRole('button', { name: '删除', exact: true }).click();
+  await page.locator('.ant-popconfirm').getByRole('button', { name: /删\s*除/ }).click();
+  await expect(rows.locator('strong')).toHaveText(['工作', '第二项']);
 });
 
 for (const mode of ['local', 'remote', 'web']) {
@@ -91,17 +98,28 @@ for (const mode of ['local', 'remote', 'web']) {
       await page.locator('.browser-bookmark-settings-popup').getByRole('button', { name: '所有书签', exact: true }).click();
       await page.getByRole('menu', { name: '所有书签', exact: true })
         .getByRole('menuitem', { name: '管理书签', exact: true }).click();
-      const manager = page.getByRole('dialog', { name: '管理书签', exact: true });
+      const manager = page.getByRole('tabpanel', { name: '管理书签', exact: true });
+      const managerTab = page.getByRole('tab', { name: '管理书签', exact: true });
+      await expect(managerTab).toHaveAttribute('aria-selected', 'true');
       await manager.getByRole('button', { name: '书签文件夹', exact: true }).click();
       const folder = page.getByRole('dialog', { name: '书签文件夹', exact: true });
       await folder.getByRole('textbox', { name: '名称' }).fill('工作');
       await folder.getByRole('button', { name: /保\s*存/ }).click();
       await expect(folder).toBeHidden();
-      await manager.getByRole('button', { name: 'Close', exact: true }).hover();
-      await expect(page.locator('.ant-modal:visible')).not.toHaveClass(/-appear|-enter/);
-      await expect(page.locator('.ant-modal:visible')).toHaveCSS('opacity', '1');
+      await expect(manager.locator('.browser-bookmark-row')).toHaveCount(2);
       await page.screenshot({ path: info.outputPath(`${mode}-${enlarged ? 'dark-20px' : 'light-14px'}-manager.png`) });
-      await manager.getByRole('button', { name: 'Close', exact: true }).click();
+      const search = manager.getByRole('textbox', { name: '搜索书签' });
+      await search.fill('指南');
+      await expect(manager.locator('.browser-bookmark-row')).toHaveCount(1);
+      await manager.getByRole('button', { name: /使用指南/ }).click();
+      await expect(address).toHaveValue('https://example.test/guide');
+      await expect(managerTab).toHaveAttribute('aria-selected', 'false');
+      await browser.locator('.browser-bookmark-item').filter({ hasText: '使用指南' }).click({ button: 'right' });
+      await page.getByRole('menuitem', { name: '管理书签', exact: true }).click();
+      await expect(managerTab).toHaveCount(1);
+      await expect(managerTab).toHaveAttribute('aria-selected', 'true');
+      await expect(search).toHaveValue('指南');
+      await browser.getByRole('button', { name: '关闭 管理书签', exact: true }).click();
       await expect(manager).toBeHidden();
       await page.screenshot({ path: info.outputPath(`${mode}-${enlarged ? 'dark-20px-narrow' : 'light-14px-wide'}-bar.png`) });
       const bookmark = browser.locator('.browser-bookmark-item').filter({ hasText: '使用指南' });

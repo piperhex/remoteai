@@ -89,6 +89,7 @@ impl StreamFile {
                 name,
                 mime_type,
                 revision: format!("sha256:{:x}", hash.finalize()),
+                icon: None,
             },
             modified: metadata.modified().map_err(|_| GuiError::FileRead)?,
             file,
@@ -116,6 +117,7 @@ impl StreamFile {
                 name,
                 mime_type,
                 revision: format!("sha256:{:x}", Sha256::digest(bytes)),
+                icon: None,
             },
             modified,
             manifest: None,
@@ -152,6 +154,10 @@ impl StreamFile {
             mime_type,
             name,
             revision: format!("{}:{:?}", metadata.len(), modified),
+            icon: match kind {
+                StreamKind::Download => crate::file_icons::download(&path),
+                StreamKind::Video => None,
+            },
         };
         Ok(Self {
             file,

@@ -6,7 +6,7 @@ import { createDesktopSshProfiles } from '../api/sshProfiles';
 import { invoke, loadCloudAuthState } from '../api/backend';
 import { readSshProfiles, saveSshProfiles } from '../../../../shared/terminal/sshProfiles';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
-import { RemoteTerminals } from './terminals';
+import { RemoteTerminals } from '../../e2e/terminal-host';
 
 vi.mock('../api/backend', () => ({ invoke: vi.fn(), loadCloudAuthState: vi.fn() }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));

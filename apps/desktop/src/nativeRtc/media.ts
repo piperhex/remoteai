@@ -1,7 +1,7 @@
 import { NativeVideoOutput } from './videoOutput';
 import { NativeRtcAudio } from './audio';
 import type { BinaryHeader } from './types';
-import { videoCodec } from './videoCodec';
+import { selectH264Playback, videoCodec, type H264Playback } from './videoCodec';
 import { hevcDimensions, type HevcDimensions } from './hevcDimensions';
 import { MseVideo } from './mseVideo';
 import { MseAudio } from './mseAudio';
@@ -25,7 +25,12 @@ export class NativeRtcMedia {
   private lastRequest = 0;
   private stopped = false;
 
-  constructor(private readonly emit: (track: MediaStreamTrack) => void, private readonly requestKeyframe: () => void) {
+  static async create(emit: (track: MediaStreamTrack) => void, requestKeyframe: () => void) {
+    return new NativeRtcMedia(emit, requestKeyframe, await selectH264Playback());
+  }
+
+  private constructor(private readonly emit: (track: MediaStreamTrack) => void,
+    private readonly requestKeyframe: () => void, private readonly h264Playback: H264Playback) {
     this.output = new NativeVideoOutput(this.stream, emit);
   }
 
@@ -45,7 +50,8 @@ export class NativeRtcMedia {
       this.audio.receive(data, header.timestamp); return;
     }
     this.bytes += data.length;
-    if (typeof VideoDecoder === 'undefined') {
+    if (this.h264Playback === 'media-source' && header.codec.toLowerCase() === 'video/h264') {
+      if (header.keyframe) this.codec = videoCodec(header.codec, data);
       this.fallback ??= new MseVideo(this.stream, this.emit, () => this.request());
       this.fallback.receive(data, header.timestamp, header.keyframe);
       return;
@@ -71,7 +77,9 @@ export class NativeRtcMedia {
     }, error: error => {
       console.error('Native RTC video decode failed', this.codec, error); this.reset();
     } });
-    this.decoder.configure({ codec, hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true,
+    const hardwareAcceleration = codec.startsWith('avc1') && this.h264Playback === 'no-preference'
+      ? 'no-preference' : 'prefer-hardware';
+    this.decoder.configure({ codec, hardwareAcceleration, optimizeForLatency: true,
       ...(dimensions ? { codedWidth: dimensions.codedWidth, codedHeight: dimensions.codedHeight } : {}) });
   }
 

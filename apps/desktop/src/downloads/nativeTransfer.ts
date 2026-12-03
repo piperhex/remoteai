@@ -1,5 +1,6 @@
 import type { DownloadTransfer } from '../../../../shared/downloads/backend';
 import type { DownloadTask } from '../../../../shared/downloads/types';
+import { downloadIconUrl } from '../../../../shared/downloads/fileIcon';
 import { FILE_CHUNK_BYTES, validateFileInfo } from '../../../../shared/remote-chat/fileDownload';
 import { checkDownloadSize } from '../../../../shared/remote-chat/policy';
 import { downloadCommand } from './nativeApi';
@@ -16,8 +17,9 @@ export async function nativeTransfer(options: DownloadTransfer) {
   try {
     validateFileInfo(info, mode?.(), client.checkSize);
     signal.throwIfAborted();
+    task = { ...task, icon: downloadIconUrl(info.icon) };
     await client.bulk?.prepare?.(signal);
-    if (client.bulk?.available()) return await nativeBulk({ ...options, bulk: client.bulk, info });
+    if (client.bulk?.available()) return await nativeBulk({ ...options, task, bulk: client.bulk, info });
     task = await downloadCommand<DownloadTask>({ action: 'beginLegacy', task: { ...task,
       name: info.name, size: info.size, revision: info.revision, mimeType: info.mimeType, preparation: undefined } });
     update(task);

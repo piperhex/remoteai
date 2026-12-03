@@ -17,12 +17,22 @@ await writeFile(folder + '/manifest.json', JSON.stringify({
   permissions: ['storage'], host_permissions: ['http://127.0.0.1/*'],
   content_scripts: [{ matches: ['http://127.0.0.1/*'], js: ['content.js'] }],
   action: { default_popup: 'popup.html', default_icon: { 20: 'icon.png' } },
+  options_ui: { page: 'options.html', open_in_tab: true },
 }));
 await copyFile(new URL('../src-tauri/resources/chrome-extension/icon.png', import.meta.url), folder + '/icon.png');
 await writeFile(folder + '/content.js', `const label = document.createElement('p');
   label.id = 'extension-marker'; label.textContent = 'Extension is running';
   document.body.append(label);`);
-await writeFile(folder + '/popup.html', '<!doctype html><title>Extension popup</title><p>Extension popup works</p>');
+await writeFile(folder + '/popup.html', '<!doctype html><title>Extension popup</title>'
+  + '<style>body { display: flow-root; margin: 0; width: 248px; min-height: 142px }</style>'
+  + '<body><script src="popup.js"></script>');
+await writeFile(folder + '/popup.js', `setTimeout(() => {
+  document.body.insertAdjacentHTML('beforeend', '<p>Extension popup works</p><button>Settings</button>');
+  document.querySelector('button').onclick = () => chrome.runtime.openOptionsPage();
+}, 150);`);
+await writeFile(folder + '/options.html', '<!doctype html><title>Options</title><script src="options.js"></script>');
+await writeFile(folder + '/options.js', "location.replace('preferences.html?layout=wide#appearance');");
+await writeFile(folder + '/preferences.html', '<!doctype html><title>Extension settings</title><p>Options are ready</p>');
 const fixture = createServer((_request, response) => {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.end('<!doctype html><title>Extension fixture</title><h1>Browser extension verification</h1>');
@@ -41,8 +51,10 @@ async function connect() {
     try { browser = await chromium.connectOverCDP('http://127.0.0.1:9365'); return true; }
     catch { return false; }
   }, { timeout: 30000 }).toBe(true);
-  page = browser.contexts()[0].pages().find(page => page.url().includes('browser-extensions-harness'));
-  assert.ok(page, 'native application page');
+  await expect.poll(() => {
+    page = browser.contexts()[0].pages().find(candidate => candidate.url().includes('browser-extensions-harness'));
+    return Boolean(page);
+  }, { timeout: 30000, message: 'native application page' }).toBe(true);
   await expect(page.getByRole('button', { name: '扩展程序', exact: true })).toBeVisible();
 }
 const request = input => page.evaluate(request => window.__TAURI_INTERNALS__.invoke('codex_gui_browser', { request }), input);
@@ -68,7 +80,9 @@ try {
   for (const entry of list.entries.filter(entry => entry.name === 'Remote AI extension verification')) {
     await extension({ action: 'remove', id: entry.id });
   }
-  await assert.rejects(extension({ action: 'install', path: output }), /market.extensionsInvalid/);
+  const emptyFolder = output + '/empty';
+  await mkdir(emptyFolder, { recursive: true });
+  await assert.rejects(extension({ action: 'install', path: emptyFolder }), /market.extensionsInvalid/);
   const chrome = await extension({ action: 'discover' });
   assert.ok(Array.isArray(chrome.candidates));
   // Exercise installation through the actual management UI.
@@ -193,7 +207,9 @@ try {
     await extension({ action: 'remove', id: added.id });
     await viewer.getByRole('button', { name: '刷新列表', exact: true }).click();
     await expect(viewer.locator('.browser-extension-cards')).toHaveAttribute('aria-busy', 'false');
-    const files = await Promise.all(['manifest.json', 'icon.png', 'content.js', 'popup.html'].map(async name =>
+    const filesInExtension = ['manifest.json', 'icon.png', 'content.js', 'popup.html', 'popup.js',
+      'options.html', 'options.js', 'preferences.html'];
+    const files = await Promise.all(filesInExtension.map(async name =>
       ({ name, bytes: [...await readFile(folder + '/' + name)] })));
     await viewer.evaluate(files => {
       let read = false;
@@ -218,6 +234,35 @@ try {
   launch(); await connect();
   const persisted = (await extension({ action: 'list' })).entries.find(entry => entry.id === installed.id);
   assert.ok(persisted?.enabled && persisted?.pinned, 'installation and pin survive a browser restart');
+  await page.evaluate(() => {
+    window.firstPopupSize = new Promise(resolve => {
+      const sample = () => {
+        const popup = document.querySelector('.browser-extension-popup');
+        if (!popup || getComputedStyle(popup).visibility !== 'visible') return requestAnimationFrame(sample);
+        resolve([popup.clientWidth, popup.clientHeight]);
+      };
+      requestAnimationFrame(sample);
+    });
+  });
+  await page.locator(`[data-extension-id="${installed.id}"]`).click();
+  const surface = page.locator('.browser-extension-popup .browser-panel-surface');
+  await expect(surface).toBeVisible();
+  assert.deepEqual(await page.evaluate(() => window.firstPopupSize), [248, 142]);
+  const session = await surface.getAttribute('data-session');
+  const probe = (session, text) => page.evaluate(async ({ session, text }) => {
+    try { return await window.__TAURI_INTERNALS__.invoke('extension_panel_probe', { session, text }); }
+    catch (error) { if (error === 'panel missing') return {}; throw error; }
+  }, { session, text });
+  let target;
+  await expect.poll(async () => { target = (await probe(session, 'Settings')).point; return Boolean(target); }).toBe(true);
+  await extension({ action: 'panel', session, command: { action: 'click', ...target } });
+  await expect(surface).toHaveCount(0);
+  await expect(page.getByRole('combobox').first()).toHaveValue(
+    new URL('preferences.html?layout=wide#appearance', persisted.optionsUrl).href);
+  const options = page.locator('[role="tabpanel"]:visible .browser-panel-surface');
+  await expect(options).toBeVisible();
+  await expect.poll(async () => (await probe(await options.getAttribute('data-session'))).text).toContain('Options are ready');
+  // Existing clients can still use the explicit standalone-window command.
   await extension({ action: 'open', id: installed.id });
   let popup;
   await expect.poll(async () => {
@@ -230,7 +275,7 @@ try {
   await extension({ action: 'remove', id: installed.id });
   assert.ok(!(await extension({ action: 'list' })).entries.some(entry => entry.id === installed.id));
   await writeFile(output + '/results.json', JSON.stringify({ install: true, contentScript: true, enabled: true,
-    disabled: true, remote: true, web: true, persisted: true, icons: true, popup: true, remove: true,
+    disabled: true, remote: true, web: true, persisted: true, icons: true, popup: true, optionsTab: true, remove: true,
     chromeCandidates: chrome.candidates.length, fileBrowser: true, nativeFileAndFolderDrop: true,
     remoteArchiveAndFolderDrop: true, webArchiveAndFolderDrop: true, nativeRemoteDropTransfer: true }));
   console.log('Real WebView2 extension lifecycle and connected viewers passed');

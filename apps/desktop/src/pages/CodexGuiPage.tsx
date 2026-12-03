@@ -25,7 +25,7 @@ import { formatRemoteError } from '../../../../shared/localization/errors';
 import { GuiAccountMenuRef, GuiAccountNotice, useOpenGuiAccountMenu,
   visibleAccountError } from '../../../../shared/conversation/GuiAccountPrompt';
 import { DiffTextContext } from "../../../../shared/chat/diffText";
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVisibleGuiState } from './codexGui/useVisibleGuiState';
 import { LocalRunningConversations } from './codexGui/LocalRunningConversations';
 import { Alert, Button, Popover } from "antd";
@@ -57,8 +57,8 @@ import { WorkspaceOperationContext } from "./codexGui/workspaceOperationContext"
 import type { AggregateApi, Provider } from "../types";
 import { useDreamSkin } from "./codexGui/useDreamSkin";
 import { FocusModeButton, type GuiFocusMode } from "./codexGui/FocusModeButton";
-import { useTerminalPanel } from "../../../../shared/terminal/views/useTerminalPanel";
-import { terminalApi } from "./codexGui/terminal/api";
+import { useRemoteTerminalLauncher } from "../../../../shared/remote-chat/useRemoteTerminalLauncher";
+import { projectTerminals } from "./codexGui/terminal/projectTerminals";
 import { nativeSshDrop } from "../../../../shared/terminal/views/sshDrop";
 import { TerminalWorkspaceProvider } from '../../../../shared/terminal/TerminalWorkspaceProvider';
 import { MobileConnectionStatus } from "./codexGui/MobileConnectionStatus";
@@ -137,7 +137,11 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
     ? state.projectOverrides[state.selected] ?? thread?.cwd ?? "" : state.settings.cwd;
   const workspaceProject = external && cli ? cli.state.selected?.cwd ?? cli.state.cwd : project;
   const workspaceActive = visible && view === 'conversation';
-  const terminal = useTerminalPanel(workspaceProject);
+  const baseUrl = syncComputers?.identity?.baseUrl;
+  const userId = syncComputers?.identity?.userId;
+  const { client, api: terminalApi } = useMemo(() =>
+    projectTerminals(baseUrl && userId ? { baseUrl, userId } : null), [baseUrl, userId]);
+  const terminal = useRemoteTerminalLauncher({ client, cwd: workspaceProject, connected: workspaceActive });
   const pending = state.approvals.filter((event) => event.params.threadId === state.selected);
   const navigationApproval = state.approvals.find((event) =>
     view !== "conversation" || event.params.threadId !== state.selected);
@@ -255,9 +259,10 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
         </>} /></ConversationRetryProvider>}
       </div>
       </div>
-      {hasLocalBackend && terminal.tabs.length > 0 && <Suspense fallback={null}>
+      {hasLocalBackend && terminal.opened && <Suspense fallback={null}>
         <TerminalPanel panel={terminal} active={workspaceActive} api={terminalApi} notice={terminal.error}
-          nativeDrop={nativeSshDrop} />
+          nativeDrop={nativeSshDrop} empty={terminal.error &&
+            <Button onClick={terminal.retry}>{uiText("client.terminal.retry")}</Button>} />
       </Suspense>}
     </div>
     </div>

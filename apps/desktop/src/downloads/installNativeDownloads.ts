@@ -23,6 +23,7 @@ if (hasLocalBackend) installDownloadBackend({
   ...nativeDownloadSynchronization,
   list: migrateDownloads,
   store: task => downloadCommand({ action: 'put', task }),
+  icon: id => downloadCommand({ action: 'icon', id }),
   reset: task => downloadCommand({ action: 'reset', task }),
   remove: id => downloadCommand({ action: 'remove', id }),
   save: async task => {

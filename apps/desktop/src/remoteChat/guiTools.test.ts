@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, expect, it, vi } from 'vitest';
 import { ChatOperations } from './operations';
-import { RemoteTerminals } from './terminals';
+import { RemoteTerminals } from '../../e2e/terminal-host';
 import type { TerminalRead } from '../../../../shared/terminal/types';
 import { guiApi } from '../../../../shared/conversation/api';
 import { invoke } from '../api/backend';

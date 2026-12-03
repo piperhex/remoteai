@@ -1,4 +1,5 @@
 #include "platform.hpp"
+#include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdlib>
@@ -6,12 +7,14 @@
 #include <mutex>
 #include <queue>
 #include <thread>
+#include <string_view>
 
 namespace {
 #ifndef PRIVACY_LEASE_MS
 #define PRIVACY_LEASE_MS 20000
 #endif
 constexpr auto lease = std::chrono::milliseconds(PRIVACY_LEASE_MS);
+constexpr auto power_check_interval = std::chrono::milliseconds(250);
 struct Inbox {
     std::mutex mutex;
     std::condition_variable changed;
@@ -30,24 +33,31 @@ void read_commands(const std::shared_ptr<Inbox>& inbox) {
     inbox->closed = true;
     inbox->changed.notify_one();
 }
-void watch(PrivacyPlatform& platform) {
+void watch(PrivacyPlatform& platform, bool lock_on_disconnect) {
     auto inbox = std::make_shared<Inbox>();
     std::thread(read_commands, inbox).detach();
+    auto deadline = std::chrono::steady_clock::now() + lease;
     for (;;) {
+        if (!lock_on_disconnect) platform.follow_screen_power();
+        const auto wake = lock_on_disconnect ? deadline :
+            std::min(deadline, std::chrono::steady_clock::now() + power_check_interval);
         std::unique_lock lock(inbox->mutex);
-        const bool received = inbox->changed.wait_for(lock, lease, [&] {
+        const bool received = inbox->changed.wait_until(lock, wake, [&] {
             return inbox->closed || !inbox->commands.empty();
         });
-        if (!received || (inbox->closed && inbox->commands.empty())) { platform.restore(true); return; }
+        if (!received && std::chrono::steady_clock::now() < deadline) continue;
+        if (!received || (inbox->closed && inbox->commands.empty())) { platform.restore(lock_on_disconnect); return; }
         auto command = inbox->commands.front(); inbox->commands.pop(); lock.unlock();
+        deadline = std::chrono::steady_clock::now() + lease;
         if (command == "ping") { platform.verify(); continue; }
+        if (command == "verify") { platform.verify(); std::cout << "ok" << std::endl; continue; }
         if (command == "commit") {
             platform.commit(); std::cout << "ok" << std::endl; continue;
         }
         if (command == "disable" || command == "cancel") {
             platform.restore(false); std::cout << "ok" << std::endl; return;
         }
-        platform.restore(true); return;
+        platform.restore(lock_on_disconnect); return;
     }
 }
 [[noreturn]] void finish(std::unique_ptr<PrivacyPlatform>& platform, int code) {
@@ -60,11 +70,15 @@ void watch(PrivacyPlatform& platform) {
 }
 int main(int argc, char** argv) {
     if (platform_command(argc, argv)) return 0;
-    if (argc != 1) return 2;
-    auto platform = privacy_platform();
+    std::unique_ptr<PrivacyPlatform> platform;
+    if (argc == 1) platform = privacy_platform();
+#ifdef _WIN32
+    else if (argc == 2 && std::string_view(argv[1]) == "--screen-off-capture") platform = screen_off_platform();
+#endif
+    else return 2;
     try {
         std::cout << platform->prepare() << std::endl;
-        watch(*platform);
+        watch(*platform, argc == 1);
         finish(platform, 0);
     } catch (const std::exception& error) {
         // Diagnostics stay on the host; the IPC boundary returns fixed user-facing messages.
@@ -72,7 +86,7 @@ int main(int argc, char** argv) {
         // Keep ownership of the virtual display until locking and restoration succeed.
         // In particular, releasing a macOS virtual display on a failed lock can expose the desktop.
         for (;;) {
-            try { platform->restore(true); break; }
+            try { platform->restore(argc == 1); break; }
             catch (const std::exception& cleanup) {
                 std::cerr << "privacy recovery: " << cleanup.what() << std::endl;
                 std::this_thread::sleep_for(std::chrono::seconds(1));

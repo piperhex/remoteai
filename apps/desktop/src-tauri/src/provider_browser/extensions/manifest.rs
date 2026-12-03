@@ -63,8 +63,12 @@ fn localized(root: &Path, value: &Value, name: &str) -> String {
         .unwrap_or_else(|| name.to_owned())
 }
 
+pub(super) fn document(root: &Path) -> Result<Value> {
+    json(&child(root, "manifest.json")?)
+}
+
 pub(super) fn read(root: &Path) -> Result<Manifest> {
-    let value = json(&child(root, "manifest.json")?)?;
+    let value = document(root)?;
     if !matches!(value["manifest_version"].as_u64(), Some(2 | 3)) {
         return Err(Error::Invalid);
     }
@@ -115,7 +119,7 @@ fn read_icon(root: &Path, definition: &Value) -> Option<String> {
         .find_map(|path| icon(root, path).ok())
 }
 
-fn icon(root: &Path, relative: &str) -> Result<String> {
+pub(super) fn icon(root: &Path, relative: &str) -> Result<String> {
     let path = child(root, relative.trim_start_matches('/'))?;
     if fs::metadata(&path).map_err(|_| Error::Invalid)?.len() > MAX_ICON_BYTES {
         return Err(Error::Invalid);

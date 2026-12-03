@@ -74,6 +74,9 @@ Var CswRmSessionActive
 
 !include "${__FILEDIR__}\installer-backup.nsh"
 !include "${__FILEDIR__}\installer-branding.nsh"
+!ifdef MUI_INCLUDED
+  !include "${__FILEDIR__}\installer-display.nsh"
+!endif
 
 !macro NSIS_HOOK_PREINSTALL
   !insertmacro CswPrepareBrandMigration
@@ -97,6 +100,9 @@ Var CswRmSessionActive
   ${EndIf}
   !ifdef MANUKEY
     !insertmacro CswFinishBrandMigration
+  !endif
+  !ifdef MUI_INCLUDED
+    Call CswInstallDisplay
   !endif
 !macroend
 

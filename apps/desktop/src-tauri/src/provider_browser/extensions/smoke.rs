@@ -48,22 +48,21 @@ async fn extension_panel_suspended(app: tauri::AppHandle, session: String) -> Re
 async fn extension_panel_probe(
     app: tauri::AppHandle,
     session: String,
+    text: Option<String>,
 ) -> Result<serde_json::Value, String> {
     let view = app
         .get_webview(&format!("browser-panel-{session}"))
         .ok_or("panel missing")?;
     let (send, receive) = tokio::sync::oneshot::channel();
     let send = std::sync::Mutex::new(Some(send));
-    view.eval_with_callback("if (!globalThis.__panelIpcProbeStarted) { globalThis.__panelIpcProbeStarted = true; \
-        if (!globalThis.__TAURI_INTERNALS__) { globalThis.__panelIpcAllowed = false; } else \
-        globalThis.__TAURI_INTERNALS__.invoke('codex_gui_browser', {request:{threadId:'panel-isolation',\
-        command:{action:'extensions',request:{action:'preferences'}}}}).then(\
-        () => {globalThis.__panelIpcAllowed = true}, () => {globalThis.__panelIpcAllowed = false}); } \
-        JSON.stringify({text:document.body.innerText,value:document.querySelector('textarea')?.value,\
-        width:innerWidth,height:innerHeight,extension:globalThis.chrome?.runtime?.id,\
-        ipc:globalThis.__panelIpcAllowed})", move |value| {
-        if let Some(send) = send.lock().unwrap().take() { let _ = send.send(value); }
-    }).map_err(|error| error.to_string())?;
+    let query = serde_json::to_string(&text).map_err(|error| error.to_string())?;
+    let script = format!("({})({query})", include_str!("panel_probe.js"));
+    view.eval_with_callback(script, move |value| {
+        if let Some(send) = send.lock().unwrap().take() {
+            let _ = send.send(value);
+        }
+    })
+    .map_err(|error| error.to_string())?;
     let raw = tokio::time::timeout(std::time::Duration::from_secs(5), receive)
         .await
         .map_err(|error| error.to_string())?

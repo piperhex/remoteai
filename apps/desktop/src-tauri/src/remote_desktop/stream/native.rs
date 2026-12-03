@@ -49,7 +49,14 @@ impl Stream {
         let display_state = {
             let (id, runtime) = (request.id.clone(), path.clone());
             tauri::async_runtime::spawn_blocking(move || {
-                super::super::privacy::prepare_saved(&id, &runtime)
+                use super::super::privacy;
+                let saved = privacy::prepare_saved(&id, &runtime)?;
+                if privacy::sync_screen_power(&id, &runtime)? {
+                    return super::super::with_session(&id, |session| {
+                        privacy::snapshot(session).map(Some)
+                    });
+                }
+                Ok(saved)
             })
             .await
             .map_err(|_| DesktopError::Privacy)??

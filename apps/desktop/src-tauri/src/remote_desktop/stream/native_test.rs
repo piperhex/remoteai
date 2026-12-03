@@ -1,6 +1,8 @@
 use super::{model::*, native::Stream};
 #[path = "native_multi_display_test.rs"]
 mod multi_display;
+#[path = "native_screen_off_test.rs"]
+mod screen_off;
 use std::{
     io::Read,
     sync::{

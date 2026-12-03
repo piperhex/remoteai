@@ -30,6 +30,7 @@ use std::{
 
 const CONSOLE_DISPLAY_STATE: GUID = GUID::from_u128(0x6fe69556_704a_47a0_8f24_c28d936fda47);
 const OFF_EVENT: ::windows::core::PCWSTR = w!("Local\\RemoteAI.ScreenPower.Off");
+const VIRTUAL_ONLY: ::windows::core::PCWSTR = w!("Local\\RemoteAI.ScreenPower.VirtualOnly");
 const COMMAND_TIMEOUT_MS: u32 = 2_000;
 const MONITOR_OFF: isize = 2;
 static CONTROLLER: OnceLock<Result<mpsc::Sender<Message>, Error>> = OnceLock::new();
@@ -60,6 +61,9 @@ fn controller() -> Result<&'static mpsc::Sender<Message>, Error> {
 
 pub(super) fn state() -> Result<DisplayState, Error> {
     controller()?;
+    if is_off() && event_set(VIRTUAL_ONLY) {
+        return Ok(DisplayState::Off);
+    }
     let state = DISPLAY_STATE.lock().map_err(|_| Error::Unavailable)?;
     let (state, _) = DISPLAY_CHANGED
         .wait_timeout_while(state, INITIAL_STATE_TIMEOUT, |state| state.is_none())
@@ -68,9 +72,17 @@ pub(super) fn state() -> Result<DisplayState, Error> {
 }
 
 pub(super) fn is_off() -> bool {
+    event_set(OFF_EVENT)
+}
+
+pub(super) fn virtual_output_awake() -> bool {
+    event_set(VIRTUAL_ONLY)
+}
+
+fn event_set(name: ::windows::core::PCWSTR) -> bool {
     // SAFETY: OpenEvent borrows a fixed name and grants observation only. Close the owned handle.
     unsafe {
-        let Ok(event) = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, OFF_EVENT) else {
+        let Ok(event) = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, false, name) else {
             return false;
         };
         let off = WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
@@ -167,7 +179,7 @@ impl Controller {
                     eprintln!("monitor power response abandoned");
                 }
             }
-            Message::DisplayAwake if self.off => {
+            Message::DisplayAwake if self.off && !event_set(VIRTUAL_ONLY) => {
                 if turn_off().is_err() {
                     eprintln!("monitor power retention failed");
                 }
@@ -190,7 +202,10 @@ impl Controller {
         .map_err(|_| Error::Unavailable)?;
         self.off = off;
         if off {
-            turn_off()
+            if !event_set(VIRTUAL_ONLY) {
+                turn_off()?;
+            }
+            Ok(())
         } else {
             restore()
         }

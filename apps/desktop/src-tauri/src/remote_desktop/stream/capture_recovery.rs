@@ -51,6 +51,10 @@ pub(super) async fn reopen(
     encoder: &mut Encoder,
     profile: Profile,
 ) -> Result<Vec<u8>> {
+    #[cfg(windows)]
+    if encoder.power_changed() {
+        return power_transition(stream, path, encoder, profile).await;
+    }
     if !super::capture_recovery::desktop_switch_recovery() {
         return Err(DesktopError::Platform);
     }
@@ -62,6 +66,27 @@ pub(super) async fn reopen(
         Encoder::open(path, profile, &display).await
     })
     .await?;
+    *encoder = next;
+    Ok(first)
+}
+
+#[cfg(windows)]
+pub(super) async fn power_transition(
+    stream: &Stream,
+    path: &Path,
+    encoder: &mut Encoder,
+    profile: Profile,
+) -> Result<Vec<u8>> {
+    encoder.stop().await;
+    let (id, runtime) = (stream.id.clone(), path.to_owned());
+    tauri::async_runtime::spawn_blocking(move || {
+        super::super::privacy::sync_screen_power(&id, &runtime)
+    })
+    .await
+    .map_err(|_| DesktopError::Platform)??;
+    let display = display(&stream.id).await?;
+    let (next, first) = open(path, profile, &display, &stream.id).await?;
+    stream.display.send_replace(display);
     *encoder = next;
     Ok(first)
 }

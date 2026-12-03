@@ -43,6 +43,7 @@ const names = ['page.html', 'image.svg', 'video.mp4', 'sound.wav', 'report.PDF',
 const address = (path: string) => new URL(`/resource/${path.split(/[\\/]/).at(-1)}`, location.href).href;
 filePreviewApi.open = async target => {
   document.body.dataset.previewReads = String(Number(document.body.dataset.previewReads ?? 0) + 1);
+  if (mode === 'lan') return null;
   if (params.has('previewUnavailable')) throw new Error('Preview tunnel unavailable');
   const response = await fetch(address(target.path));
   const kind = filePreviewKind(target.path) ?? 'text';
@@ -53,7 +54,7 @@ filePreviewApi.open = async target => {
       : ['html', 'markdown', 'text'].includes(kind) ? await response.text() : null };
 };
 filePreviewApi.close = async id => { document.body.dataset.closed = id; };
-fileApi.applications = async () => [];
+fileApi.applications = async () => [{ id: 'vscode', name: 'VS Code', kind: 'editor' }];
 fileApi.perform = async (target, action) => {
   document.body.dataset.action = JSON.stringify({ target, action });
   return { path: target.path, saved: true };
@@ -119,7 +120,8 @@ function Harness() {
   const { mode: appearance } = useThemeMode();
   const [threadId, setThread] = useState('resource-thread');
   const thumbnail = params.get('source') === 'file' ? 'C:/project/preview.png' : 'https://resource.test/thumbnail.png';
-  const text = params.has('image') ? `![回复图片](${thumbnail})`
+  const text = params.has('code') ? '[usage.go](C:/project/usage.go#L4C3)'
+    : params.has('image') ? `![回复图片](${thumbnail})`
     : names.map(name => `[${name}](C:/project/${name})`).join('\n\n');
   const content = <main style={{ padding: 24, maxWidth: 520 }}><h2>项目资源</h2>
     <p>文件已准备好，点击即可查看。</p>
@@ -130,9 +132,10 @@ function Harness() {
   return <ApplicationTypography><ConfigProvider theme={{
     algorithm: mode === 'web' ? algorithm : [algorithm, theme.compactAlgorithm] }}>
     <BrowserClientContext.Provider value={browser}>
-    <FileEnvironmentContext.Provider value={mode === 'remote' && !params.has('standalone') ? environment : null}>
+    <FileEnvironmentContext.Provider value={['remote', 'lan'].includes(mode) && !params.has('standalone') ? environment : null}>
     <FileThreadContext.Provider value={threadId}>
-    <ChatFileContext.Provider value={{ client, threadId, ready: true, load }}>
+    <ChatFileContext.Provider value={{ client, threadId, ready: true, load,
+      actions: mode === 'web' ? fileApi : undefined }}>
     <ImageThreadContext.Provider value={threadId}>
     <ChatImageContext.Provider value={params.has('source') ? { threadId, ready: true, load: imageLoad } : null}>
       <div style={{ height: '100vh' }}><Workspace threadId={threadId}>{content}</Workspace></div>

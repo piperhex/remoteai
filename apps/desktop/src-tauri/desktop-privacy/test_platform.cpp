@@ -44,4 +44,7 @@ public:
     }
 };
 std::unique_ptr<PrivacyPlatform> privacy_platform() { return std::make_unique<FakePlatform>(); }
+#ifdef _WIN32
+std::unique_ptr<PrivacyPlatform> screen_off_platform() { return std::make_unique<FakePlatform>(); }
+#endif
 bool platform_command(int, char**) { return false; }

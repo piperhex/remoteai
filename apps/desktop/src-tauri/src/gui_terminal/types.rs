@@ -26,7 +26,7 @@ pub(super) enum TerminalError {
 
 pub(super) type Result<T> = std::result::Result<T, TerminalError>;
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TerminalSize {
     pub cols: u16,
@@ -34,9 +34,16 @@ pub(crate) struct TerminalSize {
 }
 
 impl TerminalSize {
-    pub(super) fn validate(self) -> Result<PtySize> {
+    pub(super) fn bounded(self) -> Self {
         const MAX_DIMENSION: u16 = 500;
-        if !(2..=MAX_DIMENSION).contains(&self.cols) || !(1..=MAX_DIMENSION).contains(&self.rows) {
+        Self {
+            cols: self.cols.clamp(2, MAX_DIMENSION),
+            rows: self.rows.clamp(1, MAX_DIMENSION),
+        }
+    }
+
+    pub(super) fn validate(self) -> Result<PtySize> {
+        if self != self.bounded() {
             return Err(TerminalError::Invalid);
         }
         Ok(PtySize {

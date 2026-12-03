@@ -7,7 +7,7 @@ import { nativeSshDrop } from '../../../../shared/terminal/views/sshDrop';
 import { terminalApi } from '../../src/pages/codexGui/terminal/api';
 import { useTerminalPanel } from '../../../../shared/terminal/views/useTerminalPanel';
 import { DetailsWorkspace } from '../../../../shared/conversation/DetailsWorkspace';
-import { RemoteTerminals } from '../../src/remoteChat/terminals';
+import { RemoteTerminals } from '../terminal-host';
 import { createGuiToolsClient } from '../../../../shared/remote-chat/guiTools';
 import { remoteTerminalApi } from '../../../../shared/remote-chat/terminalApi';
 import { useRemoteTerminalPanel } from '../../../../shared/remote-chat/useRemoteTerminalPanel';

@@ -56,7 +56,9 @@ if (params.has("dark")) localStorage.setItem("codex-switch:theme-mode", "dark");
 else localStorage.setItem("codex-switch:theme-mode", "light");
 const native = params.has("native");
 if (!native && !params.has("hosted")) {
-  Object.defineProperty(globalThis, "isTauri", { value: !websiteOnly, configurable: true });
+  if (!("__TAURI_INTERNALS__" in window)) {
+    Object.defineProperty(globalThis, "isTauri", { value: !websiteOnly, configurable: true });
+  }
   filePreviewApi.open = async target => {
     document.body.dataset.opened = JSON.stringify(target);
     if (target.path.endsWith("LICENSE")) return { ...data, ...target, sessionId: crypto.randomUUID(),

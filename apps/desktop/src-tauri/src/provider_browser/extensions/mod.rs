@@ -1,10 +1,15 @@
 //! Extension installation is scoped to the unprivileged browser profile, never the application WebView.
+#[cfg(windows)]
+mod actions;
 #[cfg(any(windows, test))]
 mod chrome;
 mod manifest;
 mod market;
+mod options;
 mod package;
 pub(crate) mod panel;
+#[cfg(windows)]
+mod popup;
 #[cfg(all(test, windows))]
 mod smoke;
 mod transfer;
@@ -36,6 +41,7 @@ pub(crate) enum Error {
     Missing,
 }
 pub(super) type Result<T> = std::result::Result<T, Error>;
+static CATALOG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
@@ -48,6 +54,11 @@ pub(crate) enum Request {
         command: panel::Command,
     },
     List,
+    Actions {
+        #[serde(rename = "tabId")]
+        tab_id: String,
+        id: Option<String>,
+    },
     Discover,
     Install {
         path: String,
@@ -94,6 +105,8 @@ pub(crate) enum Request {
 #[cfg(windows)]
 #[derive(Default, Deserialize, Serialize)]
 struct Catalog {
+    #[serde(default, rename = "optionsIndexed")]
+    options_indexed: bool,
     entries: Vec<Record>,
 }
 #[cfg(windows)]
@@ -104,6 +117,12 @@ struct Record {
     pinned: bool,
     #[serde(default)]
     market: Option<market::Source>,
+    #[serde(
+        default,
+        rename = "optionsUrl",
+        skip_serializing_if = "Option::is_none"
+    )]
+    options_url: Option<url::Url>,
     #[serde(flatten)]
     manifest: manifest::Manifest,
 }
@@ -143,8 +162,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
         .map_err(|_| Error::Engine)?;
     }
     // Serialize the complete installation/catalog transaction without blocking the UI thread.
-    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _guard = SERIAL.lock().await;
+    let _guard = CATALOG_LOCK.lock().await;
     tauri::async_runtime::spawn_blocking(move || {
         if let Some(result) = transfer::execute(&request) {
             return result;
@@ -157,7 +175,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
 
 #[cfg(not(windows))]
 fn perform(_: &AppHandle, request: Request) -> Result<Value> {
-    if matches!(request, Request::List) {
+    if matches!(request, Request::List | Request::Actions { .. }) {
         return Ok(json!({"supported": false, "entries": []}));
     }
     Err(Error::Unsupported)
@@ -171,9 +189,16 @@ fn perform(app: &AppHandle, request: Request) -> Result<Value> {
     }
     let root = root(app)?;
     let mut catalog = read(&root)?;
+    options::index_installed(&root, &mut catalog)?;
     let view = manager(app)?;
     match request {
         Request::List => {}
+        Request::Actions { tab_id, id } => {
+            let installed = windows::execute(&view, Operation::List)?;
+            let mut entries = installed_entries(installed, &catalog);
+            actions::resolve(app, &catalog, &mut entries, &tab_id, id.as_deref())?;
+            return Ok(json!({"supported": true, "entries": entries}));
+        }
         Request::Install { path } => install(
             &view,
             &root,
@@ -201,6 +226,7 @@ fn perform(app: &AppHandle, request: Request) -> Result<Value> {
         }
         Request::Enable { id, enabled } => {
             require_managed(&catalog, &id)?;
+            actions::invalidate(app)?;
             windows::execute(&view, Operation::Enable(id.clone(), enabled))?;
             if !enabled {
                 close_popup(app, &id)?;
@@ -209,6 +235,7 @@ fn perform(app: &AppHandle, request: Request) -> Result<Value> {
         }
         Request::Remove { id } => {
             require_managed(&catalog, &id)?;
+            actions::invalidate(app)?;
             windows::execute(&view, Operation::Remove(id.clone()))?;
             close_popup(app, &id)?;
             panel::close_extension(app, &id)?;
@@ -255,11 +282,17 @@ fn installed_entries(installed: Vec<windows::Installed>, catalog: &Catalog) -> V
         // WebView2 also reports engine components such as its PDF viewer. They are not user-installed
         // extensions and have no catalog, icons or supported management controls.
         let record = catalog.entries.iter().find(|entry| entry.id == installed.id)?;
-        Some(json!({ "id": installed.id, "name": installed.name, "enabled": installed.enabled,
+        let mut entry = json!({ "id": installed.id, "name": installed.name, "enabled": installed.enabled,
             "pinned": record.pinned, "version": record.manifest.version, "icon": record.manifest.icon,
-            "popup": record.manifest.popup.is_some(), "permissions": record.manifest.permissions,
+            "popup": record.manifest.popup.is_some(),
+            "popupUrl": record.manifest.popup.as_ref().map(|path| format!("chrome-extension://{}/{path}", installed.id)),
+            "permissions": record.manifest.permissions,
             "sidePanel": record.manifest.side_panel.is_some(),
-            "market": record.market }))
+            "market": record.market });
+        if let Some(url) = &record.options_url {
+            entry["optionsUrl"] = json!(url);
+        }
+        Some(entry)
     }).collect()
 }
 
@@ -299,6 +332,7 @@ fn install(
     let source = package::prepare(Path::new(source))?;
     manifest::copy(&source.path, &destination)?;
     let manifest = manifest::read(&destination)?;
+    actions::invalidate(view.app_handle())?;
     let installed = windows::execute(view, windows::Operation::Add(destination))?;
     let installed = installed.first().ok_or(Error::Engine)?;
     let previous = catalog.entries.iter().find(|entry| {
@@ -312,22 +346,28 @@ fn install(
     });
     let pinned = previous.is_some_and(|entry| entry.pinned);
     let previous_id = previous.map(|entry| entry.id.clone());
-    if let Some(ref previous_id) = previous_id {
-        if previous_id != &installed.id {
-            windows::execute(view, windows::Operation::Remove(previous_id.clone()))?;
-        }
+    let replaced = previous_id.as_ref().filter(|id| *id != &installed.id);
+    if let Some(id) = replaced {
+        windows::execute(view, windows::Operation::Remove(id.clone()))?;
     }
     catalog
         .entries
         .retain(|entry| entry.id != installed.id && Some(&entry.id) != previous_id.as_ref());
     catalog.entries.push(Record {
         id: installed.id.clone(),
+        options_url: options::declared(&root.join(&directory), &installed.id),
         directory,
         pinned,
         market: input.market,
         manifest,
     });
-    save(root, catalog)
+    let saved = save(root, catalog);
+    if let Some(id) = replaced {
+        let popup = close_popup(view.app_handle(), id);
+        let panels = panel::close_extension(view.app_handle(), id);
+        return saved.and(popup).and(panels);
+    }
+    saved
 }
 
 #[cfg(windows)]
@@ -383,11 +423,13 @@ mod tests {
     #[test]
     fn engine_components_are_not_listed_or_mutable() {
         let catalog = Catalog {
+            options_indexed: true,
             entries: vec![Record {
                 id: "managed".into(),
                 directory: "private".into(),
                 pinned: true,
                 market: None,
+                options_url: None,
                 manifest: manifest::Manifest::default(),
             }],
         };

@@ -39,6 +39,7 @@ for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, tr
         const list = page.getByRole('region', { name: '账户列表' });
         const account = list.getByRole('button', { name: /Antigravity/ });
         await expect(account).toBeEnabled();
+        await expect(page.getByRole('button', { name: '添加 / 更新 Antigravity 账户', exact: true })).toHaveCount(0);
         await expect(account).toContainText('gemini-test');
         if (await account.getAttribute('aria-pressed') !== 'true') {
           const beat = Number(await page.getByLabel('刷新次数').textContent());
@@ -59,24 +60,6 @@ for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, tr
       }
       expect(switches.length).toBeGreaterThanOrEqual(1);
       expect(switches.every(value => JSON.stringify(value) === JSON.stringify({ kind: 'provider', id }))).toBe(true);
-      if (mode !== 'local') {
-        await trigger.click();
-        await page.getByRole('button', { name: '添加 / 更新 Antigravity 账户', exact: true }).click();
-        const management = page.getByRole('dialog', { name: '添加 / 更新 Antigravity 账户', exact: true });
-        await expect(management.getByRole('button', { name: '使用 Google 账户登录', exact: true })).toBeVisible();
-        await management.getByRole('button', { name: '使用 Google 账户登录', exact: true }).click();
-        const login = management.last();
-        await login.getByRole('button', { name: /^使用 Google 账户登录/ }).click();
-        await expect(login.getByLabel('授权返回链接', { exact: true })).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`${mode}-authorization-from-menu.png`), animations: 'disabled' });
-        await login.getByLabel('授权返回链接', { exact: true })
-          .fill('http://localhost:8085/callback?state=fixture-state&code=fixture-code');
-        await login.getByRole('button', { name: '验证并保存' }).click();
-        await expect(management).toHaveCount(1);
-        await expect(management.locator('tr[data-row-key^="antigravity_"]')).toBeVisible();
-        await page.screenshot({ path: info.outputPath(`${mode}-management-entry.png`), animations: 'disabled' });
-        await management.getByRole('button', { name: 'Close', exact: true }).click();
-      }
       expect(errors).toEqual([]);
     });
 }

@@ -425,13 +425,13 @@ fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, ori
             json_payload(502, json!({ "error": { "message": message } }))
         }
     };
-    respond_payload(
-        request,
-        attach_first_response_capture(
-            attach_conversation_response_capture(payload, session.as_ref()),
-            session.as_ref(),
-        ),
-    );
+    let payload = attach_conversation_response_capture(payload, session.as_ref());
+    let payload = if matches!(origin, RequestOrigin::Gui) {
+        gui_capacity_retry::attach(payload, session.as_ref())
+    } else {
+        payload
+    };
+    respond_payload(request, attach_first_response_capture(payload, session.as_ref()));
 }
 
 fn request_origin_allowed(

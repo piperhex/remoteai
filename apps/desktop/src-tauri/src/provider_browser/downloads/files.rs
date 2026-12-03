@@ -33,10 +33,7 @@ pub(super) fn completed(app: AppHandle, id: String, path: PathBuf) {
 pub(super) fn open(app: &AppHandle, id: &str, action: Action, live: Option<PathBuf>) -> Result<()> {
     let path = match live {
         Some(path) => path,
-        None => {
-            let value = std::fs::read(record(app, id)?).map_err(|_| Error::Unavailable)?;
-            serde_json::from_slice::<PathBuf>(&value).map_err(|_| Error::Unavailable)?
-        }
+        None => recorded_path(app, id)?,
     };
     if !path.is_file() {
         return Err(Error::Unavailable);
@@ -48,6 +45,23 @@ pub(super) fn open(app: &AppHandle, id: &str, action: Action, live: Option<PathB
             .open_path(path.to_string_lossy(), None::<&str>)
             .map_err(|_| Error::Unavailable)
     }
+}
+
+fn recorded_path(app: &AppHandle, id: &str) -> Result<PathBuf> {
+    let value = std::fs::read(record(app, id)?).map_err(|_| Error::Unavailable)?;
+    serde_json::from_slice(&value).map_err(|_| Error::Unavailable)
+}
+
+#[cfg(windows)]
+pub(crate) fn completed_icon(app: &AppHandle, id: uuid::Uuid, name: &str) -> Option<String> {
+    let id = id.hyphenated().to_string();
+    // The UI may observe completion just before the worker persists the destination.
+    let path = recorded_path(app, &id)
+        .or_else(|_| target(app, &id, name))
+        .ok()?;
+    path.is_file()
+        .then(|| crate::file_icons::download(&path))
+        .flatten()
 }
 
 #[cfg(windows)]

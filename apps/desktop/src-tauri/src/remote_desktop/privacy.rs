@@ -5,11 +5,27 @@ use std::{
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        mpsc::{self, Receiver},
+        Arc, Mutex,
+    },
     time::Duration,
 };
 
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(15);
+
+#[cfg(windows)]
+mod screen_off;
+#[cfg(windows)]
+pub(super) use screen_off::{release_screen_off, sync as sync_screen_power};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Privacy,
+    Hidden,
+    #[cfg(windows)]
+    ScreenOff,
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -24,18 +40,65 @@ pub(crate) struct Snapshot {
 }
 
 pub(super) struct Guardian {
+    process: Arc<Mutex<GuardianProcess>>,
+    original: String,
+    mode: Mode,
+}
+
+struct GuardianProcess {
     child: Option<Child>,
     input: Option<ChildStdin>,
     replies: Receiver<String>,
-    original: String,
+    display: String,
+    restored: bool,
 }
 
 impl Guardian {
-    pub fn prepare(runtime: &Path, original: String) -> Result<(Self, String)> {
-        Self::prepare_mode(runtime, original, false)
+    pub fn is_privacy(&self) -> bool {
+        matches!(self.mode, Mode::Privacy | Mode::Hidden)
     }
 
-    fn prepare_mode(runtime: &Path, original: String, hidden: bool) -> Result<(Self, String)> {
+    fn prepare_mode(runtime: &Path, original: String, mode: Mode) -> Result<(Self, String)> {
+        #[cfg(windows)]
+        let process = if mode == Mode::ScreenOff {
+            screen_off::shared_process(runtime)?
+        } else {
+            GuardianProcess::open(runtime, mode)?
+        };
+        #[cfg(not(windows))]
+        let process = GuardianProcess::open(runtime, mode)?;
+        let display = process
+            .lock()
+            .map_err(|_| DesktopError::Privacy)?
+            .display
+            .clone();
+        Ok((
+            Self {
+                process,
+                original,
+                mode,
+            },
+            display,
+        ))
+    }
+
+    pub fn send(&mut self, message: &str) -> Result<()> {
+        self.process
+            .lock()
+            .map_err(|_| DesktopError::Privacy)?
+            .send(message)
+    }
+
+    fn acknowledged(&mut self, message: &str) -> Result<()> {
+        self.process
+            .lock()
+            .map_err(|_| DesktopError::Privacy)?
+            .acknowledged(message)
+    }
+}
+
+impl GuardianProcess {
+    fn open(runtime: &Path, mode: Mode) -> Result<Arc<Mutex<Self>>> {
         let name = if cfg!(windows) {
             "desktop-privacy.exe"
         } else {
@@ -43,13 +106,17 @@ impl Guardian {
         };
         let executable = runtime.parent().ok_or(DesktopError::Privacy)?.join(name);
         let mut command = Command::new(executable);
-        if hidden {
+        if mode == Mode::Hidden {
             command.env("CSW_PRIVACY_START_HIDDEN", "1");
         }
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+        #[cfg(windows)]
+        if mode == Mode::ScreenOff {
+            command.arg("--screen-off-capture").stderr(Stdio::inherit());
+        }
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -68,11 +135,12 @@ impl Guardian {
                 }
             }
         });
-        let guardian = Self {
+        let mut guardian = Self {
             child: Some(child),
             input,
             replies,
-            original,
+            display: String::new(),
+            restored: false,
         };
         let display = guardian
             .replies
@@ -81,10 +149,14 @@ impl Guardian {
         if display.is_empty() || display.len() > 128 {
             return Err(DesktopError::Privacy);
         }
-        Ok((guardian, display))
+        guardian.display = display;
+        Ok(Arc::new(Mutex::new(guardian)))
     }
 
     pub fn send(&mut self, message: &str) -> Result<()> {
+        if self.restored && message == "ping" {
+            return Ok(());
+        }
         writeln!(
             self.input.as_mut().ok_or(DesktopError::Privacy)?,
             "{message}"
@@ -93,15 +165,21 @@ impl Guardian {
     }
 
     fn acknowledged(&mut self, message: &str) -> Result<()> {
+        if self.restored && message == "disable" {
+            return Ok(());
+        }
         self.send(message)?;
         match self.replies.recv_timeout(RESPONSE_TIMEOUT).as_deref() {
-            Ok("ok") => Ok(()),
+            Ok("ok") => {
+                self.restored = message == "disable";
+                Ok(())
+            }
             _ => Err(DesktopError::Privacy),
         }
     }
 }
 
-impl Drop for Guardian {
+impl Drop for GuardianProcess {
     fn drop(&mut self) {
         // EOF is fail-closed, including panic, permission revocation and parent process exit.
         self.input.take();
@@ -117,30 +195,32 @@ impl Drop for Guardian {
 }
 
 pub(super) fn prepare(id: &str, runtime: &Path) -> Result<()> {
-    prepare_mode(id, runtime, false)
+    #[cfg(windows)]
+    if crate::platform::screen_power::is_off() {
+        return prepare_mode(id, runtime, Mode::Hidden);
+    }
+    prepare_mode(id, runtime, Mode::Privacy)
 }
 
-fn prepare_mode(id: &str, runtime: &Path, hidden: bool) -> Result<()> {
+fn prepare_mode(id: &str, runtime: &Path, mode: Mode) -> Result<()> {
     let original = super::with_session(id, |session| {
-        if !session.permissions.control {
+        // Screen power is chosen by the device owner; a viewer can only observe that output.
+        let privacy = matches!(mode, Mode::Privacy | Mode::Hidden);
+        if privacy && !session.permissions.control {
             return Err(DesktopError::Denied);
         }
         if session.privacy.is_some() {
             return Err(DesktopError::Busy);
         }
         #[cfg(windows)]
-        if !super::input_desktop::is_worker() {
+        if privacy && !super::input_desktop::is_worker() {
             return Err(DesktopError::PrivacyService);
         }
         session.input.release()?;
         Ok(session.display.info.id.clone())
     })?;
     // Installation and arrival can wait; never hold the session lock during helper startup.
-    let (guardian, display_id) = if hidden {
-        Guardian::prepare_mode(runtime, original, true)?
-    } else {
-        Guardian::prepare(runtime, original)?
-    };
+    let (guardian, display_id) = Guardian::prepare_mode(runtime, original, mode)?;
     let display = find_display(&display_id)?;
     super::with_session(id, |session| {
         session.privacy = Some(guardian);
@@ -161,13 +241,15 @@ pub(super) fn prepare_saved(id: &str, runtime: &Path) -> Result<Option<Snapshot>
         return Ok(None);
     }
     super::privacy_setup::prepare(runtime)?;
-    prepare_mode(id, runtime, true)?;
+    prepare_mode(id, runtime, Mode::Hidden)?;
     let snapshot = commit(id)?;
     super::auto_unlock::connect_saved();
     Ok(Some(snapshot))
 }
 
 fn find_display(id: &str) -> Result<monitors::Monitor> {
+    #[cfg(windows)]
+    let _desktop = super::input_desktop::InputDesktop::enter()?;
     for _ in 0..50 {
         if let Some(display) = monitors::list()?
             .into_iter()
@@ -195,18 +277,43 @@ pub(super) fn commit(id: &str) -> Result<Snapshot> {
 
 pub(super) fn disable(id: &str) -> Result<Snapshot> {
     super::with_session(id, |session| {
-        if !session.permissions.control {
-            return Err(DesktopError::Denied);
-        }
+        session
+            .permissions
+            .control
+            .then_some(())
+            .ok_or(DesktopError::Denied)
+    })?;
+    restore_display(id, Guardian::is_privacy)?;
+    super::with_session(id, |session| snapshot(session))
+}
+
+fn restore_display(id: &str, eligible: impl FnOnce(&Guardian) -> bool) -> Result<()> {
+    let restore = super::with_session(id, |session| {
+        let Some(guard) = session.privacy.as_ref().filter(|guard| eligible(guard)) else {
+            return Ok(None);
+        };
         session.input.release()?;
-        if let Some(guardian) = session.privacy.as_mut() {
-            guardian.acknowledged("disable")?;
-            let displays = monitors::list()?;
-            session.display = monitors::select(&displays, Some(&guardian.original))?;
-            session.privacy = None;
+        Ok(Some((Arc::clone(&guard.process), guard.original.clone())))
+    })?;
+    let Some((process, original)) = restore else {
+        return Ok(());
+    };
+    // DisplayConfig can take seconds. Other sessions must be able to renew their leases meanwhile.
+    process
+        .lock()
+        .map_err(|_| DesktopError::Privacy)?
+        .acknowledged("disable")?;
+    super::with_session(id, |session| {
+        if !session
+            .privacy
+            .as_ref()
+            .is_some_and(|guard| Arc::ptr_eq(&process, &guard.process))
+        {
+            return Err(DesktopError::Expired);
         }
-        session.touched = std::time::Instant::now();
-        snapshot(session)
+        session.display = monitors::select(&monitors::list()?, Some(&original))?;
+        session.privacy = None;
+        Ok(())
     })
 }
 
@@ -229,6 +336,6 @@ pub(super) fn snapshot(session: &super::Session) -> Result<Snapshot> {
             .map(|display| display.info)
             .collect(),
         display_id: session.display.info.id.clone(),
-        privacy_screen: session.privacy.is_some(),
+        privacy_screen: session.privacy.as_ref().is_some_and(Guardian::is_privacy),
     })
 }

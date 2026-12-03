@@ -51,6 +51,11 @@ pub(crate) fn is_off() -> bool {
     windows::is_off()
 }
 
+#[cfg(windows)]
+pub(crate) fn virtual_output_awake() -> bool {
+    windows::virtual_output_awake()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Action;

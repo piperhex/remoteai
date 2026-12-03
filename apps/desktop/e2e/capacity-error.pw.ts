@@ -9,6 +9,35 @@ const surfaces = [
 
 for (const { name, query } of surfaces) {
   for (const width of [390, 1280]) {
+    test(`stream retry counts down inside the ${name} capacity notice at ${width}px`, async ({ page }, info) => {
+      await page.clock.install({ time: new Date('2026-12-02T09:50:00Z') });
+      await page.clock.pauseAt(new Date('2026-12-02T09:50:01Z'));
+      await page.setViewportSize({ width, height: 780 });
+      await page.goto(`/e2e/turn-retry-harness.html?stream${query}`);
+      const card = page.locator('[data-stream-retry]');
+      const button = card.getByRole('button', { name: /重试/ });
+      await expect(button).toHaveAttribute('title', '180 秒后自动重试');
+      await page.clock.fastForward(1000);
+      await expect(button).toHaveAttribute('title', '179 秒后自动重试');
+      const label = await card.getByText(CAPACITY_MESSAGE, { exact: true }).boundingBox();
+      const bounds = await button.boundingBox();
+      expect(bounds!.x).toBeGreaterThanOrEqual(label!.x + label!.width);
+      expect(Math.abs(bounds!.y + bounds!.height / 2 - label!.y - label!.height / 2)).toBeLessThan(2);
+      await card.screenshot({ path: info.outputPath('stream-countdown.png') });
+      if (width === 390) {
+        await page.clock.fastForward(179_000);
+        await expect(card.getByRole('button', { name: '正在重试…' })).toBeDisabled();
+        await expect(page.getByLabel('发送次数')).toHaveText('0');
+      } else {
+        await button.evaluate((element: HTMLButtonElement) => { element.click(); element.click(); });
+        await page.clock.runFor(500);
+        await expect(page.getByText('已继续检查项目。')).toBeVisible();
+        await expect(page.getByLabel('发送次数')).toHaveText('1');
+        await expect(card).toHaveCount(0);
+      }
+    });
+  }
+  for (const width of [390, 1280]) {
     test(`capacity errors are visible inline on ${name} at ${width}px`, async ({ page }, info) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/e2e/turn-retry-harness.html?capacity${query}`);

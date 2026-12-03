@@ -131,6 +131,11 @@ async fn video(
             frame = encoder.next() => {
                 let frame = match frame {
                     Ok(frame) => frame,
+                    #[cfg(windows)]
+                    Err(_) if encoder.power_changed() => {
+                        let profile = *settings.borrow();
+                        super::capture_recovery::power_transition(stream, &path, encoder, profile).await?
+                    },
                     Err(error) if super::capture_recovery::desktop_switch_recovery() => {
                         eprintln!("desktop capture restarting: {error}");
                         let profile = *settings.borrow();
@@ -154,6 +159,12 @@ async fn reconfigure(
     encoder: &mut Encoder,
     profile: super::model::Profile,
 ) -> Result<()> {
+    #[cfg(windows)]
+    if encoder.power_changed() {
+        let first =
+            super::capture_recovery::power_transition(stream, path, encoder, profile).await?;
+        return send_frame(stream, first).await;
+    }
     match encoder.update(profile).await {
         Ok(true) => return Ok(()),
         Err(error) if !super::capture_recovery::desktop_switch_recovery() => return Err(error),
@@ -181,6 +192,11 @@ async fn monitor(
     progress: &mut Progress,
 ) -> Result<()> {
     maintain_access(stream).await?;
+    #[cfg(windows)]
+    if encoder.power_changed() {
+        let profile = *stream.profile.borrow();
+        reconfigure(stream, path, encoder, profile).await?;
+    }
     report(stream, encoder, progress.frames, progress.started).await?;
     let bitrate = (progress.bytes as f64 * 8.0 / progress.started.elapsed().as_secs_f64()) as u32;
     let feedback = *stream.peer.borrow().feedback.borrow();

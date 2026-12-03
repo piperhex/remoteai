@@ -145,7 +145,7 @@ pub(super) fn executable(id: ApplicationId) -> Option<PathBuf> {
 }
 
 pub(super) fn icon(executable: &Path) -> Option<String> {
-    super::icons_windows::read(executable)
+    crate::file_icons::application(executable)
 }
 
 pub(super) fn command(

@@ -39,6 +39,7 @@ pub(super) struct Encoder {
     pub bitrate: u32,
     profile: Profile,
     backend: Backend,
+    screen_off: bool,
 }
 
 impl Encoder {
@@ -47,6 +48,10 @@ impl Encoder {
         profile: Profile,
         display: &super::super::monitors::Monitor,
     ) -> Result<(Self, Vec<u8>)> {
+        let screen_off = crate::platform::screen_power::is_off();
+        if screen_off && !crate::platform::screen_power::virtual_output_awake() {
+            return Err(DesktopError::Platform);
+        }
         let dimensions = dimensions(profile.width, display)?;
         for backend in [
             Backend::Dxgi,
@@ -67,9 +72,11 @@ impl Encoder {
             if !backend.supports(profile.codec, super::super::input_desktop::is_worker()) {
                 continue;
             }
-            // WGC starts a display-required capture session. An explicit device power-off
-            // must keep using duplication/GDI, independently of the privacy-screen setting.
-            if crate::platform::screen_power::is_off() && backend.wakes_display() {
+            if screen_off != crate::platform::screen_power::is_off() {
+                return Err(DesktopError::Platform);
+            }
+            // The power guardian exposes the isolated virtual output for Desktop Duplication.
+            if screen_off && !backend.supports_screen_off() {
                 continue;
             }
             // Opt-in device tests must prove the new path rather than silently passing via compatibility capture.
@@ -81,6 +88,11 @@ impl Encoder {
                 continue;
             };
             if let Ok(Ok(frame)) = tokio::time::timeout(START_TIMEOUT, encoder.next()).await {
+                if screen_off != crate::platform::screen_power::is_off() {
+                    encoder.stop().await;
+                    return Err(DesktopError::Platform);
+                }
+                encoder.screen_off = screen_off;
                 return Ok((encoder, frame));
             }
             encoder.stop().await;
@@ -99,6 +111,10 @@ impl Encoder {
             .stderr(Stdio::null())
             .kill_on_drop(true)
             .creation_flags(CREATE_NO_WINDOW);
+        #[cfg(test)]
+        if std::env::var_os("CSW_NATIVE_TEST_RUNTIME").is_some() {
+            command.stderr(Stdio::inherit());
+        }
         let mut child = command.spawn().map_err(|_| DesktopError::Platform)?;
         let output = child.stdout.take().ok_or(DesktopError::Platform)?;
         Ok(Self {
@@ -114,7 +130,13 @@ impl Encoder {
             bitrate: profile.bitrate,
             profile,
             backend,
+            screen_off: false,
         })
+    }
+
+    pub fn power_changed(&self) -> bool {
+        self.screen_off != crate::platform::screen_power::is_off()
+            || (self.screen_off && !crate::platform::screen_power::virtual_output_awake())
     }
 
     pub async fn next(&mut self) -> Result<Vec<u8>> {

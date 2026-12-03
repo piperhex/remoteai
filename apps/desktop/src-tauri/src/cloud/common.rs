@@ -265,6 +265,24 @@ pub(super) fn access_token_expires_soon(access_token: &str) -> bool {
         .is_none_or(|expires_at| expires_at <= Utc::now().timestamp() + 60)
 }
 
+pub(crate) fn device_websocket_url(base: &str, service: &str) -> Result<String, String> {
+    let mut url =
+        url::Url::parse(base).map_err(|error| format!("Cloud base URL is invalid: {error}"))?;
+    let websocket_scheme = match url.scheme() {
+        "http" => "ws",
+        "https" => "wss",
+        _ => return Err("Cloud base URL must use HTTP or HTTPS".to_string()),
+    };
+    url.set_scheme(websocket_scheme)
+        .map_err(|_| "Could not build the remote control WebSocket URL".to_string())?;
+    let base_path = url.path().trim_end_matches('/');
+    url.set_path(&format!("{base_path}/{service}"));
+    url.set_query(None);
+    url.set_fragment(None);
+
+    Ok(url.to_string())
+}
+
 pub(crate) fn remote_control_config<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<Option<RemoteControlConfig>, String> {
@@ -284,27 +302,14 @@ pub(crate) fn remote_control_config<R: Runtime>(
             .ok_or_else(|| "Cloud access token is missing after refresh".to_string())?;
     }
 
-    let mut url = url::Url::parse(base_url(&settings)?)
-        .map_err(|error| format!("Cloud base URL is invalid: {error}"))?;
-    let websocket_scheme = match url.scheme() {
-        "http" => "ws",
-        "https" => "wss",
-        _ => return Err("Cloud base URL must use HTTP or HTTPS".to_string()),
-    };
-    url.set_scheme(websocket_scheme)
-        .map_err(|_| "Could not build the remote control WebSocket URL".to_string())?;
-    let base_path = url.path().trim_end_matches('/');
-    url.set_path(&format!("{base_path}/device-switch"));
-    url.set_query(None);
-    url.set_fragment(None);
-
+    let url = device_websocket_url(base_url(&settings)?, "device-switch")?;
     ensure_cloud_session(app, &credentials)?;
     let installation = read_or_create_installation_state(app)?;
     let manager_state = read_state(&resolve_paths(app)?);
     Ok(Some(RemoteControlConfig {
         gui_selection: crate::codex_gui::account_selection::read(app)
             .map_err(|error| error.to_string())?,
-        websocket_url: url.to_string(),
+        websocket_url: url,
         access_token,
         device_id: installation.device_id,
         device_name: sysinfo::System::host_name().unwrap_or_else(|| "Remote AI".to_string()),

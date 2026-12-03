@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Fragment>
+    <Feature Id="CswDisplayDriverOption" Title="Remote AI" Level="1" Display="hidden" />
+    <?if $(sys.BUILDARCH)="x64"?>
+    <?include $(sys.SOURCEFILEDIR)display-copy.wxi?>
+    <Property Id="CSW_INSTALL_DISPLAY_DRIVER" Secure="yes" />
+    <Binary Id="CswDisplaySetup" SourceFile="$(sys.SOURCEFILEDIR)..\resources\remote-desktop\runtime\desktop-privacy.exe" />
+    <CustomAction Id="CswDefaultDisplayChoice" Property="CSW_INSTALL_DISPLAY_DRIVER" Value="1" />
+    <CustomAction Id="CswProvisionDisplay" BinaryKey="CswDisplaySetup" ExeCommand="--provision-driver"
+                  Execute="commit" Impersonate="no" Return="ignore" />
+    <CustomAction Id="CswReportDisplay" BinaryKey="CswDisplaySetup" Return="ignore"
+                  ExeCommand='--report-driver-status "[CswDisplaySkipped]" "[CswDisplayRestart]"' />
+    <InstallUISequence>
+      <Custom Action="CswDefaultDisplayChoice" Before="CostInitialize">UILevel = 5 AND NOT Installed AND NOT CSW_INSTALL_DISPLAY_DRIVER</Custom>
+      <Custom Action="CswReportDisplay" After="ExecuteAction">UILevel = 5 AND CSW_INSTALL_DISPLAY_DRIVER = "1" AND NOT Installed AND NOT REMOVE</Custom>
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="CswProvisionDisplay" Before="InstallFinalize">
+        CSW_INSTALL_DISPLAY_DRIVER = "1" AND NOT Installed AND NOT REMOVE AND NOT UPGRADINGPRODUCTCODE
+      </Custom>
+    </InstallExecuteSequence>
+    <UI>
+      <Dialog Id="CswDisplayOptionsDlg" Width="370" Height="270" Title="!(loc.InstallDirDlg_Title)">
+        <Control Id="Banner" Type="Bitmap" X="0" Y="0" Width="370" Height="44" TabSkip="yes" Text="!(loc.InstallDirDlgBannerBitmap)" />
+        <Control Id="Title" Type="Text" X="15" Y="6" Width="305" Height="18" Transparent="yes" NoPrefix="yes"
+                 Text="{\WixUI_Font_Title}[CswDisplayTitle]" />
+        <Control Id="BannerLine" Type="Line" X="0" Y="44" Width="370" Height="0" />
+        <Control Id="Driver" Type="CheckBox" X="20" Y="71" Width="325" Height="18"
+                 Property="CSW_INSTALL_DISPLAY_DRIVER" CheckBoxValue="1" Text="[CswDisplayLabel]" />
+        <Control Id="Hint" Type="Text" X="32" Y="93" Width="305" Height="26" Text="[CswDisplayHint]" />
+        <Control Id="BottomLine" Type="Line" X="0" Y="234" Width="370" Height="0" />
+        <Control Id="Back" Type="PushButton" X="180" Y="243" Width="56" Height="17" Text="!(loc.WixUIBack)">
+          <Publish Event="NewDialog" Value="WelcomeDlg">1</Publish>
+        </Control>
+        <Control Id="Next" Type="PushButton" X="236" Y="243" Width="56" Height="17" Default="yes" Text="!(loc.WixUINext)">
+          <Publish Event="NewDialog" Value="InstallDirDlg">1</Publish>
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="304" Y="243" Width="56" Height="17" Cancel="yes" Text="!(loc.WixUICancel)">
+          <Publish Event="SpawnDialog" Value="CancelDlg">1</Publish>
+        </Control>
+      </Dialog>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="CswDisplayOptionsDlg" Order="9">NOT Installed AND NOT PATCH</Publish>
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="CswDisplayOptionsDlg" Order="9">NOT Installed AND NOT PATCH</Publish>
+    </UI>
+    <?endif?>
+  </Fragment>
+</Wix>

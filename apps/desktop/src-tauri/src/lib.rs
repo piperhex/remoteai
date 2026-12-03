@@ -48,6 +48,7 @@ mod dream_skin_native;
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 mod dream_skin_resources;
 mod error_logs;
+mod file_icons;
 mod floating_bubble;
 mod grok_provider;
 mod gui_terminal;
@@ -192,6 +193,7 @@ pub fn run() {
         .manage(codex_gui::notification_navigation::NavigationState::default())
         .manage(codex_gui::releases::CliUpdateState::default())
         .manage(codex_gui::scheduled_tasks::ScheduledTasksState::default())
+        .manage(gui_terminal::workspace::Registry::default())
         .manage(std::sync::Arc::new(gui_terminal::TerminalState::default()))
         .manage(std::sync::Arc::new(csw_ssh_client::Client::default()))
         .manage(std::sync::Arc::new(
@@ -434,6 +436,8 @@ pub fn run() {
             codex_gui::auto_switch_settings::codex_gui_set_auto_switch_settings,
             local_proxy::gui_system_prompts::codex_gui_system_prompt_settings,
             local_proxy::gui_system_prompts::codex_gui_set_system_prompt_settings,
+            gui_terminal::workspace::agent_hub_terminal,
+            gui_terminal::workspace::agent_hub_peer_terminal,
             gui_terminal::codex_gui_terminal_open,
             gui_terminal::ssh::codex_gui_ssh_probe,
             gui_terminal::ssh::codex_gui_ssh_ensure_x11,

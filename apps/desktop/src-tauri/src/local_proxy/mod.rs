@@ -29,6 +29,7 @@ mod failover_transport;
 mod first_token;
 mod gemini_upstream;
 mod gui_auto_switch;
+pub(crate) mod gui_capacity_retry;
 mod gui_cli;
 pub(crate) mod gui_context;
 mod gui_forwarding;

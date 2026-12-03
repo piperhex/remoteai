@@ -17,6 +17,19 @@ pub(super) struct LiveHistory {
 }
 
 impl LiveHistory {
+    pub(super) fn waiting_for_capacity(
+        &self,
+        thread_id: &str,
+        turn_id: &str,
+        deadline: u64,
+    ) -> bool {
+        self.turns.get(thread_id).is_some_and(|turn| {
+            turn["id"] == turn_id
+                && turn["status"] == "inProgress"
+                && turn["retryError"]["retryAtMs"].as_u64() == Some(deadline)
+        })
+    }
+
     pub(super) fn item(&self, thread_id: &str, turn_id: &str, item_id: &str) -> Option<Value> {
         let turn = self.turns.get(thread_id)?;
         if turn["id"] != turn_id {
@@ -48,9 +61,16 @@ impl LiveHistory {
         if event.id.is_some() {
             return;
         }
+        if method == "error"
+            && !self.turns.contains_key(id)
+            && !event.params["error"]["retryAtMs"].is_u64()
+        {
+            return;
+        }
         if !matches!(
             method,
             "turn/started"
+                | "error"
                 | "turn/completed"
                 | "turn/diff/updated"
                 | "turn/plan/updated"
@@ -112,24 +132,35 @@ impl LiveHistory {
     }
 
     pub(super) fn merge(&self, data: &mut Value) {
-        let Some(live) = data["thread"]["id"]
+        let Some((thread_id, live)) = data["thread"]["id"]
             .as_str()
-            .and_then(|id| self.turns.get(id))
+            .and_then(|id| self.turns.get_key_value(id))
         else {
             return;
         };
         let Some(turns) = data["thread"]["turns"].as_array_mut() else {
             return;
         };
-        if let Some(turn) = turns.iter_mut().find(|turn| turn["id"] == live["id"]) {
+        let turn = if let Some(turn) = turns.iter_mut().find(|turn| turn["id"] == live["id"]) {
             let finished = turn["status"] != "inProgress" && live["status"] == "inProgress";
             let status = turn["status"].clone();
             merge_turn(turn, live);
             if finished {
                 turn["status"] = status;
             }
+            turn
         } else {
             turns.push(live.clone());
+            let Some(turn) = turns.last_mut() else { return };
+            turn
+        };
+        if turn["retryError"]["retryAtMs"].as_u64().is_some_and(|at| {
+            turn["status"] != "inProgress"
+                || Some(at) != crate::local_proxy::gui_capacity_retry::deadline(thread_id)
+        }) {
+            if let Some(fields) = turn.as_object_mut() {
+                fields.remove("retryError");
+            }
         }
     }
 }
@@ -202,7 +233,19 @@ fn item_mut<'a>(turn: &'a mut Value, id: &Value) -> &'a mut Value {
 fn update_turn(turn: &mut Value, event: &GuiEvent) {
     let params = &event.params;
     match event.method.as_str() {
-        "turn/started" | "turn/completed" => merge_turn(turn, &params["turn"]),
+        "turn/started" | "turn/completed" => {
+            if let Some(fields) = turn.as_object_mut() {
+                fields.remove("retryError");
+            }
+            merge_turn(turn, &params["turn"]);
+        }
+        "error" => {
+            if params["willRetry"] == true && params["error"]["retryAtMs"].is_u64() {
+                turn["retryError"] = params["error"].clone();
+            } else if let Some(fields) = turn.as_object_mut() {
+                fields.remove("retryError");
+            }
+        }
         "item/started" | "item/completed" => {
             let item = &params["item"];
             if item["id"].is_string() {

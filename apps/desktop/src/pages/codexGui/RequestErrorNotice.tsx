@@ -22,7 +22,8 @@ export function RequestErrorNotice({ turn, record, count = 1, retry, onCancelRet
   const action = !record.willRetry && record.id === visibleTurnRequestErrors(turn).at(-1)?.id
     ? <TurnRetryButton turnId={turn.id} /> : null;
   if (isModelCapacityError(error)) return <CapacityErrorNotice retry={retry} onCancelRetry={onCancelRetry}
-    action={action} />;
+    action={action} stream={record.willRetry && error?.retryAtMs ? { turnId: turn.id, retryAtMs: error.retryAtMs }
+      : undefined} />;
   const details = error ? requestErrorDetails(error) : "";
   const message = noticeMessage(record);
   if (!details) return <div className={styles.notice}><span role="status">{message}</span>{action}</div>;

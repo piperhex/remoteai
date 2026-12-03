@@ -10,6 +10,7 @@ export default defineConfig({
     'group-read-observer.pw.ts', 'lounge-group-read-visibility.pw.ts',
     'lounge-mobile-redesign.pw.ts', 'lounge-mobile-scroll.pw.ts', 'lounge-history-timeline.pw.ts',
     'lounge-desktop-history.pw.ts', 'lounge-client-version.pw.ts', 'lounge-device-presence.pw.ts',
+    'lounge-dialog-sizing.pw.ts',
     'lounge-opening-limit.pw.ts', 'lounge-avatars.pw.ts', 'lounge-avatar-cache.pw.ts',
     'settings-avatars.pw.ts', 'lounge-images.pw.ts', 'lounge-preview-copy.pw.ts',
     'lounge-emoji.pw.ts', 'lounge-text.pw.ts', 'lounge-presence.pw.ts', 'lounge-profile.pw.ts',

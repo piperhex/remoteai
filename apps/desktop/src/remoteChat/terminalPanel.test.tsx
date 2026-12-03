@@ -22,6 +22,31 @@ function fixture() {
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
 afterEach(() => vi.restoreAllMocks());
 
+it('discovers ordinary shells from another viewer and preserves the selected live session', async () => {
+  vi.useFakeTimers();
+  const test = fixture();
+  const other = { ...info, id: 'from-another-viewer' };
+  try {
+    await test.render();
+    await act(async () => test.panel().toggle());
+    const attached = test.panel().tabs[0].session;
+    test.client.list.mockResolvedValue([info, other]);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(test.panel().tabs.map(tab => tab.id)).toEqual([info.id, other.id]);
+    expect(test.panel().tabs[0].session).toBe(attached);
+    expect(test.panel().selected).toBe(info.id);
+    test.client.list.mockResolvedValue([other]);
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(test.panel().selected).toBe(other.id);
+    await act(async () => test.panel().hide());
+    test.client.list.mockResolvedValue([info]);
+    await act(async () => test.panel().show());
+    expect(test.panel().tabs.map(tab => tab.id)).toEqual([info.id]);
+    expect(test.client.open).not.toHaveBeenCalled();
+    expect(test.client.close).not.toHaveBeenCalled();
+  } finally { await act(async () => test.root.unmount()); vi.useRealTimers(); }
+});
+
 it('refreshes hidden scripts without overlapping reads and stops refreshing after completion', async () => {
   vi.useFakeTimers();
   const test = fixture();

@@ -48,18 +48,24 @@ safety rules continue to apply. Existing tabs retain their destination and ownin
 - Local Windows desktop manages its own browser profile. Conversation-owned and ordinary browser tabs use
   that same browser profile, so content scripts apply to both.
 - Connected desktop remote and Web conversation browsers use the selected computer's authenticated guiBrowser
-  transport. Extension management, paths and Chrome discovery refer to that computer. Extension popup windows
-  open on the connected computer, as explicitly labeled in the manager.
+  transport. Extension management, files and page execution belong to that computer. The viewer displays
+  the action popup beside its own toolbar and opens extension settings in its own browser tab.
 - Standalone browser-hosted iframe previews do not gain extensions. Without a connected host the UI reports
   the unavailable connection. macOS/Linux hosts report unsupported installation rather than pretending to load
   Chrome extensions into WebKit.
-- Installed extensions declaring `side_panel.default_path` open their real extension-origin page in the docked
-  panel. Popup-only extensions retain their separate asynchronous window. Local Windows panels use a native
-  child WebView; connected desktop and Web panels display captures and forward bounded pointer, keyboard,
-  text and scroll input to that same host. The extension profile remains separate from application pages.
-- WebView2 does not implement all Chrome extension UI/API integrations. Dynamic `chrome.sidePanel` registration,
-  action-click events and dynamic action badges/icons are not emulated. Declaring a side-panel page does not
-  guarantee compatibility with other Chrome-only APIs used by that page.
+- Action popups are measured offscreen and appear at their content size. Connected viewers reveal the
+  popup when its first image loads. Popups close when dismissed or when the viewer changes tabs.
+  A popup's current-tab query uses the originating WebView's Chromium window ID. This keeps tabs with
+  identical URLs distinct and preserves the extension's own site permissions. React Developer Tools uses
+  its worker-selected action popup and the matching build-type icon from its installed package.
+- Extensions declaring `options_ui.page` or `options_page` can open settings in a full browser tab
+  from extension management. Requests from a popup for the declared settings document reuse that tab.
+  The extension can redirect to another of its packaged pages, including query strings and fragment
+  routes, and the address bar follows it. Extensions declaring `side_panel.default_path` can open their panel.
+  Local Windows surfaces use native child WebViews. Remote desktop and Web viewers display captures and
+  forward input to the same host. Extension pages share their extension profile.
+- Compatibility with other Chrome integrations varies. Dynamic side-panel registration, action-click
+  listeners without a popup, arbitrary runtime icon changes and badges require additional host support.
 - Popup labels are registered with the local-only default capability. Their external chrome-extension origins
   are not granted application IPC capabilities. Navigation stays within the owning extension. Disabling or
   removing an extension also closes its popup and side panels. Side-panel navigation stays on the chat origin
@@ -79,6 +85,10 @@ npx playwright test --config scripts/playwright.browser-extensions.config.ts
 This suite covers local, remote and Web themes at 1440/default font and 960/enlarged font, import, unpacked
 installation errors, the reused file explorer, drag/drop, pinning, toggles, unsupported hosts and offline
 English resources. Screenshots are in .codex-tmp/browser-extensions-evidence.
+
+Run `node --test apps/desktop/scripts/browser-extension-popup-context.test.mjs` from the parent to
+check current-tab queries with callback and promise callers. The desktop Vitest suite includes
+`src/pages/providers/browserExtensionActions.test.tsx` for action and settings-tab ownership.
 
 For real Windows engine verification, compile the Rust lib tests and start Vite with
 scripts/vite.browser-extensions.config.ts on port 1582. Set BROWSER_EXTENSION_TEST_EXE to the resulting

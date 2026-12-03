@@ -1,5 +1,7 @@
 //! Browser-owned transfers use the application's download list without re-fetching blob URLs.
 mod files;
+#[cfg(windows)]
+pub(crate) use files::completed_icon;
 #[cfg(all(test, windows))]
 mod smoke;
 #[cfg(windows)]

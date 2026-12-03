@@ -11,7 +11,7 @@ import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace'
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
 import { ChatTerminalLayout } from '../../../shared/remote-chat/views/ChatTerminalLayout';
 import { ChatTerminal } from '../../web/src/chat/ChatTerminal';
-import { RemoteTerminals } from '../src/remoteChat/terminals';
+import { RemoteTerminals } from './terminal-host';
 import { createGuiToolsClient } from '../../../shared/remote-chat/guiTools';
 import { remoteTerminalApi } from '../../../shared/remote-chat/terminalApi';
 import { useRemoteTerminalPanel } from '../../../shared/remote-chat/useRemoteTerminalPanel';

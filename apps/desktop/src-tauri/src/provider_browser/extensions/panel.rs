@@ -1,5 +1,10 @@
-//! Extension pages retain their unprivileged browser profile while docked beside the current page.
+//! Extension surfaces retain the unprivileged browser profile in local and connected viewers.
+#[cfg(windows)]
+mod events;
 mod input;
+mod page;
+mod sessions;
+mod size;
 use super::{Error, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -8,15 +13,15 @@ use tauri::{AppHandle, Manager, Webview};
 const PREFIX: &str = "browser-panel-";
 const MAX_PANELS: usize = 8;
 const PARK_X: f64 = -32_768.0;
-const CHAT_URL: &str = "https://codex.onepiper.cloud/web/";
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Command {
-    Open { extension: Option<String> },
+    Open(Box<page::Open>),
     Close,
     Reload,
     Capture,
+    Measure,
     Activity { active: bool },
     Resize { width: f64, height: f64 },
     Click { x: f64, y: f64 },
@@ -39,12 +44,18 @@ pub(crate) async fn execute(app: AppHandle, session: String, command: Command) -
     // Serialize input, captures and teardown. No synchronous lock is held on the UI thread.
     static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = SERIAL.lock().await;
-    if let Command::Capture = command {
+    if let Command::Measure = command {
         let browser = view(&app, &session)?;
-        let image = super::super::automation::capture_image(browser)
+        if !sessions::is_popup(&app, browser.label())? {
+            return Err(Error::Invalid);
+        }
+        return Ok(json!({"popupSize":size::measure(&browser).await?}));
+    }
+    if let Command::Capture = command {
+        let image = super::super::automation::capture_image(view(&app, &session)?)
             .await
             .map_err(|_| Error::Engine)?;
-        return Ok(json!({"result": {"image": image}}));
+        return Ok(json!({"result":{"image":image}}));
     }
     if matches!(
         command,
@@ -52,6 +63,12 @@ pub(crate) async fn execute(app: AppHandle, session: String, command: Command) -
     ) {
         return input::execute(&view(&app, &session)?, command).await;
     }
+    // Keep enable/remove and opening a surface ordered through creation as well as validation.
+    let _catalog = if matches!(command, Command::Open(_)) {
+        Some(super::CATALOG_LOCK.lock().await)
+    } else {
+        None
+    };
     tauri::async_runtime::spawn_blocking(move || perform(&app, &session, command))
         .await
         .map_err(|_| Error::Engine)?
@@ -59,8 +76,12 @@ pub(crate) async fn execute(app: AppHandle, session: String, command: Command) -
 
 fn perform(app: &AppHandle, session: &str, command: Command) -> Result<Value> {
     match command {
-        Command::Open { extension } => {
-            open(app, session, extension.as_deref())?;
+        Command::Open(request) => {
+            let page = page::Page::resolve(app, *request)?;
+            open(app, session, &page)?;
+            if page.is_popup() {
+                return Ok(json!({"panelActivity":true,"popupSize":size::INITIAL}));
+            }
             return Ok(json!({"panelActivity": true}));
         }
         Command::Activity { active } => {
@@ -76,9 +97,11 @@ fn perform(app: &AppHandle, session: &str, command: Command) -> Result<Value> {
             }
         }
         Command::Close => {
-            if let Some(browser) = app.get_webview(&label(session)?) {
+            let label = label(session)?;
+            if let Some(browser) = app.get_webview(&label) {
                 browser.close().map_err(|_| Error::Engine)?;
             }
+            sessions::forget(app, &label)?;
         }
         Command::Reload => view(app, session)?
             .eval("location.reload()")
@@ -102,52 +125,10 @@ fn perform(app: &AppHandle, session: &str, command: Command) -> Result<Value> {
     Ok(json!({}))
 }
 
-fn address(app: &AppHandle, extension: Option<&str>) -> Result<url::Url> {
-    let Some(id) = extension else {
-        #[cfg(debug_assertions)]
-        if let Ok(value) = std::env::var("CSW_BROWSER_PANEL_TEST_URL") {
-            let url = url::Url::parse(&value).map_err(|_| Error::Invalid)?;
-            if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
-                return Ok(url);
-            }
-            return Err(Error::Invalid);
-        }
-        return url::Url::parse(CHAT_URL).map_err(|_| Error::Invalid);
-    };
-    #[cfg(windows)]
-    {
-        let catalog = super::read(&super::root(app)?)?;
-        let record = catalog
-            .entries
-            .iter()
-            .find(|record| record.id == id)
-            .ok_or(Error::Missing)?;
-        let path = record.manifest.side_panel.as_ref().ok_or(Error::Missing)?;
-        // Recheck the immutable package and live enabled state, including for a restored panel.
-        super::manifest::child(&super::root(app)?.join(&record.directory), path)?;
-        if !super::windows::execute(&super::manager(app)?, super::windows::Operation::List)?
-            .iter()
-            .any(|entry| entry.id == id && entry.enabled)
-        {
-            return Err(Error::Missing);
-        }
-        url::Url::parse(&format!("chrome-extension://{id}/{path}")).map_err(|_| Error::Invalid)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (app, id);
-        Err(Error::Unsupported)
-    }
-}
-
-fn open(app: &AppHandle, session: &str, extension: Option<&str>) -> Result<()> {
-    let address = address(app, extension)?;
+fn open(app: &AppHandle, session: &str, page: &page::Page) -> Result<()> {
     let label = label(session)?;
     if let Some(browser) = app.get_webview(&label) {
-        if browser.url().map_err(|_| Error::Engine)?.origin() != address.origin() {
-            return Err(Error::Invalid);
-        }
-        return Ok(());
+        return page.reopen(&browser);
     }
     if app
         .webviews()
@@ -159,44 +140,50 @@ fn open(app: &AppHandle, session: &str, extension: Option<&str>) -> Result<()> {
         return Err(Error::Engine);
     }
     let owner = app.get_webview("main").ok_or(Error::Engine)?;
-    let extension = extension.map(str::to_owned);
-    let origin = address.origin();
-    let builder =
-        crate::webview_windows::child_builder(app, &label, tauri::WebviewUrl::External(address))
-            .disable_tauri_bridge()
-            .data_directory(
-                app.path()
-                    .app_data_dir()
-                    .map_err(|_| Error::Storage)?
-                    .join("browser-profile"),
-            )
-            .general_autofill_enabled(false)
-            .browser_extensions_enabled(true)
-            .on_navigation(move |url| match &extension {
-                Some(id) => url.scheme() == "chrome-extension" && url.host_str() == Some(id),
-                None => url.origin() == origin,
-            })
-            .on_download(|_, _| false);
-    owner
+    let builder = crate::webview_windows::child_builder(
+        app,
+        &label,
+        tauri::WebviewUrl::External(page.address.clone()),
+    )
+    .disable_tauri_bridge()
+    .data_directory(
+        app.path()
+            .app_data_dir()
+            .map_err(|_| Error::Storage)?
+            .join("browser-profile"),
+    )
+    .general_autofill_enabled(false)
+    .browser_extensions_enabled(true)
+    .on_download(|_, _| false);
+    let (width, height) = if page.is_popup() {
+        (size::INITIAL.width, size::INITIAL.height)
+    } else {
+        (380, 700)
+    };
+    let _browser = owner
         .window()
         .add_child(
-            builder,
+            page.builder(builder),
             tauri::LogicalPosition::new(PARK_X, 0.0),
-            tauri::LogicalSize::new(380.0, 700.0),
+            tauri::LogicalSize::new(width, height),
         )
         .map_err(|_| Error::Engine)?;
+    #[cfg(windows)]
+    if let Err(error) = events::install(&_browser, session, page) {
+        _browser.close().map_err(|_| Error::Engine)?;
+        return Err(error);
+    }
+    sessions::remember(app, label, page)?;
     Ok(())
 }
 
 #[cfg(windows)]
 pub(super) fn close_extension(app: &AppHandle, id: &str) -> Result<()> {
-    for (label, browser) in app.webviews() {
-        if label.starts_with(PREFIX) {
-            let address = browser.url().map_err(|_| Error::Engine)?;
-            if address.scheme() == "chrome-extension" && address.host_str() == Some(id) {
-                browser.close().map_err(|_| Error::Engine)?;
-            }
+    for label in sessions::for_extension(app, id)? {
+        if let Some(browser) = app.get_webview(&label) {
+            browser.close().map_err(|_| Error::Engine)?;
         }
+        sessions::forget(app, &label)?;
     }
     Ok(())
 }
@@ -262,7 +249,13 @@ pub(crate) async fn browser_extension_panel_place(
                 size: tauri::LogicalSize::new(bounds.width, bounds.height).into(),
             })
             .map_err(|_| Error::Engine)?;
-        browser.show().map_err(|_| Error::Engine)
+        browser.show().map_err(|_| Error::Engine)?;
+        if sessions::focus_on_show(webview.app_handle(), browser.label())? {
+            #[cfg(windows)]
+            events::local_focus(&browser, &request.session)?;
+            browser.set_focus().map_err(|_| Error::Engine)?;
+        }
+        Ok(())
     })
     .await
     .map_err(|_| Error::Engine.to_string())?

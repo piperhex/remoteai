@@ -39,6 +39,26 @@ fn read(info: &StreamInfo, offset: u64) -> StreamRead {
     }
 }
 
+#[cfg(windows)]
+#[test]
+fn download_open_reports_the_executable_icon_for_the_remote_host() {
+    let root = PathBuf::from(std::env::var_os("SystemRoot").unwrap());
+    let streams = FileStreams::downloads();
+    let info = streams
+        .insert(
+            root.clone(),
+            StreamOpen {
+                thread_id: "chat".into(),
+                path: "explorer.exe".into(),
+                max_bytes: u64::MAX,
+            },
+        )
+        .unwrap();
+    let expected = crate::file_icons::download(&root.join("explorer.exe")).unwrap();
+    assert_eq!(info.icon.as_deref(), Some(expected.as_str()));
+    assert!(expected.starts_with("data:image/png;base64,"));
+}
+
 #[test]
 fn downloads_all_binary_types_and_empty_files_with_original_names() {
     let fixture = Fixture::new();

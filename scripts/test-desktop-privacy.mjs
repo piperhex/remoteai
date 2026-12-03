@@ -4,8 +4,9 @@ import { once } from 'node:events';
 import { createInterface } from 'node:readline';
 
 async function scenario(commands, expected, options = {}) {
-  const { failure, headless } = options;
-  const child = spawn(process.argv[2], [], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
+  const { failure, headless, screenOff } = options;
+  const child = spawn(process.argv[2], screenOff ? ['--screen-off-capture'] : [], {
+    windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'],
     env: { ...process.env, ...(failure ? { [`PRIVACY_TEST_${failure}_RETRY`]: '1' } : {}),
       ...(headless ? { PRIVACY_TEST_HEADLESS: '1' } : {}) } });
   let log = '';
@@ -37,4 +38,9 @@ for (const commands of [['commit', 'EOF'], ['commit']]) {
   await scenario(commands, ['prepare', 'disconnect', 'lock-confirmed', 'retain-display'], { headless: true });
 }
 await scenario(['commit', 'disable'], ['prepare', 'disconnect', 'retain-display'], { headless: true });
+if (process.platform === 'win32') {
+  for (const commands of [['commit', 'EOF'], ['commit']]) {
+    await scenario(commands, ['prepare', 'disconnect', 'restore'], { screenOff: true });
+  }
+}
 console.log('Privacy guardian: rollback, disable, EOF, timeout and recovery without repeated locking passed.');
