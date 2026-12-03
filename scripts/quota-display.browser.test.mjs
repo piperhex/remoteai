@@ -36,7 +36,6 @@ test('shared quota toggle persists in desktop and hosted modes with a cloud adap
         const invoke = async (command, args = {}) => {
           calls.push(command);
           const enabled = localStorage.getItem('quota-average') === 'true';
-          if (command === 'get_pet_dock_status') return { enabled: true, showLabels: false, state: 'active' };
           if (command === 'get_quota_display_status') return { enabled,
             average: enabled ? { usage: usage(69, 75), totalAccounts: 3,
               primaryAccounts: 3, secondaryAccounts: 3, stale: false } : null };
@@ -98,13 +97,8 @@ test('shared quota toggle persists in desktop and hosted modes with a cloud adap
         await page.waitForFunction(() => document.querySelector('#quota-display-all-accounts')?.getAttribute('aria-checked') === 'true');
         await page.waitForFunction(() => document.querySelector('.floating-usage-window')?.textContent.includes('69%'));
         assert((await page.locator('.floating-usage-window').innerText()).includes('75%'));
-        const averageBounds = await toggle.boundingBox();
-        const labelBounds = await page.locator('#pet-quota-dock-labels').boundingBox();
-        assert(averageBounds.y > labelBounds.y);
-        assert(Math.abs(averageBounds.x - labelBounds.x) < 1);
         if (mode === 'local') {
-          await page.locator('.settings-card').screenshot({ path: path.join(output, 'pet-three-switches.png') });
-          await toggle.locator('../..').screenshot({ path: path.join(output, 'pet-three-switches-detail.png') });
+          await page.locator('.settings-card').screenshot({ path: path.join(output, 'all-account-average.png') });
         }
         await page.reload();
         await page.waitForFunction(() => document.querySelector('#quota-display-all-accounts')?.getAttribute('aria-checked') === 'true');

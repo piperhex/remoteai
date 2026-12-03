@@ -3,6 +3,7 @@ import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { guiApi } from '../../../../../shared/conversation/api';
+import { completedTurnSuggestion } from './completedTurnSuggestion';
 import { initialState } from './preferences';
 import { testModels } from '../../../../../shared/conversation/testing/models';
 import { useNextPromptSuggestion } from './useNextPromptSuggestion';
@@ -26,14 +27,14 @@ function deferred() {
   vi.mocked(guiApi.request).mockReturnValueOnce(promise);
   return (text = '按方案实现') => act(async () => { resolve({ suggestion: text }); });
 }
-beforeEach(async () => {
+beforeEach(async ({ task }) => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers(); vi.resetAllMocks(); localStorage.clear();
   vi.mocked(guiApi.request).mockResolvedValue({ suggestion: '按方案实现' });
   active = true; blocked = false;
   state = { ...initialState(), connection: 'ready', selected: 'one', models: testModels,
     settings: { cwd: '', model: 'gpt-test', effort: 'high', access: 'danger-full-access' },
     conversations: { one: { thread: { id: 'one', cwd: '', preview: '', updatedAt: 1 },
-      turns: [{ id: 'turn', status: 'completed', items: [
+      turns: [{ id: task.id, status: 'completed', items: [
         { id: 'user', type: 'userMessage', content: [{ type: 'text', text: '先给出方案' }] },
         { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: '方案已准备好' },
       ] }], activeTurn: null, tokens: 0, error: '' } } };
@@ -43,13 +44,22 @@ afterEach(async () => {
   await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
-it('requests once after a completed reply using the fastest supported effort', async () => {
+it('requests once after a completed reply using the fastest supported effort', async ({ task }) => {
   await render(); await advance(499); expect(guiApi.request).not.toHaveBeenCalled();
   await advance(1);
   expect(guiApi.request).toHaveBeenCalledExactlyOnceWith({ operation: 'suggestNextPrompt',
-    threadId: 'one', sourceTurnId: 'turn', model: 'gpt-test', effort: 'low' });
+    threadId: 'one', sourceTurnId: task.id, model: 'gpt-test', effort: 'low' });
   expect(host.textContent).toBe('按方案实现');
   await render(); await advance(5_000); expect(guiApi.request).toHaveBeenCalledOnce();
+});
+
+it('shares a pending suggestion between the composer and the pet for the same completed turn', async ({ task }) => {
+  const finish = deferred();
+  await render(); await advance();
+  const reply = completedTurnSuggestion({ threadId: 'one', sourceTurnId: task.id, model: 'gpt-test', effort: 'low' });
+  await finish();
+  expect(await reply).toEqual({ suggestion: host.textContent });
+  expect(guiApi.request).toHaveBeenCalledOnce();
 });
 
 it('typing before the debounce waits until the draft is cleared', async () => {

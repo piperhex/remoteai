@@ -1,0 +1,19 @@
+:root {
+  font: 12px "DM Sans", "Microsoft YaHei UI", sans-serif;
+  color-scheme: light dark;
+  --ink: #17211b;
+  --line: #dfe5df;
+  --panel: #fbfcfa;
+}
+html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; background: transparent; }
+:root[data-theme="dark"] { --ink: #e6e8eb; --muted: #9298a1; --panel: #17191c; --line: #2b2f33; }
+
+:root[data-pet-canvas] .companion-pet[data-floating="true"] {
+  right: calc(var(--pet-inset-x) + 5px);
+  bottom: calc(var(--pet-inset-y) + 4px);
+}
+:root[data-pet-canvas] .companion-pet[data-floating="true"] .companion-pet-panel {
+  max-height: min(var(--pet-inset-y), var(--pet-panel-space, var(--pet-inset-y)));
+}
+:root[data-pet-panel-below="true"] .companion-pet-panel { top: 100%; bottom: auto; }
+:root[data-pet-panel-left="true"] .companion-pet-panel { left: -4px; right: auto; }
