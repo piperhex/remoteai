@@ -65,22 +65,16 @@
     }
 
     #[test]
-    fn pet_dock_defaults_to_off_and_round_trips_without_changing_other_preferences() {
-        let mut settings: AppSettings = serde_json::from_str("{}").unwrap();
-        assert!(!settings.pet_dock_enabled);
-        assert!(!settings.pet_dock_show_labels);
-        assert!(!settings.quota_display_all_accounts);
-        settings.pet_dock_enabled = true;
-        settings.pet_dock_show_labels = true;
-        settings.quota_display_all_accounts = true;
-        let value = serde_json::to_value(&settings).unwrap();
-        assert_eq!(value["petDockEnabled"], true);
-        assert_eq!(value["petDockShowLabels"], true);
-        let restored: AppSettings = serde_json::from_value(value).unwrap();
-        assert!(restored.pet_dock_enabled);
-        assert!(restored.pet_dock_show_labels);
-        assert!(restored.quota_display_all_accounts);
-        assert_eq!(restored.floating_bubble_enabled, settings.floating_bubble_enabled);
+    fn retired_pet_dock_settings_are_ignored() {
+        let settings: AppSettings = serde_json::from_value(serde_json::json!({
+            "petDockEnabled": true,
+            "petDockShowLabels": true,
+            "quotaDisplayAllAccounts": true
+        })).unwrap();
+        let saved = serde_json::to_value(settings).unwrap();
+        assert!(saved.get("petDockEnabled").is_none());
+        assert!(saved.get("petDockShowLabels").is_none());
+        assert_eq!(saved["quotaDisplayAllAccounts"], true);
     }
 
     #[test]

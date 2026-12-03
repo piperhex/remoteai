@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider } from 'antd';
-import { PetDockSettingsCard } from '../../apps/desktop/src/pages/settings/PetDockSettingsCard';
+import { QuotaDisplaySettingsCard } from '../../apps/desktop/src/pages/settings/QuotaDisplaySettingsCard';
 import { FloatingUsageBubble } from '../../apps/desktop/src/components/FloatingUsageBubble';
 import { translate, type Language } from '../../apps/desktop/src/i18n';
 import type { Translate } from '../../apps/desktop/src/i18n';
@@ -14,7 +14,7 @@ function Fixture() {
     <select aria-label="Language" value={language} onChange={event => setLanguage(event.target.value as Language)}>
       {['zh', 'en', 'ru', 'ja'].map(value => <option key={value}>{value}</option>)}
     </select>
-    <PetDockSettingsCard t={t} />
+    <QuotaDisplaySettingsCard t={t} />
     <FloatingUsageBubble />
   </main></ConfigProvider>;
 }

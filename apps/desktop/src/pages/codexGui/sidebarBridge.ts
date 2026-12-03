@@ -169,7 +169,9 @@ export class SidebarBridge {
       if (!this.binding && event.method === 'turn/completed') {
         const state = initialState();
         if (state.threadReadState[threadId]?.turnId !== turn.id) {
-          state.threadReadState[threadId] = { turnId: turn.id, unread: true };
+          state.threadReadState[threadId] = {
+            turnId: turn.id, unread: true, ...(turn.status === 'failed' && { failed: true }),
+          };
           savePreferences(state);
         }
       }
