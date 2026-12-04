@@ -123,11 +123,13 @@ fn wait_for(state: u32) {
 fn reads_current_monitor_state_without_a_power_command() {
     let _observer = PowerObserver::new();
     let state = screen_power::state().expect("current Windows display state");
-    match DISPLAY_STATE.load(Ordering::SeqCst) {
-        0 => assert_eq!(state, screen_power::DisplayState::Off),
-        1 | 2 => assert_eq!(state, screen_power::DisplayState::On),
+    let expected = match DISPLAY_STATE.load(Ordering::SeqCst) {
+        0 => screen_power::DisplayState::Off,
+        1 | 2 => screen_power::DisplayState::On,
         value => panic!("unknown Windows display state: {value}"),
-    }
+    };
+    assert_eq!(state, expected);
+    assert_eq!(screen_power::observed_console_state(), Some(expected));
 }
 
 #[test]
