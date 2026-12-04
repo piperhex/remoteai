@@ -79,6 +79,7 @@ import updateSharingSuite from './playwright.update-sharing.config';
 import websiteIconsSuite from './playwright.website-icons.config';
 import websiteLinksSuite from './playwright.website-links.config';
 import websiteTabsSuite from './playwright.website-tabs.config';
+import workbookSuite from './playwright.workbook.config';
 import workspaceSidebarSuite from './playwright.workspace-sidebar.config';
 
 // Register new specialized configurations here; the suite audit checks this list.
@@ -163,6 +164,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.website-icons.config.ts': websiteIconsSuite,
   'playwright.website-links.config.ts': websiteLinksSuite,
   'playwright.website-tabs.config.ts': websiteTabsSuite,
+  'playwright.workbook.config.ts': workbookSuite,
   'playwright.workspace-sidebar.config.ts': workspaceSidebarSuite,
 };
 

@@ -105,5 +105,6 @@ it('shows remote load failures in the drawer and keeps download available', asyn
   await click('交接文档');
   expect(content()?.textContent).toContain('暂时无法预览此文件');
   expect(content()?.textContent).not.toContain('private remote path');
-  expect([...content()!.querySelectorAll('button')].find(button => button.textContent === '下载')?.disabled).toBe(false);
+  const download = content()?.querySelector<HTMLButtonElement>('button[aria-label="下载"]');
+  expect(download?.disabled).toBe(false);
 });

@@ -94,5 +94,6 @@ it('keeps read errors inside the preview with download available instead of open
   expect(host.querySelector('[data-details-panel]')?.textContent).toContain('暂时无法预览此文件');
   expect(host.textContent).not.toContain('private remote filesystem detail');
   expect(document.querySelector('[role="menu"]')).toBeNull();
-  expect([...host.querySelectorAll('button')].find(button => button.textContent === '下载')?.disabled).toBe(false);
+  const download = host.querySelector<HTMLButtonElement>('[data-details-panel] button[aria-label="下载"]');
+  expect(download?.disabled).toBe(false);
 });
