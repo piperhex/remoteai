@@ -54,6 +54,19 @@ for (const width of [390, 1280]) {
     await expect(page.locator('.chat-detail-stack')).toBeVisible();
     await page.getByRole('button', { name: '关闭', exact: true }).click();
     await expect(page.locator('[data-message-id^="before:after-error"]')).toContainText('连接已恢复，正在继续检查。');
+    const baselineOffset = await notice.evaluate(row => {
+      const baseline = (selector: string) => {
+        const marker = document.createElement('span');
+        marker.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline';
+        row.querySelector(selector)!.appendChild(marker);
+        const top = marker.getBoundingClientRect().top;
+        marker.remove();
+        return top;
+      };
+      const positions = ['[role="status"]', 'time', '.chat-error-notice u'].map(baseline);
+      return Math.max(...positions) - Math.min(...positions);
+    });
+    expect(baselineOffset).toBeLessThan(1);
     await page.screenshot({ path: info.outputPath('desktop-remote-resumed.png'), animations: 'disabled' });
     await page.getByRole("button", { name: "继续对话" }).click();
     await expect(page.getByText('连接检查完成。', { exact: true })).toBeVisible();
