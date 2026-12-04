@@ -39,21 +39,21 @@ describe("request errors belong to their turn", () => {
     expect(value.turns[1].requestErrors).toBeUndefined();
   });
 
-  it("coalesces retries at one position and preserves later failures separately", () => {
+  it("retains retries at one position and preserves later failures separately", () => {
     let value = reduceConversation(conversation(thread), retry());
     const firstId = value.turns[0].requestErrors![0].id;
     value = reduceConversation(value, retry());
-    expect(value.turns[0].requestErrors).toHaveLength(1);
+    expect(value.turns[0].requestErrors).toHaveLength(2);
     expect(value.turns[0].requestErrors![0].id).toBe(firstId);
     value = reduceConversation(value, { method: "item/completed", params: { turnId: "first",
       item: { id: "command", type: "commandExecution", command: "npm test", status: "completed" } } });
     value = reduceConversation(value, { method: "error", params: { turnId: "first", willRetry: false,
       error: { message: "HTTP 429" } } });
     const turn = value.turns[0];
-    expect(turn.requestErrors?.map((record) => record.afterItemId)).toEqual([null, "command"]);
-    expect(turn.requestErrors?.map((record) => record.willRetry)).toEqual([true, false]);
+    expect(turn.requestErrors?.map((record) => record.afterItemId)).toEqual([null, null, "command"]);
+    expect(turn.requestErrors?.map((record) => record.willRetry)).toEqual([true, true, false]);
     expect(turnMessageGroups(turn, { visibleItems: turn.items, followsInterruption: false })
-      .map((group) => group.type)).toEqual(["work", "error"]);
+      .map((group) => group.type)).toEqual(["error", "error", "work", "error"]);
   });
 
   it("anchors final errors delivered only by completion and avoids duplicate lifecycle errors", () => {
@@ -80,13 +80,13 @@ describe("request errors belong to their turn", () => {
     value = reduceConversation(value, { method: "item/started", params: { turnId: "first", item: items[1] } });
     value = reduceConversation(value, retry());
     const options = { visibleItems: value.turns[0].items, followsInterruption: false };
-    expect(turnMessageGroups(value.turns[0], options).map(group => group.type)).toEqual(["message", "error"]);
+    expect(turnMessageGroups(value.turns[0], options).map(group => group.type)).toEqual(["message", "error", "error"]);
     value = reduceConversation(value, { method: "item/completed", params: { turnId: "first",
       item: { id: "answer", type: "agentMessage", text: "完成" } } });
     const turn = value.turns[0];
     expect(turn.requestErrors?.map((record) => requestErrorPosition(turn, record))).toEqual([1, 2]);
     expect(turnMessageGroups(turn, { ...options, visibleItems: turn.items }).map((group) => group.type))
-      .toEqual(["message", "message"]);
+      .toEqual(["message", "error", "error", "message"]);
     expect(turnMessageGroups(turn, { ...options, visibleItems: turn.items.slice(2) })
       .filter((group) => group.type === "error")).toHaveLength(0);
   });

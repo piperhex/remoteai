@@ -148,6 +148,7 @@ pub(super) fn apply(data: &mut Value, window: &HistoryWindow) -> Result<()> {
         if keep && from > 0 {
             if let Some(items) = turn["items"].as_array_mut() {
                 items.drain(..from);
+                turn["historyStartsMidTurn"] = true.into();
             }
         }
         keep

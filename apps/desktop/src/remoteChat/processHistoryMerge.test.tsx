@@ -71,7 +71,8 @@ it('keeps an activity updated inside the covered range during the read without r
   const result = wire(mergeHistory(summarizeProcesses(before), live, before));
   expect(summarizeCommands(result.turns!)).toEqual({ successfulCommandCount: 1, completedCommandCount: 2 });
   expect(result.turns![0].items[1].type).toBe('processSummary');
-  expect(result.turns![0].items[1].processRef).toEqual(summarizeProcesses(before).turns![0].items[1].processRef);
+  expect(result.turns![0].items[1].processRef?.endItemId).toBe('head');
+  expect(result.turns![0].items).toContainEqual(expect.objectContaining({ id: 'one', exitCode: 1 }));
 });
 
 it('keeps a new activity inserted between summary endpoints during a read', () => {

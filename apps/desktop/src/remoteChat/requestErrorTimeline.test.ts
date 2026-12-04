@@ -108,3 +108,15 @@ it.each([true, false])('keeps failure boundaries outside work groups (expanded=%
   expect(groups.map(group => group.type)).toEqual(['work', 'error', 'work']);
   expect(timeline.find(entry => entry.kind === 'error')).toMatchObject({ error: { afterItemId: 'before' } });
 });
+
+it('preserves distinct simultaneous failures across a stale authoritative history read', () => {
+  const report = (eventId: string) => ({ ...failure, params: { ...failure.params, willRetry: false,
+    error: { message: 'HTTP 502', eventId, occurredAtMs: 1000 } } });
+  const one = updateThread(source, report('one'));
+  const both = updateThread(updateThread(one, report('two')), report('two'));
+  const finished = { ...both, turns: [{ ...both.turns![0], status: 'completed' }] };
+  const snapshot = { ...one, turns: [{ ...one.turns![0], status: 'completed' }] };
+  const merged = mergeHistory(snapshot, finished, finished, true);
+  expect(merged.turns![0].requestErrors?.map(error => error.id)).toEqual(['one', 'two']);
+  expect(conversationEntries(merged.turns!).filter(entry => entry.kind === 'error')).toHaveLength(2);
+});

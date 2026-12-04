@@ -38,7 +38,7 @@ async function openDetails() {
   }
 }
 
-it("removes recovered proxy errors when the reply completes and later replies arrive", async () => {
+it("keeps recovered proxy errors when the reply completes and later replies arrive", async () => {
   let value = conversation({ id: "test", cwd: "", preview: "", updatedAt: 1,
     turns: [{ id: "first", status: "inProgress", items: [] }] });
   value = reduceConversation(value, { method: "error", params: { turnId: "first", willRetry: true,
@@ -61,9 +61,8 @@ it("removes recovered proxy errors when the reply completes and later replies ar
   value = reduceConversation(value, { method: "turn/started", params: {
     turn: { id: "second", status: "inProgress", items: [] } } });
   await act(async () => root.render(<Messages selected="test" value={value} />));
-  expect(container.querySelector("[data-request-error]")).toBeNull();
-  expect(container.textContent).not.toContain("现已恢复");
-  expect(container.textContent).not.toContain("HTTP 502 Bad Gateway");
+  expect(container.querySelector('[data-turn-id="first"] [data-request-error]')).not.toBeNull();
+  expect(container.textContent).toContain("现已恢复");
   expect(container.querySelector('[data-turn-id="second"] [data-request-error]')).toBeNull();
 });
 

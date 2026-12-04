@@ -32,29 +32,24 @@ const cases = [
   { status: "inProgress", willRetry: false, resumed: false,
     key: "client.chat.thisReplyStoppedBecauseOfAProblem" },
   { status: "inProgress", willRetry: true, resumed: true,
-    key: null },
+    key: "client.chat.theConnectionWasInterruptedAndHasRecovered" },
   { status: "completed", willRetry: true, resumed: false,
-    key: null },
+    key: "client.chat.theConnectionWasInterruptedAndHasRecovered" },
   { status: "completed", willRetry: false, resumed: false,
-    key: null },
+    key: "client.chat.thisReplyStoppedBecauseOfAProblem" },
   { status: "interrupted", willRetry: true, resumed: false,
-    key: null },
+    key: "client.chat.theConnectionWasInterruptedDuringThisReply" },
   { status: "failed", willRetry: false, resumed: false,
     key: "client.chat.thisReplyStoppedBecauseOfAProblem" },
 ] as const;
 
 for (const language of ["zh", "en", "ja", "ru"] as const) {
-  it.each(cases)(`${language}: only shows unresolved errors for $status (resumed=$resumed)`, async sample => {
+  it.each(cases)(`${language}: preserves the notice for $status (resumed=$resumed)`, async sample => {
     setGuiLanguage(language);
     const turn: Turn = { id: "turn", status: sample.status,
       items: sample.resumed ? [{ id: "resumed", type: "agentMessage", text: "Resumed" }] : [] };
     await act(async () => root.render(<RequestErrorNotice turn={turn}
       record={{ ...record, willRetry: sample.willRetry }} />));
-    if (sample.key === null) {
-      expect(container.textContent).toBe("");
-      expect(container.querySelector("details")).toBeNull();
-      return;
-    }
     const details = container.querySelector("details")!;
     const summary = details.querySelector("summary")!;
     expect(summary.textContent).toBe(uiText(sample.key));

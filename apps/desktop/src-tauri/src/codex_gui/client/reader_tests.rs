@@ -246,5 +246,36 @@ async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_on
             .unwrap(),
         1
     );
+    client
+        .request_raw("test/waitForCapacity", json!({"cwd":home.path()}))
+        .await
+        .unwrap();
+    let id = client.error_history_record("thread", |turn| {
+        turn.unwrap()["retryError"]["eventId"].clone()
+    });
+    let request = json!({"threadId":"thread","turnId":"busy","errorId":id});
+    assert_eq!(
+        client
+            .request(
+                "gui/retryStream",
+                json!({"threadId":"thread","turnId":"busy",
+        "errorId":"expired"})
+            )
+            .await
+            .unwrap(),
+        false
+    );
+    let (one, two) = tokio::join!(
+        client.request("gui/retryStream", request.clone()),
+        client.request("gui/retryStream", request)
+    );
+    assert_ne!(one.unwrap(), two.unwrap());
+    assert_eq!(
+        client
+            .request_raw("test/countStarts", json!({}))
+            .await
+            .unwrap(),
+        2
+    );
     client.stop().await;
 }

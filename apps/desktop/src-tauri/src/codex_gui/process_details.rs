@@ -149,6 +149,16 @@ fn summarize_turn(turn: &mut Value, thread_id: &str) {
         }
         let mut start = range.start;
         for end in range.start + 1..=range.end {
+            if super::request_error_history::failed_activity(&items[end - 1]) {
+                if start < end - 1 {
+                    if let Some(item) = summary(&mut items[start..end - 1], thread_id, &turn_id) {
+                        output.push(item);
+                    }
+                }
+                output.push(items[end - 1].take());
+                start = end;
+                continue;
+            }
             let boundary = errors
                 .iter()
                 .any(|error| error["afterItemId"] == items[end - 1]["id"]);

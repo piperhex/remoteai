@@ -9,12 +9,12 @@ const groups = (turns: Turn[]) => groupVisibleTurns(turns.map((turn, index) => (
   turn, items: turn.items, followsInterruption: index > 0,
 })));
 
-it("keeps only the last identical failure through continuation retries", () => {
+it("keeps each identical failure through continuation retries", () => {
   const continued = [{ id: "continue", type: "userMessage", content: [{ type: "text", text: CONTINUE_MESSAGE }] }];
   const result = groups([failed("first"), failed("second", continued), failed("last", continued)]);
-  expect(result[0].groups).toEqual([]);
-  expect(result[1].groups).toEqual([]);
-  expect(result[2].groups).toMatchObject([{ type: "error", count: 3, error: { id: "last:error:0" } }]);
+  for (const [i, id] of ['first', 'second', 'last'].entries()) {
+    expect(result[i].groups).toMatchObject([{ type: 'error', error: { id: `${id}:error:0` } }]);
+  }
 });
 
 it("does not merge different causes or failures separated by real work or a new user message", () => {
@@ -29,11 +29,13 @@ it("does not merge different causes or failures separated by real work or a new 
   }
 });
 
-it("only shows the final unresolved failure without changing persisted retry errors", () => {
+it("shows all failures without changing persisted retry errors", () => {
   const turn = { ...failed("turn"), requestErrors: [true, true, false].map((willRetry, index) => ({
     id: `error-${index}`, afterItemId: null, itemCount: 0, willRetry, error,
   })) };
   expect(groups([turn])[0].groups).toMatchObject([
+    { type: "error", error: { id: "error-0" } },
+    { type: "error", error: { id: "error-1" } },
     { type: "error", error: { id: "error-2", willRetry: false } },
   ]);
   expect(turn.requestErrors).toHaveLength(3);
