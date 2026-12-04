@@ -162,6 +162,8 @@ fn browser_builder(
         WebviewUrl::External(blank),
     )
     .disable_tauri_bridge()
+    // Let the website receive external files through DOM drag events (including in-page dialogs).
+    .disable_drag_drop_handler()
     .data_directory(
         owner
             .app_handle()
