@@ -37,6 +37,7 @@ async function mockConversation(page: Page) {
         displayName: "测试模型", isDefault: true, defaultReasoningEffort: "medium",
         supportedReasoningEfforts: [{ reasoningEffort: "medium", description: "" }] }], nextCursor: null };
       if (args.request.operation === "list") data = { data: [thread], nextCursor: null };
+      if (args.request.operation === "recoveryList") data = { batchId: "empty", candidates: [] };
       if (["read", "resume"].includes(args.request.operation)) data = { thread };
       if (args.request.operation === "goals") data = { goals: [] };
       if (args.request.operation === "plugins") data = { marketplaces: [], marketplaceLoadErrors: [] };
@@ -96,3 +97,72 @@ for (const dark of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+test("a shell-only turn opens its observed diff after completion and after reload", async ({ page }) => {
+  const { turn, notify } = await mockConversation(page);
+  turn.items = [
+    { id: 'prompt', type: 'userMessage', content: [{ type: 'text', text: '在文件末尾追加 hello diff' }] },
+    { id: 'shell', type: 'commandExecution', status: 'completed',
+      command: "Add-Content -LiteralPath test.txt -Value 'hello diff'" },
+  ];
+  await page.goto('/e2e/gui-features-harness.html');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const selectThread = () => page.getByRole('button', { name: '文件修改展示', exact: true }).click();
+  await selectThread();
+  const chat = page.locator('[data-turn-id="turn"]');
+  const card = chat.getByRole('region').filter({ hasText: '已编辑 1 个文件' });
+  const openReview = card.getByText('审核', { exact: true });
+  await expect(openReview).toHaveCount(0);
+  turn.status = 'completed';
+  turn.items.push({ id: 'answer', type: 'agentMessage', text: '已在 test.txt 末尾追加一行 hello diff。' });
+  turn.workspaceObservation = { paths: ['test.txt'], complete: true,
+    previews: [{ path: 'test.txt', kind: 'update', diff: '@@ -1 +1,2 @@\n hello\n+hello diff\n' }] };
+  notify({ method: 'turn/completed', params: { turn } });
+  const drawer = page.getByRole('dialog', { name: '文件更改详情' });
+  const diff = drawer.getByLabel('test.txt 的代码差异');
+  await expect(drawer).toBeHidden();
+  await expect(card).toContainText('已编辑 1 个文件');
+  await expect(card.locator('li')).toHaveText('test.txt+1−0');
+  await expect(card.getByRole('button', { name: /撤销/ })).toHaveCount(0);
+  await openReview.click();
+  await expect(diff).toContainText('hello diff');
+  await expect(chat.getByLabel('test.txt 的代码差异')).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /撤销/ })).toHaveCount(0);
+  expect((await drawer.boundingBox())!.x).toBeGreaterThan((await openReview.boundingBox())!.x);
+  await page.screenshot({ path: '../../.codex-tmp/powershell-sidebar.png', animations: 'disabled' });
+  await drawer.getByRole('button', { name: '关闭详情抽屉' }).click();
+  await expect(drawer).toBeHidden();
+  await page.reload();
+  await selectThread();
+  await page.getByRole('button', { name: '查看文件更改', exact: true }).click();
+  await expect(diff).toContainText('hello diff');
+  await expect(chat.getByLabel('test.txt 的代码差异')).toHaveCount(0);
+});
+
+test('patch and PowerShell changes share one file list in chat and in review', async ({ page }) => {
+  const { turn } = await mockConversation(page);
+  turn.status = 'completed';
+  turn.items = [edit('first', 2, 1), edit('second', 1, 1), edit('third', 1, 0),
+    { id: 'answer', type: 'agentMessage', text: '已更新这四个文件。' }];
+  turn.workspaceObservation = { paths: ['src/first.ts', 'test.txt'], complete: true,
+    previews: [{ path: 'test.txt', kind: 'update', diff: '@@ -1 +1,2 @@\n hello\n+hello diff\n' }] };
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/e2e/gui-features-harness.html');
+  await page.getByRole('button', { name: '文件修改展示', exact: true }).click();
+  const cards = page.locator('[data-turn-id="turn"] section[aria-label]');
+  await expect(cards).toHaveCount(1);
+  await expect(cards.locator('header')).toContainText('已编辑 4 个文件+5−2');
+  await expect(cards.locator('li')).toHaveCount(3);
+  await cards.getByRole('button', { name: /再显示/ }).click();
+  await expect(cards.locator('li')).toHaveCount(4);
+  await cards.getByText('test.txt', { exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: '文件更改详情' });
+  await expect(drawer.getByLabel('test.txt 的代码差异')).toContainText('hello diff');
+  await expect(drawer.getByText('first.ts', { exact: true })).toHaveCount(0);
+  await drawer.getByRole('button', { name: '关闭详情抽屉' }).click();
+  await cards.getByText('审核', { exact: true }).click();
+  await expect(drawer.getByText('first.ts', { exact: true })).toBeVisible();
+  await drawer.getByRole('button', { name: /test\.txt/ }).click();
+  await expect(drawer.getByLabel('test.txt 的代码差异')).toContainText('hello diff');
+  await page.screenshot({ path: '../../.codex-tmp/powershell-mixed-card.png', animations: 'disabled' });
+});

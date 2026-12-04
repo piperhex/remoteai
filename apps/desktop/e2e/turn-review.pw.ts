@@ -48,6 +48,38 @@ test.beforeAll(() => {
 });
 test.afterAll(() => rmSync(cwd, { recursive: true, force: true }));
 
+test('restored shell and paged patch edits share one card and preserve saved file selection', async ({ page }) => {
+  const path = 'shell.txt';
+  const turn = { ...thread.turns![0], workspaceObservation: { paths: [path, archivePaths[0]], complete: true,
+    previews: [path, archivePaths[0]].map(path => ({ path, kind: 'update', diff: '@@ -1 +1,2 @@\n kept\n+shell line\n' })) } };
+  await nativeShell(page);
+  await localBackend(page, true, { threads: [{ ...thread, turns: [turn] }] });
+  const reads: number[] = [];
+  await page.route('**/__codex_switch__/api/invoke', async route => {
+    const { command, args } = route.request().postDataJSON();
+    if (command !== 'codex_gui_request' || args.request.operation !== 'savedTurnReview') return route.fallback();
+    if (args.request.file !== undefined) reads.push(args.request.file);
+    return route.fulfill({ json: { ok: true, result: { data: reply('savedTurnReview', args.request) } } });
+  });
+  await page.goto('/e2e/cli-gui-harness.html?mode=local&native&hub&changeReview', { waitUntil: 'domcontentloaded' });
+  await page.getByText('更新项目说明', { exact: true }).first().click();
+  const card = page.getByRole('region', { name: '本轮修改', exact: true });
+  await expect(card).toContainText('已编辑 11 个文件');
+  await card.getByRole('button', { name: '再显示 8 个文件' }).click();
+  await expect(card.locator('li')).toHaveCount(11);
+  await expect(card.locator('li').filter({ hasText: archivePaths[0] })).toHaveText(archivePaths[0] + '+1−0');
+  expect(reads).toEqual([]);
+  await card.locator('li').filter({ hasText: path }).getByRole('button').click();
+  const panel = page.locator('aside[data-details-panel]:visible');
+  await expect(panel.getByText('shell line', { exact: true })).toBeVisible();
+  await expect(panel.getByText('11 个文件', { exact: true })).toBeVisible();
+  expect(reads).toEqual([]);
+  await page.getByRole('button', { name: '收起文件更改', exact: true }).click();
+  await card.locator('li').filter({ hasText: archivePaths[9] }).getByRole('button').click();
+  await expect(panel.getByText('新内容', { exact: true })).toBeVisible();
+  expect(reads).toEqual([9]);
+});
+
 test('remote reopens a saved turn from an older host and retries a failed file list', async ({ page }) => {
   test.setTimeout(150_000);
   await page.setViewportSize({ width: 1536, height: 960 });

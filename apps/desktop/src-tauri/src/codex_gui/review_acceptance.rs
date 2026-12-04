@@ -101,6 +101,61 @@ fn git_files(cwd: &Path) -> Value {
 }
 
 #[test]
+fn shell_writes_are_displayed_against_the_turn_start_and_survive_history_reload() {
+    let workspace = repo();
+    let cwd = workspace.path();
+    let home = tempfile::tempdir().unwrap();
+    fs::write(cwd.join("A.txt"), "already edited\r\n").unwrap();
+    fs::write(cwd.join("old untracked"), "unrelated").unwrap();
+    fs::write(cwd.join(".gitignore"), "ignored.txt\n").unwrap();
+    let baseline = Baseline::start(cwd.to_str().unwrap()).unwrap();
+    event(
+        home.path(),
+        "shell",
+        "turn/started",
+        json!({"turn":{"id":"turn"}}),
+        Some(cwd),
+    );
+    #[cfg(windows)]
+    assert!(Command::new("powershell.exe").current_dir(cwd)
+        .args(["-NoProfile", "-NonInteractive", "-Command",
+            "Add-Content -LiteralPath 'A.txt' -Value 'hello diff'; [IO.File]::WriteAllText((Join-Path $PWD 'new.txt'), 'new')"])
+        .status().unwrap().success());
+    #[cfg(not(windows))]
+    {
+        fs::write(cwd.join("A.txt"), "already edited\r\nhello diff\r\n").unwrap();
+        fs::write(cwd.join("new.txt"), "new").unwrap();
+    }
+    fs::write(cwd.join("ignored.txt"), "ignored").unwrap();
+    fs::remove_file(cwd.join("C.txt")).unwrap();
+    command(cwd, &["add", "new.txt"]);
+    let observed = baseline.finish();
+    event(
+        home.path(),
+        "shell",
+        "turn/completed",
+        json!({"turn":{"id":"turn","status":"completed","workspaceObservation":observed}}),
+        None,
+    );
+    let saved = history(home.path(), "shell");
+    let turn = &saved["turns"][0];
+    let observation = &turn["workspaceObservation"];
+    assert_eq!(observation["paths"], json!(["A.txt", "C.txt", "new.txt"]));
+    let previews = observation["previews"].as_array().unwrap();
+    let patch = previews[0]["diff"].as_str().unwrap();
+    assert!(patch.contains(" already edited\n+hello diff"), "{patch}");
+    assert!(!patch.contains("-before"));
+    assert_eq!(previews[1]["kind"], "delete");
+    assert!(previews[1]["diff"].as_str().unwrap().contains("-clean"));
+    assert_eq!(previews[2]["kind"], "add");
+    assert!(previews[2]["diff"].as_str().unwrap().contains("+new"));
+    assert!(turn["diff"].is_null());
+    assert!(changes(&saved, "turn").is_err());
+    let unchanged = json!(Baseline::start(cwd.to_str().unwrap()).unwrap().finish());
+    assert_eq!(unchanged["paths"], json!([]));
+}
+
+#[test]
 fn mixed_tools_failure_history_and_undo_keep_dirty_and_unattributed_files() {
     let original = repo();
     let host = tempfile::tempdir().unwrap();
@@ -157,10 +212,8 @@ fn mixed_tools_failure_history_and_undo_keep_dirty_and_unattributed_files() {
     );
     let saved = history(host.path(), "first");
     let turn = &saved["turns"][0];
-    assert_eq!(
-        turn["workspaceObservation"],
-        json!({"paths":["A.txt",B],"complete":true})
-    );
+    assert_eq!(turn["workspaceObservation"]["paths"], json!(["A.txt", B]));
+    assert_eq!(turn["workspaceObservation"]["complete"], true);
     assert_eq!(turn["diff"], diff);
     assert_eq!(turn["reviewCwd"], checkout.to_str().unwrap());
     let edits = changes(&saved, "turn").unwrap();
@@ -181,10 +234,36 @@ fn mixed_tools_failure_history_and_undo_keep_dirty_and_unattributed_files() {
 }
 
 #[test]
+fn shell_observation_handles_an_unborn_repo_utf16_and_binary_files_under_the_cwd() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    command(root, &["init"]);
+    let cwd = root.join("sub");
+    fs::create_dir(&cwd).unwrap();
+    let baseline = Baseline::start(cwd.to_str().unwrap()).unwrap();
+    fs::write(root.join("outside.txt"), "outside").unwrap();
+    fs::write(cwd.join("binary.dat"), [0, 1, 0, 2]).unwrap();
+    let utf16: Vec<u8> = std::iter::once(0xfeff)
+        .chain("hello diff\r\n".encode_utf16())
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    fs::write(cwd.join(B), utf16).unwrap();
+    let observation = json!(baseline.finish());
+    assert_eq!(observation["paths"], json!(["binary.dat", B]));
+    let previews = observation["previews"].as_array().unwrap();
+    assert_eq!(previews.len(), 1);
+    assert_eq!(previews[0]["path"], B);
+    assert!(previews[0]["diff"]
+        .as_str()
+        .unwrap()
+        .contains("+hello diff\n"));
+}
+
+#[test]
 fn shared_writers_conflict_and_separate_worktrees_with_identical_paths() {
     let source = repo();
     let host = tempfile::tempdir().unwrap();
-    assert!(Baseline::start(source.path().to_str().unwrap()).is_none());
+    assert!(Baseline::start(source.path().to_str().unwrap()).is_some());
     let first = host.path().join("first-worktree");
     command(
         source.path(),

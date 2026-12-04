@@ -101,6 +101,49 @@ it("counts repeated edits to the same path as one file", async () => {
   expect(badge()?.textContent).toBe("已编辑 1 个文件+4−2");
 });
 
+it("combines recorded and observed paths in the existing card while keeping undo scoped to recorded edits", async () => {
+  const workspaceObservation = { paths: ['src/example.ts', 'other.txt'], complete: true };
+  await render([edit], { status: 'completed', reviewCwd: 'f:\\Project', workspaceObservation });
+  expect(cards()).toHaveLength(1);
+  expect(cards()[0].textContent).toContain('已编辑 2 个文件');
+  expect(cards()[0].querySelectorAll('li')).toHaveLength(2);
+  await act(async () => cards()[0].querySelector<HTMLButtonElement>('li:last-child button')!.click());
+  expect(panel.open).toHaveBeenCalledWith(expect.objectContaining({
+    turnReview: expect.objectContaining({ observation: workspaceObservation }),
+    filePath: 'other.txt', files: [expect.objectContaining({ path: edit.changes![0].path })],
+  }));
+  await render([edit], { status: 'completed', reviewCwd: 'f:\\Project',
+    workspaceObservation: { paths: ['src/example.ts'], complete: true } });
+  expect(cards()).toHaveLength(1);
+  expect(cards()[0].querySelectorAll('li')).toHaveLength(1);
+});
+
+it("preserves a recorded rename when Git reports its old and new paths", async () => {
+  const paths = ['old.ts', 'new.ts', 'shell.txt'];
+  await render([{ ...edit, changes: [{ path: paths[0], kind: { type: 'update', movePath: paths[1] }, diff: patch }] }],
+    { status: 'completed', workspaceObservation: { complete: true, paths,
+      previews: paths.map((path, index) => ({ path, kind: index ? 'add' : 'delete', diff: patch })) } });
+  expect(cards()).toHaveLength(1);
+  const rows = cards()[0].querySelectorAll('li');
+  expect(rows).toHaveLength(2);
+  expect(rows[0].textContent).toContain('new.ts');
+  expect(rows[1].textContent).toContain('shell.txt');
+});
+
+it("keeps the combined diff when a patch and PowerShell edit the same file", async () => {
+  const path = "src/example.ts";
+  const observed = { path, kind: 'update', diff: patch };
+  const observation = { paths: [path], complete: true, previews: [observed] };
+  await render([edit], { status: 'completed', diff: netDiff, workspaceObservation: observation });
+  expect(cards()).toHaveLength(1);
+  await render([edit], { status: 'completed', diff: netDiff,
+    workspaceObservation: { ...observation, previews: [{ ...observed, diff: patch + '+from shell\n' }] } });
+  expect(cards()).toHaveLength(1);
+  expect(cards()[0].querySelectorAll('li')).toHaveLength(1);
+  expect(cards()[0].querySelector('li')?.textContent).toContain('+3−1');
+  expect(container.textContent).not.toContain('from shell');
+});
+
 it.each(["interrupted", "failed"])("shows the applied changes as a list after a %s turn", async (status) => {
   await render([edit]);
   await render([edit], { status });
