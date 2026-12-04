@@ -32,6 +32,12 @@ for (const mode of ["table", "cards"] as const) {
       await expect(nav.getByRole("button", { name: "三方模型及中转", exact: true })).toHaveCount(0);
       await expect(official).toBeVisible();
       await expect(official.locator(mode === "table" ? "table" : ".account-card").first()).toBeVisible();
+      const actions = page.locator("main > header .topbar-actions");
+      const connection = actions.getByRole("button", { name: "Codex 不可用", exact: true });
+      await expect(connection).toBeInViewport();
+      await expect(connection).toBeDisabled();
+      await expect(page.locator(".window-titlebar .codex-connection-control")).toHaveCount(0);
+      expect((await connection.boundingBox())!.x).toBeCloseTo((await actions.boundingBox())!.x, 0);
       await expect(page.getByRole("button", { name: "添加/更新账户", exact: true })).toBeVisible();
       await page.screenshot({ path: `../../.codex-tmp/account-management-official-${navigation}-${mode}.png` });
       await providerTab.click();
@@ -45,6 +51,7 @@ for (const mode of ["table", "cards"] as const) {
       await expect(nav.getByRole("button", { name: "账户管理", exact: true })).toHaveAttribute("aria-current", "page");
       await page.screenshot({ path: `../../.codex-tmp/account-management-${navigation}-${mode}.png` });
       await page.setViewportSize({ width: 900, height: 800 });
+      await expect(connection).toBeInViewport();
       await expect(page.getByRole("button", { name: "分组管理", exact: true })).toBeInViewport();
       await expect(page.getByRole("button", { name: "ChatGPT", exact: true })).toBeInViewport();
       await expect(providers.locator(mode === "table" ? "table" : ".provider-card").first()).toBeInViewport();

@@ -89,6 +89,7 @@ import { UpdateModal } from "../modals/UpdateModal";
 import { CcSwitchImportModal } from "../modals/CcSwitchImportModal";
 import { MenuSearchModal } from "../MenuSearchModal";
 import { ProxyStatusControls } from "./ProxyStatusControls";
+import { CodexConnectionControl } from "./CodexConnectionControl";
 import { ProxyTopbarActions } from "./ProxyTopbarActions";
 import { AnnouncementBanner } from "./AnnouncementBanner";
 import { announcementColors } from "./announcementColors";
@@ -1250,10 +1251,10 @@ export function DashboardApp() {
     : activeAccount && !activeAccount.localProxyCompatible
       ? t("providers.proxy.agentIdentityUnsupported")
       : undefined;
+  const proxyControlsBusy = providerManager.proxyBusy || chatGptOperation !== null;
   const proxyStatusControls = (
-    <ProxyStatusControls manager={providerManager}
-      clientOperation={chatGptOperation} onClientOperationChange={setChatGptOperation}
-      notify={notify} onOpenSettings={() => setShowProxySettings(true)}
+    <ProxyStatusControls manager={providerManager} controlsBusy={proxyControlsBusy}
+      onOpenSettings={() => setShowProxySettings(true)}
       startDisabledReason={proxyStartDisabledReason} t={t} />
   );
   const sidebarNavigationEnabled = navigationStyle.style === "sidebar";
@@ -1425,6 +1426,8 @@ export function DashboardApp() {
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
+              connectionStatus={<CodexConnectionControl blocked={proxyControlsBusy}
+                onOperationChange={setChatGptOperation} notify={notify} t={t} />}
               summary={providerManager.localProxy?.running && (
                 <TokenUsageHeatmap weeks={tokenUsagePreferences.weeks}
                   refreshSeconds={tokenUsagePreferences.refreshSeconds} language={language} t={t}
@@ -1842,7 +1845,7 @@ export function DashboardApp() {
           checking={appUpdate.checkingBeforeInstall} installing={installingUpdate}
           progress={updateDownloadProgress} error={updateInstallError} t={t} />}
         <ProxySettingsModal open={showProxySettings} proxy={providerManager.localProxy}
-          loading={providerManager.proxyBusy || chatGptOperation !== null}
+          loading={proxyControlsBusy}
           onClose={() => setShowProxySettings(false)}
           onSave={providerManager.setProxyListenOnAllInterfaces}
           notify={notify} t={t} />

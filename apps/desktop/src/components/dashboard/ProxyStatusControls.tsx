@@ -2,16 +2,13 @@ import { Popconfirm, Switch, Tooltip } from "antd";
 import { Settings } from "lucide-react";
 import type { Translate } from "../../i18n";
 import type { useProviderManager } from "../../hooks/useProviderManager";
-import { CodexConnectionControl } from "./CodexConnectionControl";
 import "./ProxySettingsButton.css";
 
 type ProviderManager = ReturnType<typeof useProviderManager>;
 
 interface ProxyStatusControlsProps {
-  clientOperation: "start" | "restart" | null;
-  onClientOperationChange: (operation: "start" | "restart" | null) => void;
+  controlsBusy: boolean;
   manager: ProviderManager;
-  notify: (message: string) => void;
   onOpenSettings: () => void;
   startDisabledReason?: string;
   t: Translate;
@@ -19,16 +16,13 @@ interface ProxyStatusControlsProps {
 
 export function ProxyStatusControls(options: ProxyStatusControlsProps) {
   const {
-    clientOperation,
-    onClientOperationChange,
+    controlsBusy,
     manager,
-    notify,
     onOpenSettings,
     startDisabledReason,
     t,
   } = options;
   const running = Boolean(manager.localProxy?.running);
-  const controlsBusy = manager.proxyBusy || clientOperation !== null;
   const toggleDisabled = controlsBusy || (!running && Boolean(startDisabledReason));
 
   const statusSwitch = (
@@ -66,8 +60,6 @@ export function ProxyStatusControls(options: ProxyStatusControlsProps) {
 
   return (
     <div className={`window-titlebar-proxy${running ? " is-running" : ""}`}>
-      <CodexConnectionControl blocked={controlsBusy}
-        onOperationChange={onClientOperationChange} notify={notify} t={t} />
       {statusControl}
     </div>
   );

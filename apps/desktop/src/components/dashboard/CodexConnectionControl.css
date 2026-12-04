@@ -1,8 +1,7 @@
 .codex-connection-wrap {
   display: inline-flex;
   flex: 0 0 auto;
-  padding-right: 9px;
-  border-right: 1px solid rgba(var(--green-rgb), .18);
+  margin-inline-end: auto;
 }
 
 .codex-connection-control {

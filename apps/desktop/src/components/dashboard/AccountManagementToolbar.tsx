@@ -8,6 +8,7 @@ interface AccountManagementToolbarProps {
   section: AccountManagementPage;
   onSectionChange: (section: AccountManagementPage) => void;
   children: ReactNode;
+  connectionStatus: ReactNode;
   sharedActions?: ReactNode;
   summary?: ReactNode;
   t: Translate;
@@ -20,7 +21,7 @@ const SECTIONS = [
 ] as const;
 
 export function AccountManagementToolbar({
-  section, onSectionChange, children, sharedActions, summary, t,
+  section, onSectionChange, children, connectionStatus, sharedActions, summary, t,
 }: AccountManagementToolbarProps) {
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const direction = { ArrowRight: 1, ArrowLeft: -1, Home: 0, End: 0 }[event.key];
@@ -51,6 +52,7 @@ export function AccountManagementToolbar({
         </div>
       </div>
       <div className={`topbar-actions ${styles.actions}`}>
+        {connectionStatus}
         {section === "providers" && <div id="provider-topbar-groups" className={styles.leadingActions} />}
         <div className={styles.sectionActions}>{children}</div>
         {sharedActions && <div className={styles.sharedActions}>{sharedActions}</div>}
