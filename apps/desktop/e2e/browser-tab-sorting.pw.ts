@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
 import { dockTabAtEnd, verifyBrowserTabSorting, verifyBrowserTabSortOverflow, verifyBrowserTabMotion }
   from '../../../shared/testing/browserTabSorting.mts';
 
@@ -67,3 +67,101 @@ test('application titlebar sorts portalled browser tabs and keeps page contents'
   await expect(tabs).toHaveText(['WMS', 'Remote AI', 'Help']);
   await expect.poll(() => popup.isClosed()).toBe(true);
 });
+
+// Set BROWSER_TEST_CDP_URL to the isolated opens_conversation_browser WebView2 fixture.
+type NativeHost = Window & { __TAURI_INTERNALS__: Pick<typeof import('@tauri-apps/api/core'), 'invoke'> };
+type Point = { x: number; y: number };
+type NativeMonitor = { position: Point; workArea: { position: Point; size: { width: number; height: number } } };
+
+async function detachAtScreenEdge(page: Page, nearStart: boolean) {
+  await page.evaluate(() => (window as NativeHost).__TAURI_INTERNALS__.invoke('fixture_size',
+    { width: 760, height: 520 }));
+  await expect.poll(() => page.evaluate(() => innerWidth)).toBe(760);
+  const { origin, area, scale } = await page.evaluate(async nearStart => {
+    const { invoke } = (window as NativeHost).__TAURI_INTERNALS__;
+    const origin = await invoke<Point>('plugin:window|inner_position', { label: 'main' });
+    const current = await invoke<NativeMonitor>('plugin:window|current_monitor', { label: 'main' });
+    const monitors = await invoke<NativeMonitor[]>('plugin:window|available_monitors');
+    const other = monitors.find(m => m.position.x !== current.position.x || m.position.y !== current.position.y);
+    const target = nearStart ? current : other ?? current;
+    return { origin, area: target.workArea, scale: devicePixelRatio };
+  }, nearStart);
+  const release = {
+    x: area.position.x + (nearStart ? 12 : area.size.width - 12),
+    y: area.position.y + (nearStart ? 5 : area.size.height - 5),
+  };
+  const x = (release.x - origin.x) / scale, y = (release.y - origin.y) / scale;
+  expect(x < 0 || x >= 760 || y < 0 || y >= 520).toBe(true);
+  await page.getByRole('tab').hover({ position: { x: 25, y: 12 } });
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 12 });
+  await page.mouse.up();
+  return release;
+}
+
+async function dockFromScreenEdge(main: Page, popup: Page, label: string, release: Point) {
+  const origin = await main.evaluate(label => (window as NativeHost).__TAURI_INTERNALS__.invoke<Point>(
+    'plugin:window|inner_position', { label }), label);
+  const tab = await popup.getByRole('tab').boundingBox();
+  if (!tab) throw new Error('Missing detached tab bounds');
+  const scale = await popup.evaluate(() => devicePixelRatio);
+  const x = (release.x - origin.x) / scale - tab.x;
+  const y = (release.y - origin.y) / scale - tab.y;
+  expect(Math.abs(x - 25)).toBeLessThan(3);
+  expect(y).toBeGreaterThanOrEqual(0);
+  expect(y).toBeLessThan(tab.height);
+  const titlebar = main.locator('.pm-browser-titlebar');
+  const target = await titlebar.boundingBox();
+  if (!target) throw new Error('Missing main titlebar');
+  const host = await main.evaluate(async () => ({
+    origin: await (window as NativeHost).__TAURI_INTERNALS__.invoke<Point>('plugin:window|inner_position'),
+    scale: devicePixelRatio,
+  }));
+  await popup.mouse.move(tab.x + x, tab.y + y);
+  await popup.mouse.down();
+  await popup.mouse.move(tab.x + x + 5, tab.y + y + 55, { steps: 4 });
+  await popup.mouse.move((host.origin.x + (target.x + target.width - 10) * host.scale - origin.x) / scale,
+    (host.origin.y + (target.y + 15) * host.scale - origin.y) / scale, { steps: 8 });
+  await expect(titlebar.locator('[data-tab-insert="after"]')).toHaveCount(1);
+  await popup.mouse.up();
+}
+
+for (const mode of ['local', 'remote']) {
+  test(`native ${mode} closes the empty tab window after docking`, async ({}, info) => {
+    const endpoint = process.env.BROWSER_TEST_CDP_URL ?? '';
+    test.skip(!endpoint, 'Requires the Windows native browser fixture');
+    const connection = await chromium.connectOverCDP(endpoint);
+    try {
+      const context = connection.contexts()[0];
+      const main = context.pages().find(page => page.url().includes('-harness.html'));
+      if (!main) throw new Error('Missing native browser fixture');
+      await main.goto(`http://127.0.0.1:1552/e2e/browser-bookmarks-harness.html?mode=${mode}`);
+      const tabs = main.getByRole('tab');
+      await expect(tabs).toHaveCount(1);
+      const id = await tabs.first().evaluate(tab => tab.id);
+      const windows = () => main.evaluate(() =>
+        (window as NativeHost).__TAURI_INTERNALS__.invoke<string[]>('plugin:window|get_all_windows'));
+      const before = (await windows()).sort();
+      const release = await detachAtScreenEdge(main, mode === 'local');
+      await expect.poll(windows).toHaveLength(before.length + 1);
+      // WebView2 exposes the new top-level window as a separate CDP target.
+      const label = (await windows()).find(name => !before.includes(name));
+      if (!label?.startsWith('browser-tabs-')) throw new Error('Missing detached native window');
+      const detached = await chromium.connectOverCDP(endpoint);
+      try {
+        const popup = detached.contexts()[0].pages().find(page => page.url() === `about:blank#${label}`);
+        if (!popup) throw new Error('Missing detached tab renderer');
+        await expect(popup.getByRole('tab')).toHaveAttribute('id', id);
+        await popup.screenshot({ path: info.outputPath('native-detached.png') });
+        await dockFromScreenEdge(main, popup, label, release);
+        await expect(main.getByRole('tab', { selected: true })).toHaveAttribute('id', id);
+        await expect.poll(async () => (await windows()).sort()).toEqual(before);
+        await main.screenshot({ path: info.outputPath('native-reattached.png') });
+      } finally {
+        await detached.close();
+      }
+    } finally {
+      await connection.close();
+    }
+  });
+}
