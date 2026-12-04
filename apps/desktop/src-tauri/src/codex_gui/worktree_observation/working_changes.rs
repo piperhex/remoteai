@@ -153,14 +153,15 @@ fn decode(bytes: &[u8]) -> Option<String> {
         .map(|b| (b, true))
         .or_else(|| bytes.strip_prefix(&[0xfe, 0xff]).map(|b| (b, false)));
     if let Some((bytes, little)) = utf16 {
-        if bytes.len() % 2 != 0 {
+        let (pairs, trailing) = bytes.as_chunks::<2>();
+        if !trailing.is_empty() {
             return None;
         }
-        let words = bytes.chunks_exact(2).map(|c| {
+        let words = pairs.iter().map(|&pair| {
             if little {
-                u16::from_le_bytes([c[0], c[1]])
+                u16::from_le_bytes(pair)
             } else {
-                u16::from_be_bytes([c[0], c[1]])
+                u16::from_be_bytes(pair)
             }
         });
         return char::decode_utf16(words)
@@ -331,5 +332,18 @@ impl WorkingChanges {
             }
         }
         Some(result)
+    }
+}
+
+#[cfg(test)]
+mod decoding_tests {
+    use super::decode;
+
+    #[test]
+    fn reads_both_utf16_byte_orders_and_rejects_incomplete_code_units() {
+        assert_eq!(decode(&[0xff, 0xfe, 0x2d, 0x4e]).as_deref(), Some("中"));
+        assert_eq!(decode(&[0xfe, 0xff, 0x4e, 0x2d]).as_deref(), Some("中"));
+        assert_eq!(decode(&[0xff, 0xfe, 0x2d]), None);
+        assert_eq!(decode(&[0xfe, 0xff, 0xd8, 0x00]), None);
     }
 }
