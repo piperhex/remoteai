@@ -47,7 +47,8 @@ fn optional_window_lifecycle() {
 }
 
 async fn exercise(app: &AppHandle) -> Result<(), &'static str> {
-    let main = app.get_webview_window("main").ok_or("main")?;
+    let main = app.get_webview("main").ok_or("main")?;
+    attach_browser_tab(&main).map_err(window_error)?;
     if app.get_webview_window(LABEL).is_some() {
         return Err("pet window was loaded before opt-in");
     }
@@ -89,6 +90,22 @@ async fn exercise(app: &AppHandle) -> Result<(), &'static str> {
     Ok(())
 }
 
+fn attach_browser_tab(main: &Webview) -> tauri::Result<()> {
+    let tab = crate::webview_windows::child_builder(
+        main.app_handle(),
+        "browser-tab",
+        WebviewUrl::External("about:blank".parse().unwrap()),
+    )
+    .disable_tauri_bridge();
+    main.window()
+        .add_child(
+            tab,
+            tauri::LogicalPosition::new(0., 0.),
+            LogicalSize::new(100., 100.),
+        )?
+        .hide()
+}
+
 fn assert_window_dimensions(
     pet: &WebviewWindow,
     size: Option<u16>,
@@ -105,7 +122,7 @@ fn assert_window_dimensions(
 
 async fn verify_click(
     app: &AppHandle,
-    main: &WebviewWindow,
+    main: &Webview,
     pet: &WebviewWindow,
 ) -> Result<(), &'static str> {
     let (send, opened) = tokio::sync::oneshot::channel();
@@ -136,5 +153,12 @@ async fn verify_click(
     if serde_json::from_str::<serde_json::Value>(&value).map_err(window_error)?["id"] != "review" {
         return Err("wrong task");
     }
-    Ok(())
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !main.window().is_visible().map_err(window_error)? {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        Ok(())
+    })
+    .await
+    .map_err(|_| "click did not restore the main window")?
 }

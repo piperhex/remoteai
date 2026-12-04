@@ -1,12 +1,14 @@
 //! On-demand desktop companion. The main WebView owns the preference and task data.
 use tauri::{
-    webview::Color, AppHandle, Emitter, LogicalSize, Manager, Runtime, WebviewUrl, WebviewWindow,
-    Window, WindowEvent,
+    webview::Color, AppHandle, Emitter, LogicalSize, Manager, Runtime, Webview, WebviewUrl,
+    WebviewWindow, Window, WindowEvent,
 };
 
 #[cfg(windows)]
 mod canvas;
 mod dimensions;
+#[cfg(test)]
+mod ipc_tests;
 #[cfg(all(test, windows))]
 mod native_test;
 mod placement;
@@ -28,21 +30,22 @@ fn window_error(error: impl std::fmt::Display) -> &'static str {
     WINDOW_ERROR
 }
 
-fn require_label<R: Runtime>(window: &WebviewWindow<R>, label: &str) -> Result<(), &'static str> {
-    (window.label() == label).then_some(()).ok_or(WINDOW_ERROR)
+fn require_label<R: Runtime>(webview: &Webview<R>, label: &str) -> Result<(), &'static str> {
+    (webview.label() == label).then_some(()).ok_or(WINDOW_ERROR)
 }
 
 #[tauri::command]
 pub(crate) async fn set_task_pet_open<R: Runtime>(
-    window: WebviewWindow<R>,
+    webview: Webview<R>,
     open: bool,
     size: Option<u16>,
     usage: Option<bool>,
 ) -> Result<(), &'static str> {
-    require_label(&window, "main")?;
+    // Browser tabs can share the main window. Only the main webview owns the pet preference.
+    require_label(&webview, "main")?;
     let size = dimensions::window_size(size, false, usage.unwrap_or(false))?;
     let _change = WINDOW_CHANGE.lock().await;
-    let app = window.app_handle().clone();
+    let app = webview.app_handle().clone();
     match (open, app.get_webview_window(LABEL)) {
         (true, None) => tauri::async_runtime::spawn_blocking(move || create(&app, size))
             .await
@@ -115,7 +118,7 @@ pub(crate) async fn resize_task_pet_window<R: Runtime>(
     size: Option<u16>,
     usage: Option<bool>,
 ) -> Result<Option<PanelLayout>, &'static str> {
-    require_label(&window, LABEL)?;
+    require_label(window.as_ref(), LABEL)?;
     let size = dimensions::window_size(size, expanded && !cfg!(windows), usage.unwrap_or(false))?;
     let _change = WINDOW_CHANGE.lock().await;
     tauri::async_runtime::spawn_blocking(move || {
@@ -158,7 +161,7 @@ fn resize<R: Runtime>(window: &WebviewWindow<R>, size: LogicalSize<f64>) -> taur
 pub(crate) async fn drag_task_pet_window<R: Runtime>(
     window: WebviewWindow<R>,
 ) -> Result<(), &'static str> {
-    require_label(&window, LABEL)?;
+    require_label(window.as_ref(), LABEL)?;
     window.start_dragging().map_err(window_error)
 }
 
@@ -166,8 +169,8 @@ pub(crate) async fn drag_task_pet_window<R: Runtime>(
 pub(crate) async fn focus_task_pet_main<R: Runtime>(
     window: WebviewWindow<R>,
 ) -> Result<(), &'static str> {
-    require_label(&window, LABEL)?;
-    let main = window.get_webview_window("main").ok_or(WINDOW_ERROR)?;
+    require_label(window.as_ref(), LABEL)?;
+    let main = window.get_window("main").ok_or(WINDOW_ERROR)?;
     main.unminimize().map_err(window_error)?;
     main.show().map_err(window_error)?;
     main.set_focus().map_err(window_error)
