@@ -33,3 +33,30 @@ for (const mode of ['local', 'remote', 'web']) {
     });
   }
 }
+
+test('hiding the chat panel releases its modal image preview', async ({ page }, info) => {
+  await page.route('**/preview-site/**', route => route.fulfill({
+    contentType: 'text/html', body: '<label>备注 <input></label>',
+  }));
+  await page.goto('/e2e/image-browser-layer-harness.html?mode=local');
+  const thumbnail = page.getByRole('button', { name: '放大查看：预览示例', exact: true });
+  await thumbnail.click();
+  const modal = page.locator('dialog.cs-image-viewer:modal');
+  await expect(modal).toBeVisible();
+  const chat = page.locator('main > section').filter({ has: thumbnail });
+  // External navigation can hide a retained chat while the modal prevents clicks in the shell.
+  await chat.evaluate(panel => { panel.hidden = true; });
+  await expect(page.locator('dialog:modal')).toHaveCount(0);
+  await page.getByRole('tab', { name: 'guide', exact: true }).click();
+  const address = page.getByRole('combobox', { name: '页面地址' });
+  await address.click();
+  await expect(address).toBeFocused();
+  await page.screenshot({ path: info.outputPath('desktop-browser-after-hiding-chat.png') });
+  await page.locator('main > section[hidden]').evaluate(panel => { (panel as HTMLElement).hidden = false; });
+  await expect(thumbnail).toBeVisible();
+  await expect(modal).toHaveCount(0);
+  await thumbnail.click();
+  await expect(modal).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(modal).toHaveCount(0);
+});
