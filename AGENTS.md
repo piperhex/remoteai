@@ -246,16 +246,16 @@ Keep all instructions in this `AGENTS.md` file in English.
 
 ## Mobile and Web Parity
 
-- By default, mobile or phone changes must cover `apps/native` and the corresponding features in `apps/web`
-  at mobile viewport sizes within the same task. Keep appearance, interactions, and copy consistent without waiting
-  for a reminder. An explicit user scope restriction takes precedence.
-- Web parity for mobile requests covers mobile viewport sizes only, excluding wide desktop layouts.
-  Keep native and mobile web behavior consistent while adapting to each layout.
-  Prefer shared modules for reusable business logic to prevent future omissions on either platform.
-- Platform-specific changes, such as Android or iOS system capabilities, need not be copied directly into the browser.
-  Check whether mobile web needs an appropriate adaptation and explain any unsynchronized parts and reasons at delivery.
-- Before completion, verify affected functionality and appearance separately in the native app and at mobile web sizes.
-  Report the parity results at delivery; changing only the native app does not complete a mobile request.
+- The native app (`apps/native`) is the reference for the mobile web experience (`apps/web` at phone viewport sizes).
+  Mobile web must match native exactly in feature availability, layout, visual styling, copy, navigation,
+  gestures, and behavior across all user-visible states. This rule applies only to phone-sized web layouts.
+- For changes to either entry point, check both implementations and bring the affected features into parity
+  in the same task. Prefer shared modules for reusable logic.
+- A difference is allowed only when the browser cannot implement the native capability. Use an equivalent
+  browser API when available. Limit any exception to the specific operation the browser cannot perform
+  and explain the technical limitation and its user-visible effect at delivery.
+- Before completion, exercise the same flows in native and mobile web at comparable phone sizes.
+  Compare screenshots of the same states, verify interactions on both platforms, and report the results.
 
 ## Native Text Layout: Prevent Glyph Clipping
 
