@@ -1,6 +1,8 @@
 import { chromium, expect, test, type Page } from '@playwright/test';
-import { dockTabAtEnd, verifyBrowserTabSorting, verifyBrowserTabSortOverflow, verifyBrowserTabMotion }
-  from '../../../shared/testing/browserTabSorting.mts';
+import {
+  dockTabAtEnd, expectBrowserToolbarAligned, verifyBrowserTabSorting,
+  verifyBrowserTabSortOverflow, verifyBrowserTabMotion,
+} from '../../../shared/testing/browserTabSorting.mts';
 
 test.use({ video: { mode: 'on', size: { width: 1440, height: 800 } } });
 
@@ -152,6 +154,8 @@ for (const mode of ['local', 'remote']) {
         const popup = detached.contexts()[0].pages().find(page => page.url() === `about:blank#${label}`);
         if (!popup) throw new Error('Missing detached tab renderer');
         await expect(popup.getByRole('tab')).toHaveAttribute('id', id);
+        await expectBrowserToolbarAligned(main);
+        await expectBrowserToolbarAligned(popup);
         await popup.screenshot({ path: info.outputPath('native-detached.png') });
         await dockFromScreenEdge(main, popup, label, release);
         await expect(main.getByRole('tab', { selected: true })).toHaveAttribute('id', id);
