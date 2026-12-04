@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { verifyMosaicCursor } from '../../../shared/testing/imageEditorMosaicCursor.mts';
 
 const editor = (page: Page) => page.frameLocator('iframe[title="图片标注"]');
 const snapshot = (page: Page) => editor(page).locator('canvas').evaluate((canvas: HTMLCanvasElement) => ({
@@ -53,6 +54,12 @@ async function surroundPhoto(page: Page) {
 }
 
 for (const mode of ['local', 'remote']) {
+  test(`${mode}: mosaic cursor follows the painted brush at different sizes and zoom levels`, async ({ page }, info) => {
+    const dark = mode === 'remote';
+    await page.setViewportSize({ width: dark ? 960 : 1440, height: 900 });
+    await open(page, mode, dark);
+    await verifyMosaicCursor(page, info, `${mode}-${dark ? 'dark' : 'light'}-mosaic`);
+  });
   for (const narrow of [false, true]) {
     test(`${mode}: white expansion on all sides, undo, reset and export (${narrow ? 'narrow dark' : 'wide light'})`,
       async ({ page }, info) => {
