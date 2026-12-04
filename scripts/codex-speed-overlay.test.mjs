@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "@playwright/test";
+import { testBrowserLaunchOptions } from "./test-browser.mjs";
 
 import { composerUsageOverlayForTier as expression } from './fixtures/usage-statusline-source.mjs';
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true }); });
+before(async () => { browser = await chromium.launch(testBrowserLaunchOptions({ headless: true })); });
 after(async () => { await browser?.close(); });
 
 async function setup(page, dark = false) {
@@ -53,6 +54,42 @@ test("keeps one usage and speed control when React moves the picker or stale ove
     assert.equal(await page.evaluate(() => window.speedCalls.length), 1);
     await page.evaluate(() => document.querySelector('[data-composer-navigation-target="reasoning"]').remove());
     await expect(page.locator("[data-codex-switch-speed-selector]")).toHaveCount(0);
+  } finally { await page.close(); }
+});
+
+test("reserves separate clickable slots for the responsive model picker, speed and send", async () => {
+  const page = await browser.newPage();
+  try {
+    await setup(page);
+    await page.addStyleTag({ content: `
+      #toolbar [data-composer-trailing-controls] { display: contents }
+      #model-slot { position: relative; display: flex; flex: 1; flex-direction: row-reverse; min-width: 28px }
+      #model-width { flex: 1; min-width: 0; height: 28px; container: model / inline-size }
+      #model-layer { position: absolute; inset: 0; display: flex; justify-content: end; align-items: center }
+      #model-slot button { height: 28px; white-space: nowrap }
+      #model-slot .measure { visibility: hidden; overflow: hidden; white-space: nowrap }
+      @container model (max-width: 28px) { #model-slot .label { display: none } }
+    ` });
+    await page.locator("#toolbar").evaluate(toolbar => {
+      toolbar.innerHTML = `<span data-composer-trailing-controls>
+        <span id="model-slot"><span id="model-width"><span id="model-layer">
+          <button data-composer-navigation-target="reasoning">6<span class="label"> Astra Max</span></button>
+        </span></span><span class="measure">6 Astra Max</span></span><button id="send">↑</button>
+      </span>`;
+    });
+    const model = page.locator('[data-composer-navigation-target="reasoning"]');
+    const speed = page.locator("[data-speed-button]");
+    const send = page.locator("#send");
+    for (const width of [480, 110, 480]) {
+      await page.locator("#toolbar").evaluate((toolbar, width) => { toolbar.style.width = `${width}px`; }, width);
+      await expect(model.locator(".label")).toBeVisible({ visible: width !== 110 });
+      const [picker, toggle, submit] = await Promise.all([model, speed, send].map(control => control.boundingBox()));
+      assert.ok(picker.x + picker.width <= toggle.x, "the model picker must end before the speed button");
+      assert.ok(toggle.x + toggle.width <= submit.x, "the speed button must end before Send");
+      assert.equal(toggle.height, picker.height);
+      assert.equal(toggle.y, picker.y);
+      for (const control of [model, speed, send]) await control.click({ trial: true });
+    }
   } finally { await page.close(); }
 });
 

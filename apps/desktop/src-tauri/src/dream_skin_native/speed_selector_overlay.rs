@@ -1,7 +1,7 @@
 const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
   window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__ = () => {
     const stateKey = "__CODEX_SWITCH_SPEED_SELECTOR__";
-    const overlayVersion = 24;
+    const overlayVersion = 25;
     const usageRefreshMs = 5000;
     const usageRequestTimeoutMs = 15000;
     const usageStaleMs = 30000;
@@ -354,8 +354,9 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       button.dataset.speedButton = "true";
       button.className = "no-drag cursor-interaction select-none";
       button.style.cssText = "display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;"
-        + "width:38px;height:32px;padding:4px;border:0;border-radius:8px;"
-        + "background:transparent;color:var(--text-tertiary,#718078);cursor:pointer;";
+        + "width:var(--spacing-token-button-composer,28px);height:var(--spacing-token-button-composer,28px);"
+        + "box-sizing:border-box;padding:2px;border:0;border-radius:9999px;background:transparent;"
+        + "color:var(--color-text-tertiary,var(--text-tertiary,currentColor));cursor:pointer;";
       button.append(createSpeedIcon());
       button.addEventListener("click", event => {
         event.preventDefault();
@@ -371,7 +372,8 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       styles.textContent = "[data-speed-tooltip]{display:none}"
         + "[data-speed-controls]:hover [data-speed-tooltip],"
         + "[data-speed-controls]:focus-within [data-speed-tooltip]{display:block}"
-        + "[data-speed-button]:hover{background:var(--background-primary-ghost,#e8f2eb)!important}"
+        + "[data-speed-button]:hover{background:var(--color-background-secondary-ghost-hover,"
+        + "var(--background-primary-ghost,color-mix(in srgb,currentColor 8%,transparent)))!important}"
         + "[data-speed-button]:focus-visible{outline:2px solid #3984ed;outline-offset:2px}"
         + "[data-speed-button]:disabled{cursor:default!important;opacity:.5}";
       const fitTooltip = () => {
@@ -385,19 +387,12 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
     };
     const createSelector = () => {
       const container = document.createElement("div");
-      const content = document.createElement("div");
       container.dataset.codexSwitchSpeedSelector = "true";
       container.className = "no-drag cursor-interaction select-none";
       container.setAttribute("role", "group");
       container.setAttribute("aria-label", text("group"));
-      container.style.cssText = "display:inline-flex;align-items:center;flex:0 0 auto;width:auto;"
-        + "white-space:nowrap;margin-right:4px;padding:3px 8px;border-radius:9999px;"
-        + "background:var(--background-primary-ghost);font-size:14px;line-height:18px;"
-        + "color:var(--text-tertiary);";
-      container.style.setProperty("display", "inline-flex", "important");
-      content.style.cssText = "display:flex;align-items:center;gap:6px;";
-      content.append(createSpeedControls());
-      container.append(content);
+      container.style.cssText = "align-items:center;flex:0 0 auto;margin-inline:2px;";
+      container.append(createSpeedControls());
       for (const eventName of ["pointerdown", "mousedown", "click"]) {
         container.addEventListener(eventName, event => {
           event.stopPropagation();
@@ -405,6 +400,19 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       }
       syncSpeedButton(container);
       return container;
+    };
+    const placeSelector = (container, anchor) => {
+      // The responsive picker paints over its sizing elements. Reserve space outside its positioned slot.
+      const layer = anchor?.offsetParent;
+      const slot = layer?.offsetParent;
+      if (slot?.parentElement?.closest("[data-composer-trailing-controls]")
+        && getComputedStyle(layer).position === "absolute") {
+        if (slot.nextElementSibling !== container) slot.after(container);
+        return;
+      }
+      const modelWrapper = anchor?.parentElement?.parentElement;
+      if (!modelWrapper?.parentElement) { container.remove(); return; }
+      if (container.nextElementSibling !== modelWrapper) modelWrapper.before(container);
     };
     const render = () => {
       if (window.__CODEX_SWITCH_COMPOSER_STATUS_ALLOWED__ !== true) {
@@ -414,18 +422,13 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       if (!state.installed || window[stateKey] !== state) return;
       const anchors = document.querySelectorAll('[data-composer-navigation-target="reasoning"]');
       const anchor = [...anchors].find(node => node.getClientRects().length > 0);
-      const modelWrapper = anchor?.parentElement?.parentElement;
-      const parent = modelWrapper?.parentElement;
       // React can move the model picker to another wrapper without removing our old sibling.
       // Own one node for the active composer and move it; clear leftovers from older injections.
       const selectors = [...document.querySelectorAll("[data-codex-switch-speed-selector]")];
       const container = state.container ?? selectors[0] ?? createSelector();
       for (const other of selectors) if (other !== container) other.remove();
       state.container = container;
-      if (!parent) { container.remove(); return; }
-      if (container.parentElement !== parent || container.nextElementSibling !== modelWrapper) {
-        modelWrapper.before(container);
-      }
+      placeSelector(container, anchor);
     };
     // The status line owns placement; daily usage never competes with composer buttons for space.
     state.usageNode = createUsage();
