@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { verifyMosaicCursor } from '../../../shared/testing/imageEditorMosaicCursor.mts';
+import { verifyColorPicker } from '../../../shared/testing/imageEditorColorPicker.mts';
 
 const editor = (page: Page) => page.frameLocator('iframe[title="图片标注"]');
 const snapshot = (page: Page) => editor(page).locator('canvas').evaluate((canvas: HTMLCanvasElement) => ({
@@ -54,6 +55,13 @@ async function surroundPhoto(page: Page) {
 }
 
 for (const mode of ['local', 'remote']) {
+  test(`${mode}: color picker selects and applies the exact brush color`, async ({ page }, info) => {
+    const dark = mode === 'remote';
+    await page.setViewportSize({ width: dark ? 960 : 1400, height: 880 });
+    if (dark) await page.addInitScript(() => localStorage.setItem('codex-switch:global-font-size', '20'));
+    await open(page, mode, dark);
+    await verifyColorPicker(page, info, mode + (dark ? '-dark' : '-light'));
+  });
   test(`${mode}: mosaic cursor follows the painted brush at different sizes and zoom levels`, async ({ page }, info) => {
     const dark = mode === 'remote';
     await page.setViewportSize({ width: dark ? 960 : 1440, height: 900 });
