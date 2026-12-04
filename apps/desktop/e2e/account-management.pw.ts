@@ -34,10 +34,17 @@ for (const mode of ["table", "cards"] as const) {
       await expect(official.locator(mode === "table" ? "table" : ".account-card").first()).toBeVisible();
       const actions = page.locator("main > header .topbar-actions");
       const connection = actions.getByRole("button", { name: "Codex 不可用", exact: true });
+      const proxy = actions.getByRole("switch", { name: "停止代理", exact: true });
       await expect(connection).toBeInViewport();
       await expect(connection).toBeDisabled();
+      await expect(proxy).toBeChecked();
+      await expect(page.locator(".window-titlebar").getByRole("switch", { name: "停止代理" })).toHaveCount(0);
       await expect(page.locator(".window-titlebar .codex-connection-control")).toHaveCount(0);
-      expect((await connection.boundingBox())!.x).toBeCloseTo((await actions.boundingBox())!.x, 0);
+      const badge = (await connection.boundingBox())!;
+      const settings = (await actions.getByRole("button", { name: "代理设置", exact: true }).boundingBox())!;
+      expect(badge.x).toBeCloseTo((await actions.boundingBox())!.x, 0);
+      expect(settings.x).toBeGreaterThan(badge.x + badge.width);
+      expect(settings.y + settings.height / 2).toBeCloseTo(badge.y + badge.height / 2, 0);
       await expect(page.getByRole("button", { name: "添加/更新账户", exact: true })).toBeVisible();
       await page.screenshot({ path: `../../.codex-tmp/account-management-official-${navigation}-${mode}.png` });
       await providerTab.click();
@@ -52,6 +59,7 @@ for (const mode of ["table", "cards"] as const) {
       await page.screenshot({ path: `../../.codex-tmp/account-management-${navigation}-${mode}.png` });
       await page.setViewportSize({ width: 900, height: 800 });
       await expect(connection).toBeInViewport();
+      await expect(proxy).toBeInViewport();
       await expect(page.getByRole("button", { name: "分组管理", exact: true })).toBeInViewport();
       await expect(page.getByRole("button", { name: "ChatGPT", exact: true })).toBeInViewport();
       await expect(providers.locator(mode === "table" ? "table" : ".provider-card").first()).toBeInViewport();
@@ -80,7 +88,8 @@ for (const navigation of ["sidebar", "top"] as const) {
     await expect(page.locator(`.${navigation}-tabs`).getByRole("button", { name: "三方 App 接入" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "账户管理", exact: true })).toHaveAttribute("aria-current", "page");
     const toolbar = page.locator("main > header");
-    await expect(toolbar.getByRole("switch")).toHaveCount(2);
+    await expect(toolbar.locator("#third-party-apps-topbar-actions").getByRole("switch")).toHaveCount(2);
+    await expect(toolbar.getByRole("switch", { name: "停止代理", exact: true })).toBeChecked();
     const master = toolbar.getByRole("switch", { name: "写入三方 App", exact: true });
     const codex = toolbar.getByRole("switch", { name: "同时写入 Codex", exact: true });
     await expect(master).not.toBeChecked();

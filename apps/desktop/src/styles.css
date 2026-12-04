@@ -70,7 +70,6 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
 .window-titlebar-tools .menu-tools { gap: 6px; }
 /* Let long account names shrink before they push the native window controls out of view. */
 .custom-titlebar-shell .window-titlebar-tools { min-width: 0; flex-shrink: 1; }
-.custom-titlebar-shell .window-titlebar-tools .window-titlebar-proxy { flex-shrink: 0; }
 .custom-titlebar-shell .window-titlebar-tools .menu-tools { min-width: 0; flex-shrink: 1; }
 .custom-titlebar-shell .window-titlebar-tools .menu-tools > :not(.cloud-avatar-button) { flex-shrink: 0; }
 .custom-titlebar-shell .window-titlebar-tools .cloud-avatar-button { min-width: 0; flex-shrink: 1; }
@@ -89,15 +88,6 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
   flex-wrap: wrap;
   gap: 4px 0;
 }
-.window-titlebar-proxy { min-width: 0; margin-right: 12px; padding-right: 12px; border-right: 1px solid rgba(var(--green-rgb), .18); display: flex; align-items: center; gap: 9px; color: var(--muted); white-space: nowrap; }
-.window-titlebar-proxy-status-wrap { flex: 0 0 auto; display: inline-flex; }
-.window-titlebar-proxy-status { flex: 0 0 auto; min-height: 26px; padding: 2px 7px; border-radius: 7px; display: inline-flex; align-items: center; gap: 7px; color: #d14343; background: rgba(209, 67, 67, .08); font-size: 11px; font-weight: 700; transition: color .16s ease, background .16s ease, opacity .16s ease; }
-.window-titlebar-proxy .window-titlebar-proxy-switch.ant-switch { min-width: 32px; background: #d14343; box-shadow: 0 0 0 2px rgba(209, 67, 67, .1); }
-.window-titlebar-proxy .window-titlebar-proxy-switch.ant-switch:hover:not(.ant-switch-disabled) { background: #b93636; }
-.window-titlebar-proxy .window-titlebar-proxy-switch.ant-switch-disabled { opacity: .48; }
-.window-titlebar-proxy.is-running .window-titlebar-proxy-status { color: var(--green-dark); background: var(--green-soft); }
-.window-titlebar-proxy.is-running .window-titlebar-proxy-switch.ant-switch-checked { background: var(--green); box-shadow: 0 0 0 2px rgba(var(--green-rgb), .12); }
-.window-titlebar-proxy.is-running .window-titlebar-proxy-switch.ant-switch-checked:hover:not(.ant-switch-disabled) { background: var(--green-dark); }
 .window-titlebar-tools .notification-button,
 .window-titlebar-tools .theme-mode-button,
 .window-titlebar-tools .cloud-sync-menu-button,
@@ -1420,8 +1410,6 @@ main.tokens-main { overflow: hidden; padding-bottom: 0; }
 @media (max-width: 1100px) {
   .window-menu-bar { font-size: 12px; }
   .window-menu-trigger { min-width: 46px; padding-inline: 10px; }
-  .window-titlebar-proxy { gap: 6px; margin-right: 8px; padding-right: 8px; }
-  .window-titlebar-proxy-status { font-size: 10px; }
   .window-titlebar-tools .cloud-avatar-button { max-width: 120px; }
   .app-menu { gap: 8px; padding-inline: 16px; }
   .announcement-slot { flex-basis: 220px; }

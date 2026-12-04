@@ -1245,18 +1245,13 @@ export function DashboardApp() {
     </div>
   );
   const menuItems = buildDashboardMenuItems(t, cloud.state.authenticated, isDesktopApp);
-  const titlebarProxyRunning = Boolean(providerManager.localProxy?.running);
+  const proxyRunning = Boolean(providerManager.localProxy?.running);
   const proxyStartDisabledReason = !hasLocalBackend && !providerManager.localProxy?.port
     ? t("providers.proxy.webPortRequired")
     : activeAccount && !activeAccount.localProxyCompatible
       ? t("providers.proxy.agentIdentityUnsupported")
       : undefined;
   const proxyControlsBusy = providerManager.proxyBusy || chatGptOperation !== null;
-  const proxyStatusControls = (
-    <ProxyStatusControls manager={providerManager} controlsBusy={proxyControlsBusy}
-      onOpenSettings={() => setShowProxySettings(true)}
-      startDisabledReason={proxyStartDisabledReason} t={t} />
-  );
   const sidebarNavigationEnabled = navigationStyle.style === "sidebar";
   const downloadOwner = authenticatedDownloadOwner(cloud.state);
   useSyncDownloadAccount(downloadOwner);
@@ -1281,7 +1276,7 @@ export function DashboardApp() {
         </button>
       </>}
       {(page === "accounts" || page === "providers") && <>
-        {titlebarProxyRunning && <CloudRecycleBin t={t} disabled={!cloud.state.authenticated}
+        {proxyRunning && <CloudRecycleBin t={t} disabled={!cloud.state.authenticated}
           triggerClassName="refresh-all" />}
         <button type="button" className="refresh-all" onClick={() => setPage("codexConfig")}>
           <FileSliders size={14} /><span>{t("nav.codexConfig")}</span>
@@ -1372,7 +1367,7 @@ export function DashboardApp() {
           onMenuAction={(action) => handleSystemMenuAction(action as SystemMenuAction)}
           onSearch={() => setShowMenuSearch(true)} onWindowError={notify} t={t}
           sidebarToggle={sidebarToggle}
-          tools={<><KeyringSetup />{proxyStatusControls}{menuTools}</>} />}
+          tools={<><KeyringSetup />{menuTools}</>} />}
         {page === "browser" && <div className="pm-browser browser-tabstrip-host" ref={setBrowserTabBarHost} />}
         {sidebarNavigationEnabled && (
           <aside className="app-sidebar" data-tauri-drag-region>
@@ -1426,9 +1421,14 @@ export function DashboardApp() {
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
-              connectionStatus={<CodexConnectionControl blocked={proxyControlsBusy}
-                onOperationChange={setChatGptOperation} notify={notify} t={t} />}
-              summary={providerManager.localProxy?.running && (
+              statusControls={<>
+                <CodexConnectionControl blocked={proxyControlsBusy} onOperationChange={setChatGptOperation}
+                  notify={notify} t={t} />
+                <ProxyStatusControls manager={providerManager} controlsBusy={proxyControlsBusy}
+                  onOpenSettings={() => setShowProxySettings(true)}
+                  startDisabledReason={proxyStartDisabledReason} t={t} />
+              </>}
+              summary={proxyRunning && (
                 <TokenUsageHeatmap weeks={tokenUsagePreferences.weeks}
                   refreshSeconds={tokenUsagePreferences.refreshSeconds} language={language} t={t}
                   providers={providerManager.providers} />

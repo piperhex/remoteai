@@ -2,7 +2,7 @@ import { Popconfirm, Switch, Tooltip } from "antd";
 import { Settings } from "lucide-react";
 import type { Translate } from "../../i18n";
 import type { useProviderManager } from "../../hooks/useProviderManager";
-import "./ProxySettingsButton.css";
+import styles from "./ProxyStatusControls.module.less";
 
 type ProviderManager = ReturnType<typeof useProviderManager>;
 
@@ -26,17 +26,17 @@ export function ProxyStatusControls(options: ProxyStatusControlsProps) {
   const toggleDisabled = controlsBusy || (!running && Boolean(startDisabledReason));
 
   const statusSwitch = (
-    <span className="window-titlebar-proxy-status"
+    <span className={`${styles.status}${running ? ` ${styles.running}` : ""}`}
       title={t(running ? "providers.proxy.stop" : "providers.proxy.start")}>
       <Tooltip title={t("providers.proxy.settings")}>
-        <button type="button" className="window-titlebar-proxy-settings"
+        <button type="button" className={styles.settings}
           aria-label={t("providers.proxy.settings")} aria-haspopup="dialog"
           onClick={(event) => { event.stopPropagation(); onOpenSettings(); }}>
           <Settings size={14} aria-hidden="true" />
         </button>
       </Tooltip>
       <span>{t(running ? "providers.proxy.localRunning" : "providers.proxy.stopped")}</span>
-      <Switch className="window-titlebar-proxy-switch" size="small" checked={running}
+      <Switch className={styles.toggle} size="small" checked={running}
         loading={manager.proxyBusy} disabled={toggleDisabled}
         aria-label={t(running ? "providers.proxy.stop" : "providers.proxy.start")}
         onChange={(checked) => {
@@ -45,10 +45,8 @@ export function ProxyStatusControls(options: ProxyStatusControlsProps) {
     </span>
   );
   const disabledReason = running ? undefined : startDisabledReason;
-  const statusControl = disabledReason ? (
-    <Tooltip title={disabledReason}>
-      <span className="window-titlebar-proxy-status-wrap">{statusSwitch}</span>
-    </Tooltip>
+  return disabledReason ? (
+    <Tooltip title={disabledReason}>{statusSwitch}</Tooltip>
   ) : running ? statusSwitch : (
     <Popconfirm title={t("providers.proxy.startConfirmTitle")}
       description={<span className="proxy-start-confirm-description">{t("providers.proxy.description")}</span>}
@@ -56,11 +54,5 @@ export function ProxyStatusControls(options: ProxyStatusControlsProps) {
       disabled={controlsBusy} onConfirm={() => { if (!toggleDisabled) void manager.startProxy(); }}>
       {statusSwitch}
     </Popconfirm>
-  );
-
-  return (
-    <div className={`window-titlebar-proxy${running ? " is-running" : ""}`}>
-      {statusControl}
-    </div>
   );
 }
