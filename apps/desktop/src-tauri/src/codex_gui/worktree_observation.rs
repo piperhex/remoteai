@@ -1,5 +1,5 @@
-//! A linked checkout is a separate directory, not an exclusive writer. These fingerprints
-//! only describe workspace changes and are never consumed by the turn diff or undo.
+//! Before/after evidence is read-only. Other writers can share either kind of checkout.
+mod working_changes;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,13 +17,16 @@ const MAX_RESULTS: usize = 1_000;
 
 pub(super) struct Baseline {
     directory: PathBuf,
-    files: Option<BTreeMap<String, [u8; 32]>>,
+    files: Option<io::Result<BTreeMap<String, [u8; 32]>>>,
+    working: Option<working_changes::WorkingChanges>,
 }
 
 #[derive(Serialize)]
 pub(super) struct Observation {
     paths: Vec<String>,
     complete: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    previews: Vec<working_changes::Preview>,
 }
 
 impl Baseline {
@@ -32,49 +35,62 @@ impl Baseline {
         let root = directory
             .ancestors()
             .find(|path| path.join(".git").exists())?;
-        if !root.join(".git").is_file() {
-            return None;
-        }
-        let layout = super::git::run(
-            root,
-            &[
-                "rev-parse",
-                "--path-format=absolute",
-                "--git-dir",
-                "--git-common-dir",
-            ],
-        )
-        .ok()?;
-        let layout = std::str::from_utf8(&layout.stdout).ok()?;
-        let mut lines = layout.lines();
-        if lines.next()? == lines.next()? {
-            return None;
-        }
+        let working = working_changes::WorkingChanges::start(&directory);
+        // Linked worktrees also observe changes inside nested repositories.
+        let linked = root.join(".git").is_file()
+            && super::git::run(
+                root,
+                &[
+                    "rev-parse",
+                    "--path-format=absolute",
+                    "--git-dir",
+                    "--git-common-dir",
+                ],
+            )
+            .is_ok_and(|output| {
+                let layout = String::from_utf8_lossy(&output.stdout);
+                let mut lines = layout.lines();
+                output.status.success() && lines.next() != lines.next()
+            });
+        let files = linked.then(|| fingerprints(&directory));
         Some(Self {
-            files: fingerprints(&directory).ok(),
+            files,
+            working,
             directory,
         })
     }
 
     pub(super) fn finish(self) -> Observation {
-        let Some((before, after)) = self.files.and_then(|before| {
-            let after = fingerprints(&self.directory).ok()?;
-            Some((before, after))
-        }) else {
-            return Observation {
-                paths: Vec::new(),
+        let mut observed = self
+            .working
+            .and_then(|working| working.finish(&self.directory))
+            .unwrap_or_else(|| Observation {
+                paths: vec![],
+                previews: vec![],
                 complete: false,
-            };
-        };
-        let paths: BTreeSet<_> = before
-            .keys()
-            .chain(after.keys())
-            .filter(|key| before.get(*key) != after.get(*key))
-            .collect();
-        Observation {
-            complete: paths.len() <= MAX_RESULTS,
-            paths: paths.into_iter().take(MAX_RESULTS).cloned().collect(),
+            });
+        if let Some(before) = self.files {
+            if let Ok((before, after)) =
+                before.and_then(|before| fingerprints(&self.directory).map(|after| (before, after)))
+            {
+                let mut paths = BTreeSet::from_iter(observed.paths);
+                paths.extend(
+                    before
+                        .keys()
+                        .chain(after.keys())
+                        .filter(|key| before.get(*key) != after.get(*key))
+                        .cloned(),
+                );
+                observed.complete &= paths.len() <= MAX_RESULTS;
+                observed.paths = paths.into_iter().take(MAX_RESULTS).collect();
+                observed
+                    .previews
+                    .retain(|preview| observed.paths.binary_search(&preview.path).is_ok());
+            } else {
+                observed.complete = false;
+            }
         }
+        observed
     }
 }
 

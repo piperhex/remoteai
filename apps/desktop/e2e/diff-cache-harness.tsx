@@ -7,6 +7,7 @@ import { useTurnChangedFiles } from '../../../shared/conversation/useTurnChanged
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
 import { ChatTurnSummary, type TurnPanel } from '../../../shared/remote-chat/views/ChatTurnSummary';
 import { ChatTurnDetails } from '../../../shared/remote-chat/views/ChatTurnDetails';
+import { conversationEntries } from '../../../shared/chat/turnPresentation';
 import type { Turn } from '../../../shared/conversation/types';
 import { useDesktopLayout } from '../../../shared/layout/useDesktopLayout';
 import { DiffTextContext } from '../../../shared/chat/diffText';
@@ -30,7 +31,7 @@ function LocalSummary({ turn, threadId }: { turn: Turn; threadId: string }) {
 
 function Harness() {
   const [fixture, setFixture] = useState<Fixture>();
-  const [panel, setPanel] = useState<TurnPanel>();
+  const [detail, setDetail] = useState<{ panel: TurnPanel; filePath?: string }>();
   const desktop = useDesktopLayout();
   useEffect(() => {
     void fetch('diff-cache-fixture.json').then(response => response.json()).then(setFixture);
@@ -38,15 +39,16 @@ function Harness() {
     window.addEventListener('diff-cache-fixture', update);
     return () => window.removeEventListener('diff-cache-fixture', update);
   }, []);
-  useEffect(() => setPanel(undefined), [fixture?.threadId]);
+  useEffect(() => setDetail(undefined), [fixture?.threadId]);
   if (!fixture) return null;
   const { turn, threadId } = fixture;
   const content = <div style={{ padding: desktop ? 32 : 16, maxWidth: 960, margin: '0 auto', width: '100%' }}>
     <p>Diff cache regression · {mode}</p>
     <p data-testid="answer">{turn.items.find(item => item.type === 'agentMessage')?.text}</p>
     {mode === 'local' ? <LocalSummary turn={turn} threadId={threadId} />
-      : <ChatTurnSummary turn={turn} onOpen={setPanel} />}
-    {panel && <ChatTurnDetails turn={turn} panel={panel} onClose={() => setPanel(undefined)} />}
+      : conversationEntries([turn]).some(entry => entry.kind === 'summary')
+        && <ChatTurnSummary turn={turn} onOpen={(panel, filePath) => setDetail({ panel, filePath })} />}
+    {detail && <ChatTurnDetails turn={turn} {...detail} onClose={() => setDetail(undefined)} />}
   </div>;
   return <main className="chat-page" style={{ display: 'block', width: '100vw', height: '100vh', minWidth: 0 }}>
     <DiffTextContext.Provider value={displayText}>

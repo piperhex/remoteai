@@ -44,7 +44,8 @@ export const TurnMessage = memo(function TurnMessage({ turn, running, active, fo
   ])[0].groups, [turn, followsInterruption, visibleItems, messageGroups]));
   const files = useTurnChangedFiles(turn);
   const review = useMemo(() => turnReview(turn, threadId), [turn, threadId]);
-  const showChanges = !running && turn.status !== "inProgress" && (files.length > 0 || !!turn.reviewHasEdits);
+  const recordedEdits = files.length > 0 || !!turn.reviewHasEdits;
+  const showChanges = !running && turn.status !== "inProgress" && (recordedEdits || !!review.observation?.paths.length);
   const responseIndex = groups.findIndex((group) => group.type !== "error" && group.items[0].type !== "userMessage");
   const showDuration = responseIndex === -1
     && (!turnRequestErrors(turn).length || groups.some((group) => group.type === "error"));
@@ -73,7 +74,7 @@ export const TurnMessage = memo(function TurnMessage({ turn, running, active, fo
     {!running && !showChanges && (review.deferred || review.result === 'empty' || turn.reviewIncomplete)
       && <TurnReviewNotice review={review} localFiles />}
     {showChanges && <TurnDiff files={files} title={turn.diff ? uiText("client.chat.changesThisTurn") : uiText("client.chat.fileChanges")}
-      threadId={canUndoChanges ? threadId : undefined} turnId={turn.id} review={review}
+      threadId={canUndoChanges && recordedEdits ? threadId : undefined} turnId={turn.id} review={review}
       disabled={running || turn.status === "inProgress" || Boolean(editDisabled)} />}
   </div>;
 });

@@ -10,6 +10,23 @@ function fixture() {
   return { threadId: 'one', turn };
 }
 type Fixture = ReturnType<typeof fixture>;
+
+test('remote conversation shows the saved PowerShell workspace diff', async ({ page }, info) => {
+  test.skip(info.project.name === 'desktop-local', 'The local conversation uses the running-changes harness.');
+  const value = fixture();
+  value.turn.items = [{ id: 'shell', type: 'commandExecution', command: 'Add-Content test.txt "hello diff"' }];
+  value.turn.workspaceObservation = { complete: true, paths: ['test.txt'],
+    previews: [{ path: 'test.txt', kind: 'update', diff: '@@ -1 +1,2 @@\n hello\n+hello diff\n' }] };
+  await page.route('**/diff-cache-fixture.json', route => route.fulfill({ json: value }));
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.goto('diff-cache-harness.html?mode=' + (info.project.name === 'desktop-remote' ? 'remote' : 'web'));
+  await expect(page.getByText('hello diff', { exact: true })).toHaveCount(0);
+  const card = page.getByRole('region', { name: 'Changes this turn' });
+  await expect(card.locator('li')).toHaveText('test.txt+1−0');
+  await card.getByText('Review', { exact: true }).click();
+  await expect(page.getByRole('dialog').getByText('hello diff', { exact: true })).toBeVisible();
+  await page.screenshot({ path: `../../.codex-tmp/powershell-sidebar-${info.project.name}.png`, animations: 'disabled' });
+});
 const update = (page: Page, value: Fixture) => page.evaluate(detail =>
   window.dispatchEvent(new CustomEvent('diff-cache-fixture', { detail })), value);
 
@@ -26,22 +43,20 @@ test('keeps expansion, file selection, status and actual diff changes current on
   // Use the application's system-font fallback; this regression must also work offline.
   await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ body: '', contentType: 'text/css' }));
   await page.goto(`diff-cache-harness.html?mode=${mode}`);
-  const summary = mobile ? page.locator('.chat-files-summary') : page.getByRole('region', { name: 'Changes this turn' });
+  const summary = page.getByRole('region', { name: 'Changes this turn' });
   await expect(summary).toContainText('src/file-0.ts');
   await page.screenshot({ path: `../../.codex-tmp/task6-${info.project.name}-completed.png` });
-  if (!mobile) {
-    await summary.getByRole('button', { name: /Show .*2|Show more.*2/i }).click();
-    await expect(summary.locator('li')).toHaveCount(5);
-  }
+  await summary.getByRole('button', { name: /Show .*2|Show more.*2/i }).click();
+  await expect(summary.locator('li')).toHaveCount(5);
   for (let i = 0; i < 20; i++) {
     value.turn.items[1].text = `More text ${i}`;
     await update(page, value);
   }
   await expect(page.getByTestId('answer')).toHaveText('More text 19');
-  if (!mobile) await expect(summary.locator('li')).toHaveCount(5);
+  await expect(summary.locator('li')).toHaveCount(5);
   await page.screenshot({ path: `../../.codex-tmp/task6-${info.project.name}-text-updates.png` });
   if (mobile) {
-    await summary.getByRole('button', { name: 'Review', exact: true }).click();
+    await summary.getByText('Review', { exact: true }).click();
     await page.locator('.chat-diff-file summary').first().click();
   } else await summary.getByRole('button', {
     name: local ? 'View changes to src/file-0.ts' : 'View diff for src/file-0.ts', exact: true,
