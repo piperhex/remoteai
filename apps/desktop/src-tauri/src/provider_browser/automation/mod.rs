@@ -103,12 +103,25 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
         )
         .await;
     }
-    let tab = state.get(
-        &request.thread_id,
-        request.tab_id.as_deref().ok_or(Error::Invalid)?,
-    )?;
-    let _operation = tab.operation.lock().await;
-    let browser = view(&app, &tab.id)?;
+    let id = request.tab_id.as_deref().ok_or(Error::Invalid)?;
+    let operation = state.get(&request.thread_id, id)?.operation;
+    let _operation = operation.lock().await;
+    let tab = state.get(&request.thread_id, id)?;
+    if matches!(request.action, Action::Close) {
+        close(&app, &tab).await?;
+        return Ok(
+            json!({"tabId":id,"threadId":tab.thread_id,"result":{"closed":true,"tabId":id}}),
+        );
+    }
+    let browser = match view(&app, id) {
+        Ok(browser) => browser,
+        Err(Error::Missing) => {
+            // A lost renderer must not continue using a slot in the host's tab limit.
+            forget(&app, id)?;
+            return Err(Error::Missing);
+        }
+        Err(error) => return Err(error),
+    };
     let value = match request.action {
         Action::Stop => {
             tauri::async_runtime::spawn_blocking(move || {
@@ -119,10 +132,6 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
             .await
             .map_err(|_| Error::Unavailable)??;
             json!({"stopped":true,"loading":false})
-        }
-        Action::Close => {
-            close(&app, &tab).await?;
-            json!({"closed":true,"tabId":tab.id})
         }
         Action::Screenshot => {
             let mut image = screenshot::capture(browser.clone()).await?;
@@ -155,7 +164,8 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
             if super::mappings::matches(&owner, browser.label(), mapping.as_ref())
                 .map_err(|_| Error::Unavailable)?
             {
-                page::execute(&browser, &Action::Reload).await?
+                browser.reload().map_err(|_| Error::Unavailable)?;
+                json!({"dispatched":true})
             } else {
                 let (handle, id) = (app.clone(), tab.id.clone());
                 tauri::async_runtime::spawn_blocking(move || {
@@ -173,23 +183,27 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
 
 /// The caller holds the tab's operation lock through native closure and registry cleanup.
 async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
-    if let Some(owner) = app.get_webview("main") {
-        super::mappings::remember(&owner, &format!("{LABEL_PREFIX}{}", tab.id), None)
-            .map_err(|_| Error::Unavailable)?;
-    }
     if let Some(browser) = app.get_webview(&format!("{LABEL_PREFIX}{}", tab.id)) {
         tauri::async_runtime::spawn_blocking(move || browser.close())
             .await
             .map_err(|_| Error::Unavailable)?
             .map_err(|_| Error::Unavailable)?;
     }
-    app.state::<State>().remove(app, &tab.id)?;
+    forget(app, &tab.id)?;
     crate::codex_gui::web::publish(
         app,
         "codex-gui-event",
         json!({"method":"browser/closed", "params":{"threadId":tab.thread_id,"tabId":tab.id}}),
     );
     Ok(())
+}
+
+fn forget(app: &AppHandle, id: &str) -> Result<()> {
+    if let Some(owner) = app.get_webview("main") {
+        super::mappings::remember(&owner, &format!("{LABEL_PREFIX}{id}"), None)
+            .map_err(|_| Error::Unavailable)?;
+    }
+    app.state::<State>().remove(app, id)
 }
 
 #[tauri::command]

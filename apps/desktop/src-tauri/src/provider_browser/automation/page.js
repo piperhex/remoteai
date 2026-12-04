@@ -28,9 +28,8 @@
       text: (document.body?.innerText || '').slice(0, 24000), elements: nodes,
       truncated: nodes.length === 250, viewport: { width: innerWidth, height: innerHeight } };
   }
-  if (['back', 'forward', 'reload'].includes(request.action)) {
-    if (request.action === 'reload') location.reload();
-    else history[request.action]();
+  if (['back', 'forward'].includes(request.action)) {
+    history[request.action]();
     return { dispatched: true };
   }
   if (request.action === 'scroll') {
