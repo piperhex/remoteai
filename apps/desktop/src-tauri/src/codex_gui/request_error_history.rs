@@ -104,10 +104,15 @@ fn record(event: &mut GuiEvent, live: Option<&Value>) -> Option<(String, String,
     let items = live
         .filter(|t| t["id"] == id)
         .and_then(|t| t["items"].as_array());
-    let last = items.and_then(|v| v.last());
-    let mut row = json!({"id":error["eventId"],"afterItemId":last.map(|i| &i["id"]),
-        "itemCount":items.map_or(0, Vec::len),"error":error,"willRetry":will_retry});
-    if let Some(len) = last.and_then(output_len) {
+    let last = items.and_then(|items| {
+        items
+            .iter()
+            .enumerate()
+            .rfind(|(_, item)| super::process_details::visible(item))
+    });
+    let mut row = json!({"id":error["eventId"],"afterItemId":last.map(|(_, item)| &item["id"]),
+        "itemCount":last.map_or(0, |(index, _)| index + 1),"error":error,"willRetry":will_retry});
+    if let Some(len) = last.and_then(|(_, item)| output_len(item)) {
         row["anchorOutputLength"] = json!(len);
     }
     Some((thread, id, row))
@@ -221,7 +226,8 @@ mod tests {
     fn reopening_restores_every_attempt_at_its_original_position() {
         let home = tempfile::tempdir().unwrap();
         let live = json!({"id":"turn","status":"inProgress","items":[
-            {"id":"progress","type":"agentMessage","text":"中🙂"}]});
+            {"id":"progress","type":"agentMessage","phase":"commentary","text":"中🙂"},
+            {"id":"placeholder","type":"reasoning","summary":[]}]});
         for (retry, message) in [(true, "HTTP 502"), (true, "HTTP 502"), (false, "HTTP 403")] {
             let mut event = GuiEvent {
                 id: None,
@@ -233,8 +239,10 @@ mod tests {
             append(home.path(), &thread, &turn, &row).unwrap();
         }
         let mut read = json!({"id":"a","turns":[{"id":"turn","status":"completed","items":[
-            {"id":"progress","type":"agentMessage","text":"中🙂abc"}]}, {"id":"next","items":[]}]});
+            {"id":"progress","type":"agentMessage","phase":"commentary","text":"中🙂abc"}]}, {"id":"next","items":[]}]});
         restore(home.path(), &mut read).unwrap();
+        super::super::process_details::summarize_thread(&mut read);
+        assert_eq!(read["turns"][0]["items"][0]["text"], "中🙂abc");
         let errors = read["turns"][0]["requestErrors"].as_array().unwrap();
         assert_eq!(errors.len(), 3);
         assert!(errors

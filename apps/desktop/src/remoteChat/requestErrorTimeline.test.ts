@@ -9,6 +9,7 @@ import { MODEL_CAPACITY_MESSAGE } from '../../../../shared/conversation/requestE
 import { sliceHistory } from '../../../../shared/remote-chat/historyPage';
 import { mergeHistory } from '../../../../shared/remote-chat/client/history';
 import { residentHistory } from '../../../../shared/remote-chat/client/residentHistory';
+import { summarizeProcesses } from '../../../../shared/conversation/processDetails';
 import { HISTORY_ENTRY_LIMIT } from '../../../../shared/chat/historyBudget';
 import type { GuiEvent, Thread, Turn } from '../../../../shared/conversation/types';
 
@@ -119,4 +120,18 @@ it('preserves distinct simultaneous failures across a stale authoritative histor
   const merged = mergeHistory(snapshot, finished, finished, true);
   expect(merged.turns![0].requestErrors?.map(error => error.id)).toEqual(['one', 'two']);
   expect(conversationEntries(merged.turns!).filter(entry => entry.kind === 'error')).toHaveLength(2);
+});
+
+it.each([{ summary: [] }, { summary: ['first'] }])('keeps resumed reasoning after $summary in folded history', ({ summary }) => {
+  const reasoning = { id: 'thought', type: 'reasoning', summary };
+  const pending = updateThread(updateThread(source, itemEvent(reasoning)), failure);
+  const item = { ...reasoning, summary: [...summary, 'second'] };
+  const updated = updateThread(pending, { method: 'item/completed', params: { turnId: 'turn', item } });
+  const turn = { ...updated.turns![0], status: 'completed' };
+  const folded = summarizeProcesses({ ...source, turns: [turn] }).turns![0];
+  const groups = turnMessageGroups(folded, { visibleItems: folded.items, followsInterruption: false });
+  const errorIndex = groups.findIndex(group => group.type === 'error');
+  expect(errorIndex).toBeGreaterThan(0);
+  expect(groups.slice(errorIndex + 1)).toHaveLength(1);
+  if (summary.length) expect(groups[errorIndex + 1]).toMatchObject({ items: [{ summary: ['second'] }] });
 });

@@ -57,7 +57,7 @@ pub(super) fn groups(items: &[Value]) -> Vec<Range<usize>> {
     ranges
 }
 
-fn visible(item: &Value) -> bool {
+pub(super) fn visible(item: &Value) -> bool {
     match item["type"].as_str() {
         Some("agentMessage") => item["text"]
             .as_str()
@@ -149,7 +149,14 @@ fn summarize_turn(turn: &mut Value, thread_id: &str) {
         }
         let mut start = range.start;
         for end in range.start + 1..=range.end {
-            if super::request_error_history::failed_activity(&items[end - 1]) {
+            let item = &items[end - 1];
+            let anchored_message = matches!(
+                item["type"].as_str(),
+                Some("agentMessage" | "plan" | "reasoning")
+            ) && errors.iter().any(|error| {
+                error["afterItemId"] == item["id"] && error["anchorOutputLength"].is_number()
+            });
+            if super::request_error_history::failed_activity(item) || anchored_message {
                 if start < end - 1 {
                     if let Some(item) = summary(&mut items[start..end - 1], thread_id, &turn_id) {
                         output.push(item);

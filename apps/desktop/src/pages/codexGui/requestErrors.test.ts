@@ -84,7 +84,7 @@ describe("request errors belong to their turn", () => {
     value = reduceConversation(value, { method: "item/completed", params: { turnId: "first",
       item: { id: "answer", type: "agentMessage", text: "完成" } } });
     const turn = value.turns[0];
-    expect(turn.requestErrors?.map((record) => requestErrorPosition(turn, record))).toEqual([1, 2]);
+    expect(turn.requestErrors?.map((record) => requestErrorPosition(turn, record))).toEqual([1, 1]);
     expect(turnMessageGroups(turn, { ...options, visibleItems: turn.items }).map((group) => group.type))
       .toEqual(["message", "error", "error", "message"]);
     expect(turnMessageGroups(turn, { ...options, visibleItems: turn.items.slice(2) })
