@@ -11,7 +11,7 @@ mod index;
 #[path = "turn_review_net.rs"]
 mod net;
 
-fn open(home: &Path) -> Result<Connection> {
+pub(super) fn open(home: &Path) -> Result<Connection> {
     let db = Connection::open(home.join(DATABASE))?;
     db.execute_batch(
         "PRAGMA foreign_keys=ON;
@@ -24,6 +24,8 @@ fn open(home: &Path) -> Result<Connection> {
         UNIQUE(thread,turn,item));
         CREATE TABLE IF NOT EXISTS observations(thread TEXT, turn TEXT, body TEXT NOT NULL,
         PRIMARY KEY(thread,turn));
+        CREATE TABLE IF NOT EXISTS request_errors(thread TEXT NOT NULL, turn TEXT NOT NULL,
+          event TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(thread, turn, event));
         CREATE TABLE IF NOT EXISTS gaps(thread TEXT, turn TEXT,
         PRIMARY KEY(thread,turn));",
     )?;
@@ -31,7 +33,7 @@ fn open(home: &Path) -> Result<Connection> {
     Ok(db)
 }
 
-fn existing(home: &Path) -> Result<Option<Connection>> {
+pub(super) fn existing(home: &Path) -> Result<Option<Connection>> {
     if home
         .join(DATABASE)
         .try_exists()

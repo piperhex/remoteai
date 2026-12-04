@@ -13,6 +13,8 @@ pub(super) fn attach_deadline(event: &mut GuiEvent) {
         return;
     };
     if let Some(error) = event.params["error"].as_object_mut() {
+        error.insert("proxyRetryDeadline".into(), true.into());
+        error.insert("codexErrorInfo".into(), "serverOverloaded".into());
         error.insert("retryAtMs".into(), deadline.into());
     }
 }
@@ -27,19 +29,24 @@ impl Client {
             .as_str()
             .ok_or(GuiError::InvalidRequest)?;
         let turn = params["turnId"].as_str().ok_or(GuiError::InvalidRequest)?;
-        let expected = params["retryAtMs"]
-            .as_u64()
-            .ok_or(GuiError::InvalidRequest)?;
+        let waiting = || -> Result<bool> {
+            let history = self
+                .live_history
+                .lock()
+                .map_err(|_| GuiError::Disconnected)?;
+            if let Some(event_id) = params["errorId"].as_str() {
+                return Ok(history.waiting_for_error(id, turn, event_id, &current_deadline));
+            }
+            let at = params["retryAtMs"]
+                .as_u64()
+                .ok_or(GuiError::InvalidRequest)?;
+            Ok(history.waiting_for_capacity(id, turn, at) && current_deadline(id) == Some(at))
+        };
         let state = self.context_capacity.thread(id).await;
         let stops = state.stops.load(Ordering::Acquire);
         // Local clicks, remote clicks and normal sends all serialize on this conversation.
         let _guard = state.applied.lock().await;
-        let waiting = self
-            .live_history
-            .lock()
-            .map_err(|_| GuiError::Disconnected)?
-            .waiting_for_capacity(id, turn, expected);
-        if !waiting || current_deadline(id) != Some(expected) {
+        if !waiting()? {
             return Ok(json!(false));
         }
         let snapshot = self.context_snapshot(id).await?;
@@ -47,7 +54,7 @@ impl Client {
             continuation_params(id, &snapshot, state.last_start.lock().await.as_ref());
         let current = self.active_turns.lock().await.get(id).cloned();
         if current.as_deref() != Some(turn)
-            || current_deadline(id) != Some(expected)
+            || !waiting()?
             || stops != state.stops.load(Ordering::Acquire)
             || !self.interrupt_exact(id, turn).await?
         {

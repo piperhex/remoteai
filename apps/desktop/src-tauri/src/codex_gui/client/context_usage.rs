@@ -35,11 +35,11 @@ fn valid_id(id: &str) -> bool {
 }
 
 pub(super) fn configure(command: &mut Command) {
-    // Previously stderr was discarded. Keep it restricted to the two supported engine targets;
+    // Previously stderr was discarded. Keep it restricted to the supported context and retry diagnostics;
     // SQLite logging is independent, and raw diagnostic text is never sent to a UI or remote client.
     command.env("LOG_FORMAT", "json").env(
         "RUST_LOG",
-        "off,codex_core::session::turn=trace,codex_core::codex=trace",
+        "off,codex_core::session::turn=trace,codex_core::codex=trace,codex_core::responses_retry=warn",
     );
 }
 
@@ -68,6 +68,9 @@ impl Client {
             };
             if line.len() > MAX_LOG_BYTES {
                 continue;
+            }
+            if line.contains("retry") {
+                self.retry_schedules.observe(&line).await;
             }
             if let Some(estimate) = state::parse(&line) {
                 self.emit_context_estimate(estimate).await;

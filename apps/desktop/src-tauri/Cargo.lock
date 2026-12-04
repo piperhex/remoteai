@@ -1744,6 +1744,7 @@ dependencies = [
  "portable-pty",
  "qrcode",
  "rand 0.9.4",
+ "regex",
  "reqwest 0.12.28",
  "roxmltree",
  "rqrr",

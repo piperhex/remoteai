@@ -15,6 +15,7 @@ mod plugin_refresh;
 mod predictions;
 #[cfg(all(test, windows))]
 mod reader_tests;
+mod retry_schedule;
 mod startup;
 #[path = "title_service.rs"]
 mod title_service;
@@ -71,6 +72,7 @@ pub(super) struct Client {
     completion_notifications: Mutex<completion_notifications::CompletionNotifications>,
     context_capacity: context_capacity::ContextCapacity,
     context_usage: Mutex<context_usage::UsageCache>,
+    retry_schedules: retry_schedule::Schedules,
     idle_threads: idle_threads::IdleThreads,
     plugin_revision: Mutex<Option<String>>,
     next_id: AtomicU64,
@@ -129,7 +131,7 @@ impl Client {
                 }
             }
         }
-        if method == "gui/retryCapacity" {
+        if matches!(method, "gui/retryCapacity" | "gui/retryStream") {
             return self
                 .retry_capacity(&params, crate::local_proxy::gui_capacity_retry::deadline)
                 .await;
@@ -239,6 +241,15 @@ impl Client {
                 id: value.get("id").cloned(),
             };
             capacity_retry::attach_deadline(&mut event);
+            if method == "error" {
+                self.retry_schedules.attach(&mut event.params).await;
+            }
+            if event.id.is_none()
+                && (method == "error"
+                    || (method == "turn/completed" && event.params["turn"]["error"].is_object()))
+            {
+                self.record_request_error(&mut event).await;
+            }
             let submit_review = self.prepare_review(&event).await;
             workspaces::hide_project_paths(&mut event.params, &self.projectless_root);
             super::push_notifications::identify(&mut event, &self.notification_session);
@@ -367,6 +378,18 @@ impl Client {
             Ok(history) => history.merge(data),
             Err(_) => eprintln!("Codex GUI live history is unavailable"),
         }
+    }
+
+    pub(super) fn error_history_record<T>(
+        &self,
+        thread: &str,
+        record: impl FnOnce(Option<&Value>) -> T,
+    ) -> T {
+        let history = self
+            .live_history
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        record(history.turn(thread))
     }
 
     pub(super) fn live_item(

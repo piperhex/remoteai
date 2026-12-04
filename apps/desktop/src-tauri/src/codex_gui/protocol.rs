@@ -140,6 +140,11 @@ pub(crate) enum GuiRequest {
         thread_id: String,
         turn_id: String,
     },
+    RetryStream {
+        thread_id: String,
+        turn_id: String,
+        error_id: String,
+    },
     RetryCapacity {
         thread_id: String,
         turn_id: String,
@@ -393,6 +398,18 @@ impl GuiRequest {
                     access,
                 },
             ),
+            Self::RetryStream {
+                thread_id,
+                turn_id,
+                error_id,
+            } => {
+                id(&turn_id)?;
+                id(&error_id)?;
+                let mut params = thread_params(thread_id)?;
+                params["turnId"] = turn_id.into();
+                params["errorId"] = error_id.into();
+                Ok(("gui/retryStream", params))
+            }
             Self::RetryCapacity {
                 thread_id,
                 turn_id,

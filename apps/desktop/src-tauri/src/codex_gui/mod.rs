@@ -55,6 +55,7 @@ mod model_catalog_cache;
 mod model_discovery;
 mod native_history;
 mod process_details;
+mod request_error_history;
 mod ssh_reference;
 mod tool_details;
 mod turn_review;
@@ -423,6 +424,10 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
         let mut data = data;
         if method == "thread/read" {
             client.merge_live_history(&mut data);
+        }
+        if !summary_only && method == "thread/read" {
+            request_error_history::restore(&client.home, &mut data["thread"])
+                .map_err(|_| GuiError::FileRead)?;
         }
         if summary_only {
             history_page::summarize(&mut data);

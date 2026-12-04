@@ -1,3 +1,5 @@
+import { TurnRetryProvider } from "../../../shared/chat/TurnRetryContext";
+import { retryableTurnTarget } from "../../../shared/chat/turnRetry";
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Messages } from "../src/pages/codexGui/Messages";
@@ -18,6 +20,7 @@ const initial = reduceConversation(conversation({ id: "test", cwd: "", preview: 
   ] }] }), { method: "error", params: { turnId: "first", willRetry: true,
   error: { message: "Reconnecting... 4/5 unexpected status 502 Bad Gateway: upstream timed out, "
     + "url: http://localhost:8080/v1/responses",
+  eventId: "retry-1", occurredAtMs: Date.now(), retryAtMs: Date.now() + 90_000,
   additionalDetails: `upstream timed out\n${"response".repeat(100)}` } } });
 
 function MessageSurface({ value }: { value: Conversation }) {
@@ -57,7 +60,10 @@ function Harness() {
   return <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
     <nav><button onClick={resume}>恢复连接</button><button onClick={nextReply}>继续对话</button>
       <output aria-label="刷新次数">{value.tokens}</output></nav>
-    <MessageSurface value={value} />
+    <TurnRetryProvider target={retryableTurnTarget("test", value.turns)} disabled={false} onRetry={async () => {
+      resume();
+      return true;
+    }}><MessageSurface value={value} /></TurnRetryProvider>
   </div>;
 }
 

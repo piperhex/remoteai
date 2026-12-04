@@ -28,10 +28,10 @@ for (const mode of ['local', 'remote']) {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: info.outputPath(`pc-${mode}-${width}-retrying-collapsed.png`) });
       await page.getByRole('button', { name: '恢复连接', exact: true }).click();
-      await expect(error).toHaveCount(0);
+      await expect(error).toHaveCount(1);
       await page.getByRole('button', { name: '重试失败', exact: true }).click();
-      await expect(error).toBeVisible();
-      expect((await error.boundingBox())!.y).toBeLessThan((await plan.boundingBox())!.y);
+      await expect(error).toHaveCount(2);
+      expect((await error.last().boundingBox())!.y).toBeLessThan((await plan.boundingBox())!.y);
       await page.screenshot({ path: info.outputPath(`pc-${mode}-${width}-failed.png`) });
     });
   }

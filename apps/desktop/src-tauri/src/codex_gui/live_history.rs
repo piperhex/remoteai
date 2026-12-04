@@ -30,6 +30,32 @@ impl LiveHistory {
         })
     }
 
+    pub(super) fn turn(&self, thread: &str) -> Option<&Value> {
+        self.turns.get(thread)
+    }
+
+    pub(super) fn waiting_for_error(
+        &self,
+        thread: &str,
+        id: &str,
+        event: &str,
+        deadline: &impl Fn(&str) -> Option<u64>,
+    ) -> bool {
+        self.turn(thread).is_some_and(|turn| {
+            let error = &turn["retryError"];
+            turn["id"] == id
+                && turn["status"] == "inProgress"
+                && error["eventId"] == event
+                && error["retryAtMs"].as_u64().is_none_or(|at| {
+                    if error["proxyRetryDeadline"] == true {
+                        deadline(thread) == Some(at)
+                    } else {
+                        at > chrono::Utc::now().timestamp_millis() as u64
+                    }
+                })
+        })
+    }
+
     pub(super) fn item(&self, thread_id: &str, turn_id: &str, item_id: &str) -> Option<Value> {
         let turn = self.turns.get(thread_id)?;
         if turn["id"] != turn_id {
@@ -59,12 +85,6 @@ impl LiveHistory {
             return;
         }
         if event.id.is_some() {
-            return;
-        }
-        if method == "error"
-            && !self.turns.contains_key(id)
-            && !event.params["error"]["retryAtMs"].is_u64()
-        {
             return;
         }
         if !matches!(
@@ -156,7 +176,8 @@ impl LiveHistory {
         };
         if turn["retryError"]["retryAtMs"].as_u64().is_some_and(|at| {
             turn["status"] != "inProgress"
-                || Some(at) != crate::local_proxy::gui_capacity_retry::deadline(thread_id)
+                || (turn["retryError"]["proxyRetryDeadline"] == true
+                    && Some(at) != crate::local_proxy::gui_capacity_retry::deadline(thread_id))
         }) {
             if let Some(fields) = turn.as_object_mut() {
                 fields.remove("retryError");
@@ -232,6 +253,9 @@ fn item_mut<'a>(turn: &'a mut Value, id: &Value) -> &'a mut Value {
 
 fn update_turn(turn: &mut Value, event: &GuiEvent) {
     let params = &event.params;
+    if turn["retryError"].is_object() && super::request_error_history::resumed(turn, event) {
+        turn.as_object_mut().unwrap().remove("retryError");
+    }
     match event.method.as_str() {
         "turn/started" | "turn/completed" => {
             if let Some(fields) = turn.as_object_mut() {
@@ -240,10 +264,12 @@ fn update_turn(turn: &mut Value, event: &GuiEvent) {
             merge_turn(turn, &params["turn"]);
         }
         "error" => {
-            if params["willRetry"] == true && params["error"]["retryAtMs"].is_u64() {
+            if params["willRetry"] == true {
                 turn["retryError"] = params["error"].clone();
-            } else if let Some(fields) = turn.as_object_mut() {
-                fields.remove("retryError");
+                turn.as_object_mut().unwrap().remove("error");
+            } else {
+                turn["error"] = params["error"].clone();
+                turn.as_object_mut().unwrap().remove("retryError");
             }
         }
         "item/started" | "item/completed" => {

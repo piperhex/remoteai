@@ -126,6 +126,7 @@ impl Client {
             completion_notifications: Mutex::default(),
             context_capacity: context_capacity::ContextCapacity::default(),
             context_usage: Mutex::default(),
+            retry_schedules: Default::default(),
             idle_threads: idle_threads::IdleThreads::default(),
             plugin_revision: Mutex::new(None),
             next_id: AtomicU64::new(1),

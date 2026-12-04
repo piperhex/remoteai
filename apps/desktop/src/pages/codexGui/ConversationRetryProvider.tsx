@@ -21,6 +21,10 @@ export function conversationRetryState(state: GuiState) {
 export async function retryConversation(controller: GuiController, target: TurnRetryTarget): Promise<boolean> {
   const current = conversationRetryState(controller.getSnapshot());
   if (current.disabled || !sameRetryTarget(current.target, target)) return false;
+  if (target.errorId) {
+    try { return await guiApi.request<boolean>({ ...target, operation: 'retryStream', errorId: target.errorId }); }
+    catch (error) { controller.report(error); return false; }
+  }
   if (target.retryAtMs !== undefined) {
     try { return await guiApi.request<boolean>({ ...target, operation: 'retryCapacity', retryAtMs: target.retryAtMs }); }
     catch (error) { controller.report(error); return false; }
