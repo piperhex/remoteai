@@ -7,8 +7,12 @@ import { BrowserClientContext } from '../../../../../shared/file-preview/workspa
 import { useExtensionActions } from '../../../../../shared/browser/extensions/useExtensionActions';
 import { useExtensionOptions } from '../../../../../shared/browser/extensions/useExtensionOptions';
 import { matchesOptionsPage } from '../../../../../shared/browser/extensions/optionsPage';
+import { ExtensionOptionsSurface } from '../../../../../shared/browser/extensions/ExtensionOptionsSurface';
+import { marketText } from '../../../../../shared/provider-market/i18n';
 import { createBrowserTab, moveTab, navigateTab, openBrowserDataTab, openExtensionOptionsTab }
   from '../../../../../shared/provider-market/browserState';
+
+vi.mock('../../../../../shared/browser/extensions/PanelSurface', () => ({ PanelSurface: () => null }));
 
 const id = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
 const optionsUrl = `chrome-extension://${id}/options.html`;
@@ -87,6 +91,33 @@ it('retains the settings tab after the extension routes to another of its docume
   expect(navigateTab(redirected, settings.replace(id, 'another-extension'))).toBe(redirected);
   expect(navigateTab(redirected, settings.replace(id, 'user@' + id))).toBe(redirected);
   expect(moveTab(redirected, -1).url).toBe(optionsUrl);
+});
+
+it('opens external links only for the visible settings document that received the click', async () => {
+  request.mockResolvedValue({});
+  const onPopup = vi.fn(), onNavigate = vi.fn();
+  const render = (active: boolean) => act(async () => {
+    root.render(<ExtensionOptionsSurface page={page} url={optionsUrl} active={active} t={marketText('en')}
+      command={null} onNavigate={onNavigate} onPopup={onPopup} />);
+  });
+  await render(false);
+  const open = request.mock.calls[0][0].command;
+  if (open.action !== 'extensions' || open.request.action !== 'panel') throw new Error('Expected an options panel');
+  const { session } = open.request;
+  const url = 'https://example.org/help?from=settings#links';
+  const emit = (session: string, url: string) => {
+    const event = browserEvent({ method: 'browser/extensionOptionsLink', params: { session, url } });
+    if (event) listeners.forEach(listener => listener(event));
+  };
+  emit(session, url);
+  await render(true);
+  emit('another-panel', url);
+  emit(session, 'file:///private.txt');
+  emit(session, services);
+  expect(onPopup).not.toHaveBeenCalled();
+  emit(session, url);
+  expect(onPopup).toHaveBeenCalledExactlyOnceWith(url);
+  expect(onNavigate).not.toHaveBeenCalled();
 });
 
 it('ignores late action replies for a different tab and refreshes the clicked extension', async () => {

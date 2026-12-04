@@ -32,7 +32,9 @@ await writeFile(folder + '/popup.js', `setTimeout(() => {
 }, 150);`);
 await writeFile(folder + '/options.html', '<!doctype html><title>Options</title><script src="options.js"></script>');
 await writeFile(folder + '/options.js', "location.replace('preferences.html?layout=wide#appearance');");
-await writeFile(folder + '/preferences.html', '<!doctype html><title>Extension settings</title><p>Options are ready</p>');
+const externalPage = 'http://127.0.0.1:1583/help?from=options#guide';
+await writeFile(folder + '/preferences.html', '<!doctype html><title>Extension settings</title><p>Options are ready</p>'
+  + `<a href="${externalPage}">Help</a> <a href="${externalPage}" target="_blank">Documentation</a>`);
 const fixture = createServer((_request, response) => {
   response.setHeader('Content-Type', 'text/html; charset=utf-8');
   response.end('<!doctype html><title>Extension fixture</title><h1>Browser extension verification</h1>');
@@ -262,6 +264,18 @@ try {
   const options = page.locator('[role="tabpanel"]:visible .browser-panel-surface');
   await expect(options).toBeVisible();
   await expect.poll(async () => (await probe(await options.getAttribute('data-session'))).text).toContain('Options are ready');
+  const optionsSession = await options.getAttribute('data-session');
+  const settingsTab = await page.getByRole('tab', { selected: true }).getAttribute('id');
+  const tabCount = await page.getByRole('tab').count();
+  for (const link of ['Help', 'Documentation']) {
+    const { point } = await probe(optionsSession, link);
+    await extension({ action: 'panel', session: optionsSession, command: { action: 'click', ...point } });
+    await expect(page.getByRole('combobox').first()).toHaveValue(externalPage);
+    await expect(page.getByRole('tab')).toHaveCount(tabCount + 1);
+    await page.locator('.pm-browser-tab.active').getByRole('button').click();
+    await expect(page.getByRole('tab', { selected: true })).toHaveAttribute('id', settingsTab);
+    await expect(options).toHaveAttribute('data-session', optionsSession);
+  }
   // Existing clients can still use the explicit standalone-window command.
   await extension({ action: 'open', id: installed.id });
   let popup;

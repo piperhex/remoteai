@@ -139,7 +139,12 @@ impl Page {
         Ok(())
     }
 
-    pub(super) fn builder(&self, builder: WebviewBuilder<Wry>) -> WebviewBuilder<Wry> {
+    pub(super) fn builder(
+        &self,
+        builder: WebviewBuilder<Wry>,
+        app: &AppHandle,
+        session: &str,
+    ) -> WebviewBuilder<Wry> {
         #[cfg(windows)]
         let builder = match &self.popup_context {
             Some(script) => builder.initialization_script(script),
@@ -150,6 +155,36 @@ impl Page {
             return super::super::popup::route_child(builder, route, &self.address);
         }
         let declared = self.address.clone();
+        if self.options {
+            let app = app.clone();
+            let session = session.to_owned();
+            let origin = app.config().build.dev_url.as_ref().map(|url| url.origin());
+            let open_link = move |url: &Url| {
+                if url.as_str().len() <= crate::provider_browser::MAX_BROWSER_URL_BYTES
+                    && crate::provider_browser::allowed_url(url, origin.as_ref())
+                {
+                    crate::codex_gui::web::publish(
+                        &app,
+                        "codex-gui-event",
+                        serde_json::json!({"method": "browser/extensionOptionsLink",
+                            "params": {"session": session, "url": url}}),
+                    );
+                }
+            };
+            let popup = open_link.clone();
+            return builder
+                .on_navigation(move |url| {
+                    if allowed(&declared, url) {
+                        return true;
+                    }
+                    open_link(url);
+                    false
+                })
+                .on_new_window(move |url, _| {
+                    popup(&url);
+                    tauri::webview::NewWindowResponse::Deny
+                });
+        }
         builder.on_navigation(move |url| allowed(&declared, url))
     }
 }

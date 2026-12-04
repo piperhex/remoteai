@@ -163,7 +163,7 @@ fn open(app: &AppHandle, session: &str, page: &page::Page) -> Result<()> {
     let _browser = owner
         .window()
         .add_child(
-            page.builder(builder),
+            page.builder(builder, app, session),
             tauri::LogicalPosition::new(PARK_X, 0.0),
             tauri::LogicalSize::new(width, height),
         )
