@@ -4,7 +4,7 @@ import { updateThread } from '../../../../shared/remote-chat/client/events';
 import { conversationEntries } from '../../../../shared/chat/turnPresentation';
 import { activityTimeline } from '../../../../shared/chat/activityTimeline';
 import { turnMessageGroups } from '../../../../shared/conversation/turnMessageGroups';
-import { visibleTurnRequestErrors } from '../../../../shared/conversation/turnRequestErrors';
+import { timelineRequestErrors, visibleTurnRequestErrors } from '../../../../shared/conversation/turnRequestErrors';
 import { MODEL_CAPACITY_MESSAGE } from '../../../../shared/conversation/requestError';
 import { sliceHistory } from '../../../../shared/remote-chat/historyPage';
 import { mergeHistory } from '../../../../shared/remote-chat/client/history';
@@ -22,6 +22,17 @@ const failure: GuiEvent = { method: 'error', params: { threadId: source.id, turn
   error: { message: MODEL_CAPACITY_MESSAGE } } };
 const itemEvent = (item: Turn['items'][number]): GuiEvent => ({ method: 'item/started',
   params: { threadId: source.id, turnId: 'turn', item } });
+
+it('keeps command failures out of request errors even when a turn fails at the same command', () => {
+  for (const result of [{ status: 'failed' }, { status: 'completed', exitCode: 1 }]) {
+    const command = { id: 'command', type: 'commandExecution', ...result };
+    const active = { id: 'turn', status: 'inProgress', items: [command] };
+    expect(timelineRequestErrors(active)).toEqual([]);
+    const error = { message: 'Connection lost' };
+    expect(timelineRequestErrors({ ...active, status: 'failed', error }))
+      .toMatchObject([{ afterItemId: command.id, error }]);
+  }
+});
 
 it('clears a retry when output continues in the same item and shows a subsequent interruption', () => {
   const partial = itemEvent({ id: 'answer', type: 'agentMessage', text: 'First' });

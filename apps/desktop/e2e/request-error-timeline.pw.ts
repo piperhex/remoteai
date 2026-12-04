@@ -1,5 +1,40 @@
 import { expect, test } from '@playwright/test';
 
+for (const [platform, mode, width] of [
+  ['desktop-local', 'local', 1280], ['desktop-remote', 'remote', 1280],
+  ['web-desktop', 'web', 1280], ['web-mobile', 'web', 390],
+] as const) {
+  test(`${platform} keeps a failed command and its output in the activity row`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const command = 'git rev-parse --verify release-candidate';
+    const output = 'fatal: Needed a single revision';
+    const failed = { id: 'check', type: 'commandExecution', status: 'failed', exitCode: 128 };
+    const detailsRef = { threadId: 'release', turnId: 'turn', itemId: failed.id };
+    const items = [
+      { id: 'question', type: 'userMessage', text: '请检查候选发布分支。' },
+      { ...failed, commandPreview: command, detailsRef },
+      { id: 'next', type: 'agentMessage', phase: 'commentary', text: '正在检查可用的发布分支。' },
+    ];
+    await page.route('**/process-history.json', route => route.fulfill({ json: {
+      thread: { id: 'release', cwd: '', preview: '', updatedAt: 0, turns: [{ id: 'turn', status: 'inProgress', items }] },
+      page: { hasMore: false },
+    } }));
+    await page.route('**/tool-details.json?*', route => route.fulfill({
+      json: { item: { ...failed, command, aggregatedOutput: output } },
+    }));
+    await page.goto(`/e2e/process-history-harness.html?mode=${mode}`);
+    const row = page.locator(mode === 'local' ? 'summary' : '.chat-activity').filter({ hasText: command }).last();
+    await expect(row).toContainText('运行失败');
+    await expect(page.getByLabel('查看报错详情', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('查看报错详情', { exact: true })).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`${platform}-command.png`) });
+    await row.click();
+    await expect(page.getByText(output, { exact: true })).toBeVisible();
+    await expect(page.getByText(/退出码.*128/)).toBeVisible();
+    await page.screenshot({ path: info.outputPath(`${platform}-details.png`) });
+  });
+}
+
 const message = '当前模型繁忙，请换个模型重试。';
 for (const mode of ['local', 'remote']) {
   for (const width of [760, 1280]) {
