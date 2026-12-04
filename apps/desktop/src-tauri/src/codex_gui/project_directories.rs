@@ -78,7 +78,7 @@ fn browse_entries(directory: &str, include_files: bool) -> Result<DirectoryListi
         return Ok(DirectoryListing {
             directory: String::new(),
             parent: None,
-            entries: directory_roots()
+            entries: browsing_roots(include_files)
                 .iter()
                 .map(|path| Entry {
                     name: execution_path(path),
@@ -105,6 +105,26 @@ fn browse_entries(directory: &str, include_files: bool) -> Result<DirectoryListi
         truncated,
         shortcuts: None,
     })
+}
+
+fn browsing_roots(include_files: bool) -> Vec<std::path::PathBuf> {
+    let mut roots = directory_roots();
+    if cfg!(windows) || !include_files {
+        return roots;
+    }
+    // Unix volumes have mount paths instead of letters. Keep / accessible on hosts with no reported disks.
+    let disks =
+        sysinfo::Disks::new_with_refreshed_list_specifics(sysinfo::DiskRefreshKind::nothing());
+    roots.extend(
+        disks
+            .iter()
+            .map(|disk| disk.mount_point())
+            .filter(|path| path.is_absolute() && path.is_dir())
+            .map(Path::to_path_buf),
+    );
+    roots.sort_unstable();
+    roots.dedup();
+    roots
 }
 
 fn children(directory: &Path, include_files: bool) -> Result<(Vec<Entry>, bool)> {
