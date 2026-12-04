@@ -11,7 +11,7 @@ use crate::remote_desktop::{
     },
 };
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 struct Restore(String);
 
@@ -21,6 +21,24 @@ fn layout() -> Vec<(String, Bounds, bool)> {
         .into_iter()
         .map(|monitor| (monitor.info.id, monitor.bounds, monitor.info.primary))
         .collect()
+}
+
+async fn wait_for_stable_virtual_output() {
+    // Check actual console notifications. The public device state correctly stays Off
+    // while the virtual desktop is lit, even when a delayed power-off disrupts capture.
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut awake_since = Instant::now();
+        loop {
+            if screen_power::observed_console_state() != Some(DisplayState::On) {
+                awake_since = Instant::now();
+            } else if awake_since.elapsed() >= Duration::from_secs(4) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("virtual console stays awake through negotiation");
 }
 
 impl Drop for Restore {
@@ -90,6 +108,9 @@ async fn screen_off_session_captures_dxgi_and_restores_the_original_display() {
     assert_eq!(state.displays.len(), 1);
     assert_eq!(screen_power::state().unwrap(), DisplayState::Off);
     let display = capture_recovery::display(&opened.id).await.unwrap();
+    // The real viewer negotiates ICE after the probe encoder exits. A delayed console-off
+    // used to leave the replacement encoder with no first frame even though the probe passed.
+    wait_for_stable_virtual_output().await;
     let start = Instant::now();
     let (mut encoder, frame) = Encoder::open(&path, profile, &display).await.unwrap();
     assert!(!frame.is_empty());

@@ -79,6 +79,11 @@ pub(super) fn virtual_output_awake() -> bool {
     event_set(VIRTUAL_ONLY)
 }
 
+#[cfg(test)]
+pub(crate) fn observed_console_state() -> Option<DisplayState> {
+    *DISPLAY_STATE.lock().unwrap()
+}
+
 fn event_set(name: ::windows::core::PCWSTR) -> bool {
     // SAFETY: OpenEvent borrows a fixed name and grants observation only. Close the owned handle.
     unsafe {

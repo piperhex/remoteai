@@ -9,7 +9,7 @@ public:
     virtual std::string prepare() = 0;
     virtual void commit() = 0;
     virtual void verify() = 0;
-    virtual void follow_screen_power() {}
+    virtual bool follow_screen_power() { return false; }
     virtual void restore(bool lock) = 0;
 };
 std::unique_ptr<PrivacyPlatform> privacy_platform();

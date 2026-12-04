@@ -38,9 +38,8 @@ void watch(PrivacyPlatform& platform, bool lock_on_disconnect) {
     std::thread(read_commands, inbox).detach();
     auto deadline = std::chrono::steady_clock::now() + lease;
     for (;;) {
-        if (!lock_on_disconnect) platform.follow_screen_power();
-        const auto wake = lock_on_disconnect ? deadline :
-            std::min(deadline, std::chrono::steady_clock::now() + power_check_interval);
+        const auto wake = platform.follow_screen_power()
+            ? std::min(deadline, std::chrono::steady_clock::now() + power_check_interval) : deadline;
         std::unique_lock lock(inbox->mutex);
         const bool received = inbox->changed.wait_until(lock, wake, [&] {
             return inbox->closed || !inbox->commands.empty();

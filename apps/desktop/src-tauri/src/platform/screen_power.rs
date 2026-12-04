@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 #[path = "screen_power/windows.rs"]
 mod windows;
 
+#[cfg(all(test, windows))]
+pub(crate) use windows::observed_console_state;
+
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Action {

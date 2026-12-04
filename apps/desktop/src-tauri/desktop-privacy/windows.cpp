@@ -69,6 +69,9 @@ void apply(Topology& value) {
         static_cast<UINT32>(value.modes.size()), value.modes.data(),
         SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
     if (result) throw std::runtime_error("display configuration failed: " + std::to_string(result));
+}
+void restore_layout(Topology& value) {
+    apply(value);
     retain_screen_power();
 }
 void verify_restored_display() {
@@ -92,7 +95,7 @@ void restore_saved_configuration() {
 }
 DisplayRestoration restore_topology(Topology& original) {
     return restore_display_configuration(ordinary_display_available, [&](DisplayConfiguration configuration) {
-        if (configuration == DisplayConfiguration::Original) apply(original);
+        if (configuration == DisplayConfiguration::Original) restore_layout(original);
         else restore_saved_configuration();
     }, verify_restored_display);
 }
@@ -196,7 +199,7 @@ class WindowsPrivacy final : public PrivacyPlatform {
                     && now.position.x == saved.position.x && now.position.y == saved.position.y) return;
             }
         }
-        try { apply(original); } catch (const std::exception&) { restore_saved_configuration(); }
+        try { restore_layout(original); } catch (const std::exception&) { restore_saved_configuration(); }
     }
     std::string discover() {
         for (int attempt = 0; attempt < 100; ++attempt) {
@@ -218,6 +221,7 @@ class WindowsPrivacy final : public PrivacyPlatform {
                     extended.paths.push_back(added);
                     if (hidden) private_screen = true;
                     apply(extended);
+                    if (!hidden) retain_screen_power();
                 }
                 return display_id(selected);
             }
@@ -270,9 +274,16 @@ public:
             throw std::runtime_error("physical display still active");
         power.refresh();
     }
-    void follow_screen_power() override {
+    bool follow_screen_power() override {
         // The owner may restore the physical display while ICE is still negotiating or the viewer is stalled.
-        if (capture_only && created && !screen_off_requested()) restore(false);
+        if (capture_only && created && !screen_off_requested()) {
+            restore(false);
+        } else if (private_screen && power.needs_wake()) {
+            // A late power-off notification can arrive after switching layouts. Recheck the
+            // actual targets on this thread before sending any wake to the console.
+            verify();
+        }
+        return created && (capture_only || power.active());
     }
     void restore(bool lock) override {
         if (!created) return;
