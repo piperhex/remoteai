@@ -215,29 +215,32 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
             .map_err(|_| Error::Unavailable)?,
         None => builder,
     };
+    let bounds = super::parking::host_bounds();
     let view = owner
         .window()
-        .add_child(
-            builder,
-            tauri::LogicalPosition::new(-32_768.0, 0.0),
-            tauri::LogicalSize::new(1000.0, 700.0),
+        .add_child(builder, bounds.position, bounds.size)
+        .map_err(|_| Error::Unavailable)?;
+    let configure = || {
+        #[cfg(windows)]
+        super::park(&view)?;
+        super::super::platform::configure(
+            &view,
+            "",
+            &std::collections::BTreeMap::new(),
+            mapping.as_ref(),
         )
         .map_err(|_| Error::Unavailable)?;
-    let configured = super::super::platform::configure(
-        &view,
-        "",
-        &std::collections::BTreeMap::new(),
-        mapping.as_ref(),
-    );
-    if configured.is_err() || view.navigate(url).is_err() {
-        if let Err(error) = view.close() {
+        view.navigate(url).map_err(|_| Error::Unavailable)?;
+        super::super::mappings::remember(&owner, &label, mapping.as_ref())
+            .map_err(|_| Error::Unavailable)
+    };
+    let result = configure();
+    if result.is_err() {
+        if let Err(error) = super::close_view(&view) {
             eprintln!("Browser creation cleanup failed: {error}");
         }
-        return Err(Error::Unavailable);
     }
-    super::super::mappings::remember(&owner, &label, mapping.as_ref())
-        .map_err(|_| Error::Unavailable)?;
-    Ok(())
+    result
 }
 
 pub(super) fn navigate(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
@@ -250,8 +253,13 @@ pub(super) fn navigate(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
         return view.navigate(url).map_err(|_| Error::Unavailable);
     }
     let bounds = view.bounds().map_err(|_| Error::Unavailable)?;
-    view.close().map_err(|_| Error::Unavailable)?;
+    super::close_view(&view).map_err(|_| Error::Unavailable)?;
     create(app, id, url)?;
+    // A parked Windows host has no input area. create() already restored its capture viewport.
+    #[cfg(windows)]
+    if bounds.size.to_physical::<u32>(1.0).width == 0 {
+        return Ok(());
+    }
     super::view(app, id)?
         .set_bounds(bounds)
         .map_err(|_| Error::Unavailable)
