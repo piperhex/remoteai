@@ -1,0 +1,15 @@
+﻿<!doctype html>
+<html lang="zh">
+<meta charset="utf-8">
+<title>Remote AI</title>
+<script>
+  if (["localhost", "127.0.0.1", "[::1]"].includes(location.hostname)) {
+    const accounts = new Map([["plus", "demo-1"], ["business", "demo-2"], ["pro", "demo-3"], ["free", "demo-4"]]);
+    const plan = new URLSearchParams(location.search).get("plan");
+    localStorage.setItem("codex-switch:preview-active-account", accounts.get(plan) ?? accounts.get("pro"));
+    localStorage.setItem("remoteai:companion-pet-enabled", "true");
+    localStorage.setItem("codex-switch:language", "zh");
+  }
+  location.replace("./");
+</script>
+</html>
