@@ -80,7 +80,7 @@ export async function emitDemoEvent(event: GuiEvent, link: DemoLink): Promise<vo
   await link.send({ kind: 'event', event });
 }
 
-export function demoResponse(request: RpcRequest, link: DemoLink, petUsageDeviceId?: string): unknown {
+export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: string): unknown {
   sidebarLink = link;
   if (request.method === 'connect') {
     const events = [...approvals.values()].map(({ event }) => event);
@@ -90,12 +90,12 @@ export function demoResponse(request: RpcRequest, link: DemoLink, petUsageDevice
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
   if (input.operation === 'petReplyRead' || input.operation === 'petReplySend') {
-    operations.push({ ...input, method: request.method, deviceId: petUsageDeviceId });
+    operations.push({ ...input, method: request.method, deviceId });
     return input.operation === 'petReplyRead' ? { turnId: input.turnId, text: '展开龙娘的用量详情我看看' } : true;
   }
   if (input.operation === PET_USAGE_READ || input.operation === PET_USAGE_REFRESH) {
-    operations.push({ ...input, method: request.method, deviceId: petUsageDeviceId });
-    if (petUsageDeviceId === 'laptop') throw new Error(UNSUPPORTED_OPERATION);
+    operations.push({ ...input, method: request.method, deviceId });
+    if (deviceId === 'laptop') throw new Error(UNSUPPORTED_OPERATION);
     const now = Math.floor(Date.now() / 1000);
     return { kind: 'quota', primary: { remaining: input.operation === PET_USAGE_REFRESH ? 63 : 61,
       resetsAt: now + 3600, minutes: 300 }, secondary: { remaining: 42, resetsAt: now + 86400, minutes: 10080 },
@@ -130,7 +130,7 @@ export function demoResponse(request: RpcRequest, link: DemoLink, petUsageDevice
   }
   if (input.operation === 'skills') return { ...demoSkills(), ...(input.includePlugins ? { plugins: demoPlugins } : {}) };
   if (input.operation === 'projectFiles') return demoProjectFiles(input);
-  if (input.operation === 'projectDirectories') return demoProjectDirectories(input);
+  if (input.operation === 'projectDirectories') return demoProjectDirectories(input, deviceId);
   if (input.operation === 'composerSet') return changeDemoComposer(input.settings, link);
   if (input.operation === 'threadRead') return guiSidebar.markRead(input);
   if (input.operation === 'queueRead') return demoQueueSnapshot();
