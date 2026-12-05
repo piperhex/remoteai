@@ -23,7 +23,7 @@ import { saveBrowserThreadPackage, chooseBrowserThreadPackage, previewBrowserThr
   importBrowserThreads, chooseBrowserDreamSkinImage, importBrowserDreamSkinImage } from './browserFileSelections';
 import { isAutoUpdateEnabled } from "./appUpdatePreferences";
 import type { CodexConnectionStatus, CodexConnectResult } from "./codexConnectionTypes";
-import { DEMO_ACCOUNTS, DEMO_INFO, demoResetCredits } from "../demo";
+import { DEMO_ACCOUNTS, DEMO_INFO } from "../demo";
 import { BUILT_IN_DREAM_SKIN_THEMES } from "../dreamSkinBuiltIns";
 import { LANGUAGE_STORAGE_KEY, isLanguage, type Language } from "../i18n";
 import { uiText } from "../../../../shared/localization/uiText";
@@ -174,20 +174,14 @@ const ACCOUNT_GROUPS_PREVIEW_KEY = "codex-switch:account-groups";
 const ACCOUNT_GROUP_ASSIGNMENTS_KEY = "codex-switch:account-group-assignments";
 const ACTIVE_GROUP_PREVIEW_KEY = "codex-switch:active-group";
 
-const ACTIVE_ACCOUNT_PREVIEW_KEY = "codex-switch:preview-active-account";
-const PREVIEW_ACCOUNTS_CHANGED = "codex-switch:preview-accounts-changed";
-
 function readPreviewAccounts(): Account[] {
   let groups: Record<string, unknown> = {};
   try {
     groups = JSON.parse(window.localStorage.getItem(ACCOUNT_GROUP_ASSIGNMENTS_KEY) ?? "{}") ?? {};
   } catch { /* Invalid preview metadata falls back to the demo accounts. */ }
-  const selected = window.localStorage.getItem(ACTIVE_ACCOUNT_PREVIEW_KEY);
-  const hasSelection = selected === "" || DEMO_ACCOUNTS.some(account => account.id === selected);
   return structuredClone(DEMO_ACCOUNTS).map(account => {
     const group = groups[account.id];
-    return { ...account, active: hasSelection ? account.id === selected : account.active,
-      group: typeof group === "string" ? group : account.group };
+    return { ...account, group: typeof group === "string" ? group : account.group };
   });
 }
 const CLAUDE_CODE_WRITE_TARGET_PREVIEW_KEY = "codex-switch:claude-code-write-target";
@@ -2779,20 +2773,15 @@ export async function chooseAndExportDiagnosticLogs(): Promise<ExportDiagnosticL
 export async function activateAccount(id: string): Promise<void> {
   if (isClaudeAccountId(id) && hasLocalBackend) return localClaudeAccounts.request({ action: 'activate', id });
   if (!hasLocalBackend) {
-    if (!DEMO_ACCOUNTS.some(account => account.id === id)) return;
-    window.localStorage.setItem(ACTIVE_ACCOUNT_PREVIEW_KEY, id);
     window.localStorage.removeItem(ACTIVE_GROUP_PREVIEW_KEY);
     writePreviewProviders(readPreviewProviders().map((provider) => ({ ...provider, active: false })));
-    window.dispatchEvent(new Event(PREVIEW_ACCOUNTS_CHANGED));
     return;
   }
   await invoke("switch_account_and_restart_chatgpt", { id });
 }
 
 export async function deactivateAccount(): Promise<void> {
-  if (hasLocalBackend) return invoke("deactivate_account_and_restart_chatgpt");
-  window.localStorage.setItem(ACTIVE_ACCOUNT_PREVIEW_KEY, "");
-  window.dispatchEvent(new Event(PREVIEW_ACCOUNTS_CHANGED));
+  if (hasLocalBackend) await invoke("deactivate_account_and_restart_chatgpt");
 }
 
 export async function copyAccountAuthJson(id: string): Promise<void> {
@@ -2878,7 +2867,12 @@ export async function updateAccountNote(id: string, details: AccountDetailsDraft
 
 export async function fetchResetCredits(id: string): Promise<ResetCreditsSummary> {
   if (hasLocalBackend) return invoke<ResetCreditsSummary>("fetch_reset_credits", { id });
-  return demoResetCredits(id);
+  return {
+    credits: [{
+      issuedAt: new Date(Date.now() - 3 * 24 * 60 * 60_000).toISOString(),
+      expiresAt: new Date(Date.now() + 27 * 24 * 60 * 60_000).toISOString(),
+    }],
+  };
 }
 
 export async function consumeResetCredit(id: string): Promise<void> {
@@ -3354,10 +3348,7 @@ export function subscribeToBackendEvents(
     const login = subscribeHostedBackendEvent('login-status', onLoginStatus);
     return () => { accounts(); login(); };
   }
-  if (!isDesktopApp) {
-    window.addEventListener(PREVIEW_ACCOUNTS_CHANGED, onAccountsChanged);
-    return () => window.removeEventListener(PREVIEW_ACCOUNTS_CHANGED, onAccountsChanged);
-  }
+  if (!isDesktopApp) return () => undefined;
 
   const subscriptions: Promise<UnlistenFn>[] = [
     listen("accounts-changed", onAccountsChanged),
