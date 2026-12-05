@@ -12,8 +12,10 @@ export function installPetWindowFixture() {
     const remaining = fixture.usageRefreshes ? 77 : 82;
     const now = Math.floor(Date.now() / 1000);
     return { id, active, email: `${id}@example.test`, accountId: id, group, autoSwitchEnabled, usage: {
-      primary: { remainingPercent: remaining, usedPercent: 100 - remaining, windowMinutes: 300, resetsAt: now + 5400 },
-      secondary: { remainingPercent: 66, usedPercent: 34, windowMinutes: 10080, resetsAt: now + 86400 },
+      primary: { remainingPercent: remaining, usedPercent: 100 - remaining,
+        windowMinutes: fixture.usageRefreshes ? 10080 : 300, resetsAt: now + (fixture.usageRefreshes ? 5 * 86400 : 5400) },
+      secondary: fixture.usageRefreshes ? undefined : { remainingPercent: 66, usedPercent: 34,
+        windowMinutes: 10080, resetsAt: now + 86400 },
     } };
   };
   const tokenEntry = (id: string, tokens: number) => ({
