@@ -4,6 +4,44 @@ for (const [platform, mode, width] of [
   ['desktop-local', 'local', 1280], ['desktop-remote', 'remote', 1280],
   ['web-desktop', 'web', 1280], ['web-mobile', 'web', 390],
 ] as const) {
+  test(`${platform} opens a tool failure only from its folded process`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const tool = 'read_document';
+    const reason = '找不到指定的文档。';
+    const answer = '已找到更名后的文档，并完成检查。';
+    const failed = { id: 'read', type: 'mcpToolCall', tool, status: 'failed' };
+    const turn = { id: 'turn', status: 'completed', items: [
+      { id: 'question', type: 'userMessage', text: '请检查这份文档。' },
+      { ...failed, detailsRef: { threadId: 'docs', turnId: 'turn', itemId: failed.id } },
+      { id: 'answer', type: 'agentMessage', phase: 'final_answer', text: answer },
+    ] };
+    await page.route('**/process-history.json', route => route.fulfill({ json: {
+      thread: { id: 'docs', cwd: '', preview: '', updatedAt: 0, turns: [turn] }, page: { hasMore: false },
+    } }));
+    let reads = 0;
+    await page.route('**/tool-details.json?*', route => {
+      reads++;
+      return route.fulfill({ json: { item: { ...failed, error: reason } } });
+    });
+    await page.goto(`/e2e/process-history-harness.html?mode=${mode}`);
+    await expect(page.getByText(answer, { exact: true })).toBeVisible();
+    await expect(page.getByText('查看报错详情', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('查看报错详情', { exact: true })).toHaveCount(0);
+    const row = page.locator(mode === 'local' ? 'summary' : '.chat-activity').filter({ hasText: tool }).last();
+    await expect(row).toBeHidden();
+    await page.screenshot({ path: info.outputPath(`${platform}-folded.png`) });
+    const process = mode === 'local' ? page.locator('[data-turn-id="turn"] > details > summary')
+      : page.getByRole('button', { name: /查看处理过程/ });
+    await process.click();
+    await expect(row).toBeVisible();
+    await expect(page.getByText(reason, { exact: true })).toHaveCount(0);
+    expect(reads).toBe(0);
+    await row.click();
+    await expect(page.getByText(reason, { exact: true })).toBeVisible();
+    expect(reads).toBe(1);
+    await page.screenshot({ path: info.outputPath(`${platform}-tool-details.png`) });
+  });
+
   test(`${platform} keeps a failed command and its output in the activity row`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const command = 'git rev-parse --verify release-candidate';

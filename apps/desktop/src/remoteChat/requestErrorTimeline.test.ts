@@ -23,15 +23,20 @@ const failure: GuiEvent = { method: 'error', params: { threadId: source.id, turn
 const itemEvent = (item: Turn['items'][number]): GuiEvent => ({ method: 'item/started',
   params: { threadId: source.id, turnId: 'turn', item } });
 
-it('keeps command failures out of request errors even when a turn fails at the same command', () => {
-  for (const result of [{ status: 'failed' }, { status: 'completed', exitCode: 1 }]) {
-    const command = { id: 'command', type: 'commandExecution', ...result };
-    const active = { id: 'turn', status: 'inProgress', items: [command] };
-    expect(timelineRequestErrors(active)).toEqual([]);
-    const error = { message: 'Connection lost' };
-    expect(timelineRequestErrors({ ...active, status: 'failed', error }))
-      .toMatchObject([{ afterItemId: command.id, error }]);
-  }
+it.each([
+  { type: 'commandExecution', status: 'failed' },
+  { type: 'commandExecution', status: 'completed', exitCode: 1 },
+  { type: 'mcpToolCall', error: { message: 'Tool unavailable' } },
+  { type: 'dynamicToolCall', success: false },
+  { type: 'functionCallOutput', error: 'Tool unavailable' },
+  { type: 'imageGeneration', failure: { message: 'Generation failed' } },
+])('keeps $type failures inside the process even when the turn later fails', result => {
+  const item = { id: 'activity', ...result };
+  const turn = { id: 'turn', items: [item], status: 'inProgress' };
+  expect(timelineRequestErrors(turn)).toEqual([]);
+  expect(timelineRequestErrors({ ...turn, status: 'completed' })).toEqual([]);
+  const error = { message: 'Connection lost' };
+  expect(timelineRequestErrors({ ...turn, status: 'failed', error })).toMatchObject([{ afterItemId: item.id, error }]);
 });
 
 it('clears a retry when output continues in the same item and shows a subsequent interruption', () => {

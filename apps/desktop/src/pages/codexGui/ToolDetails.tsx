@@ -40,7 +40,7 @@ function OutputPart({ value }: { value: unknown }) {
 }
 
 function ToolResult({ item }: { item: Item }) {
-  const { content, structured, hasStructured, rawText } = toolResultPresentation(item);
+  const { content, structured, hasStructured, rawText, hasError, errorMessage } = toolResultPresentation(item);
   return <>
     {item.arguments != null && <DeferredDetails className={styles.payload} summary={<summary>{uiText("client.chat.input")}</summary>}>
       {() => <><ToolText text={serialized(item.arguments) ?? ""} />
@@ -51,10 +51,10 @@ function ToolResult({ item }: { item: Item }) {
     {content?.map((part, index) => <OutputPart key={index} value={part} />)}
     {!hasStructured && !content && item.result != null && <OutputPart value={item.result} />}
     {!hasStructured && item.output != null && <OutputPart value={item.output} />}
-    {item.error != null && <div className={styles.failure} role="status">
-      {typeof record(item.error)?.message === "string" ? String(record(item.error)?.message) : uiText("client.chat.theToolFailedPleaseTryAgain")}
+    {hasError && <div className={styles.failure} role="status">
+      {errorMessage || uiText("client.chat.theToolFailedPleaseTryAgain")}
     </div>}
-    {item.result == null && item.output == null && !content && !item.error && <p className={styles.emptyBody}>
+    {item.result == null && item.output == null && !content && !hasError && <p className={styles.emptyBody}>
       {item.status === "inProgress" ? uiText("client.chat.waitingForToolOutput") : uiText("client.chat.theToolReturnedNoText")}</p>}
     {hasStructured && <div className={styles.outputActions}>
       <CopyButton text={rawText} label={uiText("client.chat.copyRawData")} showLabel />
