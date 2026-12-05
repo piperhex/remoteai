@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments, testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { navigationFixture } from './browser-navigation-fixture.mjs';
+import { verifyPreviewParking } from './browser-parking-native-check.mjs';
 
 // Build codex_switch_lib_tests and run Vite with scripts/vite.website-tabs.config.ts on port 1552 first.
 const executable = process.argv[2];
@@ -41,6 +42,9 @@ try {
     if (!children) children = await chromium.connectOverCDP(`http://127.0.0.1:${childDebugPort}`);
     return children.contexts()[0];
   };
+  await page.goto(`${harness}/e2e/browser-bookmarks-harness.html?startOutside=1`);
+  await verifyPreviewParking(page, origin, () => capture(page, 'windows-local-menu-after-parking'));
+  console.log('PASS: native sidebar hit testing, parked preview capture and tab closure.');
   for (const sidebar of [false, true]) await verifyManual({ page, childContext, sidebar });
   await verifyManaged({ page, context: await childContext() });
   console.log('PASS: native menu/sidebar, managed local/remote/web, history, hashes, frames, loading and reloads.');
