@@ -58,12 +58,12 @@ test('application titlebar sorts portalled browser tabs and keeps page contents'
     .toHaveValue('Help');
   await page.screenshot({ path: info.outputPath('desktop-titlebar-sorted.png'), animations: 'disabled' });
   await tabs.first().hover();
+  const opened = page.waitForEvent('popup');
   await page.mouse.down();
   await page.mouse.move(430, 215, { steps: 12 });
-  const opened = page.waitForEvent('popup');
-  await page.mouse.up();
   const popup = await opened;
   await expect(popup.getByRole('tab')).toHaveText('Help');
+  await page.mouse.up();
   await expect(popup.frameLocator('iframe[data-browser-frame]').getByRole('textbox')).toHaveValue('Help');
   await dockTabAtEnd(page, popup, titlebar.locator('.pm-browser-titlebar'));
   await expect(tabs).toHaveText(['WMS', 'Remote AI', 'Help']);
@@ -96,9 +96,8 @@ async function detachAtScreenEdge(page: Page, nearStart: boolean) {
   expect(x < 0 || x >= 760 || y < 0 || y >= 520).toBe(true);
   await page.getByRole('tab').hover({ position: { x: 25, y: 12 } });
   await page.mouse.down();
-  await page.mouse.move(x, y, { steps: 12 });
-  await page.mouse.up();
-  return release;
+  await page.mouse.move(300, 180, { steps: 8 });
+  return { release, client: { x, y } };
 }
 
 async function dockFromScreenEdge(main: Page, popup: Page, label: string, release: Point) {
@@ -122,8 +121,17 @@ async function dockFromScreenEdge(main: Page, popup: Page, label: string, releas
   await popup.mouse.move(tab.x + x, tab.y + y);
   await popup.mouse.down();
   await popup.mouse.move(tab.x + x + 5, tab.y + y + 55, { steps: 4 });
-  await popup.mouse.move((host.origin.x + (target.x + target.width - 10) * host.scale - origin.x) / scale,
-    (host.origin.y + (target.y + 15) * host.scale - origin.y) / scale, { steps: 8 });
+  const aimAtStrip = async () => {
+    const current = await main.evaluate(label => (window as NativeHost).__TAURI_INTERNALS__.invoke<Point>(
+      'plugin:window|inner_position', { label }), label);
+    const currentScale = await popup.evaluate(() => devicePixelRatio);
+    await popup.mouse.move((host.origin.x + (target.x + target.width * 0.75) * host.scale - current.x) / currentScale,
+      (host.origin.y + (target.y + target.height / 2) * host.scale - current.y) / currentScale);
+  };
+  await expect(async () => { await aimAtStrip();
+    await expect(titlebar.locator('[data-tab-insert="after"]')).toHaveCount(1, { timeout: 300 });
+  }).toPass({ timeout: 4000 });
+  await aimAtStrip();
   await expect(titlebar.locator('[data-tab-insert="after"]')).toHaveCount(1);
   await popup.mouse.up();
 }
@@ -144,7 +152,7 @@ for (const mode of ['local', 'remote']) {
       const windows = () => main.evaluate(() =>
         (window as NativeHost).__TAURI_INTERNALS__.invoke<string[]>('plugin:window|get_all_windows'));
       const before = (await windows()).sort();
-      const release = await detachAtScreenEdge(main, mode === 'local');
+      const { release, client } = await detachAtScreenEdge(main, mode === 'local');
       await expect.poll(windows).toHaveLength(before.length + 1);
       // WebView2 exposes the new top-level window as a separate CDP target.
       const label = (await windows()).find(name => !before.includes(name));
@@ -154,6 +162,19 @@ for (const mode of ['local', 'remote']) {
         const popup = detached.contexts()[0].pages().find(page => page.url() === `about:blank#${label}`);
         if (!popup) throw new Error('Missing detached tab renderer');
         await expect(popup.getByRole('tab')).toHaveAttribute('id', id);
+        const position = () => main.evaluate(label => (window as NativeHost).__TAURI_INTERNALS__.invoke<Point>(
+          'plugin:window|inner_position', { label }), label);
+        const first = await position();
+        await main.mouse.move(390, 240);
+        const scale = await main.evaluate(() => devicePixelRatio);
+        await expect.poll(async () => {
+          const next = await position();
+          return Math.max(Math.abs(next.x - first.x - 90 * scale), Math.abs(next.y - first.y - 60 * scale));
+        }).toBeLessThan(3);
+        await popup.screenshot({ path: info.outputPath('native-following-pointer.png') });
+        await main.mouse.move(client.x, client.y, { steps: 8 });
+        await main.mouse.up();
+        await expect(main.getByRole('tab')).toHaveCount(1);
         await expectBrowserToolbarAligned(main);
         await expectBrowserToolbarAligned(popup);
         await popup.screenshot({ path: info.outputPath('native-detached.png') });

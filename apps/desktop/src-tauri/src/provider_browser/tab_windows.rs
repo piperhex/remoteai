@@ -24,6 +24,8 @@ pub(crate) fn with_tab_windows<'a>(
         let popup =
             crate::webview_windows::builder(&app, &label, WebviewUrl::External(url.clone()))
                 .window_features(features)
+                // Keep the opener's pressed pointer captured until the tab is dropped.
+                .focused(false)
                 .decorations(false)
                 .shadow(false)
                 .disable_tauri_bridge()
