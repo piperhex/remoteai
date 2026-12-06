@@ -10,25 +10,26 @@ import { StreamRetryButton } from "../../../../../shared/conversation/StreamRetr
 import { TurnRetryButton } from "./TurnRetryButton";
 import styles from "../../../../../shared/conversation/RequestErrorNotice.module.less";
 
-export function RequestErrorNotice({ turn, record, count = 1, retry, onCancelRetry }: {
-  turn: Turn; record: TurnRequestError; count?: number;
+export function RequestErrorNotice({ turn, record, historical = false, retry, onCancelRetry }: {
+  turn: Turn; record: TurnRequestError; historical?: boolean;
 } & CapacityRetryControl) {
   const { error } = record;
-  const { retry: canRetry, stream } = requestErrorActions(turn, record);
+  const { retry: canRetry, stream } = historical ? {} : requestErrorActions(turn, record);
   const action = canRetry ? <TurnRetryButton turnId={turn.id} /> : null;
   const time = errorTime(record);
   if (isModelCapacityError(error)) return <CapacityErrorNotice retry={retry} onCancelRetry={onCancelRetry}
     time={time} action={action} stream={stream} />;
   const details = error ? requestErrorDetails(error) : "";
   const message = uiText(requestErrorLabel(turn, record));
-  if (!details) return <div className={styles.notice}><span role="status">{message}</span>{action}</div>;
+  if (!details) return <div className={styles.notice} data-request-error={record.id}>
+    <span role="status">{message}</span>{time && <time>{time}</time>}{action}{stream && <StreamRetryButton {...stream} />}
+  </div>;
   return <div className={styles.notice} data-request-error={record.id}>
     <DeferredDetails className={styles.errorRow} summary={
       <summary className={styles.summary} aria-label={uiText("client.chat.viewErrorDetails")}>
         <CircleAlert size={15} aria-hidden="true" />
         <span className={styles.preview} role="status">{message}</span>
         {time && <time>{time}</time>}
-        {count > 1 && <span className={styles.count}>×{count}</span>}
         <ChevronDown className={styles.toggle} size={15} aria-hidden="true" />
       </summary>}>
       {() => <div className={styles.details}><div>{message}</div><pre>{details}</pre></div>}

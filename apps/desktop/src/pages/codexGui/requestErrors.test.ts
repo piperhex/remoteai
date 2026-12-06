@@ -53,7 +53,7 @@ describe("request errors belong to their turn", () => {
     expect(turn.requestErrors?.map((record) => record.afterItemId)).toEqual([null, null, "command"]);
     expect(turn.requestErrors?.map((record) => record.willRetry)).toEqual([true, true, false]);
     expect(turnMessageGroups(turn, { visibleItems: turn.items, followsInterruption: false })
-      .map((group) => group.type)).toEqual(["error", "error", "work", "error"]);
+      .map((group) => group.type)).toEqual(["error", "work", "error"]);
   });
 
   it("anchors final errors delivered only by completion and avoids duplicate lifecycle errors", () => {
@@ -80,13 +80,13 @@ describe("request errors belong to their turn", () => {
     value = reduceConversation(value, { method: "item/started", params: { turnId: "first", item: items[1] } });
     value = reduceConversation(value, retry());
     const options = { visibleItems: value.turns[0].items, followsInterruption: false };
-    expect(turnMessageGroups(value.turns[0], options).map(group => group.type)).toEqual(["message", "error", "error"]);
+    expect(turnMessageGroups(value.turns[0], options).map(group => group.type)).toEqual(["message", "error"]);
     value = reduceConversation(value, { method: "item/completed", params: { turnId: "first",
       item: { id: "answer", type: "agentMessage", text: "完成" } } });
     const turn = value.turns[0];
     expect(turn.requestErrors?.map((record) => requestErrorPosition(turn, record))).toEqual([1, 1]);
     expect(turnMessageGroups(turn, { ...options, visibleItems: turn.items }).map((group) => group.type))
-      .toEqual(["message", "error", "error", "message"]);
+      .toEqual(["message", "error", "message"]);
     expect(turnMessageGroups(turn, { ...options, visibleItems: turn.items.slice(2) })
       .filter((group) => group.type === "error")).toHaveLength(0);
   });
@@ -118,7 +118,9 @@ describe("request errors belong to their turn", () => {
       error: { message: 'Retry' },
     })) };
     const groups = turnMessageGroups(turn, { visibleItems: items.slice(0, 10), followsInterruption: false });
-    expect(groups.filter(group => group.type === 'error')).toHaveLength(10);
+    expect(groups).toMatchObject([{ type: 'error', error: { id: 'error-9' },
+      earlier: Array.from({ length: 9 }, (_, index) => ({ record: { id: `error-${index}` } })),
+    }]);
   });
 
   it("uses the active turn for older events and never assigns background errors to the selected conversation", () => {

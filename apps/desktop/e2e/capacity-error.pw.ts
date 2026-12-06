@@ -13,7 +13,8 @@ for (const { name, query } of surfaces) {
       await page.clock.install({ time: new Date('2026-12-02T09:50:00Z') });
       await page.clock.pauseAt(new Date('2026-12-02T09:50:01Z'));
       await page.setViewportSize({ width, height: 780 });
-      await page.goto(`/e2e/turn-retry-harness.html?stream${query}`);
+      await page.goto(`/e2e/turn-retry-harness.html?stream${query}${width === 1280 ? '&group' : ''}`);
+      if (width === 1280) await expect(page.getByRole('button', { name: '×3' })).toHaveAttribute('aria-expanded', 'false');
       const card = page.locator('[data-stream-retry]');
       const button = card.getByRole('button', { name: /重试/ });
       await expect(button).toHaveAttribute('title', '180 秒后自动重试');
