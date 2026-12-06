@@ -156,6 +156,58 @@ fn shell_writes_are_displayed_against_the_turn_start_and_survive_history_reload(
 }
 
 #[test]
+fn shell_observation_tracks_nested_files_through_live_updates_and_submodule_commits() {
+    let parent = repo();
+    let child = repo();
+    let root = parent.path();
+    let module = root.join("apps/child");
+    command(
+        root,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            child.path().to_str().unwrap(),
+            "apps/child",
+        ],
+    );
+    command(root, &["commit", "-m", "add child"]);
+    fs::write(module.join("A.txt"), "already dirty\n").unwrap();
+    let baseline = Baseline::start(root.to_str().unwrap()).unwrap();
+    assert!(baseline.observe().paths.is_empty());
+    script(&module, "hello from command");
+    fs::remove_file(module.join("C.txt")).unwrap();
+    let live = json!(baseline.observe());
+    assert_eq!(
+        live["paths"],
+        json!(["apps/child/C.txt", format!("apps/child/{B}")])
+    );
+    assert_eq!(live["previews"][0]["kind"], "delete");
+    assert!(live["previews"][1]["diff"]
+        .as_str()
+        .unwrap()
+        .contains("+hello from command"));
+    command(&module, &["add", "--", B]);
+    command(
+        &module,
+        &[
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-m",
+            "during turn",
+        ],
+    );
+    command(&module, &["restore", "--", "C.txt"]);
+    assert_eq!(baseline.finish().paths, vec![format!("apps/child/{B}")]);
+}
+
+#[test]
 fn mixed_tools_failure_history_and_undo_keep_dirty_and_unattributed_files() {
     let original = repo();
     let host = tempfile::tempdir().unwrap();
@@ -443,6 +495,8 @@ fn restored_empty_diff_keeps_activity_after_restart_but_has_no_undo() {
 fn non_git_history_keeps_tool_records_and_a_missing_completion_is_incomplete() {
     let host = tempfile::tempdir().unwrap();
     let cwd = tempfile::tempdir().unwrap();
+    fs::write(cwd.path().join("existing"), "untouched").unwrap();
+    let baseline = Baseline::start(cwd.path().to_str().unwrap()).unwrap();
     event(
         host.path(),
         "local",
@@ -451,6 +505,13 @@ fn non_git_history_keeps_tool_records_and_a_missing_completion_is_incomplete() {
         Some(cwd.path()),
     );
     fs::write(cwd.path().join("result"), "new").unwrap();
+    let observed = json!(baseline.observe());
+    assert_eq!(observed["paths"], json!(["result"]));
+    assert_eq!(observed["previews"][0]["kind"], "add");
+    assert!(observed["previews"][0]["diff"]
+        .as_str()
+        .unwrap()
+        .contains("+new"));
     event(
         host.path(),
         "local",

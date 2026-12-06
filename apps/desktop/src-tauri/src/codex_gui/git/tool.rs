@@ -40,6 +40,7 @@ mod patch_tests;
 #[cfg(test)]
 mod performance_tests;
 pub(super) mod repositories;
+pub(in crate::codex_gui) use repositories::read as workspace_repositories;
 #[cfg(test)]
 mod repository_tests;
 mod review;

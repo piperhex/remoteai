@@ -15,10 +15,10 @@ use std::{
 const LIST_BYTES: usize = 8 * 1024 * 1024;
 const FILE_PREVIEW: usize = 128 * 1024;
 const BASELINE_TEXT: usize = 8 * 1024 * 1024;
-const TURN_PREVIEW: usize = 64 * 1024;
+pub(super) const TURN_PREVIEW: usize = 64 * 1024;
 
 pub(super) struct WorkingChanges {
-    tree: String,
+    tree: Option<String>,
     dirty: BTreeMap<String, Option<Image>>,
 }
 
@@ -131,14 +131,26 @@ fn candidates(root: &Path, tree: &str) -> Option<BTreeMap<String, TreeEntry>> {
     Some(paths)
 }
 
-struct Budget {
+fn candidate_paths(root: &Path, tree: Option<&str>) -> Option<BTreeMap<String, TreeEntry>> {
+    match tree {
+        Some(tree) => candidates(root, tree),
+        None => super::directory_files::list(root).map(|paths| {
+            paths
+                .into_iter()
+                .map(|path| (path, TreeEntry::Missing))
+                .collect()
+        }),
+    }
+}
+
+pub(super) struct Budget {
     bytes: u64,
     text: usize,
     started: Instant,
 }
 
 impl Budget {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         Self {
             bytes: MAX_BYTES,
             text: BASELINE_TEXT,
@@ -261,29 +273,35 @@ fn preview(
 }
 
 impl WorkingChanges {
-    pub(super) fn start(root: &Path) -> Option<Self> {
-        let tree = output(root, &["rev-parse", "--verify", "HEAD^{tree}"], 128)
-            .or_else(|| output(root, &["hash-object", "-t", "tree", "--stdin"], 128))?;
-        let tree = std::str::from_utf8(&tree).ok()?.trim().to_owned();
+    pub(super) fn start(root: &Path, git: bool, budget: &mut Budget) -> Option<Self> {
+        let tree = if git {
+            let bytes = output(root, &["rev-parse", "--verify", "HEAD^{tree}"], 128)
+                .or_else(|| output(root, &["hash-object", "-t", "tree", "--stdin"], 128))?;
+            Some(std::str::from_utf8(&bytes).ok()?.trim().to_owned())
+        } else {
+            None
+        };
         let mut dirty = BTreeMap::new();
-        let mut budget = Budget::new();
-        for path in candidates(root, &tree)?.into_keys() {
-            let image = working_image(root, &path, &mut budget);
+        for path in candidate_paths(root, tree.as_deref())?.into_keys() {
+            let image = working_image(root, &path, budget);
             dirty.insert(path, image);
         }
         Some(Self { tree, dirty })
     }
 
-    pub(super) fn finish(self, root: &Path) -> Option<Observation> {
-        let now = candidates(root, &self.tree)?;
+    pub(super) fn observe(
+        &self,
+        root: &Path,
+        budget: &mut Budget,
+        remaining: &mut usize,
+    ) -> Option<Observation> {
+        let now = candidate_paths(root, self.tree.as_deref())?;
         let paths = self.dirty.keys().chain(now.keys()).collect::<BTreeSet<_>>();
         let mut result = Observation {
             paths: vec![],
             previews: vec![],
             complete: true,
         };
-        let mut budget = Budget::new();
-        let mut remaining = TURN_PREVIEW;
         for path in paths {
             if result.paths.len() == MAX_RESULTS {
                 result.complete = false;
@@ -297,7 +315,7 @@ impl WorkingChanges {
                 }
                 None => None,
             };
-            let Some(after) = working_image(root, path, &mut budget) else {
+            let Some(after) = working_image(root, path, budget) else {
                 result.complete = false;
                 // Git still establishes a change for a previously clean path.
                 if before.is_none() {
@@ -316,14 +334,14 @@ impl WorkingChanges {
                 continue;
             }
             result.paths.push(path.clone());
-            if remaining == 0 {
+            if *remaining == 0 {
                 continue;
             }
             let Some((kind, diff)) = preview(root, before, tree, after) else {
                 continue;
             };
-            if diff.len() <= remaining {
-                remaining -= diff.len();
+            if diff.len() <= *remaining {
+                *remaining -= diff.len();
                 result.previews.push(Preview {
                     path: path.clone(),
                     kind,

@@ -18,12 +18,15 @@ pub(super) type PendingStarts = HashMap<u64, (String, ReviewStart)>;
 struct Journal {
     home: PathBuf,
     active: HashMap<TurnKey, ReviewStart>,
+    observations: HashMap<TurnKey, Value>,
+    early_commands: HashSet<TurnKey>,
     gaps: HashSet<TurnKey>,
 }
 
 pub(super) struct ReviewQueue {
     worker: JournalWorker<Journal>,
     pending: Arc<PendingReviews>,
+    queued_scans: Arc<Mutex<HashSet<TurnKey>>>,
 }
 
 #[derive(Default)]
@@ -58,11 +61,14 @@ impl ReviewQueue {
         let journal = Journal {
             home,
             active: HashMap::new(),
+            observations: HashMap::new(),
+            early_commands: HashSet::new(),
             gaps: HashSet::new(),
         };
         Ok(Self {
             worker: JournalWorker::start("turn-review", journal)?,
             pending: Arc::default(),
+            queued_scans: Arc::default(),
         })
     }
 
@@ -95,8 +101,15 @@ impl ReviewQueue {
 }
 
 /// Queue only journal inputs. Command output and agent messages can dwarf the file changes.
+fn completed_command(event: &GuiEvent) -> bool {
+    event.id.is_none()
+        && event.method == "item/completed"
+        && event.params["item"]["type"] == "commandExecution"
+}
+
 fn evidence(event: &GuiEvent) -> Option<(TurnKey, GuiEvent)> {
-    if !turn_review::observes(event) {
+    let command = completed_command(event);
+    if !command && !turn_review::observes(event) {
         return None;
     }
     let params = &event.params;
@@ -105,6 +118,9 @@ fn evidence(event: &GuiEvent) -> Option<(TurnKey, GuiEvent)> {
     let id = params["turnId"].as_str().or_else(|| turn["id"].as_str())?;
     let mut fields = json!({"threadId":thread, "turnId":id});
     for key in ["diff", "reviewIncomplete", "item"] {
+        if command && key == "item" {
+            continue;
+        }
         if let Some(value) = params.get(key) {
             fields[key] = value.clone();
         }
@@ -190,16 +206,28 @@ impl Client {
         self: &'a Arc<Self>,
         event: &GuiEvent,
     ) -> Option<impl FnOnce() + 'a> {
+        let scan = completed_command(event);
         let (key, event) = evidence(event)?;
+        // Command completions carry no edit item. Coalesce bursts while the journal is busy,
+        // but accept another scan as soon as the previous one starts reading files.
+        let queued = self.reviews.queued_scans.clone();
+        if scan
+            && !queued
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .insert(key.clone())
+        {
+            return None;
+        }
         let pending = self.reviews.reserve(&key.0);
-        let fallback = if event.method == "turn/started"
-            && !self
+        let starting = (scan || event.method == "turn/started")
+            && self
                 .review_starts
                 .lock()
                 .await
                 .values()
-                .any(|(id, _)| id == &key.0)
-        {
+                .any(|(id, _)| id == &key.0);
+        let fallback = if event.method == "turn/started" && !starting {
             self.workspaces
                 .cwd(&self.notification_session, &key.0)
                 .await
@@ -209,7 +237,19 @@ impl Client {
         let publish = self.review_publisher();
         Some(move || {
             self.reviews.submit(pending, move |journal| {
-                journal.record(key, event, fallback, publish)
+                if scan {
+                    queued
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&key);
+                    if starting && !journal.active.contains_key(&key) {
+                        journal.early_commands.insert(key);
+                    } else {
+                        journal.observe_command(key, publish);
+                    }
+                } else {
+                    journal.record(key, event, fallback, publish);
+                }
             })
         })
     }
@@ -225,7 +265,34 @@ impl Client {
 }
 
 impl Journal {
+    fn observe_command(&mut self, key: TurnKey, publish: impl FnOnce(GuiEvent)) {
+        let Some((cwd, Some(baseline))) = self.active.get(&key) else {
+            return;
+        };
+        let observed = baseline.observe();
+        let previous = self.observations.get(&key);
+        if previous.is_none() && observed.paths.is_empty() {
+            return;
+        }
+        let observed = json!(observed);
+        if previous == Some(&observed) {
+            return;
+        }
+        if turn_review::save_observation(&self.home, [&key.0, &key.1], &observed).is_err() {
+            self.gaps.insert(key);
+            return;
+        }
+        let fields = json!({"workspaceObservation":&observed, "reviewCwd":cwd});
+        self.observations.insert(key.clone(), observed);
+        publish(GuiEvent {
+            method: "turn/review/updated".into(),
+            id: None,
+            params: json!({"threadId":key.0,"review":{"turnId":key.1,"fields":fields}}),
+        });
+    }
+
     fn bind(&mut self, key: TurnKey, start: ReviewStart, publish: impl FnOnce(GuiEvent)) {
+        let early_command = self.early_commands.remove(&key);
         let result = turn_review::bind_cwd(&self.home, &key.0, &key.1, &start.0);
         self.active.insert(key.clone(), start);
         match result {
@@ -238,6 +305,7 @@ impl Journal {
                 };
                 self.record(key, event, None, publish);
             }
+            Ok(false) if early_command => self.observe_command(key, publish),
             Ok(false) => {}
             Err(_) => {
                 self.gaps.insert(key);
@@ -253,6 +321,11 @@ impl Journal {
         publish: impl FnOnce(GuiEvent),
     ) {
         let finished = event.method == "turn/completed";
+        if let Some(cwd) = fallback.as_ref() {
+            self.active
+                .entry(key.clone())
+                .or_insert_with(|| (cwd.clone(), Baseline::start(cwd)));
+        }
         let cwd = self
             .active
             .get(&key)
@@ -262,6 +335,8 @@ impl Journal {
             event.params["reviewIncomplete"] = json!(true);
         }
         if finished {
+            self.early_commands.remove(&key);
+            self.observations.remove(&key);
             if let Some((_, Some(baseline))) = self.active.remove(&key) {
                 event.params["turn"]["workspaceObservation"] = json!(baseline.finish());
             }
