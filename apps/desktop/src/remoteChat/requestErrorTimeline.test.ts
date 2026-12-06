@@ -135,7 +135,9 @@ it('preserves distinct simultaneous failures across a stale authoritative histor
   const snapshot = { ...one, turns: [{ ...one.turns![0], status: 'completed' }] };
   const merged = mergeHistory(snapshot, finished, finished, true);
   expect(merged.turns![0].requestErrors?.map(error => error.id)).toEqual(['one', 'two']);
-  expect(conversationEntries(merged.turns!).filter(entry => entry.kind === 'error')).toHaveLength(2);
+  expect(conversationEntries(merged.turns!).filter(entry => entry.kind === 'error')).toMatchObject([
+    { error: { id: 'two' }, earlier: [{ record: { id: 'one' } }] },
+  ]);
 });
 
 it.each([{ summary: [] }, { summary: ['first'] }])('keeps resumed reasoning after $summary in folded history', ({ summary }) => {
