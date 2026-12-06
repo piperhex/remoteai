@@ -19,7 +19,7 @@ test('opens a dedicated pet settings category from desktop navigation', async ({
   const enabled = group.getByRole('switch', { name: '显示宠物' });
   await expect(enabled).not.toBeChecked();
   await enabled.click();
-  await expect(group.getByRole('radio', { name: '龙娘' })).toBeChecked();
+  await expect(group.getByRole('radio', { name: '白龙娘' })).toBeChecked();
   await expect(group.getByRole('switch', { name: '数据卡片' })).toBeChecked();
   await group.screenshot({ path: resolve(screenshots, 'desktop-settings-pet-category.png') });
 });
@@ -259,14 +259,21 @@ async function verifyWorkingAnimation(pet: Page) {
 async function verifyBuiltinAppearances(page: Page, pet: Page, mode: Mode) {
   const group = page.getByRole('radiogroup', { name: '外观' });
   const sprite = pet.locator('.companion-pet-sprite');
-  await expect(group.getByRole('radio', { name: '龙娘', exact: true })).toBeChecked();
+  await expect(group.getByRole('radio', { name: '白龙娘', exact: true })).toBeChecked();
   await expect(sprite).toHaveCSS('background-image', /gpt-dragon.*\.webp/);
   await group.getByText('鲸鱼娘', { exact: true }).click();
   await expect(sprite).toHaveCSS('background-image', /deepseek-whale.*\.webp/);
   await pet.reload();
   await expect(sprite).toHaveCSS('background-image', /deepseek-whale.*\.webp/);
   await pet.screenshot({ path: resolve(screenshots, `desktop-${mode}-whale.png`), omitBackground: true });
-  await group.getByText('龙娘', { exact: true }).click();
+  await group.getByText('大小姐', { exact: true }).click();
+  await pet.reload();
+  await expect(sprite).toHaveAttribute('data-builtin', 'claude');
+  await expect(sprite).toHaveCSS('background-size', '800% 900%');
+  await expect(sprite).toHaveCSS('background-image', /claude.*\.webp/);
+  await pet.screenshot({ path: resolve(screenshots, `desktop-${mode}-claude.png`), omitBackground: true });
+  await group.screenshot({ path: resolve(screenshots, `desktop-${mode}-claude-selection.png`) });
+  await group.getByText('白龙娘', { exact: true }).click();
   await expect(sprite).toHaveCSS('background-image', /gpt-dragon.*\.webp/);
 }
 
