@@ -114,5 +114,20 @@ export async function verifyAddress({ main, popup, child, capture }) {
   await assertLive({ main, child }); await capture('address-suggestions');
   await address.press('Escape');
   await expect(suggestions).toHaveCount(0);
+  await expect(address).toHaveValue('127.0.0.1');
+  const destination = new URL('/history-choice', child.url()).href;
+  const option = suggestions.getByRole('option').filter({ hasText: destination });
+  await address.press('ArrowDown');
   await child.getByLabel('page-draft').click();
+  await expect(suggestions).toHaveCount(0);
+  await address.fill('127.0.0.1');
+  await address.press('ArrowDown');
+  await expect(option).toHaveAttribute('aria-selected', 'false');
+  // WebView2 sends focusout before the popup receives pointerdown, retaining the owner's active element.
+  await address.evaluate(input => input.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(address).toHaveValue(destination);
+  await expect(child).toHaveURL(destination);
+  await expect(suggestions).toHaveCount(0);
 }

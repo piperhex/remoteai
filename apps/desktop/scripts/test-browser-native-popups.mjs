@@ -53,6 +53,9 @@ try {
       localStorage.setItem(`remoteai:browser-bookmarks:${scope}`, JSON.stringify({ document: { revision: 0, entries: [
         { id: 'popup-test', kind: 'link', title: '实时测试页面', url: `${origin}/`, parentId: '', position: 0 },
       ] } }));
+      localStorage.setItem(`remoteai:browser-data:${scope}`, JSON.stringify({ document: { revision: 0, entries: [
+        { id: 'address-test', kind: 'visit', title: '历史候选页面', url: `${origin}/history-choice`, at: 1 },
+      ] } }));
     }
   }, origin);
   for (const mode of ['local', 'remote']) for (const narrow of [false, true]) {
@@ -96,10 +99,10 @@ try {
   await expect(card).toBeHidden();
   await verifySettings(fixture);
   await verifyBookmarks(fixture);
-  await verifyAddress(fixture);
   await verifyPasswords(fixture);
   expect(await child.evaluate(() => window.pageIdentity)).toBe(identity);
   await expect(draft).toHaveValue('实时输入保留');
+  await verifyAddress(fixture);
   console.log(`PASS ${label}: settings, nested menus, history, bookmarks, touch, password typing/fill/keyboard; live page`);
   await childBrowser.close(); childBrowser = undefined;
   }
