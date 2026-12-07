@@ -30,7 +30,9 @@ export function DiscoveryPage({ pins, onOpen, t }: DiscoveryPageProps) {
         }] }}>
           <button className={styles.card} type="button" onClick={() => onOpen(page)} aria-keyshortcuts="Shift+F10">
             <img className={styles.art} src={image} alt="" draggable={false} />
-            {pinned && <span className={styles.pin} title={t('discovery.pinned')}><Pin size={15} /></span>}
+            <span className={styles.pin} data-pinned={pinned} title={pinned ? t('discovery.pinned') : undefined}>
+              <Pin size={15} />
+            </span>
             <span className={styles.caption}>
               <strong>{label(t)}</strong><ArrowRight size={18} aria-hidden="true" />
             </span>

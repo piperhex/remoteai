@@ -26,6 +26,32 @@ test('Discover keeps the nonselectable hint beside the title when text wraps', a
   expect(hintBox.height).toBeGreaterThan(lineHeight);
 });
 
+test('the card pin stays visible and follows the theme color while pinned', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('codex-switch:language', 'en');
+    localStorage.setItem('codex-switch:theme-color', '#865ac7');
+  });
+  await page.goto('/');
+  const sidebar = page.locator('.app-sidebar');
+  await sidebar.getByRole('button', { name: 'Discover', exact: true }).click();
+  const card = page.getByRole('region', { name: 'Discover' }).getByRole('button', { name: 'Coze' });
+  const pin = card.locator('svg.lucide-pin');
+  await expect(pin).toBeVisible();
+  const initialStroke = await pin.evaluate(el => getComputedStyle(el).stroke);
+  await card.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Add to sidebar' }).click();
+  await expect(sidebar.getByRole('button', { name: 'Coze' })).toBeVisible();
+  await expect(pin).toHaveCSS('stroke', 'rgb(134, 90, 199)');
+  await page.evaluate(() => window.dispatchEvent(new CustomEvent('codex-switch:theme-color-changed', {
+    detail: '#35ada7',
+  })));
+  await expect(pin).toHaveCSS('stroke', 'rgb(53, 173, 167)');
+  await card.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Remove from sidebar' }).click();
+  await expect(pin).toBeVisible();
+  await expect(pin).toHaveCSS('stroke', initialStroke);
+});
+
 for (const collapsed of [false, true]) {
   test(`Discover cards keep 16px outer gutters with the sidebar ${collapsed ? 'collapsed' : 'expanded'}`,
     async ({ page }) => {
