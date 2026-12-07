@@ -33,6 +33,20 @@ function identity(child) {
 export async function verifyUserAgents(page, child) {
   const toggle = page.locator('.browser-inspector-toolbar > button').first();
   const select = page.locator('.browser-device-toolbar select');
+  const choose = selected => page.evaluate(selected => window.__TAURI_INTERNALS__.invoke('codex_gui_browser', {
+    request: { threadId: 'browser-settings', command: { action: 'userAgents', selected } },
+  }), selected);
+  const { userAgents } = await choose(undefined);
+  await choose('chrome');
+  const chrome = await identity(child);
+  expect(chrome.headers.ua).toMatch(/Windows NT .* Chrome\/[\d.]+ Safari\/537\.36$/);
+  await toggle.click();
+  await expect.poll(async () => (await identity(child)).headers.ua).toMatch(/Android .* Chrome\/.* Mobile Safari\//);
+  await choose(userAgents.profiles.find(profile => profile.name === 'QA').id);
+  await expect.poll(async () => (await identity(child)).headers.ua).toBe('QA-Mobile/1.0');
+  await toggle.click();
+  await expect.poll(async () => (await identity(child)).headers.ua).toBe('QA-Desktop/1.0');
+  await choose('system');
   const desktop = await identity(child);
   await toggle.click();
   for (const [name, pattern, model, platform = 'Android'] of presets) {
@@ -59,5 +73,7 @@ export async function verifyUserAgents(page, child) {
   await expect.poll(() => identity(child)).toEqual(pixel);
   await page.locator('.browser-inspector-toolbar button').last().click();
   await expect.poll(() => identity(child)).toEqual(desktop);
+  await choose('chrome');
+  expect(await identity(child)).toEqual(chrome);
   console.log('Verified HTTP headers for all presets, Responsive, navigation, rotation, toggle and close.');
 }

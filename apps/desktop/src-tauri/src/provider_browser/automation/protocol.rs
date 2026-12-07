@@ -12,6 +12,9 @@ pub(crate) enum Action {
     Reference {
         request: super::references::Message,
     },
+    UserAgents {
+        selected: Option<String>,
+    },
     Extensions {
         request: crate::provider_browser::extensions::Request,
     },
@@ -75,7 +78,10 @@ impl Request {
         }
         if !matches!(
             self.action,
-            Action::Open { .. } | Action::List | Action::Extensions { .. }
+            Action::Open { .. }
+                | Action::List
+                | Action::Extensions { .. }
+                | Action::UserAgents { .. }
         ) && self
             .tab_id
             .as_ref()

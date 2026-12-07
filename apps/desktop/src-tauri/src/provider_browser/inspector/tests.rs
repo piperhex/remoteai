@@ -101,6 +101,7 @@ fn opens_inspector_browser() {
             crate::provider_browser::provider_browser_action,
             crate::provider_browser::provider_browser_close,
             browser_inspector,
+            crate::provider_browser::automation::codex_gui_browser,
             open_inspector_fixture,
         ])
         .setup(move |app| {

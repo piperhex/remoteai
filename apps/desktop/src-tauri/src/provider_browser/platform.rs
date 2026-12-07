@@ -18,6 +18,7 @@ pub(super) fn configure(
     _mapping: Option<&super::mappings::BrowserMapping>,
     _incognito: bool,
 ) -> Result<()> {
+    super::user_agents::apply(view)?;
     #[cfg(target_os = "macos")]
     if let Some(mapping) = _mapping {
         mapping.configure_view(view)?;

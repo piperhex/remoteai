@@ -2,6 +2,10 @@
 #import <WebKit/WebKit.h>
 #include <stdbool.h>
 
+void set_browser_agent(WKWebView *view, const char *agent) {
+    view.customUserAgent = agent ? [NSString stringWithUTF8String:agent] : nil;
+}
+
 bool configure_mapping_domains(WKWebView *view, uint16_t port, const char *domains) {
     if (@available(macOS 14.0, *)) {
         NSString *service = [@(port) stringValue];

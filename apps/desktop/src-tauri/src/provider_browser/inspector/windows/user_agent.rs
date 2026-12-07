@@ -2,7 +2,7 @@ use super::super::DevicePreset;
 use super::{BrowserError, Result};
 use crate::provider_browser::automation::devtools;
 use serde_json::{json, Value};
-use tauri::Webview;
+use tauri::{Manager, Webview};
 
 const MOBILE_SAFARI: &str = "Mobile/15E148 Safari/604.1";
 
@@ -102,10 +102,25 @@ pub(super) async fn parameters(
     preset: Option<DevicePreset>,
     cached_version: &mut Option<String>,
 ) -> Result<Value> {
-    let Some(preset) = preset else {
-        return Ok(json!({"userAgent": ""}));
+    use crate::provider_browser::user_agents::{identity, Identity};
+    let identity = identity(view.app_handle())?;
+    let builtin_chrome = matches!(identity, Identity::Chrome);
+    let profile = match identity {
+        Identity::Chrome if preset.is_some() => android("10", ""),
+        Identity::Chrome => chrome(
+            "Windows NT 10.0; Win64; x64",
+            "Safari/537.36",
+            "Win32",
+            hints("Windows", "", "", false),
+        ),
+        Identity::System => match preset {
+            Some(preset) => profile(preset),
+            None => return Ok(json!({"userAgent": ""})),
+        },
+        Identity::Custom { desktop, mobile } => {
+            return Ok(json!({"userAgent": if preset.is_some() { mobile } else { desktop }}));
+        }
     };
-    let profile = profile(preset);
     let mut params = json!({"userAgent": profile.agent, "platform": profile.platform});
     if let Some(mut metadata) = profile.hints {
         let version = match cached_version {
@@ -113,8 +128,15 @@ pub(super) async fn parameters(
             None => cached_version.insert(browser_version(view).await?),
         };
         let major = version.split('.').next().unwrap_or(version);
-        metadata["brands"] = json!([{"brand": "Chromium", "version": major}]);
-        metadata["fullVersionList"] = json!([{"brand": "Chromium", "version": version}]);
+        let brands = |version: &str| {
+            let mut brands = vec![json!({"brand":"Chromium", "version":version})];
+            if builtin_chrome {
+                brands.push(json!({"brand":"Google Chrome", "version":version}));
+            }
+            json!(brands)
+        };
+        metadata["brands"] = brands(major);
+        metadata["fullVersionList"] = brands(version);
         metadata["fullVersion"] = json!(version);
         params["userAgentMetadata"] = metadata;
         params["userAgent"] = json!(profile.agent.replace("%s", version));
