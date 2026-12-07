@@ -226,6 +226,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            provider_browser::user_agents::observe_session(app.handle());
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
                 let main = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
                 provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;
@@ -566,6 +567,7 @@ pub fn run() {
             provider_browser::provider_browser_close,
             provider_browser::automation::codex_gui_browser,
             provider_browser::automation::codex_gui_browser_place,
+            provider_browser::automation::manual::provider_browser_interact,
             provider_browser::extensions::panel::browser_extension_panel_place,
             codex_gui::file_preview::website::codex_gui_close_website_preview,
             codex_gui::undo::codex_gui_undo,

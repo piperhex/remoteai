@@ -18,7 +18,7 @@ fn clear(owner: &Webview, request: ClearRequest) -> Result<()> {
         if !label.starts_with(super::LABEL_PREFIX) && !label.starts_with("conversation-browser-") {
             continue;
         }
-        if super::mappings::matches(owner, &label, None)? {
+        if super::mappings::matches(owner, &label, None, false)? {
             existing.get_or_insert(view);
         } else {
             clear_profile(&view, request)?;
@@ -30,7 +30,7 @@ fn clear(owner: &Webview, request: ClearRequest) -> Result<()> {
         None => owner
             .window()
             .add_child(
-                super::browser_builder(owner, "provider-browser-data-cleaner")?,
+                super::browser_builder(owner, "provider-browser-data-cleaner", false)?,
                 LogicalPosition::new(0.0, 0.0),
                 LogicalSize::new(1.0, 1.0),
             )

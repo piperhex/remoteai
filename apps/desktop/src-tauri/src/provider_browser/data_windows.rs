@@ -56,6 +56,7 @@ pub(super) unsafe fn install_capture(
     core: &ICoreWebView2,
     app: tauri::AppHandle,
     label: String,
+    capture_passwords: bool,
 ) -> windows::core::Result<()> {
     capture_tab_id(&label)
         .ok_or_else(|| windows::core::Error::from(windows::Win32::Foundation::E_INVALIDARG))?;
@@ -72,7 +73,7 @@ pub(super) unsafe fn install_capture(
                 let mut raw = PWSTR::null();
                 args.WebMessageAsJson(&mut raw)?;
                 let raw = take_pwstr(raw);
-                forward_page_message(&app, &label, &source, &raw);
+                forward_page_message(&app, &label, &source, &raw, capture_passwords);
                 Ok(())
             })),
             &mut token,
@@ -87,7 +88,13 @@ fn capture_tab_id(label: &str) -> Option<&str> {
         .or_else(|| label.strip_prefix("conversation-browser-"))
 }
 
-fn forward_page_message(app: &tauri::AppHandle, label: &str, source: &str, raw: &str) {
+fn forward_page_message(
+    app: &tauri::AppHandle,
+    label: &str,
+    source: &str,
+    raw: &str,
+    capture_passwords: bool,
+) {
     const MAX_MESSAGE_BYTES: usize = 40_000;
     let Some(id) = capture_tab_id(label) else {
         return;
@@ -122,7 +129,7 @@ fn forward_page_message(app: &tauri::AppHandle, label: &str, source: &str, raw: 
                 eprintln!("Browser popup dismissal unavailable: {error}");
             }
         }
-        Some("browser-login-focus") => {
+        Some("browser-login-focus") if capture_passwords => {
             let Ok(focus) = serde_json::from_value::<super::password_focus::PasswordFocus>(
                 value["focus"].clone(),
             ) else {
@@ -136,7 +143,7 @@ fn forward_page_message(app: &tauri::AppHandle, label: &str, source: &str, raw: 
                 eprintln!("Browser login suggestions unavailable");
             }
         }
-        Some("browser-login") => {
+        Some("browser-login") if capture_passwords => {
             let Ok(login) = serde_json::from_value::<Login>(value["login"].clone()) else {
                 return;
             };

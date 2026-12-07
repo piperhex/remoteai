@@ -56,7 +56,7 @@ import styles from "../../../../shared/conversation/styles.module.less";
 import { WorkspaceOperationContext } from "./codexGui/workspaceOperationContext";
 import type { AggregateApi, Provider } from "../types";
 import { useDreamSkin } from "./codexGui/useDreamSkin";
-import { FocusModeButton, type GuiFocusMode } from "./codexGui/FocusModeButton";
+import { FocusModeButton, type GuiFocusMode } from "../../../../shared/conversation/FocusModeButton";
 import { useRemoteTerminalLauncher } from "../../../../shared/remote-chat/useRemoteTerminalLauncher";
 import { projectTerminals } from "./codexGui/terminal/projectTerminals";
 import { nativeSshDrop } from "../../../../shared/terminal/views/sshDrop";

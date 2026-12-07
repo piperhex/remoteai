@@ -70,7 +70,7 @@ for (const mode of ['local', 'remote']) {
     for (const lang of ['en', 'ru', 'ja']) {
       await page.goto(`/e2e/ssh-mentions-harness.html?mode=${mode}&lang=${lang}`);
       const editor = page.getByRole('textbox');
-      await expect(editor).toHaveAttribute(mode === 'local' ? 'data-placeholder' : 'placeholder', /^%.*#.*SSH/);
+      await expect(editor).toHaveAttribute(mode === 'local' ? 'data-placeholder' : 'placeholder', /^%.*#@.*#.*SSH/);
       if (mode === 'local') await expect(editor).toHaveAttribute('data-placeholder', /!.*Coze/);
     }
   });

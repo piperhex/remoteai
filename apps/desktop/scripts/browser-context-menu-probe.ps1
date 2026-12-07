@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory = $true)][uint32]$ProcessId,
-    [ValidateSet('read', 'prepare', 'dismiss', 'long-press', 'select')][string]$Action = 'read',
+    [ValidateSet('read', 'prepare', 'dismiss', 'long-press', 'select', 'close-tab')][string]$Action = 'read',
     [int]$Index = 0,
     [string]$Screenshot,
     [int]$X,
@@ -100,6 +100,27 @@ public static class ContextMenuProbe {
         mouse_event(2, 0, 0, 0, UIntPtr.Zero);
         mouse_event(4, 0, 0, 0, UIntPtr.Zero);
     }
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window, uint flag);
+    public static void CloseTab(IntPtr window, int x, int y) {
+        if (GetForegroundWindow() != window) throw new InvalidOperationException("Fixture lost focus");
+        var point = new Point { X=x, Y=y };
+        if (!ClientToScreen(window, ref point) || GetAncestor(WindowFromPoint(point), 2) != window)
+            throw new InvalidOperationException("Browser point outside fixture");
+        SetCursorPos(point.X, point.Y);
+        mouse_event(2, 0, 0, 0, UIntPtr.Zero);
+        mouse_event(4, 0, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(120);
+        keybd_event(0x11, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(60);
+        keybd_event(0x57, 0, 0, UIntPtr.Zero);
+        System.Threading.Thread.Sleep(80);
+        keybd_event(0x57, 0, 2, UIntPtr.Zero);
+        keybd_event(0x11, 0, 2, UIntPtr.Zero);
+    }
     public static void LongPress(int x, int y) {
         if (!InitializeTouchInjection(1, 3)) throw new System.ComponentModel.Win32Exception();
         var touch = new Touch { Pointer = new Pointer { Type=2, Id=0, Flags=0x10006,
@@ -135,6 +156,10 @@ try {
         # Only this task's fixture is raised; no user browser or other test window is changed.
         $null = [ContextMenuProbe]::SetWindowPos($window, [IntPtr]::new(-1), 100, 100, 0, 0, 0x0001)
         $null = [ContextMenuProbe]::SetForegroundWindow($window)
+        return
+    }
+    if ($Action -eq 'close-tab') {
+        [ContextMenuProbe]::CloseTab($window, $X, $Y)
         return
     }
     if ($Action -eq 'long-press') {

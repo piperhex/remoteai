@@ -1,6 +1,7 @@
 use super::{BrowserError, Result};
 use crate::provider_browser::automation::devtools;
 use crate::provider_browser::inspector::{DevicePreset, DeviceViewport};
+use crate::provider_browser::user_agents::environment::Viewport;
 use serde_json::{json, Value};
 use tauri::Webview;
 
@@ -20,6 +21,15 @@ pub(super) struct DeviceMode {
 impl DeviceMode {
     pub(super) fn mobile(&self) -> bool {
         self.applied.preset.is_some()
+    }
+
+    pub(super) async fn refresh_identity(&mut self, view: &Webview) -> Result<()> {
+        self.apply(view, self.applied, true).await
+    }
+
+    async fn identity(&mut self, view: &Webview, preset: Option<DevicePreset>) -> Result<()> {
+        let params = super::user_agent::parameters(view, preset, &mut self.chrome_version).await?;
+        call(view, "Emulation.setUserAgentOverride", params).await
     }
 
     /// Called on a blocking worker under this tab's session lock, including on native close.
@@ -44,32 +54,54 @@ impl DeviceMode {
 
     async fn apply(&mut self, view: &Webview, next: Settings, force: bool) -> Result<()> {
         let mobile = next.preset.is_some();
+        if !force && next.preset == self.applied.preset && next.viewport == self.applied.viewport {
+            return Ok(());
+        }
+        let env = super::environment::settings(view)?;
+        let device = env.device(mobile);
         if force || next.preset != self.applied.preset {
-            let params =
-                super::user_agent::parameters(view, next.preset, &mut self.chrome_version).await?;
-            call(view, "Emulation.setUserAgentOverride", params).await?;
+            super::environment::regional(view, &env, mobile).await?;
+            self.identity(view, next.preset).await?;
         }
         if force || self.mobile() != mobile || self.applied.viewport != next.viewport {
-            if mobile {
-                metrics(view, next.viewport).await?;
+            if mobile || device.viewport.is_some() {
+                metrics(view, next.viewport, device.viewport.as_ref(), mobile).await?;
             } else {
                 call(view, "Emulation.clearDeviceMetricsOverride", json!({})).await?;
             }
         }
         if force || self.mobile() != mobile {
-            touch(view, mobile).await?;
+            touch(view, device.touch.unwrap_or(mobile)).await?;
         }
         Ok(())
     }
 }
 
-async fn metrics(view: &Webview, viewport: Option<DeviceViewport>) -> Result<()> {
-    let (width, height, scale) = viewport.map_or((0, 0, 1.0), |v| (v.width, v.height, v.scale));
+async fn metrics(
+    view: &Webview,
+    viewport: Option<DeviceViewport>,
+    configured: Option<&Viewport>,
+    mobile: bool,
+) -> Result<()> {
+    let (mut width, mut height, scale) =
+        viewport.map_or((0, 0, 1.0), |v| (v.width, v.height, v.scale));
+    let mut dpr = 0.0;
+    if let Some(v) = configured {
+        dpr = v.dpr;
+        if v.width > 0 && v.height > 0 {
+            let rotate = mobile && width > 0 && (width > height) != (v.width > v.height);
+            (width, height) = if rotate {
+                (v.height, v.width)
+            } else {
+                (v.width, v.height)
+            };
+        }
+    }
     call(
         view,
         "Emulation.setDeviceMetricsOverride",
         json!({
-            "mobile": true, "width": width, "height": height, "deviceScaleFactor": 0,
+            "mobile": mobile, "width": width, "height": height, "deviceScaleFactor": dpr,
             "scale": scale, "dontSetVisibleSize": true
         }),
     )
@@ -93,7 +125,7 @@ async fn touch(view: &Webview, mobile: bool) -> Result<()> {
     .await
 }
 
-async fn call(view: &Webview, method: &'static str, parameters: Value) -> Result<()> {
+pub(super) async fn call(view: &Webview, method: &'static str, parameters: Value) -> Result<()> {
     let reply = devtools::call(view, method, parameters)
         .await
         .map_err(|_| BrowserError::Unavailable)?;

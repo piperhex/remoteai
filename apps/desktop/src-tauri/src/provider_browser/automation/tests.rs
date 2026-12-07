@@ -37,6 +37,27 @@ fn bounded_input_and_keys_are_validated_before_native_dispatch() {
 }
 
 #[cfg(windows)]
+#[tauri::command]
+async fn manual_tab_visible(webview: tauri::Webview, id: uuid::Uuid) -> Result<bool, String> {
+    let view = super::super::TabKind::Provider
+        .child(&webview, id)
+        .map_err(|e| e.to_string())?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    view.with_webview(move |native| {
+        let mut visible = windows::core::BOOL::default();
+        // SAFETY: Read the controller on its apartment; only the boolean leaves this callback.
+        let result =
+            unsafe { native.controller().IsVisible(&mut visible) }.map(|_| visible.as_bool());
+        let _ = send.send(result);
+    })
+    .map_err(|e| e.to_string())?;
+    receive
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
 #[test]
 #[ignore = "interactive WebView test; requires Vite on 1552 and the preview fixture server on 1553"]
 fn opens_conversation_browser() {
@@ -72,7 +93,10 @@ fn opens_conversation_browser() {
         .plugin(tauri_plugin_opener::init())
         .on_page_load(super::super::handle_page_load)
         .invoke_handler(tauri::generate_handler![
+            crate::codex_gui::browser_capture_smoke::browser_capture_tool,
+            manual_tab_visible,
             super::codex_gui_browser, super::codex_gui_browser_place,
+            super::manual::provider_browser_interact,
             super::super::mappings::configure_browser_mappings,
             super::super::provider_browser_sync, super::super::provider_browser_action,
             super::super::provider_browser_close,

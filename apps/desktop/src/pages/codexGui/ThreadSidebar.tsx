@@ -28,7 +28,7 @@ import { isDesktopApp } from "../../api/backend";
 import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 import { fileApi } from "../../../../../shared/conversation/fileApi";
 import { useOpenProjectFolder } from "../../../../../shared/chat/useOpenProjectFolder";
-import { FocusModeButton, type GuiFocusMode } from "./FocusModeButton";
+import { FocusModeButton, type GuiFocusMode } from "../../../../../shared/conversation/FocusModeButton";
 import { GuiNavigation, type GuiView } from "./GuiNavigation";
 import styles from "../../../../../shared/conversation/styles.module.less";
 import { BrowserGroups } from '../../../../../shared/chat/groups/BrowserGroups';

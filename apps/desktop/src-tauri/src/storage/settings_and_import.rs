@@ -118,7 +118,7 @@ pub(crate) fn app_settings_path<R: Runtime>(app: &tauri::AppHandle<R>) -> Result
         .join("settings.json"))
 }
 
-fn read_base_app_settings(path: &Path) -> AppSettings {
+pub(crate) fn read_base_app_settings(path: &Path) -> AppSettings {
     fs::read(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())

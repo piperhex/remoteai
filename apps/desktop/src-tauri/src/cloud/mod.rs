@@ -51,6 +51,8 @@ mod assistance;
 mod auth;
 mod authentication_session;
 mod browser_extensions;
+mod browser_profiles;
+pub(crate) use browser_profiles::{browser_profile_session, BrowserSessionChanged};
 mod cloud_response;
 mod common;
 mod content;

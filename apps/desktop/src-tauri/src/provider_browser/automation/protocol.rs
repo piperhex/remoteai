@@ -9,6 +9,14 @@ use serde::{Deserialize, Serialize};
     deny_unknown_fields
 )]
 pub(crate) enum Action {
+    Reference {
+        request: super::references::Message,
+    },
+    UserAgents {
+        selected: Option<String>,
+        #[serde(default)]
+        cached: bool,
+    },
     Extensions {
         request: crate::provider_browser::extensions::Request,
     },
@@ -72,7 +80,10 @@ impl Request {
         }
         if !matches!(
             self.action,
-            Action::Open { .. } | Action::List | Action::Extensions { .. }
+            Action::Open { .. }
+                | Action::List
+                | Action::Extensions { .. }
+                | Action::UserAgents { .. }
         ) && self
             .tab_id
             .as_ref()

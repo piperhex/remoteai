@@ -19,6 +19,8 @@ mod connection;
 pub(crate) mod context_settings;
 mod conversation_context;
 mod conversation_tools;
+#[cfg(all(test, windows))]
+pub(crate) use conversation_tools::browser_capture_smoke;
 mod coze_reference;
 pub(crate) mod deletion;
 pub(crate) mod dictation;

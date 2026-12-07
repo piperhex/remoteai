@@ -12,6 +12,10 @@ const MAX_MENU_LABEL_BYTES: usize = 256;
 pub(crate) struct Binding {
     pub token: uuid::Uuid,
     pub label: String,
+    #[serde(default)]
+    pub reference_label: Option<String>,
+    #[serde(default)]
+    pub can_reference: bool,
     #[cfg_attr(
         not(windows),
         expect(
@@ -41,6 +45,11 @@ impl Request {
         if owner != "main"
             || self.binding.as_ref().is_some_and(|binding| {
                 binding.token != self.token
+                    || binding.reference_label.as_ref().is_some_and(|label| {
+                        label.is_empty()
+                            || label.len() > MAX_MENU_LABEL_BYTES
+                            || label.chars().any(char::is_control)
+                    })
                     || binding.label.is_empty()
                     || binding.label.len() > MAX_MENU_LABEL_BYTES
                     || binding.label.chars().any(char::is_control)
@@ -99,14 +108,20 @@ pub(super) fn current(label: &str) -> Option<Binding> {
 }
 
 #[cfg(windows)]
-pub(super) fn notify(app: &tauri::AppHandle, label: &str, binding: Binding) {
-    if !binding.enabled || current(label).is_none_or(|current| current.token != binding.token) {
+pub(super) fn notify(app: &tauri::AppHandle, label: &str, selection: (Binding, bool)) {
+    let (binding, reference) = selection;
+    if !(if reference {
+        binding.can_reference
+    } else {
+        binding.enabled
+    }) || current(label).is_none_or(|current| current.token != binding.token)
+    {
         return;
     }
     if let Err(error) = app.emit_to(
         "main",
         "browser-annotation-requested",
-        serde_json::json!({ "label": label, "token": binding.token }),
+        serde_json::json!({ "label": label, "token": binding.token, "action": if reference {"reference"} else {"annotate"} }),
     ) {
         eprintln!("Browser annotation request failed: {error}");
     }
@@ -142,6 +157,8 @@ mod tests {
             Some(Binding {
                 token,
                 label: "menu".into(),
+                reference_label: None,
+                can_reference: false,
                 enabled: true,
             }),
         );
@@ -163,6 +180,8 @@ mod tests {
             Some(Binding {
                 token: new,
                 label: "menu".into(),
+                reference_label: None,
+                can_reference: false,
                 enabled: true,
             }),
         )

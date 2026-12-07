@@ -303,7 +303,7 @@ fn manager(app: &AppHandle) -> Result<tauri::Webview> {
         return Ok(view);
     }
     let owner = app.get_webview("main").ok_or(Error::Engine)?;
-    let builder = super::browser_builder(&owner, LABEL).map_err(|_| Error::Engine)?;
+    let builder = super::browser_builder(&owner, LABEL, false).map_err(|_| Error::Engine)?;
     let view = owner
         .window()
         .add_child(

@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
-import { mkdir, copyFile } from 'node:fs/promises';
+import { mkdir, copyFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect as playwrightExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
-import { userAgentFixture, verifyUserAgents } from './verify-inspector-user-agents.mjs';
+import { userAgentFixture, verifyProfileAccess, verifyUserAgents } from './verify-inspector-user-agents.mjs';
 import { verifyInspectorFullscreen } from './verify-inspector-fullscreen.mjs';
 
 const expect = playwrightExpect.configure({ timeout: 15_000 });
@@ -151,9 +152,49 @@ if (action === 'start') {
   await mkdir(directory, { recursive: true });
   const fixture = fileURLToPath(new URL('inspector-smoke.exe', directory));
   await copyFile(executable, fixture);
-  const server = http.createServer((request, response) => {
+  const reports = [];
+  let holdCatalog, releaseCatalog, catalogWaiting = false;
+  const server = http.createServer(async (request, response) => {
+    if (request.url === '/profile-hold' && request.method === 'POST') {
+      holdCatalog = new Promise(resolve => { releaseCatalog = resolve; });
+      response.end(); return;
+    }
+    if (request.url === '/profile-waiting') { response.end(JSON.stringify(catalogWaiting)); return; }
+    if (request.url === '/profile-release' && request.method === 'POST') {
+      releaseCatalog?.(); holdCatalog = undefined; response.end(); return;
+    }
+    if (request.url === '/profile-results') { response.end(JSON.stringify(reports)); return; }
+    if (request.url.startsWith('http://profile-probe.test/')) {
+      const key = new URL(request.url).searchParams.get('run');
+      reports.push({ key, proxy: request.headers['user-agent'] }); response.writeHead(204); response.end(); return;
+    }
+    if (request.url.startsWith('/profile-report?')) {
+      reports.push(Object.fromEntries(new URL(request.url, 'http://fixture').searchParams));
+      response.writeHead(204); response.end(); return;
+    }
     response.setHeader('Accept-CH', 'Sec-CH-UA-Model');
     response.setHeader('Cache-Control', 'no-store');
+    if (request.url === '/browser-profiles') {
+      if (request.headers.authorization !== 'Bearer profile-fixture') { response.writeHead(401); response.end(); return; }
+      if (holdCatalog) { catalogWaiting = true; await holdCatalog; catalogWaiting = false; }
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ profiles: [{ id: '10000000-1111-4111-8111-111111111111',
+        name: 'QA', desktop: 'QA-Desktop/1.0', mobile: 'QA-Mobile/1.0', environment: {
+          language: 'en-GB', timezone: 'Asia/Tokyo', desktop: { platform: 'Win32', hardwareConcurrency: 7 },
+          mobile: { platform: 'Linux armv8l', hardwareConcurrency: 3 } } }, {
+        id: '20000000-1111-4111-8111-111111111111', name: 'Proxy QA', desktop: 'Isolated/1', mobile: 'IsolatedMobile/1',
+        environment: { storage: 'isolated', proxy: 'http://127.0.0.1:18316' } }] }));
+      return;
+    }
+    if (request.url.startsWith('/profile-test?')) {
+      response.setHeader('Content-Type', 'text/html');
+      response.end('<meta name="viewport" content="width=device-width"><script>'
+        + 'let ua=navigator.userAgent, key=new URL(location.href).searchParams.get("run");'
+        + 'fetch("/profile-report?"+new URLSearchParams({ua, key, previous:localStorage.getItem(key)||""}));'
+        + 'localStorage.setItem(key, ua); if(ua==="Isolated/1") new Image().src="http://profile-probe.test/image?run="+key;'
+        + '</script>Profile environment test');
+      return;
+    }
     if (request.url === '/user-agent') return userAgentFixture(request, response);
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     response.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -167,9 +208,16 @@ if (action === 'start') {
   await new Promise(resolve => server.listen(18316, '127.0.0.1', resolve));
   const test = process.argv.includes('--managed') ? 'provider_browser::automation::tests::opens_conversation_browser'
     : 'provider_browser::inspector::tests::opens_inspector_browser';
+  const identifier = process.argv.includes('--managed')
+    ? 'dev.codex.switch.inspector-managed-smoke' : 'dev.codex.switch.inspector-smoke';
+  const settingsDirectory = path.join(process.env.APPDATA, identifier);
+  await mkdir(settingsDirectory, { recursive: true });
+  await writeFile(path.join(settingsDirectory, 'settings.json'), JSON.stringify({ cloudBaseUrl: 'http://127.0.0.1:18316', cloudUserId: 'profile-member' }));
+  await writeFile(path.join(settingsDirectory, 'cloud-auth.json'), JSON.stringify({
+    accessToken: 'profile-fixture', refreshToken: 'profile-fixture-refresh', deviceId: 'profile-device' }));
   const native = spawn(fixture, [test,
     '--ignored', '--nocapture'], { windowsHide: true, stdio: 'inherit', env: { ...process.env,
-    BROWSER_TEST_DEBUG_PORT: '9343', BROWSER_TEST_CHILD_DEBUG_PORT: '9344',
+    BROWSER_TEST_IDENTIFIER: identifier, BROWSER_TEST_DEBUG_PORT: '9343', BROWSER_TEST_CHILD_DEBUG_PORT: '9344',
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments().join(' ') } });
   native.once('exit', code => { server.close(); process.exitCode = code ?? 1; });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { native.kill(); server.close(); });
@@ -263,6 +311,8 @@ if (action === 'start') {
         touchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches })));
     } else if (action === 'fullscreen') {
       await verifyInspectorFullscreen(page, context.pages().find(page => page.url().includes(':18316/')));
+    } else if (action === 'profile-access') {
+      await verifyProfileAccess(page);
     } else if (action === 'user-agents') {
       await verifyUserAgents(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'device-cycle') {

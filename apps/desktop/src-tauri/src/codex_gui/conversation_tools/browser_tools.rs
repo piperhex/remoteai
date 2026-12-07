@@ -48,8 +48,11 @@ pub(super) async fn execute(app: AppHandle, params: Value) -> Result<Value> {
         _ => return Err(Error::Invalid),
     };
     validate_caller(&params, &request.thread_id)?;
-    // Extension installation is an explicit user-facing management operation, never a page tool.
-    if matches!(request.action, Action::Extensions { .. }) {
+    // Host settings and extension management belong to the browser UI.
+    if matches!(
+        request.action,
+        Action::Extensions { .. } | Action::Reference { .. } | Action::UserAgents { .. }
+    ) {
         return Err(Error::Invalid);
     }
     let screenshot = matches!(request.action, Action::Screenshot);
