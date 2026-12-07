@@ -43,6 +43,7 @@ export function DashboardTopbar(props: DashboardTopbarProps) {
           <Dropdown key={group} trigger={["click"]} placement="bottomLeft"
             {...(group === "view" && { open: viewOpen, onOpenChange: setViewOpen })}
             overlayClassName="window-menu-dropdown" menu={{
+              rootClassName: "window-menu-popup",
               items: group === "view" ? viewItems : menuItems[group],
               selectable: group === "view", multiple: group === "view",
               selectedKeys: group === "view" ? [`navigation-style-${navigationStyle}`] : undefined,

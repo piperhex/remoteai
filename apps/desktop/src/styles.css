@@ -54,6 +54,12 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
 .sidebar-navigation-shell main { grid-column: 2; grid-row: 3; }
 .window-titlebar { position: relative; z-index: 1000; min-width: 0; height: var(--window-titlebar-height); display: flex; align-items: stretch; color: #1f2c24; background: #f5fafc; border-bottom: 1px solid #d7e2e5; user-select: none; }
 .window-menu-bar { min-width: 0; flex: 0 0 auto; display: flex; align-items: stretch; font-size: 13px; }
+.window-menu-bar,
+.window-menu-popup {
+  -webkit-user-select: none;
+  user-select: none;
+  caret-color: transparent;
+}
 .sidebar-navigation-shell .window-menu-bar { padding-left: 12px; }
 .window-menu-trigger { min-width: 52px; height: 26px; align-self: center; padding: 0 11px; border: 0; border-radius: 9px; display: grid; place-items: center; color: #253129; background: transparent; cursor: default; font-size: inherit; line-height: 1; white-space: nowrap; }
 .window-menu-trigger:first-child { padding-left: 6px; }
