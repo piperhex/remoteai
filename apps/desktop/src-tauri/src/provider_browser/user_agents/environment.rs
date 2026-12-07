@@ -52,7 +52,7 @@ fn endpoint(input: &str) -> Result<url::Url> {
         || !matches!(url.path(), "" | "/")
         || url.query().is_some()
         || url.fragment().is_some()
-        || !url.port_or_known_default().is_some_and(|p| p > 0)
+        || matches!(url.port_or_known_default(), None | Some(0))
         || url.host().is_none()
     {
         return Err(BrowserError::Invalid);
