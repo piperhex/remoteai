@@ -352,6 +352,54 @@ test('renders provider, concurrent and average usage independently in the deskto
 });
 
 for (const mode of ['local', 'remote'] as const) {
+  test(`menu and shortcut control the same pet switch in ${mode} mode`, async ({ page, context }) => {
+    test.slow();
+    await context.addInitScript(installPetWindowFixture);
+    await mockTasks(page, mode);
+    await page.goto('/e2e/task-pet-harness.html?' + mode, { waitUntil: 'domcontentloaded' });
+    if (mode === 'remote') await expect(page.locator('.gui-remote-workspace')).toBeVisible();
+    await openSettings(page);
+    const toggle = page.getByRole('switch', { name: '显示宠物' });
+    const shortcut = () => page.evaluate(() => {
+      const events = new BroadcastChannel('task-pet-window-fixture');
+      events.postMessage({ target: 'main', event: 'task-pet-toggle-visibility' });
+      events.close();
+    });
+    await expect(toggle).not.toBeChecked();
+    await shortcut();
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => page.evaluate(() => window.petWindowFixture.open)).toBe(true);
+    const pet = await context.newPage();
+    await pet.setViewportSize({ width: 240, height: 412 });
+    await pet.goto('/task-pet.html#task-pet');
+    const portrait = pet.locator('.companion-pet-trigger');
+    const hide = pet.getByRole('menuitem', { name: '隐藏', exact: true });
+    if (mode === 'remote') {
+      await expect(portrait).toBeVisible();
+      const bounds = (await portrait.boundingBox())!;
+      const touch = await context.newCDPSession(pet);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
+        touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }] });
+      await expect(hide).toBeVisible();
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await portrait.click({ button: 'right' });
+    }
+    await expect(hide).toBeVisible();
+    await pet.screenshot({ path: resolve(screenshots, `desktop-${mode}-hide-menu.png`), omitBackground: true });
+    await hide.click();
+    await expect(toggle).not.toBeChecked();
+    await expect.poll(() => page.evaluate(() => window.petWindowFixture.open)).toBe(false);
+    await page.reload();
+    await openSettings(page);
+    await expect(toggle).not.toBeChecked();
+    await page.locator('.settings-card:visible').screenshot({ path: resolve(screenshots, `desktop-${mode}-hidden.png`) });
+    await shortcut();
+    await expect(toggle).toBeChecked();
+    await shortcut();
+    await expect(toggle).not.toBeChecked();
+  });
+
   test(`sends a completed ${mode} task suggestion from the pet without opening the task`, async ({ page, context }) => {
     test.slow();
     await context.addInitScript(installPetWindowFixture);

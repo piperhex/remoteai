@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Button, Checkbox, Modal } from 'antd';
-import { shortcutLabel, type ShortcutError, type ShortcutSetting } from '../../api/keyboardShortcuts';
+import { shortcutLabel, shortcutTitleKey, type ShortcutError, type ShortcutSetting } from '../../api/keyboardShortcuts';
 import type { Translate } from '../../i18n';
 import styles from './KeyboardShortcuts.module.less';
 
@@ -27,7 +27,7 @@ export function KeyboardShortcutEditor({ setting, saving, error, onSave, onClose
   const shortcut = [...MODIFIERS.filter(modifier => modifiers.includes(modifier)), key].join('+');
   const valid = !!key && modifiers.some(modifier => modifier !== 'Shift');
   const save = async () => { if (await onSave(shortcut)) onClose(); };
-  return <Modal open width={400} title={t(`settings.shortcuts.${setting.action}`)}
+  return <Modal open width={400} title={t(shortcutTitleKey(setting.action))}
     onCancel={saving ? undefined : onClose} closable={!saving} maskClosable={!saving}
     footer={<>
       <Button disabled={saving} onClick={onClose}>{t('settings.shortcuts.cancel')}</Button>

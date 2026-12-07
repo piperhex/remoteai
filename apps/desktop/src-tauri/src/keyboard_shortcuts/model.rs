@@ -15,15 +15,17 @@ pub(crate) enum Action {
     OpenSettings,
     OpenTokenUsage,
     ToggleFloatingBubble,
+    ToggleCompanionPet,
 }
 
 impl Action {
-    pub(super) const ALL: [Self; 5] = [
+    pub(super) const ALL: [Self; 6] = [
         Self::Screenshot,
         Self::ShowMainWindow,
         Self::OpenSettings,
         Self::OpenTokenUsage,
         Self::ToggleFloatingBubble,
+        Self::ToggleCompanionPet,
     ];
 
     pub(super) fn supported(self) -> bool {
