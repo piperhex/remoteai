@@ -26,6 +26,7 @@ fn optional_window_lifecycle() {
         .invoke_handler(tauri::generate_handler![
             super::focus_task_pet_main,
             super::resize_task_pet_window,
+            super::set_task_pet_hit_region,
             super::drag_task_pet_window
         ])
         .setup(move |app| {
@@ -74,6 +75,7 @@ async fn exercise(app: &AppHandle) -> Result<(), &'static str> {
     }
     resize_task_pet_window(pet.clone(), true, Some(250), Some(true)).await?;
     assert_window_dimensions(&pet, Some(250), true)?;
+    verify_empty_panel_region(app, &pet).await?;
     verify_click(app, &main, &pet).await?;
     resize_task_pet_window(pet.clone(), false, Some(100), Some(false)).await?;
     assert_window_dimensions(&pet, Some(100), false)?;
@@ -88,6 +90,69 @@ async fn exercise(app: &AppHandle) -> Result<(), &'static str> {
     set_task_pet_open(main.clone(), false, None, None).await?;
     set_task_pet_open(main, false, None, None).await?;
     Ok(())
+}
+
+async fn verify_empty_panel_region(
+    app: &AppHandle,
+    pet: &WebviewWindow,
+) -> Result<(), &'static str> {
+    let (send, measured) = tokio::sync::oneshot::channel();
+    app.once("pet-test-panel", move |event| {
+        let _ = send.send(event.payload().to_owned());
+    });
+    app.emit_to(
+        LABEL,
+        "task-pet-state",
+        serde_json::json!({"items": [], "language":"en"}),
+    )
+    .map_err(window_error)?;
+    pet.eval(r#"(() => {
+      const measure = () => {
+        const button = document.querySelector('.companion-pet-trigger');
+        if (!button?.querySelector('[data-status="idle"]')) return requestAnimationFrame(measure);
+        const panel = document.querySelector('.companion-pet-panel');
+        if (!panel) { button.click(); return requestAnimationFrame(measure); }
+        if (!document.documentElement.hasAttribute('data-pet-panel-below')) return requestAnimationFrame(measure);
+        const {left, top, width, bottom} = panel.getBoundingClientRect();
+        const below = document.documentElement.dataset.petPanelBelow === 'true';
+        const points = [left + width / 2, top + 5, below ? bottom + 16 : top - 16];
+        window.__TAURI_INTERNALS__.invoke('plugin:event|emit', {
+          event: 'pet-test-panel', payload: points.map(n => Math.round(n * devicePixelRatio))
+        });
+      };
+      measure();
+    })()"#).map_err(window_error)?;
+    let points = tokio::time::timeout(Duration::from_secs(10), measured)
+        .await
+        .map_err(|_| "panel measurement timed out")?
+        .map_err(|_| "missing panel measurement")?;
+    let [x, inside, outside] = serde_json::from_str::<[i32; 3]>(&points).map_err(window_error)?;
+    let hwnd = pet.hwnd().map_err(window_error)?.0 as isize;
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while !panel_region_matches(hwnd, x, inside, outside) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .map_err(|_| "empty list or transparent space has the wrong native hit region")?;
+    pet.eval("document.querySelector('.companion-pet-panel header button').click()")
+        .map_err(window_error)
+}
+
+fn panel_region_matches(hwnd: isize, x: i32, inside: i32, outside: i32) -> bool {
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateRectRgn, DeleteObject, GetWindowRgn, PtInRegion,
+    };
+    // SAFETY: GetWindowRgn copies the HWND region into the caller-owned test region.
+    unsafe {
+        let region = CreateRectRgn(0, 0, 0, 0);
+        assert!(!region.is_null());
+        let matched = GetWindowRgn(hwnd as _, region) > 0
+            && PtInRegion(region, x, inside) != 0
+            && PtInRegion(region, x, outside) == 0;
+        DeleteObject(region);
+        matched
+    }
 }
 
 fn attach_browser_tab(main: &Webview) -> tauri::Result<()> {
@@ -139,7 +204,8 @@ async fn verify_click(
         r#"(() => {
       const click = () => {
         const button = document.querySelector('.companion-pet-trigger');
-        if (!button) return requestAnimationFrame(click);
+        if (!button?.querySelector('[data-status="waiting"]')) return requestAnimationFrame(click);
+        if (document.querySelector('.companion-pet-panel')) return requestAnimationFrame(click);
         button.click();
       };
       click();

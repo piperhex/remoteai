@@ -20,7 +20,7 @@ function PetWindow() {
   const size = useCompanionPetSize();
   const showUsage = useCompanionPetUsageEnabled();
   const formatUsageAmount = useCurrencyFormatter();
-  const resize = usePetWindowLayout(size, showUsage);
+  const resize = usePetWindowLayout(size, showUsage, !!state);
   useApplicationFontSize();
   useEffect(() => {
     let active = true;

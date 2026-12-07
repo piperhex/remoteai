@@ -1,6 +1,6 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use tauri::{AppHandle, Runtime};
+use tauri::{AppHandle, Emitter, Runtime};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, Shortcut, ShortcutState};
 
 use super::{
@@ -43,6 +43,9 @@ impl<R: Runtime> Registry for DesktopRegistry<'_, R> {
 fn dispatch<R: Runtime>(app: AppHandle<R>, action: Action) {
     tauri::async_runtime::spawn(async move {
         let result = match action {
+            Action::ToggleCompanionPet => app
+                .emit_to("main", "task-pet-toggle-visibility", ())
+                .map_err(|error| error.to_string()),
             Action::OpenTokenUsage => crate::local_proxy::show_token_usage_window(app).await,
             Action::ToggleFloatingBubble => crate::floating_bubble::toggle_floating_bubble(app)
                 .await

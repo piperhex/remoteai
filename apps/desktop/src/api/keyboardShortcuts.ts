@@ -1,9 +1,11 @@
 import { invoke } from './backend';
 
 export const SHORTCUT_ACTIONS = [
-  'screenshot', 'showMainWindow', 'openSettings', 'openTokenUsage', 'toggleFloatingBubble',
+  'screenshot', 'showMainWindow', 'openSettings', 'openTokenUsage', 'toggleFloatingBubble', 'toggleCompanionPet',
 ] as const;
 export type ShortcutAction = typeof SHORTCUT_ACTIONS[number];
+export const shortcutTitleKey = (action: ShortcutAction) =>
+  action === 'toggleCompanionPet' ? 'companionPet.enabled' : `settings.shortcuts.${action}` as const;
 export type ShortcutError = 'invalid' | 'duplicate' | 'unavailable' | 'load' | 'save' | 'unsupported';
 export interface ShortcutSetting {
   action: ShortcutAction;

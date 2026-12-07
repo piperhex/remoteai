@@ -1,12 +1,7 @@
 //! Keep the WebView2 surface stationary when a panel opens. The HWND region controls
-//! painting and hit testing, so the reserved panel space is click-through when closed.
+//! painting and hit testing, so only the rendered pet and panel should receive input.
 use super::{dimensions, placement};
 use tauri::{LogicalSize, Manager, PhysicalPosition, PhysicalSize, Runtime, WebviewWindow};
-use windows_sys::Win32::{
-    Foundation::RECT,
-    Graphics::Gdi::{CreateRectRgn, DeleteObject, GetWindowRgnBox, SetWindowRgn, SIMPLEREGION},
-};
-
 const X: f64 = dimensions::PANEL_WIDTH - dimensions::STATUS_MIN_WIDTH;
 const Y: f64 = dimensions::PANEL_HEIGHT;
 type Point = PhysicalPosition<i32>;
@@ -41,7 +36,6 @@ pub(super) fn place<R: Runtime>(
 pub(super) fn update<R: Runtime>(
     window: &WebviewWindow<R>,
     compact: LogicalSize<f64>,
-    expanded: bool,
 ) -> tauri::Result<super::PanelLayout> {
     let scale = window.scale_factor()?;
     let inset = inset(scale);
@@ -81,91 +75,5 @@ pub(super) fn update<R: Runtime>(
             available: f64::from(above.max(below).max(0)) / scale,
         }
     });
-    let rect = visible_rect(compact, inset, expanded.then_some(&layout), extra);
-    clip(window, rect)?;
     Ok(layout)
-}
-
-fn visible_rect(
-    compact: Size,
-    inset: Size,
-    panel: Option<&super::PanelLayout>,
-    extra: i32,
-) -> [i32; 4] {
-    let mut rect = [
-        inset.width as i32,
-        inset.height as i32,
-        (inset.width + compact.width) as i32,
-        (inset.height + compact.height) as i32,
-    ];
-    if let Some(layout) = panel {
-        if layout.below {
-            rect[3] += inset.height as i32;
-        } else {
-            rect[1] -= inset.height as i32;
-        }
-        if layout.align_left {
-            rect[2] += extra;
-        } else {
-            rect[0] -= extra;
-        }
-    }
-    rect
-}
-
-fn clip<R: Runtime>(
-    window: &WebviewWindow<R>,
-    [left, top, right, bottom]: [i32; 4],
-) -> tauri::Result<()> {
-    let hwnd = window.hwnd()?.0;
-    // SAFETY: SetWindowRgn takes ownership on success. On failure we still own the HRGN.
-    unsafe {
-        let mut current = RECT::default();
-        if GetWindowRgnBox(hwnd, &mut current) == SIMPLEREGION
-            && [current.left, current.top, current.right, current.bottom]
-                == [left, top, right, bottom]
-        {
-            return Ok(());
-        }
-        let region = CreateRectRgn(left, top, right, bottom);
-        if region.is_null() {
-            return Err(std::io::Error::last_os_error().into());
-        }
-        if SetWindowRgn(hwnd, region, 1) == 0 {
-            let error = std::io::Error::last_os_error();
-            DeleteObject(region);
-            return Err(error.into());
-        }
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn panels_extend_the_hit_region_while_the_pet_stays_in_its_compact_rectangle() {
-        let compact = Size::new(210, 346);
-        let inset = inset(1.0);
-        assert_eq!(frame(compact, inset), Size::new(594, 842));
-        assert_eq!(
-            visible_rect(compact, inset, None, 118),
-            [192, 248, 402, 594]
-        );
-        let above = super::super::PanelLayout::default();
-        assert_eq!(
-            visible_rect(compact, inset, Some(&above), 118),
-            [74, 0, 402, 594]
-        );
-        let below = super::super::PanelLayout {
-            below: true,
-            align_left: true,
-            ..above
-        };
-        assert_eq!(
-            visible_rect(compact, inset, Some(&below), 118),
-            [192, 248, 520, 842]
-        );
-    }
 }

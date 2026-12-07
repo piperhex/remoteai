@@ -20,12 +20,12 @@ for (const width of [1280, 390]) {
     await page.goto('/e2e/keyboard-shortcuts-harness.html', { waitUntil: 'domcontentloaded' });
     // The first visit compiles the desktop dependency graph on a cold Vite server.
     await expect(row(page, '截屏')).toContainText('Alt + Shift + S', { timeout: 60_000 });
-    await expect(page.getByText('未设置', { exact: true })).toHaveCount(4);
-    await choose(page, '打开设置', ['Ctrl', 'Alt'], 'KeyP');
+    await expect(page.getByText('未设置', { exact: true })).toHaveCount(5);
+    await choose(page, '显示宠物', ['Ctrl', 'Alt'], 'KeyP');
     await expect(page.getByRole('dialog')).toHaveCount(0);
-    await expect(row(page, '打开设置')).toContainText('Ctrl + Alt + P');
+    await expect(row(page, '显示宠物')).toContainText('Ctrl + Alt + P');
     await page.reload();
-    await expect(row(page, '打开设置')).toContainText('Ctrl + Alt + P');
+    await expect(row(page, '显示宠物')).toContainText('Ctrl + Alt + P');
     await choose(page, '截屏', ['Ctrl', 'Alt'], 'KeyP');
     await expect(page.getByRole('dialog')).toContainText('这个组合键已用于其他操作，请换一个。');
     await expect(row(page, '截屏')).toContainText('Alt + Shift + S');

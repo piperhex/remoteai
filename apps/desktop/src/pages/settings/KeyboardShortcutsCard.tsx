@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Button } from 'antd';
 import { Keyboard } from 'lucide-react';
 import { isDesktopApp } from '../../api/backend';
-import { DEFAULT_SCREENSHOT_SHORTCUT, shortcutLabel, type ShortcutSetting } from '../../api/keyboardShortcuts';
+import { DEFAULT_SCREENSHOT_SHORTCUT, shortcutLabel, shortcutTitleKey, type ShortcutSetting }
+  from '../../api/keyboardShortcuts';
 import { useKeyboardShortcuts } from '../../hooks/useKeyboardShortcuts';
 import type { Translate } from '../../i18n';
 import { KeyboardShortcutEditor } from './KeyboardShortcutEditor';
@@ -19,7 +20,7 @@ function DesktopShortcuts({ t }: { t: Translate }) {
       {!loading && !settings.length && <Button onClick={() => void load()}>{t('settings.shortcuts.retry')}</Button>}
       {settings.map(setting => <div key={setting.action} className={styles.row}>
         <div className={styles.copy}>
-          <h3>{t(`settings.shortcuts.${setting.action}`)}</h3>
+          <h3>{t(shortcutTitleKey(setting.action))}</h3>
           {setting.action === 'screenshot' && <p>{t('settings.shortcuts.screenshotHint')}</p>}
           <p>{setting.supported ? shortcutLabel(setting.shortcut) || t('settings.shortcuts.unassigned')
             : t('settings.shortcuts.error.unsupported')}</p>

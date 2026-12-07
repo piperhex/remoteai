@@ -351,7 +351,71 @@ test('renders provider, concurrent and average usage independently in the deskto
   await pet.close();
 });
 
+async function loadedPetArtwork(pet: Page) {
+  const portrait = pet.locator('.companion-pet-sprite[data-appearance="builtin"]');
+  await expect(portrait).toBeVisible();
+  return portrait.evaluate(async element => {
+    const bitmap = new Image();
+    bitmap.src = getComputedStyle(element).backgroundImage.slice(5, -2);
+    await bitmap.decode();
+    return bitmap.src;
+  });
+}
+
 for (const mode of ['local', 'remote'] as const) {
+  test(`menu and shortcut control the same pet switch in ${mode} mode`, async ({ page, context }) => {
+    test.slow();
+    await context.addInitScript(installPetWindowFixture);
+    await mockTasks(page, mode);
+    await page.goto('/e2e/task-pet-harness.html?' + mode, { waitUntil: 'domcontentloaded' });
+    if (mode === 'remote') await expect(page.locator('.gui-remote-workspace')).toBeVisible();
+    await openSettings(page);
+    const toggle = page.getByRole('switch', { name: '显示宠物' });
+    const shortcut = () => page.evaluate(() => {
+      const events = new BroadcastChannel('task-pet-window-fixture');
+      events.postMessage({ target: 'main', event: 'task-pet-toggle-visibility' });
+      events.close();
+    });
+    await expect(toggle).not.toBeChecked();
+    await shortcut();
+    await expect(toggle).toBeChecked();
+    await expect.poll(() => page.evaluate(() => window.petWindowFixture.open)).toBe(true);
+    const dataCard = page.getByRole('switch', { name: '数据卡片', exact: true });
+    if (mode === 'local') await dataCard.click();
+    const pet = await context.newPage();
+    await pet.setViewportSize({ width: 240, height: 412 });
+    await pet.goto('/task-pet.html#task-pet');
+    const portrait = pet.locator('.companion-pet-trigger');
+    const showPet = pet.getByRole('menuitemcheckbox', { name: '显示宠物', exact: true });
+    if (mode === 'remote') {
+      await expect(portrait).toBeVisible();
+      const bounds = (await portrait.boundingBox())!;
+      const touch = await context.newCDPSession(pet);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
+        touchPoints: [{ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }] });
+      await expect(showPet).toBeVisible();
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    } else {
+      await portrait.click({ button: 'right' });
+    }
+    await expect(showPet).toBeChecked();
+    await expect(pet.getByRole('menuitemcheckbox', { name: '数据卡片' })).toBeChecked({ checked: mode === 'remote' });
+    await loadedPetArtwork(pet);
+    await pet.screenshot({ path: resolve(screenshots, `desktop-${mode}-visibility-menu.png`), omitBackground: true });
+    await showPet.click();
+    await expect(toggle).not.toBeChecked();
+    await expect.poll(() => page.evaluate(() => window.petWindowFixture.open)).toBe(false);
+    await page.reload();
+    await openSettings(page);
+    await expect(toggle).not.toBeChecked();
+    await page.locator('.settings-card:visible').screenshot({ path: resolve(screenshots, `desktop-${mode}-hidden.png`) });
+    await shortcut();
+    await expect(toggle).toBeChecked();
+    await expect(dataCard).toBeChecked({ checked: mode === 'remote' });
+    await shortcut();
+    await expect(toggle).not.toBeChecked();
+  });
+
   test(`sends a completed ${mode} task suggestion from the pet without opening the task`, async ({ page, context }) => {
     test.slow();
     await context.addInitScript(installPetWindowFixture);
@@ -414,14 +478,7 @@ for (const mode of ['local', 'remote'] as const) {
     await verifyPetSize(page, pet, mode);
     await verifyBuiltinAppearances(page, pet, mode);
     await verifyUsage(page, pet, mode);
-    const portrait = pet.locator('.companion-pet-sprite[data-appearance="builtin"]');
-    await expect(portrait).toBeVisible();
-    const artworkUrl = await portrait.evaluate(async element => {
-      const bitmap = new Image();
-      bitmap.src = getComputedStyle(element).backgroundImage.slice(5, -2);
-      await bitmap.decode();
-      return bitmap.src;
-    });
+    const artworkUrl = await loadedPetArtwork(pet);
     expect(coldRequests).not.toContain(artworkUrl);
     await pet.screenshot({ path: resolve(screenshots, `desktop-${mode}-pet.png`), omitBackground: true });
     await trigger.click();

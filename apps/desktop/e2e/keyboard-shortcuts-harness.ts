@@ -1,6 +1,6 @@
 import { mockIPC } from '@tauri-apps/api/mocks';
 
-const actions = ['screenshot', 'showMainWindow', 'openSettings', 'openTokenUsage', 'toggleFloatingBubble'];
+const actions = ['screenshot', 'showMainWindow', 'openSettings', 'openTokenUsage', 'toggleFloatingBubble', 'toggleCompanionPet'];
 const saved = localStorage.getItem('shortcut-test-bindings');
 let settings: { action: string; shortcut: string | null; active: boolean; supported: boolean; error: null }[] = saved
   ? JSON.parse(saved) : actions.map(action => ({ action, shortcut: action === 'screenshot' ? 'Alt+Shift+KeyS' : null,
