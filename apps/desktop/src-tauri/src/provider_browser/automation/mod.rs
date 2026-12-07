@@ -79,8 +79,8 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
 /// All native work is scheduled off the UI thread; each tab has an independent operation lock.
 pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
     request.validate()?;
-    if let Action::UserAgents { selected } = request.action {
-        return super::user_agents::execute(app, selected)
+    if let Action::UserAgents { selected, cached } = request.action {
+        return super::user_agents::execute(app, selected, cached)
             .await
             .map_err(|_| Error::Unavailable);
     }

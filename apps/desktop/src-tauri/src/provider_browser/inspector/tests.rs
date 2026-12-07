@@ -94,6 +94,7 @@ fn opens_inspector_browser() {
         );
     tauri::Builder::default()
         .any_thread()
+        .manage(crate::codex_gui::web::WebEventState::default())
         .plugin(tauri_plugin_opener::init())
         .on_page_load(crate::provider_browser::handle_page_load)
         .invoke_handler(tauri::generate_handler![

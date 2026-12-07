@@ -14,6 +14,8 @@ pub(crate) enum Action {
     },
     UserAgents {
         selected: Option<String>,
+        #[serde(default)]
+        cached: bool,
     },
     Extensions {
         request: crate::provider_browser::extensions::Request,

@@ -44,7 +44,14 @@ pub(super) fn identity(app: &AppHandle) -> Result<Identity> {
     catalog::load(app).map(|(_, cache)| cache.identity())
 }
 
-pub(super) fn apply(view: &Webview) -> Result<()> {
+pub(super) fn configure_new(view: &Webview) -> Result<()> {
+    if identity(view.app_handle())? == Identity::System {
+        return Ok(());
+    }
+    apply(view)
+}
+
+fn apply(view: &Webview) -> Result<()> {
     #[cfg(windows)]
     return super::inspector::windows::refresh_identity(view);
     #[cfg(not(windows))]
@@ -70,15 +77,19 @@ fn apply_to_tabs(app: &AppHandle) -> Result<()> {
     result
 }
 
-pub(super) async fn execute(app: AppHandle, selected: Option<String>) -> Result<Value> {
+pub(super) async fn execute(
+    app: AppHandle,
+    selected: Option<String>,
+    cached: bool,
+) -> Result<Value> {
     static SETTINGS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = SETTINGS.lock().await;
-    tauri::async_runtime::spawn_blocking(move || update(&app, selected.as_deref()))
+    tauri::async_runtime::spawn_blocking(move || update(&app, selected.as_deref(), cached))
         .await
         .map_err(|_| BrowserError::Unavailable)?
 }
 
-fn update(app: &AppHandle, selected: Option<&str>) -> Result<Value> {
+fn update(app: &AppHandle, selected: Option<&str>, cached: bool) -> Result<Value> {
     let (path, mut cache) = catalog::load(app)?;
     let previous = cache.clone();
     let offline = match selected {
@@ -86,6 +97,7 @@ fn update(app: &AppHandle, selected: Option<&str>) -> Result<Value> {
             cache.select(id)?;
             false
         }
+        None if cached => return Ok(reply(&cache, false)),
         None => !cache.refresh(),
     };
     let save = |value: &catalog::Cache| {
@@ -102,10 +114,21 @@ fn update(app: &AppHandle, selected: Option<&str>) -> Result<Value> {
         apply_to_tabs(app)?;
         return Err(BrowserError::Unavailable);
     }
+    if cache != previous {
+        crate::codex_gui::web::publish(
+            app,
+            "codex-gui-event",
+            json!({"method":"browser/profileChanged","params":{}}),
+        );
+    }
+    Ok(reply(&cache, offline))
+}
+
+fn reply(cache: &catalog::Cache, offline: bool) -> Value {
     let profiles: Vec<_> = cache
         .profiles
         .iter()
         .map(|p| json!({"id":p.id,"name":p.name}))
         .collect();
-    Ok(json!({"userAgents":{"selected":cache.selected,"offline":offline,"profiles":profiles}}))
+    json!({"userAgents":{"selected":cache.selected,"offline":offline,"profiles":profiles}})
 }

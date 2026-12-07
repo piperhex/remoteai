@@ -3,8 +3,12 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, io::Read, path::PathBuf, time::Duration};
 use tauri::{AppHandle, Manager};
 
-#[derive(Clone, Deserialize, Serialize)]
+const CACHE_VERSION: u8 = 1;
+
+#[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub(super) struct Cache {
+    #[serde(default)]
+    version: u8,
     base: String,
     pub selected: String,
     pub profiles: Vec<Profile>,
@@ -17,13 +21,13 @@ fn valid(profiles: &[Profile]) -> bool {
 
 impl Cache {
     pub fn identity(&self) -> Identity {
-        if self.selected == SYSTEM {
-            return Identity::System;
+        if self.selected == CHROME {
+            return Identity::Chrome;
         }
         self.profiles
             .iter()
             .find(|p| p.id == self.selected)
-            .map_or(Identity::Chrome, |p| Identity::Custom {
+            .map_or(Identity::System, |p| Identity::Custom {
                 desktop: p.desktop.clone(),
                 mobile: p.mobile.clone(),
             })
@@ -40,10 +44,18 @@ impl Cache {
             return false;
         };
         self.profiles = profiles;
-        if self.selected != SYSTEM && !self.profiles.iter().any(|p| p.id == self.selected) {
-            self.selected = CHROME.into();
-        }
+        self.normalize();
         true
+    }
+
+    fn normalize(&mut self) {
+        // Legacy caches wrote Chrome even when the user had never chosen a profile.
+        if (self.version == 0 && self.selected == CHROME)
+            || (self.selected != CHROME && !self.profiles.iter().any(|p| p.id == self.selected))
+        {
+            self.selected = SYSTEM.into();
+        }
+        self.version = CACHE_VERSION;
     }
 }
 
@@ -63,15 +75,20 @@ pub(super) fn load(app: &AppHandle) -> Result<(PathBuf, Cache)> {
     let cache = match std::fs::read(&path) {
         Ok(bytes) => serde_json::from_slice::<Cache>(&bytes)
             .ok()
-            .filter(|c| c.base == base && valid(&c.profiles)),
+            .filter(|c| c.version <= CACHE_VERSION && c.base == base && valid(&c.profiles))
+            .map(|mut c| {
+                c.normalize();
+                c
+            }),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(BrowserError::Unavailable),
     };
     Ok((
         path,
         cache.unwrap_or_else(|| Cache {
+            version: CACHE_VERSION,
             base,
-            selected: CHROME.into(),
+            selected: SYSTEM.into(),
             profiles: vec![],
         }),
     ))
@@ -107,4 +124,31 @@ fn fetch(base: &str) -> Result<Vec<Profile>> {
         return Err(BrowserError::Invalid);
     }
     Ok(result.profiles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn legacy_default_deleted_pairs_and_explicit_chrome() {
+        let id = "10000000-1111-4111-8111-111111111111";
+        let mut cache: Cache = serde_json::from_value(serde_json::json!({
+            "base":"https://example.test", "selected":"chrome",
+            "profiles":[{"id":id,"name":"QA","desktop":"Desktop/1","mobile":"Mobile/1"}]
+        }))
+        .unwrap();
+        cache.normalize();
+        assert!(cache.identity() == Identity::System);
+        cache.select(CHROME).unwrap();
+        cache.normalize();
+        assert!(cache.identity() == Identity::Chrome);
+        cache.version = 0;
+        cache.select(id).unwrap();
+        cache.normalize();
+        assert_eq!(cache.selected, id);
+        cache.profiles.clear();
+        cache.normalize();
+        assert_eq!(cache.selected, SYSTEM);
+    }
 }
