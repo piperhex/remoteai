@@ -1,0 +1,7 @@
+@import (reference) '../../../../../shared/chat/threadScrollbar.less';
+
+.scroll {
+  .thread-scrollbar(var(--muted));
+  overflow-y: auto;
+  > button, > div { flex-shrink: 0; }
+}

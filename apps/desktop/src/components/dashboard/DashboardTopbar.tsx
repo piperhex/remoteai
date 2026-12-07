@@ -1,6 +1,8 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Dropdown } from "antd";
-import { Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
+import { discoveryTools, isDiscoveryTool } from "../../pages/discovery/tools";
+import type { DiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
 import { WindowControls } from "../WindowControls";
 import type { NavigationStyle } from "../../hooks/useNavigationStyle";
 import type { Translate } from "../../i18n";
@@ -8,6 +10,7 @@ import type { DashboardMenuItems } from "./dashboardMenuItems";
 
 interface DashboardTopbarProps {
   menuItems: DashboardMenuItems;
+  pins: DiscoveryPins;
   nativeWindowControls: boolean;
   navigationStyle: NavigationStyle;
   onMenuAction: (action: string) => void;
@@ -22,6 +25,15 @@ const MENU_GROUPS = ["file", "view", "navigate", "tools", "cloud", "help"] as co
 
 export function DashboardTopbar(props: DashboardTopbarProps) {
   const { menuItems, nativeWindowControls, navigationStyle, onMenuAction, onSearch, onWindowError, t, tools } = props;
+  const [viewOpen, setViewOpen] = useState(false);
+  const viewItems = [...(menuItems.view ?? []), {
+    key: 'sidebar-tools', label: t('discovery.sidebarTools'),
+    children: discoveryTools.map(tool => {
+      const checked = props.pins.pinned.includes(tool.page);
+      return { key: tool.page, label: tool.label(t), role: 'menuitemcheckbox', 'aria-checked': checked,
+        icon: <Check size={15} aria-hidden="true" style={{ visibility: checked ? 'visible' : 'hidden' }} /> };
+    }),
+  }];
   const searchLabel = `${t("menuSearch.label")} (${t("menuSearch.shortcut")})`;
   return (
     <header className={`window-titlebar${nativeWindowControls ? "" : " window-titlebar-content"}`}>
@@ -29,10 +41,16 @@ export function DashboardTopbar(props: DashboardTopbarProps) {
         {props.sidebarToggle}
         {MENU_GROUPS.map((group) => (
           <Dropdown key={group} trigger={["click"]} placement="bottomLeft"
+            {...(group === "view" && { open: viewOpen, onOpenChange: setViewOpen })}
             overlayClassName="window-menu-dropdown" menu={{
-              items: menuItems[group],
+              items: group === "view" ? viewItems : menuItems[group],
+              selectable: group === "view", multiple: group === "view",
               selectedKeys: group === "view" ? [`navigation-style-${navigationStyle}`] : undefined,
-              onClick: ({ key }) => onMenuAction(key),
+              onClick: ({ key }) => {
+                if (group === "view" && isDiscoveryTool(key)) return props.pins.toggle(key);
+                setViewOpen(false);
+                onMenuAction(key);
+              },
             }}>
             <button type="button" className="window-menu-trigger">{t(`windowMenu.${group}`)}</button>
           </Dropdown>

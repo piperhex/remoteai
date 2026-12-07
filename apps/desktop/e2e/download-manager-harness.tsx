@@ -116,7 +116,7 @@ function Harness() {
     style={{ display: 'flex', minHeight: '100vh' }}>
     <aside style={{ width: collapsed ? 64 : 220, padding: collapsed ? 0 : 16,
       borderRight: '1px solid var(--line)' }}>
-      <DashboardNavigation variant="sidebar" page={page} onPageChange={setPage}
+      <DashboardNavigation variant="sidebar" page={page} onPageChange={setPage} pinned={['logDiagnostics']}
         collapsed={collapsed} downloadOwner={authenticatedDownloadOwner({ ...auth, userId: owner })}
         t={(key, values) => translate('zh', key, values)} />
     </aside><main style={{ flex: 1, minWidth: 0 }}>

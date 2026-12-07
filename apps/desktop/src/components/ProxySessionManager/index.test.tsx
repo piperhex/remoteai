@@ -50,7 +50,7 @@ function Fixture() {
   const [page, setPage] = useState<DashboardPage>("accounts");
   const [activeTab, setActiveTab] = useState<LogDiagnosticsTab>("errorLogs");
   return <ConfigProvider theme={{ token: { motion: false } }}>
-    <DashboardNavigation page={page} onPageChange={setPage} t={translate} variant="sidebar" />
+    <DashboardNavigation page={page} onPageChange={setPage} t={translate} variant="sidebar" pinned={["logDiagnostics"]} />
     {page === "logDiagnostics" && <LogDiagnosticsPage activeTab={activeTab}
       onTabChange={setActiveTab} language="zh" t={translate}
       onExportLogs={exportLogs} exportingLogs={false} />}

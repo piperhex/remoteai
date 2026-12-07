@@ -1,8 +1,6 @@
 import {
   BarChart3,
-  Cable,
-  Monitor,
-  Bot,
+  Compass,
   Download,
   FolderOpen,
   PackageOpen,
@@ -10,19 +8,19 @@ import {
   SquareTerminal,
   Settings,
   ShieldCheck,
-  Server,
   UserRound,
   MessagesSquare,
   Globe,
+  type LucideIcon,
 } from "lucide-react";
-import type { Translate } from "../../i18n";
-import { LogDiagnosticsIcon } from "./LogDiagnosticsIcon";
+import type { Translate, TranslationKey } from "../../i18n";
+import { discoveryTools, isDiscoveryTool, type DiscoveryTool } from "../../pages/discovery/tools";
+import styles from "./DashboardNavigation.module.less";
 import { DownloadNavigationIcon } from "../../downloads/DownloadNavigationIcon";
 import { LoungeIcon } from "../../../../../shared/lounge/LoungeIcon";
 import { displayText } from "../../../../../shared/localization/messages";
 import { marketText } from "../../../../../shared/provider-market/i18n";
 import { guiLanguage } from "../../../../../shared/localization/uiText";
-import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 
 export type DashboardPage =
   | "accounts"
@@ -31,16 +29,13 @@ export type DashboardPage =
   | "tokens"
   | "dreamSkin"
   | "skills"
-  | "coze"
+  | "discovery"
+  | DiscoveryTool
   | "sessions"
   | "systemPrompts"
   | "settings"
   | "codexConfig"
-  | "logDiagnostics"
   | "downloads"
-  | "portMappings"
-  | "remoteDesktop"
-  | "ssh"
   | "lounge"
   | "browser"
   | "totp"
@@ -59,9 +54,12 @@ interface DashboardNavigationProps {
   loungeAvailable?: boolean;
   onPageChange: (page: DashboardPage) => void;
   page: DashboardPage;
+  pinned?: readonly DiscoveryTool[];
   t: Translate;
   variant?: "top" | "sidebar" | "toolbox";
 }
+
+type NavigationItem = { page: DashboardPage; icon: LucideIcon } & ({ label: string } | { labelKey: TranslationKey });
 
 const BROWSER_ITEM = { page: "browser", icon: Globe,
   get label() { return marketText(guiLanguage())('market.browserNavigation'); } } as const;
@@ -73,15 +71,9 @@ const NAVIGATION_ITEMS = [
   { page: "sessions", icon: FolderOpen, labelKey: "nav.sessions" },
 ] as const;
 
-const LOG_DIAGNOSTICS_ITEM = {
-  page: "logDiagnostics", icon: LogDiagnosticsIcon, labelKey: "logDiagnostics.title",
-} as const;
+const DISCOVERY_ITEM = { page: "discovery", icon: Compass,
+  get label() { return displayText("client.discovery.title"); } } as const;
 const DOWNLOADS_ITEM = { page: "downloads", icon: Download, labelKey: "downloads.title" } as const;
-const REMOTE_DESKTOP_ITEM = { page: "remoteDesktop", icon: Monitor,
-  get label() { return displayText('client.remoteDesktop.remoteDesktop'); } } as const;
-const PORT_MAPPINGS_ITEM = { page: "portMappings", icon: Cable,
-  get label() { return displayText('client.portForwarding.portMapping'); } } as const;
-const SSH_ITEM = { page: "ssh", icon: Server, get label() { return displayText('client.discovery.ssh'); } } as const;
 const LOUNGE_ITEM = { page: "lounge", icon: MessagesSquare,
   get label() { return displayText('client.lounge.title'); } } as const;
 
@@ -91,13 +83,12 @@ const TOOLBOX_NAVIGATION_ITEMS = [
   { page: "tokens", icon: BarChart3, labelKey: "nav.tokenUsage" },
   { page: "dreamSkin", icon: Palette, labelKey: "nav.dreamSkin" },
   { page: "skills", icon: PackageOpen, labelKey: "nav.skills" },
-  { page: "coze", icon: Bot, label: "Coze" },
 ] as const;
 
 export function isToolboxPage(page: DashboardPage) {
-  return page === "codexConfig" || page === "systemPrompts" || page === "logDiagnostics"
-    || page === "downloads" || page === "portMappings" || page === "ssh" || page === "lounge" || page === "totp"
-    || page === "remoteDesktop" || TOOLBOX_NAVIGATION_ITEMS.some((item) => item.page === page);
+  return page === "codexConfig" || page === "systemPrompts" || page === "discovery" || isDiscoveryTool(page)
+    || page === "downloads" || page === "lounge" || page === "totp"
+    || TOOLBOX_NAVIGATION_ITEMS.some((item) => item.page === page);
 }
 
 export function DashboardNavigation({
@@ -107,25 +98,22 @@ export function DashboardNavigation({
   loungeAvailable = false,
   onPageChange,
   page,
+  pinned = [],
   t,
   variant = "top",
 }: DashboardNavigationProps) {
-  const navigationButton = (item: typeof NAVIGATION_ITEMS[number] | typeof TOOLBOX_NAVIGATION_ITEMS[number]
-    | typeof LOUNGE_ITEM | typeof BROWSER_ITEM | typeof REMOTE_DESKTOP_ITEM
-    | typeof PORT_MAPPINGS_ITEM | typeof SSH_ITEM | {
-    page: "settings" | "logDiagnostics" | "downloads" | "totp";
-    icon: typeof Settings;
-    labelKey: "nav.settings" | "logDiagnostics.title" | "downloads.title" | "totp.action";
-  }) => {
+  const navigationButton = (item: NavigationItem) => {
     const Icon = item.icon;
     const label = "label" in item ? item.label : t(item.labelKey);
-    const selected = page === item.page || (isAccountManagementPage(page) && item.page === "accounts");
+    const accountsActive = isAccountManagementPage(page) && item.page === "accounts";
+    const withinDiscovery = item.page === "discovery" && isDiscoveryTool(page) && !pinned.includes(page);
+    const selected = page === item.page || accountsActive || withinDiscovery;
     return (
       <button key={item.page} type="button" className={selected ? "selected" : ""}
-        aria-current={selected ? "page" : undefined}
+        aria-current={withinDiscovery ? "location" : selected ? "page" : undefined}
         aria-label={collapsed || item.page === "downloads" || item.page === "lounge" ? label : undefined}
         title={label}
-        onClick={() => onPageChange(selected ? page : item.page)}>
+        onClick={() => onPageChange(accountsActive ? page : item.page)}>
         {item.page === "downloads" && <DownloadNavigationIcon owner={downloadOwner} />}
         {item.page === "lounge" && <LoungeIcon unread={loungeUnread} />}
         {item.page !== "downloads" && item.page !== "lounge" && <Icon size={19} />}
@@ -134,28 +122,23 @@ export function DashboardNavigation({
     );
   };
   return (
-    <nav className={`${variant}-tabs`}
+    <nav className={`${variant}-tabs${variant === "sidebar" ? ` ${styles.scroll}` : ""}`}
       aria-label={t("nav.aria")}
       data-tauri-drag-region={variant === "sidebar" ? true : undefined}>
       {variant !== "toolbox" && NAVIGATION_ITEMS.map(navigationButton)}
       {variant !== "top" && TOOLBOX_NAVIGATION_ITEMS
         .filter((item) => variant === "toolbox" || (item.page !== "skills" && item.page !== "dreamSkin"))
         .map(navigationButton)}
+      {variant !== "top" && navigationButton(DISCOVERY_ITEM)}
+      {variant === "sidebar" && discoveryTools.filter(tool => pinned.includes(tool.page))
+        .map(tool => navigationButton({ page: tool.page, icon: tool.icon, label: tool.label(t) }))}
       {variant === "toolbox" && loungeAvailable && navigationButton(LOUNGE_ITEM)}
       {variant === "toolbox" && navigationButton(DOWNLOADS_ITEM)}
-      {variant === "toolbox" && hasLocalBackend && navigationButton(REMOTE_DESKTOP_ITEM)}
-      {variant === "toolbox" && hasLocalBackend && navigationButton(PORT_MAPPINGS_ITEM)}
-      {variant === "toolbox" && hasLocalBackend && navigationButton(SSH_ITEM)}
-      {variant === "toolbox" && navigationButton(LOG_DIAGNOSTICS_ITEM)}
       {variant === "toolbox" && navigationButton(TOTP_ITEM)}
       {variant === "sidebar" && (
         <div className="sidebar-nav-tools" data-tauri-drag-region>
           {loungeAvailable && navigationButton(LOUNGE_ITEM)}
           {navigationButton(DOWNLOADS_ITEM)}
-          {hasLocalBackend && navigationButton(REMOTE_DESKTOP_ITEM)}
-          {hasLocalBackend && navigationButton(PORT_MAPPINGS_ITEM)}
-          {hasLocalBackend && navigationButton(SSH_ITEM)}
-          {navigationButton(LOG_DIAGNOSTICS_ITEM)}
           {navigationButton(TOTP_ITEM)}
           {navigationButton({ page: "settings", icon: Settings, labelKey: "nav.settings" })}
         </div>
