@@ -3,10 +3,21 @@
 use super::*;
 use std::sync::{atomic::AtomicU64, Arc};
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(super) struct SessionEpoch {
+    pub(super) browser_generation: uuid::Uuid,
     pub(super) refresh: super::refresh_flight::RefreshFlight,
     pub(super) ssh_cache: super::ssh_profiles::cache::SessionCache,
+}
+
+impl Default for SessionEpoch {
+    fn default() -> Self {
+        Self {
+            browser_generation: uuid::Uuid::new_v4(),
+            refresh: Default::default(),
+            ssh_cache: Default::default(),
+        }
+    }
 }
 
 #[derive(Default)]
@@ -67,6 +78,9 @@ pub(super) fn expire_cloud_epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .epoch
         .lock()
         .map_err(|_| SessionError::Unavailable.to_string())? = Arc::default();
+    if let Some(listener) = app.try_state::<BrowserSessionChanged>() {
+        (listener.0)();
+    }
     Ok(())
 }
 

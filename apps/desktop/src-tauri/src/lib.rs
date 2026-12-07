@@ -226,6 +226,7 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
+            provider_browser::user_agents::observe_session(app.handle());
             if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
                 let main = tauri::WebviewWindowBuilder::from_config(app.handle(), config)?;
                 provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;

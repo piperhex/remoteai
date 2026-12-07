@@ -99,6 +99,7 @@ pub(crate) async fn configure_browser_mappings(
 
 #[derive(Clone, Eq, PartialEq, serde::Serialize)]
 pub(super) struct BrowserMapping {
+    fallback: String,
     routes: BTreeSet<BrowserRoute>,
     proxy: u16,
     #[cfg(windows)]
@@ -116,14 +117,35 @@ pub(super) fn lookup(owner: &Webview, url: &url::Url) -> Result<Option<BrowserMa
     let Some(proxy) = state.proxy.get() else {
         return Ok(None);
     };
-    let active = state.active.lock().map_err(|_| BrowserError::Unavailable)?;
+    let active = state
+        .active
+        .lock()
+        .map_err(|_| BrowserError::Unavailable)?
+        .clone();
     if !active.iter().any(|r| {
         Some(r.domain.as_str()) == url.host_str() && Some(r.port) == url.port_or_known_default()
     }) {
         return Ok(None);
     }
+    let fallback = match super::user_agents::identity(owner.app_handle())? {
+        super::user_agents::Identity::Custom { environment, .. }
+            if !environment.proxy.is_empty() =>
+        {
+            let proxy = url::Url::parse(&environment.proxy).map_err(|_| BrowserError::Invalid)?;
+            let scheme = if proxy.scheme() == "socks5" {
+                "SOCKS5"
+            } else {
+                "PROXY"
+            };
+            let host = proxy.host().ok_or(BrowserError::Invalid)?;
+            let port = proxy.port_or_known_default().ok_or(BrowserError::Invalid)?;
+            format!("{scheme} {host}:{port}")
+        }
+        _ => String::new(),
+    };
     let mapping = BrowserMapping {
-        routes: active.clone(),
+        fallback,
+        routes: active,
         proxy: proxy.port(),
         #[cfg(windows)]
         resolver_rules: state
@@ -179,6 +201,10 @@ impl BrowserMapping {
         incognito: bool,
     ) -> Result<tauri::webview::WebviewBuilder<tauri::Wry>> {
         use sha2::{Digest, Sha256};
+        #[cfg(not(windows))]
+        if !self.fallback.is_empty() {
+            return Err(BrowserError::Unavailable);
+        }
         let key = Sha256::digest(serde_json::to_vec(self).map_err(|_| BrowserError::Invalid)?);
         let dir = owner
             .path()
@@ -262,8 +288,13 @@ impl BrowserMapping {
             .map(|r| format!("'{}:{}'", r.domain, r.port))
             .collect::<Vec<_>>()
             .join(",");
+        let fallback = if self.fallback.is_empty() {
+            "DIRECT"
+        } else {
+            self.fallback.as_str()
+        };
         format!("function FindProxyForURL(url,host){{var m=/^(https?|wss?):\\/\\/[^/]+?(?::(\\d+))?(?:\\/|$)/i.exec(url);\
             if(m && [{addresses}].indexOf(host+':'+(m[2] || (/^(https|wss)$/i.test(m[1]) ? 443 : 80)))>=0)\
-            return 'SOCKS5 127.0.0.1:{}';return 'DIRECT';}}", self.proxy)
+            return 'SOCKS5 127.0.0.1:{}';return '{fallback}';}}", self.proxy)
     }
 }

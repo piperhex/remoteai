@@ -242,7 +242,7 @@ fn browser_builder(
     // notifies the frontend, leaving creation of the new tab to the command worker.
     #[cfg(not(windows))]
     let builder = popup_handler(owner, label, builder);
-    Ok(builder)
+    user_agents::environment::builder(owner, builder, incognito)
 }
 
 #[cfg(not(windows))]

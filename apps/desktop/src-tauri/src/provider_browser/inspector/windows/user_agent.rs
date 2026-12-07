@@ -117,8 +117,20 @@ pub(super) async fn parameters(
             Some(preset) => profile(preset),
             None => return Ok(json!({"userAgent": ""})),
         },
-        Identity::Custom { desktop, mobile } => {
-            return Ok(json!({"userAgent": if preset.is_some() { mobile } else { desktop }}));
+        Identity::Custom {
+            desktop,
+            mobile,
+            environment,
+        } => {
+            let device = environment.device(preset.is_some());
+            let mut params = json!({"userAgent": if preset.is_some() { mobile } else { desktop }});
+            if !device.platform.is_empty() {
+                params["platform"] = json!(device.platform);
+            }
+            if !environment.language.is_empty() {
+                params["acceptLanguage"] = json!(environment.language);
+            }
+            return Ok(params);
         }
     };
     let mut params = json!({"userAgent": profile.agent, "platform": profile.platform});
