@@ -5,9 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { probe } from './browser-context-menu-checks.mjs';
+import { verifyReferenceCapture } from './browser-reference-capture-checks.mjs';
 import { closeFocusedTab, verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
 
 const executable = process.argv[2];
+const captureOnly = process.argv[4] === 'capture';
 if (!executable) throw new Error('Pass the native test executable; start desktop Vite on port 1552.');
 const expect = baseExpect.configure({ timeout: 20_000 });
 const output = fileURLToPath(new URL('../../../.codex-tmp/browser-page-menu-native/', import.meta.url));
@@ -46,6 +48,7 @@ try {
   const results = [];
   for (const mode of ['local', 'remote']) for (const kind of ['provider', 'conversation']) {
     if (process.argv[3] && mode !== process.argv[3]) continue;
+    if (captureOnly && kind !== 'provider') continue;
     const dark = mode === 'remote';
     const label = `windows-${mode}-${kind}-${dark ? 'dark-narrow-20px' : 'light-wide-14px'}`;
     await page.goto(`http://127.0.0.1:1552/e2e/browser-page-menu-harness.html?mode=${mode}&kind=${kind}${dark ? '&dark' : ''}`);
@@ -66,8 +69,18 @@ try {
     await expect.poll(() => page.evaluate(async label =>
       (await window.__TAURI_INTERNALS__.invoke('annotation_menu_fixture', { label }))?.enabled,
     `${kind}-browser-${id}`)).toBe(true);
-    if (mode === 'local' && kind === 'provider') await verifyPreservedMenus({ page, child, pid: native.pid });
-    await verifyNativeAnnotation({ page, child, pid: native.pid, output, label, touch: mode === 'remote' && kind === 'provider' });
+    if (!captureOnly) {
+      if (mode === 'local' && kind === 'provider') await verifyPreservedMenus({ page, child, pid: native.pid });
+      await verifyNativeAnnotation({ page, child, pid: native.pid, output, label, touch: mode === 'remote' && kind === 'provider' });
+    }
+    if (kind === 'provider') {
+      await verifyReferenceCapture({ page, child, pid: native.pid, output, label });
+      console.log('PASS quoted manual tab capture', label);
+      if (captureOnly) {
+        results.push({ mode, kind, dark, referenceCapture: true });
+        continue;
+      }
+    }
     await closeFocusedTab({ page, pid: native.pid });
     await expect(page.locator('[id="page-' + id + '"]')).toHaveCount(0);
     results.push({ mode, kind, dark, annotation: true, reference: true, closeShortcut: true, disabled: true }); console.log('PASS', label);

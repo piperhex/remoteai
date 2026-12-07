@@ -3,6 +3,8 @@ pub(crate) mod annotation;
 pub(crate) mod assistant;
 pub(crate) mod automation;
 #[cfg(windows)]
+mod background_capture;
+#[cfg(windows)]
 mod certificates;
 pub(crate) mod data;
 #[cfg(windows)]
@@ -309,6 +311,9 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     let existing = owner.app_handle().get_webview(&label);
     if !request.visible {
         if let Some(view) = existing {
+            #[cfg(windows)]
+            background_capture::place(&view, None)?;
+            #[cfg(not(windows))]
             view.hide().map_err(|_| BrowserError::Unavailable)?;
         }
         return Ok(());
@@ -343,12 +348,18 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
         view.navigate(url).map_err(|_| BrowserError::Unavailable)?;
     }
     let bounds = request.bounds;
-    view.set_bounds(tauri::Rect {
+    let rect = tauri::Rect {
         position: LogicalPosition::new(bounds.x, bounds.y).into(),
         size: LogicalSize::new(bounds.width, bounds.height).into(),
-    })
-    .map_err(|_| BrowserError::Unavailable)?;
-    view.show().map_err(|_| BrowserError::Unavailable)
+    };
+    #[cfg(windows)]
+    return background_capture::place(&view, Some(rect));
+    #[cfg(not(windows))]
+    {
+        view.set_bounds(rect)
+            .map_err(|_| BrowserError::Unavailable)?;
+        view.show().map_err(|_| BrowserError::Unavailable)
+    }
 }
 
 /// Native creation and synchronization run off the Windows UI thread.

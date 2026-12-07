@@ -24,6 +24,9 @@ async fn perform(owner: Webview, request: Request) -> Result<Value> {
     .await
     .map_err(|_| Error::Unavailable)??;
     match request.action {
+        #[cfg(windows)]
+        Action::Screenshot => super::super::background_capture::capture(view).await,
+        #[cfg(not(windows))]
         Action::Screenshot => super::screenshot::capture(view).await,
         Action::Navigate { url: address } => {
             use tauri::Manager;
