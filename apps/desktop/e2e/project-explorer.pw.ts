@@ -17,6 +17,29 @@ const option = (page: Page, name: string) => page.locator(`.pe-entry[data-path="
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
 
 for (const mode of ['local', 'remote', 'web']) {
+  test(`${mode}: clicking empty space dismisses the context menu and keeps the folder selected`, async ({ page }) => {
+    await open(page, mode);
+    await page.getByRole('searchbox').fill('docs');
+    await expect(page.getByRole('option')).toHaveCount(1);
+    const folder = option(page, 'docs');
+    await folder.click({ button: 'right', position: { x: 40, y: 12 } });
+    await expect(page.getByRole('menuitem', { name: '查看', exact: true })).toBeVisible();
+    const prefix = `../../.codex-tmp/project-explorer-preview/${mode}-dismiss`;
+    await page.screenshot({ path: `${prefix}-open.png` });
+
+    await page.getByRole('listbox').click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+    await expect(folder).toHaveAttribute('aria-selected', 'true');
+    await expect(page.locator('.pe-footer input')).toHaveValue(`${explorerRoot}/docs`);
+    await page.screenshot({ path: `${prefix}-closed.png` });
+
+    await folder.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: '查看', exact: true }).hover();
+    await expect(page.getByRole('menuitem', { name: '大图标', exact: true })).toBeVisible();
+    await page.locator('.ant-modal-header').click();
+    await expect(page.getByRole('menu')).toHaveCount(0);
+  });
+
   test(`${mode}: real picker entry, exact size, navigation, search and folder selection`, async ({ page }) => {
     await open(page, mode);
     const box = await page.locator('.ant-modal-content').boundingBox();
@@ -109,19 +132,39 @@ test('new folder, rename, copy, cut, paste and confirmed deletion', async ({ pag
   await expect(page.getByRole('option')).toHaveCount(0);
 });
 
-test('touch long press exposes the same view menu without opening a folder', async ({ page }) => {
-  await open(page, 'web');
-  const entry = option(page, 'docs');
-  const rect = (await entry.boundingBox())!;
-  await entry.dispatchEvent('pointerdown', { pointerType: 'touch', clientX: rect.x + 20, clientY: rect.y + 15 });
-  await expect(page.getByRole('menuitem', { name: '查看', exact: true })).toBeVisible();
-  await entry.dispatchEvent('pointerup', { pointerType: 'touch' });
-  await page.getByRole('menuitem', { name: '查看', exact: true }).hover();
-  await expect(page.getByRole('menuitem', { name: '超大图标', exact: true })).toBeVisible();
-  await page.getByRole('menuitem', { name: '中等图标', exact: true }).click();
-  await expect(page.locator('.pe-view-medium')).toBeVisible();
-  await expect(page.locator('.pe-footer input')).toHaveValue(`${explorerRoot}/docs`);
-  await expect(option(page, 'docs')).toBeVisible();
+test.describe('touch', () => {
+  test.use({ hasTouch: true });
+
+  test('a long press keeps the menu open until a tap on blank space or a menu action', async ({ page }) => {
+    await open(page, 'web');
+    await page.getByRole('searchbox').fill('docs');
+    const entry = option(page, 'docs');
+    const session = await page.context().newCDPSession(page);
+    const view = page.getByRole('menuitem', { name: '查看', exact: true });
+    const longPress = async () => {
+      const rect = (await entry.boundingBox())!;
+      await session.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ x: rect.x + 20, y: rect.y + 15 }],
+      });
+      await expect(view).toBeVisible();
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect(view).toBeVisible();
+    };
+
+    await longPress();
+    const prefix = '../../.codex-tmp/project-explorer-preview/web-touch-dismiss';
+    await page.screenshot({ path: `${prefix}-open.png` });
+    await page.getByRole('listbox').tap();
+    await expect(view).toBeHidden();
+    await page.screenshot({ path: `${prefix}-closed.png` });
+    await longPress();
+    await view.tap();
+    const mediumIcons = page.getByRole('menuitem', { name: '中等图标', exact: true });
+    await expect(mediumIcons).toBeVisible();
+    await mediumIcons.tap();
+    await expect(page.locator('.pe-view-medium')).toBeVisible();
+    await expect(page.locator('.pe-footer input')).toHaveValue(`${explorerRoot}/docs`);
+  });
 });
 
 test('address entry, roots, failed paths and refresh recovery', async ({ page }) => {
