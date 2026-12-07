@@ -48,6 +48,8 @@ struct QueueMessage {
     /// Preserve the originating client's receipt when the durable queue is restored.
     #[serde(skip_serializing_if = "Option::is_none")]
     client_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    continue_turn_id: Option<String>,
     text: String,
     images: Vec<String>,
     skills: Vec<Skill>,
@@ -119,6 +121,10 @@ fn encode(snapshot: &QueueSnapshot) -> Result<String> {
                 || messages.len() > MAX_MESSAGES
                 || messages.iter().any(|message| {
                     !identifier(&message.id)
+                        || message
+                            .continue_turn_id
+                            .as_deref()
+                            .is_some_and(|id| super::protocol::id(id).is_err())
                         || message.images.len() > 12
                         || message.skills.len() > 100
                         || message
@@ -226,13 +232,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn preserves_remote_client_receipts_after_reopening() {
+    fn preserves_remote_client_receipts_and_continuation_targets_after_reopening() {
         for transfer_mode in ["direct", "relay"] {
             let root = tempfile::tempdir().unwrap();
             let mut payload = serde_json::json!({"revision":0,"threads":{
-                "thread":[{"id":"message","clientId":"local-phone-request","text":"hello",
+                "thread":[{"id":"message","clientId":"local-phone-request","text":"continue",
+                    "continueTurnId":"interrupted-turn",
                     "images":[],"skills":[],"model":"model","effort":"high",
-                    "access":"read-only","transferMode":transfer_mode}]
+                    "access":"read-only","transferMode":transfer_mode},
+                    {"id":"ordinary","text":"hello","images":[],"skills":[],
+                    "model":"model","effort":"high","access":"read-only"}]
             }});
             let snapshot: QueueSnapshot = serde_json::from_value(payload.clone()).unwrap();
             let mut connection = connect(root.path()).unwrap();
@@ -245,6 +254,32 @@ mod tests {
             let restored = read(&connection).unwrap();
             assert_eq!(serde_json::to_value(restored).unwrap(), payload);
         }
+    }
+
+    #[test]
+    fn rejects_an_invalid_continuation_target_without_replacing_the_queue() {
+        let root = tempfile::tempdir().unwrap();
+        let mut connection = connect(root.path()).unwrap();
+        let mut payload = serde_json::json!({"revision":0,"threads":{
+            "thread":[{"id":"message","text":"continue","images":[],"skills":[],
+                "model":"model","effort":"high","access":"read-only","continueTurnId":"turn-1"}]
+        }});
+        let saved = save(
+            &mut connection,
+            serde_json::from_value(payload.clone()).unwrap(),
+        )
+        .unwrap();
+        payload["revision"] = saved.revision.into();
+        payload["threads"]["thread"][0]["continueTurnId"] = "invalid/turn".into();
+        let invalid = serde_json::from_value(payload).unwrap();
+        assert!(matches!(
+            save(&mut connection, invalid),
+            Err(QueueError::Invalid)
+        ));
+        assert_eq!(
+            serde_json::to_value(read(&connection).unwrap()).unwrap(),
+            serde_json::to_value(saved).unwrap()
+        );
     }
 
     #[test]
