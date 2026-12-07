@@ -28,7 +28,7 @@ export function DiscoveryPage({ pins, onOpen, t }: DiscoveryPageProps) {
           key: 'pin', icon: <PinIcon size={16} />, label: t(pinned ? 'discovery.remove' : 'discovery.add'),
           onClick: () => pins.toggle(page),
         }] }}>
-          <button className={styles.card} type="button" onClick={() => onOpen(page)} aria-haspopup="menu">
+          <button className={styles.card} type="button" onClick={() => onOpen(page)} aria-keyshortcuts="Shift+F10">
             <img className={styles.art} src={image} alt="" draggable={false} />
             {pinned && <span className={styles.pin} title={t('discovery.pinned')}><Pin size={15} /></span>}
             <span className={styles.caption}>
