@@ -24,7 +24,7 @@ export function DiscoveryPage({ pins, onOpen, t }: DiscoveryPageProps) {
       {discoveryTools.map(({ page, image, label }) => {
         const pinned = pins.pinned.includes(page);
         const PinIcon = pinned ? PinOff : Pin;
-        return <ThreadContextMenu key={page} menu={{ items: [{
+        return <ThreadContextMenu key={page} overlayClassName={styles.cardMenu} menu={{ items: [{
           key: 'pin', icon: <PinIcon size={16} />, label: t(pinned ? 'discovery.remove' : 'discovery.add'),
           onClick: () => pins.toggle(page),
         }] }}>

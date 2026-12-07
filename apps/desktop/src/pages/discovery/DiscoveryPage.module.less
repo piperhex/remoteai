@@ -21,6 +21,11 @@
   gap: clamp(12px, 1.5vw, 20px);
 }
 
+.cardMenu {
+  user-select: none;
+  caret-color: transparent;
+}
+
 .card {
   position: relative;
   isolation: isolate;
@@ -35,6 +40,7 @@
   color: white;
   box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
   cursor: pointer;
+  caret-color: transparent;
   text-align: start;
   &:focus-visible { outline: 3px solid var(--green-dark); outline-offset: 3px; }
   &:hover, &:focus-visible { .art { transform: scale(1.025); } }
