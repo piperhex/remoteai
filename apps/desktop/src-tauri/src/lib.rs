@@ -762,6 +762,8 @@ pub fn run() {
             quota_display::set_quota_display_all_accounts,
             task_pet::set_task_pet_open,
             task_pet::resize_task_pet_window,
+            #[cfg(windows)]
+            task_pet::set_task_pet_hit_region,
             task_pet::drag_task_pet_window,
             task_pet::focus_task_pet_main,
             floating_bubble::set_privacy_mode,

@@ -7,6 +7,8 @@ use tauri::{
 #[cfg(windows)]
 mod canvas;
 mod dimensions;
+#[cfg(windows)]
+mod hit_region;
 #[cfg(test)]
 mod ipc_tests;
 #[cfg(all(test, windows))]
@@ -98,7 +100,7 @@ fn create<R: Runtime>(app: &AppHandle<R>, size: LogicalSize<f64>) -> Result<(), 
     let show = || {
         placement::restore(&window, size)?;
         #[cfg(windows)]
-        canvas::update(&window, size, false)?;
+        hit_region::apply(&window, [0; 4], None)?;
         placement::remember_moves(&window)?;
         window.show()
     };
@@ -124,7 +126,7 @@ pub(crate) async fn resize_task_pet_window<R: Runtime>(
     tauri::async_runtime::spawn_blocking(move || {
         #[cfg(windows)]
         {
-            canvas::update(&window, size, expanded).map(Some)
+            canvas::update(&window, size).map(Some)
         }
         #[cfg(not(windows))]
         {
@@ -155,6 +157,22 @@ fn resize<R: Runtime>(window: &WebviewWindow<R>, size: LogicalSize<f64>) -> taur
         placement::fit_inside(anchor, target, area.position, area.size)
     });
     placement::set_bounds(window, point, target)
+}
+
+#[cfg(windows)]
+#[tauri::command]
+pub(crate) async fn set_task_pet_hit_region<R: Runtime>(
+    window: WebviewWindow<R>,
+    body: [i32; 4],
+    panel: Option<[i32; 4]>,
+) -> Result<(), &'static str> {
+    require_label(window.as_ref(), LABEL)?;
+    // Creation installs an empty region before showing the window. Apply measured bounds after it.
+    let _change = WINDOW_CHANGE.lock().await;
+    tauri::async_runtime::spawn_blocking(move || hit_region::apply(&window, body, panel))
+        .await
+        .map_err(window_error)?
+        .map_err(window_error)
 }
 
 #[tauri::command]

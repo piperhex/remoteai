@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import type { CompanionPetSize } from '../../../../shared/companionPet/preferences';
+import { observePetHitRegion } from './observePetHitRegion';
 
 interface PanelLayout { below: boolean; alignLeft: boolean; available: number }
 
@@ -14,10 +15,15 @@ if (hasInsets) {
   root.style.setProperty('--pet-inset-y', `${Number(params.get('insetY'))}px`);
 }
 
-export function usePetWindowLayout(size: CompanionPetSize, usage: boolean) {
+export function usePetWindowLayout(size: CompanionPetSize, usage: boolean, ready: boolean) {
   const expanded = useRef(false);
   const revision = useRef(0);
   const pending = useRef(Promise.resolve());
+  useLayoutEffect(() => {
+    if (!hasInsets || !ready) return;
+    const pet = document.querySelector('.companion-pet');
+    if (pet) return observePetHitRegion(pet);
+  }, [ready]);
   const resize = useCallback((open: boolean) => {
     expanded.current = open;
     const request = ++revision.current;
