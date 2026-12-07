@@ -12,22 +12,24 @@ pub(crate) fn with_tab_windows<'a>(
 ) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let app = app.clone();
     builder.on_new_window(move |url, features| {
-        let Some(id) = url
-            .as_str()
-            .strip_prefix("about:blank#browser-tabs-")
-            .and_then(|id| Uuid::parse_str(id).ok())
-        else {
-            // The WebView2 overlay handler supplies its own controller for its separate ticket.
+        let ticket = url.as_str();
+        let Some((prefix, id)) = [PREFIX, "remote-display-"].into_iter().find_map(|prefix| {
+            let id = ticket.strip_prefix("about:blank#")?.strip_prefix(prefix)?;
+            Some((prefix, Uuid::parse_str(id).ok()?))
+        }) else {
             return NewWindowResponse::Deny;
         };
-        let label = format!("{PREFIX}{id}");
+        let display = prefix == "remote-display-";
+        let label = format!("{prefix}{id}");
         let popup =
             crate::webview_windows::builder(&app, &label, WebviewUrl::External(url.clone()))
                 .window_features(features)
                 // Keep the opener's pressed pointer captured until the tab is dropped.
-                .focused(false)
-                .decorations(false)
-                .shadow(false)
+                .focused(display)
+                .decorations(display)
+                .shadow(display)
+                .resizable(true)
+                .maximizable(true)
                 .disable_tauri_bridge()
                 .on_navigation(move |next| next.as_str() == "about:blank" || next == &url)
                 .on_new_window(|_, _| NewWindowResponse::Deny)

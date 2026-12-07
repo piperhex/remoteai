@@ -343,7 +343,9 @@ pub fn run() {
                     }
                 }
             }
-            if window.label() == local_proxy::TOKEN_USAGE_WINDOW_LABEL {
+            if window.label() == local_proxy::TOKEN_USAGE_WINDOW_LABEL
+                || window.label().starts_with("remote-display-")
+            {
                 if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                     api.prevent_close();
                     let _ = window.destroy();
