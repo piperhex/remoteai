@@ -44,6 +44,31 @@ async function shot(mode, state) {
   await page.screenshot({ path: evidence + mode + '-' + state + '.png',
     clip: { x: 0, y: strip.y, width: bar.width, height: bar.y + bar.height - strip.y + 2 } });
 }
+async function chooseMode(trigger, choice, capture) {
+  await page.getByRole('button', { name: trigger, exact: true }).click();
+  const overlay = await connectBrowserOverlay(endpoint);
+  try {
+    const menu = overlay.popup.getByRole('menu', { name: trigger, exact: true });
+    await expect(menu).toBeVisible();
+    const item = menu.getByRole('menuitem', { name: choice, exact: true });
+    if (capture) {
+      await menu.press('Escape');
+      const button = page.getByRole('button', { name: trigger, exact: true });
+      await expect(button).toHaveAttribute('aria-expanded', 'false');
+      await button.click();
+      await expect(item).toBeVisible();
+      // Ant's enter animation scales the menu. Wait for its final box before cropping the two WebViews.
+      await item.click({ trial: true });
+      const bounds = await menu.boundingBox();
+      const toolbar = await chrome.boundingBox();
+      const clip = { x: 0, y: 0, width: toolbar.width,
+        height: Math.ceil(Math.max(toolbar.y + toolbar.height, bounds.y + bounds.height) + 16) };
+      await page.screenshot({ path: evidence + capture + '-chrome.png', clip });
+      await overlay.popup.screenshot({ path: evidence + capture + '-menu.png', clip, omitBackground: true });
+    }
+    await item.click();
+  } finally { await overlay.connection.close(); }
+}
 async function createPrivate(mode, capture) {
   await page.getByRole('button', { name: '浏览器设置', exact: true }).click();
   const overlay = await connectBrowserOverlay(endpoint);
@@ -73,7 +98,19 @@ try {
     await expect.poll(() => reports.get('/' + mode + '/child')).toEqual(['scope=private', 'private']);
     await expect(chrome.getByText('无痕模式')).toBeVisible();
     await shot(mode, 'inherited-private-tab');
-    await tabs.first().click();
+    await chooseMode('新标签页', '新建无痕标签页', mode + '-new');
+    await expect(tabs).toHaveCount(4);
+    await chooseMode('无痕模式', '关闭无痕模式', mode + '-exit');
+    await expect(tabs).toHaveCount(3);
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+    await tabs.last().click();
+    await chooseMode('新标签页', '新建普通标签页');
+    await expect(tabs).toHaveCount(4);
+    await expect(chrome.getByText('无痕模式')).toHaveCount(0);
+    await tabs.last().locator('..').getByRole('button').click();
+    await chooseMode('无痕模式', '关闭无痕模式');
+    await expect(tabs).toHaveCount(2);
+    await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
     await expect(chrome.getByText('无痕模式')).toHaveCount(0);
     await visit('/' + mode + '/regular-check');
     assert.deepEqual(reports.get('/' + mode + '/regular-check'), ['scope=regular', 'regular']);
@@ -82,13 +119,21 @@ try {
       mode)).toContain('/regular-check');
     const history = await page.evaluate(mode => localStorage.getItem('remoteai:browser-data:browser-data-' + mode), mode);
     assert.ok(!history.includes('/private') && !history.includes('/child'));
-    for (const name of ['child', 'private']) {
-      await tabs.filter({ hasText: '/' + mode + '/' + name }).locator('..').getByRole('button').click();
-    }
+    await tabs.last().click();
+    await expect(chrome.getByText('无痕模式')).toBeVisible();
+    await chooseMode('无痕模式', '关闭无痕模式');
     await expect(tabs).toHaveCount(1);
     await createPrivate(mode, false);
     await visit('/' + mode + '/fresh');
     assert.deepEqual(reports.get('/' + mode + '/fresh'), ['', '']);
+    await tabs.first().locator('..').getByRole('button').click();
+    await chooseMode('无痕模式', '关闭无痕模式');
+    await expect(tabs).toHaveCount(1);
+    await expect(chrome.getByText('无痕模式')).toHaveCount(0);
+    await expect(page.getByRole('combobox')).toHaveValue('');
+    await page.getByRole('button', { name: '新标签页', exact: true }).click();
+    await expect(tabs).toHaveCount(2);
+    await expect(chrome.getByText('无痕模式')).toHaveCount(0);
     console.log(mode + ' passed same-window inheritance, storage isolation, history and session disposal');
   }
 } finally { await host.close(); server.close(); }

@@ -70,6 +70,24 @@ it('keeps default and AgentHub tabs in the conversation while menu tabs retain t
   expect(navigation.browser.tabs).toHaveLength(0);
 });
 
+it('exits private browsing into a blank tab when all regular tabs belong to another window', async () => {
+  await render();
+  let regular = '', kept = '', closed = '';
+  await act(async () => {
+    regular = navigation.browser.onNewTab(false);
+    kept = navigation.browser.onNewTab(true);
+    closed = navigation.browser.onNewTab(true);
+  });
+  const windowTabs = navigation.browser.tabs.filter(tab => tab.id !== regular);
+  let selected: string | undefined;
+  await act(async () => { selected = navigation.browser.onExitIncognito(closed, windowTabs); });
+  const browser = navigation.browser;
+  expect(browser.tabs.map(tab => tab.id)).toEqual([regular, kept, selected]);
+  expect(browser.activeId).toBe(selected);
+  expect(browser.tabs[2]).toMatchObject({ url: '', incognito: false, history: [], headers: {} });
+  expect(browser.tabs[1]).toBe(windowTabs[0]);
+});
+
 it('reopens an expired menu tab on its original host only after a user action', async () => {
   await render();
   const expired = tab('standalone');

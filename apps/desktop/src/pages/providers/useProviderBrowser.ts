@@ -1,3 +1,4 @@
+import { nearestRegularTab } from '../../../../../shared/browser/incognitoTabs';
 import { useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import type { Provider } from '../../types';
@@ -58,6 +59,12 @@ export function useProviderBrowser() {
     setCommands((current) => ({ ...current, [id]: { action, sequence: sequence.current } }));
   };
   return { openProvider, openMarketItem, window: { open, tabs, activeId, commands, onSelect: setActiveId,
+    onExitIncognito: (id: string) => {
+      if (activeId !== id || !tabs.find(tab => tab.id === id)?.incognito) return;
+      const regular = nearestRegularTab(tabs, id);
+      closeTabs([id]);
+      if (regular) setActiveId(regular.id); else addTab(createBrowserTab());
+    },
     onCloseTab: (id: string) => closeTabs([id]), onCloseTabs: closeTabs,
     onReorderTab: (id: string, targetId: string, after: boolean) =>
       setTabs(current => reorderBrowserTabs(current, id, targetId, after)),
