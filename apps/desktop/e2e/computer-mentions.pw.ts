@@ -6,8 +6,15 @@ for (const mode of ['local', 'remote']) {
     const label = `desktop-${mode}-${appearance.dark ? 'dark-large' : 'light-default'}-${appearance.width}`;
     test(`${label} computer references filter, select and send`, async ({ page }) => {
       await page.setViewportSize({ width: appearance.width, height: 900 });
+      if (mode === 'remote') {
+        await page.addInitScript(() => Object.assign(window, { __TAURI_INTERNALS__: { invoke: async () => null } }));
+      }
       await page.goto(`/e2e/computer-mentions-harness.html?mode=${mode}&${appearance.large ? 'large&dark' : ''}`);
       const editor = page.getByRole('textbox', { name: mode === 'local' ? '消息' : '聊天消息', exact: true });
+      await expect(editor).toHaveAttribute(mode === 'local' ? 'data-placeholder' : 'placeholder', /#@ 引用其他电脑/);
+      await page.locator(mode === 'local' ? '.ssh-local-composer' : '.chat-composer').screenshot({
+        path: `../../.codex-tmp/computer-mentions/${label}-placeholder.png`,
+      });
       const prefix = appearance.large ? '＃＠' : '#@';
       await editor.fill(prefix);
       const popup = page.getByRole(mode === 'local' ? 'listbox' : 'menu',
