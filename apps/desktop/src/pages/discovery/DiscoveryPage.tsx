@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { ArrowRight, Pin, PinOff } from 'lucide-react';
+import { ArrowRight, Compass, Pin, PinOff } from 'lucide-react';
 import { ThreadContextMenu } from '../../../../../shared/chat/ThreadContextMenu';
 import { displayText } from '../../../../../shared/localization/messages';
 import type { Translate } from '../../i18n';
@@ -17,7 +17,7 @@ export function DiscoveryPage({ pins, onOpen, t }: DiscoveryPageProps) {
   const heading = useId();
   return <section className={styles.page} aria-labelledby={heading}>
     <header>
-      <h1 id={heading}>{displayText('client.discovery.title')}</h1>
+      <h1 id={heading}><Compass size={21} aria-hidden="true" />{displayText('client.discovery.title')}</h1>
       <p>{t('discovery.sidebarHint')}</p>
     </header>
     <div className={styles.grid}>

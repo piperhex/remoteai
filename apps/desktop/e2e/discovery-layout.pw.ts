@@ -62,9 +62,13 @@ for (const collapsed of [false, true]) {
       await page.goto('/');
       const sidebar = page.locator('.app-sidebar');
       await sidebar.getByRole('button', { name: 'Discover', exact: true }).click();
-      const cards = page.getByRole('region', { name: 'Discover', exact: true }).getByRole('button');
+      const gallery = page.getByRole('region', { name: 'Discover', exact: true });
+      const cards = gallery.getByRole('button');
       await expect(cards.first()).toBeVisible();
       const sidebarRight = await sidebar.evaluate(el => el.getBoundingClientRect().right);
+      const header = (await gallery.locator('header').boundingBox())!;
+      expect(header.x).toBe(sidebarRight);
+      expect(header.x + header.width).toBe(page.viewportSize()!.width);
       const layout = await cards.evaluateAll((buttons, sidebarRight) => {
         const bounds = buttons.map(button => button.getBoundingClientRect());
         return {

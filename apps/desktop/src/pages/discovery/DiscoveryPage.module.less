@@ -7,21 +7,33 @@
 }
 
 .page {
-  padding: clamp(24px, 3.4vw, 48px) 16px;
   color: var(--ink);
 
   > header {
     display: flex;
-    align-items: baseline;
+    align-items: center;
     gap: 12px;
-    margin-bottom: 24px;
+    padding-inline: 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--panel, var(--card));
     cursor: default;
     caret-color: transparent;
     -webkit-user-select: none;
     user-select: none;
 
-    h1 { flex: none; margin: 0; font-size: 2em; line-height: 1.25; font-weight: 700; }
-    p { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+    h1 {
+      display: flex;
+      align-items: center;
+      flex: none;
+      gap: 10px;
+      margin: 0;
+      padding-block: 16px;
+      font-size: 1.2em;
+      font-weight: 650;
+      line-height: 1.4;
+    }
+    h1 svg { flex: none; color: var(--green); }
+    p { margin: 0; color: var(--muted); line-height: 1.4; overflow-wrap: anywhere; }
   }
 }
 
@@ -29,6 +41,7 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(12px, 1.5vw, 20px);
+  padding: 24px 16px clamp(24px, 3.4vw, 48px);
 }
 
 .cardMenu {
