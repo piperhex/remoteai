@@ -14,18 +14,19 @@ pub(super) fn stop(view: &tauri::Webview) -> Result<()> {
 
 pub(super) fn configure(
     view: &tauri::Webview,
-    origin: &str,
-    headers: &BTreeMap<String, String>,
+    headers: (&str, &BTreeMap<String, String>),
     _mapping: Option<&super::mappings::BrowserMapping>,
+    _incognito: bool,
 ) -> Result<()> {
+    super::user_agents::configure_new(view)?;
     #[cfg(target_os = "macos")]
     if let Some(mapping) = _mapping {
         mapping.configure_view(view)?;
     }
     #[cfg(windows)]
-    return windows::configure_headers(view, origin, headers, _mapping.is_some());
+    return windows::configure_headers(view, headers, _mapping.is_some(), _incognito);
     #[cfg(not(windows))]
-    configure_headers(view, origin, headers)
+    configure_headers(view, headers.0, headers.1)
 }
 
 #[cfg(not(windows))]

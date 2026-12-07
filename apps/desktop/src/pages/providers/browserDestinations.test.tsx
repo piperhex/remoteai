@@ -38,6 +38,20 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
+it('opens background tab links in the mode of their opener', async () => {
+  await render();
+  await act(async () => { navigation.browser.onNewTab(true); });
+  const privateId = navigation.browser.activeId;
+  await act(async () => { navigation.browser.onNewTab(); });
+  const regularId = navigation.browser.activeId;
+  const child = async (opener: string) => {
+    await act(async () => { navigation.browser.onPopup(opener, 'https://example.com/child'); });
+    return navigation.browser.tabs.find(tab => tab.id === navigation.browser.activeId);
+  };
+  expect((await child(privateId))?.incognito).toBe(true);
+  expect((await child(regularId))?.incognito).toBeFalsy();
+});
+
 it('keeps default and AgentHub tabs in the conversation while menu tabs retain their remote owner', async () => {
   await render();
   const first = tab(undefined), second = tab('agentHub'), third = tab('standalone');
@@ -54,6 +68,24 @@ it('keeps default and AgentHub tabs in the conversation while menu tabs retain t
   await render(false);
   await act(async () => [...listeners].forEach(listener => listener({ type: 'closed', threadId: 'thread', tabId: third.id })));
   expect(navigation.browser.tabs).toHaveLength(0);
+});
+
+it('exits private browsing into a blank tab when all regular tabs belong to another window', async () => {
+  await render();
+  let regular = '', kept = '', closed = '';
+  await act(async () => {
+    regular = navigation.browser.onNewTab(false);
+    kept = navigation.browser.onNewTab(true);
+    closed = navigation.browser.onNewTab(true);
+  });
+  const windowTabs = navigation.browser.tabs.filter(tab => tab.id !== regular);
+  let selected: string | undefined;
+  await act(async () => { selected = navigation.browser.onExitIncognito(closed, windowTabs); });
+  const browser = navigation.browser;
+  expect(browser.tabs.map(tab => tab.id)).toEqual([regular, kept, selected]);
+  expect(browser.activeId).toBe(selected);
+  expect(browser.tabs[2]).toMatchObject({ url: '', incognito: false, history: [], headers: {} });
+  expect(browser.tabs[1]).toBe(windowTabs[0]);
 });
 
 it('reopens an expired menu tab on its original host only after a user action', async () => {

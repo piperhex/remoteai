@@ -17,17 +17,20 @@ pub(super) fn directory_roots() -> Vec<std::path::PathBuf> {
 }
 
 /// Resolve shortcuts without checking redirected folders over a network connection.
-pub(super) fn directory_shortcuts() -> [Option<std::path::PathBuf>; 4] {
+pub(super) fn directory_shortcuts() -> [Option<std::path::PathBuf>; 6] {
     #[cfg(windows)]
     {
         use windows::Win32::UI::Shell::{
-            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Profile,
+            FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Pictures,
+            FOLDERID_Profile, FOLDERID_Videos,
         };
         [
             FOLDERID_Profile,
             FOLDERID_Desktop,
             FOLDERID_Downloads,
             FOLDERID_Documents,
+            FOLDERID_Pictures,
+            FOLDERID_Videos,
         ]
         .map(|id| known_folder(&id))
     }
@@ -37,6 +40,8 @@ pub(super) fn directory_shortcuts() -> [Option<std::path::PathBuf>; 4] {
         dirs::desktop_dir(),
         dirs::download_dir(),
         dirs::document_dir(),
+        dirs::picture_dir(),
+        dirs::video_dir(),
     ]
 }
 

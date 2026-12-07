@@ -53,6 +53,16 @@ pub(in crate::provider_browser) fn install(
     menu::install(core, controller, app, label)
 }
 
+pub(in crate::provider_browser) fn refresh_identity(view: &Webview) -> Result<()> {
+    view.app_handle().manage(State::default());
+    let state = view.state::<State>();
+    let slot = state.slot(view.label())?;
+    let mut current = slot.lock().map_err(|_| BrowserError::Unavailable)?;
+    let mut desktop = device::DeviceMode::default();
+    let device = current.as_mut().map_or(&mut desktop, |s| &mut s.device);
+    tauri::async_runtime::block_on(device.refresh_identity(view))
+}
+
 fn notify(view: &Webview, status: Status) {
     if let Err(error) = view.emit_to(
         "main",

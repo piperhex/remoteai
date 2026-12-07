@@ -51,7 +51,7 @@ pub(super) fn initialized(root: &Path, path: &str) -> bool {
     repository(&canonical).is_ok_and(|found| found == canonical)
 }
 
-pub(super) fn read(root: &Path) -> Result<Vec<Entry>> {
+pub(in crate::codex_gui) fn read(root: &Path) -> Result<Vec<Entry>> {
     let mut entries = vec![Entry {
         root: execution_path(root),
         path: String::new(),

@@ -89,7 +89,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
     const editor = page.frameLocator('iframe[title="图片标注"]');
     const open = async () => {
       await settings.click();
-      await expect(menu.locator('button').first()).toHaveText('标注并引用');
+      await expect(menu.getByRole('button', { name: '标注并引用' })).toBeEnabled();
       await menu.getByRole('button', { name: '标注并引用' }).click();
       await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
     };
@@ -104,7 +104,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
     const tabMenu = page.getByRole('menu', { name: '标签页操作' });
     const action = tabMenu.getByRole('menuitem').last();
     await tab.click({ button: 'right' });
-    await expect(tabMenu.getByRole('menuitem')).toHaveCount(mobile ? 2 : 6);
+    await expect(tabMenu.getByRole('menuitem')).toHaveCount(5);
     await expect(action).toHaveText('标注并引用');
     await expect(tab).toHaveAttribute(mobile ? 'aria-pressed' : 'aria-selected', 'false');
     await page.keyboard.press('Escape');

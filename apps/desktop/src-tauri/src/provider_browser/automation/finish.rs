@@ -80,6 +80,9 @@ where
 }
 
 async fn finish_tab(app: &AppHandle, thread: &str, id: &str, keep: bool) -> Result<Outcome> {
+    if super::references::retained(thread, id)? {
+        return Ok(Outcome::Kept);
+    }
     let Some(tab) = app.state::<State>().find(thread, id)? else {
         return Ok(Outcome::Closed);
     };

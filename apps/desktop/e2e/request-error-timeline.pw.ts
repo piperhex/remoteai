@@ -73,6 +73,27 @@ for (const [platform, mode, width] of [
   });
 }
 
+for (const [mode, query] of [['local', ''], ['remote', '&remote&desktop']]) {
+  test(`${mode} keeps retry actionable on the folded error group`, async ({ page }, info) => {
+    await page.goto(`/e2e/turn-retry-harness.html?group${query}`);
+    const group = page.locator('[data-error-group]');
+    const toggle = group.getByRole('button', { name: '×3' });
+    const retry = group.getByRole('button', { name: '重试', exact: true });
+    await expect(group.locator('[data-request-error]')).toHaveCount(1);
+    await expect(group.locator('time')).toHaveText('22:30:16');
+    await expect(retry).toBeEnabled();
+    await page.screenshot({ path: info.outputPath(`desktop-${mode}-collapsed.png`) });
+    await retry.click();
+    await expect(page.getByLabel('发送次数')).toHaveText('1');
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await toggle.click();
+    await expect(group.locator('time')).toHaveText(['22:30:16', '22:28:16', '22:29:16']);
+    await expect(retry).toHaveCount(1);
+    await page.screenshot({ path: info.outputPath(`desktop-${mode}-expanded.png`) });
+    await toggle.click();
+    await expect(group.locator('[data-request-error]')).toHaveCount(1);
+  });
+}
 const message = '当前模型繁忙，请换个模型重试。';
 for (const mode of ['local', 'remote']) {
   for (const width of [760, 1280]) {

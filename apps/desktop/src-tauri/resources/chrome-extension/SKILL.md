@@ -81,7 +81,9 @@ URL. Set `destination` to `agentHub` for the conversation sidebar or `standalone
 omitting it follows the saved built-in order. Keep the request ID and destination for retries.
 Use `gui_browser_use` to read snapshots, screenshots and fresh element references before clicking,
 typing or navigating. Its cursor feedback uses the Chrome assistant's indicator. The tools are
-limited to conversation-owned tabs, excluding Provider account pages and other conversations.
+available for conversation-owned tabs and live tabs explicitly quoted by the user. For a quote containing
+a gui_browser_use tabId, use that exact ID and the calling threadId, starting with a snapshot.
+The quoted tab stays open after finish. Provider account pages and unrelated tabs remain outside this scope.
 The same browser session can be previewed from desktop local mode, remote mode and the web client.
 Do not silently launch, resume or reconfigure an unavailable Chrome profile to avoid this fallback.
 

@@ -11,21 +11,39 @@ function fixture() {
 }
 type Fixture = ReturnType<typeof fixture>;
 
-test('remote conversation shows the saved PowerShell workspace diff', async ({ page }, info) => {
-  test.skip(info.project.name === 'desktop-local', 'The local conversation uses the running-changes harness.');
+test('command changes appear during the turn and remain reviewable after completion', async ({ page }, info) => {
+  const local = info.project.name === 'desktop-local';
   const value = fixture();
-  value.turn.items = [{ id: 'shell', type: 'commandExecution', command: 'Add-Content test.txt "hello diff"' }];
-  value.turn.workspaceObservation = { complete: true, paths: ['test.txt'],
-    previews: [{ path: 'test.txt', kind: 'update', diff: '@@ -1 +1,2 @@\n hello\n+hello diff\n' }] };
+  value.turn.status = 'inProgress';
+  value.turn.items = [{ id: 'shell', type: 'commandExecution', command: 'Add-Content shared/test.txt "hello diff"' }];
   await page.route('**/diff-cache-fixture.json', route => route.fulfill({ json: value }));
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
-  await page.goto('diff-cache-harness.html?mode=' + (info.project.name === 'desktop-remote' ? 'remote' : 'web'));
-  await expect(page.getByText('hello diff', { exact: true })).toHaveCount(0);
+  const mode = local ? 'local' : info.project.name === 'desktop-remote' ? 'remote' : 'web';
+  await page.goto('diff-cache-harness.html?mode=' + mode);
+  await expect(page.getByTestId('answer')).toBeAttached();
+  const pill = local ? page.getByTestId('local-running').getByRole('button') : page.locator('.chat-changes-pill');
+  await expect(pill).toHaveCount(0);
+  value.turn.workspaceObservation = { complete: true, paths: ['shared/test.txt'],
+    previews: [{ path: 'shared/test.txt', kind: 'update', diff: '@@ -1 +1,2 @@\n hello\n+hello diff\n' }] };
+  await update(page, value);
+  await expect(pill).toContainText('+1−0');
+  const capture = (state: string) => page.screenshot({
+    path: `../../.codex-tmp/command-review/${info.project.name}-${state}.png`, animations: 'disabled',
+  });
+  await capture('running');
+  await pill.click();
+  await expect(page.getByRole('dialog').getByText('hello diff', { exact: true })).toBeVisible();
+  await capture('details');
+  await page.reload();
+  await expect(pill).toBeVisible();
+  value.turn.status = 'completed';
+  await update(page, value);
+  await expect(pill).toHaveCount(0);
   const card = page.getByRole('region', { name: 'Changes this turn' });
-  await expect(card.locator('li')).toHaveText('test.txt+1−0');
+  await expect(card.locator('li')).toHaveText('shared/test.txt+1−0');
+  await capture('completed');
   await card.getByText('Review', { exact: true }).click();
   await expect(page.getByRole('dialog').getByText('hello diff', { exact: true })).toBeVisible();
-  await page.screenshot({ path: `../../.codex-tmp/powershell-sidebar-${info.project.name}.png`, animations: 'disabled' });
 });
 const update = (page: Page, value: Fixture) => page.evaluate(detail =>
   window.dispatchEvent(new CustomEvent('diff-cache-fixture', { detail })), value);

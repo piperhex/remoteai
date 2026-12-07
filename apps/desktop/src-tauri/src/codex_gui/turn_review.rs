@@ -64,6 +64,22 @@ pub(super) fn bind_cwd(home: &Path, thread: &str, turn: &str, cwd: &str) -> Resu
     )
 }
 
+pub(super) fn save_observation(home: &Path, key: [&str; 2], observation: &Value) -> Result<()> {
+    let mut db = open(home)?;
+    let tx = db.transaction()?;
+    store_observation(&tx, key, observation)?;
+    tx.execute("DELETE FROM review_pages WHERE thread=?1 AND turn=?2", key)?;
+    tx.commit()
+}
+
+fn store_observation(db: &Connection, key: [&str; 2], observation: &Value) -> Result<()> {
+    db.execute(
+        "INSERT OR REPLACE INTO observations VALUES (?1,?2,?3)",
+        params![key[0], key[1], observation.to_string()],
+    )?;
+    Ok(())
+}
+
 pub(super) fn record(home: &Path, event: &GuiEvent, cwd: Option<String>) -> Result<()> {
     let fields = &event.params;
     let Some(thread) = fields["threadId"].as_str() else {
@@ -119,13 +135,10 @@ pub(super) fn record(home: &Path, event: &GuiEvent, cwd: Option<String>) -> Resu
             params![thread, turn],
         )?;
     }
-    if let Some(value) = fields["turn"].get("workspaceObservation") {
-        tx.execute(
-            "INSERT OR REPLACE INTO observations VALUES (?1,?2,?3)",
-            params![thread, turn, value.to_string()],
-        )?;
-    }
     let key = [thread, turn];
+    if let Some(value) = fields["turn"].get("workspaceObservation") {
+        store_observation(&tx, key, value)?;
+    }
     tx.execute("DELETE FROM review_pages WHERE thread=?1 AND turn=?2", key)?;
     if finished {
         index::build(&tx, key)?;

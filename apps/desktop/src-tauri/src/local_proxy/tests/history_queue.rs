@@ -44,6 +44,18 @@ impl HistoryQueueFixture {
         connection.execute_batch("BEGIN IMMEDIATE").unwrap();
         connection
     }
+
+    fn hold_database_until_poll(&self) -> (mpsc::Sender<()>, thread::JoinHandle<()>) {
+        let blocker = self.lock_database();
+        let (poll_finished, wait_for_poll) = mpsc::channel();
+        let release = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(250));
+            let polled = wait_for_poll.recv_timeout(Duration::from_secs(5));
+            blocker.execute_batch("COMMIT").unwrap();
+            polled.expect("registry polling must finish while SQLite is locked");
+        });
+        (poll_finished, release)
+    }
 }
 
 impl Drop for HistoryQueueFixture {
@@ -76,6 +88,7 @@ fn history_queue_stream(guard: &ProxySessionRequestGuard) -> Box<dyn Read + Send
 
 #[test]
 fn history_queue_first_chunk_and_durability_are_measured_separately_under_sqlite_lock() {
+    const RESPONSIVENESS_BUDGET: Duration = Duration::from_millis(150);
     let mut measurements = Vec::new();
     for full in [false, true] {
         for sample in 0..5 {
@@ -95,11 +108,7 @@ fn history_queue_first_chunk_and_durability_are_measured_separately_under_sqlite
                 .unwrap();
             let baseline = started.elapsed();
             release.join().unwrap();
-            let blocker = fixture.lock_database();
-            let release = thread::spawn(move || {
-                thread::sleep(Duration::from_millis(250));
-                blocker.execute_batch("COMMIT").unwrap();
-            });
+            let (poll_finished, release) = fixture.hold_database_until_poll();
             fixture.writer.enqueue(&fixture.id, Some(1)).unwrap();
             if full {
                 for id in 0..1_024 {
@@ -111,10 +120,11 @@ fn history_queue_first_chunk_and_durability_are_measured_separately_under_sqlite
             let mut bytes = [0; 256];
             assert!(reader.read(&mut bytes).unwrap() > 0);
             let delivery = started.elapsed();
-            assert!(
-                proxy_sessions().try_lock().is_ok(),
-                "polling registry remains available"
-            );
+            // The writer briefly locks the registry to copy a snapshot before writing to SQLite.
+            let poll_started = Instant::now();
+            assert!(proxy_sessions().lock().unwrap().contains_key(&fixture.id));
+            let polling = poll_started.elapsed();
+            poll_finished.send(()).unwrap();
             reader.read_to_end(&mut Vec::new()).unwrap();
             drop(reader);
             drop(guard);
@@ -126,14 +136,13 @@ fn history_queue_first_chunk_and_durability_are_measured_separately_under_sqlite
             assert!(saved.first_response_time_ms.is_some() && saved.first_token_time_ms.is_some());
             assert!(saved.response_time_ms.is_some());
             assert!(baseline >= Duration::from_millis(200));
-            assert!(
-                delivery < Duration::from_millis(150),
-                "delivery: {delivery:?}"
-            );
+            assert!(delivery < RESPONSIVENESS_BUDGET, "delivery: {delivery:?}");
+            assert!(polling < RESPONSIVENESS_BUDGET, "polling: {polling:?}");
             assert!(durable >= Duration::from_millis(200));
             measurements.push(json!({"full": full, "sample": sample,
                 "baseline_delivery_ms": baseline.as_secs_f64() * 1000.0,
                 "queued_delivery_ms": delivery.as_secs_f64() * 1000.0,
+                "queued_poll_ms": polling.as_secs_f64() * 1000.0,
                 "queued_durable_ms": durable.as_secs_f64() * 1000.0}));
         }
     }

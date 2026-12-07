@@ -10,7 +10,7 @@ it('moves tabs by identity and preserves their page state and close-neighbor sem
   expect(reordered).toEqual([b, c, a]);
   expect(reordered[2]).toBe(a);
   expect(tabs).toEqual([a, b, c]);
-  expect(browserTabsToClose(reordered, c.id, 'closeLeft')).toEqual([b.id]);
+  expect(browserTabsToClose(reordered, c.id, 'closeRight')).toEqual([a.id]);
   expect(remainingBrowserTabs(reordered, a.id, [a.id]).activeId).toBe(c.id);
   expect(reorderBrowserTabs(reordered, a.id, b.id, false)).toEqual(tabs);
 });

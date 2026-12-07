@@ -5,7 +5,7 @@ use webview2_com::{
     take_pwstr, ContainsFullScreenElementChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
     NewWindowRequestedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
 };
-use windows::core::{w, HSTRING, PWSTR};
+use windows::core::{w, Interface, HSTRING, PWSTR};
 
 pub(super) fn stop(view: &tauri::Webview) -> Result<()> {
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -30,12 +30,12 @@ pub(super) fn stop(view: &tauri::Webview) -> Result<()> {
 
 pub(super) fn configure_headers(
     view: &tauri::Webview,
-    origin: &str,
-    headers: &BTreeMap<String, String>,
+    headers: (&str, &BTreeMap<String, String>),
     mapped: bool,
+    incognito: bool,
 ) -> Result<()> {
-    let origin = origin.to_string();
-    let headers = headers.clone();
+    let origin = headers.0.to_string();
+    let headers = headers.1.clone();
     let app = view.app_handle().clone();
     let event = view.label().to_string();
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -44,10 +44,26 @@ pub(super) fn configure_headers(
         // is live for this callback, and WebView2 owns the registered handler until the view closes.
         let result = unsafe {
             view.controller().CoreWebView2().and_then(|core| {
-                super::super::certificates::install(&core, app.clone(), event.clone(), mapped)?;
+                if incognito {
+                    // Older runtimes can silently ignore the builder flag. Verify before navigating.
+                    let mut private = windows::core::BOOL::default();
+                    core.cast::<ICoreWebView2_13>()?
+                        .Profile()?
+                        .IsInPrivateModeEnabled(&mut private)?;
+                    if !private.as_bool() {
+                        return Err(windows::Win32::Foundation::E_FAIL.into());
+                    }
+                } else {
+                    super::super::certificates::install(&core, app.clone(), event.clone(), mapped)?;
+                }
                 super::super::zoom::install(&view.controller(), app.clone(), event.clone())?;
                 super::super::downloads::windows::install(&core, app.clone())?;
-                super::super::data_windows::install_capture(&core, app.clone(), event.clone())?;
+                super::super::data_windows::install_capture(
+                    &core,
+                    app.clone(),
+                    event.clone(),
+                    !incognito,
+                )?;
                 super::super::inspector::windows::install(
                     &core,
                     &view.controller(),

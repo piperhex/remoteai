@@ -1,3 +1,4 @@
+import { nearestRegularTab } from '../../../../../shared/browser/incognitoTabs';
 import { useRef, useState } from 'react';
 import { isTauri } from '@tauri-apps/api/core';
 import type { Provider } from '../../types';
@@ -45,7 +46,8 @@ export function useProviderBrowser() {
     const parent = tabs.find((tab) => tab.id === id);
     if (!parent) return;
     const next = navigateTab(createBrowserTab(), url);
-    addTab({ ...next, title: new URL(url).hostname, headers: { ...parent.headers }, headerOrigin: parent.headerOrigin });
+    addTab({ ...next, incognito: parent.incognito, title: new URL(url).hostname,
+      headers: { ...parent.headers }, headerOrigin: parent.headerOrigin });
   };
   const action = (id: string, action: BrowserAction) => {
     const tab = tabs.find(tab => tab.id === id);
@@ -57,10 +59,17 @@ export function useProviderBrowser() {
     setCommands((current) => ({ ...current, [id]: { action, sequence: sequence.current } }));
   };
   return { openProvider, openMarketItem, window: { open, tabs, activeId, commands, onSelect: setActiveId,
+    onExitIncognito: (id: string) => {
+      if (activeId !== id || !tabs.find(tab => tab.id === id)?.incognito) return;
+      const regular = nearestRegularTab(tabs, id);
+      closeTabs([id]);
+      if (regular) setActiveId(regular.id); else addTab(createBrowserTab());
+    },
     onCloseTab: (id: string) => closeTabs([id]), onCloseTabs: closeTabs,
     onReorderTab: (id: string, targetId: string, after: boolean) =>
       setTabs(current => reorderBrowserTabs(current, id, targetId, after)),
-    onNewTab: () => addTab(createBrowserTab()), onOpenDataPage: openDataPage, onClose: () => setOpen(false),
+    onNewTab: (incognito = false) => addTab({ ...createBrowserTab(), incognito }),
+    onOpenDataPage: openDataPage, onClose: () => setOpen(false),
     onOpenExtensionOptions: (page: ExtensionOptionsPage, url: string) => {
       const next = openExtensionOptionsTab(tabs, page, url);
       setTabs(next.tabs); setActiveId(next.activeId);

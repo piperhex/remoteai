@@ -1,4 +1,5 @@
 //! Before/after evidence is read-only. Other writers can share either kind of checkout.
+mod directory_files;
 mod working_changes;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -9,6 +10,7 @@ use std::{
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
+use working_changes::{Budget, WorkingChanges};
 
 const MAX_FILES: usize = 32_000;
 const MAX_BYTES: u64 = 256 * 1024 * 1024;
@@ -18,12 +20,13 @@ const MAX_RESULTS: usize = 1_000;
 pub(super) struct Baseline {
     directory: PathBuf,
     files: Option<io::Result<BTreeMap<String, [u8; 32]>>>,
-    working: Option<working_changes::WorkingChanges>,
+    working: Vec<(String, Option<WorkingChanges>)>,
+    complete: bool,
 }
 
 #[derive(Serialize)]
 pub(super) struct Observation {
-    paths: Vec<String>,
+    pub(super) paths: Vec<String>,
     complete: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     previews: Vec<working_changes::Preview>,
@@ -32,10 +35,37 @@ pub(super) struct Observation {
 impl Baseline {
     pub(super) fn start(cwd: &str) -> Option<Self> {
         let directory = super::protocol::directory(cwd).ok()?;
-        let root = directory
+        let Some(root) = directory
             .ancestors()
-            .find(|path| path.join(".git").exists())?;
-        let working = working_changes::WorkingChanges::start(&directory);
+            .find(|path| path.join(".git").exists())
+        else {
+            let working = WorkingChanges::start(&directory, false, &mut Budget::new())?;
+            return Some(Self {
+                directory,
+                working: vec![(String::new(), Some(working))],
+                complete: true,
+                files: None,
+            });
+        };
+        let repositories = super::git::tool::workspace_repositories(&directory);
+        let complete = repositories.is_ok();
+        let paths = repositories
+            .map(|entries| {
+                entries
+                    .into_iter()
+                    .filter(|entry| entry.available)
+                    .map(|entry| entry.path)
+                    .collect()
+            })
+            .unwrap_or_else(|_| vec![String::new()]);
+        let mut budget = Budget::new();
+        let working = paths
+            .into_iter()
+            .map(|prefix| {
+                let changes = WorkingChanges::start(&directory.join(&prefix), true, &mut budget);
+                (prefix, changes)
+            })
+            .collect();
         // Linked worktrees also observe changes inside nested repositories.
         let linked = root.join(".git").is_file()
             && super::git::run(
@@ -56,19 +86,64 @@ impl Baseline {
         Some(Self {
             files,
             working,
+            complete,
             directory,
         })
     }
 
+    pub(super) fn observe(&self) -> Observation {
+        let mut result = Observation {
+            paths: vec![],
+            previews: vec![],
+            complete: self.complete,
+        };
+        let mut budget = Budget::new();
+        let mut remaining = working_changes::TURN_PREVIEW;
+        for (prefix, working) in &self.working {
+            let root = self.directory.join(prefix);
+            if root.canonicalize().ok().as_ref() != Some(&root)
+                || (!prefix.is_empty() && !root.join(".git").exists())
+            {
+                result.complete = false;
+                continue;
+            }
+            let Some(child) = working
+                .as_ref()
+                .and_then(|w| w.observe(&root, &mut budget, &mut remaining))
+            else {
+                result.complete = false;
+                continue;
+            };
+            let scoped = |path: String| {
+                if prefix.is_empty() {
+                    path
+                } else {
+                    format!("{prefix}/{path}")
+                }
+            };
+            result.complete &= child.complete;
+            result.paths.extend(child.paths.into_iter().map(scoped));
+            result
+                .previews
+                .extend(child.previews.into_iter().map(|mut file| {
+                    file.path = scoped(file.path);
+                    file
+                }));
+            if result.paths.len() >= MAX_RESULTS {
+                result.complete = false;
+                break;
+            }
+        }
+        result.paths.sort();
+        result.paths.truncate(MAX_RESULTS);
+        result
+            .previews
+            .retain(|p| result.paths.binary_search(&p.path).is_ok());
+        result
+    }
+
     pub(super) fn finish(self) -> Observation {
-        let mut observed = self
-            .working
-            .and_then(|working| working.finish(&self.directory))
-            .unwrap_or_else(|| Observation {
-                paths: vec![],
-                previews: vec![],
-                complete: false,
-            });
+        let mut observed = self.observe();
         if let Some(before) = self.files {
             if let Ok((before, after)) =
                 before.and_then(|before| fingerprints(&self.directory).map(|after| (before, after)))

@@ -32,6 +32,15 @@ if (stream) {
   turn.retryError = { message: 'Reconnecting... 1/5', codexErrorInfo: 'serverOverloaded',
     additionalDetails: MODEL_CAPACITY_MESSAGE, retryAtMs: Date.now() + 180_000 };
 }
+if (query.has('group')) {
+  const turn = initial.turns![0];
+  turn.requestErrors = [0, 1, 2].map(index => ({
+    id: `error-${index}`, afterItemId: 'progress', itemCount: 2, willRetry: index < 2 || stream,
+    error: { ...(index === 2 ? turn.error ?? turn.retryError : { message: 'HTTP 503' }),
+      message: index === 2 ? (turn.error ?? turn.retryError)!.message : `HTTP 503 attempt ${index + 1}`,
+      occurredAtMs: new Date(2026, 10, 1, 22, 28 + index, 16).getTime() },
+  }));
+}
 const ACK_DELAY_MS = 400;
 
 function Harness() {
@@ -57,7 +66,7 @@ function Harness() {
         <output aria-label="发送次数">{attempts}</output></nav>
       {remote ? <div className={`chat-page ${desktop ? `${styles.page} gui-remote-workspace` : ''}`}
         style={{ flex: 1, minHeight: 0 }}><div className="chat-conversation">
-        <ChatMessages thread={thread} desktop={desktop} />
+        <ChatMessages thread={thread} />
       </div></div> : <div className={`${styles.page} ${styles.collapsed}`} style={{ flex: 1, minHeight: 0 }}>
         <div className={styles.workspace}><Messages selected={thread.id} value={conversation(thread)} /></div>
       </div>}

@@ -4,6 +4,7 @@ import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace'
 import { DiffView } from '../src/pages/codexGui/DiffView';
 import { RunningChangesSummary } from '../src/pages/codexGui/RunningChangesSummary';
 import { useTurnChangedFiles } from '../../../shared/conversation/useTurnChangedFiles';
+import { turnReview } from '../../../shared/conversation/turnReview';
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
 import { ChatTurnSummary, type TurnPanel } from '../../../shared/remote-chat/views/ChatTurnSummary';
 import { ChatTurnDetails } from '../../../shared/remote-chat/views/ChatTurnDetails';
@@ -26,7 +27,7 @@ function LocalSummary({ turn, threadId }: { turn: Turn; threadId: string }) {
     thread: { id: threadId, cwd: '/fixture', preview: '', updatedAt: 1 },
     turns: [turn], activeTurn: turn.id, tokens: 0, error: '',
   }} /></div>;
-  return <DiffView files={files} title="client.chat.changesThisTurn" />;
+  return <DiffView files={files} title="client.chat.changesThisTurn" review={turnReview(turn, threadId)} />;
 }
 
 function Harness() {

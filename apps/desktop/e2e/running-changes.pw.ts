@@ -98,7 +98,7 @@ for (const dark of [false, true]) {
   });
 }
 
-test("a shell-only turn opens its observed diff after completion and after reload", async ({ page }) => {
+test("a shell-only turn updates its live badge and restores its saved diff after reload", async ({ page }) => {
   const { turn, notify } = await mockConversation(page);
   turn.items = [
     { id: 'prompt', type: 'userMessage', content: [{ type: 'text', text: '在文件末尾追加 hello diff' }] },
@@ -113,10 +113,21 @@ test("a shell-only turn opens its observed diff after completion and after reloa
   const card = chat.getByRole('region').filter({ hasText: '已编辑 1 个文件' });
   const openReview = card.getByText('审核', { exact: true });
   await expect(openReview).toHaveCount(0);
-  turn.status = 'completed';
-  turn.items.push({ id: 'answer', type: 'agentMessage', text: '已在 test.txt 末尾追加一行 hello diff。' });
   turn.workspaceObservation = { paths: ['test.txt'], complete: true,
     previews: [{ path: 'test.txt', kind: 'update', diff: '@@ -1 +1,2 @@\n hello\n+hello diff\n' }] };
+  const badge = page.getByRole('button', { name: /^查看本轮修改：已编辑/ });
+  const observe = (observation: Turn['workspaceObservation']) => notify({ method: 'turn/review/updated',
+    params: { review: { turnId: turn.id, fields: { workspaceObservation: observation } } } });
+  observe(turn.workspaceObservation);
+  await expect(badge).toHaveText('已编辑 1 个文件+1−0');
+  await page.screenshot({ path: '../../.codex-tmp/command-review/local-chat-running.png' });
+  await badge.click();
+  await expect(page.getByLabel('test.txt 的代码差异')).toContainText('hello diff');
+  await page.getByRole('button', { name: '关闭详情抽屉' }).click();
+  observe({ paths: [], complete: true });
+  await expect(badge).toHaveCount(0);
+  turn.status = 'completed';
+  turn.items.push({ id: 'answer', type: 'agentMessage', text: '已在 test.txt 末尾追加一行 hello diff。' });
   notify({ method: 'turn/completed', params: { turn } });
   const drawer = page.getByRole('dialog', { name: '文件更改详情' });
   const diff = drawer.getByLabel('test.txt 的代码差异');

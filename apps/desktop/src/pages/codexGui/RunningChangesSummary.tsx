@@ -5,6 +5,7 @@ import { ChevronRight, FileText } from "lucide-react";
 import { useDetailsEntry } from "../../../../../shared/conversation/detailsContext";
 import { useTurnChangedFiles } from "../../../../../shared/conversation/useTurnChangedFiles";
 import { turnReview } from '../../../../../shared/conversation/turnReview';
+import { useReviewFiles } from '../../../../../shared/conversation/useReviewFiles';
 import { summarizeDiffFiles } from "../../../../../shared/chat/diffSummary";
 import type { Conversation, Turn } from "../../../../../shared/conversation/types";
 import styles from "./RunningChangesSummary.module.less";
@@ -17,8 +18,9 @@ function TurnChangesBadge({ turn, threadId }: { turn: Turn; threadId?: string })
   const entry = useMemo(() => ({ id, title, files, turnReview: turnReview(turn, threadId) }),
     [id, files, title, turn, threadId]);
   const panel = useDetailsEntry(entry);
-  if (!files.length) return null;
-  const { files: summary, added, removed } = summarizeDiffFiles(files);
+  const { summary: visibleFiles } = useReviewFiles(files, entry.turnReview);
+  if (!visibleFiles.length) return null;
+  const { files: summary, added, removed } = summarizeDiffFiles(visibleFiles);
   const count = summary.length;
   return <div className={styles.wrap}>
     <button type="button" className={styles.badge} onClick={() => panel?.open(entry)}

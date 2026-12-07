@@ -22,6 +22,15 @@ impl DeviceMode {
         self.applied.preset.is_some()
     }
 
+    pub(super) async fn refresh_identity(&mut self, view: &Webview) -> Result<()> {
+        self.identity(view, self.applied.preset).await
+    }
+
+    async fn identity(&mut self, view: &Webview, preset: Option<DevicePreset>) -> Result<()> {
+        let params = super::user_agent::parameters(view, preset, &mut self.chrome_version).await?;
+        call(view, "Emulation.setUserAgentOverride", params).await
+    }
+
     /// Called on a blocking worker under this tab's session lock, including on native close.
     pub(super) fn update(
         &mut self,
@@ -45,9 +54,7 @@ impl DeviceMode {
     async fn apply(&mut self, view: &Webview, next: Settings, force: bool) -> Result<()> {
         let mobile = next.preset.is_some();
         if force || next.preset != self.applied.preset {
-            let params =
-                super::user_agent::parameters(view, next.preset, &mut self.chrome_version).await?;
-            call(view, "Emulation.setUserAgentOverride", params).await?;
+            self.identity(view, next.preset).await?;
         }
         if force || self.mobile() != mobile || self.applied.viewport != next.viewport {
             if mobile {

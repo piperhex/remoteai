@@ -13,6 +13,7 @@ import { turnReview } from '../../../../../shared/conversation/turnReview';
 import { TurnReviewNotice } from '../../../../../shared/conversation/TurnReviewNotice';
 import styles from "../../../../../shared/conversation/styles.module.less";
 import { GeneratedImages } from "./GeneratedImages";
+import { RequestErrorGroup } from "../../../../../shared/conversation/RequestErrorGroup";
 import { RequestErrorNotice } from "./RequestErrorNotice";
 import type { CapacityRetryControl } from "../../../../../shared/conversation/CapacityErrorNotice";
 import { turnRequestErrors } from "../../../../../shared/conversation/turnRequestErrors";
@@ -51,9 +52,12 @@ export const TurnMessage = memo(function TurnMessage({ turn, running, active, fo
     && (!turnRequestErrors(turn).length || groups.some((group) => group.type === "error"));
   return <div className={styles.turn} data-turn-id={turn.id}>
     {groups.map((group, index) => group.type === "error"
-      ? <RequestErrorNotice key={group.key} turn={turn} record={group.error} count={group.count}
-        retry={group.error.id === turnRequestErrors(turn).at(-1)?.id ? retry : undefined}
-        onCancelRetry={onCancelRetry} />
+      ? <RequestErrorGroup key={group.key} earlier={group.earlier}
+        renderEarlier={entry => <RequestErrorNotice turn={entry.turn} record={entry.record} historical />}>
+        <RequestErrorNotice key={group.error.id} turn={turn} record={group.error}
+          retry={group.error.id === turnRequestErrors(turn).at(-1)?.id ? retry : undefined}
+          onCancelRetry={onCancelRetry} />
+      </RequestErrorGroup>
       : <Fragment key={group.key}>
       {index === responseIndex && group.type !== "work"
         && <TurnDuration turn={turn} running={running} active={active} />}

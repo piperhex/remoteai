@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
-import { mkdir, copyFile } from 'node:fs/promises';
+import { mkdir, copyFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect as playwrightExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
@@ -154,6 +155,12 @@ if (action === 'start') {
   const server = http.createServer((request, response) => {
     response.setHeader('Accept-CH', 'Sec-CH-UA-Model');
     response.setHeader('Cache-Control', 'no-store');
+    if (request.url === '/browser-agents') {
+      response.writeHead(200, { 'Content-Type': 'application/json' });
+      response.end(JSON.stringify({ profiles: [{ id: '10000000-1111-4111-8111-111111111111',
+        name: 'QA', desktop: 'QA-Desktop/1.0', mobile: 'QA-Mobile/1.0' }] }));
+      return;
+    }
     if (request.url === '/user-agent') return userAgentFixture(request, response);
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     response.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
@@ -167,9 +174,14 @@ if (action === 'start') {
   await new Promise(resolve => server.listen(18316, '127.0.0.1', resolve));
   const test = process.argv.includes('--managed') ? 'provider_browser::automation::tests::opens_conversation_browser'
     : 'provider_browser::inspector::tests::opens_inspector_browser';
+  const identifier = process.argv.includes('--managed')
+    ? 'dev.codex.switch.inspector-managed-smoke' : 'dev.codex.switch.inspector-smoke';
+  const settingsDirectory = path.join(process.env.APPDATA, identifier);
+  await mkdir(settingsDirectory, { recursive: true });
+  await writeFile(path.join(settingsDirectory, 'settings.json'), JSON.stringify({ cloudBaseUrl: 'http://127.0.0.1:18316' }));
   const native = spawn(fixture, [test,
     '--ignored', '--nocapture'], { windowsHide: true, stdio: 'inherit', env: { ...process.env,
-    BROWSER_TEST_DEBUG_PORT: '9343', BROWSER_TEST_CHILD_DEBUG_PORT: '9344',
+    BROWSER_TEST_IDENTIFIER: identifier, BROWSER_TEST_DEBUG_PORT: '9343', BROWSER_TEST_CHILD_DEBUG_PORT: '9344',
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments().join(' ') } });
   native.once('exit', code => { server.close(); process.exitCode = code ?? 1; });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => { native.kill(); server.close(); });

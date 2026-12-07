@@ -3,9 +3,11 @@
 pub(in crate::provider_browser) mod devtools;
 mod events;
 pub(crate) mod finish;
+pub(crate) mod manual;
 mod page;
 mod parking;
 mod protocol;
+mod references;
 mod registry;
 mod screenshot;
 #[cfg(test)]
@@ -68,6 +70,11 @@ fn view(app: &AppHandle, id: &str) -> Result<Webview> {
 /// All native work is scheduled off the UI thread; each tab has an independent operation lock.
 pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
     request.validate()?;
+    if let Action::UserAgents { selected, cached } = request.action {
+        return super::user_agents::execute(app, selected, cached)
+            .await
+            .map_err(|_| Error::Unavailable);
+    }
     if let Action::Extensions { request } = request.action {
         return super::extensions::execute(app, request)
             .await
@@ -95,6 +102,16 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
         .await;
     }
     let id = request.tab_id.as_deref().ok_or(Error::Invalid)?;
+    if let Action::Reference { request: message } = request.action {
+        return references::receive(&request.thread_id, id, message);
+    }
+    if let Action::Navigate { url: address } = &request.action {
+        url(&app, address)?;
+    }
+    if let Some(result) = references::execute(&app, &request.thread_id, id, &request.action).await?
+    {
+        return Ok(result);
+    }
     let operation = state.get(&request.thread_id, id)?.operation;
     let _operation = operation.lock().await;
     let tab = state.get(&request.thread_id, id)?;
@@ -152,7 +169,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
             let address = url(&app, &tab.url)?;
             let mapping =
                 super::mappings::lookup(&owner, &address).map_err(|_| Error::Unavailable)?;
-            if super::mappings::matches(&owner, browser.label(), mapping.as_ref())
+            if super::mappings::matches(&owner, browser.label(), mapping.as_ref(), false)
                 .map_err(|_| Error::Unavailable)?
             {
                 browser.reload().map_err(|_| Error::Unavailable)?;
@@ -200,7 +217,7 @@ fn close_view(view: &Webview) -> tauri::Result<()> {
 
 fn forget(app: &AppHandle, id: &str) -> Result<()> {
     if let Some(owner) = app.get_webview("main") {
-        super::mappings::remember(&owner, &format!("{LABEL_PREFIX}{id}"), None)
+        super::mappings::remember(&owner, &format!("{LABEL_PREFIX}{id}"), None, false)
             .map_err(|_| Error::Unavailable)?;
     }
     app.state::<State>().remove(app, id)

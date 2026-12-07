@@ -89,7 +89,12 @@ impl Menu {
         }
     }
 
-    pub(super) fn prepend_annotation(&self, label: &str, enabled: bool) -> Result<u32> {
+    pub(super) fn prepend_item(
+        &mut self,
+        label: &str,
+        enabled: bool,
+        separator: bool,
+    ) -> Result<u32> {
         // Allocate outside ALL original commands, including submenu commands. This ID is never
         // passed to WebView2's SelectedCommandId; the original IDs stay completely unchanged.
         let command = (1..i32::MAX as u32)
@@ -110,19 +115,22 @@ impl Menu {
                 command as usize,
                 text.as_ptr(),
             ))?;
-            if let Err(error) = check(InsertMenuW(
-                self.handle,
-                1,
-                MF_BYPOSITION | MF_SEPARATOR,
-                0,
-                std::ptr::null(),
-            )) {
-                if DeleteMenu(self.handle, 0, MF_BYPOSITION) == 0 {
-                    eprintln!("Browser annotation menu rollback failed");
+            if separator {
+                if let Err(error) = check(InsertMenuW(
+                    self.handle,
+                    1,
+                    MF_BYPOSITION | MF_SEPARATOR,
+                    0,
+                    std::ptr::null(),
+                )) {
+                    if DeleteMenu(self.handle, 0, MF_BYPOSITION) == 0 {
+                        eprintln!("Browser annotation menu rollback failed");
+                    }
+                    return Err(error);
                 }
-                return Err(error);
             }
         }
+        self.commands.insert(command);
         Ok(command)
     }
 

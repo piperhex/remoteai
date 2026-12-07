@@ -2,7 +2,7 @@
 use serde_json::Value;
 
 #[tauri::command]
-async fn browser_capture_tool(app: tauri::AppHandle, params: Value) -> Value {
+pub(crate) async fn browser_capture_tool(app: tauri::AppHandle, params: Value) -> Value {
     super::protocol::tool_result(super::browser_tools::execute(app, params).await)
 }
 

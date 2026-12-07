@@ -7,7 +7,7 @@ for (const width of [390, 1280]) {
     const notice = page.locator('[data-request-error]');
     await expect(notice).toHaveCount(1);
     await expect(notice).toHaveAttribute('data-request-error', 'last:error:0');
-    await expect(notice).toContainText('×3');
+    await expect(page.getByRole('button', { name: '×3' })).toHaveAttribute('aria-expanded', 'false');
     const summary = notice.locator('summary');
     const preview = summary.locator('[role="status"]');
     await expect(preview).toHaveCSS('white-space', 'nowrap');

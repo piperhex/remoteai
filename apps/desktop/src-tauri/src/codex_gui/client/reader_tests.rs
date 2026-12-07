@@ -27,6 +27,9 @@ lines.on('line', line => {
         event('turn/completed', {turn:{id:params.turnId,status:'interrupted'}});
     }
     if (method === 'test/countStarts') return send({id,result:starts});
+    if (method === 'test/command') {
+        event('item/completed', {turnId:'first', item:{id:'cmd',type:'commandExecution',status:'failed'}});
+    }
     if (method === 'test/complete') {
         event('item/started', {turnId:'first',item:{id:'edit',type:'fileChange',changes:[],status:'inProgress'}});
         event('turn/diff/updated', {turnId:'first',diff:'diff --git a/file b/file\n+after\n'});
@@ -111,6 +114,7 @@ async fn check_reader(client: &Client, checkout: &Path) {
         .unwrap();
     assert_eq!(start["turn"]["id"], "first");
     std::fs::write(checkout.join("file"), "after").unwrap();
+    client.request_raw("test/command", json!({})).await.unwrap();
     let result = client
         .request_raw("test/complete", json!({}))
         .await
@@ -178,10 +182,18 @@ async fn locked_journals_leave_the_same_app_server_reader_responsive() {
         .await
         .unwrap();
     let after = events(app, &cursor);
-    let review = &after
+    let mut updates = after
         .iter()
-        .find(|e| e["method"] == "turn/review/updated")
-        .unwrap()["params"]["review"];
+        .filter(|e| e["method"] == "turn/review/updated")
+        .map(|event| &event["params"]["review"]);
+    let live = updates.next().unwrap();
+    assert_eq!(live["turnId"], "first");
+    assert_eq!(
+        live["fields"]["workspaceObservation"]["paths"],
+        json!(["file"])
+    );
+    assert!(live["fields"].get("savedReviewResult").is_none());
+    let review = updates.next().unwrap();
     assert_eq!(review["turnId"], "first");
     assert_eq!(review["fields"]["savedReviewResult"], "net");
     assert_eq!(review["fields"]["reviewIncomplete"], false);

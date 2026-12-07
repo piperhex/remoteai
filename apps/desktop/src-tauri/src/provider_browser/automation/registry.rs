@@ -208,13 +208,14 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
     let owner = app.get_webview("main").ok_or(Error::Unavailable)?;
     let label = format!("{LABEL_PREFIX}{id}");
     let mapping = super::super::mappings::lookup(&owner, &url).map_err(|_| Error::Unavailable)?;
-    let builder = super::super::browser_builder(&owner, &label).map_err(|_| Error::Unavailable)?;
+    let builder =
+        super::super::browser_builder(&owner, &label, false).map_err(|_| Error::Unavailable)?;
     // WebView2 cannot move focus into a minimized window. This tab starts in the background.
     #[cfg(windows)]
     let builder = builder.focused(false);
     let builder = match &mapping {
         Some(mapping) => mapping
-            .builder(&owner, builder)
+            .builder(&owner, builder, false)
             .map_err(|_| Error::Unavailable)?,
         None => builder,
     };
@@ -228,13 +229,13 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
         super::park(&view)?;
         super::super::platform::configure(
             &view,
-            "",
-            &std::collections::BTreeMap::new(),
+            ("", &std::collections::BTreeMap::new()),
             mapping.as_ref(),
+            false,
         )
         .map_err(|_| Error::Unavailable)?;
         view.navigate(url).map_err(|_| Error::Unavailable)?;
-        super::super::mappings::remember(&owner, &label, mapping.as_ref())
+        super::super::mappings::remember(&owner, &label, mapping.as_ref(), false)
             .map_err(|_| Error::Unavailable)
     };
     let result = configure();
@@ -250,7 +251,7 @@ pub(super) fn navigate(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
     let owner = app.get_webview("main").ok_or(Error::Unavailable)?;
     let view = super::view(app, id)?;
     let mapping = super::super::mappings::lookup(&owner, &url).map_err(|_| Error::Unavailable)?;
-    if super::super::mappings::matches(&owner, view.label(), mapping.as_ref())
+    if super::super::mappings::matches(&owner, view.label(), mapping.as_ref(), false)
         .map_err(|_| Error::Unavailable)?
     {
         return view.navigate(url).map_err(|_| Error::Unavailable);
