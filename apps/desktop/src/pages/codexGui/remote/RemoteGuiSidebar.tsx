@@ -8,7 +8,7 @@ import type { ChatController, ChatState } from '../../../../../../shared/remote-
 import { useThreadGroups } from '../../../../../../shared/remote-chat/client/useThreadGroups';
 import { useThreadActions } from '../../../../../../shared/remote-chat/client/useThreadActions';
 import { threadPresentation } from '../../../../../../shared/remote-chat/sidebar';
-import { FocusModeButton, type GuiFocusMode } from '../FocusModeButton';
+import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
 import { ThreadStatus } from '../ThreadStatus';
 import { ThreadPagination } from '../ThreadPagination';
 import { ResizableThreadSidebar } from '../ResizableThreadSidebar';

@@ -2,7 +2,7 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type
 import type { ReportSshHost } from '../../../../../../shared/terminal/workspace/useSshHosts';
 import { ConfigProvider } from 'antd';
 import { ConnectedChat } from '../../../../../../shared/remote-chat/views/ConnectedChat';
-import { FocusModeButton, type GuiFocusMode } from '../FocusModeButton';
+import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
 import { RemoteAccountPicker } from '../../../../../../shared/conversation/remote/RemoteAccountPicker';
 import { useRemoteGui } from './useRemoteGui';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
