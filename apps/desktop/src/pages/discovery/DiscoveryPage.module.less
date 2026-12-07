@@ -27,7 +27,7 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(235px, 30%)), 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(12px, 1.5vw, 20px);
 }
 
@@ -71,9 +71,9 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  column-gap: clamp(6px, 3%, 12px);
   width: 100%;
-  padding: 32px 18px 14px;
+  padding: 32px clamp(10px, 5%, 18px) 14px;
   background: linear-gradient(transparent, rgb(9 16 28 / 82%));
   strong { font-size: 1.2em; font-weight: 650; overflow-wrap: anywhere; }
   svg { flex: none; }

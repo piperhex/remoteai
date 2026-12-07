@@ -53,7 +53,7 @@ test('the card pin stays visible and follows the theme color while pinned', asyn
 });
 
 for (const collapsed of [false, true]) {
-  test(`Discover cards keep 16px outer gutters with the sidebar ${collapsed ? 'collapsed' : 'expanded'}`,
+  test(`Discover shows four cards per row with 16px gutters and the sidebar ${collapsed ? 'collapsed' : 'expanded'}`,
     async ({ page }) => {
       await page.addInitScript(value => {
         localStorage.setItem('codex-switch:language', 'en');
@@ -65,14 +65,16 @@ for (const collapsed of [false, true]) {
       const cards = page.getByRole('region', { name: 'Discover', exact: true }).getByRole('button');
       await expect(cards.first()).toBeVisible();
       const sidebarRight = await sidebar.evaluate(el => el.getBoundingClientRect().right);
-      const gaps = await cards.evaluateAll((buttons, sidebarRight) => {
+      const layout = await cards.evaluateAll((buttons, sidebarRight) => {
         const bounds = buttons.map(button => button.getBoundingClientRect());
         return {
+          firstRowCount: bounds.filter(box => box.top === bounds[0].top).length,
           left: Math.min(...bounds.map(box => box.left)) - sidebarRight,
           right: window.innerWidth - Math.max(...bounds.map(box => box.right)),
         };
       }, sidebarRight);
-      expect(gaps.left).toBeCloseTo(16, 1);
-      expect(gaps.right).toBeCloseTo(16, 1);
+      expect(layout.firstRowCount).toBe(4);
+      expect(layout.left).toBeCloseTo(16, 1);
+      expect(layout.right).toBeCloseTo(16, 1);
     });
 }
