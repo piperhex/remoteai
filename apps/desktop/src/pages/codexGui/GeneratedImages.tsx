@@ -3,6 +3,7 @@ import type { Item } from "../../../../../shared/conversation/types";
 import { generatedImageSource } from "../../../../../shared/conversation/imageSources";
 import { MessageImage } from "../../../../../shared/conversation/MessageImage";
 import { processOutputs } from "../../../../../shared/conversation/processDetails";
+import thumbnailStyles from "../../../../../shared/chat/imageThumbnail.module.css";
 
 export function GeneratedImages({ items }: { items: Item[] }) {
   const sources = new Set<string>();
@@ -12,7 +13,8 @@ export function GeneratedImages({ items }: { items: Item[] }) {
     if (source) sources.add(source);
   }
   if (!sources.size) return null;
-  return <div aria-label={uiText("client.chat.generatedImage")}>
-    {[...sources].map((source, index) => <MessageImage key={source} src={source} alt={uiText("client.composer.generatedImage", { value1: index + 1 })} />)}
+  return <div className={thumbnailStyles.group} aria-label={uiText("client.chat.generatedImage")}>
+    {[...sources].map((source, index) => <MessageImage key={source} src={source}
+      alt={uiText("client.composer.generatedImage", { value1: index + 1 })} />)}
   </div>;
 }

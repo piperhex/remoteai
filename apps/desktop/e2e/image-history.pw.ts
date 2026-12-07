@@ -56,6 +56,30 @@ async function scrollTo(page: Page, mode: Mode, end: 'top' | 'bottom') {
 }
 
 for (const mode of modes) {
+  test(`${mode}: generated images wrap within the available conversation width`, async ({ page }) => {
+    await page.setViewportSize({ width: 1000, height: 800 });
+    const value = history();
+    value.activeTurn = null;
+    value.turns = [{ id: 'generated', status: 'completed', items: Array.from({ length: 5 }, (_, index) => ({
+      id: String(index), type: 'imageGeneration', status: 'completed', savedPath: `C:/images/${index}.png`,
+    })) }];
+    await setup(page, value);
+    await page.goto(`/e2e/image-history-harness.html?mode=${mode}`);
+    const images = page.locator('button[aria-busy="false"] img');
+    await expect(images).toHaveCount(5);
+    const rows = () => images.evaluateAll(nodes => {
+      const counts = new Map<number, number>();
+      for (const node of nodes) {
+        const top = node.getBoundingClientRect().top;
+        counts.set(top, (counts.get(top) ?? 0) + 1);
+      }
+      return [...counts.values()];
+    });
+    await expect.poll(rows).toEqual([5]);
+    await page.locator('main').evaluate(main => { main.style.width = '370px'; });
+    await expect.poll(rows).toEqual([2, 2, 1]);
+  });
+
   test(`${mode}: many images stay bounded while scrolling and streaming`, async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     const value = history();
