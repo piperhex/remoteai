@@ -45,7 +45,8 @@ export function useProviderBrowser() {
     const parent = tabs.find((tab) => tab.id === id);
     if (!parent) return;
     const next = navigateTab(createBrowserTab(), url);
-    addTab({ ...next, title: new URL(url).hostname, headers: { ...parent.headers }, headerOrigin: parent.headerOrigin });
+    addTab({ ...next, incognito: parent.incognito, title: new URL(url).hostname,
+      headers: { ...parent.headers }, headerOrigin: parent.headerOrigin });
   };
   const action = (id: string, action: BrowserAction) => {
     const tab = tabs.find(tab => tab.id === id);
@@ -60,7 +61,8 @@ export function useProviderBrowser() {
     onCloseTab: (id: string) => closeTabs([id]), onCloseTabs: closeTabs,
     onReorderTab: (id: string, targetId: string, after: boolean) =>
       setTabs(current => reorderBrowserTabs(current, id, targetId, after)),
-    onNewTab: () => addTab(createBrowserTab()), onOpenDataPage: openDataPage, onClose: () => setOpen(false),
+    onNewTab: (incognito = false) => addTab({ ...createBrowserTab(), incognito }),
+    onOpenDataPage: openDataPage, onClose: () => setOpen(false),
     onOpenExtensionOptions: (page: ExtensionOptionsPage, url: string) => {
       const next = openExtensionOptionsTab(tabs, page, url);
       setTabs(next.tabs); setActiveId(next.activeId);

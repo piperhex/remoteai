@@ -38,6 +38,20 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
+it('opens background tab links in the mode of their opener', async () => {
+  await render();
+  await act(async () => { navigation.browser.onNewTab(true); });
+  const privateId = navigation.browser.activeId;
+  await act(async () => { navigation.browser.onNewTab(); });
+  const regularId = navigation.browser.activeId;
+  const child = async (opener: string) => {
+    await act(async () => { navigation.browser.onPopup(opener, 'https://example.com/child'); });
+    return navigation.browser.tabs.find(tab => tab.id === navigation.browser.activeId);
+  };
+  expect((await child(privateId))?.incognito).toBe(true);
+  expect((await child(regularId))?.incognito).toBeFalsy();
+});
+
 it('keeps default and AgentHub tabs in the conversation while menu tabs retain their remote owner', async () => {
   await render();
   const first = tab(undefined), second = tab('agentHub'), third = tab('standalone');

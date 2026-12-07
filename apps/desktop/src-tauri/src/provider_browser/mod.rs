@@ -83,6 +83,8 @@ pub(crate) struct BrowserRequest {
     id: String,
     window_id: Option<uuid::Uuid>,
     url: String,
+    #[serde(default)]
+    incognito: bool,
     header_origin: String,
     headers: BTreeMap<String, String>,
     bounds: Bounds,
@@ -145,6 +147,7 @@ fn valid_bounds(bounds: Bounds) -> bool {
 fn browser_builder(
     owner: &Webview,
     label: &str,
+    incognito: bool,
 ) -> Result<tauri::webview::WebviewBuilder<tauri::Wry>> {
     let app = owner.app_handle().clone();
     let event = label.to_string();
@@ -170,13 +173,17 @@ fn browser_builder(
             .path()
             .app_data_dir()
             .map_err(|_| BrowserError::Unavailable)?
-            .join("browser-profile"),
+            .join(if incognito {
+                "browser-private"
+            } else {
+                "browser-profile"
+            }),
     )
     // WebView2 shares autofill across the profile. Extension windows using it must opt out too,
     // otherwise its saved-email popup covers the application's account chooser.
     .general_autofill_enabled(false)
-    .browser_extensions_enabled(true)
-    .initialization_script(passwords::initialization())
+    .incognito(incognito)
+    .browser_extensions_enabled(!incognito)
     .initialization_script(include_str!("links.js"))
     .initialization_script(include_str!("overlays/dismiss.js"))
     .initialization_script_for_all_frames(include_str!("zoom_wheel.js"))
@@ -201,6 +208,11 @@ fn browser_builder(
                 .is_ok_and(|source| allowed_url(&source, dev_origin.as_ref()));
         allowed || downloadable_blob || url.as_str() == "about:blank"
     });
+    let builder = if incognito {
+        builder
+    } else {
+        builder.initialization_script(passwords::initialization())
+    };
     #[cfg(not(windows))]
     let builder = builder.on_download(|_, _| false);
     #[cfg(all(test, windows))]
@@ -264,9 +276,9 @@ fn create(
     label: &str,
     mapping: Option<&mappings::BrowserMapping>,
 ) -> Result<Webview> {
-    let builder = browser_builder(owner, label)?;
+    let builder = browser_builder(owner, label, request.incognito)?;
     let builder = match mapping {
-        Some(route) => route.builder(owner, builder)?,
+        Some(route) => route.builder(owner, builder, request.incognito)?,
         None => builder,
     };
     let bounds = request.bounds;
@@ -277,15 +289,18 @@ fn create(
             LogicalSize::new(bounds.width, bounds.height),
         )
         .map_err(|_| BrowserError::Unavailable)?;
-    if let Err(error) =
-        platform::configure(&view, &request.header_origin, &request.headers, mapping)
-    {
+    if let Err(error) = platform::configure(
+        &view,
+        (&request.header_origin, &request.headers),
+        mapping,
+        request.incognito,
+    ) {
         if let Err(close_error) = view.close() {
             eprintln!("Provider browser cleanup failed: {close_error}");
         }
         return Err(error);
     }
-    mappings::remember(owner, label, mapping)?;
+    mappings::remember(owner, label, mapping, request.incognito)?;
     Ok(view)
 }
 
@@ -305,7 +320,7 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     let mapping = mappings::lookup(owner, &url)?;
     let mut existing = existing;
     if (request.navigate || mapping.is_some())
-        && !mappings::matches(owner, &label, mapping.as_ref())?
+        && !mappings::matches(owner, &label, mapping.as_ref(), request.incognito)?
     {
         if let Some(view) = existing.take() {
             view.close().map_err(|_| BrowserError::Unavailable)?;
@@ -397,7 +412,7 @@ pub(crate) async fn provider_browser_close(
         if let Some(view) = webview.app_handle().get_webview(&label) {
             view.close().map_err(|_| BrowserError::Unavailable)?;
         }
-        mappings::remember(&webview, &label, None)?;
+        mappings::remember(&webview, &label, None, false)?;
         Ok::<_, BrowserError>(())
     })
     .await

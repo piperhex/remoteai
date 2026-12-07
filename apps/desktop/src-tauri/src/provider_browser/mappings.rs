@@ -13,7 +13,7 @@ mod loopback;
 pub(crate) struct State {
     proxy: tokio::sync::OnceCell<BrowserMappingProxy>,
     active: Mutex<BTreeSet<BrowserRoute>>,
-    tabs: Mutex<BTreeMap<String, BrowserMapping>>,
+    tabs: Mutex<BTreeMap<String, (Option<BrowserMapping>, bool)>>,
     #[cfg(windows)]
     aliases: Mutex<BTreeMap<BrowserRoute, loopback::Alias>>,
 }
@@ -142,16 +142,14 @@ pub(super) fn remember(
     owner: &Webview,
     label: &str,
     mapping: Option<&BrowserMapping>,
+    incognito: bool,
 ) -> Result<()> {
     if let Some(state) = owner.try_state::<State>() {
         let mut tabs = state.tabs.lock().map_err(|_| BrowserError::Unavailable)?;
-        match mapping {
-            Some(mapping) => {
-                tabs.insert(label.to_owned(), mapping.clone());
-            }
-            None => {
-                tabs.remove(label);
-            }
+        if mapping.is_some() || incognito {
+            tabs.insert(label.to_owned(), (mapping.cloned(), incognito));
+        } else {
+            tabs.remove(label);
         }
     }
     Ok(())
@@ -161,12 +159,16 @@ pub(super) fn matches(
     owner: &Webview,
     label: &str,
     mapping: Option<&BrowserMapping>,
+    incognito: bool,
 ) -> Result<bool> {
     let Some(state) = owner.try_state::<State>() else {
         return Ok(true);
     };
     let tabs = state.tabs.lock().map_err(|_| BrowserError::Unavailable)?;
-    Ok(tabs.get(label) == mapping)
+    Ok(match tabs.get(label) {
+        Some((route, private)) => route.as_ref() == mapping && *private == incognito,
+        None => mapping.is_none() && !incognito,
+    })
 }
 
 impl BrowserMapping {
@@ -174,6 +176,7 @@ impl BrowserMapping {
         &self,
         owner: &Webview,
         builder: tauri::webview::WebviewBuilder<tauri::Wry>,
+        incognito: bool,
     ) -> Result<tauri::webview::WebviewBuilder<tauri::Wry>> {
         use sha2::{Digest, Sha256};
         let key = Sha256::digest(serde_json::to_vec(self).map_err(|_| BrowserError::Invalid)?);
@@ -181,7 +184,11 @@ impl BrowserMapping {
             .path()
             .app_data_dir()
             .map_err(|_| BrowserError::Unavailable)?
-            .join("browser-mappings")
+            .join(if incognito {
+                "browser-private-mappings"
+            } else {
+                "browser-mappings"
+            })
             .join(hex::encode(key));
         // A developer can map a domain that already has a signed-in regular browsing session.
         // Keep mapped sites out of that profile and discard their site data when its session ends.

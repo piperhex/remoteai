@@ -173,7 +173,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
             let address = url(&app, &tab.url)?;
             let mapping =
                 super::mappings::lookup(&owner, &address).map_err(|_| Error::Unavailable)?;
-            if super::mappings::matches(&owner, browser.label(), mapping.as_ref())
+            if super::mappings::matches(&owner, browser.label(), mapping.as_ref(), false)
                 .map_err(|_| Error::Unavailable)?
             {
                 browser.reload().map_err(|_| Error::Unavailable)?;
@@ -212,7 +212,7 @@ async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
 
 fn forget(app: &AppHandle, id: &str) -> Result<()> {
     if let Some(owner) = app.get_webview("main") {
-        super::mappings::remember(&owner, &format!("{LABEL_PREFIX}{id}"), None)
+        super::mappings::remember(&owner, &format!("{LABEL_PREFIX}{id}"), None, false)
             .map_err(|_| Error::Unavailable)?;
     }
     app.state::<State>().remove(app, id)
