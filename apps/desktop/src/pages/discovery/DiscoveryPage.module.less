@@ -1,0 +1,76 @@
+@import (reference) '../../../../../shared/chat/threadScrollbar.less';
+
+:global(main):has(> .page) {
+  .thread-scrollbar(var(--muted));
+  padding-bottom: 0;
+  scrollbar-gutter: auto;
+}
+
+.page {
+  max-width: 1220px;
+  margin-inline: auto;
+  padding: clamp(24px, 3.4vw, 48px);
+  color: var(--ink);
+  h1 { margin: 0; font-size: 2em; line-height: 1.25; font-weight: 700; }
+  p { margin: 8px 0 24px; color: var(--muted); line-height: 1.6; }
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(235px, 30%)), 1fr));
+  gap: clamp(12px, 1.5vw, 20px);
+}
+
+.card {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: flex-end;
+  aspect-ratio: 3 / 2;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 14px;
+  background: var(--green-surface);
+  color: white;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 12%);
+  cursor: pointer;
+  text-align: start;
+  &:focus-visible { outline: 3px solid var(--green-dark); outline-offset: 3px; }
+  &:hover, &:focus-visible { .art { transform: scale(1.025); } }
+  @media (prefers-reduced-motion: reduce) { .art { transition: none; } }
+}
+
+.art {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform .22s ease;
+}
+
+.caption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  padding: 32px 18px 14px;
+  background: linear-gradient(transparent, rgb(9 16 28 / 82%));
+  strong { font-size: 1.2em; font-weight: 650; overflow-wrap: anywhere; }
+  svg { flex: none; }
+}
+
+.pin {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: rgb(9 16 28 / 70%);
+}

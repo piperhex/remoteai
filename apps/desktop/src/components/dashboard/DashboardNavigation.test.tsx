@@ -7,8 +7,26 @@ import { DashboardNavigation, isToolboxPage } from "./DashboardNavigation";
 import { buildDashboardMenuItems } from './dashboardMenuItems';
 import { marketText } from '../../../../../shared/provider-market/i18n';
 import { guiLanguage } from '../../../../../shared/localization/uiText';
+import { displayText } from '../../../../../shared/localization/messages';
 
 const t: Translate = (key, params) => translate("en", key, params);
+
+it('returns from an unpinned tool through Discover and selects its own shortcut once pinned', async () => {
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const open = vi.fn();
+  const props = { page: 'coze', onPageChange: open, t, variant: 'sidebar' } as const;
+  try {
+    await act(async () => root.render(<DashboardNavigation {...props} />));
+    const discovery = container.querySelector<HTMLButtonElement>('[aria-current="location"]')!;
+    expect(discovery.textContent).toBe(displayText('client.discovery.title'));
+    discovery.click();
+    expect(open).toHaveBeenCalledWith('discovery');
+    await act(async () => root.render(<DashboardNavigation {...props} pinned={['coze']} />));
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Coze');
+  } finally { await act(async () => root.unmount()); }
+});
 
 it('hides lounge everywhere until login and puts its unread badge above downloads', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -30,7 +48,7 @@ it('hides lounge everywhere until login and puts its unread badge above download
 
 describe.each([
   { page: "totp", label: "2FA" },
-  { page: "coze", label: "Coze" },
+  { page: "discovery", label: displayText("client.discovery.title") },
   { page: "browser", label: marketText(guiLanguage())('market.browserNavigation') },
 ] as const)("$label navigation", ({ page, label }) => {
   it.each(page === 'browser' ? ["sidebar", "top"] as const : ["sidebar", "toolbox"] as const)(
@@ -47,7 +65,8 @@ describe.each([
       const buttons = Array.from(container.querySelectorAll("button"));
       const button = buttons.find((item) => item.textContent === label);
       expect(button).toBeDefined();
-      if (page === "coze") {
+      if (page === "discovery") {
+        expect(buttons.some(item => item.textContent === "Coze")).toBe(false);
         const previousLabel = t(variant === "toolbox" ? "nav.skills" : "nav.tokenUsage");
         const previousIndex = buttons.findIndex((item) => item.textContent === previousLabel);
         expect(buttons[previousIndex + 1]).toBe(button);

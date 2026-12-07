@@ -37,7 +37,8 @@ export function WorkspaceHarness({ mode, remoteApi, client }: {
     loading: false, error: '', login() {}, refresh() {}, choose() {} };
   return <div className="app-shell sidebar-navigation-shell">
     <aside className="app-sidebar"><div className="brand sidebar-brand"><span className="brand-name">Remote AI</span></div>
-      <DashboardNavigation page={page} variant="sidebar" onPageChange={change} t={(key, values) => translate('zh', key, values)} />
+      <DashboardNavigation page={page} variant="sidebar" pinned={['ssh']} onPageChange={change}
+        t={(key, values) => translate('zh', key, values)} />
     </aside>
     <main style={{ display: 'flex', flexDirection: 'column', padding: 0 }}>
       {mode === 'web' ? <WebSshPage active={active} scope={scope} defaultHost={first} directory={{ ...hosts, devices }} />

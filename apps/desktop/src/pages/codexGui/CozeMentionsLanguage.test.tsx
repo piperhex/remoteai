@@ -41,11 +41,11 @@ it("shows the Coze menu and its error in the interface language and follows a li
   vi.mocked(guiApi.request).mockRejectedValue(new Error("not installed"));
   await type("!");
   expect(host.textContent).toContain("Выбор содержимого Coze");
-  expect(host.textContent).toContain("Сначала откройте Coze на боковой панели и опубликуйте нужное содержимое.");
+  expect(host.textContent).toContain("Откройте Coze в разделе «Обзор» и опубликуйте нужное содержимое.");
   expect(host.textContent).not.toMatch(/[\u4e00-\u9fff]/);
   await act(async () => setGuiLanguage("en"));
   expect(host.textContent).toContain("Choose Coze content");
-  expect(host.textContent).toContain("Open Coze from the sidebar first");
+  expect(host.textContent).toContain("Open Coze in Discover");
   expect(guiApi.request).toHaveBeenCalledTimes(1);
 });
 

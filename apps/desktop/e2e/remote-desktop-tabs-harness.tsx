@@ -31,7 +31,7 @@ function DesktopHarness() {
       <aside className="app-sidebar"><button type="button" className="brand sidebar-brand" aria-label="Remote AI">
         <img className="brand-logo" src={logo} alt="" /><span className="brand-name">Remote AI</span>
       </button>
-        <DashboardNavigation collapsed={!remote} page={page} onPageChange={setPage} variant="sidebar"
+        <DashboardNavigation collapsed={!remote} page={page} onPageChange={setPage} variant="sidebar" pinned={['remoteDesktop']}
           t={(key, values) => translate('zh', key, values)} />
       </aside>
       <main style={{ display: 'flex', flexDirection: 'column', padding: 0 }}>

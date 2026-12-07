@@ -63,7 +63,7 @@ function Harness() {
         color: dark ? '#e5e9f0' : '#182230' }}>
         {!params.has('sidebar') && <aside style={{ width: 190, padding: 12, flexShrink: 0 }}>
           <div style={{ padding: '12px 8px', fontWeight: 600 }}>Remote AI</div>
-          <DashboardNavigation t={(key, values) => translate('zh', key, values)} page="browser"
+          <DashboardNavigation t={(key, values) => translate('zh', key, values)} page="browser" pinned={['coze']}
             onPageChange={page => setActive(page === 'browser')} variant="sidebar" loungeAvailable />
         </aside>}
         <main style={{ display: 'flex', flex: 1, minWidth: 0, height: '100%' }}>

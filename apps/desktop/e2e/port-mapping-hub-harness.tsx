@@ -42,7 +42,7 @@ export function MappingHubHarness({ client }: { client: ForwardingClient }) {
       <div className="app-shell sidebar-navigation-shell">
         <aside className="app-sidebar">
           <div className="brand sidebar-brand"><span className="brand-name">Remote AI</span></div>
-          <DashboardNavigation variant="sidebar" page={page} onPageChange={setPage}
+          <DashboardNavigation variant="sidebar" page={page} onPageChange={setPage} pinned={['portMappings']}
             loungeAvailable t={(key, values) => translate('zh', key, values)} />
         </aside>
         <main>

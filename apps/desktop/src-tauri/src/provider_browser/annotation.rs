@@ -15,6 +15,10 @@ pub(crate) struct Binding {
     #[serde(default)]
     pub reference_label: Option<String>,
     #[serde(default)]
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "Only the WebView2 menu reads this IPC field")
+    )]
     pub can_reference: bool,
     #[cfg_attr(
         not(windows),

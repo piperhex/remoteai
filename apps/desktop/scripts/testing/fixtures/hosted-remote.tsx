@@ -44,7 +44,7 @@ function Fixture() {
     <App><div className="dashboard-shell" style={{ display: 'flex', height: '100vh' }}>
       <aside className="app-sidebar" style={{ width: 208, padding: 12, flexShrink: 0 }}>
         <DashboardNavigation page={page} onPageChange={select} t={(key, params) => translate(language, key, params)}
-          variant="sidebar" />
+          variant="sidebar" pinned={['remoteDesktop', 'portMappings']} />
       </aside>
       <main style={{ flex: 1, minWidth: 0, padding: 20 }}>
         <GuiHostPicker navigation={navigation} active />

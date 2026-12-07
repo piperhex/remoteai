@@ -130,10 +130,12 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
   display: flex;
   flex-direction: column;
   gap: 5px;
-  padding: 12px 10px 14px;
+  --nav-inset: 10px;
+  padding: 12px 0 14px;
 }
 .sidebar-tabs button {
-  width: 100%;
+  width: calc(100% - 2 * var(--nav-inset));
+  margin-inline: var(--nav-inset);
   min-height: 38px;
   padding: 0 11px;
   border: 1px solid transparent;
@@ -160,7 +162,7 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
   box-shadow: inset 3px 0 0 var(--green-accent);
 }
 .sidebar-nav-tools { margin-top: auto; display: flex; flex-direction: column; gap: 5px; }
-.sidebar-collapsed .sidebar-tabs { padding-inline: 8px; }
+.sidebar-collapsed .sidebar-tabs { --nav-inset: 8px; }
 .sidebar-collapsed .sidebar-tabs button { justify-content: center; padding-inline: 0; }
 .sidebar-collapsed .sidebar-tabs button span { display: none; }
 .sidebar-collapse-button {

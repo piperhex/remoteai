@@ -55,6 +55,8 @@ import { TotpCloudSyncSwitch } from "../TotpCloudSyncSwitch";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
+import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
+import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
 import { useSshHosts } from "../../../../../shared/terminal/workspace/useSshHosts";
 import { MappingSessions } from "../../pages/portMappings/MappingSessions";
 import { useGuiComputers } from "../../pages/codexGui/remote/useGuiComputers";
@@ -227,6 +229,7 @@ type SystemMenuAction =
   | "sessions"
   | "proxy-sessions"
   | "log-diagnostics"
+  | "discovery"
   | "downloads"
   | "lounge"
   | "browser"
@@ -298,6 +301,7 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  const discoveryPins = useDiscoveryPins();
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
   const petRequestNumber = useRef(0);
@@ -1073,6 +1077,9 @@ export function DashboardApp() {
       case "coze":
         setPage("coze");
         break;
+      case "discovery":
+        setPage("discovery");
+        break;
       case "sessions":
         setPage("sessions");
         break;
@@ -1361,7 +1368,7 @@ export function DashboardApp() {
       }${sidebarNavigationEnabled && navigationStyle.sidebarCollapsed ? " sidebar-collapsed" : ""}${
         page === "browser" ? " browser-window-shell" : ""
       }`}>
-        {(page !== "browser" || !NATIVE_WINDOW_CONTROLS_ENABLED) && <DashboardTopbar menuItems={menuItems}
+        {(page !== "browser" || !NATIVE_WINDOW_CONTROLS_ENABLED) && <DashboardTopbar menuItems={menuItems} pins={discoveryPins}
           nativeWindowControls={NATIVE_WINDOW_CONTROLS_ENABLED}
           navigationStyle={navigationStyle.style}
           onMenuAction={(action) => handleSystemMenuAction(action as SystemMenuAction)}
@@ -1376,7 +1383,7 @@ export function DashboardApp() {
               <img className="brand-logo" src={APP_LOGO_URL} alt="" />
               <span className="brand-name">Remote AI</span>
             </button>
-            <DashboardNavigation collapsed={navigationStyle.sidebarCollapsed}
+            <DashboardNavigation collapsed={navigationStyle.sidebarCollapsed} pinned={discoveryPins.pinned}
               downloadOwner={downloadOwner}
               loungeUnread={lounge.state.unread}
               loungeAvailable={cloud.state.authenticated}
@@ -1384,7 +1391,7 @@ export function DashboardApp() {
           </aside>
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
-          (["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh"].includes(page))}>
+          (["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery"].includes(page))}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1392,7 +1399,7 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh"].includes(page)
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
@@ -1417,7 +1424,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh'].includes(page) && (
+            'remoteDesktop', 'portMappings', 'ssh', 'discovery'].includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
@@ -1500,6 +1507,7 @@ export function DashboardApp() {
 
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
           {page === "downloads" && <DownloadsPage auth={cloud.state} />}
+          {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>
             <Suspense fallback={null}>
               <DesktopRemoteDesktopPage computers={computers} />

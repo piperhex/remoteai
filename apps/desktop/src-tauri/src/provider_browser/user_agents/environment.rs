@@ -29,6 +29,7 @@ pub(crate) struct Environment {
     pub proxy: String,
 }
 impl Environment {
+    #[cfg(windows)]
     pub fn device(&self, mobile: bool) -> &Device {
         if mobile {
             &self.mobile

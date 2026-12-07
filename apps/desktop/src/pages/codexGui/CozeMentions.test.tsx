@@ -74,7 +74,7 @@ it("ignores URL paths and the old Coze prefix and rejects invalid or uploaded re
 it("explains unavailable Coze and never sends Enter from an empty menu", async () => {
   vi.mocked(guiApi.request).mockRejectedValue(new Error("not installed"));
   await type("!");
-  expect(host.textContent).toContain("请先从左侧打开 Coze");
+  expect(host.textContent).toContain("在「发现」中打开 Coze");
   await key("Enter"); expect(send).not.toHaveBeenCalled();
   await key("Escape"); expect(host.querySelector('[role="listbox"]')).toBeNull();
 });

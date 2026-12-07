@@ -5,6 +5,7 @@ mod events;
 pub(crate) mod finish;
 pub(crate) mod manual;
 mod page;
+mod parking;
 mod protocol;
 mod references;
 mod registry;
@@ -14,6 +15,7 @@ mod tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod webkit_snapshot;
 
+use parking::park;
 pub(crate) use protocol::{Action, Request};
 pub(crate) use registry::State;
 pub(super) use screenshot::{capture_image, BrowserImage};
@@ -49,17 +51,6 @@ pub(super) fn hide_all(app: &AppHandle) {
             }
         }
     }
-}
-
-/// Keep remote previews rendering outside the host's visible bounds. WebView2 suspends screenshots
-/// when IsVisible is false; parking retains the same page without covering another application view.
-fn park(view: &Webview) -> Result<()> {
-    view.set_bounds(tauri::Rect {
-        position: tauri::LogicalPosition::new(-32_768.0, 0.0).into(),
-        size: tauri::LogicalSize::new(1000.0, 700.0).into(),
-    })
-    .map_err(|_| Error::Unavailable)?;
-    view.show().map_err(|_| Error::Unavailable)
 }
 
 fn url(app: &AppHandle, value: &str) -> Result<url::Url> {
@@ -201,7 +192,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
 /// The caller holds the tab's operation lock through native closure and registry cleanup.
 async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
     if let Some(browser) = app.get_webview(&format!("{LABEL_PREFIX}{}", tab.id)) {
-        tauri::async_runtime::spawn_blocking(move || browser.close())
+        tauri::async_runtime::spawn_blocking(move || close_view(&browser))
             .await
             .map_err(|_| Error::Unavailable)?
             .map_err(|_| Error::Unavailable)?;
@@ -213,6 +204,15 @@ async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
         json!({"method":"browser/closed", "params":{"threadId":tab.thread_id,"tabId":tab.id}}),
     );
     Ok(())
+}
+
+fn close_view(view: &Webview) -> tauri::Result<()> {
+    // A displayed tab may still cover the shell while WebView2 tears down its controller.
+    #[cfg(windows)]
+    if let Err(error) = view.hide() {
+        eprintln!("Browser hide before close failed: {error}");
+    }
+    view.close()
 }
 
 fn forget(app: &AppHandle, id: &str) -> Result<()> {
