@@ -4,6 +4,40 @@ for (const [platform, mode, width] of [
   ['desktop-local', 'local', 1280], ['desktop-remote', 'remote', 1280],
   ['web-desktop', 'web', 1280], ['web-mobile', 'web', 390],
 ] as const) {
+  test(`${platform} aligns the error count and chevron with the first notice line`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+    const query = { local: '', remote: '&remote&desktop', web: '&remote' }[mode];
+    await page.goto(`/e2e/turn-retry-harness.html?group${query}`);
+    const group = page.locator('[data-error-group]');
+    const toggle = group.getByRole('button', { name: '×3' });
+    await expect(toggle).toBeVisible();
+    for (const size of [14, 20]) {
+      await page.evaluate(value => {
+        document.documentElement.style.setProperty('--gui-font-size', `${value}px`);
+        document.documentElement.style.setProperty('--app-font-scale', String(value / 14));
+      }, size);
+      for (const expanded of [false, true]) {
+        await expect(toggle).toHaveAttribute('aria-expanded', String(expanded));
+        const centers = await group.evaluate(element => {
+          const button = element.querySelector('button')!;
+          const textCenter = (node: Node) => {
+            const range = new Range();
+            range.selectNodeContents(node);
+            const firstLine = range.getClientRects()[0];
+            return firstLine.y + firstLine.height / 2;
+          };
+          const icon = button.querySelector('svg')!.getBoundingClientRect();
+          return [icon.y + icon.height / 2, textCenter(button.lastChild!),
+            textCenter(element.querySelector('[role="status"]')!.firstChild!)];
+        });
+        expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
+        const state = expanded ? 'expanded' : 'collapsed';
+        await page.screenshot({ path: info.outputPath(`${platform}-${size}-${state}.png`) });
+        await toggle.click();
+      }
+    }
+  });
+
   test(`${platform} opens a tool failure only from its folded process`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const tool = 'read_document';
