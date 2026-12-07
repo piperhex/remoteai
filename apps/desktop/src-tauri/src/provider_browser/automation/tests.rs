@@ -73,7 +73,7 @@ fn opens_conversation_browser() {
         .on_page_load(super::super::handle_page_load)
         .invoke_handler(tauri::generate_handler![
             super::codex_gui_browser, super::codex_gui_browser_place,
-            fixture_hit_target,
+            fixture_hit_target, fixture_set_minimized,
             super::super::mappings::configure_browser_mappings,
             super::super::provider_browser_sync, super::super::provider_browser_action,
             super::super::provider_browser_close,
@@ -103,6 +103,16 @@ fn opens_conversation_browser() {
             super::super::tab_windows::with_tab_windows(app.handle(), main).build()?;
             Ok(())
         }).run(context).unwrap();
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn fixture_set_minimized(window: tauri::Window, minimized: bool) -> tauri::Result<()> {
+    if minimized {
+        window.minimize()
+    } else {
+        window.unminimize()
+    }
 }
 
 #[cfg(windows)]

@@ -12,8 +12,8 @@ export async function verifyPreviewParking(page, origin, capture) {
   await expect(browserPage).toBeHidden();
   const threadId = 'parking-regression';
   const browser = (command, tabId) => call('codex_gui_browser', { request: { threadId, tabId, command } });
-  const { tab } = await browser({ action: 'open', requestId: 'parking-preview', url: origin,
-    destination: 'agentHub' });
+  const open = () => browser({ action: 'open', requestId: 'parking-preview', url: origin, destination: 'agentHub' });
+  const { tab } = await openWhileMinimized(call, open);
   const place = visible => call('codex_gui_browser_place', { request: { threadId, tabId: tab.id, visible,
     bounds: { x: 0, y: 0, width: 400, height: 400 } } });
   try {
@@ -58,4 +58,17 @@ export async function verifyPreviewParking(page, origin, capture) {
     await browser({ action: 'close' }, tab.id);
   }
   await expect.poll(hit).toBe(shell);
+}
+
+async function openWhileMinimized(call, open) {
+  const setMinimized = minimized => call('fixture_set_minimized', { minimized });
+  const minimized = () => call('plugin:window|is_minimized');
+  try {
+    await setMinimized(true);
+    await expect.poll(minimized).toBe(true);
+    return await open();
+  } finally {
+    await setMinimized(false);
+    await expect.poll(minimized).toBe(false);
+  }
 }

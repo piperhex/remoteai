@@ -209,6 +209,9 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
     let label = format!("{LABEL_PREFIX}{id}");
     let mapping = super::super::mappings::lookup(&owner, &url).map_err(|_| Error::Unavailable)?;
     let builder = super::super::browser_builder(&owner, &label).map_err(|_| Error::Unavailable)?;
+    // WebView2 cannot move focus into a minimized window. This tab starts in the background.
+    #[cfg(windows)]
+    let builder = builder.focused(false);
     let builder = match &mapping {
         Some(mapping) => mapping
             .builder(&owner, builder)
