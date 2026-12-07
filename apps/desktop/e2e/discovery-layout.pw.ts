@@ -2,6 +2,30 @@ import { expect, test } from '@playwright/test';
 
 test.use({ viewport: { width: 1920, height: 1080 } });
 
+test('Discover keeps the nonselectable hint beside the title when text wraps', async ({ page }) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await page.addInitScript(() => {
+    localStorage.setItem('codex-switch:language', 'en');
+    localStorage.setItem('codex-switch:global-font-size', '24');
+  });
+  await page.goto('/');
+  await page.locator('.app-sidebar').getByRole('button', { name: 'Discover', exact: true }).click();
+  const gallery = page.getByRole('region', { name: 'Discover', exact: true });
+  const title = gallery.getByRole('heading');
+  const hint = gallery.getByRole('paragraph');
+  for (const text of [title, hint]) {
+    await expect(text).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+    await expect(text).toHaveCSS('user-select', 'none');
+    await expect(text).toHaveCSS('cursor', 'default');
+  }
+  const titleBox = (await title.boundingBox())!;
+  const hintBox = (await hint.boundingBox())!;
+  const lineHeight = await hint.evaluate(el => parseFloat(getComputedStyle(el).lineHeight));
+  expect(hintBox.x).toBeGreaterThan(titleBox.x + titleBox.width);
+  expect(hintBox.y).toBeLessThan(titleBox.y + titleBox.height);
+  expect(hintBox.height).toBeGreaterThan(lineHeight);
+});
+
 for (const collapsed of [false, true]) {
   test(`Discover cards keep 16px outer gutters with the sidebar ${collapsed ? 'collapsed' : 'expanded'}`,
     async ({ page }) => {

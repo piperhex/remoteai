@@ -9,8 +9,20 @@
 .page {
   padding: clamp(24px, 3.4vw, 48px) 16px;
   color: var(--ink);
-  h1 { margin: 0; font-size: 2em; line-height: 1.25; font-weight: 700; }
-  p { margin: 8px 0 24px; color: var(--muted); line-height: 1.6; }
+
+  > header {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    margin-bottom: 24px;
+    cursor: default;
+    caret-color: transparent;
+    -webkit-user-select: none;
+    user-select: none;
+
+    h1 { flex: none; margin: 0; font-size: 2em; line-height: 1.25; font-weight: 700; }
+    p { margin: 0; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
+  }
 }
 
 .grid {
