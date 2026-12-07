@@ -97,6 +97,7 @@ fn opens_conversation_browser() {
             manual_tab_visible,
             super::codex_gui_browser, super::codex_gui_browser_place,
             super::manual::provider_browser_interact,
+            fixture_hit_target, fixture_set_minimized,
             super::super::mappings::configure_browser_mappings,
             super::super::provider_browser_sync, super::super::provider_browser_action,
             super::super::provider_browser_close,
@@ -126,4 +127,37 @@ fn opens_conversation_browser() {
             super::super::tab_windows::with_tab_windows(app.handle(), main).build()?;
             Ok(())
         }).run(context).unwrap();
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn fixture_set_minimized(window: tauri::Window, minimized: bool) -> tauri::Result<()> {
+    if minimized {
+        window.minimize()
+    } else {
+        window.unminimize()
+    }
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn fixture_hit_target(webview: tauri::Webview) -> Result<String, String> {
+    use windows_sys::Win32::{
+        Foundation::POINT,
+        UI::WindowsAndMessaging::{ChildWindowFromPointEx, CWP_SKIPINVISIBLE},
+    };
+    let owner = webview.window().hwnd().map_err(|e| e.to_string())?;
+    // SAFETY: Query the fixture's own client area, independent of other foreground windows.
+    let hit =
+        unsafe { ChildWindowFromPointEx(owner.0, POINT { x: 90, y: 132 }, CWP_SKIPINVISIBLE) };
+    Ok(format!("{hit:p}"))
+}
+
+#[cfg(windows)]
+#[test]
+fn uninitialized_preview_container_has_no_input_area() {
+    assert_eq!(
+        super::parking::host_bounds().size.to_physical::<u32>(1.0),
+        tauri::PhysicalSize::new(0, 0)
+    );
 }
