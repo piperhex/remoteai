@@ -1,13 +1,10 @@
 import {
-  BarChart3,
   Compass,
   Download,
-  FolderOpen,
   PackageOpen,
   Palette,
   SquareTerminal,
   Settings,
-  ShieldCheck,
   UserRound,
   MessagesSquare,
   Globe,
@@ -26,19 +23,16 @@ export type DashboardPage =
   | "accounts"
   | "providers"
   | "codexGui"
-  | "tokens"
   | "dreamSkin"
   | "skills"
   | "discovery"
   | DiscoveryTool
-  | "sessions"
   | "systemPrompts"
   | "settings"
   | "codexConfig"
   | "downloads"
   | "lounge"
   | "browser"
-  | "totp"
   | "claudeCode";
 
 export type AccountManagementPage = "accounts" | "providers" | "claudeCode";
@@ -68,7 +62,6 @@ const NAVIGATION_ITEMS = [
   { page: "codexGui", icon: SquareTerminal, labelKey: "nav.codexGui" },
   BROWSER_ITEM,
   { page: "accounts", icon: UserRound, labelKey: "nav.accounts" },
-  { page: "sessions", icon: FolderOpen, labelKey: "nav.sessions" },
 ] as const;
 
 const DISCOVERY_ITEM = { page: "discovery", icon: Compass,
@@ -77,17 +70,14 @@ const DOWNLOADS_ITEM = { page: "downloads", icon: Download, labelKey: "downloads
 const LOUNGE_ITEM = { page: "lounge", icon: MessagesSquare,
   get label() { return displayText('client.lounge.title'); } } as const;
 
-const TOTP_ITEM = { page: "totp", icon: ShieldCheck, labelKey: "totp.action" } as const;
-
 const TOOLBOX_NAVIGATION_ITEMS = [
-  { page: "tokens", icon: BarChart3, labelKey: "nav.tokenUsage" },
   { page: "dreamSkin", icon: Palette, labelKey: "nav.dreamSkin" },
   { page: "skills", icon: PackageOpen, labelKey: "nav.skills" },
 ] as const;
 
 export function isToolboxPage(page: DashboardPage) {
   return page === "codexConfig" || page === "systemPrompts" || page === "discovery" || isDiscoveryTool(page)
-    || page === "downloads" || page === "lounge" || page === "totp"
+    || page === "downloads" || page === "lounge"
     || TOOLBOX_NAVIGATION_ITEMS.some((item) => item.page === page);
 }
 
@@ -126,20 +116,16 @@ export function DashboardNavigation({
       aria-label={t("nav.aria")}
       data-tauri-drag-region={variant === "sidebar" ? true : undefined}>
       {variant !== "toolbox" && NAVIGATION_ITEMS.map(navigationButton)}
-      {variant !== "top" && TOOLBOX_NAVIGATION_ITEMS
-        .filter((item) => variant === "toolbox" || (item.page !== "skills" && item.page !== "dreamSkin"))
-        .map(navigationButton)}
+      {variant === "toolbox" && TOOLBOX_NAVIGATION_ITEMS.map(navigationButton)}
       {variant !== "top" && navigationButton(DISCOVERY_ITEM)}
       {variant === "sidebar" && discoveryTools.filter(tool => pinned.includes(tool.page))
         .map(tool => navigationButton({ page: tool.page, icon: tool.icon, label: tool.label(t) }))}
       {variant === "toolbox" && loungeAvailable && navigationButton(LOUNGE_ITEM)}
       {variant === "toolbox" && navigationButton(DOWNLOADS_ITEM)}
-      {variant === "toolbox" && navigationButton(TOTP_ITEM)}
       {variant === "sidebar" && (
         <div className="sidebar-nav-tools" data-tauri-drag-region>
           {loungeAvailable && navigationButton(LOUNGE_ITEM)}
           {navigationButton(DOWNLOADS_ITEM)}
-          {navigationButton(TOTP_ITEM)}
           {navigationButton({ page: "settings", icon: Settings, labelKey: "nav.settings" })}
         </div>
       )}

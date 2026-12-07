@@ -135,11 +135,14 @@ try {
   await page.getByRole('menuitem', { name: '导出备份', exact: true }).click();
   assert.equal(await (await download).failure(), null);
   await page.screenshot({ path: path.join(output, 'hosted-http-account-download.png'), fullPage: true, animations: 'disabled' });
+  const discover = page.getByRole('button', { name: '发现', exact: true });
+  await discover.click();
   await page.getByRole('button', { name: '日志诊断', exact: true }).click();
   const logs = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出日志', exact: true }).click();
   assert.equal(await (await logs).failure(), null);
   await page.screenshot({ path: path.join(output, 'hosted-http-diagnostic-download.png'), fullPage: true, animations: 'disabled' });
+  await discover.click();
   await page.getByRole('button', { name: '会话管理', exact: true }).click();
   await page.getByRole('button', { name: '导入/导出', exact: true }).click();
   const threadChooser = page.waitForEvent('filechooser');

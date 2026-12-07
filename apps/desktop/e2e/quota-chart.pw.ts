@@ -11,6 +11,7 @@ test("quota charts support polling and navigation in development mode", async ({
   });
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
+  await page.getByRole("button", { name: "发现", exact: true }).click();
   await page.getByRole("button", { name: "Token 汇总", exact: true }).click();
   const chart = page.locator('div[role="img"][aria-label^="官方账户额度趋势:"]').first();
   await expect(chart.locator("canvas").first()).toBeVisible();
@@ -28,6 +29,7 @@ test("quota charts support polling and navigation in development mode", async ({
 
   await page.getByRole("button", { name: "账户管理", exact: true }).click();
   await expect(page.getByRole("button", { name: "工具箱", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "发现", exact: true }).click();
   await page.getByRole("button", { name: "Token 汇总", exact: true }).click();
   await expect(chart.locator("canvas").first()).toBeVisible();
   expect(errors).toEqual([]);

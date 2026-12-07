@@ -11,20 +11,30 @@ import { displayText } from '../../../../../shared/localization/messages';
 
 const t: Translate = (key, params) => translate("en", key, params);
 
-it('returns from an unpinned tool through Discover and selects its own shortcut once pinned', async () => {
+it.each([
+  { page: 'coze', label: 'Coze' },
+  { page: 'sessions', label: t('nav.sessions') },
+  { page: 'tokens', label: t('nav.tokenUsage') },
+  { page: 'totp', label: t('totp.action') },
+] as const)('opens $label from its sidebar shortcut only when pinned', async ({ page, label }) => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const container = document.createElement('div');
   const root = createRoot(container);
   const open = vi.fn();
-  const props = { page: 'coze', onPageChange: open, t, variant: 'sidebar' } as const;
+  const props = { page, onPageChange: open, t, variant: 'sidebar' } as const;
   try {
     await act(async () => root.render(<DashboardNavigation {...props} />));
+    expect(Array.from(container.querySelectorAll('button'), item => item.textContent)).not.toContain(label);
     const discovery = container.querySelector<HTMLButtonElement>('[aria-current="location"]')!;
     expect(discovery.textContent).toBe(displayText('client.discovery.title'));
     discovery.click();
     expect(open).toHaveBeenCalledWith('discovery');
-    await act(async () => root.render(<DashboardNavigation {...props} pinned={['coze']} />));
-    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Coze');
+    await act(async () => root.render(<DashboardNavigation {...props} pinned={[page]} />));
+    const shortcut = container.querySelector<HTMLButtonElement>('[aria-current="page"]')!;
+    expect(shortcut.textContent).toBe(label);
+    shortcut.click();
+    expect(open).toHaveBeenLastCalledWith(page);
+    expect(isToolboxPage(page)).toBe(true);
   } finally { await act(async () => root.unmount()); }
 });
 
@@ -47,7 +57,6 @@ it('hides lounge everywhere until login and puts its unread badge above download
 });
 
 describe.each([
-  { page: "totp", label: "2FA" },
   { page: "discovery", label: displayText("client.discovery.title") },
   { page: "browser", label: marketText(guiLanguage())('market.browserNavigation') },
 ] as const)("$label navigation", ({ page, label }) => {
@@ -67,7 +76,7 @@ describe.each([
       expect(button).toBeDefined();
       if (page === "discovery") {
         expect(buttons.some(item => item.textContent === "Coze")).toBe(false);
-        const previousLabel = t(variant === "toolbox" ? "nav.skills" : "nav.tokenUsage");
+        const previousLabel = t(variant === "toolbox" ? "nav.skills" : "nav.accounts");
         const previousIndex = buttons.findIndex((item) => item.textContent === previousLabel);
         expect(buttons[previousIndex + 1]).toBe(button);
       }

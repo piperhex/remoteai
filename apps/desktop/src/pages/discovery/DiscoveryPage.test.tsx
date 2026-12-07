@@ -14,7 +14,7 @@ it('opens the corresponding page on a single click anywhere on a card without ch
   const root = createRoot(host);
   const open = vi.fn();
   const toggle = vi.fn();
-  const pages = ['remoteDesktop', 'portMappings', 'ssh', 'logDiagnostics', 'coze'];
+  const pages = ['remoteDesktop', 'portMappings', 'ssh', 'logDiagnostics', 'coze', 'sessions', 'tokens', 'totp'];
   try {
     await act(async () => root.render(<DiscoveryPage onOpen={open} pins={{ pinned: ['ssh'], toggle }}
       t={(key, values) => translate('en', key, values)} />));
