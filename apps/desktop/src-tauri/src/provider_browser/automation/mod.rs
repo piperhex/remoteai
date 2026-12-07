@@ -3,8 +3,10 @@
 pub(in crate::provider_browser) mod devtools;
 mod events;
 pub(crate) mod finish;
+pub(crate) mod manual;
 mod page;
 mod protocol;
+mod references;
 mod registry;
 mod screenshot;
 #[cfg(test)]
@@ -104,6 +106,16 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
         .await;
     }
     let id = request.tab_id.as_deref().ok_or(Error::Invalid)?;
+    if let Action::Reference { request: message } = request.action {
+        return references::receive(&request.thread_id, id, message);
+    }
+    if let Action::Navigate { url: address } = &request.action {
+        url(&app, address)?;
+    }
+    if let Some(result) = references::execute(&app, &request.thread_id, id, &request.action).await?
+    {
+        return Ok(result);
+    }
     let operation = state.get(&request.thread_id, id)?.operation;
     let _operation = operation.lock().await;
     let tab = state.get(&request.thread_id, id)?;

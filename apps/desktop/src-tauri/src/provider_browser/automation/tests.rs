@@ -73,6 +73,7 @@ fn opens_conversation_browser() {
         .on_page_load(super::super::handle_page_load)
         .invoke_handler(tauri::generate_handler![
             super::codex_gui_browser, super::codex_gui_browser_place,
+            super::manual::provider_browser_interact,
             super::super::mappings::configure_browser_mappings,
             super::super::provider_browser_sync, super::super::provider_browser_action,
             super::super::provider_browser_close,

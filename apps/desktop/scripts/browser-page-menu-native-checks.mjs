@@ -8,6 +8,16 @@ const probePath = fileURLToPath(new URL('./browser-context-menu-probe.ps1', impo
 export const select = (pid, index) => execFileSync('powershell', ['-NoProfile', '-File', probePath,
   '-ProcessId', String(pid), '-Action', 'select', '-Index', String(index)], { windowsHide: true, stdio: 'pipe' });
 
+export async function closeFocusedTab({ page, pid }) {
+  const { x, y } = await page.locator('.browser-tab-selected [data-page-capture]').evaluate(element => {
+    const box = element.getBoundingClientRect();
+    return { x: Math.round((box.left + box.width / 2) * devicePixelRatio),
+      y: Math.round((box.top + box.height / 2) * devicePixelRatio) };
+  });
+  execFileSync('powershell', ['-NoProfile', '-File', probePath, '-ProcessId', String(pid),
+    '-Action', 'close-tab', '-X', String(x), '-Y', String(y)], { windowsHide: true, stdio: 'pipe' });
+}
+
 export async function readMenu(pid) {
   let menu;
   await expect.poll(() => { try { menu = probe(pid); return true; } catch { return false; } }).toBe(true);
@@ -39,9 +49,9 @@ export async function verifyPreservedMenus({ page, child, pid }) {
     const before = await open(child, selector, pid); probe(pid, 'dismiss');
     await page.evaluate(request => window.__TAURI_INTERNALS__.invoke('browser_annotation_menu', { request }), registration);
     const after = await open(child, selector, pid);
-    expect(after.items.slice(0, 2)).toEqual(['标注并引用', '']);
-    expect(after.items.slice(2)).toEqual(before.items);
-    expect(after.states.slice(2)).toEqual(before.states);
+    expect(after.items.slice(0, 3)).toEqual(['引用', '标注并引用', '']);
+    expect(after.items.slice(3)).toEqual(before.items);
+    expect(after.states.slice(3)).toEqual(before.states);
     probe(pid, 'dismiss');
   }
   // Original navigation and reload commands still execute through WebView2's own command IDs.
@@ -71,16 +81,21 @@ export async function verifyNativeAnnotation({ page, child, pid, output, label, 
   const original = await child.evaluate(() => performance.timeOrigin);
   if (touch) {
     const geometry = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('context_menu_fixture',
-      { scale: 1.25, zoom: 1 }));
+      { scale: 1.25, zoom: 1, id: document.querySelector('.browser-tab-selected').id.slice(5) }));
+    await expect.poll(() => child.evaluate(() => devicePixelRatio)).toBeCloseTo(geometry.scale, 1);
     const box = await child.locator('#page-target').boundingBox();
-    execFileSync('powershell', ['-NoProfile', '-File', probePath, '-ProcessId', String(pid),
-      '-Action', 'long-press', '-X', String(Math.round(geometry.x + (box.x + 50) * geometry.scale)),
-      '-Y', String(Math.round(geometry.y + (box.y + 20) * geometry.scale))], { windowsHide: true, stdio: 'pipe' });
+    const session = await child.context().newCDPSession(child);
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart',
+      touchPoints: [{ x: box.x + 50, y: box.y + 20 }] });
+    try { await readMenu(pid); }
+    finally { await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); }
+    await session.detach();
   } else await child.locator('#page-target').click({ button: 'right' });
   const menu = await readMenu(pid);
-  expect(menu.items.slice(0, 2)).toEqual(['标注并引用', '']);
+  expect(menu.items.slice(0, 3)).toEqual(['引用', '标注并引用', '']);
   probe(pid, 'read', `${output}/${label}-menu.png`);
-  select(pid, 0);
+  select(pid, 1);
   const editor = page.frameLocator('iframe[title="图片标注"]');
   await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
   const canvas = editor.locator('canvas');
@@ -96,16 +111,32 @@ export async function verifyNativeAnnotation({ page, child, pid, output, label, 
   await expect(page.getByTestId('references')).toHaveText('1');
   expect(await child.evaluate(() => performance.timeOrigin)).toBe(original);
   await page.screenshot({ path: `${output}/${label}-draft.png` });
+  await child.locator('#input-target').fill('manual input');
+  await open(child, '#page-target', pid); select(pid, 0);
+  const quoted = page.getByTestId('page-quote');
+  await expect(quoted).toContainText('18336');
+  await expect(quoted).toHaveAttribute('data-tab-id', /.+/);
+  const tabId = await quoted.getAttribute('data-tab-id');
+  const threadId = 'page-menu-' + new URL(page.url()).searchParams.get('mode');
+  const use = command => page.evaluate(request => window.__TAURI_INTERNALS__.invoke('codex_gui_browser', { request }),
+    { threadId, tabId, command });
+  const snapshot = await use({ action: 'snapshot' });
+  const field = snapshot.result.elements.find(element => element.value === 'manual input');
+  expect(field).toBeDefined();
+  await use({ action: 'type', reference: field.reference, text: 'updated through quote' });
+  await expect(child.locator('#input-target')).toHaveValue('updated through quote');
+  expect(await child.evaluate(() => performance.timeOrigin)).toBe(original);
+  await page.screenshot({ path: `${output}/${label}-reference.png` });
   await page.getByRole('button', { name: '切换引用可用状态', exact: true }).click();
   const disabled = await open(child, '#page-target', pid);
-  expect(disabled.items[0]).toBe('标注并引用');
+  expect(disabled.items[0]).toBe('引用');
   expect(disabled.states[0] & 3).not.toBe(0);
   probe(pid, 'read', `${output}/${label}-disabled.png`); probe(pid, 'dismiss');
   await page.getByRole('button', { name: '切换引用可用状态', exact: true }).click();
   await open(child, '#page-target', pid);
   await page.getByRole('button', { name: '切换草稿', exact: true }).evaluate(button => button.click());
   await expect(page.getByTestId('scope')).toHaveText('draft-b');
-  select(pid, 0);
+  select(pid, 1);
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(page.locator('iframe[title="图片标注"]')).toHaveCount(0);
   await expect(page.locator('[aria-label="图片附件"] img')).toHaveCount(0);

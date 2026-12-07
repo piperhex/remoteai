@@ -12,6 +12,7 @@ const boundaries = inspectSourceBoundaries({ shared: path.join(root, 'shared'), 
 if (boundaries.violations.length) throw new Error(JSON.stringify(boundaries.violations, null, 2));
 const files = {};
 const pending = new Set([
+  'shared/browser/references/page.js', 'shared/browser/references/keyboard.js',
   'shared/dependencies.json',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',
   'shared/localization/testLocale.ts', 'shared/project-browser/nativeEntry.tsx',

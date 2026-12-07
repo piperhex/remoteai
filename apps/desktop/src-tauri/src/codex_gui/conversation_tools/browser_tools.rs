@@ -49,7 +49,10 @@ pub(super) async fn execute(app: AppHandle, params: Value) -> Result<Value> {
     };
     validate_caller(&params, &request.thread_id)?;
     // Extension installation is an explicit user-facing management operation, never a page tool.
-    if matches!(request.action, Action::Extensions { .. }) {
+    if matches!(
+        request.action,
+        Action::Extensions { .. } | Action::Reference { .. }
+    ) {
         return Err(Error::Invalid);
     }
     let screenshot = matches!(request.action, Action::Screenshot);

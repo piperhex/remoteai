@@ -28,9 +28,11 @@ async fn evaluate(view: &tauri::Webview, args: &Value) -> Result<Value> {
     let pointer = include_str!("../../../resources/chrome-extension/pointer-overlay.js")
         .replace("export ", "");
     let script = format!(
-        "(()=>{{{pointer}; const keyboard = {}; return ({})({args});}})()",
-        include_str!("keyboard.js"),
-        include_str!("page.js")
+        "(()=>{{{pointer}; return ({page})(window,{args},({keyboard}),updatePointer);}})()",
+        keyboard = include_str!("../../../../../../shared/browser/references/keyboard.js")
+            .trim_start_matches("export "),
+        page = include_str!("../../../../../../shared/browser/references/page.js")
+            .trim_start_matches("export ")
     );
     let (sender, receiver) = tokio::sync::oneshot::channel();
     let sender = std::sync::Mutex::new(Some(sender));

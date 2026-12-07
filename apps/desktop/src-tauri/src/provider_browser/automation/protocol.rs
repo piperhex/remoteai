@@ -9,6 +9,9 @@ use serde::{Deserialize, Serialize};
     deny_unknown_fields
 )]
 pub(crate) enum Action {
+    Reference {
+        request: super::references::Message,
+    },
     Extensions {
         request: crate::provider_browser::extensions::Request,
     },

@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { probe } from './browser-context-menu-checks.mjs';
-import { verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
+import { closeFocusedTab, verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the native test executable; start desktop Vite on port 1552.');
@@ -45,6 +45,7 @@ try {
   page.on('pageerror', error => { log += `\nHOST ${error.message}`; });
   const results = [];
   for (const mode of ['local', 'remote']) for (const kind of ['provider', 'conversation']) {
+    if (process.argv[3] && mode !== process.argv[3]) continue;
     const dark = mode === 'remote';
     const label = `windows-${mode}-${kind}-${dark ? 'dark-narrow-20px' : 'light-wide-14px'}`;
     await page.goto(`http://127.0.0.1:1552/e2e/browser-page-menu-harness.html?mode=${mode}&kind=${kind}${dark ? '&dark' : ''}`);
@@ -57,7 +58,7 @@ try {
     await children?.close(); children = await chromium.connectOverCDP('http://127.0.0.1:9404');
     let child;
     await expect.poll(() => {
-      child = children.contexts().flatMap(context => context.pages()).find(entry => entry.url().startsWith('http://127.0.0.1:18336/'));
+      child = children.contexts().flatMap(context => context.pages()).find(entry => entry.url() === `http://127.0.0.1:18336/${mode}/${kind}`);
       return !!child;
     }).toBe(true);
     await expect(child.locator('#page-target')).toBeVisible(); probe(native.pid, 'prepare');
@@ -67,7 +68,9 @@ try {
     `${kind}-browser-${id}`)).toBe(true);
     if (mode === 'local' && kind === 'provider') await verifyPreservedMenus({ page, child, pid: native.pid });
     await verifyNativeAnnotation({ page, child, pid: native.pid, output, label, touch: mode === 'remote' && kind === 'provider' });
-    results.push({ mode, kind, dark, annotation: true, disabled: true }); console.log('PASS', label);
+    await closeFocusedTab({ page, pid: native.pid });
+    await expect(page.locator('[id="page-' + id + '"]')).toHaveCount(0);
+    results.push({ mode, kind, dark, annotation: true, reference: true, closeShortcut: true, disabled: true }); console.log('PASS', label);
     if (kind === 'conversation') await page.evaluate(async () => {
       const request = { threadId: 'page-menu-' + new URLSearchParams(location.search).get('mode'), command: { action: 'list' } };
       const reply = await window.__TAURI_INTERNALS__.invoke('codex_gui_browser', { request });

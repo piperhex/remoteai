@@ -1,4 +1,5 @@
 import { displayText } from '../../../../../shared/localization/uiText';
+import { localBrowserClient } from '../../../../../shared/file-preview/workspace/browserClient';
 import { EngineSelector } from '../../../../../shared/cli-gui/EngineSelector';
 import { readCodexServiceStatus } from '../../api/codexServiceStatus';
 import { uiText } from "../../../../../shared/localization/uiText";
@@ -86,6 +87,7 @@ export const Composer = forwardRef<ComposerHandle, {
     setProject: controller.setProject, report: controller.report, focus: () => skillInput.current?.focus() });
   const reading = draftReading || drop.reading || dictating;
   useComposerImageAnnotations({ scope: `${key}:${project}`, mode: 'direct',
+    browser: { client: localBrowserClient, threadId: state.selected, add: addQuote },
     enabled: !!(active || acceptBrowserAnnotation) && !disabled && !reading && !goalMode.enabled,
     add: addAnnotatedImage, focus: () => skillInput.current?.focus() });
   useComposerFileReferences({ scope: `${key}:${project}`,

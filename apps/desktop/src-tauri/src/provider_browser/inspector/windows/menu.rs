@@ -4,14 +4,17 @@ mod deferred;
 pub(crate) mod fixture;
 mod popup;
 mod position;
+mod touch;
 use crate::provider_browser::annotation::{self, Binding};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler,
     Microsoft::Web::WebView2::Win32::*,
 };
 use windows::core::Interface;
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_F12, VK_SHIFT};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    GetKeyState, VK_CONTROL, VK_F12, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+};
 
 pub(super) fn install(
     core: &ICoreWebView2,
@@ -38,6 +41,7 @@ pub(super) fn install(
             &mut token,
         )?;
     }
+    touch::install(core, app.clone(), label.clone())?;
     install_shortcuts(controller, app, label)
 }
 
@@ -46,7 +50,7 @@ fn context_menu(
     args: &ICoreWebView2ContextMenuRequestedEventArgs,
     target: &(tauri::AppHandle, String),
     point: windows_sys::Win32::Foundation::POINT,
-) -> windows::core::Result<Option<Binding>> {
+) -> windows::core::Result<Option<(Binding, bool)>> {
     let Some(view) = target.0.get_webview(&target.1) else {
         return Ok(None);
     };
@@ -57,20 +61,36 @@ fn context_menu(
     // SAFETY: Dispatch the selected original command after closing the native popup. Windows
     // supplies keyboard navigation and touch-invoked menu interaction; no Rust locks are held.
     unsafe {
-        let menu = popup::Menu::read(&args.MenuItems()?)?;
+        let mut menu = popup::Menu::read(&args.MenuItems()?)?;
         let binding = annotation::current(&target.1);
         let annotation_id = binding.as_ref().and_then(|binding| {
-            menu.prepend_annotation(&binding.label, binding.enabled)
+            menu.prepend_item(&binding.label, binding.enabled, true)
                 .map_err(|error| eprintln!("Browser annotation menu unavailable: {error}"))
                 .ok()
+        });
+        let reference_id = binding.as_ref().and_then(|binding| {
+            menu.prepend_item(
+                binding.reference_label.as_deref()?,
+                binding.can_reference,
+                false,
+            )
+            .map_err(|error| eprintln!("Browser reference menu unavailable: {error}"))
+            .ok()
         });
         let selection = menu.show(owner.0, point)?;
         args.SetHandled(true)?;
         if selection == 0 {
             return Ok(None);
         }
+        if Some(selection) == reference_id {
+            return Ok(binding
+                .filter(|binding| binding.can_reference)
+                .map(|b| (b, true)));
+        }
         if Some(selection) == annotation_id {
-            return Ok(binding.filter(|binding| binding.enabled));
+            return Ok(binding
+                .filter(|binding| binding.enabled)
+                .map(|b| (b, false)));
         }
         if Some(selection) == menu.inspect {
             let mut process = 0;
@@ -102,6 +122,21 @@ fn install_shortcuts(
                 let mut kind = COREWEBVIEW2_KEY_EVENT_KIND_KEY_UP;
                 args.VirtualKey(&mut key)?;
                 args.KeyEventKind(&mut kind)?;
+                if key == b'W' as u32 && kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN
+                    && GetKeyState(VK_CONTROL as i32) < 0
+                    && [VK_SHIFT, VK_MENU, VK_LWIN, VK_RWIN].iter().all(|k| GetKeyState(*k as i32) >= 0)
+                {
+                    if let Some(binding) = annotation::current(&label) {
+                        let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                        args.PhysicalKeyStatus(&mut status)?;
+                        args.SetHandled(true)?;
+                        if !status.WasKeyDown.as_bool() {
+                            let _ = app.emit_to("main", "browser-annotation-requested",
+                                serde_json::json!({"label":label,"token":binding.token,"action":"close"}));
+                        }
+                    }
+                    return Ok(());
+                }
                 let shortcut = key == VK_F12 as u32
                     || (key == b'I' as u32
                         && GetKeyState(VK_CONTROL as i32) < 0

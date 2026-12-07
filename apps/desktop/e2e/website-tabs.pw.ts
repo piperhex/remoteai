@@ -74,9 +74,9 @@ for (const mode of ['local', 'remote', 'web']) {
         const label = `${mode}-${dark ? 'dark-narrow-font20' : 'light-wide'}`;
         await page.screenshot({ path: info.outputPath(`${label}-single-tab.png`) });
         await tabs.first().click({ button: 'right' });
-        await expect(menu.getByRole('menuitem')).toHaveCount(6);
+        await expect(menu.getByRole('menuitem')).toHaveCount(5);
         await expect(menu.getByRole('menuitem').last()).toHaveText('标注并引用');
-        for (const name of ['关闭左侧标签页', '关闭右侧标签页', '关闭其他标签页']) {
+        for (const name of ['关闭右侧标签页', '关闭其他标签页']) {
           await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
         }
         await page.keyboard.press('Escape');
@@ -89,13 +89,14 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
         await expect(menu).toBeVisible();
         await page.screenshot({ path: info.outputPath(`${label}-context-menu.png`), animations: 'disabled' });
-        await menu.getByRole('menuitem', { name: '关闭左侧标签页', exact: true }).click();
+        await expect(menu.getByRole('menuitem')).toHaveText(['关闭Ctrl+W', '关闭其他标签页', '关闭右侧标签页', '引用', '标注并引用']);
+        await menu.getByRole('menuitem', { name: '关闭右侧标签页', exact: true }).click();
         await expect(tabs).toHaveCount(2);
-        await expect(tabs.first()).toContainText('dashboard');
+        await expect(tabs.first()).toContainText('guide');
         await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
         await expect(menu).toBeHidden();
         await longPress(page, tabs.first(), '标签页操作');
-        await expect(menu.getByRole('menuitem')).toHaveCount(6);
+        await expect(menu.getByRole('menuitem')).toHaveCount(5);
         await page.screenshot({ path: info.outputPath(`${label}-long-press-menu.png`), animations: 'disabled' });
         await menu.getByRole('menuitem', { name: '关闭右侧标签页', exact: true }).click();
         await expect(tabs).toHaveCount(1);
@@ -103,14 +104,15 @@ for (const mode of ['local', 'remote', 'web']) {
         await add.click(); await add.click();
         await tabs.first().press('Shift+F10');
         await menu.getByRole('menuitem', { name: '关闭其他标签页', exact: true }).click();
-        await expect(tabs).toHaveCount(1); await expect(tabs.first()).toContainText('dashboard');
+        await expect(tabs).toHaveCount(1); await expect(tabs.first()).toContainText('guide');
         await add.click();
         await tabs.first().click({ button: 'right' });
         await menu.getByRole('menuitem', { name: '关闭', exact: true }).click();
         await expect(tabs).toHaveCount(1); await expect(tabs.first()).toContainText('新标签页');
         await add.click();
-        await tabs.first().click({ button: 'right' });
-        await menu.getByRole('menuitem', { name: '关闭全部标签页', exact: true }).click();
+        await browser.getByLabel('页面地址', { exact: true }).press('Control+w');
+        await expect(tabs).toHaveCount(1);
+        await tabs.first().press('Control+w');
         await expect(browser).toHaveCount(0);
         await page.getByRole('link', { name: '使用指南' }).click();
         await expect(tabs).toHaveCount(1); await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
@@ -140,7 +142,9 @@ test('Provider browser closes a batch together and keeps the window close button
   await expect(browser.getByRole('tab')).toHaveAttribute('aria-selected', 'true');
   await add.click();
   await browser.getByRole('tab').first().click({ button: 'right' });
-  await menu.getByRole('menuitem', { name: '关闭全部标签页', exact: true }).click();
+  await menu.getByRole('menuitem', { name: '关闭右侧标签页', exact: true }).click();
+  await expect(browser.getByRole('tab')).toHaveCount(1);
+  await browser.getByRole('tab').press('Control+w');
   await expect(browser).toBeHidden();
 });
 
@@ -148,11 +152,11 @@ test('tab menus switch languages and keep their resources available offline', as
   await setupMarket(page, 'local');
   await page.route('**/favicon.png', route => route.fulfill({ status: 204 }));
   const locales = [
-    { language: 'zh', menu: '标签页操作', close: '关闭全部标签页' },
-    { language: 'en', menu: 'Tab actions', close: 'Close all tabs' },
-    { language: 'ja', menu: 'タブ操作', close: 'すべてのタブを閉じる' },
-    { language: 'ru', menu: 'Действия с вкладкой', close: 'Закрыть все вкладки' },
-    { language: 'unsupported', menu: 'Tab actions', close: 'Close all tabs' },
+    { language: 'zh', menu: '标签页操作', close: '关闭其他标签页' },
+    { language: 'en', menu: 'Tab actions', close: 'Close other tabs' },
+    { language: 'ja', menu: 'タブ操作', close: '他のタブを閉じる' },
+    { language: 'ru', menu: 'Действия с вкладкой', close: 'Закрыть другие вкладки' },
+    { language: 'unsupported', menu: 'Tab actions', close: 'Close other tabs' },
   ];
   for (const locale of locales) {
     await page.goto(`/e2e/provider-market-harness.html?mode=local&browser=1&language=${locale.language}`);
@@ -160,7 +164,7 @@ test('tab menus switch languages and keep their resources available offline', as
     await page.context().setOffline(true);
     await page.locator('.pm-browser').getByRole('tab').click({ button: 'right' });
     const menu = page.getByRole('menu', { name: locale.menu, exact: true });
-    await expect(menu.getByRole('menuitem')).toHaveCount(6);
+    await expect(menu.getByRole('menuitem')).toHaveCount(5);
     await expect(menu.getByRole('menuitem', { name: locale.close, exact: true })).toBeVisible();
     await expect(menu.getByRole('menuitem').last()).toHaveAttribute('aria-disabled', 'true');
     expect((await menu.boundingBox())!.width).toBeLessThanOrEqual(400);
