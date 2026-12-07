@@ -104,8 +104,10 @@ fn opens_inspector_browser() {
             browser_inspector,
             crate::provider_browser::automation::codex_gui_browser,
             open_inspector_fixture,
+            crate::cloud::cloud_logout,
         ])
         .setup(move |app| {
+            crate::provider_browser::user_agents::observe_session(app.handle());
             let url = "http://127.0.0.1:1562/e2e/browser-bookmarks-harness.html?mode=local";
             crate::webview_windows::builder(
                 app.handle(),

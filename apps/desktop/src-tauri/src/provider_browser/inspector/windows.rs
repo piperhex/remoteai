@@ -1,6 +1,7 @@
 //! WebView2 supplies a separate inspector HWND, but no docking API. Keep that real inspector
 //! and reparent only the uniquely discovered window from this tab's explicit open operation.
 mod device;
+mod environment;
 mod focus;
 mod menu;
 mod native;
