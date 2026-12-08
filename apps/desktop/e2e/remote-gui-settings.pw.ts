@@ -10,7 +10,10 @@ let server: WebSocketServer;
 let endpoint: string;
 
 test.beforeEach(async ({ context }) => {
-  // This browser-hosted IPC fixture has no native RTC process. Negotiate a real Chromium data channel.
+  // The browser harness uses the shared browser cipher and Chromium RTC in place of native IPC.
+  await context.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
+    contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
+  }));
   await context.route('**/src/nativeRtc/connection.ts*', route => route.fulfill({
     contentType: 'application/javascript',
     body: 'export const createNativeRtcConnection = configuration => new RTCPeerConnection(configuration);',
