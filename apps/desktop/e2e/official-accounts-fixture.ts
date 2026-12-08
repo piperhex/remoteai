@@ -1,5 +1,6 @@
 import type { ClaudeAccountRequest, ClaudeAccountSummary, ClaudeLoginStatus } from '../../../shared/accounts/claudeAccounts';
 export { setInterfaceLanguage as setFixtureLanguage } from '../../../shared/localization/interfaceLanguage';
+export { downloadManager } from '../../../shared/downloads/manager';
 
 export const sampleClaudeAccount: ClaudeAccountSummary = {
   id: `claude_${'a'.repeat(32)}`, email: 'claude@example.test', plan: 'Pro', accountSource: 'claudeCode',

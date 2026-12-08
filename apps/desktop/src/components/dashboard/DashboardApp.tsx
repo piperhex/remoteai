@@ -80,6 +80,8 @@ import { CloudAccountModal } from "../modals/CloudAccountModal";
 import { CloudRecycleBin } from "../CloudRecycleBin";
 import { LoginModal } from "../modals/LoginModal";
 import { AddOfficialAccountButton } from "../../../../../shared/accounts/AddOfficialAccountButton";
+import { ChatGptMenu } from "../../../../../shared/accounts/ChatGptMenu";
+import { LOCAL_DOWNLOAD_OWNER } from "../../downloads/localGitDownloads";
 import { AntigravityAccountModal } from "../../../../../shared/accounts/AntigravityAccountModal";
 import { useAntigravityAccounts } from "../../../../../shared/accounts/useAntigravityAccounts";
 import { localAntigravityAccounts } from "../../../../../shared/accounts/antigravityAccounts";
@@ -1182,33 +1184,28 @@ export function DashboardApp() {
     void openUrl(normalized).catch((error) => notify(String(error)));
   };
   const chatGptActionMenu = (
-    <Dropdown
-      trigger={["hover"]}
-      menu={{
-        items: [
-          {
-            key: "start",
-            icon: <Play className={chatGptOperation === "start" ? "spin" : undefined} size={15} />,
-            label: t("actions.startChatGpt"),
-            disabled: chatGptOperation !== null,
-          },
-          {
-            key: "restart",
-            icon: <RotateCcw className={chatGptOperation === "restart" ? "spin" : undefined} size={15} />,
-            label: t("actions.restartChatGpt"),
-            disabled: chatGptOperation !== null,
-          },
-        ],
-        onClick: ({ key }) => {
-          if (key === "start") void launchChatGptProcess();
-          if (key === "restart") confirmRestartChatGpt();
+    <ChatGptMenu owner={LOCAL_DOWNLOAD_OWNER} notify={notify}
+      buildArch={isDesktopApp ? import.meta.env.TAURI_ENV_ARCH : undefined}
+      actions={[
+        {
+          key: "start",
+          icon: <Play className={chatGptOperation === "start" ? "spin" : undefined} size={15} />,
+          label: t("actions.startChatGpt"),
+          onClick: () => void launchChatGptProcess(),
+          disabled: chatGptOperation !== null,
         },
-      }}
-    >
-      <button type="button" className="refresh-all chatgpt-menu-button" disabled={chatGptOperation !== null}>
+        {
+          key: "restart",
+          icon: <RotateCcw className={chatGptOperation === "restart" ? "spin" : undefined} size={15} />,
+          label: t("actions.restartChatGpt"),
+          onClick: confirmRestartChatGpt,
+          disabled: chatGptOperation !== null,
+        },
+      ]}>
+      <button type="button" className="refresh-all chatgpt-menu-button" aria-haspopup="menu" disabled={chatGptOperation !== null}>
         <Play size={17} />{t("actions.chatGpt")}
       </button>
-    </Dropdown>
+    </ChatGptMenu>
   );
   const refreshActionMenu = (
     <div className="refresh-all-wrap">
