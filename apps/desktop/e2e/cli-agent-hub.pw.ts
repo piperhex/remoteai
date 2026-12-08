@@ -18,8 +18,8 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(page.getByRole('button', { name: 'Agent Hub', exact: true })).toBeVisible();
         await expect(page.getByRole('heading', { name: 'Agent Hub', exact: true })).toBeVisible();
       } else {
-        await expect(page.locator('.chat-sidebar-heading strong')).toHaveText('Agent Hub');
-        await expect(page.locator('.chat-thread-filter')).toHaveCSS('white-space', 'nowrap');
+        await expect(page.locator('.chat-sidebar-heading h2')).toHaveText('Agent Hub');
+        await expect(page.getByRole('radio', { name: '最近', exact: true })).toBeChecked();
       }
       const selector = page.locator('.cli-gui-engine:visible');
       for (const engine of ['Codex GUI', 'Claude GUI', 'Gemini GUI']) {
