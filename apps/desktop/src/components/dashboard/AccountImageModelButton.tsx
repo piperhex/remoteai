@@ -15,6 +15,7 @@ interface AccountImageModelButtonProps {
   inputTarget: ImageModelTarget | null | undefined;
   outputTarget: ImageModelTarget | null | undefined;
   busy: boolean;
+  disabled?: boolean;
   onChange: (routeKind: ImageRouteKind, target: ImageModelTarget | null) => void;
   privacyMode: boolean;
   t: Translate;
@@ -36,15 +37,18 @@ export function AccountImageModelButton(options: AccountImageModelButtonProps) {
     </div>
   );
 
-  return (
+  const trigger = (
+    <button type="button" className={`refresh-all proxy-topbar-action${configured ? " active" : ""}`}
+      disabled={options.disabled} aria-label={label}>
+      <ImageIcon size={14} />
+      <span>{label}</span>
+      <ChevronDown size={12} />
+    </button>
+  );
+  return options.disabled ? trigger : (
     <Popover trigger="click" placement="bottomRight" content={content}
       styles={{ root: { maxWidth: 400 } }}>
-      <button type="button" className={`refresh-all proxy-topbar-action${configured ? " active" : ""}`}
-        aria-label={label}>
-        <ImageIcon size={14} />
-        <span>{label}</span>
-        <ChevronDown size={12} />
-      </button>
+      {trigger}
     </Popover>
   );
 }

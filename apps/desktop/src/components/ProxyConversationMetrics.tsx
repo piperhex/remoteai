@@ -16,8 +16,8 @@ function conversationLatencyLevel(summary: ProxySessionLatencySummary) {
   return "poor";
 }
 
-export function ProxyConversationMetrics({ language, t }: { language: Language; t: Translate }) {
-  const summary = useRecentProxyConversationMetrics();
+export function ProxyConversationMetrics({ active, language, t }: { active: boolean; language: Language; t: Translate }) {
+  const summary = useRecentProxyConversationMetrics(active);
   const latency = summary.requestCount
     ? `${(summary.totalFirstResponseTimeMs / summary.requestCount / 1_000).toFixed(1)}s`
     : "—";

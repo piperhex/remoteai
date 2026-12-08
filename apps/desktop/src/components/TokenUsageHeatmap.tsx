@@ -90,12 +90,14 @@ function tokenTypeTotals(usage?: DailyTokenUsage): TokenTypeTotals {
 }
 
 export function TokenUsageHeatmap({
+  active,
   weeks,
   refreshSeconds,
   language,
   t,
   providers,
 }: {
+  active: boolean;
   weeks: number;
   refreshSeconds: number;
   language: Language;
@@ -112,7 +114,8 @@ export function TokenUsageHeatmap({
   const today = dateKey(new Date());
 
   useEffect(() => {
-    let active = true;
+    if (!active) return;
+    let subscribed = true;
     let refreshing = false;
     const refresh = async () => {
       if (refreshing) return;
@@ -123,7 +126,7 @@ export function TokenUsageHeatmap({
           loadDailyTokenUsage(startTs),
           loadTokenUsageEntries(startTs),
         ]);
-        if (!active) return;
+        if (!subscribed) return;
         setEntries(nextEntries);
         const costsByDate = new Map<string, number>();
         usageEntries.forEach((entry) => {
@@ -135,10 +138,10 @@ export function TokenUsageHeatmap({
         setError(null);
         setCalendarVersion((version) => version + 1);
       } catch (nextError) {
-        if (active) setError(String(nextError));
+        if (subscribed) setError(String(nextError));
       } finally {
         refreshing = false;
-        if (active) setLoading(false);
+        if (subscribed) setLoading(false);
       }
     };
 
@@ -160,7 +163,7 @@ export function TokenUsageHeatmap({
     window.addEventListener(LONG_CONTEXT_COST_EVENT, refresh);
     window.addEventListener("storage", refreshStoredMultiplier);
     return () => {
-      active = false;
+      subscribed = false;
       window.clearInterval(timer);
       unsubscribe();
       window.removeEventListener(TOKEN_COST_CUSTOM_RULES_EVENT, refresh);
@@ -169,7 +172,7 @@ export function TokenUsageHeatmap({
       window.removeEventListener(LONG_CONTEXT_COST_EVENT, refresh);
       window.removeEventListener("storage", refreshStoredMultiplier);
     };
-  }, [providers, refreshSeconds, weeks]);
+  }, [active, providers, refreshSeconds, weeks]);
 
   const totals = useMemo(
     () => new Map(entries.map((entry) => [entry.date, entry])),
@@ -213,7 +216,7 @@ export function TokenUsageHeatmap({
             {t("table.todayEstimatedCost")}{language === "zh" ? "：" : ": "}
             <b>{formatEstimatedCost(todayEstimatedCost, tokenCostDisplay)}</b>
           </span>
-          <ProxyConversationMetrics language={language} t={t} />
+          <ProxyConversationMetrics active={active} language={language} t={t} />
         </div>
       </div>
       <div className="token-heatmap-chart">
@@ -227,7 +230,8 @@ export function TokenUsageHeatmap({
             <div className="token-heatmap-columns">
               {columns.map((column) => (
                 <div className="token-heatmap-week" key={dateKey(column[0])}>
-                  {column.map((date) => {
+                  {/* One cell reserves the week column while the toolbar shows its title. */}
+                  {!active ? <span /> : column.map((date) => {
                     const key = dateKey(date);
                     const usage = totals.get(key);
                     const tokens = usage?.totalTokens ?? 0;

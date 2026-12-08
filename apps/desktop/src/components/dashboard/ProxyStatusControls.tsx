@@ -35,7 +35,10 @@ export function ProxyStatusControls(options: ProxyStatusControlsProps) {
           <Settings size={14} aria-hidden="true" />
         </button>
       </Tooltip>
-      <span>{t(running ? "providers.proxy.localRunning" : "providers.proxy.stopped")}</span>
+      <span className={styles.label}>
+        <span>{t(running ? "providers.proxy.localRunning" : "providers.proxy.stopped")}</span>
+        <span aria-hidden="true">{t(running ? "providers.proxy.stopped" : "providers.proxy.localRunning")}</span>
+      </span>
       <Switch className={styles.toggle} size="small" checked={running}
         loading={manager.proxyBusy} disabled={toggleDisabled}
         aria-label={t(running ? "providers.proxy.stop" : "providers.proxy.start")}

@@ -10,8 +10,8 @@ import { useRecentProxyConversationMetrics } from "./useRecentProxyConversationM
 vi.mock("../api/backend", () => ({ loadRecentProxySessionLatency: vi.fn() }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 
-function Metrics() {
-  const summary = useRecentProxyConversationMetrics();
+function Metrics({ enabled = true }: { enabled?: boolean }) {
+  const summary = useRecentProxyConversationMetrics(enabled);
   return <span>{summary.totalOutputTokens}</span>;
 }
 
@@ -48,6 +48,17 @@ describe("recent conversation metric polling", () => {
     await act(async () => vi.advanceTimersByTimeAsync(4_000));
     expect(loadRecentProxySessionLatency).toHaveBeenCalledTimes(2);
     expect(container.textContent).toBe("");
+  });
+
+  it("polls only while the account toolbar shows the heatmap", async () => {
+    vi.mocked(loadRecentProxySessionLatency).mockResolvedValue(EMPTY_PROXY_CONVERSATION_METRICS);
+    await act(async () => root.render(<Metrics enabled={false} />));
+    await act(async () => vi.advanceTimersByTimeAsync(4_000));
+    expect(loadRecentProxySessionLatency).not.toHaveBeenCalled();
+    await act(async () => root.render(<Metrics />));
+    await act(async () => root.render(<Metrics enabled={false} />));
+    await act(async () => vi.advanceTimersByTimeAsync(4_000));
+    expect(loadRecentProxySessionLatency).toHaveBeenCalledTimes(1);
   });
 
   it("clears stale metrics after a failure and recovers on the next refresh", async () => {

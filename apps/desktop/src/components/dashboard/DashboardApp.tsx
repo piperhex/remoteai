@@ -1307,12 +1307,12 @@ export function DashboardApp() {
         groups={managedAccountGroups} onChangeMany={manager.changeAccountGroups}
         onConcurrentRoutingChange={providerManager.setProxyConcurrentRouting}
         onGroupsChange={saveAccountGroups} t={t} />}
-      {providerManager.localProxy?.running && <AccountImageModelButton accounts={manager.accounts}
+      <AccountImageModelButton accounts={manager.accounts} disabled={!proxyRunning}
         providers={providerManager.providers}
-        inputTarget={providerManager.localProxy.imageInputTarget}
-        outputTarget={providerManager.localProxy.imageOutputTarget}
+        inputTarget={providerManager.localProxy?.imageInputTarget}
+        outputTarget={providerManager.localProxy?.imageOutputTarget}
         busy={providerManager.proxyBusy} onChange={providerManager.setProxyImageModel}
-        privacyMode={privacyMode.enabled} t={t} />}
+        privacyMode={privacyMode.enabled} t={t} />
       {!sidebarNavigationEnabled && <Button className="refresh-all proxy-topbar-action" size="small"
         icon={<ShieldCheck size={14} />} onClick={() => setPage("totp")}>{t("totp.action")}</Button>}
     </>
@@ -1439,8 +1439,9 @@ export function DashboardApp() {
                   onOpenSettings={() => setShowProxySettings(true)}
                   startDisabledReason={proxyStartDisabledReason} t={t} />
               </>}
-              summary={proxyRunning && (
-                <TokenUsageHeatmap weeks={tokenUsagePreferences.weeks}
+              proxyRunning={proxyRunning}
+              summary={(
+                <TokenUsageHeatmap active={proxyRunning} weeks={tokenUsagePreferences.weeks}
                   refreshSeconds={tokenUsagePreferences.refreshSeconds} language={language} t={t}
                   providers={providerManager.providers} />
               )}

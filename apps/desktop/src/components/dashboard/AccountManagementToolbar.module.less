@@ -65,10 +65,19 @@
 }
 
 .summary {
+  display: grid;
+  flex: 1 1 min-content;
+  align-items: center;
   min-width: 0;
   max-width: 100%;
   overflow-x: auto;
+
+  // Both states use the heatmap's intrinsic footprint, including on wrapped toolbars.
+  > * { grid-area: 1 / 1; }
+  > h1 { margin: 0; }
 }
+
+.inactiveSummary { visibility: hidden; }
 
 .actions {
   justify-content: flex-end;
@@ -125,31 +134,6 @@
 .toolbar :global(.provider-group-toolbar),
 .toolbar :global(.provider-group-toolbar .ant-space) {
   justify-content: flex-start;
-}
-
-.compact {
-  display: flex;
-  align-items: center;
-  gap: 20px;
-  overflow-x: auto;
-  scrollbar-width: thin;
-
-  .heading {
-    flex: 0 0 auto;
-    padding-bottom: 0;
-    border-bottom: 0;
-  }
-
-  .tabs { margin-left: 0; }
-
-  .actions {
-    flex: 1 0 auto;
-    flex-wrap: nowrap;
-    padding-top: 0;
-  }
-
-  .sectionActions,
-  .sharedActions { flex-wrap: nowrap; }
 }
 
 @media (max-width: 1100px) {

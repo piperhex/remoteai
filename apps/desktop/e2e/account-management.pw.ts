@@ -1,12 +1,18 @@
 import { expect, test, type Page } from "@playwright/test";
 
-async function prepareAccounts(page: Page, options: { mode: "table" | "cards"; navigation: "top" | "sidebar" }) {
-  await page.addInitScript(({ mode, navigation }) => {
+interface AccountViewOptions {
+  mode: "table" | "cards";
+  navigation: "top" | "sidebar";
+  proxyRunning?: boolean;
+}
+
+async function prepareAccounts(page: Page, options: AccountViewOptions) {
+  await page.addInitScript(({ mode, navigation, proxyRunning = true }) => {
     localStorage.setItem("codex-switch:language", "zh");
     localStorage.setItem("codex-switch:account-display-mode", mode);
     localStorage.setItem("codex-switch:navigation-style", navigation);
     localStorage.setItem("codex-switch:local-proxy-port", "8080");
-    localStorage.setItem("codex-switch:local-proxy-running", "true");
+    localStorage.setItem("codex-switch:local-proxy-running", String(proxyRunning));
     localStorage.setItem("codex-switch:providers", JSON.stringify([{
       id: "test-provider", name: "示例中转", kind: "custom", group: "group1",
       baseUrl: "https://example.com/v1", model: "example-model", models: ["example-model"],
@@ -16,6 +22,47 @@ async function prepareAccounts(page: Page, options: { mode: "table" | "cards"; n
   await page.goto("/");
   await page.getByRole("button", { name: "账户管理", exact: true }).click();
   await expect(page.getByRole("tab", { name: "官方账户", exact: true })).toBeVisible();
+}
+
+async function toolbarGeometry(page: Page) {
+  return page.locator("main > header").evaluate(header => {
+    const bounds = (element: Element) => {
+      const { x, y, width, height } = element.getBoundingClientRect();
+      return { x, y, width, height };
+    };
+    return [header, ...header.querySelectorAll('[role="tablist"], .topbar-actions, .topbar-actions button')]
+      .filter(element => element.getClientRects().length).map(bounds);
+  });
+}
+
+for (const [width, font] of [[1440, 14], [1030, 14], [900, 18]]) {
+  test(`proxy toggle preserves account toolbar geometry at ${width}px and ${font}px type`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(font => localStorage.setItem("codex-switch:global-font-size", String(font)), font);
+    await prepareAccounts(page, { mode: "table", navigation: "sidebar", proxyRunning: false });
+    const title = page.getByRole("heading", { name: "账户管理", exact: true });
+    await expect(title).toBeVisible();
+    const heatmap = page.locator(".token-heatmap");
+    await expect(heatmap).toBeHidden();
+    const before = await toolbarGeometry(page);
+    const box = (await title.boundingBox())!;
+    await page.getByRole("switch", { name: "启动代理" }).click();
+    await page.locator(".ant-popconfirm").getByRole("button", { name: "启动代理" }).click();
+    await expect(heatmap).toBeVisible();
+    await expect(heatmap).toHaveAttribute("aria-busy", "false");
+    const region = (await heatmap.boundingBox())!;
+    expect(box.x).toBeCloseTo(region.x, 0);
+    expect(box.y + box.height / 2).toBeCloseTo(region.y + region.height / 2, 0);
+    expect(await toolbarGeometry(page)).toEqual(before);
+    await page.getByRole("switch", { name: "停止代理" }).click();
+    await expect(page.getByRole("switch", { name: "启动代理" })).toBeEnabled();
+    await expect(title).toBeVisible();
+    await expect(heatmap).toBeHidden();
+    expect(await title.boundingBox()).toEqual(box);
+    expect(await toolbarGeometry(page)).toEqual(before);
+    await expect(page.getByRole("button", { name: "自定义图片模型" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "自动切号", exact: true })).toBeDisabled();
+  });
 }
 
 for (const mode of ["table", "cards"] as const) {

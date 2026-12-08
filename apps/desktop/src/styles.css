@@ -352,8 +352,14 @@ main.providers-main .providers-page-panel { flex: 1; display: flex; flex-directi
   width: 14px;
   height: 14px;
 }
-.token-heatmap { min-width: max-content; flex: 0 0 auto; display: flex; align-items: center; gap: 18px; }
-.token-heatmap-summary { min-width: max-content; display: grid; gap: 5px; }
+.token-heatmap { min-width: 0; display: flex; align-items: center; gap: 18px; }
+.token-heatmap-summary {
+  display: grid;
+  flex: none;
+  /* Wrap the toolbar using a stable metric column plus the configured calendar width. */
+  grid-template-columns: minmax(14em, max-content);
+  gap: 5px;
+}
 .token-heatmap-summary > span { color: #7b8980; font-size: 9px; font-weight: 700; letter-spacing: .1em; white-space: nowrap; }
 .token-heatmap-summary > strong { color: var(--ink); font: 700 22px/1 Manrope, sans-serif; letter-spacing: -.025em; white-space: nowrap; }
 .token-heatmap-summary > strong small { margin-left: 5px; color: var(--green-dark); font: 700 9px/1 "DM Sans", sans-serif; letter-spacing: .03em; }

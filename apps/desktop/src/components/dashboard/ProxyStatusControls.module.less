@@ -49,6 +49,12 @@
   cursor: pointer;
 }
 
+.label {
+  display: inline-grid;
+  > span { grid-area: 1 / 1; }
+  > [aria-hidden] { visibility: hidden; }
+}
+
 .settings:hover {
   color: var(--green-dark);
   background: var(--green-soft);

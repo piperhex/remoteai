@@ -10,7 +10,8 @@ interface AccountManagementToolbarProps {
   children: ReactNode;
   statusControls: ReactNode;
   sharedActions?: ReactNode;
-  summary?: ReactNode;
+  summary: ReactNode;
+  proxyRunning: boolean;
   t: Translate;
 }
 
@@ -21,7 +22,7 @@ const SECTIONS = [
 ] as const;
 
 export function AccountManagementToolbar({
-  section, onSectionChange, children, statusControls, sharedActions, summary, t,
+  section, onSectionChange, children, statusControls, sharedActions, summary, proxyRunning, t,
 }: AccountManagementToolbarProps) {
   const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     const direction = { ArrowRight: 1, ArrowLeft: -1, Home: 0, End: 0 }[event.key];
@@ -37,9 +38,14 @@ export function AccountManagementToolbar({
   };
 
   return (
-    <header className={`${styles.toolbar}${summary ? "" : ` ${styles.compact}`}`}>
+    <header className={styles.toolbar}>
       <div className={styles.heading}>
-        {summary && <div className={styles.summary}>{summary}</div>}
+        <div className={styles.summary}>
+          <div className={proxyRunning ? undefined : styles.inactiveSummary} aria-hidden={!proxyRunning}>
+            {summary}
+          </div>
+          {!proxyRunning && <h1>{t("nav.accounts")}</h1>}
+        </div>
         <div className={styles.tabs} role="tablist" aria-label={t("nav.accounts")}>
           {SECTIONS.map(({ value, icon: Icon, label }) => (
             <button key={value} id={`account-section-${value}`} type="button" role="tab"

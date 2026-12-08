@@ -26,8 +26,8 @@ export function ProxyTopbarActions({
   const proxyRunning = Boolean(localProxy?.running);
   return (
     <>
-      {proxyRunning && <Popover trigger="hover" placement="bottom"
-        open={menuOpen && !resetSettingsOpen} onOpenChange={setMenuOpen}
+      <Popover trigger={proxyRunning ? "hover" : []} placement="bottom"
+        open={proxyRunning && menuOpen && !resetSettingsOpen} onOpenChange={setMenuOpen}
         styles={{ body: { maxWidth: 400 } }}
         mouseEnterDelay={0.08} mouseLeaveDelay={0.12}
         content={(
@@ -70,16 +70,16 @@ export function ProxyTopbarActions({
           className={`refresh-all proxy-topbar-action${
             localProxy?.autoSwitchOnQuotaExhaustion ? " active" : ""
           }`}
-          aria-label={t("providers.proxy.autoSwitch")}>
+          disabled={!proxyRunning} aria-label={t("providers.proxy.autoSwitch")}>
           <Shuffle size={14} />
           <span>{t("providers.proxy.autoSwitch")}</span>
           <ChevronDown size={12} />
         </button>
-      </Popover>}
+      </Popover>
       {resetSettingsOpen && <AutoResetSettingsModal t={t}
         concurrent={Boolean(localProxy?.concurrentAccountRoutingEnabled)}
         onClose={() => setResetSettingsOpen(false)} />}
-      {proxyRunning && showSessionManager && <Button size="small" icon={<Cable size={14} />}
+      {showSessionManager && <Button size="small" disabled={!proxyRunning} icon={<Cable size={14} />}
         className="refresh-all proxy-topbar-action" onClick={onOpenSessions}>
         {t("providers.proxy.sessions")}
       </Button>}

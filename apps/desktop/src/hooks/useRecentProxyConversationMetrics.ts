@@ -4,9 +4,10 @@ import { EMPTY_PROXY_CONVERSATION_METRICS } from "../utils/proxyConversationMetr
 
 const REFRESH_INTERVAL_MS = 2_000;
 
-export function useRecentProxyConversationMetrics() {
+export function useRecentProxyConversationMetrics(enabled = true) {
   const [summary, setSummary] = useState(EMPTY_PROXY_CONVERSATION_METRICS);
   useEffect(() => {
+    if (!enabled) return;
     let active = true;
     let refreshing = false;
     const refresh = async () => {
@@ -27,6 +28,6 @@ export function useRecentProxyConversationMetrics() {
       active = false;
       window.clearInterval(timer);
     };
-  }, []);
+  }, [enabled]);
   return summary;
 }
