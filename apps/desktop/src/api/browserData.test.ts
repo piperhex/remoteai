@@ -36,6 +36,44 @@ function server() {
 }
 
 describe('browser account data', () => {
+  it('syncs the rolling 72-hour window and keeps older visits on the device that already has them', async () => {
+    vi.useFakeTimers();
+    const now = Date.UTC(2026, 11, 8, 10);
+    vi.setSystemTime(now);
+    const cutoff = now - 72 * 60 * 60 * 1000;
+    const cloud = server(), channel = cloud.connect(), storage = memory();
+    const future = visit('future', now + 60_000);
+    const expired = visit('expired', cutoff - 1), boundary = visit('boundary', cutoff), recent = visit('recent', now);
+    // A legacy server may return history that was uploaded before the retention policy.
+    await channel.exchange({ revision: 0, entries: [expired, future] });
+    const first = new BrowserDataStore('alice', storage, channel);
+    stops.push(first.start());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(first.snapshot().entries).toEqual([]);
+    channel.disconnect();
+    first.edit({ expired, boundary, recent });
+    channel.ready(true);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cloud.document().entries).toEqual([recent, boundary]);
+    expect(first.snapshot().entries).toEqual([recent, boundary, expired]);
+
+    vi.setSystemTime(now + 1);
+    const second = new BrowserDataStore('alice', memory(), cloud.connect());
+    stops.push(second.start());
+    await vi.advanceTimersByTimeAsync(0);
+    expect(second.snapshot().entries).toEqual([recent]);
+    second.remove([recent.id]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cloud.document().entries).toEqual([]);
+    expect(first.snapshot().entries).toEqual([boundary, expired]);
+
+    const revision = cloud.document().revision;
+    first.remove([expired.id]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cloud.document().revision).toBe(revision);
+    expect(new BrowserDataStore('alice', storage).snapshot().entries).toEqual([boundary]);
+  });
+
   it('refreshes suggestions from another computer after restoring a remembered vault', async () => {
     const cloud = server();
     const first = new BrowserDataStore('alice', memory(), cloud.connect());

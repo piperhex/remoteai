@@ -7,7 +7,10 @@ platform views, random bytes, and background PBKDF2 through its BrowserData modu
 ## Storage and synchronization
 
 - History stores completed HTTP(S) visits, grouped by local date, with search and individual deletion.
-  The account document retains up to 3,000 visits and 500 passwords, bounded to 4 MiB.
+  Devices sync visits from the last 72 hours by visit time. Older visits already on a device remain
+  available there. The account document retains up to 3,000 visits and 500 passwords, bounded to 4 MiB.
+  The server filters every read and write and checks for expired visits every minute, including
+  for inactive accounts. Passwords and vault headers have no time limit.
 - Authenticated lounge connections negotiate `browserData`, then exchange `browser-data-read/save`
   messages. The backend selects the owner from the authenticated peer, serializes account updates,
   checks revisions, and broadcasts accepted documents only to that account's devices.
@@ -39,8 +42,9 @@ platform views, random bytes, and background PBKDF2 through its BrowserData modu
 - Hosted Web cannot inspect or fill arbitrary cross-origin iframes. It provides synchronized history
   and password CRUD, with a visible explanation of the browser's restrictions. Cross-origin history
   records the address opened by the application; internal redirects cannot always be inspected.
-- History and password deletion follow the selected time range and synchronize. Tab closing applies
-  only to the current device. Cookies/site data and cache apply to the complete local browser profile,
+- History and password deletion follow the selected time range. Deleting a visit outside the sync
+  window applies only to the current device. Recent visit and password deletions synchronize.
+  Tab closing applies only to the current device. Cookies/site data and cache apply to the complete local browser profile,
   regardless of the selected time range, as explained beside those choices.
 - Windows and Native provide independent cookies/cache clearing. The portable non-Windows desktop
   API currently requires selecting cookies and cache together; individual requests return an error
@@ -50,9 +54,10 @@ platform views, random bytes, and background PBKDF2 through its BrowserData modu
 
 ## Backend rollout
 
-Apply the normal backend release process including `sql/20261113-browser-data.sql` (bootstrap migration
-031). Until an updated server advertises `browserData`, clients retain local changes and show the offline
-sync state. A new account password vault requires a successful initial read to prevent overwriting an
+Apply `sql/20261113-browser-data.sql` and `sql/20261208-browser-history-retention.sql` before updating
+the backend. New databases include both migrations at bootstrap. Until a server advertises
+`browserData`, clients retain local changes and show the offline sync state.
+A new account password vault requires a successful initial read to prevent overwriting an
 unseen existing vault. Source changes alone do not deploy or enable synchronization on production.
 
 ## Verification
