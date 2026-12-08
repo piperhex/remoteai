@@ -94,6 +94,11 @@ import { CcSwitchImportModal } from "../modals/CcSwitchImportModal";
 import { MenuSearchModal } from "../MenuSearchModal";
 import { ProxyStatusControls } from "./ProxyStatusControls";
 import { CodexConnectionControl } from "./CodexConnectionControl";
+import { ChatGptUpdateButton } from "./ChatGptUpdateButton";
+import { ChatGptUpdateDialog } from "./ChatGptUpdateDialog";
+import { InstallerReadyPrompt } from "../../../../../shared/downloads/InstallerReadyPrompt";
+import { openDesktopDownload } from "../../downloads/openDownload";
+import type { ChatGptUpdate } from "../../downloads/chatGptUpdate";
 import { ProxyTopbarActions } from "./ProxyTopbarActions";
 import { AnnouncementBanner } from "./AnnouncementBanner";
 import { announcementColors } from "./announcementColors";
@@ -303,6 +308,7 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
   const [cleanupOpen, setCleanupOpen] = useState(false);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
@@ -1426,6 +1432,7 @@ export function DashboardApp() {
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
               statusControls={<>
+                <ChatGptUpdateButton onSelect={setChatGptUpdate} t={t} />
                 <CodexConnectionControl blocked={proxyControlsBusy} onOperationChange={setChatGptOperation}
                   notify={notify} t={t} />
                 <ProxyStatusControls manager={providerManager} controlsBusy={proxyControlsBusy}
@@ -1791,6 +1798,12 @@ export function DashboardApp() {
           </section>
         </main>
 
+        {chatGptUpdate && <ChatGptUpdateDialog update={chatGptUpdate} onClose={() => setChatGptUpdate(null)}
+          onQueued={() => { setChatGptUpdate(null); setPage("downloads"); }} t={t} />}
+        <InstallerReadyPrompt owner={LOCAL_DOWNLOAD_OWNER} openInstaller={isDesktopApp ? {
+          open: openDesktopDownload, title: t("chatGptUpdate.downloaded"),
+          description: t("chatGptUpdate.openPrompt"), label: t("chatGptUpdate.open"),
+        } : undefined} />
         <HelpAssistant language={language} page={page} onOpenCodex={() => setPage("codexGui")} />
         <PetGate language={language} onOpen={target => setPetRequest({
           ...target, requestId: `task-pet-${++petRequestNumber.current}`,

@@ -4,6 +4,7 @@ import { App } from 'antd';
 import { AccountsPage } from '../../web/src/accounts/AccountsPage';
 import { DownloadManagerPage } from '../../web/src/downloads/DownloadManagerPage';
 import { downloadOwner } from '../../../shared/downloads/manager';
+import { InstallerReadyPrompt } from '../../../shared/downloads/InstallerReadyPrompt';
 import { WebLocaleProvider } from '../../web/src/i18n/WebLocaleProvider';
 import { store } from '../../web/src/store';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
@@ -30,7 +31,9 @@ store.dispatch({ type: 'data/refreshAll/fulfilled', payload: {
   ],
 } });
 createRoot(document.getElementById('root')!).render(<Provider store={store}>
-  <ApplicationTypography><WebLocaleProvider><App>{params.has('downloads')
-    ? <DownloadManagerPage owner={downloadOwner(session)} onBack={() => history.back()} />
-    : <AccountsPage session={session} />}</App></WebLocaleProvider></ApplicationTypography>
+  <ApplicationTypography><WebLocaleProvider><App>
+    <InstallerReadyPrompt owner={downloadOwner(session)} />
+    {params.has('downloads') ? <DownloadManagerPage owner={downloadOwner(session)} onBack={() => history.back()} />
+      : <AccountsPage session={session} />}
+  </App></WebLocaleProvider></ApplicationTypography>
 </Provider>);

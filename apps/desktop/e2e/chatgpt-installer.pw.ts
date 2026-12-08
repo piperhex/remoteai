@@ -2,6 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 
 const accounts = '/e2e/official-accounts-web.html';
 const cdn = 'https://persistent.oaistatic.com/codex-app-prod/';
+const version = '26.1201.5006.0';
+const release = cdn + 'releases/' + version + '/';
 
 async function setPlatform(page: Page, platform: string, arch?: string) {
   await page.addInitScript(({ platform, arch }) => {
@@ -22,7 +24,16 @@ for (const scenario of [
     const desktop = scenario.mode === 'desktop';
     const name = `ChatGPT-${scenario.arch}.msix`;
     await setPlatform(page, 'Windows', scenario.cpu);
-    await page.route(cdn + '*', route => route.fulfill({ status: 200, contentType: 'application/vnd.ms-appx',
+    const manifests: string[] = [];
+    page.on('request', request => {
+      if (request.url().endsWith('/windows-store-update.json')) manifests.push(request.url());
+    });
+    await page.route(cdn + 'windows-release.json', route => route.fulfill({ json: {
+      schemaVersion: 1, packageVersion: version, packages: ['arm64', 'x64'].map(architecture => ({
+        architecture, downloadUrl: release + 'ChatGPT-' + architecture + '.msix',
+      })),
+    }, headers: { 'Access-Control-Allow-Origin': '*' } }));
+    await page.route(release + '*', route => route.fulfill({ status: 200, contentType: 'application/vnd.ms-appx',
       headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.alloc(2 * 1024 * 1024, 42) }));
     await page.goto(desktop ? '/' : accounts);
     if (desktop) await page.getByRole('button', { name: '账户管理', exact: true }).click();
@@ -33,7 +44,7 @@ for (const scenario of [
     await download.hover();
     await expect(page.locator('.ant-dropdown:visible')).not.toHaveClass(/slide-up-(?:appear|enter|leave)/);
     await page.screenshot({ path: info.outputPath(scenario.mode + '-windows-menu.png'), animations: 'disabled' });
-    const request = page.waitForRequest(cdn + name);
+    const request = page.waitForRequest(release + name);
     await download.click();
     await request;
     // The isolated Web account fixture and Downloads page mount independently, as after a reload.
@@ -43,12 +54,41 @@ for (const scenario of [
       const task = downloadManager.snapshot().find(task => task.name === name);
       return [task?.status, task?.received];
     }, name)).toEqual(['ready', 2 * 1024 * 1024]);
-    if (desktop) await page.getByRole('button', { name: '下载管理', exact: true }).click();
-    else await page.goto(accounts + '?downloads');
+    const prompt = page.getByRole('dialog');
+    await expect(prompt).toContainText(name);
+    // The browser saves the managed bytes so Windows can open the MSIX from the user's downloads.
+    if (!desktop) {
+      await page.goto(accounts + '?downloads');
+      await expect(prompt).toContainText(name);
+      await prompt.getByRole('button', { name: '保存到设备' }).click({ trial: true });
+      await expect(prompt).not.toHaveClass(/zoom-(?:appear|enter)/);
+      await page.screenshot({ path: info.outputPath('web-windows-installer-ready.png') });
+      await page.evaluate(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
+      const saved = page.waitForEvent('download');
+      await prompt.getByRole('button', { name: '保存到设备' }).click();
+      expect((await saved).suggestedFilename()).toBe(name);
+    } else {
+      await prompt.getByRole('button', { name: /稍\s*后/ }).click();
+      await page.getByRole('button', { name: '下载管理', exact: true }).click();
+    }
     await expect(page.getByRole('article', { name, exact: true })).toContainText('文件已就绪');
+    // These browser entry points cannot inspect packages on the viewing computer.
+    expect(manifests).toHaveLength(0);
     await page.screenshot({ path: info.outputPath(scenario.mode + '-windows-downloads.png'), animations: 'disabled' });
   });
 }
+
+test('a hosted Windows dashboard skips local package checks', async ({ page }) => {
+  await page.route('**/e2e/hosted-installer-check', route => route.fulfill({ contentType: 'text/html',
+    body: '<meta name="codex-switch-runtime" content="hosted">' }));
+  await page.goto('/e2e/hosted-installer-check');
+  expect(await page.evaluate(async () => {
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {} });
+    const path = '/src/downloads/chatGptUpdate.ts';
+    const { checkChatGptUpdate }: typeof import('../src/downloads/chatGptUpdate') = await import(path);
+    return checkChatGptUpdate(new AbortController().signal);
+  })).toBeNull();
+});
 
 test('Windows browsers with hidden architecture offer both packages', async ({ page }, info) => {
   await setPlatform(page, 'Windows');

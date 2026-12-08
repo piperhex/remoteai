@@ -187,6 +187,7 @@ windows = { version = "0.61", features = [
   "ApplicationModel_Core",
   "Foundation",
   "Management_Deployment",
+  "System",
   "Networking_Connectivity",
   "Storage",
   "Storage_Search",

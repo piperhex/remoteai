@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { DownloadTask } from '../../../../shared/downloads/types';
 import { WebDownloadManager } from '../../../../shared/downloads/manager';
 import { reconcileDownloads } from '../../../../shared/downloads/synchronization';
+import { registerManagedDownloads } from '../../../../shared/downloads/managedTasks';
 vi.mock('antd-mobile', () => ({ Dialog: { confirm: vi.fn() } }));
 
 const mocks = vi.hoisted(() => ({ records: new Map<string, DownloadTask>(), active: [] as string[],
@@ -65,6 +66,16 @@ it('keeps refresh single-flight and does not overwrite writes or removals made d
   const first = manager.refresh(), second = manager.refresh();
   expect(second).toBe(first); await vi.waitFor(() => expect(mocks.refresh).toHaveBeenCalledOnce());
   finish(); await first;
+});
+
+it('keeps one runnable installer when a host refresh observes its row during the native claim', async () => {
+  const manager = new WebDownloadManager();
+  const installer = { ...task('installer', 'queued'), website: 'https://example.test/installer' };
+  registerManagedDownloads({ matches: task => task.website === installer.website,
+    connected: () => true, run: async ({ task }) => ({ ...task, status: 'ready' }) });
+  mocks.claim.mockImplementationOnce(async () => { await manager.refresh(); return true; });
+  await manager.enqueueManaged(installer);
+  await vi.waitFor(() => expect(manager.snapshot().map(task => task.status)).toEqual(['ready']));
 });
 
 it('waits for the host executor to stop before deleting its record', async () => {

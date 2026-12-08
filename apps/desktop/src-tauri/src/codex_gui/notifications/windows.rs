@@ -1,38 +1,13 @@
 use windows::{
     core::HSTRING,
     Data::Xml::Dom::XmlDocument,
-    Win32::{
-        Foundation::RPC_E_CHANGED_MODE,
-        System::WinRT::{RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED},
-    },
     UI::Notifications::{ToastNotification, ToastNotificationManager},
 };
 
 use crate::codex_gui::notification_navigation;
+use crate::winrt_apartment::RuntimeGuard;
 
 const COMPLETION_BODY: &str = "本轮回复已完成，点击查看。";
-
-struct RuntimeGuard(bool);
-
-impl RuntimeGuard {
-    fn initialize() -> windows::core::Result<Self> {
-        // SAFETY: Initialize COM on this worker and balance only our successful initialization.
-        match unsafe { RoInitialize(RO_INIT_MULTITHREADED) } {
-            Ok(()) => Ok(Self(true)),
-            Err(error) if error.code() == RPC_E_CHANGED_MODE => Ok(Self(false)),
-            Err(error) => Err(error),
-        }
-    }
-}
-
-impl Drop for RuntimeGuard {
-    fn drop(&mut self) {
-        if self.0 {
-            // SAFETY: This guard remains on the thread whose successful RoInitialize it owns.
-            unsafe { RoUninitialize() };
-        }
-    }
-}
 
 pub(super) fn show(
     app: &tauri::AppHandle,

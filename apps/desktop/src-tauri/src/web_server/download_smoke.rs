@@ -25,6 +25,7 @@ fn serves_shared_downloads() {
         .manage(crate::download_files::DownloadFileState::default())
         .manage(crate::codex_gui::GuiState::default())
         .invoke_handler(tauri::generate_handler![
+            crate::chatgpt_package::installed_chatgpt_package,
             crate::download_files::download_file_action,
             crate::download_files::write::download_file_write,
             crate::provider_browser::downloads::browser_downloads,
