@@ -38,9 +38,9 @@ for (const scenario of [
     await page.goto(desktop ? '/' : accounts);
     if (desktop) await page.getByRole('button', { name: '账户管理', exact: true }).click();
     await page.getByRole('button', { name: 'ChatGPT', exact: true }).hover();
-    const download = page.getByRole('menuitem', { name: /下载.*ChatGPT/ });
+    const download = page.getByRole('menuitem', { name: '下载 ChatGPT', exact: true });
     await expect(download).toBeVisible();
-    if (desktop) await expect(page.getByRole('menuitem')).toHaveText(['启动 ChatGPT', '重启 ChatGPT', /下载.*ChatGPT/]);
+    if (desktop) await expect(page.getByRole('menuitem')).toHaveText(['启动 ChatGPT', '重启 ChatGPT', '下载 ChatGPT']);
     await download.hover();
     await expect(page.locator('.ant-dropdown:visible')).not.toHaveClass(/slide-up-(?:appear|enter|leave)/);
     await page.screenshot({ path: info.outputPath(scenario.mode + '-windows-menu.png'), animations: 'disabled' });
@@ -94,7 +94,7 @@ test('Windows browsers with hidden architecture offer both packages', async ({ p
   await setPlatform(page, 'Windows');
   await page.goto(accounts);
   await page.getByRole('button', { name: 'ChatGPT', exact: true }).hover();
-  await page.getByRole('menuitem', { name: /下载.*ChatGPT/ }).hover();
+  await page.getByRole('menuitem').filter({ hasText: /^下载 ChatGPT$/ }).hover();
   await expect(page.getByRole('menuitem', { name: 'x64', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'ARM64', exact: true })).toBeVisible();
   await page.getByRole('menuitem', { name: 'ARM64', exact: true }).hover();
