@@ -31,6 +31,8 @@ pub(crate) struct Snapshot {
     created_at: u64,
     awaiting_confirmation: bool,
     can_resume: bool,
+    #[serde(default)]
+    retryable: bool,
     sequence: u64,
 }
 
@@ -70,6 +72,7 @@ impl Snapshot {
                 .as_millis() as u64,
             awaiting_confirmation: pending,
             can_resume: true,
+            retryable: false,
             sequence: 0,
         }
     }
@@ -83,6 +86,7 @@ pub(crate) enum Action {
     Pause,
     Resume,
     Retry,
+    AutoRetry,
     Remove,
     Open,
     Reveal,

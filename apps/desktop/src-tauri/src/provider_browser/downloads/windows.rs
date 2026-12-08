@@ -14,6 +14,7 @@ struct Transfer {
         ICoreWebView2Deferral,
     )>,
     snapshot: Snapshot,
+    paused_by_user: bool,
     path: PathBuf,
 }
 
@@ -76,6 +77,7 @@ fn start(
                     operation,
                     pending,
                     snapshot,
+                    paused_by_user: false,
                     path,
                 },
             )
@@ -149,10 +151,25 @@ fn refresh(item: &mut Transfer) -> windows::core::Result<()> {
         item.operation.InterruptReason(&mut reason)?;
         item.operation.CanResume(&mut resume)?;
         item.snapshot.can_resume = resume.as_bool();
+        item.snapshot.retryable = state == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED
+            && item.snapshot.can_resume
+            && !item.paused_by_user
+            && matches!(
+                reason,
+                COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_DISCONNECTED
+                    | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_FAILED
+                    | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_SERVER_DOWN
+                    | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NETWORK_TIMEOUT
+                    | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH
+            );
         item.snapshot.status = match state {
             COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Status::Completed,
             COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS => Status::Downloading,
-            _ if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED => Status::Paused,
+            _ if item.paused_by_user
+                || reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED =>
+            {
+                Status::Paused
+            }
             _ => Status::Failed,
         };
     }
@@ -193,7 +210,13 @@ pub(super) async fn control(app: &AppHandle, id: String, action: Action) -> Resu
     let (send, receive) = tokio::sync::oneshot::channel();
     let events = app.clone();
     app.run_on_main_thread(move || {
-        let result = execute(&id, action).and_then(|()| publish(&events, &id));
+        let result = execute(&id, action);
+        // A rejected automatic resume still produces a snapshot for the remaining retry budget.
+        let result = if result.is_ok() || matches!(action, Action::AutoRetry) {
+            publish(&events, &id).and(result)
+        } else {
+            result
+        };
         if send.send(result.map_err(|_| Error::Unavailable)).is_err() {
             eprintln!("Browser download action receiver closed");
         }
@@ -247,9 +270,21 @@ fn perform(item: &mut Transfer, action: Action) -> windows::core::Result<()> {
         if matches!(action, Action::Pause)
             || matches!(action, Action::Toggle) && item.snapshot.status == Status::Downloading
         {
-            item.operation.Pause()
+            if item.snapshot.status == Status::Downloading {
+                item.operation.Pause()?;
+            }
+            item.paused_by_user = true;
+            Ok(())
+        } else if matches!(action, Action::AutoRetry) {
+            refresh(item)?;
+            if item.snapshot.retryable {
+                item.operation.Resume()?;
+            }
+            Ok(())
         } else if item.snapshot.can_resume {
-            item.operation.Resume()
+            item.operation.Resume()?;
+            item.paused_by_user = false;
+            Ok(())
         } else {
             Err(windows::core::Error::from_hresult(
                 windows::Win32::Foundation::E_FAIL,

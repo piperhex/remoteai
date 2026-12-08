@@ -6,10 +6,10 @@ import { registerManagedDownloads } from '../../../../shared/downloads/managedTa
 vi.mock('antd-mobile', () => ({ Dialog: { confirm: vi.fn() } }));
 
 const mocks = vi.hoisted(() => ({ records: new Map<string, DownloadTask>(), active: [] as string[],
-  pauseIds: [] as string[], claim: vi.fn(), release: vi.fn(), pause: vi.fn(), refresh: vi.fn(), transfer: vi.fn() }));
+  pauseIds: [] as string[], onStore: vi.fn(), claim: vi.fn(), release: vi.fn(), pause: vi.fn(), refresh: vi.fn(), transfer: vi.fn() }));
 vi.mock('../../../../shared/downloads/storage', () => ({
   listDownloads: async () => [...mocks.records.values()],
-  storeDownload: async (task: DownloadTask) => { mocks.records.set(task.id, structuredClone(task)); },
+  storeDownload: async (task: DownloadTask) => { await mocks.onStore(task); mocks.records.set(task.id, structuredClone(task)); },
   deleteDownload: async (id: string) => { mocks.records.delete(id); },
 }));
 vi.mock('../../../../shared/downloads/backend', () => ({ downloadBackend: () => ({
@@ -24,10 +24,31 @@ const task = (id: string, status: DownloadTask['status'] = 'downloading'): Downl
 
 beforeEach(() => {
   vi.clearAllMocks(); mocks.records.clear(); mocks.active = []; mocks.pauseIds = [];
+  mocks.onStore.mockReset();
   mocks.refresh.mockImplementation(async () => ({ tasks: [...mocks.records.values()],
     activeIds: mocks.active, pauseIds: mocks.pauseIds }));
   mocks.claim.mockResolvedValue(true); mocks.release.mockResolvedValue(undefined);
   mocks.pause.mockResolvedValue(undefined); mocks.transfer.mockResolvedValue(undefined);
+});
+
+it('keeps a retry runnable when the failure checkpoint takes longer than the retry interval', async () => {
+  vi.useFakeTimers();
+  try {
+    const manager = new WebDownloadManager();
+    manager.register({ owner: 'desktop-local', deviceId: 'local', deviceName: 'PC', ready: true, mode: 'direct',
+      client: {} as never, files: {} as never });
+    mocks.transfer.mockRejectedValueOnce(new Error('Network interrupted'));
+    mocks.onStore.mockImplementation((value: DownloadTask) => {
+      if (value.status === 'queued' && value.message) return new Promise(resolve => setTimeout(resolve, 1500));
+    });
+    const id = await manager.enqueue(task('slow-checkpoint').source);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(mocks.transfer).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(mocks.transfer).toHaveBeenCalledTimes(2);
+    expect(mocks.records.get(id)?.status).toBe('ready');
+    expect(mocks.claim).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
 });
 
 it('synchronizes every record kind and deletion while retaining active host progress', async () => {
