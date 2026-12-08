@@ -23,7 +23,8 @@ export default function DesktopSshPage({ active, computers, identity, hosts }: {
   const localName = computers.localName || t('client.composer.thisComputer');
   const local = { deviceId: LOCAL_DEVICE, name: localName, api: localApi, ready: !!identity };
   const device = computers.current;
-  const defaultHost = device ? hosts.get(device.deviceId) ?? { ...local, ready: false } : local;
+  const defaultHost = device ? hosts.get(device.deviceId)
+    ?? { ...local, deviceId: device.deviceId, name: device.name, ready: false } : local;
   return <SshWorkspace key={scope} active={active} scope={scope} defaultHost={defaultHost} nativeDrop={nativeSshDrop}
     directory={{ localDeviceId: LOCAL_DEVICE, devices: [
       { deviceId: LOCAL_DEVICE, name: localName, platform: '', ...computers.localSystem, online: true }, ...computers.devices],

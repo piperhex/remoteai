@@ -89,7 +89,8 @@ for (const mode of ['local', 'remote', 'web']) {
     await openProfile(page);
     await page.getByLabel('名称（可选）').fill('X11 edited');
     await saveButton(page).click();
-    await expect(page.getByRole('button', { name: '正在准备 X 服务…' })).toBeDisabled();
+    await expect(saveButton(page)).toBeDisabled();
+    await expect(saveButton(page)).toHaveText('正在准备 X 服务…');
     expect(writes).toHaveLength(0);
     await page.screenshot({ path: info.outputPath(`ssh-x11-starting-${mode}.png`), animations: 'disabled' });
     release();
