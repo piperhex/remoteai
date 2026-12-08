@@ -34,12 +34,14 @@ test('the card pin stays visible and follows the theme color while pinned', asyn
   await page.goto('/');
   const sidebar = page.locator('.app-sidebar');
   await sidebar.getByRole('button', { name: 'Discover', exact: true }).click();
-  const card = page.getByRole('region', { name: 'Discover' }).getByRole('button', { name: 'Coze' });
-  const pin = card.locator('svg.lucide-pin');
+  const group = page.getByRole('group', { name: 'Coze', exact: true });
+  const card = group.getByRole('button', { name: 'Coze', exact: true });
+  const toggle = group.locator('button[aria-pressed]');
+  const pin = toggle.locator('svg');
   await expect(pin).toBeVisible();
   const initialStroke = await pin.evaluate(el => getComputedStyle(el).stroke);
-  await card.click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Add to sidebar' }).click();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
   await expect(sidebar.getByRole('button', { name: 'Coze' })).toBeVisible();
   await expect(pin).toHaveCSS('stroke', 'rgb(134, 90, 199)');
   await page.evaluate(() => window.dispatchEvent(new CustomEvent('codex-switch:theme-color-changed', {
@@ -50,6 +52,13 @@ test('the card pin stays visible and follows the theme color while pinned', asyn
   await page.getByRole('menuitem', { name: 'Remove from sidebar' }).click();
   await expect(pin).toBeVisible();
   await expect(pin).toHaveCSS('stroke', initialStroke);
+  await toggle.focus();
+  await page.keyboard.press('Space');
+  await page.reload();
+  await sidebar.getByRole('button', { name: 'Discover', exact: true }).click();
+  await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+  await toggle.click();
+  await expect(sidebar.getByRole('button', { name: 'Coze' })).toHaveCount(0);
 });
 
 for (const collapsed of [false, true]) {
@@ -63,7 +72,7 @@ for (const collapsed of [false, true]) {
       const sidebar = page.locator('.app-sidebar');
       await sidebar.getByRole('button', { name: 'Discover', exact: true }).click();
       const gallery = page.getByRole('region', { name: 'Discover', exact: true });
-      const cards = gallery.getByRole('button');
+      const cards = gallery.getByRole('group');
       await expect(cards.first()).toBeVisible();
       const sidebarRight = await sidebar.evaluate(el => el.getBoundingClientRect().right);
       const header = (await gallery.locator('header').boundingBox())!;

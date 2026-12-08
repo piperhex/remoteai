@@ -7,7 +7,7 @@ import { DiscoveryPage } from './DiscoveryPage';
 
 vi.mock('../../../../../shared/platform/localBackend', () => ({ hasLocalBackend: true }));
 
-it('opens the corresponding page on a single click anywhere on a card without changing its pin', async () => {
+it('opens each tool from the card and toggles only its shortcut from the pin', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   document.body.append(host);
@@ -25,6 +25,11 @@ it('opens the corresponding page on a single click anywhere on a card without ch
       expect(open.mock.calls.map(([page]) => page)).toEqual(pages);
     }
     expect(toggle).not.toHaveBeenCalled();
+    open.mockClear();
+    const pins = host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]');
+    await act(async () => pins.forEach(pin => pin.click()));
+    expect(toggle.mock.calls.map(([page]) => page)).toEqual(pages);
+    expect(open).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     host.remove();

@@ -44,11 +44,6 @@
   padding: 24px 16px clamp(24px, 3.4vw, 48px);
 }
 
-.cardMenu {
-  user-select: none;
-  caret-color: transparent;
-}
-
 .card {
   position: relative;
   isolation: isolate;
@@ -90,17 +85,4 @@
   background: linear-gradient(transparent, rgb(9 16 28 / 82%));
   strong { font-size: 1.2em; font-weight: 650; overflow-wrap: anywhere; }
   svg { flex: none; }
-}
-
-.pin {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgb(9 16 28 / 70%);
-  &[data-pinned='true'] { color: var(--green); }
 }
