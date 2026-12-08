@@ -9,6 +9,8 @@ use std::{
 struct Tabs(Mutex<HashMap<String, Binding>>);
 #[derive(Clone)]
 struct Binding {
+    #[cfg(windows)]
+    workers: service_workers::Profile,
     container: Option<(String, Option<String>, String, String, String)>,
     origin: String,
     headers: BTreeMap<String, String>,
@@ -37,6 +39,8 @@ pub(in crate::provider_browser) fn bind(
     let app = view.app_handle();
     app.manage(Tabs::default());
     let binding = Binding {
+        #[cfg(windows)]
+        workers: Default::default(),
         origin: headers.0.to_string(),
         headers: headers.1.clone(),
         private,
@@ -47,6 +51,18 @@ pub(in crate::provider_browser) fn bind(
     tabs.retain(|label, _| app.get_webview(label).is_some());
     tabs.insert(view.label().to_string(), binding);
     Ok(())
+}
+#[cfg(windows)]
+pub(in crate::provider_browser) fn worker_profile(
+    view: &Webview,
+) -> Result<service_workers::Profile> {
+    view.state::<Tabs>()
+        .0
+        .lock()
+        .map_err(|_| BrowserError::Unavailable)?
+        .get(view.label())
+        .map(|b| b.workers.clone())
+        .ok_or(BrowserError::Unavailable)
 }
 pub(super) fn refresh(view: &Webview, cache: &catalog::Cache) -> Result<()> {
     let binding = view

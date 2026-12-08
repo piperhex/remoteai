@@ -36,6 +36,7 @@ pub(super) fn configure_headers(
 ) -> Result<()> {
     let origin = headers.0.to_string();
     let headers = headers.1.clone();
+    let workers = super::super::user_agents::tabs::worker_profile(view)?;
     let app = view.app_handle().clone();
     let event = view.label().to_string();
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -44,6 +45,7 @@ pub(super) fn configure_headers(
         // is live for this callback, and WebView2 owns the registered handler until the view closes.
         let result = unsafe {
             view.controller().CoreWebView2().and_then(|core| {
+                workers.install(&core)?;
                 if incognito {
                     // Older runtimes can silently ignore the builder flag. Verify before navigating.
                     let mut private = windows::core::BOOL::default();

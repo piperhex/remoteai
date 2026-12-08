@@ -1,6 +1,8 @@
 //! Browser-wide preference for the host that owns the website WebView.
 mod catalog;
 pub(super) mod environment;
+#[cfg(windows)]
+pub(super) mod service_workers;
 pub(super) mod tabs;
 #[cfg(not(windows))]
 mod webkit;

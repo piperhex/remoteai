@@ -7,6 +7,7 @@ import { chromium, expect as playwrightExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { userAgentFixture, verifyProfileAccess, verifyUserAgents } from './verify-inspector-user-agents.mjs';
 import { verifyInspectorFullscreen } from './verify-inspector-fullscreen.mjs';
+import { serviceWorkerFixture, verifyServiceWorkerIdentity } from './verify-service-worker-identity.mjs';
 
 const expect = playwrightExpect.configure({ timeout: 15_000 });
 
@@ -196,6 +197,7 @@ if (action === 'start') {
       return;
     }
     if (request.url === '/user-agent') return userAgentFixture(request, response);
+    if (request.url === '/worker-identity.js') return serviceWorkerFixture(response);
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
     response.end('<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">'
       + '<style>body{font:18px system-ui;padding:32px;background:#f4f7fa;color:#182230}'
@@ -264,7 +266,7 @@ if (action === 'start') {
         await page.evaluate(request => window.__TAURI_INTERNALS__.invoke('open_inspector_fixture', { request }),
           { id, kind: process.argv.includes('--managed') ? 'conversation' : 'provider', command: { action: 'status' } });
         await expect(page.locator('.browser-inspector-toolbar')).toBeVisible();
-      } else {
+      } else if (!process.argv.includes('--page-only')) {
         await openContext(context, process.argv.includes('--touch'));
         console.log('Native context menu is open; select Inspect through the Windows UI.');
       }
@@ -313,6 +315,8 @@ if (action === 'start') {
       await verifyInspectorFullscreen(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'profile-access') {
       await verifyProfileAccess(page);
+    } else if (action === 'worker-identity') {
+      await verifyServiceWorkerIdentity(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'user-agents') {
       await verifyUserAgents(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'device-cycle') {

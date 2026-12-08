@@ -19,15 +19,16 @@ pub(super) fn configure(
     _incognito: bool,
 ) -> Result<()> {
     super::user_agents::tabs::bind(view, headers, _incognito)?;
+    #[cfg(windows)]
+    windows::configure_headers(view, headers, _mapping.is_some(), _incognito)?;
     super::user_agents::configure_new(view)?;
     #[cfg(target_os = "macos")]
     if let Some(mapping) = _mapping {
         mapping.configure_view(view)?;
     }
-    #[cfg(windows)]
-    return windows::configure_headers(view, headers, _mapping.is_some(), _incognito);
     #[cfg(not(windows))]
-    configure_headers(view, headers.0, headers.1)
+    configure_headers(view, headers.0, headers.1)?;
+    Ok(())
 }
 
 #[cfg(not(windows))]

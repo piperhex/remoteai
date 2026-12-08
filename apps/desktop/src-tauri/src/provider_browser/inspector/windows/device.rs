@@ -3,7 +3,7 @@ use crate::provider_browser::automation::devtools;
 use crate::provider_browser::inspector::{DevicePreset, DeviceViewport};
 use crate::provider_browser::user_agents::environment::Viewport;
 use serde_json::{json, Value};
-use tauri::Webview;
+use tauri::{Manager, Webview};
 
 #[derive(Clone, Copy, Default)]
 struct Settings {
@@ -28,8 +28,26 @@ impl DeviceMode {
     }
 
     async fn identity(&mut self, view: &Webview, preset: Option<DevicePreset>) -> Result<()> {
-        let params = super::user_agent::parameters(view, preset, &mut self.chrome_version).await?;
-        call(view, "Emulation.setUserAgentOverride", params).await
+        use crate::provider_browser::user_agents::{identity, service_workers, tabs, Identity};
+        let selection = identity(view.app_handle())?;
+        let chrome = matches!(selection, Identity::Chrome);
+        let params =
+            super::user_agent::parameters(view, preset, &mut self.chrome_version, selection)
+                .await?;
+        let worker = if chrome {
+            let version = self
+                .chrome_version
+                .as_deref()
+                .ok_or(BrowserError::Unavailable)?;
+            Some(service_workers::Chrome {
+                parameters: params.clone(),
+                agents: super::user_agent::chrome_agents(version),
+            })
+        } else {
+            None
+        };
+        call(view, "Emulation.setUserAgentOverride", params).await?;
+        tabs::worker_profile(view)?.apply(view, worker).await
     }
 
     /// Called on a blocking worker under this tab's session lock, including on native close.

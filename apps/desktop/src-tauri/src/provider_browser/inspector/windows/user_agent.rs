@@ -1,8 +1,9 @@
 use super::super::DevicePreset;
 use super::{BrowserError, Result};
 use crate::provider_browser::automation::devtools;
+use crate::provider_browser::user_agents::Identity;
 use serde_json::{json, Value};
-use tauri::{Manager, Webview};
+use tauri::Webview;
 
 const MOBILE_SAFARI: &str = "Mobile/15E148 Safari/604.1";
 
@@ -97,22 +98,31 @@ async fn browser_version(view: &Webview) -> Result<String> {
         .ok_or(BrowserError::Unavailable)
 }
 
+fn builtin_profile(mobile: bool) -> Profile {
+    if mobile {
+        return android("10", "");
+    }
+    chrome(
+        "Windows NT 10.0; Win64; x64",
+        "Safari/537.36",
+        "Win32",
+        hints("Windows", "", "", false),
+    )
+}
+
+pub(super) fn chrome_agents(version: &str) -> [String; 2] {
+    [false, true].map(|mobile| builtin_profile(mobile).agent.replace("%s", version))
+}
+
 pub(super) async fn parameters(
     view: &Webview,
     preset: Option<DevicePreset>,
     cached_version: &mut Option<String>,
+    identity: Identity,
 ) -> Result<Value> {
-    use crate::provider_browser::user_agents::{identity, Identity};
-    let identity = identity(view.app_handle())?;
     let builtin_chrome = matches!(identity, Identity::Chrome);
     let profile = match identity {
-        Identity::Chrome if preset.is_some() => android("10", ""),
-        Identity::Chrome => chrome(
-            "Windows NT 10.0; Win64; x64",
-            "Safari/537.36",
-            "Win32",
-            hints("Windows", "", "", false),
-        ),
+        Identity::Chrome => builtin_profile(preset.is_some()),
         Identity::System => match preset {
             Some(preset) => profile(preset),
             None => return Ok(json!({"userAgent": ""})),
