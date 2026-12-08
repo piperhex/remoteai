@@ -140,6 +140,57 @@ async function inspectFooter(page) {
 }
 
 for (const platform of ["windows", "macos"]) {
+  test(`${platform}: selected thread wallpaper extends from the title through the usage row`, async () => {
+    const page = await browser.newPage();
+    try {
+      await page.setContent(shellMarkup({ placement: "thread" }));
+      await page.locator('[role="main"]').evaluate(panel => {
+        const fade = panel.previousElementSibling;
+        fade.setAttribute("aria-hidden", "true");
+        const gradient = "linear-gradient(to_bottom,currentColor,transparent)";
+        fade.className = `pointer-events-none bg-[image:var(--app-shell-content-fade,${gradient})]`;
+        const composer = panel.firstElementChild;
+        panel.insertAdjacentHTML("afterbegin", `<div class="thread-footer"><div data-thread-scroll-footer>
+          <div data-thread-composer-backdrop></div></div></div>`);
+        panel.querySelector("[data-thread-composer-backdrop]").append(composer);
+        composer.querySelector("[data-composer-surface-variant]").insertAdjacentHTML(
+          "afterend", '<div data-codex-switch-usage-statusline>70.9 tok/s</div>');
+      });
+      await page.addStyleTag({ content: `
+        .pointer-events-none {
+          height:16px; background-image:var(--app-shell-content-fade,linear-gradient(white,transparent));
+        }
+        .thread-footer::before, .thread-footer::after { content:""; position:absolute; pointer-events:none; }
+        .thread-footer::before { background:linear-gradient(transparent,white); }
+        .thread-footer::after { background:white; }
+      ` });
+      const paints = () => page.evaluate(() => {
+        const footer = document.querySelector(".thread-footer");
+        return [
+          getComputedStyle(document.querySelector(".pointer-events-none")).backgroundImage,
+          getComputedStyle(footer, "::before").backgroundImage,
+          getComputedStyle(footer, "::after").backgroundColor,
+        ];
+      });
+      const native = await paints();
+      assert.match(native[0], /gradient/);
+      assert.match(native[1], /gradient/);
+      assert.equal(native[2], "rgb(255, 255, 255)");
+      for (const appearance of ["light", "dark"]) {
+        await page.evaluate(await rendererPayload(page, { platform, appearance }));
+        assert.deepEqual(await paints(), ["none", "none", "rgba(0, 0, 0, 0)"]);
+        assert.ok(await page.locator("[data-codex-switch-usage-statusline]").isVisible());
+        assert.equal(await page.locator("[contenteditable]").innerText(), "Draft");
+      }
+      await page.evaluate(await rendererPayload(page, { platform, appearance: "light", wide: false }));
+      assert.deepEqual(await paints(), native);
+      await page.evaluate(() => window.__CODEX_DREAM_SKIN_STATE__.cleanup());
+      assert.deepEqual(await paints(), native);
+    } finally {
+      await page.close();
+    }
+  });
+
   test(`${platform}: 26.1120 wallpaper shows through the workspace with the sidebar closed`, async () => {
     const page = await browser.newPage();
     try {

@@ -1095,6 +1095,20 @@ html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
   background: transparent !important;
 }
 
+/* 26.1201 paints the header fade on a utility element and the composer
+   backdrops on the sticky footer wrapper, outside the editor and usage row. */
+html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
+  [aria-hidden="true"].pointer-events-none[class*="--app-shell-content-fade"] {
+  --app-shell-content-fade: none;
+}
+
+html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
+  :has(> [data-thread-scroll-footer] > [data-thread-composer-backdrop])::before,
+html.codex-dream-skin[data-dream-art-wide="true"] main.main-surface
+  :has(> [data-thread-scroll-footer] > [data-thread-composer-backdrop])::after {
+  background: transparent !important;
+}
+
 /* 26.928 replaced the bottom gradient with an opaque, decorative footer layer.
    26.1021 adds a separate sticky fade inside the transcript, outside the footer.
    Clear only these decorative backgrounds; keep scroll geometry and cards intact. */
