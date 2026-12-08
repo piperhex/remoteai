@@ -31,12 +31,12 @@ Remote AI — графическая рабочая среда для прогр
 
 ## Скриншоты
 
-### Codex GUI — помощник для программирования
+### Agent Hub
 
-Codex GUI — встроенная рабочая среда для чатов с Codex. Выберите проект и опишите задачу обычными словами
+Откройте Codex GUI в Agent Hub. Выберите проект и опишите задачу обычными словами
 или задайте вопрос, не выбирая проект. Проекты, чаты и изменения собраны в одном интерфейсе.
 
-![Рабочая среда Codex GUI с проектами и чатами](docs/assets/codex-switch-codex-gui.png)
+![Новый чат с Codex в Agent Hub](docs/assets/codex-switch-codex-gui.png)
 
 - **Работа с проектами**: выберите локальную папку, просматривайте и переключайте ветки Git, группируйте чаты по проектам.
 - **Контекст**: введите сообщение, вставьте изображения, сошлитесь на файлы или папки либо введите `/`, чтобы выбрать команду или навык.
@@ -47,45 +47,67 @@ Codex GUI — встроенная рабочая среда для чатов �
 
 При первом запуске скачайте Codex, следуя подсказке на странице. Подробнее — в [руководстве по Codex GUI](docs/codex-gui.md) (на английском).
 
-### Управление аккаунтами и локальный прокси
+#### Agent Hub → Плагины
+
+![Каталог плагинов Remote AI](docs/assets/codex-switch-skills.png)
+
+### Браузер
+
+![Сайт Remote AI открыт во вкладке встроенного браузера](docs/assets/remoteai-browser.png)
+
+### Аккаунты
 
 ![Панель аккаунтов Remote AI](docs/assets/codex-switch-dashboard.png)
 
-### История чатов
-
-![Управление чатами в Remote AI](docs/assets/codex-switch-conversations.png)
-
-### Сторонние провайдеры
+#### Аккаунты → Провайдеры
 
 ![Провайдеры в Remote AI](docs/assets/codex-switch-providers.png)
 
-### Аналитика токенов
-
-![Аналитика токенов в Remote AI](docs/assets/codex-switch-token-usage.png)
-
-### Темы в один клик
+#### Аккаунты → Инструменты → Темы Codex
 
 Более 300 готовых тем и интеграция с [Fei-Away/Codex-Dream-Skin](https://github.com/Fei-Away/Codex-Dream-Skin).
 
 ![Темы в один клик в Remote AI](docs/assets/codex-switch-dream-skin.png)
 
-### Каталог плагинов
+### Обзор
 
-![Каталог плагинов Remote AI](docs/assets/codex-switch-skills.png)
+![Удалённый рабочий стол, проброс портов, SSH, диагностика журналов и другие инструменты](docs/assets/remoteai-discovery.png)
 
-### Аутентификатор 2FA
+#### Обзор → История чатов
 
-Выберите **2FA** в меню, чтобы просматривать коды 2FA и управлять ими прямо в основной области главного окна.
+![Управление чатами в Remote AI](docs/assets/codex-switch-conversations.png)
+
+#### Обзор → Расход токенов
+
+![Аналитика токенов в Remote AI](docs/assets/codex-switch-token-usage.png)
+
+#### Обзор → 2FA
+
+Откройте раздел **Обзор** и выберите **2FA**, чтобы просматривать коды и управлять ими.
 
 ![Аутентификатор 2FA в Remote AI](docs/assets/codex-switch-two-factor.png)
 
-### Плавающие индикаторы расхода
+### Онлайн-общение
+
+![Пример группового чата. Слева можно найти пользователя и начать новый чат](docs/assets/remoteai-lounge.png)
+
+### Загрузки
+
+![В разделе загрузок одна передача приостановлена, а два файла уже скачаны](docs/assets/remoteai-downloads.png)
+
+### Настройки
+
+#### Настройки → Оформление → Плавающий индикатор лимитов
 
 <p align="center">
   <img src="docs/assets/codex-switch-floating-usage.png" alt="Компактный плавающий индикатор расхода Remote AI" width="146">
   &nbsp;&nbsp;&nbsp;
   <img src="docs/assets/codex-switch-floating-usage-expanded.png" alt="Стеклянная плавающая панель расхода Remote AI" width="345">
 </p>
+
+#### Настройки → Питомцы
+
+<img src="docs/assets/remoteai-pet.png" alt="Питомец показывает задачи, требующие внимания, и остаток квоты" width="333">
 
 ## Возможности
 
