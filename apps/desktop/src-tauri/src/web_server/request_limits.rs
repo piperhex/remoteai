@@ -5,12 +5,16 @@ const TRANSCRIBE_COMMAND: &str = "codex_gui_dictation_transcribe";
 const AUDIO_REQUEST_BYTES: usize = MAX_AUDIO_BYTES.div_ceil(3) * 4 + JSON_RESERVE_BYTES;
 
 pub(super) fn read_limit(policy_bytes: usize) -> usize {
-    policy_bytes.max(AUDIO_REQUEST_BYTES)
+    policy_bytes
+        .max(AUDIO_REQUEST_BYTES)
+        .max(crate::cloud::MAX_MAIL_SEND_JSON + JSON_RESERVE_BYTES)
 }
 
 pub(super) fn command_limit(command: &str, policy_bytes: usize) -> usize {
     if command == TRANSCRIBE_COMMAND {
         AUDIO_REQUEST_BYTES
+    } else if command == "cloud_mailbox" {
+        crate::cloud::MAX_MAIL_SEND_JSON + JSON_RESERVE_BYTES
     } else {
         policy_bytes
     }
@@ -32,6 +36,8 @@ mod tests {
         for command in ["codex_gui_request", "save_provider", "unknown"] {
             assert_eq!(command_limit(command, policy), policy);
         }
+        assert!(command_limit("cloud_mailbox", policy) > crate::cloud::MAX_MAIL_SEND_JSON);
+        assert!(command_limit("cloud_mailbox", policy) <= read_limit(policy));
     }
 
     #[test]

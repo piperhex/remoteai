@@ -1,18 +1,30 @@
 use super::*;
 use std::io::Read;
 
+mod download;
+mod download_operations;
+
 const UNAVAILABLE: &str = "client.mail.unavailable";
 const INVALID: &str = "client.mail.invalid";
 const MAX_BODY: usize = 2 * 1024 * 1024;
 // Each alternative can contain 512 KiB of text. JSON escaping may use six bytes per source byte.
 const MAX_MESSAGE_JSON: usize = 6 * (2 * 512 * 1024 + 8 * 1024);
+const MAX_ATTACHMENT_BYTES: usize = 25 * 1024 * 1024;
+pub(crate) const MAX_MAIL_SEND_JSON: usize = MAX_MESSAGE_JSON + 16 * 1024 * 1024 + 64 * 1024;
+
+fn is_attachment(segments: &[&str]) -> bool {
+    matches!(segments, ["accounts", id, "messages", uid, "attachments", part]
+        if valid_id(id) && valid_id(uid) && part.len() <= 128 && part.split('.').all(|n|
+            !n.is_empty() && !n.starts_with('0') && n.bytes().all(|b| b.is_ascii_digit())))
+}
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub(crate) struct MailboxRequest {
     method: String,
     path: String,
     body: Option<Value>,
+    operation_id: Option<Uuid>,
 }
 
 fn valid_id(value: &str) -> bool {
@@ -35,20 +47,33 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
     let list = matches!(segments.as_slice(), ["accounts", id, "messages"] if valid_id(id));
     let detail = matches!(segments.as_slice(), ["accounts", id, "messages", uid] if valid_id(id) && valid_id(uid));
     let all_providers = request.method == "GET" && route == "accounts" && query == "include=other";
-    if !(query.is_empty() || list || detail || all_providers) {
+    let attachment = is_attachment(&segments);
+    if request.operation_id.is_some() && !attachment {
+        return Err(INVALID.into());
+    }
+    if !(query.is_empty() || list || detail || attachment || all_providers) {
         return Err(INVALID.into());
     }
     let method = match (request.method.as_str(), segments.as_slice()) {
         ("GET", ["accounts"] | ["providers"]) => Method::GET,
         ("GET", ["accounts", id, "folders"]) if valid_id(id) => Method::GET,
-        ("GET", _) if list || detail => Method::GET,
+        ("GET", _) if list || detail || attachment => Method::GET,
         ("DELETE", ["accounts", id]) if valid_id(id) => Method::DELETE,
         ("POST", ["accounts"] | ["oauth", "start" | "finish"]) => Method::POST,
         ("POST", ["accounts", id, "send"]) if valid_id(id) => Method::POST,
         _ => return Err(INVALID.into()),
     };
     let body_limit = if matches!(segments.as_slice(), ["accounts", _, "send"]) {
-        MAX_MESSAGE_JSON
+        if request
+            .body
+            .as_ref()
+            .and_then(|v| v["attachments"].as_array())
+            .is_some()
+        {
+            MAX_MAIL_SEND_JSON
+        } else {
+            MAX_MESSAGE_JSON
+        }
     } else {
         MAX_BODY
     };
@@ -92,13 +117,11 @@ fn read_mail_response(response: CloudResponse) -> Result<Value, String> {
     .into())
 }
 
-fn exchange(
+fn mail_session(
     app: &tauri::AppHandle,
-    identity: GuiCloudIdentity,
-    request: MailboxRequest,
-) -> Result<Value, String> {
-    let method = validated_method(&request)?;
-    let (mut settings, mut credentials) = cloud_snapshot(app).map_err(|_| UNAVAILABLE)?;
+    identity: &GuiCloudIdentity,
+) -> Result<(AppSettings, CloudCredentials), String> {
+    let (settings, credentials) = cloud_snapshot(app).map_err(|_| UNAVAILABLE)?;
     if base_url(&settings).ok() != Some(identity.base_url.as_str())
         || settings.cloud_user_id.as_deref() != Some(&identity.user_id)
         || !cloud_state(&settings, &credentials).authenticated
@@ -106,6 +129,16 @@ fn exchange(
         return Err("client.mail.signIn".into());
     }
     secure_server(&identity.base_url)?;
+    Ok((settings, credentials))
+}
+
+fn exchange(
+    app: &tauri::AppHandle,
+    identity: GuiCloudIdentity,
+    request: MailboxRequest,
+) -> Result<Value, String> {
+    let method = validated_method(&request)?;
+    let (mut settings, mut credentials) = mail_session(app, &identity)?;
     let client = crate::system_proxy::apply(Client::builder())
         .timeout(Duration::from_secs(60))
         .gzip(true)
@@ -143,11 +176,32 @@ fn secure_server(base: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub(crate) async fn cloud_cancel_mail_attachment(
+    identity: GuiCloudIdentity,
+    operation_id: Uuid,
+) -> Result<(), String> {
+    download_operations::cancel(&identity, operation_id).await
+}
+
+#[tauri::command]
 pub(crate) async fn cloud_mailbox(
     app: tauri::AppHandle,
     identity: GuiCloudIdentity,
     request: MailboxRequest,
 ) -> Result<Value, String> {
+    let route = request.path.split('?').next().unwrap_or_default();
+    if route
+        .strip_prefix("/api/mailbox/")
+        .is_some_and(|path| is_attachment(&path.split('/').collect::<Vec<_>>()))
+    {
+        validated_method(&request)?;
+        return download_operations::run(
+            &identity,
+            request.operation_id,
+            download::attachment(&app, &identity, &request.path),
+        )
+        .await;
+    }
     tauri::async_runtime::spawn_blocking(move || exchange(&app, identity, request))
         .await
         .map_err(|_| UNAVAILABLE)?
@@ -177,12 +231,25 @@ mod tests {
             ("GET", "/accounts/%2e%2e/folders", false),
             ("GET", "/accounts/../folders", false),
             ("POST", "/accounts/u/messages", false),
+            (
+                "GET",
+                "/accounts/u/messages/1.7/attachments/2.1?folder=INBOX",
+                true,
+            ),
+            ("POST", "/accounts/u/messages/1.7/attachments/2", false),
+            (
+                "GET",
+                "/accounts/u/messages/1.7/attachments/../folders",
+                false,
+            ),
+            ("GET", "/accounts/u/messages/1.7/attachments/2.0", false),
             ("GET", "/providers?url=https://example.org", false),
         ] {
             let request = MailboxRequest {
                 method: method.into(),
                 path: format!("/api/mailbox{path}"),
                 body: (method == "POST").then(|| json!({})),
+                operation_id: None,
             };
             assert_eq!(validated_method(&request).is_ok(), expected);
         }
@@ -195,6 +262,7 @@ mod tests {
             method: "POST".into(),
             path: "/api/mailbox/accounts/u/send".into(),
             body: Some(json!({ "body": text, "html": text })),
+            operation_id: None,
         };
         assert_eq!(validated_method(&request), Ok(Method::POST));
         request.path = "/api/mailbox/accounts".into();

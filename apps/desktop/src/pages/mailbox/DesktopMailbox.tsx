@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { enqueueMailAttachment } from '../../../../../shared/downloads/mailAttachments';
 import { MailHeading, MailWelcome } from '../../../../../shared/mailbox/MailElements';
 import { createMailboxClient, requireSecureMailServer } from '../../../../../shared/mailbox/client';
 import { browserMailboxCache, mailboxCacheScope } from '../../../../../shared/mailbox/browserCache';
@@ -22,7 +23,8 @@ export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack }: {
     return invoke('cloud_mailbox', { identity: { baseUrl, userId }, request: { path, method, body } });
   }), [baseUrl, userId]);
   if (baseUrl && userId) return <MailboxPage key={scope} client={client} cache={cache}
-    onBack={onBack} openUrl={openAuthorization} />;
+    onBack={onBack} openUrl={openAuthorization}
+    downloadAttachment={(message, file) => enqueueMailAttachment(scope, message, file)} />;
   return <section className="mailbox-page" aria-label={t('client.mail.title')}>
     <MailHeading title={t('client.mail.title')} back={onBack} />
     <MailWelcome signedOut action={onSignIn} />

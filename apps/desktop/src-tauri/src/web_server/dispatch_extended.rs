@@ -13,6 +13,9 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
         "cloud_mailbox" => serialize(block_on(crate::cloud::cloud_mailbox(
             app, argument(&args, "identity")?, argument(&args, "request")?,
         ))),
+        "cloud_cancel_mail_attachment" => serialize(block_on(crate::cloud::cloud_cancel_mail_attachment(
+            argument(&args, "identity")?, argument(&args, "operationId")?,
+        ))),
         "cloud_provider_market" => serialize(block_on(crate::cloud::cloud_provider_market(
             app, argument(&args, "identity")?, argument(&args, "request")?,
         ))),
