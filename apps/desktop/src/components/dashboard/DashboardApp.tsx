@@ -12,6 +12,7 @@ import {
   Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
+import { DesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { findAndroidReleaseAsset } from "../../../../../shared/app-update/androidRelease";
 import {
   chooseAndExportDiagnosticLogs,
@@ -1416,7 +1417,7 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" ? "browser-desktop-main"
-          : page === "lounge" ? "lounge-desktop-main"
+          : page === "lounge" || page === "mailbox" ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
           : page === "providers" ? "providers-main"
@@ -1427,7 +1428,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh', 'discovery'].includes(page) && (
+            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox'].includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
@@ -1511,6 +1512,9 @@ export function DashboardApp() {
           )}
 
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
+          {page === 'mailbox' && <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])}
+            userId={cloud.state.authenticated ? cloud.state.userId : null} baseUrl={cloud.state.baseUrl}
+            onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')} />}
           {page === "downloads" && <DownloadsPage auth={cloud.state} />}
           {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>

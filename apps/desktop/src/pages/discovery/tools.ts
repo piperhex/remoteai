@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Cable, FolderOpen, Monitor, Server, ShieldCheck } from 'lucide-react';
+import { BarChart3, Bot, Cable, FolderOpen, Mail, Monitor, Server, ShieldCheck } from 'lucide-react';
 import { displayText } from '../../../../../shared/localization/messages';
 import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
 import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIcon';
@@ -11,6 +11,7 @@ import coze from './art/coze.webp';
 import sessions from './art/sessions.webp';
 import tokens from './art/tokens.webp';
 import totp from './art/totp.webp';
+import mailbox from './art/mailbox.webp';
 
 const tools = [
   { page: 'remoteDesktop', icon: Monitor, image: remoteDesktop, backend: true,
@@ -24,6 +25,7 @@ const tools = [
   { page: 'sessions', icon: FolderOpen, image: sessions, backend: false, label: (t: Translate) => t('nav.sessions') },
   { page: 'tokens', icon: BarChart3, image: tokens, backend: false, label: (t: Translate) => t('nav.tokenUsage') },
   { page: 'totp', icon: ShieldCheck, image: totp, backend: false, label: (t: Translate) => t('totp.action') },
+  { page: 'mailbox', icon: Mail, image: mailbox, backend: false, label: () => displayText('client.mail.title') },
 ] as const;
 
 export type DiscoveryTool = typeof tools[number]['page'];
