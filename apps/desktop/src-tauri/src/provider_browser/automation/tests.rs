@@ -97,12 +97,13 @@ fn opens_conversation_browser() {
             manual_tab_visible,
             super::codex_gui_browser, super::codex_gui_browser_place,
             super::manual::provider_browser_interact,
-            fixture_hit_target, fixture_set_minimized,
+            fixture_hit_target, fixture_set_minimized, fixture_tab_cloaked,
             super::super::mappings::configure_browser_mappings,
             super::super::provider_browser_sync, super::super::provider_browser_action,
             super::super::provider_browser_close,
             super::super::tab_windows::browser_move_tab,
             super::super::tab_windows::browser_position_tab_window,
+            super::super::tab_windows::browser_tab_drag_visibility,
             super::super::zoom::browser_set_zoom,
             super::super::preview::provider_browser_preview,
             super::super::annotation::browser_annotation_menu,
@@ -127,6 +128,29 @@ fn opens_conversation_browser() {
             super::super::tab_windows::with_tab_windows(app.handle(), main).build()?;
             Ok(())
         }).run(context).unwrap();
+}
+
+#[cfg(windows)]
+#[tauri::command]
+fn fixture_tab_cloaked(webview: tauri::Webview, window_id: uuid::Uuid) -> Result<bool, String> {
+    use windows_sys::Win32::Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED};
+    let target = super::super::tab_windows::destination(&webview, Some(window_id))
+        .map_err(|e| e.to_string())?;
+    let hwnd = target.hwnd().map_err(|e| e.to_string())?;
+    let mut cloak = 0u32;
+    // SAFETY: The target owns this HWND and DWM writes one DWORD into the supplied buffer.
+    let result = unsafe {
+        DwmGetWindowAttribute(
+            hwnd.0,
+            DWMWA_CLOAKED as u32,
+            (&raw mut cloak).cast(),
+            std::mem::size_of_val(&cloak) as u32,
+        )
+    };
+    if result < 0 {
+        return Err(format!("Unable to read DWM cloak state: {result}"));
+    }
+    Ok(cloak != 0)
 }
 
 #[cfg(windows)]

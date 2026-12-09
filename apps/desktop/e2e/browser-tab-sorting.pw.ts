@@ -65,7 +65,7 @@ test('application titlebar sorts portalled browser tabs and keeps page contents'
   await expect(popup.getByRole('tab')).toHaveText('Help');
   await page.mouse.up();
   await expect(popup.frameLocator('iframe[data-browser-frame]').getByRole('textbox')).toHaveValue('Help');
-  await dockTabAtEnd(page, popup, titlebar.locator('.pm-browser-titlebar'));
+  await dockTabAtEnd(page, popup, titlebar.locator('.pm-browser-titlebar'), info);
   await expect(tabs).toHaveText(['WMS', 'Remote AI', 'Help']);
   await expect.poll(() => popup.isClosed()).toBe(true);
 });
@@ -121,19 +121,39 @@ async function dockFromScreenEdge(main: Page, popup: Page, label: string, releas
   await popup.mouse.move(tab.x + x, tab.y + y);
   await popup.mouse.down();
   await popup.mouse.move(tab.x + x + 5, tab.y + y + 55, { steps: 4 });
-  const aimAtStrip = async () => {
+  const aim = async (x: number, y: number) => {
     const current = await main.evaluate(label => (window as NativeHost).__TAURI_INTERNALS__.invoke<Point>(
       'plugin:window|inner_position', { label }), label);
     const currentScale = await popup.evaluate(() => devicePixelRatio);
-    await popup.mouse.move((host.origin.x + (target.x + target.width * 0.75) * host.scale - current.x) / currentScale,
-      (host.origin.y + (target.y + target.height / 2) * host.scale - current.y) / currentScale);
+    await popup.mouse.move((host.origin.x + x * host.scale - current.x) / currentScale,
+      (host.origin.y + y * host.scale - current.y) / currentScale);
   };
-  await expect(async () => { await aimAtStrip();
-    await expect(titlebar.locator('[data-tab-insert="after"]')).toHaveCount(1, { timeout: 300 });
-  }).toPass({ timeout: 4000 });
-  await aimAtStrip();
-  await expect(titlebar.locator('[data-tab-insert="after"]')).toHaveCount(1);
-  await popup.mouse.up();
+  const cloaked = () => main.evaluate(label => (window as NativeHost).__TAURI_INTERNALS__.invoke<boolean>(
+    'fixture_tab_cloaked', { windowId: label.slice('browser-tabs-'.length) }), label);
+  const preview = titlebar.locator('[data-tab-dock-preview]');
+  const hover = async () => {
+    await expect(async () => {
+      await aim(target.x + 45, target.y + target.height / 2);
+      await expect(preview).toBeVisible({ timeout: 300 });
+    }).toPass({ timeout: 4000 });
+    await expect.poll(cloaked).toBe(true);
+  };
+  const info = test.info();
+  await hover();
+  await main.screenshot({ path: info.outputPath('native-dock-sorting.png') });
+  await aim(target.x + 260, target.y + 150);
+  await expect(preview).toHaveCount(0);
+  await expect.poll(cloaked).toBe(false);
+  await popup.screenshot({ path: info.outputPath('native-dock-left-strip.png') });
+  // Deliver the held mouse to the destination renderer when it crosses back into its client area.
+  const session = await main.context().newCDPSession(main);
+  const point = { x: target.x + target.width * 0.75, y: target.y + target.height / 2 };
+  try {
+    await session.send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point, button: 'left', buttons: 1 });
+    await expect(preview).toBeVisible();
+    await expect.poll(cloaked).toBe(true);
+    await session.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', buttons: 0 });
+  } finally { await session.detach(); }
 }
 
 for (const mode of ['local', 'remote']) {

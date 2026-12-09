@@ -61,6 +61,57 @@ pub(super) fn destination(owner: &Webview, id: Option<Uuid>) -> super::Result<ta
     }
 }
 
+#[cfg(windows)]
+fn set_drag_visibility(window: &tauri::Window, visible: bool) -> super::Result<()> {
+    use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK};
+
+    // Hiding the HWND releases mouse capture. Cloaking only removes it from the compositor.
+    let hwnd = window
+        .hwnd()
+        .map_err(|_| super::BrowserError::Unavailable)?;
+    let cloak = i32::from(!visible);
+    // SAFETY: The window owns this HWND and DWM reads one BOOL before returning.
+    let result = unsafe {
+        DwmSetWindowAttribute(
+            hwnd.0,
+            DWMWA_CLOAK as u32,
+            (&raw const cloak).cast(),
+            std::mem::size_of_val(&cloak) as u32,
+        )
+    };
+    if result < 0 {
+        return Err(super::BrowserError::Unavailable);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn set_drag_visibility(window: &tauri::Window, visible: bool) -> super::Result<()> {
+    if visible {
+        window.show()
+    } else {
+        window.hide()
+    }
+    .map_err(|_| super::BrowserError::Unavailable)
+}
+
+#[tauri::command]
+pub(crate) async fn browser_tab_drag_visibility(
+    webview: Webview,
+    window_id: Uuid,
+    visible: bool,
+) -> Result<(), String> {
+    if webview.label() != "main" {
+        return Err(super::BrowserError::Invalid.to_string());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        set_drag_visibility(&destination(&webview, Some(window_id))?, visible)
+    })
+    .await
+    .map_err(|_| super::BrowserError::Unavailable.to_string())?
+    .map_err(|e| e.to_string())
+}
+
 #[derive(serde::Deserialize)]
 pub(crate) struct ScreenPosition {
     x: i32,

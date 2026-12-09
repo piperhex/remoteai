@@ -553,6 +553,7 @@ pub fn run() {
             provider_browser::provider_browser_sync,
             provider_browser::tab_windows::browser_move_tab,
             provider_browser::tab_windows::browser_position_tab_window,
+            provider_browser::tab_windows::browser_tab_drag_visibility,
             provider_browser::downloads::browser_downloads,
             provider_browser::downloads::browser_download_action,
             browser_home::browser_home_cached,
