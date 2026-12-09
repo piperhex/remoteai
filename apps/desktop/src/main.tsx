@@ -29,6 +29,10 @@ function windowRoute() {
 
 const currentWindowRoute = windowRoute();
 if (!currentWindowRoute && isDesktopApp) {
+  const conversations = import("./remoteChat/conversationToolBridge")
+    .then(module => module.startConversationToolBridge());
+  void conversations.catch(() => console.error('Could not attach the remote conversation client'));
+  if (import.meta.hot) import.meta.hot.dispose(() => { void conversations.then(stop => stop(), () => {}); });
   const updates = startRemoteUpdateBridge();
   void updates.catch((error: unknown) => console.error('Could not start remote updates', error));
   if (import.meta.hot) import.meta.hot.dispose(() => { void updates.then((stop) => stop()); });

@@ -106,7 +106,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         );
     }
     let tools = protocol::tools().unwrap();
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 11);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 12);
     let preferences = tools["tools"]
         .as_array()
         .unwrap()
@@ -115,6 +115,72 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         .unwrap();
     assert_eq!(preferences["annotations"]["readOnlyHint"], true);
     assert!(protocol::parse(&json!({"name":"gui_list_running_conversations"})).is_ok());
+}
+
+#[test]
+fn conversation_routes_match_the_public_schema_and_preserve_local_arguments() {
+    let catalog = protocol::tools().unwrap();
+    let tools = catalog["tools"].as_array().unwrap();
+    let lookup = |name: &str| tools.iter().find(|tool| tool["name"] == name).unwrap();
+    let computers = lookup("gui_list_computers");
+    assert_eq!(computers["annotations"]["readOnlyHint"], true);
+    assert_eq!(computers["inputSchema"]["properties"], json!({}));
+    for (name, args) in [
+        (
+            "gui_create_conversation",
+            json!({"requestId":"r1", "message":"hello"}),
+        ),
+        (
+            "gui_send_message",
+            json!({"requestId":"r2", "threadId":"t1", "message":"more"}),
+        ),
+        ("gui_list_running_conversations", json!({"cursor":"t2"})),
+        ("gui_read_conversation", json!({"threadId":"t1"})),
+    ] {
+        let schema = &lookup(name)["inputSchema"];
+        assert_eq!(schema["properties"]["deviceId"]["type"], "string");
+        assert!(!schema["required"]
+            .as_array()
+            .is_some_and(|keys| keys.contains(&json!("deviceId"))));
+        let local = json!({"name":name, "arguments":args, "_meta":{"x-codex-turn-metadata":{"model":"caller"}}});
+        assert_eq!(protocol::route(&mut local.clone()).unwrap(), None);
+        let mut remote = local.clone();
+        remote["arguments"]["deviceId"] = json!("work-pc");
+        assert!(protocol::parse(&remote).is_err());
+        assert_eq!(
+            protocol::route(&mut remote).unwrap().as_deref(),
+            Some("work-pc")
+        );
+        assert_eq!(remote, local);
+        assert!(protocol::parse(&remote).is_ok());
+    }
+}
+
+#[test]
+fn invalid_explicit_targets_are_rejected_and_other_tools_do_not_route() {
+    for id in [
+        Value::Null,
+        json!(42),
+        json!(""),
+        json!(" "),
+        json!("other/pc"),
+        json!("x".repeat(161)),
+    ] {
+        let mut params =
+            json!({"name":"gui_list_running_conversations","arguments":{"deviceId":id}});
+        assert!(protocol::route(&mut params).is_err());
+        assert!(protocol::parse(&params).is_err());
+    }
+    for name in [
+        "gui_list_computers",
+        "gui_ssh_execute",
+        "gui_browser_use",
+        "unknown",
+    ] {
+        let mut params = json!({"name":name,"arguments":{"deviceId":"pc"}});
+        assert_eq!(protocol::route(&mut params).unwrap(), None);
+        assert_eq!(params["arguments"]["deviceId"], "pc");
+    }
 }
 
 #[tokio::test]
@@ -365,7 +431,7 @@ fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
     let initialize = http::dispatch(json!({"id":1,"method":"initialize"}), no_engine);
     assert_eq!(initialize["result"]["serverInfo"]["name"], "codex_gui");
     let listing = http::dispatch(json!({"id":2,"method":"tools/list"}), no_engine);
-    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 11);
+    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 12);
     for name in ["gui_ssh_profiles", "gui_ssh_execute", "gui_ssh_terminal"] {
         assert!(listing["result"]["tools"]
             .as_array()

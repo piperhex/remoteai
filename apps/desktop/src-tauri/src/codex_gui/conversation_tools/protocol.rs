@@ -7,6 +7,7 @@ use crate::codex_gui::model_settings::{self, Effort, ModelSelection};
 
 pub(super) const MAX_MESSAGE_BYTES: usize = 64_000;
 pub(super) const MAX_TITLE_CHARACTERS: usize = 120;
+const MAX_DEVICE_ID_BYTES: usize = 160;
 pub(super) const SERVER_NAME: &str = "codex_gui";
 pub(super) const TOOLS: &str = include_str!("tools.json");
 
@@ -125,8 +126,12 @@ pub(super) enum Tool {
 }
 
 pub(super) fn identifier(value: &str) -> Result<()> {
+    bounded_identifier(value, 128)
+}
+
+fn bounded_identifier(value: &str, max_bytes: usize) -> Result<()> {
     if value.is_empty()
-        || value.len() > 128
+        || value.len() > max_bytes
         || !value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
@@ -134,6 +139,33 @@ pub(super) fn identifier(value: &str) -> Result<()> {
         return Err(Error::Invalid);
     }
     Ok(())
+}
+
+/// Consume the routing target before validating the destination's local tool arguments.
+/// A malformed explicit target must never turn into an operation on the calling computer.
+pub(super) fn route(params: &mut Value) -> Result<Option<String>> {
+    if !matches!(
+        params["name"].as_str(),
+        Some(
+            "gui_create_conversation"
+                | "gui_send_message"
+                | "gui_read_conversation"
+                | "gui_list_running_conversations"
+        )
+    ) {
+        return Ok(None);
+    }
+    let Some(arguments) = params.get_mut("arguments").and_then(Value::as_object_mut) else {
+        return Ok(None);
+    };
+    let Some(target) = arguments.get("deviceId") else {
+        return Ok(None);
+    };
+    let device_id = target.as_str().ok_or(Error::Invalid)?;
+    bounded_identifier(device_id, MAX_DEVICE_ID_BYTES)?;
+    let device_id = device_id.to_owned();
+    arguments.remove("deviceId");
+    Ok(Some(device_id))
 }
 
 pub(super) fn parse(params: &Value) -> Result<Tool> {

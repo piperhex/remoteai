@@ -1,0 +1,105 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import type { ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
+import { ConversationToolClient, type ConversationToolCall } from './conversationToolClient';
+
+const identity = { userId: 'account', baseUrl: 'https://example.test' };
+function call(name = 'gui_create_conversation', deviceId = 'second-pc'): ConversationToolCall {
+  return { id: 'ipc-only', identity, deviceId, expiresAt: Date.now() + 160_000,
+    params: { name, arguments: { requestId: 'send-once' } } };
+}
+
+function fixture(handle: (method: string, body: unknown) => Promise<unknown>) {
+  const links: { events: ConnectionEvents; stop: ReturnType<typeof vi.fn> }[] = [];
+  const request = vi.fn(handle);
+  const dial = vi.fn((_identity, _device, events: ConnectionEvents) => {
+    const stop = vi.fn();
+    links.push({ events, stop });
+    return { start: vi.fn(), stop,
+      request: <T,>(method: string, body?: unknown) => request(method, body) as Promise<T> };
+  });
+  const claim = vi.fn(async (_id: string) => true);
+  return { links, dial, request, claim, client: new ConversationToolClient(dial, claim) };
+}
+
+afterEach(() => vi.useRealTimers());
+
+it('uses the selected computer, shares concurrent setup, and forwards each call and receipt once', async () => {
+  const receipt = { status: 'sent', threadId: 'remote-thread', turnId: 'remote-turn' };
+  const { client, dial, links, request } = fixture(async method =>
+    method === 'connect' ? { conversationToolsV1: true } : { ok: true, value: receipt });
+  const first = call();
+  const second = call('gui_list_running_conversations');
+  const writes = Promise.all([client.request(first), client.request(second)]);
+  expect(dial).toHaveBeenCalledTimes(1);
+  expect(dial).toHaveBeenCalledWith(identity, 'second-pc', expect.anything());
+  expect(request).not.toHaveBeenCalled();
+  links[0].events.ready();
+  links[0].events.ready();
+  await expect(writes).resolves.toEqual([receipt, receipt]);
+  expect(request.mock.calls).toEqual([
+    ['connect', { protocolVersion: 1, conversationToolsOnly: true }],
+    ['request', { operation: 'guiConversationTool', params: first.params }],
+    ['request', { operation: 'guiConversationTool', params: second.params }],
+  ]);
+  expect(links[0].stop).toHaveBeenCalledOnce();
+});
+
+it('isolates hosts and accounts even when device IDs coincide', async () => {
+  const { client, links, request } = fixture(async () => ({}));
+  const a = call();
+  const b = { ...a, identity: { ...identity, userId: 'other' } };
+  const calls = [a, b, call('gui_read_conversation', 'third-pc')].map(value => client.request(value));
+  expect(links).toHaveLength(3);
+  for (const { events } of links) events.ready();
+  await Promise.all(calls.map(result => expect(result).rejects.toThrow('REMOTE_CONVERSATION_UNSUPPORTED')));
+  expect(request.mock.calls.every(([method]) => method === 'connect')).toBe(true);
+});
+
+it('never starts a late mutation after the deadline, including on delayed ready', async () => {
+  vi.useFakeTimers();
+  const { client, links, request } = fixture(async () => ({ conversationToolsV1: true }));
+  const result = expect(client.request({ ...call(), expiresAt: Date.now() + 10 })).rejects.toThrow('TIMEOUT');
+  await vi.advanceTimersByTimeAsync(11);
+  links[0].events.ready();
+  await result;
+  expect(request).not.toHaveBeenCalled();
+  expect(links[0].stop).toHaveBeenCalledOnce();
+});
+
+it('keeps an uncertain send distinct from a host rejection', async () => {
+  const responses = [new Error('link lost'), { ok: false, error: 'invalid remote project directory' },
+    { ok: true, value: { status: 'unknown', threadId: 'target-thread' } }];
+  const { client, links } = fixture(async method => {
+    if (method === 'connect') return { conversationToolsV1: true };
+    const value = responses.shift();
+    if (value instanceof Error) throw value;
+    return value;
+  });
+  const first = client.request(call());
+  links[0].events.ready();
+  await expect(first).rejects.toThrow('REMOTE_CONVERSATION_UNKNOWN');
+  const second = client.request(call());
+  links[1].events.ready();
+  await expect(second).rejects.toThrow('invalid remote project directory');
+  const third = client.request(call());
+  links[2].events.ready();
+  await expect(third).resolves.toEqual({ status: 'unknown', threadId: 'target-thread' });
+});
+
+it('rejects an offline or changed identity before sending, without falling back to the local host', async () => {
+  const { client, links, request } = fixture(async () => ({}));
+  const result = client.request(call());
+  links[0].events.error('Host identity mismatch');
+  await expect(result).rejects.toThrow('Host identity mismatch');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('drops a late request if the native caller has expired or replaced the renderer', async () => {
+  const { client, claim, links, request } = fixture(async () => ({ conversationToolsV1: true }));
+  claim.mockResolvedValue(false);
+  const result = client.request(call());
+  links[0].events.ready();
+  await expect(result).rejects.toThrow('REMOTE_CONVERSATION_UNAVAILABLE');
+  expect(claim).toHaveBeenCalledExactlyOnceWith('ipc-only');
+  expect(request).toHaveBeenCalledOnce();
+});

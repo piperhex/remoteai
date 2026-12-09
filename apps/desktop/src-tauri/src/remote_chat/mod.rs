@@ -9,6 +9,7 @@ mod client_bulk;
 pub(crate) mod client_bulk_send;
 mod client_runtime;
 mod config;
+pub(crate) mod conversation_tools;
 pub(crate) mod crypto;
 pub(crate) mod host_health;
 pub(crate) mod identity;

@@ -152,7 +152,11 @@ pub(super) fn dispatch(message: Value, execute: impl FnOnce(Value) -> Result<Val
                 and then create the conversation. A quoted example, hypothetical discussion, request only to \
                 draft a handoff prompt, or instruction to wait before creating does not authorize creation. \
                 Send a self-contained task with the relevant context and constraints; for the same project, \
-                supply its known exact cwd. When the user requires review and approval before implementation, \
+                supply its known exact cwd on the target computer. For a remote computer, first call gui_list_computers \
+                and match its exact deviceId. Ask which computer the user means if names are ambiguous. Pass that \
+                deviceId to create, list, read and send, including on every retry and subsequent page. Omit deviceId \
+                for the invoking conversation's own computer. Never fall back to a different computer. \
+                When the user requires review and approval before implementation, \
                 carry that requirement into the task: start the authorized review and wait for approval to implement. \
                 Tell the new conversation to perform the task there, not to create another conversation. \
                 Confirm creation and sending only after a receipt with status sent, threadId and turnId. \

@@ -4,11 +4,11 @@ use super::*;
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GuiDevice {
-    device_id: String,
-    name: String,
-    platform: String,
+    pub(crate) device_id: String,
+    pub(crate) name: String,
+    pub(crate) platform: String,
     ip_address: Option<std::net::IpAddr>,
-    online: bool,
+    pub(crate) online: bool,
 }
 
 #[derive(Deserialize)]
@@ -26,12 +26,12 @@ pub(crate) struct GuiCloudIdentity {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GuiDeviceDirectory {
-    identity: Option<GuiCloudIdentity>,
+    pub(crate) identity: Option<GuiCloudIdentity>,
     current_device_id: String,
     current_device_name: Option<String>,
     current_device_platform: String,
     current_device_ip_address: Option<std::net::IpAddr>,
-    devices: Vec<GuiDevice>,
+    pub(crate) devices: Vec<GuiDevice>,
 }
 
 #[derive(Debug, thiserror::Error)]

@@ -31,6 +31,11 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
     expect(access.denied('helper', { ...base, body: { operation } })?.error).toBeTruthy();
   }
   expect(access.denied('helper', { ...base, method: 'connect' })?.error).toBeTruthy();
+  const control = { ...base, body: { operation: 'guiConversationTool', params: {
+    name: 'gui_create_conversation', arguments: { requestId: 'r', message: 'hello' },
+  } } };
+  expect(access.denied('helper', control)?.error).toBeTruthy();
+  expect(access.denied('owner', control)).toBeUndefined();
   expect(access.denied('helper', { ...base, method: 'respond' })?.error).toBeTruthy();
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'privacy' } })?.error)
     .toBeTruthy();

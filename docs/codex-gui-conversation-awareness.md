@@ -5,10 +5,24 @@
 
 | 工具 | 用途 |
 | --- | --- |
+| `gui_list_computers` | 列出当前 Remote AI 账号下的其他电脑，包含电脑 ID、名称、系统和在线状态 |
 | `gui_create_conversation` | 新建对话并发送首条消息，可指定标题、模型和推理强度，返回对话及轮次 ID |
 | `gui_send_message` | 向指定对话续发；正在运行时补充当前轮次 |
-| `gui_list_running_conversations` | 查询运行中的对话、项目、名称及总数，包含调用方自身 |
+| `gui_list_running_conversations` | 查询指定电脑上运行中的对话、项目、名称及总数 |
 | `gui_read_conversation` | 查询指定对话状态和最近的用户、助手文字 |
+
+例如，可以对本机 AgentHub 说：“在办公室电脑上开一个叫‘构建检查’的对话，让它运行项目构建。”
+之后可以说“看看那个对话进行到哪一步了”，也可以说“给它补充一句，请把失败的测试名称列出来”。
+运行中的对话会收到补充指令，空闲的对话会开启下一轮。整个过程可以留在本机对话内完成。
+
+指定其他电脑时，两台电脑需登录同一 Remote AI 账号，并运行支持此功能的桌面版本。
+对话工具会通过 AgentHub 查询电脑列表，独立于远程命令插件。助手按名称查找用户指定的在线电脑；
+遇到同名电脑时，用电脑 ID 区分。在已有的 `#@` 电脑引用中，也可以使用已选中的电脑 ID。
+创建、续发、查询运行列表和读取状态均支持可选参数 `deviceId`。省略它时，操作运行当前对话的电脑。
+指定远程电脑时，`cwd` 应为该电脑上的实际项目路径。收到远端结果后，用其中的 `deviceId`
+继续读取对话、翻页或续发。连接中断后，重试同一条消息时保留原电脑、`requestId` 和其他参数。
+目标离线或版本不支持时，工具会报告失败。通过桌面远程模式或 Web 连接至桌面应用时也可使用这些工具。
+仅以 `--headless` 启动的主机没有用于发起此类远程请求的桌面连接。
 
 例如：“新开一个对话，发送测试”“给刚才的对话补充：请用中文回答”“现在有哪些对话正在运行？”
 “新会话去做”“另开对话继续”等要求也应直接调用创建工具并发送任务，不应只返回一段让用户复制的提示词，
@@ -65,7 +79,7 @@ Escape 关闭菜单。引用显示为可移除的标签，切换对话保留草�
 Rust `conversation_context` 和 `conversation_tools` 测试。
 `node scripts/codex-gui-conversation-context-smoke.mjs <codex.exe 路径>` 使用本地 Responses 夹具验证
 已安装 CLI 的上下文传递与历史边界，不消耗模型额度。
-`node scripts/codex-gui-conversation-tools-smoke.mjs <codex.exe 路径>` 验证四个工具进入模型请求、
+`node scripts/codex-gui-conversation-tools-smoke.mjs <codex.exe 路径>` 验证对话工具进入模型请求、
 实际 MCP 调用，以及重载配置、恢复对话后的可用性。启动参数中的全部 `-c` 必须位于 `app-server` 后，
 否则 CLI 会在存在子命令配置时忽略子命令前的工具配置。
 

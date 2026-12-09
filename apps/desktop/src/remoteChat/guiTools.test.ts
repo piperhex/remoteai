@@ -22,6 +22,21 @@ vi.mock('../pages/codexGui/terminal/api', () => ({
 const request = (id: string, body: object) => ({ kind: 'request' as const, method: 'request' as const, id, body });
 const flush = async () => { for (let index = 0; index < 10; index++) await Promise.resolve(); };
 
+it('returns the native conversation tool receipt and distinguishes host rejections from transport errors', async () => {
+  const operations = new ChatOperations();
+  const params = { name: 'gui_send_message', arguments: { requestId: 'r', threadId: 't', message: 'hello' } };
+  const call = request('send', { operation: 'guiConversationTool', params });
+  const receipt = { requestId: 'r', status: 'steered', threadId: 't', turnId: 'turn' };
+  vi.mocked(invoke).mockResolvedValueOnce(receipt);
+  const [first, retry] = await Promise.all([operations.execute(call), operations.execute(call)]);
+  expect(first.data).toEqual({ ok: true, value: receipt });
+  expect(retry).toEqual(first);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('codex_gui_conversation_tool', { params });
+  vi.mocked(invoke).mockRejectedValueOnce('target rejected');
+  const rejected = await operations.execute({ ...call, id: 'another' });
+  expect(rejected.data).toEqual({ ok: false, error: 'target rejected' });
+});
+
 it('routes remote Git generation and host preferences through the native Git service', async () => {
   const operations = new ChatOperations();
   const files = [{ path: 'chosen.ts', version: 'v1' }];

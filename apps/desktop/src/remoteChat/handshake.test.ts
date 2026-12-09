@@ -18,7 +18,8 @@ it.each([undefined, chatHandshake])('connects compatible phones and preserves pe
   expect(chatApprovals(result.data)).toEqual(approvals);
   expect(guiApi.connect).toHaveBeenCalledWith({ reuseExisting: true });
   if (body) expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
-    htmlFileStreamsV1: true, portStreamsV1: true, conversationViewsV1: true, taskRecoveryV1: true, approvals });
+    htmlFileStreamsV1: true, portStreamsV1: true, conversationViewsV1: true, taskRecoveryV1: true,
+    conversationToolsV1: true, approvals });
   else expect(result.data).toEqual(approvals);
 });
 
@@ -29,6 +30,13 @@ it.each([{ protocolVersion: 2 }, { protocolVersion: '1' }, null, {}])(
     expect(guiApi.connect).not.toHaveBeenCalled();
   },
 );
+
+it('negotiates conversation tools without starting the interactive GUI or exposing pending approvals', async () => {
+  const result = await new ChatOperations().execute({ kind: 'request', id: 'tool-connect', method: 'connect',
+    body: { protocolVersion: chatHandshake.protocolVersion, conversationToolsOnly: true } });
+  expect(result.data).toEqual({ protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true });
+  expect(guiApi.connect).not.toHaveBeenCalled();
+});
 
 it('rejects incompatible PC replies but accepts legacy approval lists', () => {
   expect(() => chatApprovals({ protocolVersion: 2, approvals: [] })).toThrow(CONNECTION_ERRORS.incompatible);

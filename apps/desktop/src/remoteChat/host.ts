@@ -31,6 +31,7 @@ import { AssistanceHostAccess } from '../remoteAssistance/hostAccess';
 import { assistanceStore } from '../remoteAssistance/store';
 import { FileRelay } from '../../../../shared/remote-chat/fileRelay';
 import { NativeFileSocket } from './fileSocket';
+import { isConversationToolsHandshake } from './conversationToolProtocol';
 
 export class ChatHost {
   private readonly assistance = new AssistanceHostAccess(id => this.drop(id));
@@ -41,6 +42,8 @@ export class ChatHost {
   private pendingIncoming = 0;
   private readonly leases = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly links = new Map<string, ChatLink>();
+  // Link lifetime scopes this opt-out, even if a later GUI session reuses the same session ID.
+  private readonly conversationToolLinks = new WeakSet<ChatLink>();
   private readonly bulkSources = new Map<string, BulkSource>();
   private readonly fileRelays = new Map<string, FileRelay>();
   private readonly connectedSessions = new Set<string>();
@@ -144,6 +147,7 @@ export class ChatHost {
   }
   private broadcast(event: { method: string; params: object }) {
     for (const [id, link] of this.links) {
+      if (this.conversationToolLinks.has(link) || this.assistance.restricted(id)) continue;
       const directory = this.operations.directorySessions.get(id);
       if (directory && event.method === SIDEBAR_EVENT) continue;
       if (event.method === DIRECTORY_EVENT && !directory?.has(
@@ -157,7 +161,7 @@ export class ChatHost {
         const changes = (change.changes ?? [change]).filter(item => !item.batch || streams?.has(item.batch.checkpoint.stream));
         visible = directory ? changes.length ? { ...event, params: { changes } } : undefined : { ...event, params: {} };
       }
-      if (visible && !this.assistance.restricted(id)) {
+      if (visible) {
         void link.send({ kind: 'event', event: visible }).catch(() => link.close());
       }
     }
@@ -259,6 +263,9 @@ export class ChatHost {
         if (request.kind !== 'request' || this.closed || this.links.get(sessionId) !== link) return;
         const denied = this.assistance.denied(sessionId, request);
         if (denied) { void link.send(denied).catch(() => link.close()); return; }
+        if (request.method === 'connect' && isConversationToolsHandshake(request.body)) {
+          this.conversationToolLinks.add(link);
+        }
         // This namespace is added by Rust from its cloud identity, never from a mobile request.
         const terminalOwner = typeof message.terminalOwner === 'string' ? message.terminalOwner : sessionId;
         const bulk = request.method === 'request'

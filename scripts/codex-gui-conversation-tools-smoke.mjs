@@ -22,6 +22,17 @@ const calls = [];
 const authorizations = [];
 const createArguments = { requestId: "create-model-smoke", message: "Model choice smoke",
   title: "Initial title smoke", model: "fixture-other", effort: "low" };
+const deviceId = "fixture-pc";
+const expectedCalls = [
+  { name: "gui_list_running_conversations", arguments: {} },
+  { name: "gui_list_computers", arguments: {} },
+  { name: "gui_create_conversation", arguments: { deviceId, ...createArguments } },
+  { name: "gui_list_running_conversations", arguments: { deviceId } },
+  { name: "gui_read_conversation", arguments: { deviceId, threadId: "fixture-thread" } },
+  { name: "gui_send_message", arguments: {
+    deviceId, threadId: "fixture-thread", requestId: "follow-up", message: "Check the result",
+  } },
+];
 
 function mcp(message, response, authorized) {
   authorizations.push(authorized);
@@ -43,11 +54,11 @@ function model(body, response) {
   response.writeHead(200, { "Content-Type": "text/event-stream" });
   const emit = (event) => response.write(`data: ${JSON.stringify(event)}\n\n`);
   const id = `response-${requests.length}`;
-  const item = calls.length >= 2 ? { type: "message", id: `message-${requests.length}`, role: "assistant",
+  const next = expectedCalls[calls.length];
+  const item = !next ? { type: "message", id: `message-${requests.length}`, role: "assistant",
     content: [{ type: "output_text", text: "查询完成" }] }
     : { type: "function_call", id: `tool-call-${calls.length}`, call_id: `call-${calls.length}`,
-      namespace: "mcp__codex_gui", name: calls.length ? "gui_create_conversation" : "gui_list_running_conversations",
-      arguments: JSON.stringify(calls.length ? createArguments : {}) };
+      namespace: "mcp__codex_gui", name: next.name, arguments: JSON.stringify(next.arguments) };
   emit({ type: "response.created", response: { id } });
   emit({ type: "response.output_item.added", output_index: 0, item });
   emit({ type: "response.output_item.done", output_index: 0, item });
@@ -100,10 +111,8 @@ try {
       assert.ok(JSON.stringify(request.tools).includes(tool.name), `Missing ${tool.name}`);
     }
   }
-  assert.ok(requests.length >= 3, "Model did not continue after the tool result");
-  assert.deepEqual(calls.map(({ name, arguments: args }) => ({ name, arguments: args })),
-    [{ name: "gui_list_running_conversations", arguments: {} },
-      { name: "gui_create_conversation", arguments: createArguments }]);
+  assert.ok(requests.length > expectedCalls.length, "Model did not continue after the tool result");
+  assert.deepEqual(calls.map(({ name, arguments: args }) => ({ name, arguments: args })), expectedCalls);
   for (const call of calls) {
     const caller = call._meta["x-codex-turn-metadata"];
     assert.equal(caller.thread_id, thread.id);
@@ -142,7 +151,7 @@ try {
     }
   }
   assert.ok(authorizations.length >= 3 && authorizations.every(Boolean), "MCP authentication missing");
-  console.log("PASS: GUI MCP exposes initial titles and model choices; explicit titles skip naming and survive follow-up.");
+  console.log("PASS: GUI MCP exposes remote device selection and preserves conversation titles and model choices.");
 } finally {
   await client.close();
   server.closeAllConnections(); server.close();

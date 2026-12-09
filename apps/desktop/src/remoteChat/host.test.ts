@@ -7,6 +7,9 @@ import { DEFAULT_CHAT_POLICY, getChatPolicy, setChatPolicy } from '../../../../s
 import type { HostTransportEvent } from './nativeTransport';
 import { assistanceStore } from '../remoteAssistance/store';
 import { GUI_ACCOUNTS_EVENT, GUI_ACCOUNT_SELECTION_EVENT } from '../../../../shared/remote-chat/guiAccounts';
+import { CHAT_PROTOCOL_VERSION } from '../../../../shared/remote-chat/handshake';
+import { guiApi } from '../../../../shared/conversation/api';
+import type { GuiEvent } from '../../../../shared/conversation/types';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => false }));
@@ -31,6 +34,8 @@ vi.mock('../../../../shared/conversation/webEvents', () => ({ subscribeGuiEvent:
 }) }));
 vi.mock('./operations', () => ({ ChatOperations: class {
   directorySessions = new Map(); cliDirectorySessions = new Map();
+  views = { event: (_session: string, event: GuiEvent) => event };
+  prepareEvent = (event: GuiEvent) => event;
   attachMappingStreams = vi.fn();
   release = native.release; execute = native.execute;
   desktop = { register: vi.fn(), diagnose: vi.fn(), nativeMedia: vi.fn() };
@@ -128,6 +133,28 @@ it('accepts more than four admitted sessions and keeps them when the policy limi
   expect(mobileConnection.getSnapshot()).toBe(true);
   await receive('peer-close', 'phone-7');
   expect(mobileConnection.getSnapshot()).toBe(false);
+});
+
+it('sends only requested replies on a tool connection and keeps ordinary GUI subscribers current', async () => {
+  await receive('peer-open', 'tools');
+  await receive('peer-open', 'gui');
+  const tool = links.get('tools')!;
+  const result = { kind: 'response', id: 'probe', data: { conversationToolsV1: true } };
+  native.execute.mockResolvedValue(result);
+  tool.message({ kind: 'request', id: 'probe', method: 'connect',
+    body: { protocolVersion: CHAT_PROTOCOL_VERSION, conversationToolsOnly: true } });
+  native.accountChanged!();
+  const approval = { id: 12, method: 'item/commandExecution/requestApproval',
+    params: { threadId: 'unrelated', turnId: 'turn', itemId: 'item' } };
+  vi.mocked(guiApi.subscribe).mock.lastCall![0](approval);
+  await vi.waitFor(() => expect(tool.send).toHaveBeenCalledWith(result));
+  expect(tool.send).not.toHaveBeenCalledWith(expect.objectContaining({ kind: 'event' }));
+  expect(links.get('gui')!.send).toHaveBeenCalledWith({ kind: 'event', event: approval });
+
+  await receive('peer-close', 'tools');
+  await receive('peer-open', 'tools');
+  native.accountChanged!();
+  expect(links.get('tools')!.send).toHaveBeenCalledWith(expect.objectContaining({ kind: 'event' }));
 });
 
 it('stays disconnected until transport is ready and follows reconnects and peer closure', async () => {

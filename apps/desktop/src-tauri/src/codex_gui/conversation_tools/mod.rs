@@ -6,6 +6,9 @@ mod http;
 mod journal;
 mod operations;
 mod protocol;
+mod remote;
+mod remote_copy;
+pub(crate) mod remote_host;
 mod screenshot_artifact;
 mod selection;
 mod ssh_tools;
@@ -86,7 +89,10 @@ pub(super) fn shutdown(app: &AppHandle) {
     }
 }
 
-async fn execute(app: AppHandle, params: Value) -> Result<Value> {
+async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
+    if params["name"] == "gui_list_computers" {
+        return remote::list(app, &params).await;
+    }
     if matches!(
         params["name"].as_str(),
         Some("gui_ssh_profiles" | "gui_ssh_execute" | "gui_ssh_terminal")
@@ -104,7 +110,15 @@ async fn execute(app: AppHandle, params: Value) -> Result<Value> {
     ) {
         return browser_tools::execute(app, params).await;
     }
+    let destination = protocol::route(&mut params)?;
     let tool = protocol::parse(&params)?;
+    if let Some(device_id) = destination {
+        return remote::call(app, device_id, &params, &tool).await;
+    }
+    execute_local(app, tool).await
+}
+
+async fn execute_local(app: AppHandle, tool: protocol::Tool) -> Result<Value> {
     let state = app.state::<GuiState>();
     let client = connected(&state).await?;
     match tool {

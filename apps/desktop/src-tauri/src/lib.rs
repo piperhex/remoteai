@@ -191,6 +191,7 @@ pub fn run() {
         .manage(storage_cleanup::State::default())
         .manage(native_rtc::State::default())
         .manage(remote_chat::crypto::State::default())
+        .manage(remote_chat::conversation_tools::State::default())
         .manage(conversation_hub::synchronization::native::State::default())
         .manage(coze::CozeState::default())
         .manage(codex_gui::GuiState::default())
@@ -509,6 +510,9 @@ pub fn run() {
             remote_chat::traversal::remote_chat_local_addresses,
             codex_gui::clipboard_images::codex_gui_remote_clipboard_images,
             remote_chat::gui_remote_open,
+            remote_chat::conversation_tools::gui_remote_conversation_attach,
+            remote_chat::conversation_tools::gui_remote_conversation_dispatch,
+            remote_chat::conversation_tools::gui_remote_conversation_result,
             remote_chat::gui_remote_file_open,
             remote_chat::gui_remote_send,
             remote_chat::client_bulk_send::gui_remote_bulk_send,
@@ -532,6 +536,7 @@ pub fn run() {
             codex_gui::releases::manual::codex_gui_cli_manual_download,
             codex_gui::releases::manual::codex_gui_cli_import,
             codex_gui::codex_gui_request,
+            codex_gui::remote_host::codex_gui_conversation_tool,
             codex_gui::web::codex_gui_watch,
             codex_gui::file_stream::bulk::codex_gui_file_bulk_read,
             codex_gui::file_stream::bulk_encrypted::codex_gui_file_bulk_sender_open,
