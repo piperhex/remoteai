@@ -2,13 +2,18 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loadCloudAuthState, loginCloud, registerCloud, syncCloudAccounts } from "../api/backend";
+import { clearBrowserMailboxCache, mailboxCacheScope } from '../../../../shared/mailbox/browserCache';
+import { loadCloudAuthState, loginCloud, logoutCloud, registerCloud, syncCloudAccounts } from "../api/backend";
 import { translate, type Translate } from "../i18n";
 import type { CloudAuthState } from "../types";
 import { useCloudAuth } from "./useCloudAuth";
 
 vi.mock("../api/backend", () => ({
-  loadCloudAuthState: vi.fn(), loginCloud: vi.fn(), registerCloud: vi.fn(), syncCloudAccounts: vi.fn(),
+  loadCloudAuthState: vi.fn(), loginCloud: vi.fn(), logoutCloud: vi.fn(), registerCloud: vi.fn(), syncCloudAccounts: vi.fn(),
+}));
+vi.mock('../../../../shared/mailbox/browserCache', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../../shared/mailbox/browserCache')>(),
+  clearBrowserMailboxCache: vi.fn(async () => {}),
 }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
 
@@ -43,6 +48,40 @@ afterEach(async () => {
   await act(async () => root.unmount());
   container.remove();
   vi.unstubAllGlobals();
+});
+
+it('retains mailbox data for the current identity and clears it on an owner, server, or logout transition', async () => {
+  const first = { ...initialState, authenticated: true, userId: 'owner-a', userEmail: 'one@example.test' };
+  const second = { ...first, userId: 'owner-b' };
+  const moved = { ...second, baseUrl: 'https://other.example.test' };
+  const load = async (next: CloudAuthState) => {
+    vi.mocked(loadCloudAuthState).mockResolvedValue(next);
+    await act(async () => { await auth.load(); });
+  };
+  await load(first);
+  await load({ ...first, userEmail: 'renamed@example.test' });
+  expect(clearBrowserMailboxCache).not.toHaveBeenCalled();
+  await load(second);
+  await load(moved);
+  vi.mocked(logoutCloud).mockResolvedValue(initialState);
+  await act(async () => { await auth.logout(); });
+  expect(vi.mocked(clearBrowserMailboxCache).mock.calls).toEqual(
+    [first, second, moved].map(state => [mailboxCacheScope(state.baseUrl, state.userId)]),
+  );
+});
+
+it('ignores an old status response that arrives after logout', async () => {
+  const signedIn = { ...initialState, authenticated: true, userId: 'owner-a' };
+  vi.mocked(loadCloudAuthState).mockResolvedValue(signedIn);
+  await act(async () => { await auth.load(); });
+  let finish!: (value: CloudAuthState) => void;
+  vi.mocked(loadCloudAuthState).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const pending = auth.load();
+  vi.mocked(logoutCloud).mockResolvedValue(initialState);
+  await act(async () => { await auth.logout(); });
+  await act(async () => { finish(signedIn); await pending; });
+  expect(auth.state.authenticated).toBe(false);
+  expect(clearBrowserMailboxCache).toHaveBeenCalledExactlyOnceWith(mailboxCacheScope(signedIn.baseUrl, signedIn.userId));
 });
 
 it.each([

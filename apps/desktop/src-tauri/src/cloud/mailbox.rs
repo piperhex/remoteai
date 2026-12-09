@@ -4,7 +4,8 @@ use std::io::Read;
 const UNAVAILABLE: &str = "client.mail.unavailable";
 const INVALID: &str = "client.mail.invalid";
 const MAX_BODY: usize = 2 * 1024 * 1024;
-const MAX_REPLY: u64 = 4 * 1024 * 1024;
+// Each alternative can contain 512 KiB of text. JSON escaping may use six bytes per source byte.
+const MAX_MESSAGE_JSON: usize = 6 * (2 * 512 * 1024 + 8 * 1024);
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -46,11 +47,16 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
         ("POST", ["accounts", id, "send"]) if valid_id(id) => Method::POST,
         _ => return Err(INVALID.into()),
     };
+    let body_limit = if matches!(segments.as_slice(), ["accounts", _, "send"]) {
+        MAX_MESSAGE_JSON
+    } else {
+        MAX_BODY
+    };
     if request.body.is_some() != (method == Method::POST)
         || request
             .body
             .as_ref()
-            .is_some_and(|v| !v.is_object() || v.to_string().len() > MAX_BODY)
+            .is_some_and(|v| !v.is_object() || v.to_string().len() > body_limit)
     {
         return Err(INVALID.into());
     }
@@ -61,10 +67,10 @@ fn read_mail_response(response: CloudResponse) -> Result<Value, String> {
     let status = response.status();
     let mut bytes = Vec::new();
     response
-        .take(MAX_REPLY + 1)
+        .take(MAX_MESSAGE_JSON as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| UNAVAILABLE)?;
-    if bytes.len() as u64 > MAX_REPLY {
+    if bytes.len() > MAX_MESSAGE_JSON {
         return Err(UNAVAILABLE.into());
     }
     if status.is_success() && bytes.is_empty() {
@@ -160,6 +166,11 @@ mod tests {
                 true,
             ),
             ("POST", "/oauth/finish", true),
+            (
+                "GET",
+                "/accounts/u/messages?folder=INBOX&order=date&q=%E9%80%9A%E7%9F%A5",
+                true,
+            ),
             ("GET", "/accounts?include=other", true),
             ("POST", "/accounts?include=other", false),
             ("GET", "/accounts?include=unknown", false),
@@ -175,5 +186,18 @@ mod tests {
             };
             assert_eq!(validated_method(&request).is_ok(), expected);
         }
+    }
+
+    #[test]
+    fn accepts_escaped_plain_and_html_within_the_send_budget() {
+        let text = "\u{1f}".repeat(512 * 1024);
+        let mut request = MailboxRequest {
+            method: "POST".into(),
+            path: "/api/mailbox/accounts/u/send".into(),
+            body: Some(json!({ "body": text, "html": text })),
+        };
+        assert_eq!(validated_method(&request), Ok(Method::POST));
+        request.path = "/api/mailbox/accounts".into();
+        assert!(validated_method(&request).is_err());
     }
 }

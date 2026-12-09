@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { clearBrowserMailboxCache, mailboxCacheScope } from '../../../../shared/mailbox/browserCache';
 import {
   changeCloudPassword,
   loadCloudAuthState,
@@ -37,12 +38,25 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
   const [syncing, setSyncing] = useState(false);
   const [sendingRegistrationCode, setSendingRegistrationCode] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
+  const previousMailScope = useRef('');
+  const authRevision = useRef(0);
+
+  const applyAuthState = useCallback((next: CloudAuthState) => {
+    authRevision.current++;
+    const scope = next.authenticated ? mailboxCacheScope(next.baseUrl, next.userId) : '';
+    if (previousMailScope.current && previousMailScope.current !== scope) {
+      void clearBrowserMailboxCache(previousMailScope.current).catch(() => undefined);
+    }
+    previousMailScope.current = scope;
+    setState(next);
+  }, []);
 
   const load = useCallback(async () => {
+    const revision = ++authRevision.current;
     const nextState = await loadCloudAuthState();
-    setState(nextState);
+    if (authRevision.current === revision) applyAuthState(nextState);
     return nextState;
-  }, []);
+  }, [applyAuthState]);
 
   const syncAfterAuthentication = useCallback(async () => {
     try {
@@ -55,22 +69,23 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
 
   useEffect(() => {
     let active = true;
+    const revision = ++authRevision.current;
     void loadCloudAuthState()
       .then((nextState) => {
-        if (active) setState(nextState);
+        if (active && authRevision.current === revision) applyAuthState(nextState);
       })
       .catch((error) => notify(String(error)))
       .finally(() => {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [notify]);
+  }, [applyAuthState, notify]);
 
   const saveBaseUrl = useCallback(async (baseUrl: string) => {
     setLoading(true);
     try {
       const nextState = await updateCloudBaseUrl(baseUrl);
-      setState(nextState);
+      applyAuthState(nextState);
       notify(nextState.enabled ? t("toast.cloudServerSaved") : t("toast.cloudServerDisabled"));
       return nextState;
     } catch (error) {
@@ -79,13 +94,13 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
     } finally {
       setLoading(false);
     }
-  }, [notify, state, t]);
+  }, [applyAuthState, notify, state, t]);
 
   const login = useCallback(async (email: string, password: string, rememberPassword: boolean) => {
     setLoading(true);
     try {
       const result = await loginCloud(email, password, rememberPassword);
-      setState(result.state);
+      applyAuthState(result.state);
       notify(t("toast.cloudLoginSuccess"));
       if (!result.credentialStorageUpdated) {
         notify(t("toast.cloudPasswordSaveFailed"));
@@ -102,7 +117,7 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
     } finally {
       setLoading(false);
     }
-  }, [notify, syncAfterAuthentication, t]);
+  }, [applyAuthState, notify, syncAfterAuthentication, t]);
 
   const sendRegistrationCode = useCallback(async (email: string) => {
     setSendingRegistrationCode(true);
@@ -127,7 +142,7 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
     setLoading(true);
     try {
       const result = await registerCloud(email, password, verificationCode, rememberPassword);
-      setState(result.state);
+      applyAuthState(result.state);
       notify(t("toast.cloudRegisterSuccess"));
       if (!result.credentialStorageUpdated) {
         notify(t("toast.cloudPasswordSaveFailed"));
@@ -144,7 +159,7 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
     } finally {
       setLoading(false);
     }
-  }, [notify, syncAfterAuthentication, t]);
+  }, [applyAuthState, notify, syncAfterAuthentication, t]);
 
   const changePassword = useCallback(async (currentPassword: string, newPassword: string) => {
     setChangingPassword(true);
@@ -164,14 +179,14 @@ export function useCloudAuth(notify: (message: string) => void, t: Translate) {
     setLoading(true);
     try {
       const nextState = await logoutCloud();
-      setState(nextState);
+      applyAuthState(nextState);
       notify(t("toast.cloudLogoutSuccess"));
     } catch (error) {
       notify(String(error));
     } finally {
       setLoading(false);
     }
-  }, [notify, t]);
+  }, [applyAuthState, notify, t]);
 
   const sync = useCallback(async () => {
     if (!state.authenticated) return null;
