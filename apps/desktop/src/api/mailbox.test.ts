@@ -3,6 +3,7 @@ import {
   createMailboxClient, requireSecureMailServer, type MailAccount, type MailSummary,
 } from '../../../../shared/mailbox/client';
 import { MailboxStore } from '../../../../shared/mailbox/store';
+import { mailFolderLabel } from '../../../../shared/mailbox/folderLabel';
 import { formatMailDate, mailSender } from '../../../../shared/mailbox/presentation';
 
 const account: MailAccount = { id: 'account-1', provider: 'gmail', email: 'reader@example.test' };
@@ -286,6 +287,25 @@ describe('combined inbox', () => {
 });
 
 describe('mailbox presentation', () => {
+  it('localizes legacy QQ mailbox IDs without translating custom folder names', () => {
+    const ids = ['iNbOx', 'Deleted Messages', 'Drafts', 'Junk', 'Sent Messages', '其他文件夹/QQ邮件订阅'];
+    const folders = ids.map(id => Object.freeze({ id, name: id }));
+    expect(folders.map(folder => mailFolderLabel(folder, 'qq', 'zh'))).toEqual([
+      '收件箱', '已删除邮件', '草稿箱', '垃圾邮件', '已发送邮件', ids[5],
+    ]);
+    expect(mailFolderLabel({ id: 'Projects/Drafts', name: 'Projects/Drafts' }, 'qq', 'ja')).toBe('Projects/Drafts');
+    expect(mailFolderLabel({ id: 'Drafts', name: 'Drafts' }, 'other', 'ru')).toBe('Drafts');
+    expect(mailFolderLabel({ id: 'Sent Messages', name: 'Sent Messages', role: 'archive' }, 'qq', 'ru')).toBe('Архив');
+  });
+
+  it('formats a server-assigned role for each language without changing its IMAP path', () => {
+    const folder = Object.freeze({ id: '[Gmail]/Corbeille', name: '[Gmail]/Corbeille', role: 'trash' });
+    const locales = ['zh', 'en', 'ja', 'ru'] as const;
+    expect(locales.map(locale => mailFolderLabel(folder, 'gmail', locale)))
+      .toEqual(['已删除邮件', 'Trash', 'ゴミ箱', 'Корзина']);
+    expect(mailFolderLabel({ ...folder, role: 'future' }, 'gmail', 'zh')).toBe(folder.name);
+  });
+
   it('keeps names, addresses and avatar colours consistent in the inbox and reader', () => {
     const sender = mailSender('"林海" <lin@example.test>');
     expect(sender).toMatchObject({ name: '林海', address: 'lin@example.test', initial: '林' });
