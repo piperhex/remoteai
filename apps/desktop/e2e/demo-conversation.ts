@@ -180,6 +180,15 @@ function threadOperation(thread: Thread, input: Record<string, unknown>, link: D
   if (input.operation === 'archive') { archived.add(thread.id); return {}; }
   if (input.operation === 'unarchive') { archived.delete(thread.id); return {}; }
   if (input.operation === 'send') { startTurn(thread, String(input.text), link); return {}; }
+  if (input.operation === 'editMessage') {
+    const last = thread.turns?.at(-1);
+    const user = last?.items.filter(item => item.type === 'userMessage').at(-1);
+    if (!last || last.id !== input.turnId || user?.id !== input.itemId || last.status === 'inProgress') {
+      throw new Error('Cannot edit this demo message');
+    }
+    thread.turns!.pop();
+    return { thread, turn: startTurn(thread, String(input.text), link) };
+  }
   const turn = thread.turns?.find((entry) => entry.id === input.turnId);
   if (input.operation === 'interrupt' && turn) {
     finish({ thread, turn, link }, 'interrupted');
