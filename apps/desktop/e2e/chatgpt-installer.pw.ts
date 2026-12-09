@@ -37,8 +37,24 @@ for (const scenario of [
       headers: { 'Access-Control-Allow-Origin': '*' }, body: Buffer.alloc(2 * 1024 * 1024, 42) }));
     await page.goto(desktop ? '/' : accounts);
     if (desktop) await page.getByRole('button', { name: '账户管理', exact: true }).click();
-    await page.getByRole('button', { name: 'ChatGPT', exact: true }).hover();
+    const trigger = page.getByRole('button', { name: 'ChatGPT', exact: true });
+    const menu = page.getByRole('menu');
     const download = page.getByRole('menuitem', { name: '下载 ChatGPT', exact: true });
+    await page.clock.install();
+    await trigger.hover();
+    // Advance beyond the dropdown's hover delay before checking the closed state.
+    await page.clock.runFor(400);
+    await expect(menu).toBeHidden();
+    await trigger.click();
+    await expect(download).toBeVisible();
+    await trigger.click();
+    await expect(menu).toBeHidden();
+    await page.screenshot({ path: info.outputPath(scenario.mode + '-windows-menu-closed.png'), animations: 'disabled' });
+    await trigger.click();
+    await expect(download).toBeVisible();
+    await page.mouse.click(1, 1);
+    await expect(menu).toBeHidden();
+    await trigger.click();
     await expect(download).toBeVisible();
     if (desktop) await expect(page.getByRole('menuitem')).toHaveText(['启动 ChatGPT', '重启 ChatGPT', '下载 ChatGPT']);
     await download.hover();
@@ -47,6 +63,7 @@ for (const scenario of [
     const request = page.waitForRequest(release + name);
     await download.click();
     await request;
+    await expect(menu).toBeHidden();
     // The isolated Web account fixture and Downloads page mount independently, as after a reload.
     await expect.poll(() => page.evaluate(async name => {
       const path = '/e2e/official-accounts-fixture.ts';
@@ -93,7 +110,7 @@ test('a hosted Windows dashboard skips local package checks', async ({ page }) =
 test('Windows browsers with hidden architecture offer both packages', async ({ page }, info) => {
   await setPlatform(page, 'Windows');
   await page.goto(accounts);
-  await page.getByRole('button', { name: 'ChatGPT', exact: true }).hover();
+  await page.getByRole('button', { name: 'ChatGPT', exact: true }).click();
   await page.getByRole('menuitem').filter({ hasText: /^下载 ChatGPT$/ }).hover();
   await expect(page.getByRole('menuitem', { name: 'x64', exact: true })).toBeVisible();
   await expect(page.getByRole('menuitem', { name: 'ARM64', exact: true })).toBeVisible();
