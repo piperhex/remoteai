@@ -1,6 +1,24 @@
 // @vitest-environment jsdom
 import { expect, it } from 'vitest';
 import { sanitizeMailHtml } from '../../../../shared/mailbox/richText';
+import { displayPlainMailBody } from '../../../../shared/mailbox/plainText';
+
+const layoutGap = '\n        \n\n    \n\n\n\n    \n\n';
+
+it('reflows indented template prose across padded blank lines in cached plain mail', () => {
+  const lines = ['You are receiving this email because you are part of the new payment',
+    'method verification experience through Payment Threshold starting', 'December 2026.'];
+  const message = 'Hello AWS customer,' + layoutGap + lines.map(line => '            ' + line).join('\n');
+  expect(displayPlainMailBody(message.replaceAll('\n', '\r\n'))).toBe('Hello AWS customer,\n\n' + lines.join(' '));
+});
+
+it('preserves intentional line breaks, code indentation, tables and ordinary plain mail', () => {
+  const plain = 'Hello\r\n\r\n    list:\r\n        - first\r\n\r\n\r\n\r\n    end';
+  expect(displayPlainMailBody(plain)).toBe(plain);
+  const body = 'Hello' + layoutGap + '    A  B\n    1  2' + layoutGap + '    if (ok) {\n      run();\n    }';
+  expect(displayPlainMailBody(body)).toBe('Hello\n\nA  B\n1  2\n\n    if (ok) {\n      run();\n    }');
+  expect(displayPlainMailBody('Mail' + layoutGap + '    - one\n    - two')).toBe('Mail\n\n- one\n- two');
+});
 
 it('preserves semantic formatting, safe links and readable table content', () => {
   const html = sanitizeMailHtml('<h2>A</h2><ul><li><span style="font-weight:bold">B</span></li></ul>' +
