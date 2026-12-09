@@ -27,12 +27,12 @@ Remote AI 是一款面向 Codex 的图形化 AI 编程工作台，以直观易�
 
 ## 产品截图
 
-### Codex GUI 编程助手
+### Agent Hub
 
-Codex GUI 是内置的图形化对话工作区。选择项目后，用自然语言描述任务即可开始，也可以不选项目直接提问。
+在 Agent Hub 中使用 Codex GUI 时，可以选择项目，用自然语言描述任务，也可以直接提问。
 从提出需求到查看结果，项目、对话和改动都集中在同一个界面中。
 
-![Codex GUI 项目与对话工作区](docs/assets/codex-switch-codex-gui.png)
+![Agent Hub 中的 Codex 新对话界面](docs/assets/codex-switch-codex-gui.png)
 
 - **围绕项目开展任务**：选择本地文件夹，查看或切换 Git 分支，并按项目整理对话。
 - **灵活提供上下文**：输入文字、粘贴图片、引用文件或文件夹，输入 `/` 选择命令或技能。
@@ -43,50 +43,66 @@ Codex GUI 是内置的图形化对话工作区。选择项目后，用自然语�
 
 首次使用可按页面提示下载 Codex。更多操作请参阅 [Codex GUI 使用说明](docs/codex-gui.md)。
 
-### 账号管理与本地代理
+#### Agent Hub-插件
+
+![Remote AI 插件市场](docs/assets/codex-switch-skills.png)
+
+### 浏览器
+
+![在 Remote AI 的浏览器标签页中打开产品官网](docs/assets/remoteai-browser.png)
+
+### 账户管理
 
 ![Remote AI 账号管理界面](docs/assets/codex-switch-dashboard.png)
 
-### 会话管理
-
-![Remote AI 会话管理界面](docs/assets/codex-switch-conversations.png)
-
-### 第三方模型服务商
+#### 账户管理-三方模型及中转
 
 ![Remote AI 第三方模型服务商界面](docs/assets/codex-switch-providers.png)
 
-### Token 消耗分析
-
-![Remote AI Token 消耗分析界面](docs/assets/codex-switch-token-usage.png)
-
-### 官方 Codex 会话统计
-
-官方 Codex 输入框下方还可显示当前会话的平均输出速度、累计缓存命中率和上下文占用，沿用原有用量显示开关，
-无需启用皮肤。指标口径和验证方式见 [官方 Codex 会话统计栏](docs/codex-usage-statusline.md)。
-
-### 一键换肤
+#### 账户管理-工具箱-Codex 主题
 
 内置 300+ 套主题预设，并兼容 [Fei-Away/Codex-Dream-Skin](https://github.com/Fei-Away/Codex-Dream-Skin)。
 
 ![Remote AI 一键换肤界面](docs/assets/codex-switch-dream-skin.png)
 
-### 插件市场
+### 发现
 
-![Remote AI 插件市场](docs/assets/codex-switch-skills.png)
+![发现页中的远程桌面、端口映射、SSH、日志诊断和其他工具](docs/assets/remoteai-discovery.png)
 
-### 2FA 验证码
+#### 发现-会话管理
 
-点击菜单中的 **2FA**，即可在主窗口右侧查看和管理验证码。
+![Remote AI 会话管理界面](docs/assets/codex-switch-conversations.png)
+
+#### 发现-Token 汇总
+
+![Remote AI Token 消耗分析界面](docs/assets/codex-switch-token-usage.png)
+
+官方 Codex 输入框下方还可显示当前会话的平均输出速度、累计缓存命中率和上下文占用，沿用原有用量显示开关，
+无需启用皮肤。指标口径和验证方式见 [官方 Codex 会话统计栏](docs/codex-usage-statusline.md)。
+
+#### 发现-2FA
+
+在 **发现** 页点击 **2FA**，即可查看和管理验证码。
 
 ![Remote AI 2FA 验证码界面](docs/assets/codex-switch-two-factor.png)
 
-### 悬浮用量球
+### 下载管理
+
+![下载管理中一项已暂停的下载和两项已完成的下载](docs/assets/remoteai-downloads.png)
+
+### 设置
+
+#### 设置-外观与显示-悬浮用量球
 
 <p align="center">
   <img src="docs/assets/codex-switch-floating-usage.png" alt="Remote AI 紧凑悬浮用量球" width="146">
   &nbsp;&nbsp;&nbsp;
   <img src="docs/assets/codex-switch-floating-usage-expanded.png" alt="Remote AI 玻璃悬浮用量面板" width="345">
 </p>
+
+#### 设置-宠物
+
+<img src="docs/assets/remoteai-pet.png" alt="桌面宠物展开待处理任务列表，下方显示剩余额度" width="333">
 
 ## 功能
 

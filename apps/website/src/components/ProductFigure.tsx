@@ -6,15 +6,15 @@ import { asset } from '../lib/site';
 import { ui } from '@remoteai/i18n/website-content/ui-text';
 
 const dimensions: Record<string, [number, number]> = {
-  'codex-gui': [1700, 925],
-  dashboard: [1997, 950],
-  conversations: [2002, 950],
-  providers: [2001, 949],
-  'token-usage': [1996, 951],
-  'dream-skin': [1997, 950],
-  skills: [1999, 952],
-  'two-factor': [1996, 945],
-  'floating-usage-expanded': [345, 238],
+  'codex-gui': [1918, 993],
+  dashboard: [2125, 836],
+  conversations: [1875, 755],
+  providers: [2125, 585],
+  'token-usage': [2125, 1075],
+  'dream-skin': [1709, 787],
+  skills: [1180, 707],
+  'two-factor': [2125, 656],
+  'floating-usage-expanded': [696, 336],
 };
 
 export function ProductImage({ name, alt, priority = false }: { name: string; alt: string; priority?: boolean }) {

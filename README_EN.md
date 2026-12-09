@@ -30,12 +30,12 @@ as the desktop app, then connect to your computer to get started.
 
 ## Screenshots
 
-### Codex GUI coding assistant
+### Agent Hub
 
-Codex GUI is the built-in chat workspace. Select a project and describe your task in plain language,
+Open Codex GUI in Agent Hub. Select a project and describe your task in plain language,
 or ask a question without selecting a project. Keep projects, conversations, and changes together in one interface.
 
-![Codex GUI project and conversation workspace](docs/assets/codex-switch-codex-gui.png)
+![A new Codex conversation in Agent Hub](docs/assets/codex-switch-codex-gui.png)
 
 - **Work with projects**: select a local folder, view or switch Git branches, and organize conversations by project.
 - **Add context**: type a message, paste images, reference files or folders, or type `/` to choose a command or skill.
@@ -46,45 +46,63 @@ or ask a question without selecting a project. Keep projects, conversations, and
 
 On first use, follow the page's prompt to download Codex. See the [Codex GUI guide](docs/codex-gui.md) for more details.
 
-### Account management and local proxy
+#### Agent Hub → Plugins
+
+![Remote AI Plugin Market](docs/assets/codex-switch-skills.png)
+
+### Browser
+
+![The Remote AI website open in a browser tab inside the app](docs/assets/remoteai-browser.png)
+
+### Accounts
 
 ![Remote AI account dashboard](docs/assets/codex-switch-dashboard.png)
 
-### Conversation management
-
-![Remote AI conversation management](docs/assets/codex-switch-conversations.png)
-
-### Third-party providers
+#### Accounts → Providers
 
 ![Remote AI providers](docs/assets/codex-switch-providers.png)
 
-### Token analytics
-
-![Remote AI token analytics](docs/assets/codex-switch-token-usage.png)
-
-### One-click themes
+#### Accounts → Toolbox → Codex Themes
 
 Includes 300+ presets and integrates with [Fei-Away/Codex-Dream-Skin](https://github.com/Fei-Away/Codex-Dream-Skin).
 
 ![Remote AI one-click themes](docs/assets/codex-switch-dream-skin.png)
 
-### Plugin Market
+### Discover
 
-![Remote AI Plugin Market](docs/assets/codex-switch-skills.png)
+![Discover with shortcuts to Remote Desktop, port mapping, SSH, log diagnostics, and other tools](docs/assets/remoteai-discovery.png)
 
-### 2FA authenticator
+#### Discover → Sessions
 
-Select **2FA** in the menu to view and manage authentication codes in the main window's content area.
+![Remote AI conversation management](docs/assets/codex-switch-conversations.png)
+
+#### Discover → Token Summary
+
+![Remote AI token analytics](docs/assets/codex-switch-token-usage.png)
+
+#### Discover → 2FA
+
+Open **Discover** and select **2FA** to view and manage authentication codes.
 
 ![Remote AI 2FA authenticator](docs/assets/codex-switch-two-factor.png)
 
-### Floating usage widgets
+### Downloads
+
+![Downloads showing one paused transfer and two completed files](docs/assets/remoteai-downloads.png)
+
+### Settings
+
+#### Settings → Appearance → Floating usage bubble
 
 <p align="center">
   <img src="docs/assets/codex-switch-floating-usage.png" alt="Remote AI compact floating usage widget" width="146">
   &nbsp;&nbsp;&nbsp;
   <img src="docs/assets/codex-switch-floating-usage-expanded.png" alt="Remote AI glass floating usage panel" width="345">
 </p>
+
+#### Settings → Pets
+
+<img src="docs/assets/remoteai-pet.png" alt="The desktop pet showing tasks that need attention and the remaining quota" width="333">
 
 ## Features
 

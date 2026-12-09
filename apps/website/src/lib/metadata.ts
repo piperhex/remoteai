@@ -170,8 +170,8 @@ function socialTags(options: {
     ['og:description', description],
     ['og:url', url],
     ['og:image', image],
-    ['og:image:width', '1700'],
-    ['og:image:height', '925'],
+    ['og:image:width', '1918'],
+    ['og:image:height', '993'],
     ['og:image:alt', ui(language, 'socialImageAlt')],
     ['og:locale', openGraphLocales[language]],
     ...languages
