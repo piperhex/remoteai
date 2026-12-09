@@ -6,10 +6,10 @@ import { displayPlainMailBody } from '../../../../shared/mailbox/plainText';
 const layoutGap = '\n        \n\n    \n\n\n\n    \n\n';
 
 it('reflows indented template prose across padded blank lines in cached plain mail', () => {
-  const lines = ['You are receiving this email because you are part of the new payment',
-    'method verification experience through Payment Threshold starting', 'December 2026.'];
-  const message = 'Hello AWS customer,' + layoutGap + lines.map(line => '            ' + line).join('\n');
-  expect(displayPlainMailBody(message.replaceAll('\n', '\r\n'))).toBe('Hello AWS customer,\n\n' + lines.join(' '));
+  const lines = ['The observatory will open its east dome for the evening workshop',
+    'and the visitor guide will be available at the welcome desk', 'after sunset.'];
+  const message = 'Evening programme' + layoutGap + lines.map(line => '            ' + line).join('\n');
+  expect(displayPlainMailBody(message.replaceAll('\n', '\r\n'))).toBe('Evening programme\n\n' + lines.join(' '));
 });
 
 it('preserves intentional line breaks, code indentation, tables and ordinary plain mail', () => {
