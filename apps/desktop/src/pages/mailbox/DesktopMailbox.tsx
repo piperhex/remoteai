@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ChevronLeft, Mail } from 'lucide-react';
+import { MailHeading, MailWelcome } from '../../../../../shared/mailbox/MailElements';
 import { createMailboxClient, requireSecureMailServer } from '../../../../../shared/mailbox/client';
 import { MailboxPage } from '../../../../../shared/mailbox/MailboxPage';
 import { displayText as t } from '../../../../../shared/localization/messages';
@@ -20,9 +20,7 @@ export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack }: {
   }), [baseUrl, userId]);
   if (baseUrl && userId) return <MailboxPage client={client} onBack={onBack} openUrl={openAuthorization} />;
   return <section className="mailbox-page" aria-label={t('client.mail.title')}>
-    <header className="mail-heading"><button className="mail-icon" aria-label={t('client.discovery.back')}
-      onClick={onBack}><ChevronLeft /></button><h1>{t('client.mail.title')}</h1></header>
-    <div className="mail-signin"><span className="mail-emblem"><Mail /></span><h2>{t('client.mail.signIn')}</h2>
-      <button className="mail-primary" onClick={onSignIn}>{t('client.app.signIn')}</button></div>
+    <MailHeading title={t('client.mail.title')} back={onBack} />
+    <MailWelcome signedOut action={onSignIn} />
   </section>;
 }

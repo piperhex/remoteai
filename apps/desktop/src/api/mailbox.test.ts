@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createMailboxClient, requireSecureMailServer, type MailAccount } from '../../../../shared/mailbox/client';
 import { MailboxStore } from '../../../../shared/mailbox/store';
+import { formatMailDate, mailSender } from '../../../../shared/mailbox/presentation';
 
 const account: MailAccount = { id: 'account-1', provider: 'gmail', email: 'reader@example.test' };
 const summary = { id: '5.2', subject: 'Review', from: 'sender@example.test', date: '', unread: true };
@@ -69,5 +70,25 @@ describe('mailbox sessions', () => {
     for (const origin of ['https://example.test', 'http://127.0.0.1:8080', 'http://[::1]']) {
       expect(() => requireSecureMailServer(origin)).not.toThrow();
     }
+  });
+});
+
+describe('mailbox presentation', () => {
+  it('keeps names, addresses and avatar colours consistent in the inbox and reader', () => {
+    const sender = mailSender('"林海" <lin@example.test>');
+    expect(sender).toMatchObject({ name: '林海', address: 'lin@example.test', initial: '林' });
+    expect(mailSender('<lin@example.test>')).toMatchObject({ name: 'lin@example.test', tone: sender.tone });
+    expect(mailSender('设计团队')).toMatchObject({ name: '设计团队', address: '', initial: '设' });
+  });
+
+  it('uses the local calendar day in the list and keeps the full timestamp for the reader', () => {
+    const today = new Date(2026, 0, 1, 15);
+    const timestamp = new Date(2026, 0, 1, 8, 30).toISOString();
+    const yesterday = new Date(2025, 11, 31, 23, 59).toISOString();
+    expect(formatMailDate(timestamp, 'en-GB', 'compact', today)).toBe('08:30');
+    expect(formatMailDate(yesterday, 'en-GB', 'compact', today)).toBe('31 Dec 2025');
+    expect(formatMailDate(timestamp, 'en-GB', 'full', today)).toContain('2026');
+    expect(formatMailDate(timestamp, 'en-GB', 'full', today)).toContain('08:30');
+    expect(formatMailDate('invalid', 'zh-CN', 'compact', today)).toBe('');
   });
 });
