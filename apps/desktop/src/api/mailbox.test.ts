@@ -13,7 +13,8 @@ const page = (messages: MailSummary[], next = '') => ({ messages, next });
 function setup() {
   const client = createMailboxClient(vi.fn());
   Object.assign(client, {
-    providers: vi.fn(async () => ['gmail']), accounts: vi.fn(async () => [account]),
+    providers: vi.fn(async () => ({ providers: ['gmail'], providerMethods: { gmail: ['oauth'] } })),
+    accounts: vi.fn(async () => [account]),
     folders: vi.fn(async () => [{ id: 'INBOX', name: 'Inbox' }]),
     messages: vi.fn(async () => ({ messages: [summary], next: '' })),
     message: vi.fn(async () => ({ ...summary, replyTo: summary.from, body: '<script>not executable</script>' })),

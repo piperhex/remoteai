@@ -33,7 +33,8 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
     let segments: Vec<_> = route.split('/').collect();
     let list = matches!(segments.as_slice(), ["accounts", id, "messages"] if valid_id(id));
     let detail = matches!(segments.as_slice(), ["accounts", id, "messages", uid] if valid_id(id) && valid_id(uid));
-    if !(query.is_empty() || list || detail) {
+    let all_providers = request.method == "GET" && route == "accounts" && query == "include=other";
+    if !(query.is_empty() || list || detail || all_providers) {
         return Err(INVALID.into());
     }
     let method = match (request.method.as_str(), segments.as_slice()) {
@@ -159,6 +160,9 @@ mod tests {
                 true,
             ),
             ("POST", "/oauth/finish", true),
+            ("GET", "/accounts?include=other", true),
+            ("POST", "/accounts?include=other", false),
+            ("GET", "/accounts?include=unknown", false),
             ("GET", "/accounts/%2e%2e/folders", false),
             ("GET", "/accounts/../folders", false),
             ("POST", "/accounts/u/messages", false),
