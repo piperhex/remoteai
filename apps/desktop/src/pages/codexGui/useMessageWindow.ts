@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState, type RefObject, type WheelE
 import type { ScrollMovement } from "../../../../../shared/chat/useScrollMovement";
 import { canScrollWithin } from "../../../../../shared/chat/canScrollWithin";
 import { messageWindow, type MessageCursor } from "./messageWindow";
+import { hasMessageCursor } from "./guiReadingPosition";
 import type { Turn } from "../../../../../shared/conversation/types";
 
 const LOAD_DISTANCE = 100;
@@ -12,14 +13,15 @@ interface Options {
   active: boolean;
   viewport: RefObject<HTMLDivElement>;
   movement: ScrollMovement;
-  pauseFollowing: () => void;
+  pauseFollowing: (start?: MessageCursor) => void;
+  savedStart?: MessageCursor;
   away: boolean;
   hasEarlier?: boolean;
   loadEarlier?: () => Promise<Turn[] | undefined>;
 }
 
 export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewport, movement,
-  pauseFollowing, away, hasEarlier, loadEarlier }: Options) {
+  pauseFollowing, away, savedStart, hasEarlier, loadEarlier }: Options) {
   const [window, setWindow] = useState<{ selected: string | null; start?: MessageCursor }>({ selected });
   const [loading, setLoading] = useState(false);
   const frame = useRef<number>();
@@ -27,7 +29,10 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
   const generation = useRef(0);
   const anchor = useRef<{ node: Element; top: number }>();
   const current = window.selected === selected;
-  const start = current && away ? window.start : undefined;
+  const windowStart = away && current ? window.start : undefined;
+  const preferred = windowStart && (windowStart === savedStart || hasMessageCursor(turns, windowStart))
+    ? windowStart : savedStart;
+  const start = away ? preferred : undefined;
   const range = useMemo(() => messageWindow(turns, { start }), [turns, start]);
   const latest = useRef({ turns, range, selected, active, away });
   latest.current = { turns, range, selected, active, away };
@@ -42,11 +47,15 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
   };
 
   useLayoutEffect(() => {
-    const changed = window.start?.turnId !== range.start?.turnId || window.start?.itemId !== range.start?.itemId;
+    // A cached tail can arrive before the disk read containing the requested window.
+    const waiting = start && savedStart && start.turnId === savedStart.turnId && start.itemId === savedStart.itemId
+      && !hasMessageCursor(turns, start);
+    const next = waiting ? start : range.start;
+    const changed = window.start?.turnId !== next?.turnId || window.start?.itemId !== next?.itemId;
     if (!current || (active && changed)) {
-      setWindow({ selected, start: range.start });
+      setWindow({ selected, start: next });
     }
-  }, [selected, active, current, window.start, range.start]);
+  }, [selected, active, current, window.start, range.start, start, savedStart, turns]);
 
   useLayoutEffect(() => {
     anchor.current = undefined;
@@ -77,7 +86,7 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
     pending.current = true;
     const version = generation.current;
     rememberReadingAnchor();
-    pauseFollowing();
+    pauseFollowing(range.start);
     setLoading(true);
     // Allow the loading indicator to paint before mounting another batch of rich message components.
     frame.current = requestAnimationFrame(() => {

@@ -6,8 +6,9 @@ import { ArrowDown, Terminal } from "lucide-react";
 import type { Conversation, Turn } from "../../../../../shared/conversation/types";
 import { lastUserMessage, type EditMessage, type DeleteMessage } from "../../../../../shared/conversation/editMessage";
 import { TurnMessage } from "./TurnMessage";
-import { useFollowScroll } from "./useFollowScroll";
-import { useMessageWindow } from "./useMessageWindow";
+import { useMessageViewport } from "./useMessageViewport";
+import type { GuiReadingPosition } from "./guiReadingPosition";
+import type { ThreadScrollPositions } from "../../../../../shared/chat/threadScrollPosition";
 import { WorkingStatus } from "./WorkingStatus";
 import type { PendingRequest } from "../../../../../shared/conversation/processing";
 import { useQuoteSelection } from "../../../../../shared/conversation/useQuoteSelection";
@@ -26,7 +27,7 @@ const EMPTY_TURNS: Turn[] = [];
 
 export function Messages({ value, selected, active = true, footer, pendingRequest, onQuote,
   onEdit, onDelete, editDisabled, editCwd, onFork, forkDisabled, retry, onCancelRetry, onLoadOlder,
-  canUndoChanges = true, onShowLatest }: {
+  canUndoChanges = true, onShowLatest, positions }: {
   value?: Conversation; selected: string | null; active?: boolean; footer?: ReactNode;
   pendingRequest?: PendingRequest;
   onQuote?: (quote: ReplyQuote) => boolean;
@@ -35,13 +36,12 @@ export function Messages({ value, selected, active = true, footer, pendingReques
   canUndoChanges?: boolean;
   onLoadOlder?: () => Promise<Turn[] | undefined>;
   onShowLatest?: () => void;
+  positions?: ThreadScrollPositions<GuiReadingPosition>;
   onFork?: (threadId: string, turnId: string) => Promise<boolean>; forkDisabled?: boolean;
 } & CapacityRetryControl) {
   const last = lastUserMessage(value);
-  const { viewport, content, movement, away, showJumpToLatest, onScroll, jumpToLatest, pauseFollowing }
-    = useFollowScroll(selected, active);
-  const history = useMessageWindow({ turns: value?.turns, selected, active, viewport, movement, pauseFollowing, away,
-    hasEarlier: value?.historyPage?.hasMore, loadEarlier: onLoadOlder });
+  const { viewport, content, history, showJumpToLatest, onScroll, jumpToLatest }
+    = useMessageViewport({ selected, active, value, positions, loadEarlier: onLoadOlder });
   const entries = useMemo(() => groupVisibleTurns(history.entries), [history.entries]);
   const quote = useQuoteSelection({ root: content, selected, enabled: active && Boolean(onQuote) });
   const sending = pendingRequest && pendingRequest.threadId === selected && !value?.activeTurn;
@@ -60,11 +60,7 @@ export function Messages({ value, selected, active = true, footer, pendingReques
     }} />}
     <div ref={viewport} className={styles.messageViewport} aria-label={uiText("client.conversation.conversationMessages")}
       data-history-newer={history.hasNewer || undefined}
-      onWheel={history.onWheel} onScroll={() => {
-        const offsetChange = history.onScroll();
-        if (history.hasNewer) pauseFollowing();
-        else onScroll(offsetChange);
-      }}>
+      onWheel={history.onWheel} onScroll={onScroll}>
       <div ref={content} className={styles.messageScrollBody}>
         <div className={styles.messageContent}>
           {!selected && <div className={styles.welcome}>
@@ -103,7 +99,7 @@ export function Messages({ value, selected, active = true, footer, pendingReques
           {sending && <WorkingStatus key={`sending:${selected}`} active={active} pendingRequest={pendingRequest} />}
         </div>
         <div className={styles.messageFooter}>
-          {(showJumpToLatest || onShowLatest) && <button type="button" className={styles.jumpToLatest}
+          {(showJumpToLatest || history.hasNewer || onShowLatest) && <button type="button" className={styles.jumpToLatest}
             onClick={() => { onShowLatest?.(); jumpToLatest(); }}>
             <ArrowDown size={15} />{uiText("client.conversation.jumpToLatestMessage")}</button>}
           {footer}

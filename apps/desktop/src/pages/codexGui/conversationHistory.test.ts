@@ -5,6 +5,8 @@ import { guiApi } from '../../../../../shared/conversation/api';
 import { conversation, reduceEvent } from '../../../../../shared/conversation/events';
 import { sliceHistory } from '../../../../../shared/remote-chat/historyPage';
 import type { GuiState, Thread } from '../../../../../shared/conversation/types';
+import { ThreadScrollPositions } from '../../../../../shared/chat/threadScrollPosition';
+import type { GuiReadingPosition } from './guiReadingPosition';
 
 vi.mock('../../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn() } }));
 const source: Thread = { id: 'chat', cwd: '', preview: '', updatedAt: 1,
@@ -13,17 +15,59 @@ const source: Thread = { id: 'chat', cwd: '', preview: '', updatedAt: 1,
   })) }] };
 let state: GuiState;
 let history: ConversationHistory;
+let positions: ThreadScrollPositions<GuiReadingPosition>;
 beforeEach(() => {
   vi.resetAllMocks(); localStorage.clear();
+  positions = new ThreadScrollPositions();
   state = { conversations: {}, approvals: [], threadReadState: {} } as unknown as GuiState;
   history = new ConversationHistory({ getSnapshot: () => state, patch: patch => { state = { ...state, ...patch }; },
-    markRead: vi.fn(), loaded: vi.fn() });
+    markRead: vi.fn(), loaded: vi.fn(), positions });
   vi.mocked(guiApi.request).mockImplementation(async request => {
     if (request.operation !== 'read' || !request.window) throw new Error('Expected paged read');
     return sliceHistory(source, request.window);
   });
 });
 const ids = () => state.conversations.chat.turns.flatMap(turn => turn.items.map(item => item.id));
+
+it('keeps the reading window for cached history and requests just the latest page after eviction', async () => {
+  state.conversations.chat = { ...conversation(source), historyPage: {
+    hasMore: false, start: { turnId: 'turn', itemId: 'item-0' },
+  } };
+  const start = { turnId: 'turn', itemId: 'item-4' };
+  positions.remember('chat', { messageId: 'item-8', top: -16, offset: 250, start });
+  await history.select('chat', () => true);
+  expect(positions.get('chat')?.messageId).toBe('item-8');
+  state.conversations = {};
+  await history.select('chat', () => true);
+  expect(ids()).toHaveLength(10);
+  expect(guiApi.request).toHaveBeenLastCalledWith({ operation: 'read', threadId: 'chat',
+    window: { start: undefined, deferProcesses: true } });
+  expect(positions.get('chat')).toBeUndefined();
+});
+
+it('uses the offset in the same window after its anchored message is removed', async () => {
+  const { thread, page } = sliceHistory(source);
+  state.conversations.chat = { ...conversation(thread), historyPage: page };
+  const reading = { messageId: 'removed', top: -16, offset: 250, start: page.start };
+  positions.remember('chat', reading);
+  await history.select('chat', () => true);
+  expect(positions.get('chat')).toEqual({ ...reading, messageId: undefined });
+});
+
+it('anchors to a surviving message within the latest page after the original window is evicted', async () => {
+  const reading = { messageId: 'item-29', top: -16, offset: 250, start: { turnId: 'turn', itemId: 'item-4' } };
+  positions.remember('chat', reading);
+  await history.select('chat', () => true);
+  expect(ids()).toHaveLength(10);
+  expect(positions.get('chat')).toEqual({ ...reading, start: { turnId: 'turn', itemId: 'item-29' } });
+});
+
+it('returns to the latest page when the saved window has been deleted', async () => {
+  positions.remember('chat', { top: 0, offset: 10, start: { turnId: 'turn', itemId: 'removed' } });
+  await history.select('chat', () => true);
+  expect(positions.get('chat')).toBeUndefined();
+  expect(ids()[0]).toBe('item-25');
+});
 
 it('opens the newest page, expands without losing messages, and retains the cursor on reselect', async () => {
   await history.select('chat', () => true);

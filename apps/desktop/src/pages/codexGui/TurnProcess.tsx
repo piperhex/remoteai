@@ -28,7 +28,8 @@ export function TurnProcess({ turn, items, running, active, timed }: {
     if (event.currentTarget.open === state.open) return;
     setState({ automaticOpen, open: event.currentTarget.open, inspected: true });
   }}>
-    <summary data-history-anchor aria-label={uiText("client.workspaceActions.progressActivities", {
+    <summary data-history-anchor data-reading-id={`process:${turn.id}:${items[0].id}`}
+      aria-label={uiText("client.workspaceActions.progressActivities", {
       value1: processActivityCount(items),
     })}>
       {timed ? <TurnDuration turn={turn} running={running} active={active} fallback={uiText("client.chat.activity")} inline />

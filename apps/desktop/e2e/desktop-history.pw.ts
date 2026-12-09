@@ -103,16 +103,23 @@ test("a cached 2000-message conversation mounts ten at entry and preserves the a
   const reply = await page.locator('[data-message-id="message-1981"] article').boundingBox();
   expect(user!.x).toBeGreaterThan(reply!.x);
   await page.screenshot({ path: "../../.codex-tmp/desktop-history.png", animations: "disabled" });
+  const readingAnchor = await page.locator('[data-message-id]').first().getAttribute('data-message-id');
+  const visible = await page.getByLabel('对话消息').evaluate(node => {
+    const top = node.getBoundingClientRect().top;
+    const row = [...node.querySelectorAll<HTMLElement>('[data-message-id]')]
+      .find(message => message.getBoundingClientRect().bottom > top)!;
+    return { id: row.dataset.messageId!, top: row.getBoundingClientRect().top };
+  });
   await page.getByRole("button", { name: "切换会话" }).click();
   await expect(page.locator("[data-message-id]")).toHaveCount(0);
   await page.getByRole("button", { name: "切换会话" }).click();
-  await expect(page.locator("[data-message-id]")).toHaveCount(10);
-  await expect(page.locator('[data-message-id="message-1999"]')).toBeInViewport();
-  await older(page, 20);
-  const readingAnchor = await page.locator('[data-message-id]').first().getAttribute('data-message-id');
+  await expect(page.locator("[data-message-id]")).toHaveCount(30);
+  await expect(page.locator('[data-message-id]').first()).toHaveAttribute('data-message-id', readingAnchor!);
+  await expect.poll(async () => Math.abs((await page.locator(`[data-message-id="${visible.id}"]`)
+    .boundingBox())!.y - visible.top)).toBeLessThan(3);
   await page.getByRole("button", { name: "离开对话" }).click();
   await page.getByRole("button", { name: "返回对话" }).click();
-  await expect(page.locator("[data-message-id]")).toHaveCount(20);
+  await expect(page.locator("[data-message-id]")).toHaveCount(30);
   await expect(page.locator('[data-message-id]').first()).toHaveAttribute('data-message-id', readingAnchor!);
 });
 

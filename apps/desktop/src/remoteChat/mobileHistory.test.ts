@@ -146,12 +146,72 @@ it('advances the automatic cursor and reads older windows past the residency lim
     const older = controller.snapshot().olderView!;
     expect(older.thread.turns![0].items).toHaveLength(400);
     expect(older.page.start?.itemId).toBe('680');
+    controller.scrollPositions.remember(remote.id, { messageId: '690', top: -15, offset: 450 });
+    controller.back();
+    await controller.select({ ...remote, turns: [] });
+    expect(controller.snapshot().olderView).toBe(older);
     remote.turns![0].items.push(...items(1100, 1));
     await controller.refreshSelected();
     expect(controller.snapshot().olderView).toBe(older);
     controller.showLatest();
+    expect(controller.scrollPositions.get(remote.id)).toBeUndefined();
     expect(controller.snapshot().olderView).toBeUndefined();
     expect(controller.snapshot().selected?.turns?.flatMap(turn => turn.items).at(-1)?.id).toBe('1100');
+  } finally { controller.stop(); stream.close(); }
+});
+
+it('retains an expanded page across selection only while a reader is paused there', async () => {
+  const remote = conversation();
+  const { controller, stream } = await connected(remote);
+  const summary = { ...remote, turns: [] };
+  try {
+    await controller.select(summary);
+    await controller.loadOlder();
+    controller.scrollPositions.remember(remote.id, { messageId: 'item-18', top: -9, offset: 230 });
+    controller.back();
+    await controller.select(summary);
+    const first = () => controller.snapshot().selected?.turns?.[0].items[0].id;
+    expect(first()).toBe('item-15');
+    controller.scrollPositions.forget(remote.id);
+    controller.back();
+    await controller.select(summary);
+    expect(first()).toBe('item-25');
+  } finally { controller.stop(); stream.close(); }
+});
+
+it.each([['item-18', false], ['item-32', true]] as const)(
+  'recovers %s after an eviction only if the newest page still contains it', async (messageId, retained) => {
+    const remote = conversation();
+    const { controller, stream } = await connected(remote);
+    vi.mocked(guiApi.request).mockImplementation(async request => request.operation === 'read'
+      ? { thread: { ...remote, id: request.threadId } } : { data: [], nextCursor: null });
+    try {
+      await controller.select({ ...remote, turns: [] });
+      await controller.loadOlder();
+      controller.scrollPositions.remember(remote.id, { messageId, top: -10, offset: 120 });
+      for (let visit = 0; visit < 9; visit++) await controller.select({ ...remote, id: String(visit), turns: [] });
+      await controller.select({ ...remote, turns: [] });
+      expect(Boolean(controller.scrollPositions.get(remote.id))).toBe(retained);
+      expect(controller.snapshot().selected?.turns?.[0].items[0].id).toBe('item-25');
+    } finally { controller.stop(); stream.close(); }
+  });
+
+it('cancels a pending older window when the reader returns to latest', async () => {
+  const remote = conversation();
+  const { controller, stream } = await connected(remote);
+  try {
+    await controller.select({ ...remote, turns: [] });
+    let finish!: (response: { thread: Thread }) => void;
+    vi.mocked(guiApi.request).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const loading = controller.loadOlder();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    controller.showLatest();
+    remote.turns!.push({ id: 'burst', status: 'completed', items: Array.from({ length: 500 }, (_, index) =>
+      ({ id: 'new-' + index, type: 'agentMessage', text: String(index) })) });
+    finish({ thread: remote });
+    await loading;
+    expect(controller.snapshot().olderView).toBeUndefined();
+    expect(controller.snapshot().historyLoadingMore).toBe(false);
   } finally { controller.stop(); stream.close(); }
 });
 

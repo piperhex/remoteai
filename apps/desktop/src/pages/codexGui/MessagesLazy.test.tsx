@@ -96,14 +96,18 @@ it("mounts only ten rich messages, shows loading before the next batch, and neve
   expect(container.textContent).toContain('加载更新的消息');
 });
 
-it("resets a different conversation, retains same-conversation history, and cancels pending navigation work", async () => {
+it("retains each conversation's reading window and cancels pending navigation when hidden", async () => {
   const cached = conversation();
-  await render(cached); await older(); expect(count()).toBe(20);
-  await render(conversation("other")); await render(cached); expect(count()).toBe(10);
+  await render(cached);
+  const viewport = container.querySelector('[aria-label="对话消息"]')!;
+  Object.defineProperties(viewport, { scrollHeight: { value: 2_000 }, clientHeight: { value: 500 } });
+  await older(); expect(count()).toBe(20);
+  await render(conversation("other")); expect(count()).toBe(10);
+  await render(cached); expect(count()).toBe(20);
   await act(async () => button().click());
-  await render(cached, false); expect(frames.size).toBe(0);
-  await render(cached); expect(count()).toBe(10);
-  await older(); await render(cached, false); await render(cached); expect(count()).toBe(20);
+  await render(cached, false); await frame(); await frame();
+  await render(cached); expect(count()).toBe(20);
+  await older(); await render(cached, false); await render(cached); expect(count()).toBe(30);
 });
 
 it("loads only one batch for repeated upward wheels at the top without a scroll event", async () => {
@@ -137,7 +141,7 @@ it("ignores zoom, horizontal wheels, and scrolling inside nested output or away 
   output.style.overflowY = "auto";
   output.scrollTop = 100;
   await wheel(nested);
-  expect(frames.size).toBe(0);
+  await frame(); await frame();
   expect(count()).toBe(10);
   output.scrollTop = 0;
   await wheel(nested);

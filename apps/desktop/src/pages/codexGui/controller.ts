@@ -7,6 +7,8 @@ import { ConversationCache } from "./conversationCache";
 import { GuiThreadList } from "./threadList";
 import type { ThreadListQuery } from "../../../../../shared/remote-chat/client/threadListCache";
 import { ConversationHistory } from "./conversationHistory";
+import { ThreadScrollPositions } from "../../../../../shared/chat/threadScrollPosition";
+import type { GuiReadingPosition } from "./guiReadingPosition";
 import { sendCapacityRetry } from "./sendCapacityRetry";
 import { forkGuiConversation } from "./forkConversation";
 import { GuiMessageEditor } from "../../../../../shared/conversation/editMessage";
@@ -42,6 +44,7 @@ import { isTextDelta, StreamFrame } from '../../../../../shared/chat/streamFrame
 import { readGroupDirectoryPage } from '../../remoteChat/directoryGroups';
 
 export class GuiController {
+  readonly readingPositions = new ThreadScrollPositions<GuiReadingPosition>();
   readonly groups = createGuiGroups({ snapshot: () => this.state, patch: patch => this.patch(patch) });
   readonly queueJournal: QueueJournal;
   constructor(storage?: QueueStorage, cacheBytes?: number) {
@@ -156,6 +159,7 @@ export class GuiController {
   readonly projectActions = new GuiProjects({ getSnapshot: this.getSnapshot, patch: this.patch, report: this.report });
   readonly readState = new GuiReadState({ getSnapshot: this.getSnapshot, patch: this.patch });
   private history = new ConversationHistory({ getSnapshot: this.getSnapshot, patch: this.patch,
+    positions: this.readingPositions,
     markRead: id => this.readState.markRead(id), loaded: id => {
       void this.goals.load(id);
       if (!this.state.archived) void this.queue.flush(id);
@@ -553,6 +557,7 @@ export class GuiController {
   };
 
   private forgetThread(id: string) {
+    this.readingPositions.forget(id);
     this.threadList.remove(id);
     if (this.state.selected === id) ++this.selectionGeneration;
     this.flushStream();
@@ -590,6 +595,7 @@ export class GuiController {
     this.patch({ ...reduceEvent(this.state, { method: "connection/closed", params: {} }), error: "" });
   };
   dispose = () => {
+    this.readingPositions.clear();
     ++this.selectionGeneration;
     void watchConversation(this, null).catch(error => console.error('Could not release conversation subscription', error));
     this.flushStream();

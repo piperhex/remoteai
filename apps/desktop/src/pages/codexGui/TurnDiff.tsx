@@ -62,8 +62,8 @@ export function TurnDiff({ files, title, threadId, turnId, disabled, review }: {
     <button type="button" className={styles.undo} disabled={disabled || checking || busy || undone}
       aria-label={uiText("client.workspaceActions.undoChangesFromThisTurn.fc1ee9")}><span>{busy ? uiText("client.workspaceActions.undoing") : undone ? uiText("client.chat.reverted") : uiText("client.projectBrowser.undo")}</span><Undo2 size={16} /></button>
   </Popconfirm>;
-  return <>
+  return <div data-reading-id={`review:${turnId}`}>
     <DiffView files={files} title={title} review={review} status={undone ? uiText("client.chat.reverted") : undefined} undo={action} />
     {error && <p role="alert" className={styles.error}>{remoteErrorText(error)}</p>}
-  </>;
+  </div>;
 }

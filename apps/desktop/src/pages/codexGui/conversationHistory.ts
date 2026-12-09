@@ -4,6 +4,8 @@ import { pagedConversationSnapshot as conversation } from './conversationSnapsho
 import { trackProcessingApproval } from '../../../../../shared/conversation/processingApprovals';
 import type { GuiEvent, GuiState, Thread, Turn } from '../../../../../shared/conversation/types';
 import type { HistoryPage } from '../../../../../shared/remote-chat/historyPage';
+import type { ThreadScrollPositions } from '../../../../../shared/chat/threadScrollPosition';
+import { reconcileReadingPosition, type GuiReadingPosition } from './guiReadingPosition';
 
 interface HistoryResponse { thread: Thread; page?: HistoryPage }
 
@@ -12,6 +14,7 @@ interface HistoryHost {
   patch: (state: Partial<GuiState>) => void;
   markRead: (id: string) => void;
   loaded: (id: string) => void;
+  positions?: ThreadScrollPositions<GuiReadingPosition>;
 }
 
 /** Coordinate disk reads with live lifecycle events without retaining completed histories here. */
@@ -28,11 +31,17 @@ export class ConversationHistory {
 
   async select(id: string, current: () => boolean) {
     const before = this.host.getSnapshot().conversations[id];
+    const reading = this.host.positions?.get(id);
     const start = before?.historyPage?.start;
     const { thread, page } = await guiApi.request<HistoryResponse>({ operation: 'read', threadId: id,
       window: { start, deferProcesses: true } });
     const state = this.host.getSnapshot();
     if (!current()) return;
+    if (reading && reading === this.host.positions?.get(id)) {
+      const next = reconcileReadingPosition(thread, reading, page?.start);
+      if (!next) this.host.positions?.forget(id);
+      else if (next !== reading) this.host.positions?.remember(id, next);
+    }
     this.host.patch({ conversations: { ...state.conversations,
       [id]: { ...conversation(thread, state.conversations[id], before), historyPage: page } } });
     this.host.markRead(id);

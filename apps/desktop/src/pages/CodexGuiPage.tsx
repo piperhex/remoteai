@@ -241,7 +241,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
         <footer className="cli-gui-footer"><EngineSelector active={false} /></footer></> :
         <ConversationRetryProvider controller={controller} state={state}>
         <Messages value={current} selected={state.selected} active={conversationActive}
-          onLoadOlder={controller.loadOlderHistory}
+          positions={controller.readingPositions} onLoadOlder={controller.loadOlderHistory}
           retry={state.capacityRetry} onCancelRetry={() => controller.capacityRetry.cancel()}
           editCwd={state.selected ? state.projectOverrides[state.selected] : undefined}
           onEdit={controller.messageEditor.submit} editDisabled={!canEditMessage(state)}

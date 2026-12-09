@@ -53,6 +53,10 @@ const controller = new ChatController(events => ({ start() {
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as { operation?: string; threadId?: string; known?: HistoryVersion; archived?: boolean } | undefined;
     if (method === 'connect') return [] as T;
+    if (params.has('historyFixture') && ['list', 'read', 'resume', 'syncHistory'].includes(body?.operation ?? '')) {
+      const data = await fetch('/__thread_history__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+      return body?.operation === 'syncHistory' ? { ...historyDelta(data.thread, body.known), page: data.page } as T : data;
+    }
     if (runningThreads && body?.operation === 'conversationMetrics') return runningFixtureMetrics(body.threadId) as T;
     if (params.has('changeReview') && body?.operation === 'guiTaskReview') return demoTaskReview(body) as T;
     if (params.has('changeReview') && (body?.operation?.startsWith('guiGit') ||
