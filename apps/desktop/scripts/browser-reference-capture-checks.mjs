@@ -23,7 +23,7 @@ async function quoteTab(page, child, pid) {
   const quote = page.getByTestId('page-quote');
   const previous = await quote.count() ? await quote.getAttribute('data-tab-id') : null;
   await child.locator('#page-target').click({ button: 'right' });
-  expect((await readMenu(pid)).items[0]).toBe('引用');
+  expect((await readMenu(pid)).items[0]).toBe('引用网页');
   select(pid, 0);
   await expect(quote).toHaveAttribute('data-tab-id', /.+/);
   if (previous) await expect(quote).not.toHaveAttribute('data-tab-id', previous);

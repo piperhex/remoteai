@@ -49,7 +49,7 @@ export async function verifyPreservedMenus({ page, child, pid }) {
     const before = await open(child, selector, pid); probe(pid, 'dismiss');
     await page.evaluate(request => window.__TAURI_INTERNALS__.invoke('browser_annotation_menu', { request }), registration);
     const after = await open(child, selector, pid);
-    expect(after.items.slice(0, 3)).toEqual(['引用', '标注并引用', '']);
+    expect(after.items.slice(0, 3)).toEqual(['引用网页', '截图并标注网页', '']);
     expect(after.items.slice(3)).toEqual(before.items);
     expect(after.states.slice(3)).toEqual(before.states);
     probe(pid, 'dismiss');
@@ -93,7 +93,7 @@ export async function verifyNativeAnnotation({ page, child, pid, output, label, 
     await session.detach();
   } else await child.locator('#page-target').click({ button: 'right' });
   const menu = await readMenu(pid);
-  expect(menu.items.slice(0, 3)).toEqual(['引用', '标注并引用', '']);
+  expect(menu.items.slice(0, 3)).toEqual(['引用网页', '截图并标注网页', '']);
   probe(pid, 'read', `${output}/${label}-menu.png`);
   select(pid, 1);
   const editor = page.frameLocator('iframe[title="图片标注"]');
@@ -129,7 +129,7 @@ export async function verifyNativeAnnotation({ page, child, pid, output, label, 
   await page.screenshot({ path: `${output}/${label}-reference.png` });
   await page.getByRole('button', { name: '切换引用可用状态', exact: true }).click();
   const disabled = await open(child, '#page-target', pid);
-  expect(disabled.items[0]).toBe('引用');
+  expect(disabled.items[0]).toBe('引用网页');
   expect(disabled.states[0] & 3).not.toBe(0);
   probe(pid, 'read', `${output}/${label}-disabled.png`); probe(pid, 'dismiss');
   await page.getByRole('button', { name: '切换引用可用状态', exact: true }).click();

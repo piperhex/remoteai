@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { setupMarket } from './provider-market-support';
 import { longPress } from './project-browser-touch';
 
@@ -75,7 +76,7 @@ for (const mode of ['local', 'remote', 'web']) {
         await page.screenshot({ path: info.outputPath(`${label}-single-tab.png`) });
         await tabs.first().click({ button: 'right' });
         await expect(menu.getByRole('menuitem')).toHaveCount(5);
-        await expect(menu.getByRole('menuitem').last()).toHaveText('标注并引用');
+        await expect(menu.getByRole('menuitem').last()).toHaveText('截图并标注网页');
         for (const name of ['关闭右侧标签页', '关闭其他标签页']) {
           await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
         }
@@ -89,7 +90,7 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
         await expect(menu).toBeVisible();
         await page.screenshot({ path: info.outputPath(`${label}-context-menu.png`), animations: 'disabled' });
-        await expect(menu.getByRole('menuitem')).toHaveText(['关闭Ctrl+W', '关闭其他标签页', '关闭右侧标签页', '引用', '标注并引用']);
+        await expect(menu.getByRole('menuitem')).toHaveText(['关闭Ctrl+W', '关闭其他标签页', '关闭右侧标签页', '引用网页', '截图并标注网页']);
         await menu.getByRole('menuitem', { name: '关闭右侧标签页', exact: true }).click();
         await expect(tabs).toHaveCount(2);
         await expect(tabs.first()).toContainText('guide');
@@ -157,7 +158,7 @@ test('tab menus switch languages and keep their resources available offline', as
     { language: 'ja', menu: 'タブ操作', close: '他のタブを閉じる' },
     { language: 'ru', menu: 'Действия с вкладкой', close: 'Закрыть другие вкладки' },
     { language: 'unsupported', menu: 'Tab actions', close: 'Close other tabs' },
-  ];
+  ] as const;
   for (const locale of locales) {
     await page.goto(`/e2e/provider-market-harness.html?mode=local&browser=1&language=${locale.language}`);
     await page.locator('.provider-link').filter({ hasText: 'Market Gateway' }).click();
@@ -166,6 +167,11 @@ test('tab menus switch languages and keep their resources available offline', as
     const menu = page.getByRole('menu', { name: locale.menu, exact: true });
     await expect(menu.getByRole('menuitem')).toHaveCount(5);
     await expect(menu.getByRole('menuitem', { name: locale.close, exact: true })).toBeVisible();
+    const language = locale.language === 'unsupported' ? 'en' : locale.language;
+    const catalog = new URL(`../../../packages/i18n/src/catalogs/common/${language}/browserSettings.json`, import.meta.url);
+    const labels = JSON.parse(readFileSync(catalog, 'utf8')) as Record<string, string>;
+    await expect(menu.getByRole('menuitem').nth(-2)).toHaveText(labels['market.browserReferencePage']);
+    await expect(menu.getByRole('menuitem').last()).toHaveText(labels['market.browserAnnotateAndReference']);
     await expect(menu.getByRole('menuitem').last()).toHaveAttribute('aria-disabled', 'true');
     expect((await menu.boundingBox())!.width).toBeLessThanOrEqual(400);
     await page.screenshot({ path: info.outputPath(`provider-${locale.language}-offline-menu.png`) });

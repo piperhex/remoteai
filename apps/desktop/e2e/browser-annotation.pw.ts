@@ -23,7 +23,7 @@ for (const mode of ['local', 'remote', 'web']) {
         const tab = browser.getByRole('tab', { name: '项目交付', exact: true });
         await tab.click({ button: 'right' });
         const menu = page.getByRole('menu', { name: '标签页操作' });
-        const annotate = menu.getByRole('menuitem', { name: '标注并引用', exact: true });
+        const annotate = menu.getByRole('menuitem', { name: '截图并标注网页', exact: true });
         await expect(annotate).toBeEnabled();
         await page.keyboard.press('Escape');
         await expect(menu).toBeHidden();
