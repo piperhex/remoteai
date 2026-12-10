@@ -19,6 +19,19 @@ function setup() {
 }
 
 describe('mail search and paging', () => {
+  it('keeps folder totals with their account, including empty and uncounted folders', async () => {
+    const { client, store } = setup();
+    vi.mocked(client.folders).mockImplementation(async accountId => [
+      { id: 'INBOX', name: 'Inbox' },
+      { id: 'Drafts', name: 'Drafts', total: accountId === 'one' ? 0 : 17 },
+      { id: 'Archive', name: 'Archive' },
+    ]);
+    await store.refresh();
+    expect(store.snapshot().folders.map(folder => folder.total)).toEqual([55, 0, undefined]);
+    await store.selectAccount('two');
+    expect(store.snapshot().folders.map(folder => folder.total)).toEqual([55, 17, undefined]);
+  });
+
   it('preserves folder discovery if a search is submitted while opening an account', async () => {
     const { client, store } = setup();
     let finish!: () => void;
@@ -51,10 +64,12 @@ describe('mail search and paging', () => {
     const { store, messages } = setup();
     await store.refresh();
     expect(store.snapshot().total).toBe(55);
+    expect(store.snapshot().folders[0].total).toBe(55);
     messages.mockResolvedValueOnce(page('match', 2, 'second')).mockResolvedValueOnce({
       messages: [...page('match', 2).messages, ...page('last', 2).messages], next: '', total: 2,
     });
     await store.search(' quarterly ');
+    expect(store.snapshot().folders[0].total).toBe(55);
     await store.more();
     expect(messages).toHaveBeenLastCalledWith('one', 'INBOX', 'second', { query: 'quarterly' });
     expect(store.snapshot().messages.map(row => row.id)).toEqual(['match', 'last']);
