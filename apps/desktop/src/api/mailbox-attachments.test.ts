@@ -96,4 +96,23 @@ describe('mail attachments', () => {
     await store.openMessage(row);
     expect(detail).toHaveBeenCalledTimes(2);
   });
+  it.each([undefined, '<img alt="Workshop" src="https://example.test/workshop.png">'])(
+    'rechecks a cached plain alternative once when MIME selection improves', async html => {
+      const { features, store, detail } = setup();
+      const row = locateMail(summary, 'a', 'INBOX');
+      detail.mockResolvedValue({ ...message, body: '[image: Workshop]', attachments: [] });
+      await store.refresh();
+      await store.openMessage(row);
+      store.closeMessage();
+      features.templateLayout = true;
+      features.templateVersion = 3;
+      await store.refresh();
+      detail.mockResolvedValue({ ...message, html, templateLayout: !!html, templateVersion: 3, attachments: [] });
+      await store.openMessage(row);
+      await vi.waitFor(() => expect(store.snapshot().message?.templateVersion).toBe(3));
+      expect(store.snapshot().message?.html).toBe(html);
+      store.closeMessage();
+      await store.openMessage(row);
+      expect(detail).toHaveBeenCalledTimes(2);
+    });
 });
