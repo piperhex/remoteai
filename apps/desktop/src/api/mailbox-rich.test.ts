@@ -68,3 +68,18 @@ it('removes active and remotely loaded content, arbitrary styling and untrusted 
     '<form><input name="user"></form><style>p {color:red}</style>');
   expect(clean).toBe('<p>Text</p>Logo<a>Read</a>');
 });
+
+it('renders an image-only notification and preserves its link without enabling images in the editor', () => {
+  const source = '<table width="580" cellspacing="0"><tr><td width="290" align="center" style="background:#274052">' +
+    '<a href="https://example.test/open"><img width="160" src="//assets.example.test/banner.png"></a></td></tr></table>';
+  const article = document.createElement('article');
+  article.innerHTML = renderMailBody('Plain alternative', source);
+  const img = article.querySelector('img')!;
+  expect(img.src).toBe('https://assets.example.test/banner.png');
+  expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+  expect(img.closest('a')?.href).toBe('https://example.test/open');
+  expect(img.closest('td')?.style.backgroundColor).toBe('rgb(39, 64, 82)');
+  expect(img.closest('td')?.style.width).toBe('50%');
+  expect(img.closest('table')?.style.width).toBe('100%');
+  expect(sanitizeMailHtml(source)).not.toContain('<img');
+});

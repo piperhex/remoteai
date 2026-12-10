@@ -13,7 +13,7 @@ const draft: MailDraft = { to: 'to@example.test', subject: '', body: '', attachm
 ] };
 function setup() {
   const client = createMailboxClient(vi.fn());
-  const features = { search: true, richText: true, attachments: false };
+  const features = { search: true, richText: true, attachments: false, templateLayout: false };
   vi.spyOn(client, 'providers').mockImplementation(async () =>
     ({ providers: ['qq'], providerMethods: { qq: ['appPassword'] }, features: { ...features } }));
   vi.spyOn(client, 'accounts').mockResolvedValue([{ id: 'a', provider: 'qq', email: 'a@example.test' }]);
@@ -71,6 +71,26 @@ describe('mail attachments', () => {
     expect(detail).toHaveBeenCalledTimes(2);
     finish({ ...message, attachments: files });
     await vi.waitFor(() => expect(store.snapshot().message?.attachments).toEqual(files));
+    store.closeMessage();
+    await store.openMessage(row);
+    expect(detail).toHaveBeenCalledTimes(2);
+  });
+  it('keeps old HTML readable while refreshing its template and caches the restored images', async () => {
+    const { features, store, detail } = setup();
+    const row = locateMail(summary, 'a', 'INBOX');
+    detail.mockResolvedValueOnce({ ...message, attachments: [], html: '<p>Badge</p>' });
+    await store.refresh();
+    await store.openMessage(row);
+    store.closeMessage();
+    features.templateLayout = true;
+    await store.refresh();
+    let finish!: (updated: MailMessage) => void;
+    detail.mockReturnValueOnce(new Promise(done => { finish = done; }));
+    await store.openMessage(row);
+    expect(store.snapshot().message?.html).toBe('<p>Badge</p>');
+    const html = '<img src="https://assets.example.test/badge.png">';
+    finish({ ...message, html, templateLayout: true });
+    await vi.waitFor(() => expect(store.snapshot().message?.html).toBe(html));
     store.closeMessage();
     await store.openMessage(row);
     expect(detail).toHaveBeenCalledTimes(2);
