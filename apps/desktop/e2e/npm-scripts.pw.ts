@@ -32,7 +32,8 @@ for (const mode of ['local', 'remote', 'web']) {
     await expect(stop()).toBeVisible();
     await expect(stop().locator('svg')).toHaveCSS('fill', 'rgb(220, 69, 69)');
     const terminal = page.getByRole('region', { name: '终端', exact: true });
-    await expect(terminal.getByRole('tab', { name: 'npm run dev', exact: true })).toBeVisible();
+    const devTab = terminal.getByRole('tab', { name: 'npm run dev', exact: true });
+    await expect(devTab.locator('svg')).toHaveCSS('stroke', 'rgb(19, 115, 51)');
     await expect(terminal.locator('.xterm:visible')).toContainText('PS C:/project>');
     const bounds = (await terminal.boundingBox())!;
     expect(Math.round(bounds.y + bounds.height)).toBe(960);
@@ -48,9 +49,17 @@ for (const mode of ['local', 'remote', 'web']) {
     await expect(page.locator('body')).toHaveAttribute('data-terminal-closes', '2');
     await editor.getByRole('button', { name: '运行 build', exact: true }).click();
     await expect(editor.getByRole('button', { name: '停止 build', exact: true })).toBeVisible();
+    const buildTab = terminal.getByRole('tab', { name: 'npm run build', exact: true });
+    await expect(buildTab.locator('svg')).toHaveCSS('stroke', 'rgb(19, 115, 51)');
     await page.evaluate(() => window.dispatchEvent(new Event('npm-fixture-exit')));
     await expect(editor.getByRole('button', { name: '运行 build', exact: true })).toBeVisible();
+    await expect(buildTab.locator('svg')).toHaveCSS('stroke', 'rgb(102, 102, 102)');
+    await run().click();
+    await buildTab.click();
+    await expect(devTab.locator('svg')).toHaveCSS('stroke', 'rgb(19, 115, 51)');
+    await expect(buildTab.locator('svg')).toHaveCSS('stroke', 'rgb(102, 102, 102)');
     await page.screenshot({ path: info.outputPath(`npm-finished-${mode}.png`) });
+    await stop().click();
     await page.context().setOffline(true);
     for (const [language, label] of [['en', 'Run dev'], ['ja', 'dev を実行'], ['ru', 'Запустить dev'], ['zh', '运行 dev']]) {
       await page.evaluate(language => {
