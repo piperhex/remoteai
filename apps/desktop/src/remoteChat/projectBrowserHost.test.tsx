@@ -7,6 +7,7 @@ import { browserHost } from '../../../../shared/project-browser/views/browserHos
 import { downloadManager } from '../../../../shared/downloads/manager';
 import { fileApi } from '../../../../shared/conversation/fileApi';
 import { terminalDirectory } from '../../../../shared/project-browser/terminalDirectory';
+import { LocalProjectBrowser } from '../pages/codexGui/LocalProjectBrowser';
 
 const platform = vi.hoisted(() => ({ desktop: true }));
 vi.mock('../api/backend', () => ({
@@ -23,7 +24,6 @@ vi.mock('../../../../shared/project-browser/views/ProjectBrowserButton', () => (
 beforeEach(() => { vi.clearAllMocks(); });
 
 it('opens local folders and files in the system browser', async () => {
-  const { LocalProjectBrowser } = await import('../pages/codexGui/LocalProjectBrowser');
   const element = LocalProjectBrowser({ cwd: '/project', active: true, connected: true });
   const host = (element.props as { host: BrowserHost }).host;
   await host.open!({ name: 'folder', path: '/project/folder', directory: true });

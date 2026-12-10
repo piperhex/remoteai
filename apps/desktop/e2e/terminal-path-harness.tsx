@@ -14,6 +14,7 @@ import { terminalApi } from '../src/pages/codexGui/terminal/api';
 import { fileApi } from '../../../shared/conversation/fileApi';
 import { guiApi } from '../../../shared/conversation/api';
 import { RemoteTerminals } from './terminal-host';
+import { previewBrowserRequest, setPreviewFiles } from './browser-preview-fixture';
 import { setGuiLanguage } from '../../../shared/localization/uiText';
 import type { TerminalEvent } from '../../../shared/terminal/types';
 import '../src/styles.css';
@@ -29,6 +30,7 @@ localStorage.setItem('codex-switch:global-font-size', params.get('font') ?? '14'
 setGuiLanguage('zh');
 const cwd = 'F:/projects/remoteai/apps/desktop/src-tauri/target/release/bundle/msi';
 const names = ['Remote AI_2.4.5_x64_en-US.msi', 'LICENSE'];
+setPreviewFiles({ [names[0]]: btoa('test MSI') });
 const calls: object[] = [];
 const normalize = (path: string) => path.replace(/\\/g, '/').replace(/\/+$/, '');
 const sessions = new Map<string, (event: TerminalEvent) => void>();
@@ -40,10 +42,12 @@ terminalApi.open = async (path, _size, receive) => {
 terminalApi.write = async () => {};
 terminalApi.resize = async () => {};
 terminalApi.close = async id => { sessions.delete(id); };
+const perform = fileApi.perform;
 fileApi.perform = async (target, action) => {
+  if (action.type !== 'metadata') return perform(target, action);
   calls.push({ mode, path: target.path, action: action.type });
   const path = normalize(target.path);
-  if (action.type !== 'metadata' || (path !== cwd && !names.some(name => path === `${cwd}/${name}`))) {
+  if (path !== cwd && !names.some(name => path === `${cwd}/${name}`)) {
     throw new Error('Fixture path not found');
   }
   return { path, saved: false, metadata: { path, name: path.split('/').at(-1)!, directory: path === cwd, size: 10 } };
@@ -58,7 +62,7 @@ const request = async <T,>(input: object): Promise<T> => {
     return { directory: cwd, parent: null, truncated: false,
       entries: names.map(name => ({ name, path: `${cwd}/${name}`, directory: false })) } as T;
   }
-  throw new Error(`Unexpected fixture operation: ${body.operation}`);
+  return previewBrowserRequest<T>(body);
 };
 guiApi.request = request;
 const terminals = new RemoteTerminals();

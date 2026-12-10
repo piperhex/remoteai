@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { mockDesktopFileActions } from './mock-desktop-file-actions';
 
 async function openBrowser(page: Page, mode = 'local') {
   await page.goto(`/e2e/project-browser-harness.html?mode=${mode}`);
@@ -125,18 +126,7 @@ const installerBytes = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0, 1, 2, 3]);
 async function openInstaller(page: Page, mode: string, narrow = false) {
   await page.setViewportSize(narrow ? { width: 900, height: 760 } : { width: 1440, height: 960 });
   if (narrow) await page.addInitScript(() => localStorage.setItem('codex-switch:global-font-size', '20'));
-  if (mode !== 'web') await page.addInitScript(() => {
-    Object.assign(window, { isTauri: true, __TAURI_INTERNALS__: {
-      transformCallback: () => 1,
-      invoke: async (command: string, payload: { request?: { target: { path: string }; action: { type: string } } }) => {
-        if (command === 'codex_gui_file_applications') return [{ id: 'vscode', name: 'VS Code', kind: 'editor' }];
-        if (command === 'codex_gui_file_action' && payload.request) {
-          document.body.dataset.fileAction = JSON.stringify(payload.request);
-          return { path: payload.request.target.path, saved: false };
-        }
-      },
-    } });
-  });
+  if (mode !== 'web') await mockDesktopFileActions(page);
   const variant = narrow ? '&dark' : '';
   await page.goto(`/e2e/project-browser-harness.html?mode=${mode}${variant}${mode === 'web' ? '&webTools' : ''}`);
   if (mode === 'web') await page.getByRole('button', { name: '打开工具', exact: true }).click();
