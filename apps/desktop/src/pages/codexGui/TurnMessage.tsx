@@ -26,11 +26,11 @@ export { groupTurnItems } from "../../../../../shared/chat/turnGroups";
 
 export const TurnMessage = memo(function TurnMessage({ turn, running, active, followsInterruption = false,
   editableItemId, onEdit, onDelete, editDisabled, threadId, visibleItems = turn.items, onFork, forkDisabled,
-  retry, onCancelRetry, messageGroups, canUndoChanges = true }: {
+  retry, onCancelRetry, messageGroups, canUndoChanges = true, undoDisabled }: {
   turn: Turn; running: boolean; active: boolean; followsInterruption?: boolean;
   editableItemId?: string; onEdit?: SubmitMessageEdit; editDisabled?: boolean;
   onDelete?: () => Promise<boolean>;
-  threadId?: string; canUndoChanges?: boolean;
+  threadId?: string; canUndoChanges?: boolean; undoDisabled?: boolean;
   visibleItems?: Item[];
   messageGroups?: TurnMessageGroup[];
   onFork?: () => void; forkDisabled?: boolean;
@@ -79,6 +79,6 @@ export const TurnMessage = memo(function TurnMessage({ turn, running, active, fo
       && <TurnReviewNotice review={review} localFiles />}
     {showChanges && <TurnDiff files={files} title={turn.diff ? uiText("client.chat.changesThisTurn") : uiText("client.chat.fileChanges")}
       threadId={canUndoChanges && recordedEdits ? threadId : undefined} turnId={turn.id} review={review}
-      disabled={running || turn.status === "inProgress" || Boolean(editDisabled)} />}
+      disabled={running || turn.status === "inProgress" || Boolean(editDisabled || undoDisabled)} />}
   </div>;
 });

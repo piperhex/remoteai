@@ -1,5 +1,8 @@
 use super::*;
 
+#[path = "message_edit_running_tests.rs"]
+mod running;
+
 const PASTED_IMAGE: &str = "data:image/png;base64,iVBORw0KGgo=";
 
 #[test]

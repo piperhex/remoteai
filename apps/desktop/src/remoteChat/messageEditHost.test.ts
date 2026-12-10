@@ -59,3 +59,17 @@ it('uses host settings for a remote edit and preserves attachments in the reques
   expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({ operation: 'editMessage', text: 'edited',
     removedImageIndexes: [0], model: 'model', effort: 'high', access: 'read-only' }));
 });
+
+it('only accepts replacement of the running reply the remote client observed', async () => {
+  const active = structuredClone(source);
+  active.turns![0].status = 'inProgress';
+  const original = vi.mocked(guiApi.request).getMockImplementation()!;
+  vi.mocked(guiApi.request).mockImplementation(body =>
+    body.operation === 'read' ? Promise.resolve({ thread: active }) : original(body));
+  const operations = new ChatOperations();
+  const body = { ...request.body, operation: 'editMessage', text: 'replacement' };
+  expect((await operations.execute({ ...request, body })).error).toBeTruthy();
+  expect((await operations.execute({ ...request, id: 'edit-2', body: { ...body, interruptTurnId: 'last' } })).error)
+    .toBeUndefined();
+  expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({ ...body, interruptTurnId: 'last' }));
+});

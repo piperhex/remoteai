@@ -30,7 +30,7 @@ const initial: Thread = { id: 'thread', cwd: '', preview: '', updatedAt: 1, turn
   { id: 'first', status: 'completed', items: [{ id: 'old', type: 'userMessage',
     content: [{ type: 'text', text: '请保留这条消息。' }] },
   { id: 'old-reply', type: 'agentMessage', text: '之前的回复也会保留。' }] },
-  { id: 'last', status: 'completed', items: [{ id: 'user', type: 'userMessage',
+  { id: 'last', status: 'inProgress', items: [{ id: 'user', type: 'userMessage',
     content: [{ type: 'text', text: '请修改最后这条消息。' }] },
   { id: 'reply', type: 'agentMessage', text: '这条回复会随最后的消息一同删除。' }] },
 ] };
@@ -42,7 +42,7 @@ function Harness() {
   const change = async (target: MessageTarget | MessageEdit) => {
     setThread(previous => ({ ...previous, turns: previous.turns!.flatMap(turn => {
       if (turn.id !== target.turnId) return [turn];
-      return 'text' in target ? [{ ...turn, items: [{ ...turn.items[0],
+      return 'text' in target ? [{ ...turn, status: 'completed', items: [{ ...turn.items[0],
         content: [{ type: 'text', text: target.text }] }] }] : [];
     }) }));
     return true;

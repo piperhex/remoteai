@@ -29,6 +29,8 @@ export async function checkMessageEditing(page: Page, screenshot: string) {
   await page.getByText('请修改最后这条消息。', { exact: true }).hover();
   await edit.click();
   await input.fill('修改后的最后一条消息。');
+  await expect(page.getByRole('button', { name: '删除消息', exact: true })).toHaveCount(0);
+  await page.screenshot({ path: screenshot.replace('.png', '-running.png'), animations: 'disabled' });
   await input.press('End');
   await input.press('Shift+Enter');
   await page.keyboard.insertText('字');

@@ -183,9 +183,11 @@ function threadOperation(thread: Thread, input: Record<string, unknown>, link: D
   if (input.operation === 'editMessage') {
     const last = thread.turns?.at(-1);
     const user = last?.items.filter(item => item.type === 'userMessage').at(-1);
-    if (!last || last.id !== input.turnId || user?.id !== input.itemId || last.status === 'inProgress') {
+    if (!last || last.id !== input.turnId || user?.id !== input.itemId
+      || (last.status === 'inProgress' && input.interruptTurnId !== last.id)) {
       throw new Error('Cannot edit this demo message');
     }
+    if (last.status === 'inProgress') finish({ thread, turn: last, link }, 'interrupted');
     thread.turns!.pop();
     return { thread, turn: startTurn(thread, String(input.text), link) };
   }

@@ -24,7 +24,9 @@ async function changeRetainedMessage(body: Record<string, unknown>, threadId: st
   const state = controller.getSnapshot();
   const before = state.conversations[threadId];
   const last = lastUserMessage(before);
-  if (!canEditMessage({ ...state, selected: threadId, archived: false })
+  const action = body.operation === 'editMessage' ? 'editMessage' : 'delete';
+  if (!canEditMessage({ ...state, selected: threadId, archived: false }, action)
+    || (before?.activeTurn && before.activeTurn !== body.interruptTurnId)
     || !last || last.turnId !== body.turnId || last.item.id !== body.itemId || last.item.localEcho) {
     throw new Error('请等待当前操作完成，并刷新对话后重试。');
   }

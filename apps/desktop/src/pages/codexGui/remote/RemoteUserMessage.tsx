@@ -17,6 +17,7 @@ export function RemoteUserMessage({ item, turn, state, controller, active }: {
     <UserMessage item={item} startedAt={turn.startedAt}
       editDisabled={!active || !canEditRemoteMessage(state) || Boolean(item.localEcho)}
       onEdit={editable ? content => controller.messageEditor.submit({ ...target, ...content }) : undefined}
-      onDelete={editable ? () => controller.messageEditor.remove(target) : undefined} />
+      onDelete={editable && canEditRemoteMessage(state, 'delete')
+        ? () => controller.messageEditor.remove(target) : undefined} />
   </MessageEditContext.Provider>;
 }

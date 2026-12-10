@@ -91,7 +91,11 @@ impl Client {
         self.interrupt_exact(id, &turn_id).await
     }
 
-    pub(super) async fn interrupt_exact(&self, id: &str, turn_id: &str) -> Result<bool> {
+    pub(in crate::codex_gui) async fn interrupt_exact(
+        &self,
+        id: &str,
+        turn_id: &str,
+    ) -> Result<bool> {
         // A nonempty turn id is acknowledged only after the CLI has stopped that specific turn.
         match self
             .request_raw("turn/interrupt", json!({"threadId": id, "turnId": turn_id}))

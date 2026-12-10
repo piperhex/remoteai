@@ -145,7 +145,7 @@ it("reconciles a successful rollback and saves the draft when resending fails", 
   controller.dispose();
 });
 
-it("rejects stale messages, empty edits, active turns, and duplicate submissions", async () => {
+it("rejects stale messages, empty edits, and duplicate submissions", async () => {
   const controller = await setup();
   vi.mocked(guiApi.request).mockClear();
   expect(await controller.messageEditor.submit({ ...edit, itemId: "old-user" })).toBe(false);
@@ -166,4 +166,16 @@ it("rejects stale messages, empty edits, active turns, and duplicate submissions
   expect(await sending).toBe(true);
   expect(fresh.getSnapshot().selected).toBeNull();
   fresh.dispose();
+});
+
+it("can replace the running reply while keeping deletion disabled", async () => {
+  const controller = await setup();
+  receive({ method: "turn/started", params: { threadId: source.id,
+    turn: { ...source.turns![1], status: "inProgress" } } });
+  expect(await controller.messageEditor.remove(edit)).toBe(false);
+  expect(await controller.messageEditor.submit(edit)).toBe(true);
+  expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({
+    operation: "editMessage", ...edit, interruptTurnId: "last",
+  }));
+  controller.dispose();
 });

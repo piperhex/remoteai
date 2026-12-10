@@ -73,7 +73,17 @@ it.each<Partial<ChatState>>([
   { ready: false }, { sending: true }, { workspaceBusy: true }, { settingsBusy: true },
   { selectedArchived: true }, { historyOffline: true }, { compacting: 'thread' },
   { queue: { revision: 1, threads: { thread: [{ id: 'queued' } as never] } } },
-  { selected: { ...source, status: { type: 'active' } } },
 ])('blocks editing during unavailable states: %j', patch => {
   expect(canEditRemoteMessage({ ...state, ...patch })).toBe(false);
+});
+
+it('submits a replacement for the observed running turn while keeping deletion unavailable', async () => {
+  state.selected!.turns!.at(-1)!.status = 'inProgress';
+  state.selected!.status = { type: 'active' };
+  expect(await editor.remove(target)).toBe(false);
+  expect(request).not.toHaveBeenCalled();
+  expect(await editor.submit({ ...target, text: 'replace' })).toBe(true);
+  expect(request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    operation: 'editMessage', ...target, interruptTurnId: 'last',
+  }));
 });

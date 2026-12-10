@@ -28,6 +28,7 @@ pub(crate) struct EditRequest {
     thread_id: String,
     turn_id: String,
     item_id: String,
+    interrupt_turn_id: Option<String>,
     text: String,
     #[serde(default)]
     removed_image_indexes: Vec<usize>,
@@ -54,6 +55,7 @@ pub(super) async fn delete(client: &Client, target: DeleteRequest) -> Result<Gui
         thread_id: target.thread_id,
         turn_id: target.turn_id,
         item_id: target.item_id,
+        interrupt_turn_id: None,
         text: String::new(),
         removed_image_indexes: vec![],
         images: vec![],
@@ -129,6 +131,10 @@ fn editable_turn<'a>(thread: &'a Value, edit: &EditRequest) -> Result<&'a Value>
     {
         return Err(GuiError::InvalidRequest);
     }
+    target_turn(turns, edit)
+}
+
+fn target_turn<'a>(turns: &'a [Value], edit: &EditRequest) -> Result<&'a Value> {
     let (turn, item) = latest_message(turns).ok_or(GuiError::InvalidRequest)?;
     if turn["id"] != edit.turn_id || item["id"] != edit.item_id {
         return Err(GuiError::InvalidRequest);
@@ -137,7 +143,10 @@ fn editable_turn<'a>(thread: &'a Value, edit: &EditRequest) -> Result<&'a Value>
 }
 
 fn edited_input(thread: &Value, edit: &EditRequest) -> Result<Vec<Value>> {
-    let turn = editable_turn(thread, edit)?;
+    turn_input(editable_turn(thread, edit)?, edit)
+}
+
+fn turn_input(turn: &Value, edit: &EditRequest) -> Result<Vec<Value>> {
     let mut input = Vec::new();
     // Steering messages share a server turn. Replay its earlier user inputs in order.
     for message in turn["items"].as_array().ok_or(GuiError::InvalidRequest)? {
@@ -207,8 +216,16 @@ fn rewind_request(thread: &Value, edit: &EditRequest) -> Result<(&'static str, V
 pub(super) async fn submit(client: &Client, edit: EditRequest) -> Result<GuiResponse> {
     validate(&edit)?;
     let params = prepare(client, &edit).await?;
-    let mut data = replace_message(&edit, params, |method, params| {
-        client.request(method, params)
+    let mut data = replace_message(&edit, params, |method, params: Value| async move {
+        if method == "turn/interrupt" {
+            let thread = params["threadId"]
+                .as_str()
+                .ok_or(GuiError::InvalidRequest)?;
+            let turn = params["turnId"].as_str().ok_or(GuiError::InvalidRequest)?;
+            client.interrupt_exact(thread, turn).await?;
+            return Ok(json!({}));
+        }
+        client.request(method, params).await
     })
     .await?;
     workspaces::hide_project_paths(&mut data, &client.projectless_root);
@@ -309,6 +326,7 @@ where
     Fut: std::future::Future<Output = Result<Value>>,
 {
     let source = load_edit_history(edit, &params, &mut request).await?;
+    let source = stop_for_replacement(edit, source, &mut request).await?;
     // Retain stored attachments and append additions validated by the ordinary send path.
     let mut input = edited_input(&source["thread"], edit)?;
     if let Some(additions) = params["input"].as_array() {
@@ -329,6 +347,49 @@ where
         }
     }
     Ok(data)
+}
+
+async fn stop_for_replacement<F, Fut>(
+    edit: &EditRequest,
+    source: Value,
+    request: &mut F,
+) -> Result<Value>
+where
+    F: FnMut(&'static str, Value) -> Fut,
+    Fut: std::future::Future<Output = Result<Value>>,
+{
+    let Some(expected) = &edit.interrupt_turn_id else {
+        return Ok(source);
+    };
+    let thread = &source["thread"];
+    let turns = thread["turns"].as_array().ok_or(GuiError::InvalidRequest)?;
+    let last = turns.last().ok_or(GuiError::InvalidRequest)?;
+    if thread["id"] != edit.thread_id || last["id"] != *expected {
+        return Err(GuiError::InvalidRequest);
+    }
+    if last["status"] != "inProgress" {
+        return Ok(source);
+    }
+    // Reject stale targets and invalid attachment changes before stopping any work.
+    turn_input(target_turn(turns, edit)?, edit)?;
+    request(
+        "turn/interrupt",
+        json!({"threadId": edit.thread_id, "turnId": expected}),
+    )
+    .await?;
+    let fresh = request(
+        "thread/read",
+        json!({"threadId": edit.thread_id, "includeTurns": true}),
+    )
+    .await?;
+    let tail = fresh["thread"]["turns"]
+        .as_array()
+        .and_then(|turns| turns.last());
+    if fresh["thread"]["id"] != edit.thread_id || tail.is_none_or(|turn| turn["id"] != *expected) {
+        return Err(GuiError::InvalidRequest);
+    }
+    // The caller validates the latest user item and idle state again before rewinding.
+    Ok(fresh)
 }
 
 async fn rewind_history<F, Fut>(

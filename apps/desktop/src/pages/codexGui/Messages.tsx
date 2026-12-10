@@ -77,15 +77,16 @@ export function Messages({ value, selected, active = true, footer, pendingReques
             key={`${selected}:${turn.id}`} turn={turn} visibleItems={items}
             messageGroups={groups}
             threadId={value?.thread.id ?? selected ?? undefined} canUndoChanges={canUndoChanges}
+            undoDisabled={Boolean(value?.activeTurn)}
             retry={retry?.threadId === selected && retry.turnId === turn.id ? retry : undefined}
             onCancelRetry={onCancelRetry}
             onFork={onFork && selected ? () => { void onFork(selected, turn.id); } : undefined}
             forkDisabled={forkDisabled}
             editableItemId={last?.turnId === turn.id ? last.item.id : undefined}
-            editDisabled={editDisabled || Boolean(value?.activeTurn || pendingRequest || last?.item.localEcho)}
+            editDisabled={editDisabled || Boolean(pendingRequest || last?.item.localEcho)}
             onEdit={onEdit && selected && last ? (content) => onEdit({ threadId: selected,
               turnId: turn.id, itemId: last.item.id, ...content }) : undefined}
-            onDelete={onDelete && selected && last ? () => onDelete({ threadId: selected,
+            onDelete={onDelete && selected && last && !value?.activeTurn ? () => onDelete({ threadId: selected,
               turnId: turn.id, itemId: last.item.id }) : undefined}
             followsInterruption={followsInterruption}
             running={value?.activeTurn === turn.id} active={active} />)}
