@@ -2,6 +2,7 @@ import { useContext, useMemo, useState } from 'react';
 import { BrowserNavigationContext } from '../../../../../shared/browser/BrowserNavigationProvider';
 import { BrowserClientContext } from '../../../../../shared/file-preview/workspace/browserClient';
 import { randomUUID } from '../../../../../shared/crypto/randomUUID';
+import { useDesktopLayout } from '../../../../../shared/layout/useDesktopLayout';
 import { ComposeMail } from '../../../../../shared/mailbox/MailForms';
 import { mailtoDraft } from '../../../../../shared/mailbox/mailtoDraft';
 import { useMailbox } from '../../../../../shared/mailbox/useMailbox';
@@ -40,6 +41,7 @@ export function DesktopMailbox({ baseUrl, userId, client, onSignIn, onBack, onOp
   baseUrl?: string | null; userId?: string | null; onSignIn: () => void; onBack: () => void;
   onOpenBrowser: () => void;
 }) {
+  const desktop = useDesktopLayout();
   const browser = useContext(BrowserNavigationContext);
   const browserClient = useContext(BrowserClientContext);
   const scope = mailboxCacheScope(baseUrl, userId);
@@ -68,7 +70,7 @@ export function DesktopMailbox({ baseUrl, userId, client, onSignIn, onBack, onOp
     openMessageUrl={isDesktopApp ? openMailTab : undefined}
     downloadAttachment={(message, file) => enqueueMailAttachment(scope, message, file)} />;
   return <section className="mailbox-page" aria-label={t('client.mail.title')}>
-    <MailHeading title={t('client.mail.title')} back={onBack} />
+    {!desktop && <MailHeading title={t('client.mail.title')} back={onBack} />}
     <MailWelcome signedOut action={onSignIn} />
   </section>;
 }
