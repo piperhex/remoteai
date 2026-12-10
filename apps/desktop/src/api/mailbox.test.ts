@@ -63,6 +63,7 @@ describe('mailbox sessions', () => {
     let complete!: () => void;
     vi.mocked(client.send).mockReturnValue(new Promise(resolve => { complete = resolve; }));
     const pending = store.send('dest@example.test', 'Hi', 'Message', '<original@example.test>');
+    expect(await store.selectFolder('INBOX')).toBe(true);
     expect(await store.send('dest@example.test', 'Hi', 'Message')).toBe(false);
     complete();
     expect(await pending).toBe(true);
@@ -71,12 +72,55 @@ describe('mailbox sessions', () => {
       to: 'dest@example.test', subject: 'Hi', body: 'Message', inReplyTo: '<original@example.test>',
     });
   });
+  it('releases the submit action after a failed send without retrying it automatically', async () => {
+    const { client, store } = setup();
+    await store.refresh();
+    vi.mocked(client.send).mockRejectedValueOnce(Error('client.mail.sendFailed'));
+    expect(await store.send(account.email, 'Hi', 'Message')).toBe(false);
+    expect(store.snapshot()).toMatchObject({ sending: false, error: 'client.mail.sendFailed' });
+    expect(client.send).toHaveBeenCalledTimes(1);
+    expect(await store.send(account.email, 'Hi', 'Message')).toBe(true);
+  });
   it('protects mailbox credentials on remote connections', () => {
     expect(() => requireSecureMailServer('http://mail.example.test')).toThrow();
     expect(() => requireSecureMailServer('https://staff:pw@example.test')).toThrow();
     for (const origin of ['https://example.test', 'http://127.0.0.1:8080', 'http://[::1]']) {
       expect(() => requireSecureMailServer(origin)).not.toThrow();
     }
+  });
+  it('keeps the inbox usable while refreshing after delivery and ignores the superseded page', async () => {
+    const { client, store } = setup();
+    vi.mocked(client.folders).mockResolvedValue([{ id: 'INBOX', name: 'Inbox' }, { id: 'Sent', name: 'Sent' }]);
+    await store.refresh();
+    expect(await store.send(account.email, 'First', 'Message')).toBe(true);
+    let finish!: (value: ReturnType<typeof page>) => void;
+    vi.mocked(client.messages).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const refreshing = store.refreshMessages();
+    expect(client.accounts).toHaveBeenCalledTimes(1);
+    expect(client.folders).toHaveBeenCalledTimes(1);
+    expect(await store.openMessage(summary.id)).toBe(true);
+    expect(await store.send(account.email, 'Second', 'Another message')).toBe(true);
+    expect(await store.selectFolder('Sent')).toBe(true);
+    finish(page([dated('stale', 1)]));
+    expect(await refreshing).toBe(false);
+    expect(store.snapshot()).toMatchObject({ folderId: 'Sent', busy: false, message: null });
+    expect(store.snapshot().messages.map(row => row.id)).toEqual([summary.id]);
+  });
+  it('keeps the latest reader when an earlier message arrives last', async () => {
+    const { client, store } = setup();
+    const newer = dated('5.3', 3);
+    vi.mocked(client.messages).mockResolvedValue(page([summary, newer]));
+    await store.refresh();
+    let finish!: () => void;
+    vi.mocked(client.message).mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { finish = resolve; });
+      return { ...summary, body: 'First', replyTo: '' };
+    }).mockResolvedValueOnce({ ...newer, body: 'Second', replyTo: '' });
+    const pending = store.openMessage(summary.id);
+    expect(await store.openMessage(newer.id)).toBe(true);
+    finish();
+    expect(await pending).toBe(false);
+    expect(store.snapshot().message?.id).toBe(newer.id);
   });
 });
 
