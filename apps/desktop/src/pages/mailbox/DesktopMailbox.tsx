@@ -17,7 +17,7 @@ const openAuthorization = async (url: string) => {
   else window.open(url, '_blank', 'noopener,noreferrer');
 };
 
-function MailtoTab({ client, url }: { client: MailboxClient; url: string }) {
+function MailtoTab({ client, url, openUrl }: { client: MailboxClient; url: string; openUrl: (url: string) => Promise<void> }) {
   const mail = useMailbox(client, openAuthorization);
   const [sent, setSent] = useState(false);
   const draft = useMemo(() => mailtoDraft(url), [url]);
@@ -25,7 +25,7 @@ function MailtoTab({ client, url }: { client: MailboxClient; url: string }) {
     {mail.error && <p className="mail-feedback" role="alert">{t(mail.error)}</p>}
     {sent ? <p className="mail-feedback" role="status">{t('client.mail.sent')}</p> : mail.accounts.length
       ? <ComposeMail mail={mail} recipient={draft.to} initialSubject={draft.subject} initialBody={draft.body}
-          onSent={() => setSent(true)} />
+          openUrl={openUrl} handleAuxClick onSent={() => setSent(true)} />
       : <p className="mail-note">{t(mail.busy ? 'client.projectBrowser.loading' : 'client.mail.signIn')}</p>}
   </section>;
 }
@@ -45,7 +45,7 @@ export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack, onOpenBrowse
     if (!browser) throw new Error('Browser unavailable');
     if (url.startsWith('mailto:')) {
       browser.openResource({ url, key: url, title: t('client.mail.compose'),
-        render: () => <MailtoTab client={client} url={url} /> });
+        render: () => <MailtoTab client={client} url={url} openUrl={openMessageUrl} /> });
     } else browser.openWebsite(url, { resolved: true });
     onOpenBrowser();
   };
