@@ -26,7 +26,7 @@ pub(super) enum TerminalError {
 
 pub(super) type Result<T> = std::result::Result<T, TerminalError>;
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct TerminalSize {
     pub cols: u16,
@@ -84,6 +84,7 @@ pub(crate) struct TerminalInfo {
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub(crate) enum TerminalEvent {
+    Grid { size: TerminalSize },
     Output { data: Vec<u8> },
     Exit { code: Option<u32> },
     Error { message: String },

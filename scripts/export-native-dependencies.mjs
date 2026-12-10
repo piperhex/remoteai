@@ -18,7 +18,7 @@ const pending = new Set([
   'shared/localization/testLocale.ts', 'shared/project-browser/nativeEntry.tsx',
   'shared/lounge/nativeDocumentEntry.tsx', 'shared/file-preview/nativeHtmlPreparation.ts',
   'shared/remote-desktop/ime.ts', 'shared/chat/touchTextSelection.ts',
-  'shared/terminal/theme.ts', 'shared/terminal/webview.js', 'shared/terminal/webviewTouch.js',
+  'shared/terminal/theme.ts', 'shared/terminal/grid.ts', 'shared/terminal/webview.js', 'shared/terminal/webviewTouch.js',
 ]);
 const slash = value => value.replaceAll('\\', '/');
 const hash = value => createHash('sha256').update(value).digest('hex');

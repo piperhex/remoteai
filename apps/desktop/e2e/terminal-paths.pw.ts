@@ -1,13 +1,49 @@
 import { expect, test, type Page } from '@playwright/test';
 import { clickTerminalLink } from './terminal-link-actions';
+import type { TerminalEvent } from '../../../shared/terminal/types';
 
+interface PathHarness {
+  output: (text: string) => void;
+  emit: (event: TerminalEvent) => void;
+  calls: () => { mode: string; path?: string; directory?: string; action?: string }[];
+}
 declare global {
-  interface Window { terminalPathHarness: { output: (text: string) => void; calls: () => {
-    mode: string; path?: string; directory?: string; action?: string;
-  }[] } }
+  interface Window { terminalPathHarness: PathHarness }
 }
 const directory = 'F:/projects/remoteai/apps/desktop/src-tauri/target/release/bundle/msi';
 const file = `${directory}/Remote AI_2.4.5_x64_en-US.msi`;
+
+for (const mode of ['local', 'remote', 'web']) {
+  test(`${mode} opens the complete ConPTY build path during output and after exit`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 1280, height: 850 });
+    await page.goto(`e2e/terminal-path-harness.html?mode=${mode}`);
+    await page.getByRole('button', { name: '打开终端', exact: true }).click();
+    await expect(page.locator('.xterm-screen:visible')).toBeVisible();
+    await expect(page.getByRole('status')).toHaveCount(0);
+    await page.evaluate(() => {
+      const { emit, output } = window.terminalPathHarness;
+      emit({ type: 'grid', size: { cols: 42, rows: 12 } });
+      // At the bottom of the screen ConPTY revisits the last column and prints it again.
+      output('building\r\n'.repeat(15) + '    Finished 2 bundles at:\r\n        F:\\projects\\remoteai\\apps\\desktop\\\r\n');
+      output('\x1b[11;42H\\src-tauri\\target\\release\\bundle\\msi\\Remote\r\n\x1b[11;42He AI_2.4.5_x64_en-US.msi\r\n');
+    });
+    const region = page.locator('[role="tabpanel"]:visible').filter({ has: page.locator('.xterm-screen') });
+    await expect(region).toContainText('AI_2.4.5_x64_en-US');
+    await region.screenshot({ path: info.outputPath(`${mode}-build-live.png`) });
+    await clickTerminalLink(page, 'AI_2.4.5_x64_en-US');
+    await expect(page.locator('.pf-tree-heading:visible')).toContainText('msi');
+    const paths = () => page.evaluate(() => window.terminalPathHarness.calls()
+      .filter(call => call.path).map(call => call.path));
+    expect(await paths()).toEqual([file.replaceAll('/', '\\')]);
+    await closeFiles(page);
+    await page.evaluate(() => window.terminalPathHarness.emit({ type: 'exit', code: 0 }));
+    await expect(region.getByRole('status')).toBeVisible();
+    await region.screenshot({ path: info.outputPath(`${mode}-build-exited.png`) });
+    await clickTerminalLink(page, 'F:\\projects\\remoteai');
+    expect(await paths()).toEqual(Array(2).fill(file.replaceAll('/', '\\')));
+    await page.screenshot({ path: info.outputPath(`${mode}-build-directory.png`), animations: 'disabled' });
+  });
+}
 const output = async (page: Page, text: string) => {
   await expect(page.locator('.xterm-screen:visible')).toBeVisible();
   await page.evaluate(text => window.terminalPathHarness.output(`\r\n${text}\r\n`), text);

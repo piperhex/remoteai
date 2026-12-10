@@ -79,6 +79,10 @@ async fn local_hosted_and_peer_share_a_real_pty_and_independent_cursors() {
         .await
         .unwrap();
     assert!(output_text(&replay).contains("shared_pty_probe"));
+    assert_eq!(
+        replay["events"][0],
+        json!({"type":"grid","size":{"cols":80,"rows":24}})
+    );
     let peer = execute(app.handle(), owner.clone(), open()).await.unwrap();
     assert_eq!(
         local(app.handle().clone(), identity(), list())
@@ -152,6 +156,9 @@ async fn wait_for_text<R: tauri::Runtime>(
 #[test]
 fn output_survives_disconnect_and_retains_exit_with_bounded_history() {
     let output = Output::default();
+    assert!(output.push(TerminalEvent::Grid {
+        size: super::super::types::TerminalSize { cols: 42, rows: 35 }
+    }));
     assert!(output.push(TerminalEvent::Output {
         data: vec![65; 1024 * 1024]
     }));
@@ -159,8 +166,12 @@ fn output_survives_disconnect_and_retains_exit_with_bounded_history() {
     assert_eq!(first["truncated"], true);
     assert_eq!(first, output.read(Some(0)).unwrap());
     assert_eq!(
-        first["events"][0]["data"].as_array().unwrap().len(),
+        first["events"][1]["data"].as_array().unwrap().len(),
         32 * 1024
+    );
+    assert_eq!(
+        first["events"][0],
+        json!({"type":"grid","size":{"cols":42,"rows":35}})
     );
     let cursor = output.start_lease().unwrap();
     assert!(output.push(TerminalEvent::Exit { code: Some(0) }));

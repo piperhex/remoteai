@@ -63,9 +63,9 @@ const request = async <T,>(input: object): Promise<T> => {
 guiApi.request = request;
 const terminals = new RemoteTerminals();
 const client = createGuiToolsClient(request);
-Object.assign(window, { terminalPathHarness: { calls: () => calls, output: (text: string) => {
-  for (const receive of sessions.values()) receive({ type: 'output', data: [...new TextEncoder().encode(text)] });
-} } });
+const emit = (event: TerminalEvent) => { for (const receive of sessions.values()) receive(event); };
+Object.assign(window, { terminalPathHarness: { calls: () => calls, emit,
+  output: (text: string) => emit({ type: 'output', data: [...new TextEncoder().encode(text)] }) } });
 
 function Fixture() {
   const panel = useTerminalPanel(cwd);

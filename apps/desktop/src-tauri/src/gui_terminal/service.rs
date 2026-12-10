@@ -13,10 +13,33 @@ use std::{
 pub(super) type EventSink = Arc<dyn Fn(TerminalEvent) -> bool + Send + Sync>;
 
 struct Session {
-    master: Mutex<Box<dyn MasterPty + Send>>,
+    master: Mutex<Console>,
     writer: Mutex<Box<dyn Write + Send>>,
     child: Mutex<Box<dyn Child + Send + Sync>>,
     npm_script: bool,
+}
+
+struct Console {
+    pty: Box<dyn MasterPty + Send>,
+    size: TerminalSize,
+    sink: EventSink,
+}
+
+impl Console {
+    fn resize(&mut self, size: TerminalSize) -> Result<()> {
+        let dimensions = size.validate()?;
+        if self.size == size {
+            return Ok(());
+        }
+        // Publish before the resize can cause ConPTY to redraw using the new coordinates.
+        (self.sink)(TerminalEvent::Grid { size });
+        if self.pty.resize(dimensions).is_err() {
+            (self.sink)(TerminalEvent::Grid { size: self.size });
+            return Err(TerminalError::Io);
+        }
+        self.size = size;
+        Ok(())
+    }
 }
 
 impl Session {
@@ -80,13 +103,18 @@ impl TerminalState {
             .map_err(|_| TerminalError::Start)?;
         drop(pair.slave);
         let session = Arc::new(Session {
-            master: Mutex::new(pair.master),
+            master: Mutex::new(Console {
+                pty: pair.master,
+                size: request.size,
+                sink: sink.clone(),
+            }),
             writer: Mutex::new(writer),
             child: Mutex::new(child),
             npm_script: request.npm_script.is_some(),
         });
         let id = uuid::Uuid::new_v4().to_string();
         // Start draining before closing ConPTY on any failure: its close waits for the output pipe.
+        sink(TerminalEvent::Grid { size: request.size });
         let output = read_output(reader, sink.clone(), self.clone(), id.clone());
         if let Err(error) = self.insert(&id, session.clone()) {
             session.stop();
@@ -136,15 +164,12 @@ impl TerminalState {
                     .and_then(|()| writer.flush())
                     .map_err(|_| TerminalError::Io)
             }
-            TerminalRequest::Resize { id, size } => {
-                let size = size.validate()?;
-                self.get(&id)?
-                    .master
-                    .lock()
-                    .map_err(|_| TerminalError::Io)?
-                    .resize(size)
-                    .map_err(|_| TerminalError::Io)
-            }
+            TerminalRequest::Resize { id, size } => self
+                .get(&id)?
+                .master
+                .lock()
+                .map_err(|_| TerminalError::Io)?
+                .resize(size),
             TerminalRequest::Close { id } => self.close(&id),
         }
     }

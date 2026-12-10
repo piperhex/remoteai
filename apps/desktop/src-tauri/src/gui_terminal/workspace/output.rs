@@ -1,4 +1,4 @@
-use super::super::types::TerminalEvent;
+use super::super::types::{TerminalEvent, TerminalSize};
 use serde::Serialize;
 use std::{collections::VecDeque, sync::Mutex};
 
@@ -12,6 +12,7 @@ pub(super) struct Output(Mutex<History>);
 #[derive(Default)]
 struct History {
     events: VecDeque<(u64, TerminalEvent)>,
+    discarded_grid: Option<TerminalSize>,
     sequence: u64,
     delivered: u64,
     legacy: u64,
@@ -85,6 +86,11 @@ impl Output {
         let mut next = requested.max(start);
         let mut bytes = 0;
         let mut events = Vec::new();
+        if requested < start {
+            if let Some(size) = history.discarded_grid {
+                events.push(TerminalEvent::Grid { size });
+            }
+        }
         for (seq, event) in history.events.iter().filter(|(seq, _)| *seq > requested) {
             next = *seq;
             bytes += size(event);
@@ -130,6 +136,9 @@ impl History {
         while self.bytes > MAX_BYTES || self.events.len() > MAX_EVENTS {
             if let Some((_, event)) = self.events.pop_front() {
                 self.bytes -= size(&event);
+                if let TerminalEvent::Grid { size } = event {
+                    self.discarded_grid = Some(size);
+                }
             }
         }
     }
