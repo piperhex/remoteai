@@ -1,4 +1,5 @@
 //! Durable GUI outbox. SQLite serializes complete snapshots and rejects stale writers.
+use super::prompt::AttachmentKind;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, path::Path};
@@ -94,16 +95,6 @@ struct Attachment {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<String>,
-}
-#[derive(Deserialize, Serialize)]
-#[serde(rename_all = "camelCase")]
-enum AttachmentKind {
-    Ssh,
-    Coze,
-    File,
-    Folder,
-    Plugin,
-    Conversation,
 }
 
 fn identifier(value: &str) -> bool {
@@ -230,6 +221,43 @@ pub(crate) async fn codex_gui_queue_save(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn restores_an_attachment_only_computer_message_for_dispatch() {
+        use crate::codex_gui::protocol::GuiRequest;
+        use serde_json::json;
+
+        let attachment = json!({
+            "kind": "computer", "name": "Office PC", "path": "remote-computer://office-pc"
+        });
+        let message = json!({
+            "id": "message", "clientId": "web-request", "text": "", "images": [], "skills": [],
+            "attachments": [attachment], "model": "model", "effort": "high", "access": "read-only"
+        });
+        let snapshot = json!({"revision": 0, "threads": {"thread": [message]}});
+        let root = tempfile::tempdir().unwrap();
+        let mut connection = connect(root.path()).unwrap();
+        save(&mut connection, serde_json::from_value(snapshot).unwrap()).unwrap();
+        drop(connection);
+
+        let restored = read(&connect(root.path()).unwrap()).unwrap();
+        let messages = serde_json::to_value(&restored.threads["thread"]).unwrap();
+        assert_eq!(messages, json!([message]));
+        let batch = json!({"operation": "sendBatch", "threadId": "thread", "messages": messages});
+        let (method, params) = serde_json::from_value::<GuiRequest>(batch)
+            .unwrap()
+            .into_rpc()
+            .unwrap();
+        assert_eq!(method, "turn/start");
+        let mut display = json!({"type": "userMessage", "content": params["input"]});
+        crate::codex_gui::conversation_context::display(&mut display);
+        assert_eq!(
+            display["content"][1],
+            json!({
+                "type": "mention", "name": attachment["name"], "path": attachment["path"]
+            })
+        );
+    }
 
     #[test]
     fn preserves_remote_client_receipts_and_continuation_targets_after_reopening() {

@@ -319,15 +319,18 @@ it('does not leave a message waiting when an unseen PC turn completes during its
   expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({ operation: 'sendBatch' }));
 });
 
-it('preserves phone bytes, PC files and plugins for attachment-only queued and immediate sends', async () => {
+it('preserves attachments and computer references for queued and immediate sends without text', async () => {
   const attachments = [
     { kind: 'file', name: 'note.txt', path: '', data: 'aGVsbG8=' },
     { kind: 'file', name: 'photo.png', path: 'C:/project/photo.png' },
     { kind: 'plugin', name: 'GitHub', path: 'plugin://github@openai' },
+    { kind: 'computer', name: 'Office PC', path: 'remote-computer://office-pc' },
   ];
   await queue.request({ ...input, text: '', attachments });
   const id = queue.read().threads.phone[0].id;
-  expect(queue.read().threads.phone[0]).toMatchObject({ text: 'note.txt、photo.png、GitHub', attachmentCount: 3 });
+  expect(queue.read().threads.phone[0]).toMatchObject({
+    text: 'note.txt、photo.png、GitHub、Office PC', attachmentCount: 4,
+  });
   expect(JSON.stringify(queue.read())).not.toContain(attachments[0].data);
   expect(JSON.stringify(queue.read())).not.toContain(attachments[1].path);
   await queue.request({ operation: 'queueSendNow', threadId: 'phone', id });

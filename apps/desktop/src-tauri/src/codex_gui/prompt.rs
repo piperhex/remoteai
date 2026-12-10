@@ -3,7 +3,7 @@ use super::error::{GuiError, Result};
 use super::images::{self, MAX_IMAGES};
 use super::protocol::{directory, thread_params, AccessMode};
 use super::upload_policy::TransferMode;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 const MAX_PROMPT_BYTES: usize = 256_000;
 
@@ -25,7 +25,7 @@ pub(crate) struct PromptInput {
     pub(super) attachments: Vec<AttachmentInput>,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) enum AttachmentKind {
     Ssh,
