@@ -42,11 +42,11 @@ export function useProviderBrowser() {
   };
   const navigate = (id: string, url: string) => setTabs((current) => current.map((tab) =>
     tab.id === id ? navigateTab(tab, url) : tab));
-  const popup = (id: string, url: string) => {
+  const popup = (id: string, url: string, popupId?: string) => {
     const parent = tabs.find((tab) => tab.id === id);
     if (!parent) return;
     const next = navigateTab(createBrowserTab(), url);
-    addTab({ ...next, incognito: parent.incognito, title: new URL(url).hostname,
+    addTab({ ...next, id: popupId ?? next.id, url, incognito: parent.incognito, title: new URL(url).hostname,
       headers: { ...parent.headers }, headerOrigin: parent.headerOrigin });
   };
   const action = (id: string, action: BrowserAction) => {

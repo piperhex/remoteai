@@ -97,6 +97,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
                 address: url,
                 request: request_id,
                 destination: *destination,
+                popup_id: None,
             },
         )
         .await;

@@ -124,6 +124,7 @@ impl State {
 pub(super) struct OpenOptions<'a> {
     pub address: &'a str,
     pub request: &'a str,
+    pub popup_id: Option<uuid::Uuid>,
     pub destination: Option<crate::provider_browser::assistant::Target>,
 }
 
@@ -137,11 +138,16 @@ pub(super) async fn open_at(
         address,
         request,
         destination,
+        popup_id,
     } = options;
     if destination == Some(Target::Chrome) {
         return Err(Error::Invalid);
     }
-    let url = super::url(app, address)?;
+    let url = if popup_id.is_some() && address == "about:blank" {
+        url::Url::parse(address).map_err(|_| Error::Invalid)?
+    } else {
+        super::url(app, address)?
+    };
     let state = app.state::<State>();
     let _creation = state.creation.lock().await;
     if let Some(tab) = existing(&state, thread, request)? {
@@ -151,7 +157,7 @@ pub(super) async fn open_at(
         super::opened(app, thread, &tab);
         return Ok(json!({"tab":tab,"reused":true}));
     }
-    let id = uuid::Uuid::new_v4().to_string();
+    let id = popup_id.unwrap_or_else(uuid::Uuid::new_v4).to_string();
     let destination = match destination {
         Some(value) => value,
         None => tauri::async_runtime::spawn_blocking(assistant::load)
@@ -219,6 +225,17 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
             .map_err(|_| Error::Unavailable)?,
         None => builder,
     };
+    #[cfg(windows)]
+    let (builder, popup) = super::super::platform::popups::prepare(
+        &owner,
+        &label,
+        builder,
+        super::super::platform::popups::Profile {
+            mapping: mapping.clone(),
+            private: false,
+        },
+    )
+    .map_err(|_| Error::Unavailable)?;
     let bounds = super::parking::host_bounds();
     let view = owner
         .window()
@@ -234,9 +251,13 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
             false,
         )
         .map_err(|_| Error::Unavailable)?;
-        view.navigate(url).map_err(|_| Error::Unavailable)?;
         super::super::mappings::remember(&owner, &label, mapping.as_ref(), false)
-            .map_err(|_| Error::Unavailable)
+            .map_err(|_| Error::Unavailable)?;
+        #[cfg(windows)]
+        if let Some(popup) = popup {
+            return popup.attach(&view).map_err(|_| Error::Unavailable);
+        }
+        view.navigate(url).map_err(|_| Error::Unavailable)
     };
     let result = configure();
     if result.is_err() {

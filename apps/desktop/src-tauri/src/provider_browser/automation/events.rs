@@ -21,6 +21,17 @@ pub(super) fn listen(app: &AppHandle, thread: &str, id: &str) -> tauri::EventId 
 }
 
 fn handle_event(app: &AppHandle, thread: &str, id: &str, payload: Value) {
+    if payload["closeRequested"] == true {
+        if let Ok(tab) = app.state::<State>().get(thread, id) {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = super::close(&app, &tab).await {
+                    eprintln!("Browser popup close failed: {error}");
+                }
+            });
+        }
+        return;
+    }
     let page = payload.get("pageTitle").unwrap_or(&payload);
     if let Some(loading) = payload["loading"].as_bool() {
         loading_changed(app, thread, id, loading);
@@ -36,12 +47,14 @@ fn handle_event(app: &AppHandle, thread: &str, id: &str, payload: Value) {
             id.to_owned(),
             address.to_owned(),
         );
+        let popup_id = payload["popupId"]
+            .as_str()
+            .and_then(|id| uuid::Uuid::parse_str(id).ok());
         tauri::async_runtime::spawn(async move {
-            let destination = app
-                .state::<State>()
-                .get(&thread, &id)
-                .ok()
-                .map(|tab| tab.destination);
+            let Ok(opener) = app.state::<State>().get(&thread, &id) else {
+                return;
+            };
+            let destination = Some(opener.destination);
             if let Err(error) = registry::open_at(
                 &app,
                 &thread,
@@ -49,6 +62,7 @@ fn handle_event(app: &AppHandle, thread: &str, id: &str, payload: Value) {
                     address: &address,
                     request: &uuid::Uuid::new_v4().to_string(),
                     destination,
+                    popup_id,
                 },
             )
             .await

@@ -120,7 +120,7 @@ fn reopen(view: &Webview, binding: Binding) -> Result<()> {
     };
     let mapping = mappings::lookup(&owner, &url)?;
     view.close().map_err(|_| BrowserError::Unavailable)?;
-    let next = create(&owner, &request, &label, mapping.as_ref())?;
+    let (next, _) = create(&owner, &request, &label, mapping.as_ref())?;
     if !visible {
         next.hide().map_err(|_| BrowserError::Unavailable)?;
     }

@@ -121,7 +121,9 @@ fn validate_request(owner: &Webview, request: &BrowserRequest) -> Result<url::Ur
         .dev_url
         .as_ref()
         .map(|url| url.origin());
-    if !allowed_url(&url, dev_origin.as_ref()) || request.url.len() > MAX_BROWSER_URL_BYTES {
+    if (url.as_str() != "about:blank" && !allowed_url(&url, dev_origin.as_ref()))
+        || request.url.len() > MAX_BROWSER_URL_BYTES
+    {
         return Err(BrowserError::Invalid);
     }
     crate::models::market_page::validate_page_headers(&request.headers)
@@ -238,8 +240,7 @@ fn browser_builder(
     } else {
         builder
     };
-    // Windows handles popup events directly on the owning COM apartment; the handler only
-    // notifies the frontend, leaving creation of the new tab to the command worker.
+    // Windows attaches the configured child to the original WebView2 window request.
     #[cfg(not(windows))]
     let builder = popup_handler(owner, label, builder);
     user_agents::environment::builder(owner, builder, incognito)
@@ -278,12 +279,22 @@ fn create(
     request: &BrowserRequest,
     label: &str,
     mapping: Option<&mappings::BrowserMapping>,
-) -> Result<Webview> {
+) -> Result<(Webview, bool)> {
     let builder = browser_builder(owner, label, request.incognito)?;
     let builder = match mapping {
         Some(route) => route.builder(owner, builder, request.incognito)?,
         None => builder,
     };
+    #[cfg(windows)]
+    let (builder, popup) = platform::popups::prepare(
+        owner,
+        label,
+        builder,
+        platform::popups::Profile {
+            mapping: mapping.cloned(),
+            private: request.incognito,
+        },
+    )?;
     let bounds = request.bounds;
     let view = tab_windows::destination(owner, request.window_id)?
         .add_child(
@@ -292,19 +303,31 @@ fn create(
             LogicalSize::new(bounds.width, bounds.height),
         )
         .map_err(|_| BrowserError::Unavailable)?;
-    if let Err(error) = platform::configure(
+    let configured = platform::configure(
         &view,
         (&request.header_origin, &request.headers),
         mapping,
         request.incognito,
-    ) {
-        if let Err(close_error) = view.close() {
-            eprintln!("Provider browser cleanup failed: {close_error}");
+    )
+    .and_then(|()| {
+        mappings::remember(owner, label, mapping, request.incognito)?;
+        #[cfg(windows)]
+        if let Some(popup) = popup {
+            popup.attach(&view)?;
+            return Ok(true);
         }
-        return Err(error);
-    }
-    mappings::remember(owner, label, mapping, request.incognito)?;
-    Ok(view)
+        Ok(false)
+    });
+    let attached = match configured {
+        Ok(attached) => attached,
+        Err(error) => {
+            if let Err(close_error) = view.close() {
+                eprintln!("Provider browser cleanup failed: {close_error}");
+            }
+            return Err(error);
+        }
+    };
+    Ok((view, attached))
 }
 
 fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
@@ -333,7 +356,7 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
         }
     }
     let created = existing.is_none();
-    let view = match existing {
+    let (view, attached) = match existing {
         Some(view) => {
             // A first navigation can still be creating the child when the tab changes windows.
             let target = tab_windows::destination(owner, request.window_id)?;
@@ -341,11 +364,11 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
                 view.reparent(&target)
                     .map_err(|_| BrowserError::Unavailable)?;
             }
-            view
+            (view, false)
         }
         None => create(owner, &request, &label, mapping.as_ref())?,
     };
-    if created || request.navigate {
+    if !attached && (created || request.navigate) {
         view.navigate(url).map_err(|_| BrowserError::Unavailable)?;
     }
     let bounds = request.bounds;

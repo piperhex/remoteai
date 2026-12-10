@@ -3,7 +3,7 @@ use std::{collections::BTreeMap, sync::mpsc, time::Duration};
 use tauri::{Emitter, Manager};
 use webview2_com::{
     take_pwstr, ContainsFullScreenElementChangedEventHandler, Microsoft::Web::WebView2::Win32::*,
-    NewWindowRequestedEventHandler, SourceChangedEventHandler, WebResourceRequestedEventHandler,
+    SourceChangedEventHandler, WebResourceRequestedEventHandler,
 };
 use windows::core::{w, Interface, HSTRING, PWSTR};
 
@@ -31,7 +31,7 @@ pub(super) fn stop(view: &tauri::Webview) -> Result<()> {
 pub(super) fn configure_headers(
     view: &tauri::Webview,
     headers: (&str, &BTreeMap<String, String>),
-    mapped: bool,
+    mapping: Option<super::super::mappings::BrowserMapping>,
     incognito: bool,
 ) -> Result<()> {
     let origin = headers.0.to_string();
@@ -56,7 +56,12 @@ pub(super) fn configure_headers(
                         return Err(windows::Win32::Foundation::E_FAIL.into());
                     }
                 } else {
-                    super::super::certificates::install(&core, app.clone(), event.clone(), mapped)?;
+                    super::super::certificates::install(
+                        &core,
+                        app.clone(),
+                        event.clone(),
+                        mapping.is_some(),
+                    )?;
                 }
                 super::super::zoom::install(&view.controller(), app.clone(), event.clone())?;
                 super::super::downloads::windows::install(&core, app.clone())?;
@@ -74,7 +79,15 @@ pub(super) fn configure_headers(
                 )?;
                 install_source_changed(&core, app.clone(), event.clone())?;
                 install_fullscreen_changed(&core, app.clone(), event.clone())?;
-                install_popup(&core, app, event)?;
+                super::popups::install(
+                    &core,
+                    view.environment(),
+                    (app, event),
+                    super::popups::Profile {
+                        mapping,
+                        private: incognito,
+                    },
+                )?;
                 if !headers.is_empty() {
                     install(&core, origin, headers)?;
                 }
@@ -152,44 +165,6 @@ unsafe fn install_source_changed(
                 }
                 if let Err(error) = app.emit_to("main", &event, serde_json::json!({"url":source})) {
                     eprintln!("Provider browser address notification failed: {error}");
-                }
-                Ok(())
-            })),
-            &mut token,
-        )?;
-    }
-    Ok(())
-}
-
-unsafe fn install_popup(
-    view: &ICoreWebView2,
-    app: tauri::AppHandle,
-    event: String,
-) -> windows::core::Result<()> {
-    let origin = app.config().build.dev_url.as_ref().map(|url| url.origin());
-    // SAFETY: Registration and callback run on the WebView2 COM apartment. The handler owns its app
-    // handle and strings. Emitting schedules frontend work; it never creates another view inside COM.
-    unsafe {
-        let mut token = 0;
-        view.add_NewWindowRequested(
-            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
-                let Some(args) = args else {
-                    return Ok(());
-                };
-                args.SetHandled(true)?;
-                let mut uri = PWSTR::null();
-                args.Uri(&mut uri)?;
-                let uri = take_pwstr(uri);
-                if let Ok(url) = url::Url::parse(&uri) {
-                    if super::super::allowed_url(&url, origin.as_ref()) {
-                        if let Err(error) = app.emit_to(
-                            "main",
-                            &event,
-                            serde_json::json!({"url":uri, "popup":true}),
-                        ) {
-                            eprintln!("Provider browser tab notification failed: {error}");
-                        }
-                    }
                 }
                 Ok(())
             })),

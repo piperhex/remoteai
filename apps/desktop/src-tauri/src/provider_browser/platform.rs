@@ -2,6 +2,8 @@ use super::{BrowserError, Result};
 use std::collections::BTreeMap;
 
 #[cfg(windows)]
+pub(super) mod popups;
+#[cfg(windows)]
 mod windows;
 
 pub(super) fn stop(view: &tauri::Webview) -> Result<()> {
@@ -20,7 +22,7 @@ pub(super) fn configure(
 ) -> Result<()> {
     super::user_agents::tabs::bind(view, headers, _incognito)?;
     #[cfg(windows)]
-    windows::configure_headers(view, headers, _mapping.is_some(), _incognito)?;
+    windows::configure_headers(view, headers, _mapping.cloned(), _incognito)?;
     super::user_agents::configure_new(view)?;
     #[cfg(target_os = "macos")]
     if let Some(mapping) = _mapping {

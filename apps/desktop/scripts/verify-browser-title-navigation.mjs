@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { connectWebView2Page } from './testing/webview2-page.mjs';
 import { mkdir } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
@@ -47,14 +48,17 @@ async function verify(host, mode, origin) {
   const tabs = host.getByRole('tab');
   await expect(tabs.first()).toHaveAccessibleName(titles.list);
 
-  const engine = await chromium.connectOverCDP('http://127.0.0.1:9356');
+  const endpoint = 'http://127.0.0.1:9356';
+  let engine = await chromium.connectOverCDP(endpoint);
   try {
     const context = engine.contexts()[0];
     const list = context.pages().find(page => page.url() === `${origin}/list`);
     await list.getByRole('link', { name: '打开视频' }).click();
     const tab = tabs.nth(1);
     await expect(tab).toHaveAccessibleName(titles.video);
-    const video = context.pages().find(page => page.url() === `${origin}/video/BV-test?from=list`);
+    await engine.close();
+    const { connection, page: video } = await connectWebView2Page(endpoint, `${origin}/video/BV-test?from=list`);
+    engine = connection;
     const updated = `${origin}/video/BV-test?from=list&detail=1`;
     await verifyTitleDuringReplaceState(tab, video, address, updated);
     await expect(tabs.first()).toHaveAccessibleName(titles.list);

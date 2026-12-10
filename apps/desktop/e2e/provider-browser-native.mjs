@@ -1,4 +1,5 @@
 import { chromium, expect } from '@playwright/test';
+import { connectWebView2Page } from '../scripts/testing/webview2-page.mjs';
 const browser = await chromium.connectOverCDP('http://127.0.0.1:9319');
 const context = browser.contexts()[0];
 const page = context.pages().find(p => p.url().includes('provider-market-harness'));
@@ -27,11 +28,12 @@ async function checkNavigation() {
 async function checkPopup(child) {
   await child.getByRole('link', { name: '在新标签中打开', exact: true }).click();
   await expect(page.getByRole('tab')).toHaveCount(2);
-  await expect.poll(() => context.pages().some(p => p.url().includes(':1500/popup'))).toBe(true);
-  const popup = context.pages().find(p => p.url().includes(':1500/popup'));
-  await expect(popup.locator('#header')).toHaveText('market-value');
-  await popup.getByRole('link', { name: '跨站页面', exact: true }).click();
-  await expect(popup.locator('#header')).toHaveText('none');
+  const { connection, page: target } = await connectWebView2Page('http://127.0.0.1:9319', 'http://127.0.0.1:1500/popup');
+  try {
+    await expect(target.locator('#header')).toHaveText('market-value');
+    await target.getByRole('link', { name: '跨站页面', exact: true }).click();
+    await expect(target.locator('#header')).toHaveText('none');
+  } finally { await connection.close(); }
   console.log('popup tab and cross-origin header isolation verified');
   await page.getByRole('button', { name: '关闭 127.0.0.1', exact: true }).click();
   await expect(page.getByRole('tab')).toHaveCount(1);

@@ -8,6 +8,7 @@ import { NavigationBrowserHomeContext, NavigationBrowserSurface }
   from '../../../../../shared/browser/NavigationBrowserSurface';
 import { marketText } from '../../../../../shared/provider-market/i18n';
 import { createBrowserTab } from '../../../../../shared/provider-market/browserState';
+import { writeHostedWebApiKey } from '../../../../../shared/platform/hostedWebCredentials';
 import { ApplicationTypography } from '../../../../../shared/appearance/ApplicationTypography';
 import { saveGlobalFontSize } from '../../../../../shared/appearance/fontSize';
 import { setGuiLanguage } from '../../../../../shared/localization/uiText';
@@ -23,7 +24,7 @@ const external = 'https://example.test/documentation';
 const home = options.has('home');
 saveGlobalFontSize(Number(options.get('font')) || 14); setGuiLanguage(language);
 applyThemeMode(dark ? 'dark' : 'light');
-sessionStorage.setItem('codex-switch:hosted-web-api-key', 'fixture-key');
+writeHostedWebApiKey('fixture-key');
 
 function Fixture() {
   const browser = useWebsiteTabs();
