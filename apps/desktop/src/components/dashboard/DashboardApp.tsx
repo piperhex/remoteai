@@ -8,7 +8,7 @@ import zhCN from "antd/locale/zh_CN";
 import ruRU from "antd/locale/ru_RU";
 import jaJP from "antd/locale/ja_JP";
 import {
-  CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
+  ArrowLeft, CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
   Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
@@ -310,6 +310,8 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  const [browserFromMail, setBrowserFromMail] = useState(false);
+  useEffect(() => { if (page !== 'browser') setBrowserFromMail(false); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -1514,9 +1516,12 @@ export function DashboardApp() {
           )}
 
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
-          {page === 'mailbox' && <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])}
+          {(page === 'mailbox' || (page === 'browser' && browserFromMail)) &&
+            <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>
+            <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])}
             userId={cloud.state.authenticated ? cloud.state.userId : null} baseUrl={cloud.state.baseUrl}
-            onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')} />}
+            onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')}
+            onOpenBrowser={() => setBrowserFromMail(true)} /></div>}
           {page === "downloads" && <DownloadsPage auth={cloud.state} />}
           {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>
@@ -1531,8 +1536,11 @@ export function DashboardApp() {
             </Suspense>
           </RetainedView>
           <RetainedView active={page === "browser"}>
-            <BrowserPage onReferenced={() => setPage("codexGui")} language={language} active={page === "browser"} onClose={() => setPage("codexGui")}
-              sidebarToggle={sidebarToggle} tabBarHost={browserTabBarHost}
+            <BrowserPage onReferenced={() => setPage("codexGui")} language={language} active={page === "browser"}
+              onClose={() => setPage(browserFromMail ? 'mailbox' : 'codexGui')}
+              sidebarToggle={<>{sidebarToggle}{browserFromMail && <button type="button"
+                title={uiText('client.mail.back')} aria-label={uiText('client.mail.back')} onClick={() => setPage('mailbox')}>
+                <ArrowLeft size={17} /></button>}</>} tabBarHost={browserTabBarHost}
               detachedWindowControls={target => <WindowControls target={target} onError={notify} t={t} />}
               windowControls={page === "browser" && NATIVE_WINDOW_CONTROLS_ENABLED
                 && <WindowControls onError={notify} t={t} />}

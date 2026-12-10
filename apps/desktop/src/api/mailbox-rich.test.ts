@@ -2,8 +2,38 @@
 import { expect, it } from 'vitest';
 import { sanitizeMailHtml } from '../../../../shared/mailbox/richText';
 import { displayPlainMailBody } from '../../../../shared/mailbox/plainText';
+import { renderMailBody } from '../../../../shared/mailbox/messageBody';
+import { mailtoDraft } from '../../../../shared/mailbox/mailtoDraft';
 
 const layoutGap = '\n        \n\n    \n\n\n\n    \n\n';
+
+it('prefills an internal mailto draft without losing plus signs or treating its body as markup', () => {
+  expect(mailtoDraft('mailto:crew+east%40example.test?to=crew+west%40example.test&subject=A+B&body=%3Cb%3ENotes')).toEqual({
+    to: 'crew+east@example.test, crew+west@example.test', subject: 'A+B', body: '<b>Notes',
+  });
+});
+
+it('renders Markdown mail, including quoted replies, autolinks, and literal text inside code', () => {
+  const url = 'https://example.test/sky?night=4&zone=east';
+  const source = ['## Field notes', '', '> **Bright**', '', '- [Map](' + url + ')', '',
+    'First line', 'Second line', '<' + url + '>', '', '```', '<b>sample</b>', '```'].join('\r\n');
+  const article = document.createElement('article');
+  article.innerHTML = renderMailBody(source, ' <p></p> ');
+  expect(article.querySelector('h2')?.textContent).toBe('Field notes');
+  expect(article.querySelector('blockquote strong')?.textContent).toBe('Bright');
+  expect(article.querySelector('li a')?.textContent).toBe('Map');
+  expect(Array.from(article.querySelectorAll('a'), a => a.href)).toEqual([url, url]);
+  expect(article.querySelectorAll('p br')).toHaveLength(2);
+  expect(article.querySelector('pre code')?.textContent?.trim()).toBe('<b>sample</b>');
+  expect(renderMailBody(source, '<p>HTML **edition**</p>')).toBe('<p>HTML **edition**</p>');
+});
+
+it('keeps raw tags literal, remote images inert, and relative Markdown destinations inactive', () => {
+  const article = document.createElement('article');
+  article.innerHTML = renderMailBody('<b>Label</b> ![Sky map](https://example.test/map.png) [Open](/sky)');
+  expect(article.textContent).toContain('<b>Label</b> Sky map Open');
+  expect(article.querySelector('b, img, a[href]')).toBeNull();
+});
 
 it('reflows indented template prose across padded blank lines in cached plain mail', () => {
   const lines = ['The observatory will open its east dome for the evening workshop',
