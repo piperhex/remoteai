@@ -16,7 +16,7 @@ import { isDesktopApp, isHostedWebApp, invoke } from '../../../../../shared/plat
 const openWebMessage = async (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); };
 
 function MailtoTab({ client, url, openUrl }: { client: MailboxClient; url: string; openUrl: (url: string) => Promise<void> }) {
-  const mail = useMailbox(client, openUrl);
+  const mail = useMailbox(client, openUrl, undefined, false);
   const [sent, setSent] = useState(false);
   const draft = useMemo(() => mailtoDraft(url), [url]);
   return <section className="mailbox-page" aria-label={t('client.mail.compose')}>

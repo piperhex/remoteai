@@ -46,18 +46,23 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
     let segments: Vec<_> = route.split('/').collect();
     let list = matches!(segments.as_slice(), ["accounts", id, "messages"] if valid_id(id));
     let detail = matches!(segments.as_slice(), ["accounts", id, "messages", uid] if valid_id(id) && valid_id(uid));
+    let preview = matches!(segments.as_slice(), ["accounts", id, "messages", uid, "preview"]
+        if valid_id(id) && valid_id(uid));
+    let receipt = matches!(segments.as_slice(), ["accounts", id, "messages", uid, "read"]
+        if valid_id(id) && valid_id(uid));
     let all_providers = request.method == "GET" && route == "accounts" && query == "include=other";
     let attachment = is_attachment(&segments);
     if request.operation_id.is_some() && !attachment {
         return Err(INVALID.into());
     }
-    if !(query.is_empty() || list || detail || attachment || all_providers) {
+    if !(query.is_empty() || list || detail || preview || receipt || attachment || all_providers) {
         return Err(INVALID.into());
     }
     let method = match (request.method.as_str(), segments.as_slice()) {
         ("GET", ["accounts"] | ["providers"] | ["unread"]) => Method::GET,
         ("GET", ["accounts", id, "folders"]) if valid_id(id) => Method::GET,
-        ("GET", _) if list || detail || attachment => Method::GET,
+        ("GET", _) if list || detail || preview || attachment => Method::GET,
+        ("POST", _) if receipt => Method::POST,
         ("DELETE", ["accounts", id]) if valid_id(id) => Method::DELETE,
         ("POST", ["accounts"] | ["oauth", "start" | "finish"]) => Method::POST,
         ("POST", ["accounts", id, "send"]) if valid_id(id) => Method::POST,
@@ -227,6 +232,14 @@ mod tests {
             ),
             ("GET", "/accounts?include=other", true),
             ("GET", "/unread", true),
+            ("GET", "/accounts/u/messages/1.7/preview?folder=INBOX", true),
+            ("POST", "/accounts/u/messages/1.7/read?folder=INBOX", true),
+            ("GET", "/accounts/u/messages/1.7/read?folder=INBOX", false),
+            (
+                "POST",
+                "/accounts/u/messages/1.7/preview?folder=INBOX",
+                false,
+            ),
             ("POST", "/unread", false),
             ("POST", "/accounts?include=other", false),
             ("GET", "/accounts?include=unknown", false),
