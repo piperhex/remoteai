@@ -3,6 +3,62 @@ use std::time::Duration;
 use super::*;
 use tauri::AppHandle;
 
+#[test]
+fn main_can_update_tray_with_an_embedded_browser_tab() {
+    use serde_json::json;
+    use tauri::{
+        ipc::CallbackFn,
+        test::{assert_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY},
+        webview::{InvokeRequest, WebviewBuilder},
+        LogicalPosition, LogicalSize, WebviewWindowBuilder,
+    };
+
+    let app = mock_builder()
+        .invoke_handler(tauri::generate_handler![lounge_tray_update])
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let (events, mut incoming) = mpsc::unbounded_channel();
+    app.manage(TrayState {
+        events,
+        snapshot: watch::channel(Arc::new(Snapshot::default())).1,
+        has_messages: Arc::new(AtomicBool::new(false)),
+    });
+    let main = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    let tab = main
+        .as_ref()
+        .window()
+        .add_child(
+            WebviewBuilder::new("browser-tab", Default::default()),
+            LogicalPosition::new(0., 0.),
+            LogicalSize::new(100., 100.),
+        )
+        .unwrap();
+    let request = || InvokeRequest {
+        cmd: "lounge_tray_update".into(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: "http://tauri.localhost".parse().unwrap(),
+        body: json!({ "messages": { "messages": [{ "key": "unread", "senderId": "peer",
+            "sentAt": "2026-11-28T00:00:00Z", "text": "hello", "imageCount": 0 }],
+            "senders": { "peer": { "name": "Peer" } } } })
+        .into(),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.into(),
+    };
+    assert_ipc_response(&main, request(), Ok(()));
+    assert!(
+        matches!(incoming.try_recv(), Ok(Event::Update(value)) if value.messages[0].key == "unread")
+    );
+    assert_ipc_response(
+        &Box::new(tab),
+        request(),
+        Err("unexpected lounge tray caller"),
+    );
+    assert!(incoming.try_recv().is_err());
+}
+
 #[tauri::command]
 fn cloud_lounge_ticket() -> serde_json::Value {
     serde_json::json!({ "ticket": "tray-fixture" })
@@ -46,16 +102,34 @@ fn opening_tray_messages_consumes_only_the_selected_entry() {
     receiver.recv().unwrap().unwrap();
 }
 
+fn open_fixture_with_browser_tab(app: &AppHandle) -> tauri::Result<()> {
+    let blank = tauri::WebviewUrl::External("about:blank".parse().unwrap());
+    let main = crate::webview_windows::builder(app, "main", blank.clone())
+        .visible(false)
+        .build()?;
+    let tab =
+        crate::webview_windows::child_builder(app, "browser-tab", blank).disable_tauri_bridge();
+    main.as_ref()
+        .window()
+        .add_child(
+            tab,
+            tauri::LogicalPosition::new(0., 0.),
+            tauri::LogicalSize::new(100., 100.),
+        )?
+        .hide()?;
+    let url = app
+        .config()
+        .build
+        .dev_url
+        .as_ref()
+        .unwrap()
+        .join("e2e/lounge-tray-harness.html")
+        .unwrap();
+    main.navigate(url)
+}
+
 async fn exercise(app: &AppHandle) -> Result<(), String> {
-    // Exercise the normal controller, including the receipt path and WebView IPC, while hidden.
-    crate::webview_windows::builder(
-        app,
-        "main",
-        tauri::WebviewUrl::App("e2e/lounge-tray-harness.html".into()),
-    )
-    .visible(false)
-    .build()
-    .map_err(|error| error.to_string())?;
+    open_fixture_with_browser_tab(app).map_err(|error| error.to_string())?;
     let state = app.state::<TrayState>();
     wait_for_private_messages(&state).await?;
     eprintln!("both eligible tray messages arrived; click the older message first");

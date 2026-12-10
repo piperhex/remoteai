@@ -7,7 +7,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use tauri::{tray::TrayIcon, Manager, Rect, Runtime, WebviewWindow};
+use tauri::{tray::TrayIcon, Manager, Rect, Runtime, Webview};
 use tokio::sync::{mpsc, watch};
 
 mod icon;
@@ -106,13 +106,13 @@ pub(super) fn dismiss<R: Runtime>(tray: &TrayIcon<R>) {
 }
 
 fn caller<'a, R: Runtime>(
-    window: &'a WebviewWindow<R>,
+    webview: &'a Webview<R>,
     label: &str,
 ) -> Result<tauri::State<'a, TrayState>, &'static str> {
-    if window.label() != label {
+    if webview.label() != label {
         return Err("unexpected lounge tray caller");
     }
-    window
+    webview
         .try_state::<TrayState>()
         .ok_or("lounge tray unavailable")
 }
@@ -126,40 +126,40 @@ fn send(state: &TrayState, event: Event) -> Result<(), &'static str> {
 
 #[tauri::command]
 pub(crate) async fn lounge_tray_update<R: Runtime>(
-    window: WebviewWindow<R>,
+    webview: Webview<R>,
     messages: Messages,
 ) -> Result<(), &'static str> {
-    send(caller(&window, "main")?.inner(), Event::Update(messages))
+    send(caller(&webview, "main")?.inner(), Event::Update(messages))
 }
 
 #[tauri::command]
 pub(crate) async fn lounge_tray_snapshot<R: Runtime>(
-    window: WebviewWindow<R>,
+    webview: Webview<R>,
 ) -> Result<Snapshot, &'static str> {
-    let snapshot = caller(&window, LABEL)?.snapshot.borrow().clone();
+    let snapshot = caller(&webview, LABEL)?.snapshot.borrow().clone();
     Ok((*snapshot).clone())
 }
 
 #[tauri::command]
 pub(crate) async fn lounge_tray_present<R: Runtime>(
-    window: WebviewWindow<R>,
+    webview: Webview<R>,
     revision: u64,
     height: f64,
 ) -> Result<(), &'static str> {
     send(
-        caller(&window, LABEL)?.inner(),
+        caller(&webview, LABEL)?.inner(),
         Event::Ready { revision, height },
     )
 }
 
 #[tauri::command]
 pub(crate) async fn lounge_tray_activate<R: Runtime>(
-    window: WebviewWindow<R>,
+    webview: Webview<R>,
     revision: u64,
     action: Action,
 ) -> Result<(), &'static str> {
     send(
-        caller(&window, LABEL)?.inner(),
+        caller(&webview, LABEL)?.inner(),
         Event::Activate { revision, action },
     )
 }
