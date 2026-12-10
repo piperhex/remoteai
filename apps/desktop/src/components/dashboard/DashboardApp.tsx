@@ -12,7 +12,8 @@ import {
   Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
-import { DesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
+import { DesktopMailbox, useDesktopMailboxClient } from '../../pages/mailbox/DesktopMailbox';
+import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { findAndroidReleaseAsset } from "../../../../../shared/app-update/androidRelease";
 import {
   chooseAndExportDiagnosticLogs,
@@ -361,6 +362,8 @@ export function DashboardApp() {
   const thirdPartyAppIntegration = useThirdPartyAppIntegration(notify, t);
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
+  const mailbox = useDesktopMailboxClient(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
+  const mailUnread = useInboxUnread(mailbox?.inboxUnread);
   const [loungeMessageTarget, setLoungeMessageTarget] = useState<LoungeReply>();
   const openLoungeFromTray = useCallback((target?: LoungeReply) => {
     setLoungeMessageTarget(target);
@@ -1281,7 +1284,7 @@ export function DashboardApp() {
       onSystemPrompts={isAccountManagementPage(page) ? () => setPage("systemPrompts") : undefined}
       navigation={sidebarNavigationEnabled ? undefined : {
         page, onPageChange: setPage, downloadOwner,
-        loungeUnread: lounge.state.unread, loungeAvailable: cloud.state.authenticated }}>
+        mailUnread, loungeUnread: lounge.state.unread, loungeAvailable: cloud.state.authenticated }}>
       {sidebarNavigationEnabled && <>
         <button type="button" className="refresh-all" onClick={() => setPage("dreamSkin")}>
           <Palette size={15} /><span>{t("nav.dreamSkin")}</span>
@@ -1394,6 +1397,7 @@ export function DashboardApp() {
             <DashboardNavigation collapsed={navigationStyle.sidebarCollapsed} pinned={discoveryPins.pinned}
               downloadOwner={downloadOwner}
               loungeUnread={lounge.state.unread}
+              mailUnread={mailUnread}
               loungeAvailable={cloud.state.authenticated}
               onPageChange={setPage} page={page} t={t} variant="sidebar" />
           </aside>
@@ -1518,7 +1522,7 @@ export function DashboardApp() {
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
           {(page === 'mailbox' || (page === 'browser' && browserFromMail)) &&
             <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>
-            <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])}
+            <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])} client={mailbox}
             userId={cloud.state.authenticated ? cloud.state.userId : null} baseUrl={cloud.state.baseUrl}
             onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')}
             onOpenBrowser={() => setBrowserFromMail(true)} /></div>}

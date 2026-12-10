@@ -14,7 +14,7 @@ import type { Translate, TranslationKey } from "../../i18n";
 import { discoveryTools, isDiscoveryTool, type DiscoveryTool } from "../../pages/discovery/tools";
 import styles from "./DashboardNavigation.module.less";
 import { DownloadNavigationIcon } from "../../downloads/DownloadNavigationIcon";
-import { LoungeIcon } from "../../../../../shared/lounge/LoungeIcon";
+import { LoungeIcon, UnreadNavigationIcon } from "../../../../../shared/lounge/LoungeIcon";
 import { displayText } from "../../../../../shared/localization/messages";
 import { marketText } from "../../../../../shared/provider-market/i18n";
 import { guiLanguage } from "../../../../../shared/localization/uiText";
@@ -45,6 +45,7 @@ interface DashboardNavigationProps {
   collapsed?: boolean;
   downloadOwner?: string;
   loungeUnread?: number;
+  mailUnread?: number;
   loungeAvailable?: boolean;
   onPageChange: (page: DashboardPage) => void;
   page: DashboardPage;
@@ -85,6 +86,7 @@ export function DashboardNavigation({
   collapsed = false,
   downloadOwner,
   loungeUnread,
+  mailUnread = 0,
   loungeAvailable = false,
   onPageChange,
   page,
@@ -98,15 +100,19 @@ export function DashboardNavigation({
     const accountsActive = isAccountManagementPage(page) && item.page === "accounts";
     const withinDiscovery = item.page === "discovery" && isDiscoveryTool(page) && !pinned.includes(page);
     const selected = page === item.page || accountsActive || withinDiscovery;
+    const mailBadge = item.page === (variant === 'sidebar' && pinned.includes('mailbox') ? 'mailbox' : 'discovery')
+      ? mailUnread : 0;
     return (
       <button key={item.page} type="button" className={selected ? "selected" : ""}
         aria-current={withinDiscovery ? "location" : selected ? "page" : undefined}
-        aria-label={collapsed || item.page === "downloads" || item.page === "lounge" ? label : undefined}
+        aria-label={collapsed || mailBadge || item.page === "downloads" || item.page === "lounge" ? label : undefined}
+        aria-description={mailBadge > 0 ? String(mailBadge) : undefined}
         title={label}
         onClick={() => onPageChange(accountsActive ? page : item.page)}>
         {item.page === "downloads" && <DownloadNavigationIcon owner={downloadOwner} />}
         {item.page === "lounge" && <LoungeIcon unread={loungeUnread} />}
-        {item.page !== "downloads" && item.page !== "lounge" && <Icon size={19} />}
+        {mailBadge > 0 && <UnreadNavigationIcon unread={mailBadge}><Icon size={19} /></UnreadNavigationIcon>}
+        {!mailBadge && item.page !== "downloads" && item.page !== "lounge" && <Icon size={19} />}
         <span style={{ minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis' }}>{label}</span>
       </button>
     );

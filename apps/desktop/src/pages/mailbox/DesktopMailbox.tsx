@@ -28,7 +28,15 @@ function MailtoTab({ client, url, openUrl }: { client: MailboxClient; url: strin
   </section>;
 }
 
-export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack, onOpenBrowser }: {
+export function useDesktopMailboxClient(baseUrl?: string | null, userId?: string | null) {
+  return useMemo(() => baseUrl && userId ? createMailboxClient((path, method, body) => {
+    if (isHostedWebApp) requireSecureMailServer(window.location.origin);
+    return invoke('cloud_mailbox', { identity: { baseUrl, userId }, request: { path, method, body } });
+  }) : undefined, [baseUrl, userId]);
+}
+
+export function DesktopMailbox({ baseUrl, userId, client, onSignIn, onBack, onOpenBrowser }: {
+  client?: MailboxClient;
   baseUrl?: string | null; userId?: string | null; onSignIn: () => void; onBack: () => void;
   onOpenBrowser: () => void;
 }) {
@@ -36,12 +44,8 @@ export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack, onOpenBrowse
   const browserClient = useContext(BrowserClientContext);
   const scope = mailboxCacheScope(baseUrl, userId);
   const cache = useMemo(() => browserMailboxCache(scope), [scope]);
-  const client = useMemo(() => createMailboxClient((path, method, body) => {
-    if (isHostedWebApp) requireSecureMailServer(window.location.origin);
-    return invoke('cloud_mailbox', { identity: { baseUrl, userId }, request: { path, method, body } });
-  }), [baseUrl, userId]);
   const openMailTab = async (url: string) => {
-    if (!browser) throw new Error('Browser unavailable');
+    if (!browser || !client) throw new Error('Browser unavailable');
     if (url.startsWith('mailto:')) {
       browser.openResource({ url, key: url, title: t('client.mail.compose'),
         render: () => <MailtoTab client={client} url={url} openUrl={openMailTab} /> });
@@ -59,7 +63,7 @@ export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack, onOpenBrowse
     browser.openManaged(tab, browserClient);
     onOpenBrowser();
   };
-  if (baseUrl && userId) return <MailboxPage key={scope} client={client} cache={cache}
+  if (client) return <MailboxPage key={scope} client={client} cache={cache}
     onBack={onBack} openUrl={openWebMessage} openConnectionUrl={openConnectionUrl}
     openMessageUrl={isDesktopApp ? openMailTab : undefined}
     downloadAttachment={(message, file) => enqueueMailAttachment(scope, message, file)} />;

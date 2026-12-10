@@ -55,7 +55,7 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
         return Err(INVALID.into());
     }
     let method = match (request.method.as_str(), segments.as_slice()) {
-        ("GET", ["accounts"] | ["providers"]) => Method::GET,
+        ("GET", ["accounts"] | ["providers"] | ["unread"]) => Method::GET,
         ("GET", ["accounts", id, "folders"]) if valid_id(id) => Method::GET,
         ("GET", _) if list || detail || attachment => Method::GET,
         ("DELETE", ["accounts", id]) if valid_id(id) => Method::DELETE,
@@ -226,6 +226,8 @@ mod tests {
                 true,
             ),
             ("GET", "/accounts?include=other", true),
+            ("GET", "/unread", true),
+            ("POST", "/unread", false),
             ("POST", "/accounts?include=other", false),
             ("GET", "/accounts?include=unknown", false),
             ("GET", "/accounts/%2e%2e/folders", false),
