@@ -13,7 +13,7 @@ const draft: MailDraft = { to: 'to@example.test', subject: '', body: '', attachm
 ] };
 function setup() {
   const client = createMailboxClient(vi.fn());
-  const features = { search: true, richText: true, attachments: false, templateLayout: false };
+  const features = { search: true, richText: true, attachments: false, templateLayout: false, templateVersion: 1 };
   vi.spyOn(client, 'providers').mockImplementation(async () =>
     ({ providers: ['qq'], providerMethods: { qq: ['appPassword'] }, features: { ...features } }));
   vi.spyOn(client, 'accounts').mockResolvedValue([{ id: 'a', provider: 'qq', email: 'a@example.test' }]);
@@ -75,21 +75,22 @@ describe('mail attachments', () => {
     await store.openMessage(row);
     expect(detail).toHaveBeenCalledTimes(2);
   });
-  it('keeps old HTML readable while refreshing its template and caches the restored images', async () => {
+  it.each([false, true])('upgrades cached HTML including previously restored templates (%s)', async previousLayout => {
     const { features, store, detail } = setup();
     const row = locateMail(summary, 'a', 'INBOX');
-    detail.mockResolvedValueOnce({ ...message, attachments: [], html: '<p>Badge</p>' });
+    detail.mockResolvedValueOnce({ ...message, attachments: [], html: '<p>Badge</p>', templateLayout: previousLayout });
     await store.refresh();
     await store.openMessage(row);
     store.closeMessage();
     features.templateLayout = true;
+    features.templateVersion = 2;
     await store.refresh();
     let finish!: (updated: MailMessage) => void;
     detail.mockReturnValueOnce(new Promise(done => { finish = done; }));
     await store.openMessage(row);
     expect(store.snapshot().message?.html).toBe('<p>Badge</p>');
     const html = '<img src="https://assets.example.test/badge.png">';
-    finish({ ...message, html, templateLayout: true });
+    finish({ ...message, html, templateLayout: true, templateVersion: 2 });
     await vi.waitFor(() => expect(store.snapshot().message?.html).toBe(html));
     store.closeMessage();
     await store.openMessage(row);
