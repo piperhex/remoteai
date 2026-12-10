@@ -36,6 +36,7 @@ test('bundled native editor: offline assets, mobile search/fold/save and close g
   let snapshot: DocumentsSnapshot | undefined;
   const references: ProjectFile[] = [];
   const quotes: FileSelection[] = [];
+  const downloads: string[] = [];
   await page.exposeFunction('nativeBrowserRequest', async (raw: string) => {
     const message = JSON.parse(raw) as { type: string; snapshot?: DocumentsSnapshot; active?: boolean };
     if (message.type === 'ready') {
@@ -47,6 +48,7 @@ test('bundled native editor: offline assets, mobile search/fold/save and close g
     else {
       const reply = await handleBrowserRequest(raw, { client, cwd: browserRoot, connected: true,
         host: { copyPath: async () => {}, reference: async entry => { references.push(entry); },
+          download: async file => { downloads.push(file.path); return 'client.projectBrowser.addedToDownloads'; },
           quoteSelection: async selection => { quotes.push(selection); } } });
       if (reply) await emit(reply);
     }
@@ -56,6 +58,15 @@ test('bundled native editor: offline assets, mobile search/fold/save and close g
   });
   await page.route('**/native-browser.html', route => route.fulfill({ contentType: 'text/html', body: html }));
   await page.goto('/native-browser.html');
+  for (const name of ['archive.zip', 'huge.png']) {
+    await page.getByRole('treeitem', { name, exact: true }).click();
+    const card = page.getByRole('region', { name, exact: true });
+    await card.getByRole('button', { name: '下载', exact: true }).click();
+    await expect(card.getByRole('status')).toHaveText('已加入下载列表。');
+    await page.getByRole('button', { name: '关闭文件 ' + name, exact: true }).click();
+    await page.getByRole('button', { name: '返回文件列表', exact: true }).click();
+  }
+  expect(downloads).toEqual([`${browserRoot}/archive.zip`, `${browserRoot}/huge.png`]);
   const search = page.getByRole('searchbox', { name: '搜索文件或文件夹' });
   await search.fill('MAIN.TS');
   await expect(page.getByRole('treeitem', { name: 'main.ts', exact: true })).toContainText('src/main.ts');

@@ -17,6 +17,12 @@ test('mobile web SSH uses the file tree, tabs, touch menus and retained drafts',
   await page.getByRole('button', { name: '远程文件浏览', exact: true }).click();
   const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
   await expect(row('hello.txt')).toBeVisible();
+  await row('image.bin').tap();
+  const card = page.getByRole('region', { name: 'image.bin', exact: true });
+  await card.getByRole('button', { name: '下载', exact: true }).tap();
+  await expect(card.getByRole('status')).toContainText('已加入下载管理');
+  await page.screenshot({ path: info.outputPath('ssh-mobile-download.png'), animations: 'disabled' });
+  await page.getByRole('button', { name: '返回文件列表', exact: true }).tap();
   await row('中文目录').click();
   await expect(row('nested.txt')).toBeVisible();
   await page.getByRole('searchbox', { name: '搜索文件或文件夹' }).fill('nested');
