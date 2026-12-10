@@ -95,7 +95,7 @@ async function openAnnotationMenu(viewer, mode) {
 }
 
 async function verifyAnnotation({ viewer, menu, mode, label }) {
-  const annotate = menu.getByRole('button', { name: '截图并标注网页', exact: true });
+  const annotate = menu.getByRole('button', { name: '截图并标注', exact: true });
   await expect(annotate).toBeEnabled();
   await annotate.click();
   // This must stay in the application document, even when the menu lives in a native popup.

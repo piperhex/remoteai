@@ -76,7 +76,7 @@ for (const mode of ['local', 'remote', 'web']) {
         await page.screenshot({ path: info.outputPath(`${label}-single-tab.png`) });
         await tabs.first().click({ button: 'right' });
         await expect(menu.getByRole('menuitem')).toHaveCount(5);
-        await expect(menu.getByRole('menuitem').last()).toHaveText('截图并标注网页');
+        await expect(menu.getByRole('menuitem').last()).toHaveText('截图并标注');
         for (const name of ['关闭右侧标签页', '关闭其他标签页']) {
           await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveAttribute('aria-disabled', 'true');
         }
@@ -90,7 +90,7 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(tabs.nth(2)).toHaveAttribute('aria-selected', 'true');
         await expect(menu).toBeVisible();
         await page.screenshot({ path: info.outputPath(`${label}-context-menu.png`), animations: 'disabled' });
-        await expect(menu.getByRole('menuitem')).toHaveText(['关闭Ctrl+W', '关闭其他标签页', '关闭右侧标签页', '引用网页', '截图并标注网页']);
+        await expect(menu.getByRole('menuitem')).toHaveText(['关闭Ctrl+W', '关闭其他标签页', '关闭右侧标签页', '引用网页', '截图并标注']);
         await menu.getByRole('menuitem', { name: '关闭右侧标签页', exact: true }).click();
         await expect(tabs).toHaveCount(2);
         await expect(tabs.first()).toContainText('guide');

@@ -5,7 +5,7 @@ pub(crate) mod fixture;
 mod popup;
 mod position;
 mod touch;
-use crate::provider_browser::annotation::{self, Binding};
+use crate::provider_browser::annotation::{self, Binding, MenuAction};
 use tauri::{Emitter, Manager};
 use webview2_com::{
     AcceleratorKeyPressedEventHandler, ContextMenuRequestedEventHandler,
@@ -50,7 +50,7 @@ fn context_menu(
     args: &ICoreWebView2ContextMenuRequestedEventArgs,
     target: &(tauri::AppHandle, String),
     point: windows_sys::Win32::Foundation::POINT,
-) -> windows::core::Result<Option<(Binding, bool)>> {
+) -> windows::core::Result<Option<(Binding, MenuAction)>> {
     let Some(view) = target.0.get_webview(&target.1) else {
         return Ok(None);
     };
@@ -77,20 +77,35 @@ fn context_menu(
             .map_err(|error| eprintln!("Browser reference menu unavailable: {error}"))
             .ok()
         });
+        let text = selected_text(args);
+        let text_id = binding.as_ref().and_then(|binding| {
+            text.as_ref()?;
+            menu.prepend_item(
+                binding.selection_label.as_deref()?,
+                binding.can_reference,
+                false,
+            )
+            .ok()
+        });
         let selection = menu.show(owner.0, point)?;
         args.SetHandled(true)?;
         if selection == 0 {
             return Ok(None);
         }
+        if Some(selection) == text_id {
+            return Ok(binding
+                .zip(text)
+                .map(|(b, text)| (b, MenuAction::Selection(text))));
+        }
         if Some(selection) == reference_id {
             return Ok(binding
                 .filter(|binding| binding.can_reference)
-                .map(|b| (b, true)));
+                .map(|b| (b, MenuAction::Reference)));
         }
         if Some(selection) == annotation_id {
             return Ok(binding
                 .filter(|binding| binding.enabled)
-                .map(|b| (b, false)));
+                .map(|b| (b, MenuAction::Annotate)));
         }
         if Some(selection) == menu.inspect {
             let mut process = 0;
@@ -103,6 +118,22 @@ fn context_menu(
         }
     }
     Ok(None)
+}
+
+fn selected_text(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> Option<String> {
+    // Read the selection from the actual context target, including a selected run inside a child frame.
+    unsafe {
+        let target = args.ContextMenuTarget().ok()?;
+        let mut selected = windows::core::BOOL::default();
+        target.HasSelection(&mut selected).ok()?;
+        if !selected.as_bool() {
+            return None;
+        }
+        let mut raw = windows::core::PWSTR::null();
+        target.SelectionText(&mut raw).ok()?;
+        let text = webview2_com::take_pwstr(raw);
+        (!text.trim().is_empty()).then(|| text.chars().take(16_001).collect())
+    }
 }
 
 fn install_shortcuts(

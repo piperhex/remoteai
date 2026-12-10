@@ -6,7 +6,7 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { probe } from './browser-context-menu-checks.mjs';
 import { verifyReferenceCapture } from './browser-reference-capture-checks.mjs';
-import { closeFocusedTab, verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
+import { closeFocusedTab, readMenu, select, verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
 
 const executable = process.argv[2];
 const captureOnly = process.argv[4] === 'capture';
@@ -22,7 +22,7 @@ const server = createServer((request, response) => {
     #copy-target,input{user-select:text}
     #page-target{padding:20px;background:#235e4c;color:white}img{width:120px;height:80px}iframe{width:260px;height:70px}</style>
     <h2 id="page-target">项目交付 · ${request.url === '/second' ? '第二页' : '首页'}</h2>
-    <p id="copy-target">页面中的文字仍然可以选择和复制。</p>
+    <p><span id="copy-target">页面中的文字仍然可以选择和复制。</span></p>
     <p><a id="link-target" href="/second">下一页</a></p><p><input id="input-target" value="保留的输入内容"></p>
     <img id="image-target" alt="测试图片" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80'%3E%3Crect width='120' height='80' fill='%233a9473'/%3E%3C/svg%3E">
     <iframe src="/frame"></iframe></html>`);
@@ -71,6 +71,18 @@ try {
     `${kind}-browser-${id}`)).toBe(true);
     if (!captureOnly) {
       if (mode === 'local' && kind === 'provider') await verifyPreservedMenus({ page, child, pid: native.pid });
+      const selected = child.locator('#copy-target');
+      await selected.evaluate(element => {
+        const range = document.createRange(); range.selectNodeContents(element);
+        getSelection().removeAllRanges(); getSelection().addRange(range);
+      });
+      await selected.click({ button: 'right' });
+      expect((await readMenu(native.pid)).items.slice(0, 3)).toEqual(['引用选中文本', '引用网页', '截图并标注']);
+      probe(native.pid, 'read', `${output}/${label}-selection.png`);
+      select(native.pid, 0);
+      await expect(page.getByTestId('page-quote')).toHaveText(await selected.textContent());
+      await expect(page.getByTestId('page-quote')).not.toHaveAttribute('data-tab-id');
+      await child.evaluate(() => getSelection().removeAllRanges());
       await verifyNativeAnnotation({ page, child, pid: native.pid, output, label, touch: mode === 'remote' && kind === 'provider' });
     }
     if (kind === 'provider') {

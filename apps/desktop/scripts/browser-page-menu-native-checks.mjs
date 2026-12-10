@@ -49,9 +49,11 @@ export async function verifyPreservedMenus({ page, child, pid }) {
     const before = await open(child, selector, pid); probe(pid, 'dismiss');
     await page.evaluate(request => window.__TAURI_INTERNALS__.invoke('browser_annotation_menu', { request }), registration);
     const after = await open(child, selector, pid);
-    expect(after.items.slice(0, 3)).toEqual(['引用网页', '截图并标注网页', '']);
-    expect(after.items.slice(3)).toEqual(before.items);
-    expect(after.states.slice(3)).toEqual(before.states);
+    const prefix = ['引用网页', '截图并标注', ''];
+    if (after.items[0] === '引用选中文本') prefix.unshift('引用选中文本');
+    expect(after.items.slice(0, prefix.length)).toEqual(prefix);
+    expect(after.items.slice(prefix.length)).toEqual(before.items);
+    expect(after.states.slice(prefix.length)).toEqual(before.states);
     probe(pid, 'dismiss');
   }
   // Original navigation and reload commands still execute through WebView2's own command IDs.
@@ -78,6 +80,7 @@ export async function verifyPreservedMenus({ page, child, pid }) {
 
 export async function verifyNativeAnnotation({ page, child, pid, output, label, touch = false }) {
   probe(pid, 'prepare');
+  const references = Number(await page.getByTestId('references').textContent());
   const original = await child.evaluate(() => performance.timeOrigin);
   if (touch) {
     const geometry = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('context_menu_fixture',
@@ -93,7 +96,7 @@ export async function verifyNativeAnnotation({ page, child, pid, output, label, 
     await session.detach();
   } else await child.locator('#page-target').click({ button: 'right' });
   const menu = await readMenu(pid);
-  expect(menu.items.slice(0, 3)).toEqual(['引用网页', '截图并标注网页', '']);
+  expect(menu.items.slice(0, 3)).toEqual(['引用网页', '截图并标注', '']);
   probe(pid, 'read', `${output}/${label}-menu.png`);
   select(pid, 1);
   const editor = page.frameLocator('iframe[title="图片标注"]');
@@ -108,7 +111,7 @@ export async function verifyNativeAnnotation({ page, child, pid, output, label, 
   await editor.getByRole('button', { name: '完成', exact: true }).click();
   await expect(page.locator('[aria-label="图片附件"] img')).toHaveCount(1);
   await expect(page.getByRole('textbox', { name: '消息', exact: true })).toHaveValue('请查看标注的位置');
-  await expect(page.getByTestId('references')).toHaveText('1');
+  await expect(page.getByTestId('references')).toHaveText(String(references + 1));
   expect(await child.evaluate(() => performance.timeOrigin)).toBe(original);
   await page.screenshot({ path: `${output}/${label}-draft.png` });
   await child.locator('#input-target').fill('manual input');

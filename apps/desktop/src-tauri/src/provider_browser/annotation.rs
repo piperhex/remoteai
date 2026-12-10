@@ -15,6 +15,8 @@ pub(crate) struct Binding {
     #[serde(default)]
     pub reference_label: Option<String>,
     #[serde(default)]
+    pub selection_label: Option<String>,
+    #[serde(default)]
     #[cfg_attr(
         not(windows),
         expect(dead_code, reason = "Only the WebView2 menu reads this IPC field")
@@ -49,11 +51,14 @@ impl Request {
         if owner != "main"
             || self.binding.as_ref().is_some_and(|binding| {
                 binding.token != self.token
-                    || binding.reference_label.as_ref().is_some_and(|label| {
-                        label.is_empty()
-                            || label.len() > MAX_MENU_LABEL_BYTES
-                            || label.chars().any(char::is_control)
-                    })
+                    || [&binding.reference_label, &binding.selection_label]
+                        .into_iter()
+                        .flatten()
+                        .any(|label| {
+                            label.is_empty()
+                                || label.len() > MAX_MENU_LABEL_BYTES
+                                || label.chars().any(char::is_control)
+                        })
                     || binding.label.is_empty()
                     || binding.label.len() > MAX_MENU_LABEL_BYTES
                     || binding.label.chars().any(char::is_control)
@@ -112,20 +117,27 @@ pub(super) fn current(label: &str) -> Option<Binding> {
 }
 
 #[cfg(windows)]
-pub(super) fn notify(app: &tauri::AppHandle, label: &str, selection: (Binding, bool)) {
-    let (binding, reference) = selection;
-    if !(if reference {
-        binding.can_reference
-    } else {
-        binding.enabled
-    }) || current(label).is_none_or(|current| current.token != binding.token)
-    {
+pub(super) enum MenuAction {
+    Reference,
+    Selection(String),
+    Annotate,
+}
+
+#[cfg(windows)]
+pub(super) fn notify(app: &tauri::AppHandle, label: &str, selection: (Binding, MenuAction)) {
+    let (binding, action) = selection;
+    let (name, text, enabled) = match action {
+        MenuAction::Reference => ("reference", None, binding.can_reference),
+        MenuAction::Selection(text) => ("selection", Some(text), binding.can_reference),
+        MenuAction::Annotate => ("annotate", None, binding.enabled),
+    };
+    if !enabled || current(label).is_none_or(|current| current.token != binding.token) {
         return;
     }
     if let Err(error) = app.emit_to(
         "main",
         "browser-annotation-requested",
-        serde_json::json!({ "label": label, "token": binding.token, "action": if reference {"reference"} else {"annotate"} }),
+        serde_json::json!({ "label": label, "token": binding.token, "action": name, "text": text }),
     ) {
         eprintln!("Browser annotation request failed: {error}");
     }
@@ -162,6 +174,7 @@ mod tests {
                 token,
                 label: "menu".into(),
                 reference_label: None,
+                selection_label: None,
                 can_reference: false,
                 enabled: true,
             }),
@@ -185,6 +198,7 @@ mod tests {
                 token: new,
                 label: "menu".into(),
                 reference_label: None,
+                selection_label: None,
                 can_reference: false,
                 enabled: true,
             }),

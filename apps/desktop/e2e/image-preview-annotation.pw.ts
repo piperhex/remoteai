@@ -89,8 +89,8 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
     const editor = page.frameLocator('iframe[title="图片标注"]');
     const open = async () => {
       await settings.click();
-      await expect(menu.getByRole('button', { name: '截图并标注网页' })).toBeEnabled();
-      await menu.getByRole('button', { name: '截图并标注网页' }).click();
+      await expect(menu.getByRole('button', { name: '截图并标注' })).toBeEnabled();
+      await menu.getByRole('button', { name: '截图并标注' }).click();
       await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
     };
     await open();
@@ -105,12 +105,12 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
     const action = tabMenu.getByRole('menuitem').last();
     await tab.click({ button: 'right' });
     await expect(tabMenu.getByRole('menuitem')).toHaveCount(5);
-    await expect(action).toHaveText('截图并标注网页');
+    await expect(action).toHaveText('截图并标注');
     await expect(tab).toHaveAttribute(mobile ? 'aria-pressed' : 'aria-selected', 'false');
     await page.keyboard.press('Escape');
     await expect(tabMenu).toBeHidden();
     await longPress(page, tab, '标签页操作');
-    await expect(action).toHaveText('截图并标注网页');
+    await expect(action).toHaveText('截图并标注');
     await action.hover();
     await page.screenshot({ animations: 'disabled', path: info.outputPath(`${mode}-menu.png`) });
     await action.click();

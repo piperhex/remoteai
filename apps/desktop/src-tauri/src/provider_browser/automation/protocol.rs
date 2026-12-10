@@ -27,6 +27,7 @@ pub(crate) enum Action {
     },
     List,
     Snapshot,
+    SelectedText,
     Screenshot,
     Navigate {
         url: String,

@@ -49,6 +49,7 @@ async fn perform(owner: Webview, request: Request) -> Result<Value> {
         | Action::Type { .. }
         | Action::Select { .. }
         | Action::Scroll { .. }
+        | Action::SelectedText
         | Action::Snapshot
         | Action::Back
         | Action::Forward

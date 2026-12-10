@@ -10,8 +10,8 @@ for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true])
     await expect(preview).toBeVisible();
     await preview.click({ button: 'right' });
     const menu = page.getByRole('menu', { name: '标签页操作' });
-    await expect(menu.getByRole('menuitem')).toHaveText(['引用网页', '截图并标注网页', '复制图片', '下载图片']);
-    await menu.getByRole('menuitem', { name: '截图并标注网页', exact: true }).hover();
+    await expect(menu.getByRole('menuitem')).toHaveText(['引用网页', '截图并标注', '复制图片', '下载图片']);
+    await menu.getByRole('menuitem', { name: '截图并标注', exact: true }).hover();
     await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark-20px' : 'light-14px'}-menu.png`) });
     await menu.getByRole('menuitem', { name: '引用网页', exact: true }).click();
     await expect(page.getByTestId('page-quote')).toHaveAttribute('data-tab-id', /.+/);
@@ -29,7 +29,7 @@ for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true])
     await page.keyboard.press('Escape');
     await expect(menu).toBeHidden();
     await longPress(page, preview, '标签页操作');
-    await menu.getByRole('menuitem', { name: '截图并标注网页', exact: true }).click();
+    await menu.getByRole('menuitem', { name: '截图并标注', exact: true }).click();
     const editor = page.frameLocator('iframe[title="图片标注"]');
     await expect(editor.getByRole('button', { name: '完成', exact: true })).toBeEnabled();
     const box = (await editor.locator('canvas').boundingBox())!;
@@ -45,7 +45,7 @@ for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true])
     await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark-20px' : 'light-14px'}-draft.png`) });
     await page.getByRole('button', { name: '切换引用可用状态', exact: true }).click();
     await preview.click({ button: 'right' });
-    await expect(menu.getByRole('menuitem', { name: '截图并标注网页', exact: true })).toHaveAttribute('aria-disabled', 'true');
+    await expect(menu.getByRole('menuitem', { name: '截图并标注', exact: true })).toHaveAttribute('aria-disabled', 'true');
     const download = page.waitForEvent('download');
     await menu.getByRole('menuitem', { name: '下载图片', exact: true }).click();
     expect((await download).suggestedFilename()).toBe('image.png');
@@ -54,7 +54,7 @@ for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true])
     // Switching a draft while a menu is open must not send that menu's request into the new draft.
     await page.getByRole('button', { name: '切换草稿', exact: true }).evaluate(button => button.click());
     await expect(page.getByTestId('scope')).toHaveText('draft-b');
-    await menu.getByRole('menuitem', { name: '截图并标注网页', exact: true }).click();
+    await menu.getByRole('menuitem', { name: '截图并标注', exact: true }).click();
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(page.locator('iframe[title="图片标注"]')).toHaveCount(0);
     await expect(page.locator('[aria-label="图片附件"] img')).toHaveCount(0);
