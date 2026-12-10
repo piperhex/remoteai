@@ -1,5 +1,7 @@
 import { useContext, useMemo, useState } from 'react';
 import { BrowserNavigationContext } from '../../../../../shared/browser/BrowserNavigationProvider';
+import { BrowserClientContext } from '../../../../../shared/file-preview/workspace/browserClient';
+import { randomUUID } from '../../../../../shared/crypto/randomUUID';
 import { ComposeMail } from '../../../../../shared/mailbox/MailForms';
 import { mailtoDraft } from '../../../../../shared/mailbox/mailtoDraft';
 import { useMailbox } from '../../../../../shared/mailbox/useMailbox';
@@ -10,15 +12,11 @@ import { browserMailboxCache, mailboxCacheScope } from '../../../../../shared/ma
 import { MailboxPage } from '../../../../../shared/mailbox/MailboxPage';
 import { displayText as t } from '../../../../../shared/localization/messages';
 import { isDesktopApp, isHostedWebApp, invoke } from '../../../../../shared/platform/localBackend';
-import { openExternalUrl } from '../../../../../shared/platform/openExternalUrl';
 
-const openAuthorization = async (url: string) => {
-  if (isDesktopApp) await openExternalUrl(url);
-  else window.open(url, '_blank', 'noopener,noreferrer');
-};
+const openWebMessage = async (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); };
 
 function MailtoTab({ client, url, openUrl }: { client: MailboxClient; url: string; openUrl: (url: string) => Promise<void> }) {
-  const mail = useMailbox(client, openAuthorization);
+  const mail = useMailbox(client, openUrl);
   const [sent, setSent] = useState(false);
   const draft = useMemo(() => mailtoDraft(url), [url]);
   return <section className="mailbox-page" aria-label={t('client.mail.compose')}>
@@ -35,22 +33,35 @@ export function DesktopMailbox({ baseUrl, userId, onSignIn, onBack, onOpenBrowse
   onOpenBrowser: () => void;
 }) {
   const browser = useContext(BrowserNavigationContext);
+  const browserClient = useContext(BrowserClientContext);
   const scope = mailboxCacheScope(baseUrl, userId);
   const cache = useMemo(() => browserMailboxCache(scope), [scope]);
   const client = useMemo(() => createMailboxClient((path, method, body) => {
     if (isHostedWebApp) requireSecureMailServer(window.location.origin);
     return invoke('cloud_mailbox', { identity: { baseUrl, userId }, request: { path, method, body } });
   }), [baseUrl, userId]);
-  const openMessageUrl = async (url: string) => {
+  const openMailTab = async (url: string) => {
     if (!browser) throw new Error('Browser unavailable');
     if (url.startsWith('mailto:')) {
       browser.openResource({ url, key: url, title: t('client.mail.compose'),
-        render: () => <MailtoTab client={client} url={url} openUrl={openMessageUrl} /> });
+        render: () => <MailtoTab client={client} url={url} openUrl={openMailTab} /> });
     } else browser.openWebsite(url, { resolved: true });
     onOpenBrowser();
   };
+  const openConnectionUrl = async (url: string) => {
+    if (!isHostedWebApp) return openMailTab(url);
+    if (!browser) throw new Error('Browser unavailable');
+    // Hosted pages run third-party websites on the serving computer's built-in browser.
+    const requestId = randomUUID();
+    const { tab } = await browserClient.request({ threadId: `mailbox-${requestId}`,
+      command: { action: 'open', destination: 'standalone', url, requestId } });
+    if (!tab) throw new Error('Browser unavailable');
+    browser.openManaged(tab, browserClient);
+    onOpenBrowser();
+  };
   if (baseUrl && userId) return <MailboxPage key={scope} client={client} cache={cache}
-    onBack={onBack} openUrl={openAuthorization} openMessageUrl={isDesktopApp ? openMessageUrl : undefined}
+    onBack={onBack} openUrl={openWebMessage} openConnectionUrl={openConnectionUrl}
+    openMessageUrl={isDesktopApp ? openMailTab : undefined}
     downloadAttachment={(message, file) => enqueueMailAttachment(scope, message, file)} />;
   return <section className="mailbox-page" aria-label={t('client.mail.title')}>
     <MailHeading title={t('client.mail.title')} back={onBack} />

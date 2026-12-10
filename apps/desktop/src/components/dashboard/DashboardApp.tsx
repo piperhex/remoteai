@@ -1537,7 +1537,7 @@ export function DashboardApp() {
           </RetainedView>
           <RetainedView active={page === "browser"}>
             <BrowserPage onReferenced={() => setPage("codexGui")} language={language} active={page === "browser"}
-              onClose={() => setPage(browserFromMail ? 'mailbox' : 'codexGui')}
+              returnAtStart={browserFromMail} onClose={() => setPage(browserFromMail ? 'mailbox' : 'codexGui')}
               sidebarToggle={<>{sidebarToggle}{browserFromMail && <button type="button"
                 title={uiText('client.mail.back')} aria-label={uiText('client.mail.back')} onClick={() => setPage('mailbox')}>
                 <ArrowLeft size={17} /></button>}</>} tabBarHost={browserTabBarHost}
