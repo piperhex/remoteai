@@ -24,6 +24,7 @@ saveGlobalFontSize(remote ? 20 : 14);
 applyThemeMode(remote ? 'dark' : 'light');
 
 function DesktopHarness() {
+  const [listed, setListed] = useState(devices);
   const [page, setPage] = useState<DashboardPage>('codexGui');
   return <ApplicationTypography><ConfigProvider theme={{ token: { colorPrimary: DEFAULT_THEME_COLOR },
     algorithm: remote ? [theme.darkAlgorithm, theme.compactAlgorithm] : theme.compactAlgorithm }}>
@@ -35,7 +36,8 @@ function DesktopHarness() {
           t={(key, values) => translate('zh', key, values)} />
       </aside>
       <main style={{ display: 'flex', flexDirection: 'column', padding: 0 }}>
-        <RetainedView active={page === 'remoteDesktop'}><DesktopRemoteDesktopPage computers={computers} /></RetainedView>
+        <RetainedView active={page === 'remoteDesktop'}><DesktopRemoteDesktopPage computers={{ ...computers,
+          devices: listed, refresh: () => setListed(window.desktopComputers) }} /></RetainedView>
       </main>
     </div>
   </ConfigProvider></ApplicationTypography>;

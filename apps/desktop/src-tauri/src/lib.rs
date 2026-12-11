@@ -519,6 +519,7 @@ pub fn run() {
             remote_chat::gui_remote_ack,
             remote_chat::gui_remote_close,
             cloud::codex_gui_devices,
+            cloud::cloud_device_action,
             cloud::sync_port_mappings,
             cloud::cloud_ssh_profiles,
             cloud::cloud_mailbox,

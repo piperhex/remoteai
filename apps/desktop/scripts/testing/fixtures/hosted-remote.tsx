@@ -7,6 +7,7 @@ import { PortMappingsPage } from '../../../src/pages/portMappings/PortMappingsPa
 import { DesktopMappingSession } from '../../../src/pages/portMappings/DesktopMappingSession';
 import { MappingSessionsContext } from '../../../src/pages/portMappings/MappingSessions';
 import { RemoteDesktopPage } from '../../../../../shared/remote-desktop/views/RemoteDesktopPage';
+import { desktopDeviceActions } from '../../../src/remoteDesktop/deviceActions';
 import { GuiHostPicker } from '../../../../../shared/conversation/GuiHostPicker';
 import { NativeRtcMedia } from '../../../src/nativeRtc/media';
 import { nalUnits } from '../../../src/nativeRtc/h264';
@@ -51,6 +52,7 @@ function Fixture() {
         {page === 'portMappings' ? <MappingSessionsContext.Provider value={sessions}>
           <PortMappingsPage computers={directory} />
         </MappingSessionsContext.Provider> : <RemoteDesktopPage devices={devices} directory={directory}
+          actions={desktopDeviceActions(identity)}
           connect={() => { throw new Error('Fixture does not connect to real computers'); }} />}
         <section id="media-evidence" style={{ marginTop: 16 }}>
           <h2>HTTP media renderer · deterministic H.264 + Opus fixture</h2>

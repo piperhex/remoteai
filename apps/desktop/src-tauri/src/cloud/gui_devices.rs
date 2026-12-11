@@ -7,6 +7,8 @@ pub(crate) struct GuiDevice {
     pub(crate) device_id: String,
     pub(crate) name: String,
     pub(crate) platform: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    capabilities: Option<Vec<String>>,
     ip_address: Option<std::net::IpAddr>,
     pub(crate) online: bool,
 }
