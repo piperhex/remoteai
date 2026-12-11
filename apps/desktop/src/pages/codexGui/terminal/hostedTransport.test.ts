@@ -9,6 +9,7 @@ vi.mock('../../../../../../shared/platform/localBackend', () => ({ isHostedWebAp
 vi.mock('../../../../../../shared/platform/hostedChannel', () => ({ openHostedChannel: vi.fn() }));
 vi.mock('../../../api/sshProfiles', () => ({ desktopSshProfiles: {} }));
 vi.mock('@tauri-apps/api/core', () => ({
+  isTauri: () => false,
   invoke: () => { throw new Error('Native IPC must not be used by the hosted browser'); },
   Channel: class { constructor() { throw new Error('Native channel must not be used by the hosted browser'); } },
 }));
