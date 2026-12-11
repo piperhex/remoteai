@@ -64,7 +64,7 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
         ("GET", _) if list || detail || preview || attachment => Method::GET,
         ("POST", _) if receipt => Method::POST,
         ("DELETE", ["accounts", id]) if valid_id(id) => Method::DELETE,
-        ("POST", ["accounts"] | ["oauth", "start" | "finish"]) => Method::POST,
+        ("POST", ["accounts"] | ["settings"] | ["oauth", "start" | "finish"]) => Method::POST,
         ("POST", ["accounts", id, "send"]) if valid_id(id) => Method::POST,
         _ => return Err(INVALID.into()),
     };
@@ -232,6 +232,8 @@ mod tests {
             ),
             ("GET", "/accounts?include=other", true),
             ("GET", "/unread", true),
+            ("POST", "/settings", true),
+            ("GET", "/settings", false),
             ("GET", "/accounts/u/messages/1.7/preview?folder=INBOX", true),
             ("POST", "/accounts/u/messages/1.7/read?folder=INBOX", true),
             ("GET", "/accounts/u/messages/1.7/read?folder=INBOX", false),
