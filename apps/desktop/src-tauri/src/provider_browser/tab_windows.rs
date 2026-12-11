@@ -4,7 +4,7 @@ use tauri::{
 };
 use uuid::Uuid;
 
-const PREFIX: &str = "browser-tabs-";
+pub(super) const PREFIX: &str = "browser-tabs-";
 
 pub(crate) fn with_tab_windows<'a>(
     app: &AppHandle,

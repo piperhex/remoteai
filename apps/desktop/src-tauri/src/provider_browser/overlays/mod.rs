@@ -1,7 +1,8 @@
 //! A trusted, same-origin popup hosts React portals above native browser children.
 //! Web pages never receive the popup's opening ticket or application IPC access.
 use serde::Deserialize;
-use tauri::Webview;
+use tauri::{Manager, Webview};
+use uuid::Uuid;
 
 #[cfg(windows)]
 mod windows;
@@ -35,13 +36,27 @@ impl Placement {
     }
 }
 
-#[tauri::command]
-pub(crate) async fn browser_overlay_prepare(webview: Webview) -> Result<Option<String>, String> {
+fn owner(webview: Webview, window_id: Option<Uuid>) -> Result<Webview, String> {
     if webview.label() != "main" {
         return Err("market.invalid".into());
     }
+    let Some(id) = window_id else {
+        return Ok(webview);
+    };
+    webview
+        .app_handle()
+        .get_webview(&format!("{}{id}", super::tab_windows::PREFIX))
+        .ok_or_else(|| "market.browserFailed".into())
+}
+
+#[tauri::command]
+pub(crate) async fn browser_overlay_prepare(
+    webview: Webview,
+    window_id: Option<Uuid>,
+) -> Result<Option<String>, String> {
+    let _owner = owner(webview, window_id)?;
     #[cfg(windows)]
-    return windows::prepare(webview).await.map(Some);
+    return windows::prepare(_owner).await.map(Some);
     #[cfg(not(windows))]
     Ok(None)
 }
@@ -49,24 +64,27 @@ pub(crate) async fn browser_overlay_prepare(webview: Webview) -> Result<Option<S
 #[tauri::command]
 pub(crate) async fn browser_overlay_place(
     webview: Webview,
+    window_id: Option<Uuid>,
     placement: Placement,
 ) -> Result<(), String> {
-    if webview.label() != "main" || !placement.valid() {
+    if !placement.valid() {
         return Err("market.invalid".into());
     }
+    let _owner = owner(webview, window_id)?;
     #[cfg(windows)]
-    return windows::place(webview, placement).await;
+    return windows::place(_owner, placement).await;
     #[cfg(not(windows))]
     Ok(())
 }
 
 #[tauri::command]
-pub(crate) async fn browser_overlay_focus(webview: Webview) -> Result<(), String> {
-    if webview.label() != "main" {
-        return Err("market.invalid".into());
-    }
+pub(crate) async fn browser_overlay_focus(
+    webview: Webview,
+    window_id: Option<Uuid>,
+) -> Result<(), String> {
+    let _owner = owner(webview, window_id)?;
     #[cfg(windows)]
-    return windows::focus(webview).await;
+    return windows::focus(_owner).await;
     #[cfg(not(windows))]
     Ok(())
 }

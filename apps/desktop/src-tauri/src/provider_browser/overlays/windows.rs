@@ -1,5 +1,5 @@
 use super::Placement;
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::BTreeMap, rc::Rc};
 use webview2_com::{
     take_pwstr, CreateCoreWebView2ControllerCompletedHandler, Microsoft::Web::WebView2::Win32::*,
     NavigationStartingEventHandler, NewWindowRequestedEventHandler,
@@ -18,7 +18,7 @@ struct Host {
 
 thread_local! {
     // Every COM object and HWND is confined to Tauri's UI apartment.
-    static HOST: RefCell<Option<Rc<RefCell<Host>>>> = const { RefCell::new(None) };
+    static HOSTS: RefCell<BTreeMap<isize, Rc<RefCell<Host>>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 pub(super) async fn prepare(view: tauri::Webview) -> Result<String, String> {
@@ -43,7 +43,8 @@ fn install(
     environment: ICoreWebView2Environment,
     owner: HWND,
 ) -> windows::core::Result<String> {
-    if let Some(host) = HOST.with(|state| state.borrow().clone()) {
+    let key = owner.0 as isize;
+    if let Some(host) = HOSTS.with_borrow(|hosts| hosts.get(&key).cloned()) {
         return Ok(host.borrow().ticket.clone());
     }
     let ticket = format!(
@@ -85,7 +86,7 @@ fn install(
         )?;
         window::watch_owner(owner)?;
     }
-    HOST.with(|state| *state.borrow_mut() = Some(host));
+    HOSTS.with_borrow_mut(|hosts| hosts.insert(key, host));
     Ok(ticket)
 }
 
@@ -99,7 +100,8 @@ unsafe fn open(
     unsafe {
         let old = host.borrow_mut().popup.take();
         drop(old);
-        let popup = window::Popup::create(host.borrow().owner)?;
+        let owner = host.borrow().owner;
+        let popup = window::Popup::create(owner)?;
         let hwnd = popup.hwnd;
         let deferred = args.GetDeferral()?;
         let failed = deferred.clone();
@@ -224,9 +226,10 @@ async fn dispatch(
     view: tauri::Webview,
     action: impl FnOnce(&window::Popup) -> windows::core::Result<()> + Send + 'static,
 ) -> Result<(), String> {
+    let owner = view.window().hwnd().map_err(|_| "market.browserFailed")?.0 as isize;
     let (send, receive) = tokio::sync::oneshot::channel();
     view.with_webview(move |_| {
-        let result = with_popup(action);
+        let result = with_popup(HWND(owner as _), action);
         // Navigation can dispose the awaiting renderer.
         let _ = send.send(result.map_err(|error| {
             eprintln!("Browser popup placement failed: {error}");
@@ -240,9 +243,10 @@ async fn dispatch(
 }
 
 fn with_popup(
+    owner: HWND,
     action: impl FnOnce(&window::Popup) -> windows::core::Result<()>,
 ) -> windows::core::Result<()> {
-    let host = HOST.with(|state| state.borrow().clone());
+    let host = HOSTS.with_borrow(|hosts| hosts.get(&(owner.0 as isize)).cloned());
     if let Some(host) = host {
         // Copy the controller and handles before Win32 calls can re-enter the owner's window procedure.
         let view = host.borrow().popup.as_ref().map(window::Popup::view);
@@ -253,29 +257,29 @@ fn with_popup(
     Ok(())
 }
 
-pub(super) fn moved() {
-    if let Err(error) = with_popup(|popup| popup.align()) {
+pub(super) fn moved(owner: HWND) {
+    if let Err(error) = with_popup(owner, |popup| popup.align()) {
         eprintln!("Browser popup alignment failed: {error}");
     }
 }
 
-pub(super) fn destroyed() {
-    let host = HOST.with(|state| state.borrow_mut().take());
+pub(super) fn destroyed(owner: HWND) {
+    let host = HOSTS.with_borrow_mut(|hosts| hosts.remove(&(owner.0 as isize)));
     if let Some(host) = host {
         let popup = host.borrow_mut().popup.take();
         drop(popup);
     }
 }
 
-pub(super) fn focused() {
-    if let Err(error) = with_popup(|popup| popup.focus()) {
+pub(super) fn focused(owner: HWND) {
+    if let Err(error) = with_popup(owner, |popup| popup.focus()) {
         eprintln!("Browser popup focus failed: {error}");
     }
 }
 
-pub(super) fn remember_focus() {
+pub(super) fn remember_focus(owner: HWND) {
     // This callback only reads native focus; with_popup currently cannot fail on this path.
-    if let Err(error) = with_popup(|popup| {
+    if let Err(error) = with_popup(owner, |popup| {
         popup.remember_focus();
         Ok(())
     }) {

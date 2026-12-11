@@ -63,20 +63,22 @@ it('serializes native placement and clears its input region after the last menu 
   expect(failed).not.toHaveBeenCalled();
 });
 
-it('requests native keyboard focus only after the focused popup has a visible input region', async () => {
-  const popup = portalWindow();
+it('places and focuses the popup in the same detached window after its input region is visible', async () => {
+  const owner = portalWindow(), popup = portalWindow();
+  const windowId = crypto.randomUUID();
+  owner.document.documentElement.dataset.browserWindow = windowId;
   let frame: FrameRequestCallback | undefined;
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { frame = callback; return 1; });
-  vi.stubGlobal('cancelAnimationFrame', () => { frame = undefined; });
+  owner.requestAnimationFrame = callback => { frame = callback; return 1; };
+  owner.cancelAnimationFrame = () => { frame = undefined; };
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const menu = popup.document.createElement('button'); menu.setAttribute('data-browser-popup', '');
   setLayout(menu, 10, 20);
-  cleanup.push(trackPopupPlacement(popup, vi.fn()));
+  cleanup.push(trackPopupPlacement(popup, vi.fn(), owner));
   popup.document.body.append(menu); await Promise.resolve(); frame?.(0);
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(1));
-  expect(invoke.mock.calls[0][0]).toBe('browser_overlay_place');
+  expect(invoke).toHaveBeenCalledWith('browser_overlay_place', { windowId, placement: expect.any(Object) });
   menu.focus(); frame?.(0);
-  await vi.waitFor(() => expect(invoke).toHaveBeenLastCalledWith('browser_overlay_focus'));
+  await vi.waitFor(() => expect(invoke).toHaveBeenLastCalledWith('browser_overlay_focus', { windowId }));
   expect(invoke.mock.calls.map(([command]) => command)).toEqual(['browser_overlay_place', 'browser_overlay_focus']);
   // Native activation can blur and refocus the window without changing its active DOM element.
   menu.dispatchEvent(new FocusEvent('focusout', { bubbles: true }));
@@ -85,7 +87,7 @@ it('requests native keyboard focus only after the focused popup has a visible in
   expect(invoke).toHaveBeenCalledTimes(2);
   menu.blur(); menu.focus(); frame?.(0);
   await vi.waitFor(() => expect(invoke).toHaveBeenCalledTimes(3));
-  expect(invoke).toHaveBeenLastCalledWith('browser_overlay_focus');
+  expect(invoke).toHaveBeenLastCalledWith('browser_overlay_focus', { windowId });
 });
 
 it('keeps the complete menu region throughout zero-scale preparation and zoom animation', () => {

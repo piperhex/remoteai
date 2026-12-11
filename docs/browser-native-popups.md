@@ -7,8 +7,9 @@ including the conversation browser sidebar, share the same components. Web keeps
 Other desktop platforms and Windows initialization failures retain the existing preview fallback.
 Unrelated application dialogs outside the browser provider still use the existing native-surface policy.
 
-The trusted main renderer requests a random opening ticket and opens its same-origin `about:blank`
-document. `NewWindowRequested` attaches a controller created from the main controller's environment,
+The trusted main renderer requests a random opening ticket for the browser's current window. The main
+window and each detached tab window open their own same-origin `about:blank` popup.
+`NewWindowRequested` attaches a controller created from that window's WebView2 environment,
 which is required for a usable opener relationship. React portals preserve the owner's contexts,
 callbacks and stores. The popup has no injected Tauri bridge and needs no additional capability label.
 Native commands accept only the main renderer. Popup navigation and nested windows are restricted.
@@ -51,6 +52,9 @@ Checks cover local/remote, light 14 px/wide and dark 20 px/narrow, nested settin
 bookmark editing/right-click/long-press, address navigation and password typing/fill/Escape/keyboard
 selection. They assert advancing animation frames, visible page state, unchanged page identity and
 preserved input while menus are open. Conversation browser settings and bookmarks are checked too.
+The detached-tab checks drag a live page into its own window, open settings and its submenu, dismiss
+them from the page, then close the detached window and reopen settings in the main window. Their
+screenshots capture the composed Windows desktop cropped to the detached window's client area.
 Screenshots go to `.codex-tmp/browser-native-popups/`.
 
 The runner also samples the real Win32 region during each settings-menu opening using

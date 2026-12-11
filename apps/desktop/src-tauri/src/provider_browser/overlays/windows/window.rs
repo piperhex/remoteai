@@ -260,10 +260,10 @@ unsafe extern "system" fn popup_proc(
     unsafe {
         // Showing suggestions never activates the popup; an explicit click allows keyboard input.
         if message == WM_SETFOCUS {
-            super::focused();
+            super::focused(HWND(GetWindow(hwnd, GW_OWNER)));
         }
         if message == WM_MOUSEACTIVATE {
-            super::remember_focus();
+            super::remember_focus(HWND(GetWindow(hwnd, GW_OWNER)));
         }
         DefWindowProcW(hwnd, message, wparam, lparam)
     }
@@ -280,11 +280,11 @@ unsafe extern "system" fn owner_proc(
     // SAFETY: This subclass is attached only to the owner. Alignment copies handles before reentry.
     unsafe {
         if message == WM_WINDOWPOSCHANGED {
-            super::moved();
+            super::moved(HWND(hwnd));
         }
         if message == WM_NCDESTROY {
             RemoveWindowSubclass(hwnd, Some(owner_proc), SUBCLASS);
-            super::destroyed();
+            super::destroyed(HWND(hwnd));
         }
         DefSubclassProc(hwnd, message, wparam, lparam)
     }

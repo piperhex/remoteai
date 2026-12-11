@@ -5,6 +5,7 @@ import http from 'node:http';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { verifyAddress, verifyBookmarks, verifyPasswords, verifySettings } from './browser-native-popup-checks.mjs';
+import { verifyDetachedPopups } from './browser-detached-popup-checks.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the codex_switch_lib_tests executable; start Vite on port 1552.');
@@ -90,6 +91,8 @@ try {
     await child.screenshot({ path: fileURLToPath(new URL(`${label}-${state}-page.png`, output)) });
   };
   const fixture = { main: page, popup, child, capture, nativePid: native.pid };
+  await page.bringToFront();
+  await page.getByRole('combobox').hover();
   await page.getByRole('tab').first().hover();
   const card = popup.locator('.pm-tab-hover-card');
   await expect(card).toContainText(new URL(origin).host);
@@ -103,6 +106,8 @@ try {
   expect(await child.evaluate(() => window.pageIdentity)).toBe(identity);
   await expect(draft).toHaveValue('实时输入保留');
   await verifyAddress(fixture);
+  await verifyDetachedPopups({ main: page, child, rootPopup: popup, endpoint: `http://127.0.0.1:${debugPort}`,
+    output, scenario: label });
   console.log(`PASS ${label}: settings, nested menus, history, bookmarks, touch, password typing/fill/keyboard; live page`);
   await childBrowser.close(); childBrowser = undefined;
   }

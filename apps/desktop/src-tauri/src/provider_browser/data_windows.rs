@@ -1,6 +1,6 @@
 use super::{data::ClearRequest, passwords::Login, BrowserError, Result};
 use std::{sync::mpsc, time::Duration};
-use tauri::Emitter;
+use tauri::{Emitter, Manager};
 use webview2_com::{
     take_pwstr, ClearBrowsingDataCompletedHandler, Microsoft::Web::WebView2::Win32::*,
     WebMessageReceivedEventHandler,
@@ -125,8 +125,12 @@ fn forward_page_message(
             }
         }
         Some("browser-overlay-dismiss") => {
-            if let Err(error) = app.emit_to("main", "browser-overlay-dismiss", ()) {
-                eprintln!("Browser popup dismissal unavailable: {error}");
+            if let Some(view) = app.get_webview(label) {
+                if let Err(error) =
+                    app.emit_to("main", "browser-overlay-dismiss", view.window().label())
+                {
+                    eprintln!("Browser popup dismissal unavailable: {error}");
+                }
             }
         }
         Some("browser-login-focus") if capture_passwords => {
