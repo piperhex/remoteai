@@ -65,7 +65,7 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
         ("POST", _) if receipt => Method::POST,
         ("DELETE", ["accounts", id]) if valid_id(id) => Method::DELETE,
         ("POST", ["accounts"] | ["settings"] | ["oauth", "start" | "finish"]) => Method::POST,
-        ("POST", ["accounts", id, "send"]) if valid_id(id) => Method::POST,
+        ("POST", ["accounts", id, "send" | "read-all"]) if valid_id(id) => Method::POST,
         _ => return Err(INVALID.into()),
     };
     let body_limit = if matches!(segments.as_slice(), ["accounts", _, "send"]) {
@@ -234,6 +234,9 @@ mod tests {
             ("GET", "/unread", true),
             ("POST", "/settings", true),
             ("GET", "/settings", false),
+            ("POST", "/accounts/u/read-all", true),
+            ("GET", "/accounts/u/read-all", false),
+            ("POST", "/accounts/u/read-all?folder=Sent", false),
             ("GET", "/accounts/u/messages/1.7/preview?folder=INBOX", true),
             ("POST", "/accounts/u/messages/1.7/read?folder=INBOX", true),
             ("GET", "/accounts/u/messages/1.7/read?folder=INBOX", false),

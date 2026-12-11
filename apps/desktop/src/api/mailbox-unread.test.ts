@@ -1,6 +1,26 @@
 import { expect, it, vi } from 'vitest';
 import { InboxUnread, type InboxCounts } from '../../../../shared/mailbox/inboxUnread';
 
+it('clears only the marked inbox and ignores an earlier poll still in flight', async () => {
+  let finish!: (value: { counts: InboxCounts }) => void;
+  const load = vi.fn<() => Promise<{ counts: InboxCounts }>>()
+    .mockResolvedValueOnce({ counts: { one: 12, two: 4 } })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ counts: { one: null, two: 4 } })
+    .mockResolvedValueOnce({ counts: { one: 1, two: 4 } });
+  const unread = new InboxUnread(load);
+  unread.subscribe(() => {});
+  await unread.refresh();
+  const pending = unread.refresh();
+  unread.clearAccount('one');
+  expect(unread.snapshot()).toBe(4);
+  finish({ counts: { one: 12, two: 4 } });
+  await pending;
+  expect(unread.snapshot()).toBe(4);
+  await unread.refresh();
+  expect(unread.snapshot()).toBe(5);
+});
+
 it('counts all linked inboxes and preserves only unavailable accounts on a partial refresh', async () => {
   const load = vi.fn<() => Promise<{ counts: InboxCounts }>>();
   const unread = new InboxUnread(load);
