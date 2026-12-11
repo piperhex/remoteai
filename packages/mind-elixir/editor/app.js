@@ -1,13 +1,13 @@
 import MindElixir from '../src/index';
+import { previewMime } from '../../../shared/mind-map/thumbnail';
+import { createThumbnails, decorateTopic } from './thumbnails';
 import './editor.css';
 
 const el = id => document.getElementById(id);
 const post = data => window.ReactNativeWebView
   ? window.ReactNativeWebView.postMessage(JSON.stringify(data)) : parent.postMessage(data, '*');
 let map, labels, state;
-function decorate(node) {
-  return { ...node, ...(node.files?.length && { icons: ['📎'] }), children: node.children?.map(decorate) };
-}
+const thumbnails = createThumbnails(post);
 const selectedTopic = () => map.currentNode || map.findEle(map.nodeData.id);
 function serialize(node) {
   const { id, topic, files, expanded, direction, children } = node;
@@ -18,17 +18,17 @@ function showFiles() {
   if (!map?.nodeData || !state) return;
   const topic = selectedTopic().nodeObj;
   const footer = document.querySelector('footer');
-  const images = new Map([...footer.querySelectorAll('img')].map(img => [img.dataset.key, img]));
+  thumbnails.reset(state.have);
   footer.replaceChildren();
   for (const file of topic.files || []) {
     const button = document.createElement('button');
     const description = document.createElement('span');
     description.textContent = file.name;
-    if (state.have.includes(file.hash) && /^image\/(png|jpeg|gif|webp)$/.test(file.mime) && file.size <= 2 * 1024 * 1024) {
-      const key = file.hash + ':' + file.name;
-      const image = images.get(key) || document.createElement('img');
-      image.alt = ''; image.dataset.hash = file.hash; image.dataset.key = key; button.prepend(image);
-      if (!image.hasAttribute('src')) post({ type:'preview', hash:file.hash, id:topic.id, name:file.name });
+    if (state.have.includes(file.hash) && previewMime(file)) {
+      const image = document.createElement('img');
+      image.alt = '';
+      thumbnails.bind(image, topic.id, file);
+      button.prepend(image);
     }
     const detail = document.createElement('small');
     const devices = state.replicas[file.hash] || [];
@@ -43,6 +43,7 @@ function showFiles() {
   }
   footer.hidden = !footer.childElementCount;
   el('remove').disabled = topic.id === map.nodeData.id;
+  thumbnails.bindTopics(map.nodes);
 }
 function updateChrome(data) {
   document.documentElement.classList.toggle('dark', !!data.dark);
@@ -72,7 +73,7 @@ function initializeMap(data) {
   map.bus.addListener('scale', scale => {
     el('zoom').textContent = Math.round(scale * 100) + '%';
   });
-  map.init({ nodeData: decorate(data.tree) }).then(() => {
+  map.init({ nodeData: decorateTopic(data.tree) }).then(() => {
     map.scaleFit();
     for (const id of ['add', 'edit', 'attach', 'fit']) el(id).disabled = false;
   });
@@ -90,7 +91,8 @@ function initializeMap(data) {
 }
 function apply(data) {
   if (data?.type === 'preview') {
-    for (const img of document.querySelectorAll('footer img')) if (img.dataset.hash === data.hash) img.src = data.url;
+    thumbnails.receive(data);
+    if (!data.url) showFiles();
     return;
   }
   if (data?.type !== 'render') return;
@@ -104,7 +106,7 @@ function apply(data) {
     if (map.theme.type !== (data.dark ? 'dark' : 'light')) map.changeTheme(makeTheme(data.dark));
     if (data.tree) {
       const selected = map.currentNode?.nodeObj.id;
-      map.refresh({ nodeData: decorate(data.tree) });
+      map.refresh({ nodeData: decorateTopic(data.tree) });
       if (selected && map.getObjById(selected, map.nodeData)) map.selectNode(map.findEle(selected));
       else map.scaleFit();
     }

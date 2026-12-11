@@ -161,6 +161,16 @@ h1 { margin: 0; font-size: 1.2rem; font-weight: 650; line-height: 1.4; overflow-
   font-weight: 550;
   box-shadow: var(--shadow);
 }
+#canvas .me-tpc:has(> img) {
+  padding: .4rem .4rem .55rem;
+  text-align: center;
+}
+#canvas .me-tpc > img {
+  margin: 0 auto .4rem;
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: .45rem;
+}
 .view-control, .node-tools {
   border: 1px solid var(--line);
   background: var(--surface);
