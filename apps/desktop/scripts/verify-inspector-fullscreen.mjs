@@ -8,8 +8,8 @@ const run = promisify(execFile);
 const probe = fileURLToPath(new URL('./inspector-visibility-probe.ps1', import.meta.url));
 const fixture = fileURLToPath(new URL('../../../.codex-tmp/browser-inspector/inspector-smoke.exe', import.meta.url));
 
-async function inspectorWindow() {
-  const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', probe, '-Fixture', fixture],
+export async function inspectorWindow(...args) {
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-File', probe, '-Fixture', fixture, ...args],
     { windowsHide: true });
   return JSON.parse(stdout);
 }

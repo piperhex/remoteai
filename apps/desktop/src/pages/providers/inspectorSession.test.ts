@@ -89,6 +89,7 @@ it('skips identical placements after success and while the same placement is in 
 });
 
 it.each([
+  { ...placement, windowId: 'detached-window' },
   { ...placement, dock: 'bottom' as const },
   { ...placement, dock: 'window' as const },
   { ...placement, visible: false },

@@ -7,7 +7,7 @@ const expect = baseExpect.configure({ timeout: 15_000 });
 const settingsMenu = '.browser-bookmark-settings-popup';
 const regionCapture = fileURLToPath(new URL('./browser-popup-screenshot.ps1', import.meta.url));
 
-async function capture(main, label, file) {
+export async function capture(main, label, file) {
   const bounds = await main.evaluate(async label => {
     const { invoke } = window.__TAURI_INTERNALS__;
     return { ...await invoke('plugin:window|inner_position', { label }),
@@ -17,7 +17,7 @@ async function capture(main, label, file) {
     bounds.height, fileURLToPath(file)], { windowsHide: true });
 }
 
-async function detachSelectedTab(main, targets) {
+export async function detachSelectedTab(main, targets) {
   const tab = main.getByRole('tab', { selected: true });
   const tabId = await tab.getAttribute('id');
   await tab.hover({ position: { x: 25, y: 10 } });

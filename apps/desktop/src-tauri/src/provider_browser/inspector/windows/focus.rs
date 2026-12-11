@@ -17,6 +17,17 @@ const LOW_WORD_MASK: usize = 0xffff;
 #[cfg(test)]
 mod tests;
 
+pub(in crate::provider_browser) fn install_tab_window(window: &tauri::WebviewWindow) {
+    let installed = window.with_webview(|host| {
+        if let Err(error) = install(&host.controller()) {
+            eprintln!("Browser inspector focus unavailable: {error}");
+        }
+    });
+    if let Err(error) = installed {
+        eprintln!("Browser window controller unavailable: {error}");
+    }
+}
+
 pub(super) fn install(controller: &ICoreWebView2Controller) -> windows::core::Result<()> {
     // SAFETY: Installation runs on the controller/host's owning UI thread. The subclass is
     // stateless and is removed with the host; repeated browser tabs reuse the same subclass ID.

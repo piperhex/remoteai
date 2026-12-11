@@ -6,6 +6,7 @@ mod focus;
 mod menu;
 mod native;
 mod user_agent;
+pub(in crate::provider_browser) use focus::install_tab_window;
 #[cfg(test)]
 pub(crate) use menu::fixture;
 
@@ -20,6 +21,17 @@ use tauri::{Emitter, Manager, Webview};
 struct Session {
     window: native::InspectorWindow,
     device: device::DeviceMode,
+    dock: Dock,
+}
+
+impl Session {
+    fn status(&self) -> Status {
+        Status {
+            open: true,
+            mobile: self.device.mobile(),
+            dock: self.dock,
+        }
+    }
 }
 
 type Slot = Mutex<Option<Session>>;
@@ -69,7 +81,7 @@ fn notify(view: &Webview, status: Status) {
         "main",
         "browser-inspector",
         serde_json::json!({
-            "label":view.label(), "open":status.open, "mobile":status.mobile,
+            "label":view.label(), "open":status.open, "mobile":status.mobile, "dock":status.dock,
         }),
     ) {
         eprintln!("Browser inspector notification failed: {error}");
@@ -118,31 +130,40 @@ fn acquire(
     let mut current = slot.lock().map_err(|_| BrowserError::Unavailable)?;
     if let Some(session) = current.as_mut() {
         if session.window.alive() {
-            notify(
-                view,
-                Status {
-                    open: true,
-                    mobile: session.device.mobile(),
-                },
-            );
+            notify(view, session.status());
             return Ok(None);
         }
         session.device.update(view, None, None)?;
     }
     let window = native::InspectorWindow::open(view, discovery)?;
     let identity = window.identity();
-    *current = Some(Session {
+    let session = Session {
         window,
         device: Default::default(),
-    });
-    notify(
-        view,
-        Status {
-            open: true,
-            mobile: false,
-        },
-    );
+        dock: Dock::Right,
+    };
+    notify(view, session.status());
+    *current = Some(session);
     Ok(Some(identity))
+}
+
+/// Transfer both native children before the old tab window can be destroyed.
+pub(in crate::provider_browser) fn move_tab(view: &Webview, target: &tauri::Window) -> Result<()> {
+    let previous = view.window();
+    let move_page = |window| view.reparent(window).map_err(|_| BrowserError::Unavailable);
+    let Some(state) = view.try_state::<State>() else {
+        return move_page(target);
+    };
+    let slot = state.slot(view.label())?;
+    let current = slot.lock().map_err(|_| BrowserError::Unavailable)?;
+    move_page(target)?;
+    if let Some(session) = current.as_ref() {
+        if let Err(error) = session.window.move_to(target) {
+            move_page(&previous)?;
+            return Err(error);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn execute(view: &Webview, action: Action) -> Result<Status> {
@@ -167,12 +188,18 @@ pub(super) fn execute(view: &Webview, action: Action) -> Result<Status> {
             session.device.update(view, enabled.then_some(name), None)?
         }
         Action::Place {
+            window_id,
             dock,
             bounds,
             visible,
             viewport,
         } => {
+            // A retiring surface can still have a resize or visibility request in flight.
+            if view.window().label() != super::super::tab_windows::label(window_id) {
+                return Ok(session.status());
+            }
             session.window.place(view, dock, bounds, visible)?;
+            session.dock = dock;
             if let Some(viewport) = viewport.filter(|_| visible && session.device.mobile()) {
                 session
                     .device
@@ -180,10 +207,7 @@ pub(super) fn execute(view: &Webview, action: Action) -> Result<Status> {
             }
         }
     }
-    let status = Status {
-        open: true,
-        mobile: session.device.mobile(),
-    };
+    let status = session.status();
     if matches!(action, Action::SetMobile { .. }) {
         notify(view, status);
     }

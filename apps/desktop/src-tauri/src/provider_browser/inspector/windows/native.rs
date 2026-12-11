@@ -176,6 +176,21 @@ impl InspectorWindow {
         Ok(())
     }
 
+    pub(super) fn move_to(&self, target: &tauri::Window) -> Result<()> {
+        if self.dock == Dock::Window || !self.alive() {
+            return Ok(());
+        }
+        let parent = target.hwnd().map_err(|_| BrowserError::Unavailable)?.0;
+        // SAFETY: The HWND still has our marker. The destination surface will show it
+        // after measuring its own toolbar, even when both windows use the same dock.
+        unsafe {
+            let hwnd = self.handle as HWND;
+            set_parent(hwnd, parent)?;
+            ShowWindowAsync(hwnd, SW_HIDE);
+        }
+        Ok(())
+    }
+
     pub(super) fn place(
         &mut self,
         view: &Webview,
@@ -205,7 +220,8 @@ impl InspectorWindow {
             if dock != Dock::Window {
                 let width = (bounds.width * scale).round() as i32;
                 let height = (bounds.height * scale).round() as i32;
-                let region = CreateRectRgn(0, self.caption, width, height + self.caption);
+                let caption = renderer_top(hwnd).unwrap_or(self.caption);
+                let region = CreateRectRgn(0, caption, width, height + caption);
                 if region.is_null() {
                     return Err(BrowserError::Unavailable);
                 }
@@ -217,9 +233,9 @@ impl InspectorWindow {
                     hwnd,
                     HWND_TOP,
                     (bounds.x * scale).round() as i32,
-                    (bounds.y * scale).round() as i32 - self.caption,
+                    (bounds.y * scale).round() as i32 - caption,
                     width,
-                    height + self.caption,
+                    height + caption,
                     SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
                 ))?;
             }
@@ -278,17 +294,37 @@ impl InspectorWindow {
                     0,
                     0,
                     0,
-                    SWP_NOACTIVATE
-                        | SWP_NOMOVE
-                        | SWP_NOSIZE
-                        | SWP_FRAMECHANGED
-                        | SWP_ASYNCWINDOWPOS,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
                 ))?;
             }
             self.dock = dock;
         }
         Ok(())
     }
+}
+
+// Chromium draws its own caption. After a frame or DPI change its content can start
+// above the original Windows title bar's bottom edge. Clip at the live renderer instead.
+fn renderer_top(window: HWND) -> Option<i32> {
+    let mut frame = RECT::default();
+    let mut content = RECT::default();
+    // SAFETY: Query only the renderer child of this session's validated inspector HWND.
+    unsafe {
+        let renderer = FindWindowExW(
+            window,
+            std::ptr::null_mut(),
+            windows_sys::w!("Chrome_RenderWidgetHostHWND"),
+            std::ptr::null(),
+        );
+        if renderer.is_null()
+            || GetWindowRect(renderer, &mut content) == 0
+            || GetWindowRect(window, &mut frame) == 0
+        {
+            return None;
+        }
+    }
+    (content.top >= frame.top && content.bottom > content.top && content.top < frame.bottom)
+        .then_some(content.top - frame.top)
 }
 
 fn check(success: BOOL) -> Result<()> {

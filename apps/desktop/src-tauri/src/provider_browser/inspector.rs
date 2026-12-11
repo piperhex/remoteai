@@ -10,9 +10,10 @@ pub(super) mod tests;
 #[cfg(windows)]
 pub(super) mod windows;
 
-#[derive(Clone, Copy, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Dock {
+    #[default]
     Right,
     Bottom,
     Window,
@@ -50,6 +51,9 @@ pub(crate) enum Action {
         enabled: bool,
     },
     Place {
+        #[serde(rename = "windowId")]
+        #[cfg_attr(not(windows), allow(dead_code))]
+        window_id: Option<uuid::Uuid>,
         // Non-Windows hosts still deserialize the shared placement request.
         #[cfg_attr(not(windows), allow(dead_code))]
         dock: Dock,
@@ -64,6 +68,7 @@ pub(crate) enum Action {
 pub(crate) struct Status {
     open: bool,
     mobile: bool,
+    dock: Dock,
 }
 
 #[derive(Deserialize)]

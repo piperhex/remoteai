@@ -7,6 +7,7 @@ import { chromium, expect as playwrightExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { userAgentFixture, verifyProfileAccess, verifyUserAgents } from './verify-inspector-user-agents.mjs';
 import { verifyInspectorFullscreen } from './verify-inspector-fullscreen.mjs';
+import { verifyInspectorTransfer } from './verify-inspector-transfer.mjs';
 import { serviceWorkerFixture, verifyServiceWorkerIdentity } from './verify-service-worker-identity.mjs';
 
 const expect = playwrightExpect.configure({ timeout: 15_000 });
@@ -247,7 +248,8 @@ if (action === 'start') {
             url: 'http://127.0.0.1:18316/' } });
         });
       } else {
-        await page.goto(`http://127.0.0.1:1562/e2e/browser-bookmarks-harness.html?mode=${mode}`
+        const port = new URL(page.url()).port === '1552' ? 1552 : 1562;
+        await page.goto(`http://127.0.0.1:${port}/e2e/browser-bookmarks-harness.html?mode=${mode}`
           + (process.argv.includes('--dark') ? '&dark=1&font=20' : ''));
         const address = page.locator('.pm-browser-toolbar input');
         await address.fill('http://127.0.0.1:18316/'); await address.press('Enter');
@@ -285,12 +287,14 @@ if (action === 'start') {
       await expect(page.locator('.browser-inspector-panel:visible')).toHaveCount(1);
       console.log('Inspector survives tab switching and page navigation.');
     } else if (['right', 'bottom', 'window'].includes(action)) {
+      const child = context.pages().find(page => page.url().includes(':18316/'));
+      const draft = child.getByRole('textbox', { name: 'draft' });
+      const value = await draft.inputValue();
       await expect(page.locator('.browser-inspector-panel')).toBeVisible();
       await page.locator('.browser-inspector-toolbar').getByRole('group').getByRole('button')
         .nth(['right', 'bottom', 'window'].indexOf(action)).click();
-      await expect(page.locator('.browser-inspector-layout')).toHaveAttribute('data-dock', action);
-      const child = context.pages().find(page => page.url().includes(':18316/'));
-      await expect(child.getByRole('textbox', { name: 'draft' })).toHaveValue('retained');
+      await expect(page.locator('.browser-inspector-layout:visible')).toHaveAttribute('data-dock', action);
+      await expect(draft).toHaveValue(value);
       console.log(JSON.stringify({ mode: action, page: await child.evaluate(() => ({
         width: innerWidth, height: innerHeight, url: location.href })),
         pane: await page.locator('.browser-inspector-native').boundingBox() }));
@@ -311,6 +315,8 @@ if (action === 'start') {
       await expect(child.getByRole('textbox', { name: 'draft' })).toHaveValue('retained');
       console.log(await child.evaluate(() => ({ width: innerWidth, height: innerHeight,
         touchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches })));
+    } else if (action === 'transfer') {
+      await verifyInspectorTransfer(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'fullscreen') {
       await verifyInspectorFullscreen(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'profile-access') {

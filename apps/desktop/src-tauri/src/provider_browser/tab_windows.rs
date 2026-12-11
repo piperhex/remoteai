@@ -6,6 +6,10 @@ use uuid::Uuid;
 
 pub(super) const PREFIX: &str = "browser-tabs-";
 
+pub(super) fn label(id: Option<Uuid>) -> String {
+    id.map_or_else(|| "main".into(), |id| format!("{PREFIX}{id}"))
+}
+
 pub(crate) fn with_tab_windows<'a>(
     app: &AppHandle,
     builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
@@ -42,7 +46,13 @@ pub(crate) fn with_tab_windows<'a>(
                 })
                 .build();
         match popup {
-            Ok(window) => NewWindowResponse::Create { window },
+            Ok(window) => {
+                #[cfg(windows)]
+                if !display {
+                    super::inspector::windows::install_tab_window(&window);
+                }
+                NewWindowResponse::Create { window }
+            }
             Err(error) => {
                 eprintln!("Browser window creation failed: {error}");
                 NewWindowResponse::Deny
@@ -56,7 +66,7 @@ pub(super) fn destination(owner: &Webview, id: Option<Uuid>) -> super::Result<ta
         None => Ok(owner.window()),
         Some(id) => owner
             .app_handle()
-            .get_window(&format!("{PREFIX}{id}"))
+            .get_window(&label(Some(id)))
             .ok_or(super::BrowserError::Unavailable),
     }
 }
@@ -138,6 +148,17 @@ pub(crate) async fn browser_position_tab_window(
     .map_err(|e| e.to_string())
 }
 
+pub(super) fn move_to(view: &Webview, target: &tauri::Window) -> super::Result<()> {
+    if view.window().label() == target.label() {
+        return Ok(());
+    }
+    #[cfg(windows)]
+    return super::inspector::windows::move_tab(view, target);
+    #[cfg(not(windows))]
+    view.reparent(target)
+        .map_err(|_| super::BrowserError::Unavailable)
+}
+
 /// Move the live page before releasing its old window, including when it contains the last tab.
 #[tauri::command]
 pub(crate) async fn browser_move_tab(
@@ -152,10 +173,7 @@ pub(crate) async fn browser_move_tab(
         let target = destination(&webview, window_id)?;
         for prefix in [super::LABEL_PREFIX, "conversation-browser-"] {
             if let Some(view) = webview.app_handle().get_webview(&format!("{prefix}{id}")) {
-                if view.window().label() != target.label() {
-                    view.reparent(&target)
-                        .map_err(|_| super::BrowserError::Unavailable)?;
-                }
+                move_to(&view, &target)?;
             }
         }
         Ok::<_, super::BrowserError>(())

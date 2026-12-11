@@ -360,10 +360,7 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
         Some(view) => {
             // A first navigation can still be creating the child when the tab changes windows.
             let target = tab_windows::destination(owner, request.window_id)?;
-            if view.window().label() != target.label() {
-                view.reparent(&target)
-                    .map_err(|_| BrowserError::Unavailable)?;
-            }
+            tab_windows::move_to(&view, &target)?;
             (view, false)
         }
         None => create(owner, &request, &label, mapping.as_ref())?,
