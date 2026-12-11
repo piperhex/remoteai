@@ -14,7 +14,7 @@ it('opens each tool from the card and toggles only its shortcut from the pin', a
   const root = createRoot(host);
   const open = vi.fn();
   const toggle = vi.fn();
-  const pages = ['remoteDesktop', 'portMappings', 'ssh', 'logDiagnostics', 'coze', 'sessions', 'tokens', 'totp', 'mailbox'];
+  const pages = ['remoteDesktop', 'portMappings', 'ssh', 'logDiagnostics', 'coze', 'sessions', 'tokens', 'totp', 'mailbox', 'mind-map'];
   try {
     await act(async () => root.render(<DiscoveryPage onOpen={open} pins={{ pinned: ['ssh'], toggle }}
       t={(key, values) => translate('en', key, values)} />));

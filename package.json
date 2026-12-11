@@ -7,7 +7,8 @@
   "workspaces": [
     "apps/desktop",
     "apps/website",
-    "packages/i18n"
+    "packages/i18n",
+    "packages/mind-elixir"
   ],
   "scripts": {
     "dev": "npm run dev -w @codex-switch/desktop",

@@ -1,0 +1,10 @@
+{
+  "name": "@remoteai/mind-elixir",
+  "version": "6.0.3",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "scripts": { "build": "node scripts/build.mjs" },
+  "devDependencies": { "esbuild": "0.25.12", "less": "^4.9.0" },
+  "upstream": "https://github.com/SSShooter/mind-elixir-core/tree/b11fafc73e53381f94ed735d611697b472c699f7"
+}

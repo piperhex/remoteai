@@ -14,6 +14,10 @@ import {
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
+import { useDesktopMap } from '../../pages/discovery/useDesktopMap';
+import { browserDocument } from '../../../../../packages/mind-elixir/browser.js';
+import mapScriptUrl from '../../../../../packages/mind-elixir/runtime.js?url';
+import { MindMapPage } from '../../../../../shared/mind-map/MindMapPage';
 import { findAndroidReleaseAsset } from "../../../../../shared/app-update/androidRelease";
 import {
   chooseAndExportDiagnosticLogs,
@@ -362,6 +366,7 @@ export function DashboardApp() {
   const thirdPartyAppIntegration = useThirdPartyAppIntegration(notify, t);
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
+  const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
   const mailbox = useDesktopMailbox(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
   const mailUnread = useInboxUnread(mailbox?.client.inboxUnread);
   const [loungeMessageTarget, setLoungeMessageTarget] = useState<LoungeReply>();
@@ -1422,7 +1427,7 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" ? "browser-desktop-main"
-          : page === "lounge" || page === "mailbox" ? "lounge-desktop-main"
+          : page === "lounge" || page === "mailbox" || page === "mind-map" ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
           : page === "providers" ? "providers-main"
@@ -1433,7 +1438,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox'].includes(page) && (
+            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map'].includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
@@ -1516,6 +1521,8 @@ export function DashboardApp() {
           </>
           )}
 
+          {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} controller={mindMap}
+            html={browserDocument(mapScriptUrl)} onBack={() => setPage('discovery')} />}
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
           {(page === 'mailbox' || (page === 'browser' && browserFromMail)) &&
             <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>
