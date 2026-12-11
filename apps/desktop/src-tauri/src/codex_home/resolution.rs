@@ -17,12 +17,14 @@ static GUI_HOME: OnceLock<PathBuf> = OnceLock::new();
 /// Identify the private GUI home before interpreting an inherited CODEX_HOME.
 pub(crate) fn initialize_paths<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<(), String> {
     super::location::initialize(app)?;
-    PREVIOUS_HOMES.get_or_init(|| {
-        super::location::history(app)
-            .into_iter()
-            .map(|h| PathBuf::from(h.path))
-            .collect()
-    });
+    let mut previous: Vec<_> = super::location::history(app)
+        .into_iter()
+        .map(|h| PathBuf::from(h.path))
+        .collect();
+    if let Some(session) = tauri::Manager::try_state::<remoteai_home::Session>(app) {
+        previous.extend(session.previous.iter().map(|root| root.join(".codex")));
+    }
+    PREVIOUS_HOMES.get_or_init(|| previous);
     let path = gui_home(app)?;
     if GUI_HOME.get_or_init(|| path.clone()) != &path {
         return Err("Codex Home 初始化失败，请重启应用。".to_string());

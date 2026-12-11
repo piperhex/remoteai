@@ -107,7 +107,6 @@ export interface SettingsPageProps {
   onCodexHomeEnabledChange: (id: string, enabled: boolean) => void;
   onRemoveCodexHome: (id: string) => void;
   onOpenCodexHome: () => void;
-  onOpenAccountStore: () => void;
   onExportLogs: () => void;
   exportingLogs: boolean;
   language: Language;

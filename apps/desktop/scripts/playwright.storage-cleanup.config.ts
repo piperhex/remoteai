@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 import loungeConfig from './playwright.lounge.config';
 
 export default defineConfig(loungeConfig, {
-  testMatch: 'storage-cleanup.pw.ts',
+  testMatch: ['storage-cleanup.pw.ts', 'remoteai-home.pw.ts'],
   outputDir: '../../../.codex-tmp/storage-cleanup-tests',
   use: { ...loungeConfig.use, baseURL: 'http://127.0.0.1:1548' },
   webServer: [

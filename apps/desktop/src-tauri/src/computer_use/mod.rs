@@ -68,8 +68,8 @@ fn root() -> Result<PathBuf> {
         }
         return Err(ComputerError::Storage);
     }
-    dirs::data_local_dir()
-        .map(|path| path.join("dev.codex.switch").join("computer-use"))
+    crate::remoteai_home::helper_root(dirs::data_local_dir())
+        .map(|path| path.join("computer-use"))
         .ok_or(ComputerError::Storage)
 }
 

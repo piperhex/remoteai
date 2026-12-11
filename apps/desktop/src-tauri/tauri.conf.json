@@ -4,7 +4,7 @@
   "version": "2.5.1",
   "identifier": "dev.codex.switch",
   "build": {
-    "beforeDevCommand": "node ../../scripts/prepare-x-server.mjs && npm run dev",
+    "beforeDevCommand": "cargo build --manifest-path src-tauri/Cargo.toml --bin remoteai-home-migrator && node ../../scripts/prepare-x-server.mjs && npm run dev",
     "devUrl": "http://127.0.0.1:1420",
     "beforeBuildCommand": "npm run build",
     "beforeBundleCommand": "node ../../scripts/prepare-desktop-bundle.mjs",

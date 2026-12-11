@@ -24,7 +24,7 @@ mod desktop;
 #[cfg(target_os = "android")]
 pub use android::PathResolver;
 #[cfg(not(target_os = "android"))]
-pub use desktop::PathResolver;
+pub use desktop::{AppDataDirectory, PathResolver};
 
 /// A wrapper for [`PathBuf`] that prevents path traversal.
 ///

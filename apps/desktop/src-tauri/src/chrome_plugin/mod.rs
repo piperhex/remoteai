@@ -64,8 +64,8 @@ fn bridge_root() -> Result<PathBuf> {
         }
         return Err(BrowserError::InvalidRequest);
     }
-    dirs::data_dir()
-        .map(|path| path.join("dev.codex.switch").join("chrome-bridge"))
+    crate::remoteai_home::helper_root(dirs::data_dir())
+        .map(|path| path.join("chrome-bridge"))
         .ok_or(BrowserError::Storage)
 }
 

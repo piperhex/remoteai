@@ -1,5 +1,6 @@
 [package]
 name = "csw"
+default-run = "csw"
 version = "2.0.20"
 description = "Local multi-account manager for Codex auth.json"
 authors = ["Remote AI"]
@@ -20,6 +21,11 @@ test = false
 name = "codex_switch_lib_tests"
 path = "src/test_main.rs"
 
+[[bin]]
+name = "remoteai-home-migrator"
+path = "src/migrate_home.rs"
+test = false
+
 [[test]]
 name = "windows_input_reentrancy"
 path = "tests/windows_input_reentrancy.rs"
@@ -31,6 +37,7 @@ serde_json = "1"
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+remoteai-home = { path = "../../../crates/desktop-home" }
 csw-ssh-client = { path = "../../../crates/ssh-client" }
 csw-chat-connectivity = { path = "../../../crates/chat-connectivity" }
 csw-provider-balance-script = { path = "../../../crates/provider-balance-script" }

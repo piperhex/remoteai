@@ -84,6 +84,7 @@ mod remote_command;
 mod remote_control;
 mod remote_desktop;
 mod remote_websocket;
+mod remoteai_home;
 mod rollout_metadata;
 mod skills_market;
 mod storage;
@@ -170,7 +171,22 @@ pub fn run() {
         main.create = false;
     }
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    if context.config().identifier == ::remoteai_home::IDENTIFIER {
+        match crate::remoteai_home::start() {
+            Ok(Some(session)) => {
+                builder = builder
+                    .manage(tauri::path::AppDataDirectory(session.home.clone()))
+                    .manage(session);
+            }
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("Cannot open RemoteAI Home: {error}");
+                return;
+            }
+        }
+    }
+    builder
         .manage(download_files::DownloadFileState::default())
         .append_invoke_initialization_script(platform::interface_locale::initialization_script())
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
@@ -591,6 +607,9 @@ pub fn run() {
             local_proxy::gui_runtime::codex_gui_set_fast_mode,
             local_proxy::gui_runtime::codex_gui_set_request_speed,
             commands::get_app_info,
+            remoteai_home::remoteai_home_location,
+            remoteai_home::migrate_remoteai_home,
+            remoteai_home::clean_previous_remoteai_home,
             storage_cleanup::scan_storage_cleanup,
             storage_cleanup::clean_storage_cleanup,
             ccs_import::take_ccswitch_import_request,

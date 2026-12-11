@@ -1,5 +1,7 @@
 import { Button, Switch } from "antd";
-import { FileDown, FolderOpen, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
+import { FileDown, RefreshCw, ShieldCheck } from "lucide-react";
+import { isDesktopApp } from "../../../../../shared/platform/localBackend";
+import { RemoteAiHomeCard } from "./RemoteAiHomeCard";
 import { CodexHomeSettingsCard } from "./CodexHomeSettingsCard";
 import { DurationTimePicker } from "./DurationTimePicker";
 import type { SettingsPageProps } from "./types";
@@ -80,31 +82,6 @@ function AccountAutoRefreshCard({ settings }: { settings: SettingsPageProps }) {
   );
 }
 
-function AccountStoreCard({ settings }: { settings: SettingsPageProps }) {
-  const { t } = settings;
-  const path = settings.info?.accountStore;
-  return (
-    <section className="settings-card">
-      <div className="settings-icon"><KeyRound size={23} /></div>
-      <div className="settings-card-content">
-        <div className="settings-card-copy">
-          <h3>{t("settings.accountStore.title")}</h3>
-          <p>{t("settings.accountStore.description")}</p>
-          <code>{path ?? t("settings.loading")}</code>
-        </div>
-        <Button
-          size="small"
-          icon={<FolderOpen size={14} />}
-          disabled={!path}
-          onClick={settings.onOpenAccountStore}
-        >
-          {t("settings.openFolder")}
-        </Button>
-      </div>
-    </section>
-  );
-}
-
 function SecurityCard({ settings }: { settings: SettingsPageProps }) {
   const { t } = settings;
   return (
@@ -158,7 +135,7 @@ export function StorageSettingsCards({ settings }: { settings: SettingsPageProps
   return (
     <>
       <CodexHomeSettingsCard settings={settings} />
-      <AccountStoreCard settings={settings} />
+      {isDesktopApp && <RemoteAiHomeCard t={settings.t} />}
       <LogsCard settings={settings} />
     </>
   );

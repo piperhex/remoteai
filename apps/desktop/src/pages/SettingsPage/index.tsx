@@ -24,6 +24,8 @@ import { CodexStatusSettingsCard } from '../settings/CodexStatusSettingsCard';
 import { CompanionPetSettingsCard } from '../settings/CompanionPetSettingsCard';
 import { CleanupSettingsCard } from '../settings/CleanupSettingsCard';
 import { CleanupPage } from '../../../../../shared/storage-cleanup/CleanupPage';
+import { PreviousHomesCleanup } from '../settings/PreviousHomesCleanup';
+import { isDesktopApp } from '../../../../../shared/platform/localBackend';
 import { localCleanup } from '../../../../../shared/storage-cleanup/local';
 import { uiText } from '../../../../../shared/localization/uiText';
 
@@ -71,8 +73,9 @@ function SettingsSection({ children, description, id, title }: SettingsSectionPr
 
 export function SettingsPage(settings: SettingsPageProps) {
   const [bubbleStyleModalOpen, setBubbleStyleModalOpen] = useState(false);
-  if (settings.cleanupOpen) return <CleanupPage service={localCleanup} t={uiText}
-    onBack={() => settings.onCleanupOpenChange(false)} />;
+  if (settings.cleanupOpen) return <><CleanupPage service={localCleanup} t={uiText}
+    onBack={() => settings.onCleanupOpenChange(false)} />
+    {isDesktopApp && <PreviousHomesCleanup t={settings.t} />}</>;
 
   return (
     <div className={`${styles.styleScope} settings-page`}>

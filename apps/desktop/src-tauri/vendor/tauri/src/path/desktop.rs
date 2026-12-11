@@ -6,6 +6,9 @@ use super::{Error, Result};
 use crate::{AppHandle, Manager, Runtime};
 use std::path::{Path, PathBuf};
 
+/// Application-supplied replacement for the desktop data directory.
+pub struct AppDataDirectory(pub PathBuf);
+
 /// The path resolver is a helper class for general and application-specific path APIs.
 pub struct PathResolver<R: Runtime>(pub(crate) AppHandle<R>);
 
@@ -232,40 +235,42 @@ impl<R: Runtime> PathResolver<R> {
       .map_err(|_| Error::UnknownPath)
   }
 
+  fn application_directory(&self, base: Option<PathBuf>) -> Result<PathBuf> {
+    let base = base.ok_or(Error::UnknownPath)?;
+    if let Some(selected) = self.0.try_state::<AppDataDirectory>() {
+      if Some(&base) == dirs::data_dir().as_ref() {
+        return Ok(selected.0.clone());
+      }
+    }
+    Ok(base.join(&self.0.config().identifier))
+  }
+
   /// Returns the path to the suggested directory for your app's config files.
   ///
   /// Resolves to [`config_dir`](Self::config_dir)`/${bundle_identifier}`.
   pub fn app_config_dir(&self) -> Result<PathBuf> {
-    dirs::config_dir()
-      .ok_or(Error::UnknownPath)
-      .map(|dir| dir.join(&self.0.config().identifier))
+    self.application_directory(dirs::config_dir())
   }
 
   /// Returns the path to the suggested directory for your app's data files.
   ///
   /// Resolves to [`data_dir`](Self::data_dir)`/${bundle_identifier}`.
   pub fn app_data_dir(&self) -> Result<PathBuf> {
-    dirs::data_dir()
-      .ok_or(Error::UnknownPath)
-      .map(|dir| dir.join(&self.0.config().identifier))
+    self.application_directory(dirs::data_dir())
   }
 
   /// Returns the path to the suggested directory for your app's local data files.
   ///
   /// Resolves to [`local_data_dir`](Self::local_data_dir)`/${bundle_identifier}`.
   pub fn app_local_data_dir(&self) -> Result<PathBuf> {
-    dirs::data_local_dir()
-      .ok_or(Error::UnknownPath)
-      .map(|dir| dir.join(&self.0.config().identifier))
+    self.application_directory(dirs::data_local_dir())
   }
 
   /// Returns the path to the suggested directory for your app's cache files.
   ///
   /// Resolves to [`cache_dir`](Self::cache_dir)`/${bundle_identifier}`.
   pub fn app_cache_dir(&self) -> Result<PathBuf> {
-    dirs::cache_dir()
-      .ok_or(Error::UnknownPath)
-      .map(|dir| dir.join(&self.0.config().identifier))
+    self.application_directory(dirs::cache_dir())
   }
 
   /// Returns the path to the suggested directory for your app's log files.
@@ -282,9 +287,7 @@ impl<R: Runtime> PathResolver<R> {
       .map(|dir| dir.join("Library/Logs").join(&self.0.config().identifier));
 
     #[cfg(not(target_os = "macos"))]
-    let path = dirs::data_local_dir()
-      .ok_or(Error::UnknownPath)
-      .map(|dir| dir.join(&self.0.config().identifier).join("logs"));
+    let path = self.app_local_data_dir().map(|dir| dir.join("logs"));
 
     path
   }

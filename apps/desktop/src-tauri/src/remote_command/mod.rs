@@ -66,8 +66,8 @@ fn root() -> Result<PathBuf> {
             Err(RemoteError::Storage)
         };
     }
-    dirs::data_dir()
-        .map(|path| path.join("dev.codex.switch").join("remote-command"))
+    crate::remoteai_home::helper_root(dirs::data_dir())
+        .map(|path| path.join("remote-command"))
         .ok_or(RemoteError::Storage)
 }
 

@@ -21,10 +21,17 @@ Remote AI opts out its browser tabs, website previews, extension panels and exte
 Trusted application windows retain their existing bridge. Browser-specific
 password, zoom and link handling remain explicit caller scripts.
 
-Behavior changes are limited to `src/webview/mod.rs`, `src/webview/webview_window.rs`
+Browser bridge changes are limited to `src/webview/mod.rs`, `src/webview/webview_window.rs`
 and `src/manager/webview.rs`. Trailing whitespace in the bundled iOS `Logger.swift`
 is normalized for the repository's commit check; its code is unchanged. Keep this patch
 until an upstream per-webview opt-out provides equivalent behavior and passes
 `tests/browser_bridge_isolation.rs`, the real-WebView isolation regression.
 Do not implement this by deleting globals after page scripts run or by granting
 remote content application capabilities.
+
+## Selectable application data directory
+
+On desktop, an optional managed `path::AppDataDirectory` redirects the application
+data directory and any platform directory that shares that same physical default.
+The process chooses the location before plugins and windows initialize. Apps
+without the managed state use upstream paths.

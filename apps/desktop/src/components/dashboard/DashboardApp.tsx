@@ -879,9 +879,6 @@ export function DashboardApp() {
   const openCodexHome = useCallback(() => {
     openFolder("codexHome");
   }, [openFolder]);
-  const openAccountStore = useCallback(() => {
-    openFolder("accountStore");
-  }, [openFolder]);
   const exportLogs = useCallback(async () => {
     notify(isDesktopApp ? t("toast.exportLogsPrompt") : hasLocalBackend
       ? uiText("client.downloads.preparingDownload") : t("toast.previewNoFile"));
@@ -1678,7 +1675,7 @@ export function DashboardApp() {
               onChooseCodexHome={(id) => void codexHome.chooseFor(id)}
               onCodexHomeEnabledChange={(id, enabled) => void codexHome.setEnabled(id, enabled)}
               onRemoveCodexHome={(id) => void codexHome.remove(id)}
-              onOpenCodexHome={openCodexHome} onOpenAccountStore={openAccountStore} language={language}
+              onOpenCodexHome={openCodexHome} language={language}
               onExportLogs={() => void exportLogs()} exportingLogs={exportingLogs}
               onLanguageChange={setLanguage} t={t} />
             </RetainedView>

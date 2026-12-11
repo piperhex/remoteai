@@ -6,6 +6,9 @@ import { setGuiLanguage, uiText } from '../../../shared/localization/uiText';
 import { useGuiLanguage } from '../../../shared/localization/useGuiLanguage';
 import { CleanupPage } from '../../../shared/storage-cleanup/CleanupPage';
 import { localCleanup } from '../../../shared/storage-cleanup/local';
+import { translate, type TranslationKey } from '../src/i18n';
+import { RemoteAiHomeCard } from '../src/pages/settings/RemoteAiHomeCard';
+import { PreviousHomesCleanup } from '../src/pages/settings/PreviousHomesCleanup';
 import { CleanupSettingsCard } from '../src/pages/settings/CleanupSettingsCard';
 import { applyThemeMode } from '../src/utils/themeMode';
 import settingsStyles from '../src/pages/SettingsPage/index.module.less';
@@ -20,7 +23,8 @@ Object.assign(window, { cleanupLanguage: setGuiLanguage });
 
 function Harness() {
   const [open, setOpen] = useState(false);
-  useGuiLanguage();
+  const language = useGuiLanguage();
+  const t = (key: TranslationKey) => translate(language, key);
   return <ConfigProvider theme={{ algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     theme.compactAlgorithm], token: {
       motion: false, fontFamily: '"DM Sans", "Microsoft YaHei UI", sans-serif',
@@ -29,8 +33,10 @@ function Harness() {
       <header style={{ padding: '16px 24px', borderBottom: '1px solid var(--line)' }}>
         Remote AI · {params.get('mode')}
       </header>
-      {open ? <CleanupPage service={localCleanup} t={uiText} onBack={() => setOpen(false)} />
+      {open ? <><CleanupPage service={localCleanup} t={uiText} onBack={() => setOpen(false)} />
+          {params.has('home') && <PreviousHomesCleanup t={t} />}</>
         : <div className={`${settingsStyles.styleScope} settings-page`} style={{ padding: 24 }}>
+          {params.has('home') && <RemoteAiHomeCard t={t} />}
           <CleanupSettingsCard onOpen={() => setOpen(true)} /></div>}
     </div>
   </ApplicationTypography></ConfigProvider>;

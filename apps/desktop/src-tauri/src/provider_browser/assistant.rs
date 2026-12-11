@@ -62,8 +62,8 @@ fn path() -> super::extensions::Result<PathBuf> {
         }
         return Err(super::extensions::Error::Invalid);
     }
-    dirs::data_dir()
-        .map(|root| root.join("dev.codex.switch/browser-assistant.json"))
+    crate::remoteai_home::helper_root(dirs::data_dir())
+        .map(|root| root.join("browser-assistant.json"))
         .ok_or(super::extensions::Error::Storage)
 }
 
