@@ -1,6 +1,25 @@
 import { expect, test } from '@playwright/test';
 import { longPress } from './project-browser-touch';
 
+test('remote preview searches the captured selection with the configured custom engine', async ({ page }, info) => {
+  const query = 'example.com/?q=交付时间 & 状态\n需要包含整段选中的内容，即使菜单只展示前面一小段';
+  await page.addInitScript(() => localStorage.setItem('remoteai:browser-search-engine', JSON.stringify({
+    selected: 'custom-library', custom: [{ id: 'custom-library', name: '资料库', template: location.origin + '/search?q=%s' }],
+  })));
+  await page.route('**/search?q=*', route => route.fulfill({ contentType: 'text/html', body: '<title>资料库搜索</title>' }));
+  await page.goto('e2e/browser-page-menu-harness.html?mode=remote&selection=' + encodeURIComponent(query));
+  await page.getByRole('button', { name: '打开网页', exact: true }).click();
+  await page.getByRole('button', { name: '切换引用可用状态' }).click();
+  await longPress(page, page.locator('.website-browser-stream'), '标签页操作');
+  const search = page.getByRole('menuitem', { name: /^用资料库搜索/ });
+  await expect(search).toHaveText('用资料库搜索“' + Array.from(query.replace('\n', ' ')).slice(0, 32).join('') + '…”');
+  await page.screenshot({ path: info.outputPath('remote-preview-search.png') });
+  await search.click();
+  await expect(page.locator('.browser-tab-selected iframe[data-browser-frame]'))
+    .toHaveAttribute('data-browser-frame', new URL('/search?q=' + encodeURIComponent(query), page.url()).href);
+  await expect(page.getByRole('tab', { name: '项目交付' })).toHaveCount(1);
+});
+
 for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true]) {
   test(`${mode} preview menu: ${dark ? 'dark narrow 20px' : 'light wide 14px'}`, async ({ page }, info) => {
     await page.setViewportSize({ width: dark ? 850 : 1440, height: 900 });

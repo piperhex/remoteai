@@ -23,7 +23,8 @@ pub(crate) async fn annotation_menu_fixture(
             let binding = crate::provider_browser::annotation::current(&label).map(|binding| {
                 serde_json::json!({
                     "token": binding.token, "label": binding.label, "enabled": binding.enabled,
-                    "selectionLabel": binding.selection_label, "referenceLabel": binding.reference_label, "canReference": binding.can_reference
+                    "selectionLabel": binding.selection_label, "referenceLabel": binding.reference_label,
+                    "searchLabel": binding.search_label, "canReference": binding.can_reference
                 })
             });
             if send.send(serde_json::json!(binding)).is_err() {

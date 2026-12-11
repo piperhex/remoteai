@@ -5,6 +5,8 @@ use windows_sys::Win32::{Foundation::*, UI::WindowsAndMessaging::*};
 pub(super) struct Menu {
     handle: HMENU,
     pub(super) inspect: Option<u32>,
+    after_highlight: Option<u32>,
+    after_copy: Option<u32>,
     commands: std::collections::HashSet<u32>,
 }
 
@@ -19,18 +21,20 @@ impl Menu {
             let mut menu = Self {
                 handle,
                 inspect: None,
+                after_highlight: None,
+                after_copy: None,
                 commands: Default::default(),
             };
             let mut count = 0;
             items.Count(&mut count)?;
             for index in 0..count {
-                menu.append(&items.GetValueAtIndex(index)?)?;
+                menu.append(&items.GetValueAtIndex(index)?, index)?;
             }
             Ok(menu)
         }
     }
 
-    fn append(&mut self, item: &ICoreWebView2ContextMenuItem) -> Result<()> {
+    fn append(&mut self, item: &ICoreWebView2ContextMenuItem, index: u32) -> Result<()> {
         // SAFETY: Called with WebView2-owned menu items on their apartment; AppendMenuW copies labels.
         unsafe {
             let mut kind = COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_COMMAND;
@@ -81,12 +85,23 @@ impl Menu {
                 ))?;
                 let mut name = PWSTR::null();
                 item.Name(&mut name)?;
-                if take_pwstr(name) == "inspectElement" {
-                    self.inspect = Some(command as u32);
+                match take_pwstr(name).as_str() {
+                    "inspectElement" => self.inspect = Some(command as u32),
+                    "copyLinkToHighlight" => self.after_highlight = Some(index + 1),
+                    "copy" => self.after_copy = Some(index + 1),
+                    _ => {}
                 }
             }
             Ok(())
         }
+    }
+
+    pub(super) fn insert_search(&mut self, label: &str) -> Result<u32> {
+        self.insert_item(
+            self.after_highlight.or(self.after_copy).unwrap_or(0),
+            label,
+            true,
+        )
     }
 
     pub(super) fn prepend_item(
@@ -95,6 +110,28 @@ impl Menu {
         enabled: bool,
         separator: bool,
     ) -> Result<u32> {
+        let command = self.insert_item(0, label, enabled)?;
+        if separator {
+            // SAFETY: Insert directly below the prepended item in this live, uniquely owned menu.
+            unsafe {
+                if let Err(error) = check(InsertMenuW(
+                    self.handle,
+                    1,
+                    MF_BYPOSITION | MF_SEPARATOR,
+                    0,
+                    std::ptr::null(),
+                )) {
+                    if DeleteMenu(self.handle, 0, MF_BYPOSITION) == 0 {
+                        eprintln!("Browser annotation menu rollback failed");
+                    }
+                    return Err(error);
+                }
+            }
+        }
+        Ok(command)
+    }
+
+    fn insert_item(&mut self, position: u32, label: &str, enabled: bool) -> Result<u32> {
         // Allocate outside ALL original commands, including submenu commands. This ID is never
         // passed to WebView2's SelectedCommandId; the original IDs stay completely unchanged.
         let command = (1..i32::MAX as u32)
@@ -110,25 +147,11 @@ impl Menu {
             let flags = MF_BYPOSITION | MF_STRING | if enabled { 0 } else { MF_GRAYED };
             check(InsertMenuW(
                 self.handle,
-                0,
+                position,
                 flags,
                 command as usize,
                 text.as_ptr(),
             ))?;
-            if separator {
-                if let Err(error) = check(InsertMenuW(
-                    self.handle,
-                    1,
-                    MF_BYPOSITION | MF_SEPARATOR,
-                    0,
-                    std::ptr::null(),
-                )) {
-                    if DeleteMenu(self.handle, 0, MF_BYPOSITION) == 0 {
-                        eprintln!("Browser annotation menu rollback failed");
-                    }
-                    return Err(error);
-                }
-            }
         }
         self.commands.insert(command);
         Ok(command)

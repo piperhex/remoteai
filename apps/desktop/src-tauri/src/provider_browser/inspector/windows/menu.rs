@@ -63,49 +63,17 @@ fn context_menu(
     unsafe {
         let mut menu = popup::Menu::read(&args.MenuItems()?)?;
         let binding = annotation::current(&target.1);
-        let annotation_id = binding.as_ref().and_then(|binding| {
-            menu.prepend_item(&binding.label, binding.enabled, true)
-                .map_err(|error| eprintln!("Browser annotation menu unavailable: {error}"))
-                .ok()
-        });
-        let reference_id = binding.as_ref().and_then(|binding| {
-            menu.prepend_item(
-                binding.reference_label.as_deref()?,
-                binding.can_reference,
-                false,
-            )
-            .map_err(|error| eprintln!("Browser reference menu unavailable: {error}"))
-            .ok()
-        });
-        let text = selected_text(args);
-        let text_id = binding.as_ref().and_then(|binding| {
-            text.as_ref()?;
-            menu.prepend_item(
-                binding.selection_label.as_deref()?,
-                binding.can_reference,
-                false,
-            )
-            .ok()
-        });
+        let actions = match &binding {
+            Some(binding) => add_page_actions(&mut menu, binding, selected_text(args))?,
+            None => Vec::new(),
+        };
         let selection = menu.show(owner.0, point)?;
         args.SetHandled(true)?;
         if selection == 0 {
             return Ok(None);
         }
-        if Some(selection) == text_id {
-            return Ok(binding
-                .zip(text)
-                .map(|(b, text)| (b, MenuAction::Selection(text))));
-        }
-        if Some(selection) == reference_id {
-            return Ok(binding
-                .filter(|binding| binding.can_reference)
-                .map(|b| (b, MenuAction::Reference)));
-        }
-        if Some(selection) == annotation_id {
-            return Ok(binding
-                .filter(|binding| binding.enabled)
-                .map(|b| (b, MenuAction::Annotate)));
+        if let Some((_, action)) = actions.into_iter().find(|(id, _)| *id == selection) {
+            return Ok(binding.map(|binding| (binding, action)));
         }
         if Some(selection) == menu.inspect {
             let mut process = 0;
@@ -120,6 +88,39 @@ fn context_menu(
     Ok(None)
 }
 
+fn add_page_actions(
+    menu: &mut popup::Menu,
+    binding: &Binding,
+    text: Option<String>,
+) -> windows::core::Result<Vec<(u32, MenuAction)>> {
+    let mut actions = Vec::new();
+    // Insert relative to the original WebView2 commands before prepending the chat actions.
+    let search = match (&binding.search_label, &text) {
+        (Some([prefix, suffix]), Some(text)) => {
+            let preview = selection_preview(text);
+            Some(menu.insert_search(&format!("{prefix}{preview}{suffix}"))?)
+        }
+        _ => None,
+    };
+    let annotate = menu.prepend_item(&binding.label, binding.enabled, true)?;
+    actions.push((annotate, MenuAction::Annotate));
+    if let Some(label) = &binding.reference_label {
+        let reference = menu.prepend_item(label, binding.can_reference, false)?;
+        actions.push((reference, MenuAction::Reference));
+    }
+    if let (Some(label), Some(text)) = (&binding.selection_label, &text) {
+        let quote = menu.prepend_item(label, binding.can_reference, false)?;
+        actions.push((
+            quote,
+            MenuAction::Selection(text.chars().take(16_001).collect()),
+        ));
+    }
+    if let Some((search, text)) = search.zip(text) {
+        actions.push((search, MenuAction::Search(text)));
+    }
+    Ok(actions)
+}
+
 fn selected_text(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> Option<String> {
     // Read the selection from the actual context target, including a selected run inside a child frame.
     unsafe {
@@ -132,8 +133,22 @@ fn selected_text(args: &ICoreWebView2ContextMenuRequestedEventArgs) -> Option<St
         let mut raw = windows::core::PWSTR::null();
         target.SelectionText(&mut raw).ok()?;
         let text = webview2_com::take_pwstr(raw);
-        (!text.trim().is_empty()).then(|| text.chars().take(16_001).collect())
+        (!text.trim().is_empty()).then_some(text)
     }
+}
+
+fn selection_preview(text: &str) -> String {
+    const MAX_PREVIEW_CHARS: usize = 32;
+    let mut chars = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|word| !word.is_empty())
+        .flat_map(|word| std::iter::once(' ').chain(word.chars()))
+        .skip(1);
+    let mut preview: String = chars.by_ref().take(MAX_PREVIEW_CHARS).collect();
+    if chars.next().is_some() {
+        preview.push('…');
+    }
+    preview
 }
 
 fn install_shortcuts(

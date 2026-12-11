@@ -6,7 +6,7 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { probe } from './browser-context-menu-checks.mjs';
 import { verifyReferenceCapture } from './browser-reference-capture-checks.mjs';
-import { closeFocusedTab, readMenu, select, verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
+import { closeFocusedTab, holdSelection, readMenu, select, verifyNativeAnnotation, verifyPreservedMenus } from './browser-page-menu-native-checks.mjs';
 
 const executable = process.argv[2];
 const captureOnly = process.argv[4] === 'capture';
@@ -22,7 +22,7 @@ const server = createServer((request, response) => {
     #copy-target,input{user-select:text}
     #page-target{padding:20px;background:#235e4c;color:white}img{width:120px;height:80px}iframe{width:260px;height:70px}</style>
     <h2 id="page-target">项目交付 · ${request.url === '/second' ? '第二页' : '首页'}</h2>
-    <p><span id="copy-target">页面中的文字仍然可以选择和复制。</span></p>
+    <p><span id="copy-target">季度报告 &amp; 交付时间</span></p>
     <p><a id="link-target" href="/second">下一页</a></p><p><input id="input-target" value="保留的输入内容"></p>
     <img id="image-target" alt="测试图片" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='80'%3E%3Crect width='120' height='80' fill='%233a9473'/%3E%3C/svg%3E">
     <iframe src="/frame"></iframe></html>`);
@@ -71,6 +71,7 @@ try {
     `${kind}-browser-${id}`)).toBe(true);
     if (!captureOnly) {
       if (mode === 'local' && kind === 'provider') await verifyPreservedMenus({ page, child, pid: native.pid });
+      await verifySelectionSearch({ page, child, children, id, kind, label });
       const selected = child.locator('#copy-target');
       await selected.evaluate(element => {
         const range = document.createRange(); range.selectNodeContents(element);
@@ -108,4 +109,42 @@ try {
 } finally {
   await writeFile(`${output}/native.log`, log);
   await children?.close(); await browser?.close(); native.kill(); server.closeAllConnections(); server.close();
+}
+
+async function verifySelectionSearch({ page, child, children, id, kind, label }) {
+  const selection = child.locator('#copy-target');
+  const query = await selection.textContent();
+  const template = 'http://127.0.0.1:18336/search?q=%s';
+  const original = await child.evaluate(() => performance.timeOrigin);
+  const setEngine = value => page.evaluate(value => {
+    const key = 'remoteai:browser-search-engine';
+    localStorage.setItem(key, value);
+    dispatchEvent(new StorageEvent('storage', { storageArea: localStorage, key }));
+  }, value);
+  await setEngine(JSON.stringify({ selected: 'custom-fixture', custom: [{ id: 'custom-fixture', name: '资料库', template }] }));
+  await expect.poll(() => page.evaluate(async label =>
+    (await window.__TAURI_INTERNALS__.invoke('annotation_menu_fixture', { label }))?.searchLabel?.[0],
+  `${kind}-browser-${id}`)).toContain('资料库');
+  await selection.evaluate(node => {
+    const range = document.createRange(); range.selectNodeContents(node);
+    getSelection().removeAllRanges(); getSelection().addRange(range);
+  });
+  if (label.startsWith('windows-remote-provider')) {
+    await holdSelection({ child, selection, pid: native.pid });
+  } else await selection.click({ button: 'right' });
+  const menu = await readMenu(native.pid);
+  const index = menu.items.indexOf(`用资料库搜索“${query.replaceAll('&', '&&')}”`);
+  expect(index, menu.items.join(' | ')).toBeGreaterThan(0);
+  expect(menu.items[index - 1]).toMatch(/复制指向|Copy link to highlight/i);
+  probe(native.pid, 'read', `${output}/${label}-search.png`);
+  select(native.pid, index);
+  const destination = template.replace('%s', encodeURIComponent(query));
+  await expect(page.getByRole('combobox', { name: '页面地址' })).toHaveValue(destination);
+  await expect.poll(() => { try { probe(native.pid); return true; } catch { return false; } }).toBe(false);
+  await expect.poll(() => children.contexts().flatMap(context => context.pages()).map(tab => tab.url())).toContain(destination);
+  await page.locator('.pm-browser-tab.active button[aria-label]').click();
+  await expect(page.locator('.browser-tab-selected')).toHaveAttribute('id', 'page-' + id);
+  expect(await child.evaluate(() => performance.timeOrigin)).toBe(original);
+  await setEngine('google');
+  console.log('PASS selection search', label);
 }

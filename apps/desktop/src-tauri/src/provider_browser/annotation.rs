@@ -17,6 +17,8 @@ pub(crate) struct Binding {
     #[serde(default)]
     pub selection_label: Option<String>,
     #[serde(default)]
+    pub search_label: Option<[String; 2]>,
+    #[serde(default)]
     #[cfg_attr(
         not(windows),
         expect(dead_code, reason = "Only the WebView2 menu reads this IPC field")
@@ -60,6 +62,9 @@ impl Request {
                                 || label.chars().any(char::is_control)
                         })
                     || binding.label.is_empty()
+                    || binding.search_label.iter().flatten().any(|part| {
+                        part.len() > MAX_MENU_LABEL_BYTES || part.chars().any(char::is_control)
+                    })
                     || binding.label.len() > MAX_MENU_LABEL_BYTES
                     || binding.label.chars().any(char::is_control)
             })
@@ -120,6 +125,7 @@ pub(super) fn current(label: &str) -> Option<Binding> {
 pub(super) enum MenuAction {
     Reference,
     Selection(String),
+    Search(String),
     Annotate,
 }
 
@@ -129,6 +135,7 @@ pub(super) fn notify(app: &tauri::AppHandle, label: &str, selection: (Binding, M
     let (name, text, enabled) = match action {
         MenuAction::Reference => ("reference", None, binding.can_reference),
         MenuAction::Selection(text) => ("selection", Some(text), binding.can_reference),
+        MenuAction::Search(text) => ("search", Some(text), binding.search_label.is_some()),
         MenuAction::Annotate => ("annotate", None, binding.enabled),
     };
     if !enabled || current(label).is_none_or(|current| current.token != binding.token) {
@@ -175,6 +182,7 @@ mod tests {
                 label: "menu".into(),
                 reference_label: None,
                 selection_label: None,
+                search_label: None,
                 can_reference: false,
                 enabled: true,
             }),
@@ -199,6 +207,7 @@ mod tests {
                 label: "menu".into(),
                 reference_label: None,
                 selection_label: None,
+                search_label: None,
                 can_reference: false,
                 enabled: true,
             }),

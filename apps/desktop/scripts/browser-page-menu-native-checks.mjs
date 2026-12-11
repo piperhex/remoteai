@@ -8,6 +8,20 @@ const probePath = fileURLToPath(new URL('./browser-context-menu-probe.ps1', impo
 export const select = (pid, index) => execFileSync('powershell', ['-NoProfile', '-File', probePath,
   '-ProcessId', String(pid), '-Action', 'select', '-Index', String(index)], { windowsHide: true, stdio: 'pipe' });
 
+export async function holdSelection({ child, selection, pid }) {
+  const box = await selection.boundingBox();
+  const session = await child.context().newCDPSession(child);
+  await session.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart',
+    touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] });
+  try { await readMenu(pid); }
+  finally {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.send('Emulation.setTouchEmulationEnabled', { enabled: false });
+    await session.detach();
+  }
+}
+
 export async function closeFocusedTab({ page, pid }) {
   const { x, y } = await page.locator('.browser-tab-selected [data-page-capture]').evaluate(element => {
     const box = element.getBoundingClientRect();
@@ -52,8 +66,16 @@ export async function verifyPreservedMenus({ page, child, pid }) {
     const prefix = ['引用网页', '截图并标注', ''];
     if (after.items[0] === '引用选中文本') prefix.unshift('引用选中文本');
     expect(after.items.slice(0, prefix.length)).toEqual(prefix);
-    expect(after.items.slice(prefix.length)).toEqual(before.items);
-    expect(after.states.slice(prefix.length)).toEqual(before.states);
+    const items = after.items.slice(prefix.length), states = after.states.slice(prefix.length);
+    if (prefix[0] === '引用选中文本') {
+      const highlight = before.items.findIndex(item => /复制指向|Copy link to highlight/i.test(item));
+      const copy = before.items.findIndex(item => /^(复制|Copy)\b|^复制[（(&\t]/i.test(item));
+      const index = items.findIndex(item => /^用.*搜索“/.test(item));
+      expect(index, items.join(' | ')).toBe((highlight >= 0 ? highlight : copy) + 1);
+      items.splice(index, 1); states.splice(index, 1);
+    }
+    expect(items).toEqual(before.items);
+    expect(states).toEqual(before.states);
     probe(pid, 'dismiss');
   }
   // Original navigation and reload commands still execute through WebView2's own command IDs.

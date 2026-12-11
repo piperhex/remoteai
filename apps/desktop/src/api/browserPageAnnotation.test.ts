@@ -14,7 +14,7 @@ it('accepts only its own page token and stops accepting a selection immediately 
   const stop = vi.fn();
   mocks.listen.mockImplementation(async (_event, callback) => { receive = callback; return stop; });
   const capture = vi.fn();
-  const close = registerPageAnnotation({ id: 'page', kind: 'provider', label: 'menu', enabled: true }, capture);
+  const close = registerPageAnnotation({ id: 'page', kind: 'provider', label: 'menu', searchLabel: ['(', ')'], enabled: true }, capture);
   cleanups.push(close);
   await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalled());
   const request = mocks.invoke.mock.calls[0][1].request;
@@ -37,7 +37,7 @@ it('does not register an abandoned listener and cannot activate a disabled actio
   const stop = vi.fn();
   mocks.listen.mockImplementation(() => new Promise(resolve => { registered = resolve; }));
   const capture = vi.fn();
-  const close = registerPageAnnotation({ id: 'page', kind: 'provider', label: 'menu', enabled: false }, capture);
+  const close = registerPageAnnotation({ id: 'page', kind: 'provider', label: 'menu', searchLabel: ['(', ')'], enabled: false }, capture);
   close(); registered?.(stop);
   await vi.waitFor(() => expect(stop).toHaveBeenCalled());
   expect(mocks.invoke.mock.calls.every(call => call[1].request.binding === null)).toBe(true);
