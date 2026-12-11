@@ -7,7 +7,7 @@ import { chromium, expect as playwrightExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { userAgentFixture, verifyProfileAccess, verifyUserAgents } from './verify-inspector-user-agents.mjs';
 import { verifyInspectorFullscreen } from './verify-inspector-fullscreen.mjs';
-import { verifyInspectorTransfer } from './verify-inspector-transfer.mjs';
+import { verifyDetachedInspectorClose, verifyInspectorTransfer } from './verify-inspector-transfer.mjs';
 import { serviceWorkerFixture, verifyServiceWorkerIdentity } from './verify-service-worker-identity.mjs';
 
 const expect = playwrightExpect.configure({ timeout: 15_000 });
@@ -317,6 +317,8 @@ if (action === 'start') {
         touchPoints: navigator.maxTouchPoints, coarse: matchMedia('(pointer: coarse)').matches })));
     } else if (action === 'transfer') {
       await verifyInspectorTransfer(page, context.pages().find(page => page.url().includes(':18316/')));
+    } else if (action === 'detached-close') {
+      await verifyDetachedInspectorClose(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'fullscreen') {
       await verifyInspectorFullscreen(page, context.pages().find(page => page.url().includes(':18316/')));
     } else if (action === 'profile-access') {

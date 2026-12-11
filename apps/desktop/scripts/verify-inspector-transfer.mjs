@@ -44,8 +44,18 @@ async function returnTab(main, popup) {
   } finally { await input.detach(); }
 }
 
-export async function verifyInspectorTransfer(main, child) {
+async function withDetachedTab(main, check) {
   await mkdir(output, { recursive: true });
+  const { label, tabId } = await detachSelectedTab(main, targets);
+  const connection = await chromium.connectOverCDP(endpoint);
+  try {
+    const popup = connection.contexts()[0].pages().find(page => page.url() === 'about:blank#' + label);
+    await expect(popup.getByRole('tab', { selected: true })).toHaveAttribute('id', tabId);
+    await check({ popup, label, tabId });
+  } finally { await connection.close(); }
+}
+
+export async function verifyInspectorTransfer(main, child) {
   const dock = await main.locator('.browser-inspector-layout:visible').getAttribute('data-dock');
   const mode = new URL(main.url()).searchParams.get('mode');
   const prefix = `windows-${mode}-${dock}`;
@@ -53,11 +63,7 @@ export async function verifyInspectorTransfer(main, child) {
   const edited = 'Retained input';
   await draft.fill(edited);
   const original = await inspectorWindow('-Geometry');
-  const { label, tabId } = await detachSelectedTab(main, targets);
-  const connection = await chromium.connectOverCDP(endpoint);
-  try {
-    const popup = connection.contexts()[0].pages().find(page => page.url() === 'about:blank#' + label);
-    await expect(popup.getByRole('tab', { selected: true })).toHaveAttribute('id', tabId);
+  await withDetachedTab(main, async ({ popup, label, tabId }) => {
     await expect(popup.locator('.browser-inspector-layout:visible')).toHaveAttribute('data-dock', dock);
     await expect(main.locator('.browser-inspector-panel')).toHaveCount(0);
     // A late cleanup from the source must not hide or reposition the destination inspector.
@@ -82,5 +88,48 @@ export async function verifyInspectorTransfer(main, child) {
     await expect(draft).toHaveValue(edited);
     await main.mouse.move(5, 250);
     await capture(main, 'main', new URL(`${prefix}-returned.png`, output));
-  } finally { await connection.close(); }
+  });
+}
+
+async function expectPageSize(child, surface) {
+  await expect.poll(async () => {
+    const box = await surface.boundingBox();
+    const [width, height] = await child.evaluate(() => [innerWidth, innerHeight]);
+    return Math.max(Math.abs(width - box.width), Math.abs(height - box.height));
+  }).toBeLessThanOrEqual(2);
+}
+
+export async function verifyDetachedInspectorClose(main, child) {
+  await expect(main.locator('.browser-inspector-panel')).toHaveCount(0);
+  const mode = new URL(main.url()).searchParams.get('mode');
+  const draft = child.getByRole('textbox', { name: 'draft' });
+  await child.addStyleTag({ content: 'input[aria-label="draft"] { position: fixed; bottom: 1em; right: 1em; }' });
+  await draft.fill('Retained input');
+  await withDetachedTab(main, async ({ popup, label, tabId }) => {
+    const surface = popup.locator('.pm-browser-surface:visible');
+    const full = await surface.boundingBox();
+    const panel = popup.locator('.browser-inspector-panel');
+    for (const dock of ['right', 'bottom']) {
+      const prefix = `windows-${mode}-detached-${dock}`;
+      await main.evaluate(tabId => window.__TAURI_INTERNALS__.invoke('open_inspector_fixture', { request: {
+        kind: 'provider', id: tabId.replace(/^tab-/, ''), command: { action: 'status' },
+      } }), tabId);
+      await expect(panel).toBeVisible();
+      if (dock === 'bottom') await panel.getByRole('group').getByRole('button').nth(1).click();
+      const dimension = dock === 'right' ? 'width' : 'height';
+      await expect.poll(async () => (await surface.boundingBox())[dimension]).toBeLessThan(full[dimension]);
+      await expectPageSize(child, surface);
+      await capture(main, label, new URL(`${prefix}-open.png`, output));
+      await panel.locator('.browser-inspector-toolbar button').last().click();
+      await expect(panel).toHaveCount(0);
+      await expect.poll(() => surface.boundingBox()).toEqual(full);
+      await expectPageSize(child, surface);
+      await draft.click();
+      await expect(draft).toBeFocused();
+      await expect(draft).toHaveValue('Retained input');
+      await capture(main, label, new URL(`${prefix}-closed.png`, output));
+    }
+    await returnTab(main, popup);
+    await expect(main.getByRole('tab', { selected: true })).toHaveAttribute('id', tabId);
+  });
 }

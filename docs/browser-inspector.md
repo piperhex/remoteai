@@ -58,6 +58,8 @@ A COM deferral lets the original callback return before the Windows menu enters 
   immediately after `start`). Run `open local --device-test`, then `transfer`. Repeat with
   `open remote --dark --device-test`, `bottom`, and `transfer`. The check drags the tab out and back,
   verifies the original inspector HWND and its rendered top edge, and captures both windows.
+  Run `open local --page-only` followed by `detached-close` to open and close DevTools after detaching.
+  Repeat with `open remote --dark --page-only`. Both docks must restore the full WebView2 viewport and its input.
 - Inspect running-window screenshots, selected DOM nodes, actual divider drags and retained input.
   Check narrow windows at default and enlarged font settings. Verify touch long-press on Windows
   touch hardware: protocol-emulated touches do not validate the operating system's hold gesture.
