@@ -1523,6 +1523,7 @@ export function DashboardApp() {
           {(page === 'mailbox' || (page === 'browser' && browserFromMail)) &&
             <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>
             <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])} mailbox={mailbox}
+            active={page === 'mailbox'}
             userId={cloud.state.authenticated ? cloud.state.userId : null} baseUrl={cloud.state.baseUrl}
             onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')}
             onOpenBrowser={() => setBrowserFromMail(true)} /></div>}

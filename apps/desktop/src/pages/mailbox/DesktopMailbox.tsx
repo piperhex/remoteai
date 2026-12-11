@@ -41,8 +41,8 @@ export function useDesktopMailbox(baseUrl?: string | null, userId?: string | nul
   return useMailboxSession(client, cache);
 }
 
-export function DesktopMailbox({ baseUrl, userId, mailbox, onSignIn, onBack, onOpenBrowser }: {
-  mailbox?: MailboxSession;
+export function DesktopMailbox({ baseUrl, userId, mailbox, active, onSignIn, onBack, onOpenBrowser }: {
+  mailbox?: MailboxSession; active?: boolean;
   baseUrl?: string | null; userId?: string | null; onSignIn: () => void; onBack: () => void;
   onOpenBrowser: () => void;
 }) {
@@ -69,7 +69,7 @@ export function DesktopMailbox({ baseUrl, userId, mailbox, onSignIn, onBack, onO
     browser.openManaged(tab, browserClient);
     onOpenBrowser();
   };
-  if (mailbox) return <MailboxPage key={scope} client={mailbox}
+  if (mailbox) return <MailboxPage key={scope} client={mailbox} active={active}
     onBack={onBack} openUrl={openWebMessage} openConnectionUrl={openConnectionUrl}
     openMessageUrl={isDesktopApp ? openMailTab : undefined}
     downloadAttachment={(message, file) => enqueueMailAttachment(scope, message, file)} />;

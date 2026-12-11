@@ -40,11 +40,12 @@ function session(storage: MailboxCacheStorage) {
 function offlineSession(mail: ReturnType<typeof session>) {
   const error = Error('client.mail.unavailable');
   mail.providers.mockRejectedValue(error);
+  vi.mocked(mail.client.accounts).mockRejectedValue(error);
   vi.mocked(mail.client.folders).mockRejectedValue(error);
   mail.messages.mockRejectedValue(error);
 }
 describe('device mailbox cache', () => {
-  it('reuses both directory responses across restarts until exactly five days have passed', async () => {
+  it('checks accounts on restart while keeping the original five-day provider expiry', async () => {
     const { storage } = disk();
     const start = Date.now();
     const ttl = 5 * 24 * 60 * 60 * 1000;
@@ -53,16 +54,40 @@ describe('device mailbox cache', () => {
       await session(storage).store.refresh();
       clock.mockReturnValue(start + ttl - 1);
       const next = session(storage);
-      await next.store.refresh();
+      vi.mocked(next.client.accounts).mockResolvedValue([accounts[1]]);
+      await next.store.poll();
       expect(next.providers).not.toHaveBeenCalled();
-      expect(next.client.accounts).not.toHaveBeenCalled();
-      expect(next.messages).toHaveBeenCalledOnce();
+      expect(next.client.accounts).toHaveBeenCalledOnce();
+      expect(next.store.snapshot()).toMatchObject({ accounts: [accounts[1]], accountId: 'b' });
+      await next.store.poll();
+      expect(next.client.accounts).toHaveBeenCalledOnce();
+      expect(next.messages).toHaveBeenCalledTimes(2);
       clock.mockReturnValue(start + ttl);
       await next.store.refreshMessages();
       expect(next.providers).toHaveBeenCalledOnce();
-      expect(next.client.accounts).toHaveBeenCalledOnce();
-      expect(next.messages).toHaveBeenCalledTimes(2);
+      expect(next.client.accounts).toHaveBeenCalledTimes(2);
+      expect(next.messages).toHaveBeenCalledTimes(3);
     } finally { clock.mockRestore(); }
+  });
+
+  it('keeps cached mail visible while a manual refresh discovers a newly linked account', async () => {
+    const { storage } = disk();
+    const mail = session(storage);
+    const list = vi.mocked(mail.client.accounts).mockResolvedValueOnce([accounts[0]]);
+    await mail.store.refresh();
+    let finish!: (value: MailAccount[]) => void;
+    list.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    const pending = mail.store.refresh();
+    await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    expect(mail.store.snapshot()).toMatchObject({ accounts: [accounts[0]], showingCached: true, busy: true });
+    expect(mail.store.snapshot().messages).toHaveLength(30);
+    finish(accounts);
+    expect(await pending).toBe(true);
+    expect(mail.store.snapshot()).toMatchObject({ accounts, accountId: 'a' });
+    expect(await mail.store.selectAllInboxes()).toBe(true);
+    list.mockResolvedValue([]);
+    await mail.store.refresh();
+    expect(mail.store.snapshot()).toMatchObject({ accounts: [], accountId: '', allInboxes: false, messages: [] });
   });
 
   it('refreshes the directory once after a failed query and reconciles an externally unlinked account', async () => {
