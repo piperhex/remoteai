@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { canAttachMailFiles, formatMailAttachmentSize, MAIL_ATTACHMENT_LIMITS, mailAttachmentPath,
   validDraftAttachments } from '../../../../shared/mailbox/attachments';
 import { createMailboxClient, locateMail, type MailDraft, type MailMessage } from '../../../../shared/mailbox/client';
@@ -26,6 +26,11 @@ function setup() {
 }
 
 describe('mail attachments', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const refreshAfterCatalogExpiry = (store: MailboxStore) => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 24 * 60 * 60 * 1000);
+    return store.refresh();
+  };
   it('encodes account, message, part and folder independently', () => {
     expect(mailAttachmentPath({ accountId: 'A/B', id: '3.89', folderId: 'Review & team' }, '2.1')).toBe(
       '/api/mailbox/accounts/A%2FB/messages/3.89/attachments/2.1?folder=Review%20%26%20team');
@@ -52,7 +57,7 @@ describe('mail attachments', () => {
     expect(await store.sendFrom('a', draft)).toBe(false);
     expect(send).not.toHaveBeenCalled();
     features.attachments = true;
-    await store.refresh();
+    await refreshAfterCatalogExpiry(store);
     expect(await store.sendFrom('a', draft)).toBe(true);
     expect(send).toHaveBeenCalledWith('a', draft);
   });
@@ -63,7 +68,7 @@ describe('mail attachments', () => {
     await store.openMessage(row);
     store.closeMessage();
     features.attachments = true;
-    await store.refresh();
+    await refreshAfterCatalogExpiry(store);
     let finish!: (detail: MailMessage) => void;
     detail.mockReturnValueOnce(new Promise(done => { finish = done; }));
     expect(await store.openMessage(row)).toBe(true);
@@ -84,7 +89,7 @@ describe('mail attachments', () => {
     store.closeMessage();
     features.templateLayout = true;
     features.templateVersion = 2;
-    await store.refresh();
+    await refreshAfterCatalogExpiry(store);
     let finish!: (updated: MailMessage) => void;
     detail.mockReturnValueOnce(new Promise(done => { finish = done; }));
     await store.openMessage(row);
@@ -106,7 +111,7 @@ describe('mail attachments', () => {
       store.closeMessage();
       features.templateLayout = true;
       features.templateVersion = 3;
-      await store.refresh();
+      await refreshAfterCatalogExpiry(store);
       detail.mockResolvedValue({ ...message, html, templateLayout: !!html, templateVersion: 3, attachments: [] });
       await store.openMessage(row);
       await vi.waitFor(() => expect(store.snapshot().message?.templateVersion).toBe(3));

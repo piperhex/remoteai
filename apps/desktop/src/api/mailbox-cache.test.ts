@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { MailboxCache, type MailboxCacheStorage } from '../../../../shared/mailbox/cache';
 import { createMailboxClient, type MailAccount, type MailSummary } from '../../../../shared/mailbox/client';
 import { MailboxStore } from '../../../../shared/mailbox/store';
+import { MailboxSession } from '../../../../shared/mailbox/useMailboxSession';
 
 const accounts: MailAccount[] = [{ id: 'a', provider: 'qq', email: 'a@example.test' },
   { id: 'b', provider: 'gmail', email: 'b@example.test' }];
@@ -36,7 +37,133 @@ function session(storage: MailboxCacheStorage) {
   });
   return { client, providers, messages, detail, store: new MailboxStore(client, vi.fn(), storage) };
 }
+function offlineSession(mail: ReturnType<typeof session>) {
+  const error = Error('client.mail.unavailable');
+  mail.providers.mockRejectedValue(error);
+  vi.mocked(mail.client.folders).mockRejectedValue(error);
+  mail.messages.mockRejectedValue(error);
+}
 describe('device mailbox cache', () => {
+  it('reuses both directory responses across restarts until exactly five days have passed', async () => {
+    const { storage } = disk();
+    const start = Date.now();
+    const ttl = 5 * 24 * 60 * 60 * 1000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      await session(storage).store.refresh();
+      clock.mockReturnValue(start + ttl - 1);
+      const next = session(storage);
+      await next.store.refresh();
+      expect(next.providers).not.toHaveBeenCalled();
+      expect(next.client.accounts).not.toHaveBeenCalled();
+      expect(next.messages).toHaveBeenCalledOnce();
+      clock.mockReturnValue(start + ttl);
+      await next.store.refreshMessages();
+      expect(next.providers).toHaveBeenCalledOnce();
+      expect(next.client.accounts).toHaveBeenCalledOnce();
+      expect(next.messages).toHaveBeenCalledTimes(2);
+    } finally { clock.mockRestore(); }
+  });
+
+  it('refreshes the directory once after a failed query and reconciles an externally unlinked account', async () => {
+    const { storage } = disk();
+    const mail = session(storage);
+    await mail.store.refresh();
+    vi.mocked(mail.client.accounts).mockResolvedValue([accounts[1]]);
+    mail.messages.mockRejectedValueOnce(Error('client.mail.notFound'));
+    await mail.store.refreshMessages();
+    expect(mail.store.snapshot()).toMatchObject({ accountId: 'b', accounts: [accounts[1]], error: '' });
+    expect(mail.messages).toHaveBeenCalledTimes(3);
+    mail.messages.mockRejectedValue(Error('client.mail.unavailable'));
+    expect(await mail.store.refreshMessages()).toBe(false);
+    expect(mail.messages).toHaveBeenCalledTimes(5);
+    expect(mail.providers).toHaveBeenCalledTimes(3);
+    expect(mail.client.accounts).toHaveBeenCalledTimes(3);
+  });
+
+  it('restores the chosen account even when its first folder request never finished', async () => {
+    const { storage } = disk();
+    const first = session(storage);
+    await first.store.refresh();
+    let release!: () => void;
+    vi.mocked(first.client.folders).mockImplementationOnce(async () => {
+      await new Promise<void>(resolve => { release = resolve; });
+      return [];
+    });
+    const switching = first.store.selectAccount('b');
+    first.store.dispose();
+    const next = session(storage);
+    offlineSession(next);
+    await next.store.refresh();
+    expect(next.store.snapshot()).toMatchObject({ accountId: 'b', allInboxes: false, messages: [] });
+    release();
+    expect(await switching).toBe(false);
+  });
+
+  it('keeps the selected inbox when a different window finishes loading its list later', async () => {
+    const { storage } = disk();
+    const first = session(storage), other = session(storage);
+    await first.store.refresh();
+    await other.store.refresh();
+    await first.store.selectAccount('b');
+    await other.store.refreshMessages();
+    const next = session(storage);
+    offlineSession(next);
+    await next.store.refresh();
+    expect(next.store.snapshot()).toMatchObject({ accountId: 'b', showingCached: true });
+    expect(next.store.snapshot().messages.every(row => row.accountId === 'b')).toBe(true);
+  });
+
+  it('shares the prefetch with the page and keeps loading the selected inbox after leaving', async () => {
+    const { storage } = disk();
+    const { client, providers, messages } = session(storage);
+    const inbox = new MailboxSession(client, storage);
+    const stop = inbox.start({ subscribe: () => () => {}, isVisible: () => true });
+    const leave = inbox.enter(vi.fn());
+    try {
+      await vi.waitFor(() => expect(inbox.store.snapshot().busy).toBe(false));
+      expect(providers).toHaveBeenCalledOnce();
+      expect(messages).toHaveBeenCalledOnce();
+      let release!: () => void;
+      messages.mockImplementationOnce(async () => {
+        await new Promise<void>(resolve => { release = resolve; });
+        return { messages: rows(1), next: '', total: 1 };
+      });
+      const pending = inbox.store.selectAccount('b');
+      leave();
+      await vi.waitFor(() => expect(messages).toHaveBeenCalledTimes(2));
+      release();
+      expect(await pending).toBe(true);
+      const exit = inbox.enter(vi.fn());
+      expect(inbox.store.snapshot()).toMatchObject({ accountId: 'b', total: 1, busy: false });
+      expect(providers).toHaveBeenCalledOnce();
+      exit();
+    } finally { stop(); }
+  });
+
+  it('updates a linked inbox while away and coalesces repeated lifecycle events', async () => {
+    const { storage } = disk();
+    const { client, providers, messages } = session(storage);
+    const inbox = new MailboxSession(client, storage);
+    let wake!: () => void;
+    let visible = true;
+    const stop = inbox.start({ subscribe: cb => { wake = cb; return () => {}; }, isVisible: () => visible });
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now');
+    try {
+      await vi.waitFor(() => expect(messages).toHaveBeenCalledOnce());
+      await inbox.store.selectAccount('b');
+      visible = false;
+      clock.mockReturnValue(now + 120_000);
+      messages.mockResolvedValue({ messages: rows(2), next: '', total: 2 });
+      wake();
+      wake();
+      await vi.waitFor(() => expect(inbox.store.snapshot().total).toBe(2));
+      expect(providers).toHaveBeenCalledOnce();
+      expect(inbox.store.snapshot().accountId).toBe('b');
+    } finally { clock.mockRestore(); stop(); }
+  });
+
   it.each([[5100, 4], [80, 70000]])('drops the continuation after trimming %i rows of %i characters', async (n, size) => {
     const { storage } = disk();
     const cache = new MailboxCache(storage);
@@ -65,9 +192,10 @@ describe('device mailbox cache', () => {
     expect(previous.detail).toHaveBeenCalledTimes(1);
     previous.store.dispose();
 
-    const { providers, store, detail } = session(storage);
+    const { client, providers, store, detail } = session(storage);
     let offline!: (reason: Error) => void;
-    providers.mockReturnValueOnce(new Promise((_resolve, reject) => { offline = reject; }));
+    providers.mockRejectedValue(Error('client.mail.unavailable'));
+    vi.mocked(client.folders).mockReturnValueOnce(new Promise((_resolve, reject) => { offline = reject; }));
     const pending = store.refresh();
     await vi.waitFor(() => expect(store.snapshot().messages).toHaveLength(38));
     expect(store.snapshot()).toMatchObject({ busy: true, total: 38, showingCached: true });
@@ -182,7 +310,7 @@ describe('device mailbox cache', () => {
     await a.store.search('memo');
     await a.store.openMessage(a.store.snapshot().messages[0]);
     const b = session(storage);
-    b.providers.mockRejectedValue(Error('client.mail.unavailable'));
+    offlineSession(b);
     await b.store.refresh();
     expect(b.store.snapshot()).toMatchObject({ allInboxes: true, query: 'memo', total: 2, showingCached: true });
     const accountId = b.store.snapshot().messages[0].accountId;
@@ -191,7 +319,7 @@ describe('device mailbox cache', () => {
     await b.store.disconnect(accountId);
     await vi.waitFor(() => expect(bodies.size).toBe(0));
     const c = session(storage);
-    c.providers.mockRejectedValue(Error('client.mail.unavailable'));
+    offlineSession(c);
     await c.store.refresh();
     expect(c.store.snapshot().accounts.map(item => item.id)).not.toContain(accountId);
     expect(c.store.snapshot().allInboxes).toBe(false);
@@ -210,7 +338,7 @@ describe('device mailbox cache', () => {
     expect(await reading).toBe(false);
     expect(data.bodies.size).toBe(0);
     const other = session(disk().storage);
-    other.providers.mockRejectedValue(Error('client.mail.unavailable'));
+    offlineSession(other);
     await other.store.refresh();
     expect(other.store.snapshot().messages).toEqual([]);
   });
@@ -231,7 +359,7 @@ describe('device mailbox cache', () => {
     finish();
     await refresh;
     const offline = session(storage);
-    offline.providers.mockRejectedValue(Error('client.mail.unavailable'));
+    offlineSession(offline);
     await offline.store.refresh();
     expect(offline.store.snapshot().messages[0].unread).toBe(false);
   });
@@ -254,7 +382,7 @@ describe('device mailbox cache', () => {
     finish();
     await older;
     const offline = session(storage);
-    offline.providers.mockRejectedValue(Error('client.mail.unavailable'));
+    offlineSession(offline);
     await offline.store.refresh();
     expect(offline.store.snapshot().messages[0].subject).toBe('new');
   });
@@ -278,7 +406,7 @@ describe('device mailbox cache', () => {
     finish();
     await opening;
     const offline = session(storage);
-    offline.providers.mockRejectedValue(Error('client.mail.unavailable'));
+    offlineSession(offline);
     await offline.store.refresh();
     expect(offline.store.snapshot().accounts).toEqual([accounts[1]]);
     expect(bodies.size).toBe(0);

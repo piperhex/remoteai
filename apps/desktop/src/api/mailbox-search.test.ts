@@ -52,6 +52,7 @@ describe('mail search and paging', () => {
     const request = vi.fn().mockResolvedValue({ providers: ['qq'] });
     const client = createMailboxClient(request);
     expect((await client.providers()).features).toEqual({ search: false, richText: false });
+    request.mockResolvedValueOnce({ messages: [], next: '' });
     await client.messages('id', 'Work & clients', 'cursor', { query: 'week & month' });
     expect(request).toHaveBeenLastCalledWith(
       '/api/mailbox/accounts/id/messages?folder=Work%20%26%20clients&before=cursor&q=week%20%26%20month', 'GET');
@@ -91,7 +92,7 @@ describe('mail search and paging', () => {
     messages.mockResolvedValue(page('row', 1));
     await store.selectAllInboxes();
     expect(store.snapshot().total).toBe(2);
-    messages.mockResolvedValueOnce(page('hit', 1)).mockRejectedValueOnce(Error('client.mail.unavailable'));
+    messages.mockResolvedValueOnce(page('hit', 1)).mockRejectedValue(Error('client.mail.unavailable'));
     await store.search('agenda');
     expect(messages).toHaveBeenLastCalledWith('two', 'INBOX', '', { query: 'agenda', order: 'date' });
     expect(store.snapshot()).toMatchObject({ total: null, partialAccountIds: ['two'] });

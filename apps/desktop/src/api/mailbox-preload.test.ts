@@ -110,6 +110,7 @@ it('restores unopened bodies offline and leaves the cached list unread', async (
   await vi.waitFor(() => expect(bodies.size).toBe(4));
   online.store.dispose();
   const offline = setup(storage);
+  vi.mocked(offline.client.folders).mockRejectedValue(Error('client.mail.unavailable'));
   vi.mocked(offline.client.providers).mockRejectedValue(Error('client.mail.unavailable'));
   expect(await offline.store.refresh()).toBe(false);
   await vi.waitFor(() => expect(storage.readDetail.mock.calls.length).toBeGreaterThanOrEqual(8));
