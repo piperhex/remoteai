@@ -92,6 +92,7 @@ fn reasoning_level(effort: &ReasoningEffort) -> Value {
         ReasoningEffort::Xhigh => ("xhigh", "Extra high reasoning depth for complex problems"),
         ReasoningEffort::Max => ("max", "Maximum reasoning depth for the hardest problems"),
         ReasoningEffort::Ultra => ("ultra", "Maximum reasoning with automatic task delegation"),
+        ReasoningEffort::Persistent => ("persistent", "Keep working on long-running tasks"),
     };
     json!({ "effort": effort, "description": description })
 }

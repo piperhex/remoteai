@@ -5,6 +5,7 @@ use serde_json::{json, Value};
 
 use super::error::{GuiError, Result};
 use super::goals::{self, GoalStatus};
+use super::model_settings::Effort;
 use super::prompt::{
     batch_params, send_params, AttachmentInput, PromptInput, SkillInput, TurnOptions,
 };
@@ -133,7 +134,7 @@ pub(crate) enum GuiRequest {
         #[serde(default)]
         attachments: Vec<AttachmentInput>,
         model: Option<String>,
-        effort: Option<String>,
+        effort: Option<Effort>,
         cwd: Option<String>,
     },
     Interrupt {
@@ -167,7 +168,7 @@ pub(crate) enum GuiRequest {
         access: Option<AccessMode>,
         messages: Vec<PromptInput>,
         model: Option<String>,
-        effort: Option<String>,
+        effort: Option<Effort>,
         cwd: Option<String>,
     },
     Rename {

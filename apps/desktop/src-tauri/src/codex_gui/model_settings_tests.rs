@@ -18,7 +18,7 @@ fn conversations_and_draft_persist_independently() {
     let root = root();
     let draft = selection("draft-model", Effort::Medium);
     let first = selection("first-model", Effort::Ultra);
-    let second = selection("second-model", Effort::Low);
+    let second = selection("gpt-6.3-astra", Effort::Persistent);
     save(&root, None, draft.clone()).unwrap();
     save(&root, Some("one".into()), first.clone()).unwrap();
     save(&root, Some("two".into()), second.clone()).unwrap();

@@ -1,6 +1,7 @@
 //! Validated user inputs shared by ordinary, queued and steering turns.
 use super::error::{GuiError, Result};
 use super::images::{self, MAX_IMAGES};
+use super::model_settings::Effort;
 use super::protocol::{directory, thread_params, AccessMode};
 use super::upload_policy::TransferMode;
 use serde::{Deserialize, Serialize};
@@ -135,7 +136,7 @@ impl SkillInput {
 
 pub(super) struct TurnOptions {
     pub(super) model: Option<String>,
-    pub(super) effort: Option<String>,
+    pub(super) effort: Option<Effort>,
     pub(super) cwd: Option<String>,
     pub(super) access: Option<AccessMode>,
 }
@@ -156,7 +157,7 @@ pub(super) fn batch_params(
             message,
             TurnOptions {
                 model: None,
-                effort: options.effort.clone(),
+                effort: None,
                 cwd: None,
                 access: None,
             },
@@ -198,14 +199,6 @@ pub(super) fn send_params(
         || images.len() > MAX_IMAGES
         || attachments.len() > MAX_ATTACHMENTS
     {
-        return Err(GuiError::InvalidRequest);
-    }
-    if options.effort.as_ref().is_some_and(|value| {
-        ![
-            "none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra",
-        ]
-        .contains(&value.as_str())
-    }) {
         return Err(GuiError::InvalidRequest);
     }
     let mut params = thread_params(thread_id)?;

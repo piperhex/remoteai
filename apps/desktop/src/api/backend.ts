@@ -34,7 +34,9 @@ import {
 import { CLAUDE_CODE_FALLBACK_MODELS } from "../utils/claudeCodeProvider";
 import { GROK_FALLBACK_MODELS } from "../utils/grokProvider";
 import { findProviderPreset } from "../utils/providerCatalog";
-import { loadStoredModelTokenCosts, persistStoredModelTokenCosts } from "../pages/providers/providerUtils";
+import {
+  loadStoredModelTokenCosts, persistStoredModelTokenCosts, REASONING_EFFORTS,
+} from "../pages/providers/providerUtils";
 import { retainedRequestOptions } from "../pages/providers/providerRequestOptions";
 import { copyFailoverPolicy, validFailoverPolicy } from "../pages/providers/AggregateApiManager/failoverPolicy";
 import { buildAggregateMembers } from "../utils/aggregateMembers";
@@ -316,7 +318,7 @@ function normalizeModelSubset(models: string[], selected: unknown): string[] {
   return normalizeModels("", selected).filter((model) => models.includes(model));
 }
 
-const REASONING_EFFORTS = new Set(["none", "low", "medium", "high", "xhigh", "max", "ultra"]);
+const supportedReasoningEfforts = new Set<string>(REASONING_EFFORTS);
 
 function normalizeModelReasoningEfforts(models: string[], value: unknown): Provider["modelReasoningEfforts"] {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
@@ -325,7 +327,7 @@ function normalizeModelReasoningEfforts(models: string[], value: unknown): Provi
     const efforts = (value as Record<string, unknown>)[model];
     if (!Array.isArray(efforts)) continue;
     const valid = [...new Set(efforts.filter((effort): effort is ReasoningEffort => (
-      typeof effort === "string" && REASONING_EFFORTS.has(effort)
+      typeof effort === "string" && supportedReasoningEfforts.has(effort)
     )))];
     if (valid.length) normalized[model] = valid;
   }

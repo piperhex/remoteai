@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Composer } from '../src/pages/codexGui/Composer';
 import { GuiController } from '../src/pages/codexGui/controller';
 import { conversation } from '../../../shared/conversation/events';
@@ -37,9 +38,11 @@ const remoteProps: ComposerProps = {
 
 export function QuotaComposerFixture({ local = false, web = false }: { local?: boolean; web?: boolean }) {
   const snapshot = useVisibleChatUsage(readQuota, true);
+  const [selection, setSelection] = useState(initialSettings);
   return <DesktopUsageContext.Provider value={snapshot}>
     <div className="quota-account"><QuotaAccountFixture local={local} web={web} /></div>
     {local ? <Composer controller={controller} state={localState} active cliVersion="0.164.0" />
-      : <ChatComposer {...remoteProps} cliVersion="0.164.0" />}
+      : <ChatComposer {...remoteProps} cliVersion="0.164.0" selection={selection}
+        updateSettings={async patch => setSelection(current => ({ ...current, ...patch }))} />}
   </DesktopUsageContext.Provider>;
 }

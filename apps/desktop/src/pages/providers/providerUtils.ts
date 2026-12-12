@@ -107,7 +107,7 @@ export interface ModelReasoningConfig {
 }
 
 export const REASONING_EFFORTS: ReasoningEffort[] = [
-  "none", "low", "medium", "high", "xhigh", "max", "ultra",
+  "none", "low", "medium", "high", "xhigh", "max", "ultra", "persistent",
 ];
 
 const REASONING_EFFORT_LABELS: Record<ReasoningEffort, TranslationKey> = {
@@ -118,6 +118,7 @@ const REASONING_EFFORT_LABELS: Record<ReasoningEffort, TranslationKey> = {
   xhigh: "providers.reasoning.xhigh",
   max: "providers.reasoning.max",
   ultra: "providers.reasoning.ultra",
+  persistent: "providers.reasoning.persistent",
 };
 
 export function defaultReasoningEfforts(model: string): ReasoningEffort[] {

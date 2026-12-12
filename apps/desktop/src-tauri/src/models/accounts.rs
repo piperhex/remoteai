@@ -325,6 +325,7 @@ pub(crate) enum ReasoningEffort {
     Xhigh,
     Max,
     Ultra,
+    Persistent,
 }
 
 pub(crate) type ModelReasoningEfforts = BTreeMap<String, Vec<ReasoningEffort>>;

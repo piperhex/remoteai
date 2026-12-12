@@ -6,6 +6,7 @@ use super::{
     client::Client,
     error::{GuiError, Result},
     images::MAX_IMAGES,
+    model_settings::Effort,
     prompt::SkillInput,
     protocol::{id, thread_params, AccessMode, GuiRequest, GuiResponse},
     workspaces,
@@ -36,7 +37,7 @@ pub(crate) struct EditRequest {
     images: Vec<String>,
     skills: Option<Vec<SkillInput>>,
     model: Option<String>,
-    effort: Option<String>,
+    effort: Option<Effort>,
     access: AccessMode,
     cwd: Option<String>,
 }

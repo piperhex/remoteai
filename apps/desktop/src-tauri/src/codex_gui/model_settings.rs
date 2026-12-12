@@ -31,6 +31,7 @@ pub(crate) enum Effort {
     Xhigh,
     Max,
     Ultra,
+    Persistent,
 }
 
 /// Only model and reasoning are shared; access permissions are not changed by synchronization.

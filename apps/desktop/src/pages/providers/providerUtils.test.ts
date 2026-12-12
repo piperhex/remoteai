@@ -43,12 +43,13 @@ describe("provider reasoning effort defaults", () => {
     ["gpt-oss:20b", ["low", "medium", "high"]],
     ["gpt-5.4-mini", ["none", "low", "medium", "high", "xhigh"]],
     ["GPT-5.6-SOL", ["none", "low", "medium", "high", "xhigh", "max"]],
+    ["OpenAI/GPT-6.3-Astra", ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]],
   ])("assigns distinct reasoning modes to %s", (model, expected) => {
     expect(defaultReasoningEfforts(model)).toEqual(expected);
   });
 
   it("accepts every bundled default without dropping unsupported values", () => {
-    expect(Object.keys(modelReasoningDefaults)).toHaveLength(35);
+    expect(Object.keys(modelReasoningDefaults)).toHaveLength(36);
     for (const [model, efforts] of Object.entries(modelReasoningDefaults)) {
       expect(defaultReasoningEfforts(model)).toEqual(efforts);
     }

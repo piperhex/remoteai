@@ -55,6 +55,22 @@ fn official_catalog_preserves_models_capabilities_and_reasoning() {
 }
 
 #[test]
+fn astra_persistent_effort_survives_official_catalog_refresh() {
+    let model = "gpt-6.3-astra";
+    let catalog = serde_json::from_value(serde_json::json!({
+        "models": [{"slug": model, "supported_reasoning_levels": [
+            {"effort": "ultra"}, {"effort": "persistent"}
+        ]}]
+    }))
+    .unwrap();
+    let payload = official_model_refresh_payload(catalog, model.into()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&payload.model_reasoning_efforts[model]).unwrap(),
+        serde_json::json!(["ultra", "persistent"])
+    );
+}
+
+#[test]
 fn official_catalog_rejects_empty_model_lists() {
     let catalog = OfficialModelsResponse { models: Vec::new() };
 

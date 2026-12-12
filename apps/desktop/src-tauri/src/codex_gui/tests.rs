@@ -117,6 +117,24 @@ fn user_input_stays_in_a_structured_turn() {
 }
 
 #[test]
+fn persistent_effort_reaches_single_and_queued_turns_and_unknown_efforts_are_rejected() {
+    for mut body in [
+        json!({"operation": "send", "text": "hello", "images": []}),
+        json!({"operation": "sendBatch", "messages": [{"text": "hello", "images": []}]}),
+    ] {
+        body["threadId"] = json!("thread-1");
+        body["model"] = json!("gpt-6.3-astra");
+        body["effort"] = json!("persistent");
+        let (method, params) = request(body.clone()).into_rpc().unwrap();
+        assert_eq!(method, "turn/start");
+        assert_eq!(params["model"], "gpt-6.3-astra");
+        assert_eq!(params["effort"], "persistent");
+        body["effort"] = json!("unknown");
+        assert!(serde_json::from_value::<GuiRequest>(body).is_err());
+    }
+}
+
+#[test]
 fn queued_messages_are_sent_together_in_order() {
     let (method, params) = request(json!({"operation": "sendBatch", "threadId": "thread-1",
         "messages": [{"text": "first", "images": []}, {"text": "second", "images": []}],

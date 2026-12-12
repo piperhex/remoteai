@@ -3,7 +3,7 @@ import type { ModelSettingsSnapshot } from "../src/pages/codexGui/threadModelSet
 import type { ModelSelection } from "../../../shared/conversation/modelSelection";
 import type { QueueSnapshot } from "../src/pages/codexGui/queueJournal";
 import type { RequestSpeed } from '../../../shared/remote-chat/composer';
-import type { ThreadTokenUsage } from '../../../shared/conversation/types';
+import type { Model, ThreadTokenUsage } from '../../../shared/conversation/types';
 
 export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpdate"]) {
   const saved = new Map<string | null, ModelSettingsSnapshot>();
@@ -22,7 +22,7 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
   let speed: RequestSpeed = 'normal';
   let queue: QueueSnapshot = { revision: 0, threads: {} };
   const thread = (id: string) => ({ id, cwd: "", preview: id, updatedAt: 1, turns: [] });
-  const models = ["first", "second"].map((model, index) => ({ id: model, model,
+  const models: Model[] = ["first", "second"].map((model, index) => ({ id: model, model,
     displayName: index === 0 ? "模型一" : "模型二", isDefault: index === 0, defaultReasoningEffort: "medium",
     supportedReasoningEfforts: ["low", "medium", "high", "xhigh"].map((reasoningEffort) =>
       ({ reasoningEffort, description: "" })),
@@ -117,7 +117,8 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
     modelRequests: () => modelRequests, pauseModels: () => { modelsPaused = true; },
     emptyModels: (empty: boolean) => { modelsEmpty = empty; },
     failCache: () => { cacheFailed = true; },
-    addModel: (model: string) => models.push({ ...models[0], id: model, model, displayName: model, isDefault: false }),
+    addModel: (model: string | Model) => models.push(typeof model === 'string'
+      ? { ...models[0], id: model, model, displayName: model, isDefault: false } : model),
     releaseModels: () => { modelsPaused = false; pendingModels.splice(0).forEach((resolve) => resolve()); },
     startTurn: (threadId: string) => events.push({ name: "codex-gui-event",
     payload: { method: "turn/started", params: { threadId,
