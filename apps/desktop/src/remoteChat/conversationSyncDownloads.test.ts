@@ -15,7 +15,7 @@ vi.mock('../../../../shared/downloads/storage', () => ({
 
 const CHUNK = 256 * 1024;
 const owner = 'sync-test';
-function fixture(options: { hold?: boolean; lostAck?: boolean; badHash?: boolean } = {}) {
+function fixture(options: { hold?: boolean; lostAck?: boolean; badHash?: boolean; commitError?: unknown } = {}) {
   let written = 0;
   let lostAck = options.lostAck;
   let release: (() => void) | undefined;
@@ -42,6 +42,7 @@ function fixture(options: { hold?: boolean; lostAck?: boolean; badHash?: boolean
     }
     if (request.action === 'commit') {
       expect(written).toBe(sourceBundle.size);
+      if (options.commitError) throw options.commitError;
       return { completedCount: 1, skippedCount: 0 };
     }
     return {};
@@ -108,3 +109,15 @@ it('rejects a mismatched resume archive without transmitting bytes or retrying t
   expect(sync.destinationRequest).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'write' }));
   expect(sync.destinationRequest).not.toHaveBeenCalledWith(expect.objectContaining({ action: 'commit' }));
 });
+
+it.each([new Error('CONVERSATION_SYNC_INCOMPATIBLE'), 'CONVERSATION_SYNC_INCOMPATIBLE'])(
+  'records a format error after one import attempt (%s)', async commitError => {
+    const sync = fixture({ commitError });
+    const id = await sync.enqueue();
+    await vi.waitFor(() => expect(storage.get(id)).toMatchObject({
+      status: 'failed',
+      message: 'client.errorsConversations.theConversationDataFormatsOfTheTwoFoldersAreIncompatible',
+    }));
+    expect(downloadManager.retryAttempt(id)).toBe(0);
+    expect(sync.destinationRequest.mock.calls.filter(([request]) => request.action === 'commit')).toHaveLength(1);
+  });

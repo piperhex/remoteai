@@ -172,7 +172,7 @@ fn apply_transfer(
             error.recovery,
             super::super::home_migration_error::MigrationRecovery::Incomplete
         );
-        return Err(error.diagnostic());
+        return Err(migration_error(&error));
     }
     Ok(count)
 }

@@ -28,13 +28,22 @@ impl MigrationModelProvider {
 
     /// Update only the relocated copy; rollback must retain the source provider.
     pub(super) fn apply_to_manifest(self, manifest: &mut BinManifest) {
-        let Some(row) = manifest
-            .state_backup
-            .as_mut()
-            .and_then(|backup| backup.thread.as_mut())
-        else {
+        let Some(backup) = &mut manifest.state_backup else {
             return;
         };
+        if let Some(row) = &mut backup.thread {
+            self.apply_to_row(row);
+        }
+        for table in &mut backup.tables {
+            if sync_restore::is_projection(table) {
+                for row in &mut table.rows {
+                    self.apply_to_row(row);
+                }
+            }
+        }
+    }
+
+    fn apply_to_row(self, row: &mut SqliteRowSnapshot) {
         for (column, cell) in row.columns.iter().zip(&mut row.values) {
             if column == "model_provider" {
                 *cell = SqliteCell::Text(self.as_str().to_string());

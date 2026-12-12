@@ -184,7 +184,21 @@ fn bump_catalog_revision(connection: &Connection) -> Result<(), String> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RestoreMode {
+    Standard,
+    Sync,
+}
+
 fn restore_bin_state(codex_home: &Path, manifest: &BinManifest) -> Result<(), String> {
+    restore_bin_state_with_options(codex_home, manifest, RestoreMode::Standard)
+}
+
+fn restore_bin_state_with_options(
+    codex_home: &Path,
+    manifest: &BinManifest,
+    mode: RestoreMode,
+) -> Result<(), String> {
     let Some(backup) = &manifest.state_backup else {
         return restore_thread_visibility(
             latest_state_db(codex_home).as_deref(),
@@ -205,13 +219,21 @@ fn restore_bin_state(codex_home: &Path, manifest: &BinManifest) -> Result<(), St
         &manifest.session_id,
     )?;
     for snapshot in &backup.tables {
-        let path = bin_snapshot_path(codex_home, snapshot)?
+        let path = bin_snapshot_path(codex_home, snapshot)?;
+        if path.is_none() && mode == RestoreMode::Sync && sync_restore::optional_database(snapshot) {
+            continue;
+        }
+        let path = path
             .ok_or_else(|| "目标 Codex Home 暂不支持完整恢复，请更新并启动 Codex 后重试。备份仍在回收站中".to_string())?;
-        let connection = Connection::open(&path).map_err(|error| error.to_string())?;
+        let mut connection = Connection::open(&path).map_err(|error| error.to_string())?;
         if !table_exists(&connection, &snapshot.table)? {
             return Err("Codex 会话数据格式已变化，备份仍保留在回收站中".to_string());
         }
-        restore_table_at_path(&path, snapshot, &manifest.session_id)?;
+        if mode == RestoreMode::Sync && sync_restore::requires_exact_rows(snapshot) {
+            sync_restore::restore(&mut connection, snapshot, &manifest.session_id)?;
+        } else {
+            restore_table_at_path(&path, snapshot, &manifest.session_id)?;
+        }
         if snapshot.database.starts_with(CATALOG_PREFIX) {
             bump_catalog_revision(&connection)?;
         }

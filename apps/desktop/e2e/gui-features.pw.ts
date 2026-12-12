@@ -352,9 +352,13 @@ for (const width of [860, 1440]) {
   });
 }
 
-for (const width of [800, 1280]) {
-  test(`local sync failures retain the source selection at ${width}px`, async ({ page }) => {
-    await mockCommands(page, "CONVERSATION_SYNC_CHANGED");
+for (const { width, code, message } of [
+  { width: 800, code: 'CONVERSATION_SYNC_CHANGED', message: '对话内容已发生变化' },
+  { width: 1280, code: 'CONVERSATION_SYNC_CHANGED', message: '对话内容已发生变化' },
+  { width: 800, code: 'CONVERSATION_SYNC_INCOMPATIBLE', message: '两边的对话数据格式不兼容' },
+]) {
+  test(`local sync failures retain the source selection at ${width}px (${code})`, async ({ page }) => {
+    const calls = await mockCommands(page, code);
     await page.setViewportSize({ width, height: 1000 });
     await openGui(page, "?dark=1");
     await page.getByRole("navigation").getByRole("button", { name: "对话同步", exact: true }).click();
@@ -365,10 +369,13 @@ for (const width of [800, 1280]) {
     await pane.getByRole("button", { name: "对话同步", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "确认同步对话？", exact: true });
     await dialog.getByRole("button", { name: "开始同步", exact: true }).click();
-    await expect(dialog.getByRole("alert")).toContainText("对话内容已发生变化");
+    await expect(dialog.getByRole("alert")).toContainText(message);
+    expect(calls.filter(call => (call.args.request as { action?: string } | undefined)?.action === 'commit'))
+      .toHaveLength(1);
     await expect(dialog.getByRole("button", { name: "继续下载", exact: true })).toBeEnabled();
     await expect(pane.getByRole("checkbox").last()).toBeChecked();
     expect((await dialog.getByRole("alert").boundingBox())!.width).toBeLessThanOrEqual(400);
-    await page.screenshot({ path: `../../.codex-tmp/conversation-sync-local-error-${width}.png`, animations: "disabled" });
+    await page.screenshot({ path: `../../.codex-tmp/conversation-sync-local-${code}-${width}.png`,
+      animations: "disabled" });
   });
 }

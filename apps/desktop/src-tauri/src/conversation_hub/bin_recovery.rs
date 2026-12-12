@@ -2,11 +2,15 @@ fn restore_recovered_bin_state(codex_home: &Path, item: &BinSnapshot) -> Result<
     if bin_belongs_to_home(item, codex_home) {
         return restore_bin_state(codex_home, &item.manifest);
     }
-    let manifest = relocated_bin_manifest(codex_home, &item.manifest)?;
+    let manifest = relocated_bin_manifest(codex_home, &item.manifest, RestoreMode::Standard)?;
     restore_bin_state(codex_home, &manifest)
 }
 
-fn relocated_bin_manifest(codex_home: &Path, original: &BinManifest) -> Result<BinManifest, String> {
+fn relocated_bin_manifest(
+    codex_home: &Path,
+    original: &BinManifest,
+    mode: RestoreMode,
+) -> Result<BinManifest, String> {
     let mut manifest = original.clone();
     let relative = safe_relative_path(&manifest.relative_rollout_path)
         .ok_or_else(|| "回收站中的会话路径无效".to_string())?;
@@ -16,9 +20,11 @@ fn relocated_bin_manifest(codex_home: &Path, original: &BinManifest) -> Result<B
         visibility.rollout_path = target.to_string_lossy().into_owned();
     }
     if let Some(backup) = &mut manifest.state_backup {
-        // Catalog host IDs and scan paths belong to the source installation. The target
-        // rebuilds its own catalog from the restored thread row and rollout files.
-        backup.tables.retain(|table| !table.database.starts_with(CATALOG_PREFIX));
+        // Ordinary recovery rebuilds the local catalog. Sync also carries the timeline
+        // and maps the source's local host to the destination before writing any rows.
+        if mode == RestoreMode::Standard {
+            backup.tables.retain(|table| !table.database.starts_with(CATALOG_PREFIX));
+        }
         for snapshot in &mut backup.tables {
             relocate_bin_table(snapshot, &target);
         }
