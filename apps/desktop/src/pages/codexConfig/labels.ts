@@ -123,8 +123,19 @@ export function stringSuggestions(key: string): string[] {
 }
 
 const OPTION_LABELS: Record<string, string> = {
-  get none() { return uiText("client.configHelp.none"); }, get minimal() { return uiText("client.configHelp.minimal"); }, get low() { return uiText("client.shared.low"); }, get medium() { return uiText("client.shared.medium"); }, get high() { return uiText("client.shared.high"); }, get xhigh() { return uiText("client.configHelp.extraHigh"); }, get max() { return uiText("client.shared.maximum"); },
-  get ultra() { return uiText("client.shared.extraHigh"); }, get auto() { return uiText("client.mobile.auto"); }, get concise() { return uiText("client.configHelp.concise"); }, get detailed() { return uiText("client.configHelp.detailed"); }, get friendly() { return uiText("client.configHelp.friendly"); }, get pragmatic() { return uiText("client.configHelp.pragmatic"); },
+  get none() { return uiText("client.configHelp.none"); },
+  get minimal() { return uiText("client.configHelp.minimal"); },
+  get low() { return uiText("client.shared.low"); },
+  get medium() { return uiText("client.shared.medium"); },
+  get high() { return uiText("client.shared.high"); },
+  get xhigh() { return uiText("client.shared.extraHigh"); },
+  get max() { return uiText("client.shared.maximum"); },
+  get ultra() { return uiText("client.chat.ultraEffort"); },
+  get auto() { return uiText("client.mobile.auto"); },
+  get concise() { return uiText("client.configHelp.concise"); },
+  get detailed() { return uiText("client.configHelp.detailed"); },
+  get friendly() { return uiText("client.configHelp.friendly"); },
+  get pragmatic() { return uiText("client.configHelp.pragmatic"); },
   get "on-request"() { return uiText("client.configHelp.askWhenNeeded"); }, get never() { return uiText("client.configHelp.neverAsk"); }, get "on-failure"() { return uiText("client.configHelp.askOnFailure"); }, get untrusted() { return uiText("client.configHelp.untrusted"); },
   get "read-only"() { return uiText("client.configHelp.readOnly"); }, get "workspace-write"() { return uiText("client.configHelp.workspaceWriteAccess"); }, get "danger-full-access"() { return uiText("client.shared.fullAccess"); },
   get disabled() { return uiText("client.projectBrowser.close"); }, get enabled() { return uiText("client.configEditor.on"); }, get cached() { return uiText("client.configLabels.cachedSearch"); }, get live() { return uiText("client.configHelp.liveSearch"); }, get indexed() { return uiText("client.configHelp.indexedSearch"); },

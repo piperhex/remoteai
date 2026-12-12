@@ -135,6 +135,8 @@ test("restores Ultrafast on refresh and remount, with compact localized tooltips
     try {
       await setup(page, dark);
       await page.evaluate(expression("ultrafast"));
+      await page.evaluate(() => window.__CODEX_SWITCH_SPEED_SELECTOR__.updateLanguage("zh"));
+      await expect(page.locator("[data-speed-button]")).toHaveAccessibleName(/^超快模式/);
       await page.evaluate(() => window.__CODEX_SWITCH_SPEED_SELECTOR__.updateLanguage("ru"));
       const speed = page.locator("[data-speed-button]");
       await expect(speed).toHaveAttribute("data-speed", "ultrafast");

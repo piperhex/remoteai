@@ -52,7 +52,7 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
     // i18n:speed-selector:start
     const copy = {
       zh: {
-        today: "今日", normal: "普通模式", fast: "快速模式", ultrafast: "Ultrafast 模式",
+        today: "今日", normal: "普通模式", fast: "快速模式", ultrafast: "超快模式",
         group: "今日用量与速度模式", switchTo: "点击切换为",
         speedError: "速度模式未能切换，请稍后重试。",
         pending: "待更新",

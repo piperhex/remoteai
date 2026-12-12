@@ -50,6 +50,15 @@ function optionValues() {
   return [...document.querySelectorAll(".ant-select-item-option")].map((option) => option.getAttribute("title"));
 }
 
+it("saves the protocol value when selecting the Chinese Ultra label", async () => {
+  const { onCommit } = await mount("model_reasoning_effort", "xhigh");
+  expect(optionValues()).toContain("极高 (xhigh)");
+  const option = document.querySelector<HTMLElement>('.ant-select-item-option[title="超高 (ultra)"]');
+  if (!option) throw new Error("Missing Ultra option");
+  await act(async () => option.click());
+  await vi.waitFor(() => expect(onCommit.mock.calls).toEqual([["ultra"]]));
+});
+
 describe.each([
   { fieldKey: "model", selected: "gpt-6.1-sol", custom: "my-custom-model", initial: "gpt-6-astra" },
   { fieldKey: "model_provider", selected: "openai", custom: "my-provider", initial: "codex-switch-local" },

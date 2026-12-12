@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Translate } from "../../i18n";
+import { translate, type Translate } from "../../i18n";
 import modelReasoningDefaults from "../../modelReasoningDefaults.json";
 import {
   defaultBalanceUrl,
@@ -29,6 +29,12 @@ describe("Remote AI quota endpoints", () => {
 });
 
 describe("provider reasoning effort defaults", () => {
+  it("distinguishes extra high from Ultra in Chinese", () => {
+    const options = reasoningEffortOptions(key => translate("zh", key));
+    expect(options).toContainEqual({ value: "xhigh", label: "极高" });
+    expect(options).toContainEqual({ value: "ultra", label: "超高" });
+  });
+
   it.each<[string, string[]]>([
     ["deepseek-v4-flash-0731", ["none", "low", "high", "max"]],
     ["deepseek-v4-pro-0813", ["none", "low", "high", "max"]],

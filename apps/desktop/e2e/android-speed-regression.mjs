@@ -5,7 +5,7 @@ import { adb, apiUrl, output, prepare, serverState, waitFor, waitText, tap, tapN
   screenshot, hasText, nodes } from './android-chat-driver.mjs';
 
 const report = { passed: false, cases: [] };
-const speedLabels = { normal: '普通模式', fast: '快速模式', ultrafast: 'Ultrafast 模式' };
+const speedLabels = { normal: '普通模式', fast: '快速模式', ultrafast: '超快模式' };
 const composer = async () => (await nodes()).find((node) => node['content-desc']?.endsWith('，聊天设置'));
 
 async function fixture(route, data) {

@@ -49,7 +49,10 @@ export function requestColumns(t: Translate, onOpenConversation: (request: Proxy
     {
       title: t("providers.proxy.sessionsRequestReasoning"),
       dataIndex: "reasoningEffort", key: "reasoningEffort", width: 120,
-      render: (effort?: string | null) => effort ? <Tag>{effort}</Tag> : unknown,
+      render: (effort?: string | null) => {
+        if (!effort) return unknown;
+        return <Tag>{effort === "ultra" ? t("providers.reasoning.ultra") : effort}</Tag>;
+      },
     },
     {
       title: t("providers.proxy.sessionsRequestFirstResponseTime"),

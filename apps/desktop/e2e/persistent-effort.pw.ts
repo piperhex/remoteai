@@ -9,8 +9,8 @@ const displayName = 'GPT-6.3-Astra';
 
 async function capturePicker(page: Page, trigger: Locator, entry: string) {
   const bounds = (await trigger.boundingBox())!;
-  const clip = { x: Math.floor(bounds.x + bounds.width - 318), y: Math.floor(bounds.y - 142),
-    width: 390, height: 198 };
+  const clip = { x: Math.floor(bounds.x + bounds.width - 350), y: Math.floor(bounds.y - 186),
+    width: 422, height: 242 };
   await page.screenshot({ path: `${output}/${entry}.png`, clip, animations: 'disabled' });
 }
 
@@ -43,8 +43,14 @@ async function dragToInfinity(page: Page, trigger: Locator, entry: string) {
   await start();
   await expect(trigger).toContainText('高');
   await page.mouse.up();
-  await expect(slider).toHaveAttribute('aria-valuetext', 'Ultra');
+  await expect(slider).toHaveAttribute('aria-valuetext', '超高');
   await expect(infinity).toHaveAttribute('aria-pressed', 'false');
+  await expect(trigger).toContainText('超高');
+  const speed = page.locator('.request-speed-button:visible');
+  await speed.hover();
+  const tooltip = page.locator('.ant-tooltip:visible').filter({ hasText: /^超快模式/ });
+  await expect(tooltip).toBeVisible();
+  await expect(tooltip).toHaveCSS('opacity', '1');
   await capturePicker(page, trigger, `${entry}-ultra`);
   await start();
   await capturePicker(page, trigger, `${entry}-hold`);
@@ -89,6 +95,7 @@ async function checkSlider(page: Page, trigger: Locator, entry: string) {
   await expect(slider).toHaveAttribute('aria-valuetext', '高');
   await speed.click();
   await expect(speed).toHaveAttribute('data-speed', 'ultrafast');
+  await expect(speed).toHaveAccessibleName(/^超快模式/);
   await dragToInfinity(page, trigger, entry);
   await speed.click();
   await expect(speed).toHaveAttribute('data-speed', 'normal');
@@ -96,7 +103,7 @@ async function checkSlider(page: Page, trigger: Locator, entry: string) {
   await expect(slider).toHaveAttribute('aria-valuetext', '低');
   await slider.press('End');
   await slider.press('ArrowLeft');
-  await expect(slider).toHaveAttribute('aria-valuetext', 'Ultra');
+  await expect(slider).toHaveAttribute('aria-valuetext', '超高');
   await expect(infinity).toHaveAttribute('aria-pressed', 'false');
   await page.getByRole('button', { name: '恢复推荐推理强度' }).click();
   await expect(slider).toHaveAttribute('aria-valuetext', '中');
