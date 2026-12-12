@@ -1,6 +1,9 @@
 use super::{channel::Channel, model::*};
+#[path = "binary_queue.rs"]
+mod binary_queue;
+use binary_queue::{BinaryQueue, PushResult};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
@@ -27,12 +30,13 @@ pub(crate) struct Peer {
     pub(super) channels: Mutex<HashMap<String, Arc<Channel>>>,
     events: mpsc::Sender<Event>,
     incoming: Mutex<mpsc::Receiver<Event>>,
-    binary: Mutex<VecDeque<BinaryPacket>>,
+    binary: Mutex<BinaryQueue>,
     signaling: Mutex<()>,
     closed: AtomicBool,
     pub(super) stopped: Notify,
     transports: super::turn_transport::Transports,
     pub(super) media: super::media::Media,
+    receive_media: bool,
     pub(crate) streams: super::stream::Streams,
 }
 
@@ -40,26 +44,58 @@ impl Peer {
     pub(crate) async fn new(config: Configuration) -> Result<Arc<Self>> {
         #[cfg(test)]
         if std::env::var("NATIVE_RTC_TEST_LOOPBACK").as_deref() == Ok("1") {
-            let mut settings = SettingEngine::default();
-            settings.set_include_loopback_candidate(true);
-            settings.set_ip_filter(Box::new(|ip| ip.is_loopback()));
-            settings.set_network_types(vec![webrtc::ice::network_type::NetworkType::Udp4]);
-            return Self::configured(config, settings).await;
+            return Self::loopback(config, Registry::new()).await;
         }
         Self::configured(config, SettingEngine::default()).await
+    }
+
+    #[cfg(test)]
+    pub(super) async fn loopback(
+        mut config: Configuration,
+        registry: Registry,
+    ) -> Result<Arc<Self>> {
+        if let Ok(servers) = std::env::var("RTC_FIXTURE_ICE") {
+            let fixture: Vec<IceServer> =
+                serde_json::from_str(&servers).map_err(|_| Error::Invalid)?;
+            for url in fixture.iter().flat_map(|server| &server.urls) {
+                if !matches!(
+                    url.as_str(),
+                    "turn:127.0.0.1:33479?transport=udp"
+                        | "turn:127.0.0.1:33479?transport=tcp"
+                        | "turns:127.0.0.1:33480?transport=tcp"
+                ) {
+                    return Err(Error::Invalid);
+                }
+            }
+            config.relay_only = !fixture.is_empty();
+            config.ice_servers = fixture;
+        }
+        let mut settings = SettingEngine::default();
+        settings.set_include_loopback_candidate(true);
+        settings.set_ip_filter(Box::new(|ip| ip.is_loopback()));
+        settings.set_network_types(vec![webrtc::ice::network_type::NetworkType::Udp4]);
+        Self::registered(config, settings, registry).await
     }
 
     pub(super) async fn configured(
         config: Configuration,
         settings: SettingEngine,
     ) -> Result<Arc<Self>> {
+        Self::registered(config, settings, Registry::new()).await
+    }
+
+    async fn registered(
+        config: Configuration,
+        settings: SettingEngine,
+        registry: Registry,
+    ) -> Result<Arc<Self>> {
         config.validate()?;
         let mut media = MediaEngine::default();
         media
             .register_default_codecs()
             .map_err(|_| Error::Transport)?;
-        let registry = register_default_interceptors(Registry::new(), &mut media)
-            .map_err(|_| Error::Transport)?;
+        let registry =
+            register_default_interceptors(registry, &mut media).map_err(|_| Error::Transport)?;
         let api = APIBuilder::new()
             .with_setting_engine(settings)
             .with_media_engine(media)
@@ -93,12 +129,13 @@ impl Peer {
             channels: Mutex::new(HashMap::new()),
             events,
             incoming: Mutex::new(incoming),
-            binary: Mutex::new(VecDeque::new()),
+            binary: Mutex::new(BinaryQueue::default()),
             signaling: Mutex::new(()),
             closed: AtomicBool::new(false),
             stopped: Notify::new(),
             transports,
             media: super::media::Media::default(),
+            receive_media: config.receive_media,
             streams: super::stream::Streams::default(),
         });
         super::events::bind(&peer);
@@ -128,7 +165,7 @@ impl Peer {
         }
         self.transports.close();
         self.channels.lock().await.clear();
-        self.binary.lock().await.clear();
+        *self.binary.lock().await = BinaryQueue::default();
         self.streams.close().await;
     }
 
@@ -153,40 +190,26 @@ impl Peer {
     }
 
     pub(super) async fn push_binary(&self, packet: BinaryPacket) {
-        let mut queue = self.binary.lock().await;
-        if queue.len() >= 512
-            || queue.iter().map(|item| item.bytes.len()).sum::<usize>() + packet.bytes.len()
-                > MAX_BINARY_BYTES
-        {
-            drop(queue);
-            self.stop();
-            return;
-        }
-        let notify = queue.is_empty();
-        queue.push_back(packet);
-        if notify {
-            self.emit(Event::BinaryReady);
+        let result = self.binary.lock().await.push(packet);
+        match result {
+            PushResult::Notify => self.emit(Event::BinaryReady),
+            PushResult::Overflow => self.stop(),
+            PushResult::Recover => {
+                let _ = self.request_keyframe().await;
+            }
+            PushResult::Queued => {}
         }
     }
 
     pub(crate) async fn receive_binary(&self) -> Result<Vec<u8>> {
-        // Amortize IPC across file records. A single large video frame still remains atomic.
-        const BATCH_BYTES: usize = 256 * 1024;
-        const BATCH_PACKETS: usize = 32;
-        let mut queue = self.binary.lock().await;
+        let batch = self.binary.lock().await.take_batch();
         let mut output = Vec::new();
-        for _ in 0..BATCH_PACKETS {
-            let Some(packet) = queue.pop_front() else {
-                break;
-            };
+        for packet in batch {
             let header = serde_json::to_vec(&packet.header).map_err(|_| Error::Invalid)?;
             output.extend_from_slice(&(header.len() as u32).to_be_bytes());
             output.extend_from_slice(&(packet.bytes.len() as u32).to_be_bytes());
             output.extend_from_slice(&header);
             output.extend_from_slice(&packet.bytes);
-            if output.len() >= BATCH_BYTES {
-                break;
-            }
         }
         Ok(output)
     }
@@ -273,7 +296,14 @@ impl Peer {
                 Ok(serde_json::Value::Null)
             }
             Operation::Stats => {
-                serde_json::to_value(self.rtc.get_stats().await).map_err(|_| Error::Transport)
+                let mut reports = serde_json::to_value(self.rtc.get_stats().await)
+                    .map_err(|_| Error::Transport)?;
+                if self.receive_media {
+                    let mut stats = self.media.stats();
+                    self.binary.lock().await.append_stats(&mut stats);
+                    reports["native-receiver"] = stats;
+                }
+                Ok(reports)
             }
             Operation::KeyFrame => {
                 self.request_keyframe().await?;

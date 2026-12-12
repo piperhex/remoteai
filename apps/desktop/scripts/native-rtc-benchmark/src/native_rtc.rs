@@ -2,11 +2,11 @@
 #[path = "../../../src-tauri/src/native_rtc/benchmark.rs"]
 mod benchmark;
 #[path = "../../../src-tauri/src/native_rtc/channel.rs"]
-#[expect(
-    dead_code,
-    reason = "Raw transport diagnostics do not send encrypted application files"
-)]
 mod channel;
+#[cfg(windows)]
+#[path = "../../../src-tauri/src/native_rtc/send_metrics.rs"]
+#[expect(dead_code, reason = "Only the full application exposes IPC snapshots")]
+mod diagnostics;
 #[path = "../../../src-tauri/src/native_rtc/events.rs"]
 mod events;
 #[path = "../../../src-tauri/src/native_rtc/hevc.rs"]
@@ -14,22 +14,10 @@ mod hevc;
 #[path = "../../../src-tauri/src/native_rtc/media.rs"]
 mod media;
 #[path = "../../../src-tauri/src/native_rtc/model.rs"]
-#[expect(
-    dead_code,
-    reason = "The sender-only target does not instantiate application IPC DTOs or peer slots"
-)]
 mod model;
 #[path = "../../../src-tauri/src/native_rtc/peer.rs"]
-#[expect(
-    dead_code,
-    reason = "The full application tests IPC dispatch and receive APIs; this target measures sending"
-)]
 mod peer;
 #[path = "../../../src-tauri/src/native_rtc/state.rs"]
-#[expect(
-    dead_code,
-    reason = "Raw diagnostics do not create window-owned IPC registries"
-)]
 mod state;
 #[path = "../../../src-tauri/src/native_rtc/turn_transport.rs"]
 mod turn_transport;
@@ -46,6 +34,8 @@ mod bulk;
     reason = "Raw diagnostics receive no conversation synchronization jobs"
 )]
 mod stream;
+#[path = "video_perf.rs"]
+mod video_perf;
 
 // The fast transport target has no file services; full pipeline runs use the application's test executable.
 mod encrypted_benchmark {

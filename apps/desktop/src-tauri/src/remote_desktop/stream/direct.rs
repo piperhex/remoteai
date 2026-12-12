@@ -260,11 +260,20 @@ pub(super) async fn write(
     stream: &Stream,
     data: Vec<u8>,
     elapsed: Duration,
-    audio: bool,
+    video_bitrate: Option<u32>,
 ) -> Result<()> {
     let active = Arc::clone(&stream.peer.borrow());
-    let auxiliary = auxiliary(stream).await;
-    let active_track = if audio { &active.audio } else { &active.video };
+    // Promotion can move the captured peer into the retiring slot while waiting on upgrades.
+    // Never send it twice or overwrite its active pacing schedule with a probe's.
+    let auxiliary = auxiliary(stream)
+        .await
+        .filter(|probe| !Arc::ptr_eq(probe, &active));
+    let active_track = if let Some(bitrate) = video_bitrate {
+        active.pacer.set_rate(bitrate, data.len());
+        &active.video
+    } else {
+        &active.audio
+    };
     let Some(auxiliary) = auxiliary else {
         let result = super::sample::write_frame(active_track, data, elapsed).await;
         return write_result(stream, &active, result).await;
@@ -274,7 +283,13 @@ pub(super) async fn write(
         super::sample::write_frame(active_track, data, elapsed),
         async {
             let peer = auxiliary;
-            let track = if audio { &peer.audio } else { &peer.video };
+            let track = if let Some(bitrate) = video_bitrate {
+                // Do not spend the 20 ms warm-up deadline delaying a probe behind a large IDR.
+                peer.pacer.prepare_probe(bitrate);
+                &peer.video
+            } else {
+                &peer.audio
+            };
             // Losing a warm-up frame is intentional; the visible stream has its own delivery result.
             if let Ok(Err(error)) = tokio::time::timeout(
                 Duration::from_millis(20),

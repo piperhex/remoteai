@@ -1,6 +1,16 @@
 use super::*;
 use std::cell::Cell;
 
+#[path = "rate_delivery_tests.rs"]
+mod delivery;
+
+impl RateController {
+    // Exercise the normal quality ladder in the absence of active packet-level telemetry.
+    fn sample(&mut self, feedback: Feedback, sent_bitrate: u32) -> Option<Profile> {
+        self.observe(feedback, sent_bitrate, Delivery::default())
+    }
+}
+
 thread_local! {
     static LAST_REPORT: Cell<Instant> = Cell::new(Instant::now());
 }

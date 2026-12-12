@@ -7,6 +7,9 @@ type Crop = HevcDimensions['crop'];
 export class NativeVideoOutput {
   width = 0;
   height = 0;
+  dropped = 0;
+  written = 0;
+  private pending?: { frame: VideoFrame; dimensions?: HevcDimensions };
   private writer?: WritableStreamDefaultWriter<VideoFrame>;
   private generator?: Generator;
   private canvas?: HTMLCanvasElement;
@@ -29,7 +32,15 @@ export class NativeVideoOutput {
     // Windows HEVC can return coded dimensions with padding outside the SPS conformance window.
     const crop = dimensions && frame.displayWidth === dimensions.codedWidth
       && frame.displayHeight === dimensions.codedHeight ? dimensions.crop : undefined;
-    if (this.stopped || this.busy) { frame.close(); return; }
+    if (this.stopped) { frame.close(); return; }
+    if (this.busy) {
+      if (this.pending) {
+        this.pending.frame.close();
+        this.dropped++;
+      }
+      this.pending = { frame, dimensions };
+      return;
+    }
     if (this.writer && this.generator) {
       let output = frame;
       try {
@@ -49,10 +60,25 @@ export class NativeVideoOutput {
     const { displayWidth, displayHeight } = frame;
     this.busy = true;
     try {
+      // A generator discards writes made before a consumer attaches. A static desktop may not
+      // produce another frame for seconds. Give the playback effect a turn on the first frame.
+      if (!this.stream.getTrackById(track.id)) {
+        this.attach(track);
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if (this.stopped) return;
+      }
       await writer.write(frame);
       if (!this.stopped) this.presented(track, displayWidth, displayHeight);
-    } catch { this.retireGenerator(); }
-    finally { frame.close(); this.busy = false; }
+    } catch {
+      this.dropped++;
+      this.retireGenerator();
+    } finally {
+      frame.close();
+      this.busy = false;
+      const latest = this.pending;
+      this.pending = undefined;
+      if (latest) this.render(latest.frame, latest.dimensions);
+    }
   }
 
   private draw(frame: VideoFrame, crop?: Crop) {
@@ -69,7 +95,12 @@ export class NativeVideoOutput {
   }
 
   private presented(track: MediaStreamTrack, width: number, height: number) {
+    this.written++;
     this.width = width; this.height = height;
+    this.attach(track);
+  }
+
+  private attach(track: MediaStreamTrack) {
     if (!this.stream.getTrackById(track.id)) { this.stream.addTrack(track); this.emit(track); }
   }
 
@@ -84,5 +115,11 @@ export class NativeVideoOutput {
     }
   }
 
-  close() { this.stopped = true; this.retireGenerator(); this.capture?.stop(); }
+  close() {
+    this.stopped = true;
+    this.pending?.frame.close();
+    this.pending = undefined;
+    this.retireGenerator();
+    this.capture?.stop();
+  }
 }

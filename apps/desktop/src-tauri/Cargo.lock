@@ -1746,6 +1746,7 @@ version = "2.0.20"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
+ "async-trait",
  "base64 0.22.1",
  "bytes",
  "cairo-rs",

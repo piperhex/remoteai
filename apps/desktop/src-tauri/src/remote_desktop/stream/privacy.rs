@@ -183,7 +183,7 @@ async fn switch(
         encoder.stop().await;
         let state = super::resolution::apply(&stream.id, size).await?;
         let first = reopen(stream, path, encoder).await?;
-        super::pump::send_frame(stream, first).await?;
+        super::pump::send_frame(stream, first, encoder.bitrate).await?;
         return Ok(state);
     }
     let state = switch_privacy(
@@ -270,7 +270,7 @@ async fn switch_privacy(
     .await
     .map_err(|_| DesktopError::Privacy)??;
     let first = reopen(stream, path, encoder).await?;
-    super::pump::send_frame(stream, first).await?;
+    super::pump::send_frame(stream, first, encoder.bitrate).await?;
     Ok(state)
 }
 

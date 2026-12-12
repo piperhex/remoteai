@@ -11,8 +11,11 @@ const fps = Number(process.argv[4] ?? 30);
 if (!Number.isInteger(fps) || fps < 1 || fps > 144) throw new Error('Expected a frame rate from 1 to 144');
 const variant = fps === 30 ? size : `${size}-${fps}fps`;
 const canvasFallback = process.argv.includes('--canvas');
+const route = process.env.RTC_FIXTURE_ROUTE;
+if (route && !['direct', 'udp', 'tcp', 'tls'].includes(route)) throw Error('Invalid RTC fixture route');
 const output = resolve('.codex-tmp/native-rtc', canvasFallback ? 'canvas-fallback' : 'video-track', variant === '640x360' ? '.' : variant);
-await mkdir(output, { recursive: true });
+const evidence = route ? resolve(output, route) : output;
+await mkdir(evidence, { recursive: true });
 process.env.NATIVE_RTC_FIXTURES ??= resolve('.codex-tmp/native-rtc-fixtures');
 process.env.NATIVE_RTC_FIXTURE_FPS = String(fps);
 const nativeLogs = [];
@@ -35,7 +38,7 @@ try {
   await page.goto('http://127.0.0.1:18787/e2e/native-rtc-harness.html');
   await page.waitForFunction(() => Boolean(window.nativeRtcFixture));
   const supported = await page.evaluate(() => window.nativeRtcFixture.supported());
-  const channels = await page.evaluate(() => window.nativeRtcFixture.data());
+  const channels = route ? undefined : await page.evaluate(() => window.nativeRtcFixture.data());
   const metrics = await page.context().newCDPSession(page);
   await metrics.send('Performance.enable');
   const taskSeconds = async () => (await metrics.send('Performance.getMetrics')).metrics
@@ -57,8 +60,14 @@ try {
       await new Promise(resolve => setTimeout(resolve, 5000));
       const after = await window.nativeRtcFixture.mediaStats();
       const seconds = (after.timestamp - before.timestamp) / 1000;
+      const rendered = after.framesPresented - before.framesPresented;
       return { decodedFps: (after.framesDecoded - before.framesDecoded) / seconds,
-        presentedFps: (video.getVideoPlaybackQuality().totalVideoFrames - presented) / seconds };
+        presentedFps: Number.isFinite(rendered) ? rendered / seconds
+          : (video.getVideoPlaybackQuality().totalVideoFrames - presented) / seconds,
+        maxActiveGapMs: after.maxActiveGapMs, freezes: after.activeFreezeCount, resets: after.decoderResets,
+        assemblyDrops: after.videoAssemblyDrops, decoderDrops: after.decoderDrops, outputDrops: after.outputDrops,
+        presentationDrops: after.presentationDrops, packets: after.videoPacketsReceived,
+        ipcMaxMs: after.ipcVideoMaxMs };
     });
     const rendererTaskMs = Math.round(1000 * (await taskSeconds() - busyBefore));
     const result = await page.evaluate(async () => {
@@ -77,24 +86,29 @@ try {
         audioTracks: video.srcObject.getAudioTracks().length, audioRms, browserRtcCalls: window.nativeRtcFixture.calls(),
         body: document.body.innerText };
     });
-    if (result.canvasCaptures !== (result.generator ? 0 : 1) || result.browserRtcCalls || result.audioTracks !== 1 || result.audioRms < 0.001) {
+    if (result.canvasCaptures !== (result.generator ? 0 : 1) || result.browserRtcCalls
+      || result.audioTracks !== 1 || result.audioRms < 0.001) {
       throw new Error(`Invalid native media result: ${JSON.stringify(result)}`);
     }
-    await page.screenshot({ path: resolve(output, `windows-local-${codec}-playing.png`) });
-    samples.push({ codec, requestedFps: fps, rendererTaskMs, ...cadence, ...result });
+    await page.screenshot({ path: resolve(evidence, `windows-local-${codec}-playing.png`) });
+    samples.push({ codec, route, requestedFps: fps, rendererTaskMs, ...cadence, ...result });
     await page.evaluate(() => window.nativeRtcFixture.close());
     await page.waitForFunction(() => !document.querySelector('video'));
   }
   if (!samples.length || errors.length) throw new Error(`No verified media or page errors: ${errors.join('; ')}`);
-  await writeFile(resolve(output, 'report.json'), JSON.stringify({ channels, samples, errors }, null, 2));
-  await writeFile(resolve(output, 'native.log'), nativeLogs.join(''));
+  await writeFile(resolve(evidence, 'report.json'), JSON.stringify({ channels, samples, errors }, null, 2));
+  await writeFile(resolve(evidence, 'native.log'), nativeLogs.join(''));
+  if (route && samples.some(sample => !sample.packets || sample.resets !== 0 || sample.freezes !== 0
+    || !(sample.maxActiveGapMs > 0) || !(sample.presentedFps >= fps * 0.9))) {
+    throw new Error('Loopback presentation, continuity or receiver counters failed. See report.json');
+  }
   if (samples.some(sample => sample.decodedFps < fps * 0.9 || fps <= 30 && sample.presentedFps < fps * 0.9)) {
     throw new Error(`Native video cadence fell below 90% of ${fps} FPS: ${JSON.stringify(samples)}`);
   }
   console.log(JSON.stringify({ channels, samples, errors }, null, 2));
 } catch (error) {
-  await page.screenshot({ path: resolve(output, 'failure.png') });
-  await writeFile(resolve(output, 'failure.json'), JSON.stringify({ error: String(error), errors, logs, nativeLogs,
+  await page.screenshot({ path: resolve(evidence, 'failure.png') });
+  await writeFile(resolve(evidence, 'failure.json'), JSON.stringify({ error: String(error), errors, logs, nativeLogs,
     body: await page.locator('body').innerText() }, null, 2));
   throw error;
 } finally { await engine.close(); }

@@ -13,6 +13,15 @@ const reports = (video: Record<string, unknown>, route: Record<string, unknown> 
 const first = { timestamp: 1000, bytesReceived: 1000, framesDecoded: 10, totalDecodeTime: 0.02,
   packetsReceived: 100, packetsLost: 1, frameWidth: 1920, frameHeight: 1080 };
 
+it('keeps reception, decoding and actual presentation counters separate without copying identifiers', () => {
+  const sample = new DesktopStatsSampler().sample(reports({ ...first, framesPresented: 7,
+    videoFramesAssembled: 12, decoderResets: 1, outputDrops: 2, waitingForKeyframe: true, presentedFps: 6.5,
+    decoderQueue: Infinity, trackIdentifier: 'private' }));
+  expect(sample.videoReceiver).toEqual({ bytesReceived: 1000, packetsReceived: 100, packetsLost: 1,
+    framesDecoded: 10, framesPresented: 7, videoFramesAssembled: 12, decoderResets: 1, outputDrops: 2,
+    waitingForKeyframe: true, presentedFps: 6.5 });
+});
+
 it('shows measured receiver rates, per-frame decode time, RTT, interval loss and the selected route', () => {
   const sampler = new DesktopStatsSampler();
   const initial = sampler.sample(reports(first));
