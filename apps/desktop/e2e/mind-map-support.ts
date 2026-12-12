@@ -1,0 +1,102 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import type { MapTopic, MapUpdate } from '../../../shared/mind-map/model';
+
+export const captures = '../../.codex-tmp/mindmap/verified/';
+export const editor = (page: Page) => page.frameLocator('iframe[title="思维导图"]');
+export const mapEntry = (page: Page) => page.getByRole('button', { name: '思维导图', exact: true });
+export async function screenshot(page: Page, name: string) {
+  await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
+  await page.screenshot({ path: captures + name + '.png', animations: 'disabled' });
+}
+
+export function cloudStorage() {
+  return { document: null as MapTopic | null, revision: 0 };
+}
+
+export async function startWeb(page: Page, storage = cloudStorage()) {
+  await page.addInitScript(() => {
+    if (window.top !== window) return;
+    localStorage.setItem('codex-switch.web.session.v1', JSON.stringify({ baseUrl: 'https://map.test',
+      accessToken: 'fixture', refreshToken: 'fixture', email: 'alice@example.test' }));
+  });
+  await page.routeWebSocket('wss://map.test/**', () => {});
+  await page.route('https://map.test/**', async route => {
+    const path = new URL(route.request().url()).pathname;
+    const responses: Record<string, unknown> = {
+      '/auth/me': { id: 'alice', email: 'alice@example.test', role: 'user' }, '/devices': { devices: [] },
+      '/devices/providers': { providers: [] }, '/sync/accounts/web-summary': { accounts: [] },
+      '/lounge/ticket': { ticket: 'fixture' },
+    };
+    if (path !== '/sync/mind-map') return route.fulfill({ json: responses[path] || {} });
+    const input: MapUpdate = route.request().postDataJSON();
+    const changed = input.document && JSON.stringify(input.document) !== JSON.stringify(storage.document);
+    const conflict = !!changed && input.revision !== storage.revision;
+    if (changed && input.document && !conflict) {
+      storage.document = input.document;
+      storage.revision++;
+    }
+    await route.fulfill({ json: { ...storage, conflict, replicas: {} } });
+  });
+  return () => storage.document;
+}
+
+export async function preferences(page: Page, size: number, dark: boolean) {
+  await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await page.route('https://fonts.gstatic.com/**', route => route.abort());
+  await page.addInitScript(({ size, dark }) => {
+    if (window.top !== window) return;
+    localStorage.setItem('codex-switch:language', 'zh');
+    localStorage.setItem('codex-switch:global-font-size', String(size));
+    localStorage.setItem('codex-switch:theme-mode', dark ? 'dark' : 'light');
+    localStorage.setItem('codex-switch.web.language.v1', 'zh');
+    localStorage.setItem('codex-switch.web.theme.v1', dark ? 'dark' : 'light');
+  }, { size, dark });
+}
+
+export async function enter(page: Page, mode: 'local' | 'web' | 'phone') {
+  await page.goto(mode === 'local' ? '/' : 'http://127.0.0.1:1493/web/', { waitUntil: 'domcontentloaded' });
+  if (mode === 'phone') await page.getByRole('tab', { name: '发现', exact: true }).click();
+  else await page.locator(mode === 'local' ? '.app-sidebar' : '.desktop-sidebar')
+    .getByRole('button', { name: '发现', exact: true }).click();
+  await mapEntry(page).click();
+  await expect(editor(page).locator('#sheets button').first()).toBeAttached({ timeout: 20_000 });
+  await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
+  return editor(page);
+}
+
+export async function logicSheet(page: Page) {
+  const map = editor(page);
+  await map.locator('[data-action=newSheet]').click();
+  await map.locator('#menu [data-action=logic]').click();
+  await expect(map.locator('.rhs .me-tpc')).toHaveCount(4);
+  await expect(map.locator('#sheets button')).toHaveCount(2);
+}
+
+export async function pressAndHold(page: Page, target: Locator) {
+  const bounds = (await target.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
+  await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
+  try { await expect(editor(page).locator('#menu')).toBeVisible(); }
+  finally {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+  }
+}
+
+export async function editTitle(page: Page, name: string) {
+  const map = editor(page);
+  await map.locator('#edit').click();
+  await map.locator('#input-box').fill(name);
+  await page.keyboard.press('Enter');
+  await expect(map.locator('.me-tpc > .text').filter({ hasText: name })).toBeVisible();
+}
+
+export async function verifyDirection(page: Page, left: boolean) {
+  const map = editor(page);
+  const root = await map.locator('.me-root .me-tpc').evaluate(node => node.getBoundingClientRect().x);
+  const points = await map.locator('.me-main .me-tpc').evaluateAll(items =>
+    items.map(item => item.getBoundingClientRect().x));
+  expect(points.length).toBeGreaterThan(0);
+  expect(points.every(x => left ? x < root : x > root)).toBe(true);
+}

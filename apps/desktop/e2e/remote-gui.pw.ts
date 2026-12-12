@@ -15,6 +15,7 @@ import { checkRemoteWindowLayout } from './remote-window-layout';
 import { checkModelAvailability } from './model-availability-checks';
 import { checkRemoteAccountPrompt } from './gui-account-prompt-check';
 import { checkRemoteBrowserRetention } from './remote-browser-retention-checks';
+import { checkRemoteMindMap } from './mind-map-remote-checks';
 
 declare global { interface Window { desktopTest: typeof desktopTest } }
 
@@ -71,6 +72,22 @@ async function chooseHost(page: Page, name: string) {
   await page.getByRole('button', { name: /^切换主机：/ }).click();
   await page.getByRole('menu', { name: '主机列表' }).getByRole('menuitemradio', { name: new RegExp(name) }).click();
   await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
+}
+
+for (const dark of [false, true]) {
+  test('mind map preserves sheets while a remote host is selected ' + (dark ? 'dark' : 'light'),
+    async ({ context, page }) => {
+      test.slow();
+      const host = await context.newPage();
+      await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true'
+        + '&socket=' + encodeURIComponent(endpoint));
+      await expect(host.locator('#status')).toHaveText('registered');
+      await page.setViewportSize(dark ? { width: 980, height: 780 } : { width: 1360, height: 900 });
+      const mode = dark ? '&dark&font=20' : '';
+      await page.goto('/e2e/remote-gui-harness.html?mindMap&socket=' + encodeURIComponent(endpoint) + mode);
+      await chooseHost(page, 'Office PC');
+      await checkRemoteMindMap(page, dark);
+    });
 }
 
 test('remote PC clears the retry notice when the host resumes the same response', async ({ context, page }, info) => {

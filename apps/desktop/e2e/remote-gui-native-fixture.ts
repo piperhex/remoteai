@@ -50,6 +50,12 @@ type NativeArgs = { request: { clientId: string; deviceId: string; publicKey: st
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (command === 'cloud_mind_map' && parameters.has('mindMap')) {
+    const request = args.request as unknown as { document?: object; revision: number };
+    if (request.document) sessionStorage.setItem('map', JSON.stringify(request.document));
+    return { document: JSON.parse(sessionStorage.getItem('map') || 'null'),
+      revision: request.revision + Number(!!request.document), conflict: false, replicas: {} };
+  }
   if (command === 'codex_gui_request') {
     const input = args.request as unknown as Record<string, unknown>;
     if (input.operation === 'projectDirectories') return { data: demoProjectDirectories(input) };

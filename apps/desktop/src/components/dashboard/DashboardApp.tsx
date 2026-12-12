@@ -1405,7 +1405,8 @@ export function DashboardApp() {
           </aside>
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
-          (["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery"].includes(page))}>
+          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
+            "mind-map"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1413,7 +1414,7 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery"].includes(page)
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery", "mind-map"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}

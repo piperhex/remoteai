@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
@@ -22,6 +22,7 @@ import { BrowserPage } from '../../../shared/browser/BrowserPage';
 import { RemoteBrowserNavigation } from './remote-browser-navigation';
 import 'antd/dist/reset.css';
 
+const RemoteMindMap = lazy(() => import('./remote-mind-map'));
 const localGit = createAsyncGitFixture();
 const localUsage = { totalTokens: 0, estimatedCostUsd: 0,
   primaryRemainingPercent: DEMO_ACCOUNTS[0].usage.primary?.remainingPercent ?? null,
@@ -35,19 +36,22 @@ function Harness() {
   const [project, setProject] = useState('/local/workspace');
   const [focused, setFocused] = useState(false);
   const [browser, setBrowser] = useState(false);
+  const [discover, setDiscover] = useState(false);
   const retention = new URLSearchParams(location.search).has('retention');
   const computers = useGuiComputers({ active: true, identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
     login: () => {} });
   const device = computers.current;
   return <BrowserNavigationProvider onOpen={() => setBrowser(true)}>
-    <ApplicationTypography><ConfigProvider theme={retention || new URLSearchParams(location.search).has('settings')
+    <ApplicationTypography><ConfigProvider theme={discover || retention || new URLSearchParams(location.search).has('settings')
     ? { algorithm: [new URLSearchParams(location.search).has('dark') ? theme.darkAlgorithm : theme.defaultAlgorithm,
       theme.compactAlgorithm], token: {
         colorPrimary: getComputedStyle(document.documentElement).getPropertyValue('--green').trim(),
       } } : undefined}>
     <header hidden={focused} style={{ height: 48 }}>Codex GUI
+      {device && new URLSearchParams(location.search).has('mindMap') &&
+        <button onClick={() => setDiscover(value => !value)}>{device.name} · 发现</button>}
       {retention && <RemoteBrowserNavigation returnToChat={() => setBrowser(false)} />}</header>
-    <main hidden={browser} style={{ ...guiFontStyle(fontSize), height: focused ? '100vh' : 'calc(100vh - 48px)' }}>
+    <main hidden={browser || discover} style={{ ...guiFontStyle(fontSize), height: focused ? '100vh' : 'calc(100vh - 48px)' }}>
     <DesktopUsageContext.Provider value={{ usage: localUsage, visible: !device }}>
     <div hidden={Boolean(device)} style={{ height: '100%' }}>
       <DetailsWorkspace active={!device} selected={project}>
@@ -66,12 +70,13 @@ function Harness() {
           <textarea aria-label="本机草稿" value={localDraft} onChange={event => setLocalDraft(event.target.value)} />
         </div>
       </div></div></DetailsWorkspace></div></DesktopUsageContext.Provider>
-    {computers.identity && <RemoteGuiWorkspaces active={!browser} identity={computers.identity}
+    {computers.identity && <RemoteGuiWorkspaces active={!browser && !discover} identity={computers.identity}
       current={device} computers={computers} privacyMode={false}
       focusMode={{ focused, onToggleFocus: () => setFocused(value => !value) }}
       windowControls={<WindowControls t={(key, values) => translate('zh', key, values)}
         onError={error => { throw new Error(error); }} />} />}
   </main>
+    {discover && <Suspense><RemoteMindMap /></Suspense>}
     {browser && <div style={{ height: 'calc(100vh - 48px)' }}><BrowserPage active language="zh" /></div>}
   </ConfigProvider></ApplicationTypography></BrowserNavigationProvider>;
 }

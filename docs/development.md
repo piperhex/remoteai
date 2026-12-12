@@ -79,6 +79,9 @@ Dependency versions are locked by the root `package-lock.json` and `apps/desktop
 
 ## Mind map editor
 
+See [Mind maps and logic charts](mind-map.md) for editing shortcuts, file interchange, synchronization
+limits and the cross-platform verification workflow.
+
 Desktop, Web and Native install the prebuilt `@remoteai/mind-elixir` npm archive from
 [remoteai-mindmap releases](https://github.com/piperhex/remoteai-mindmap/releases).
 Regular installs, application builds and dependency exports work without the editor checkout.
