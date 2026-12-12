@@ -1,4 +1,4 @@
-use super::super::bin_test_support::{Fixture, HISTORY, OTHER, STATE, THREAD};
+use super::super::bin_test_support::{Fixture, CATALOGS, HISTORY, OTHER, STATE, THREAD};
 use super::super::home_migration_batch::synchronize_batch;
 use super::super::home_migration_provider::{MigrationDestination, MigrationModelProvider};
 use super::*;
@@ -114,6 +114,59 @@ fn local_sync_moves_the_source_after_target_commit() {
     synchronize(&source, &target, true).unwrap();
     source.assert_removed();
     assert!(target.snapshot().path.exists());
+}
+
+#[test]
+fn local_import_preserves_history_without_source_log_or_catalog_databases_on_target() {
+    let source = source();
+    let target = self::source();
+    target.discard();
+    source.sql(
+        "logs_2.sqlite",
+        "CREATE TABLE logs (id INTEGER PRIMARY KEY, thread_id TEXT);
+         INSERT INTO logs VALUES (1, 'thread-a');",
+    );
+    for catalog in CATALOGS {
+        source.sql(
+            catalog,
+            "DELETE FROM thread_timeline_ledger WHERE host_id = 'local-host'",
+        );
+        fs::remove_file(target.home.join(catalog)).unwrap();
+    }
+    let history = source.rows(HISTORY, "thread_items", "thread_id = 'thread-a'");
+    synchronize(&source, &target, true).unwrap();
+    assert!(target.snapshot().path.is_file());
+    assert_eq!(
+        target.rows(HISTORY, "thread_items", "thread_id = 'thread-a'"),
+        history
+    );
+    assert!(!target.home.join("logs_2.sqlite").exists());
+    source.assert_removed();
+}
+
+#[test]
+fn missing_required_history_returns_a_non_retryable_public_error() {
+    let source = source();
+    let target = self::source();
+    target.discard();
+    fs::remove_file(target.home.join(HISTORY)).unwrap();
+    let mut entry = planned_transfer(&source, true);
+    planning::preview_at_target(&target.home, &mut entry).unwrap();
+    let original = source.dump(THREAD);
+    let error = planning::commit_at_target(
+        &target.home,
+        &mut entry,
+        vec![],
+        MigrationModelProvider::Gui,
+    )
+    .unwrap_err();
+    assert_eq!(boundary_error(&SyncError::from(error)), INCOMPATIBLE);
+    assert_eq!(source.dump(THREAD), original);
+    assert!(source.snapshot().path.is_file());
+    assert!(gather_snapshots(&target.home)
+        .unwrap()
+        .iter()
+        .all(|snapshot| snapshot.session_id != THREAD));
 }
 
 #[test]
