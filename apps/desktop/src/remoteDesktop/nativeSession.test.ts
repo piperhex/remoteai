@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '@tauri-apps/api/core';
 import { NativeDesktopSession } from './nativeSession';
-import { DEFAULT_SETTINGS } from '../../../../shared/remote-desktop/protocol';
+import { DEFAULT_SETTINGS, validateSettings } from '../../../../shared/remote-desktop/protocol';
 
 vi.mock('@tauri-apps/api/core', () => ({ invoke: vi.fn() }));
 const call = vi.mocked(invoke);
@@ -120,6 +120,22 @@ it('starts automatic native capture at maximum quality and restores it after man
   } });
   await session.update(DEFAULT_SETTINGS);
   expect(call).toHaveBeenLastCalledWith('remote_desktop_stream_update', { id: 'native-lease', profile: automatic });
+  await session.close();
+});
+
+it('keeps automatic scaling below the compatibility cap without changing display or saving preferences', async () => {
+  const session = new NativeDesktopSession(DEFAULT_SETTINGS, []);
+  await session.open();
+  call.mockClear();
+  await session.update(validateSettings({ quality: 'clear', fps: 120, adaptiveResolution: true }));
+  expect(call).toHaveBeenCalledExactlyOnceWith('remote_desktop_stream_update', { id: 'native-lease', profile: {
+    width: 1920, fps: 120, bitrate: 8_000_000, codec: 'h264', adaptiveFps: false, adaptiveResolution: true,
+  } });
+  const manual = { quality: 'original', fps: 120 };
+  expect(validateSettings({ ...manual, adaptiveResolution: true })).toEqual(manual);
+  await session.update(validateSettings(manual));
+  expect(call).toHaveBeenLastCalledWith('remote_desktop_stream_update', { id: 'native-lease',
+    profile: expect.objectContaining({ width: 2560, adaptiveResolution: false, fps: 120 }) });
   await session.close();
 });
 

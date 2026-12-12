@@ -16,7 +16,8 @@ interface PrivacyProgress { ticket: string; pending: boolean; snapshot?: Desktop
 function profile(settings: DesktopSettings, displays: DesktopDisplays) {
   return { ...desktopProfile(settings, displays),
     codec: settings.videoCodecs?.includes('h265') ? 'h265' : 'h264',
-    adaptiveFps: settings.fps === 'auto', adaptiveResolution: settings.quality === 'auto' };
+    adaptiveFps: settings.fps === 'auto',
+    adaptiveResolution: settings.quality === 'auto' || settings.adaptiveResolution === true };
 }
 
 /** The WebView holds signaling handles; native capture/encoding never returns pixels through IPC. */
