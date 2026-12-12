@@ -17,7 +17,7 @@ async function openBrowser(page: Page, mode: string, enlarged: boolean) {
 }
 
 async function profileService(page: Page, mode: string) {
-  const state = { failure: 'offline', selected: 'system' };
+  const state = { failure: 'offline', selected: 'chrome' };
   const reply = (request?: BrowserRequest) => {
     if (request?.command.action !== 'userAgents') return { tabs: [], entries: [], supported: false };
     if (state.failure === 'load' || (state.failure === 'save' && request.command.selected)) return {};
@@ -48,6 +48,7 @@ for (const mode of ['local', 'remote', 'web', 'phone']) for (const enlarged of [
     const settings = page.locator('.browser-bookmark-settings-popup');
     const trigger = settings.getByRole('button', { name: /全局浏览器配置/ });
     const status = settings.locator('.browser-agent-status');
+    const webView = settings.getByRole('menuitem', { name: /WebView/ });
     const lastOption = settings.getByRole('menuitem', { name: /Chrome/ });
     const screenshot = async (state: string) => {
       await expect(settings).not.toHaveClass(/-appear|-enter/);
@@ -60,7 +61,7 @@ for (const mode of ['local', 'remote', 'web', 'phone']) for (const enlarged of [
       const appearance = enlarged ? 'dark-20px' : 'light-14px';
       await settings.screenshot({ path: info.outputPath(`${mode}-${appearance}-${state}.png`) });
     };
-    await expect(trigger).toContainText('WebView 默认');
+    await expect(trigger).toContainText('Chrome（推荐）');
     await expect(settings.getByText(/无法刷新配置/)).toBeHidden();
     await screenshot('collapsed');
     await trigger.click();
@@ -72,11 +73,18 @@ for (const mode of ['local', 'remote', 'web', 'phone']) for (const enlarged of [
     await expect(status).toBeHidden();
     await trigger.click();
     service.failure = 'save';
-    await lastOption.click();
+    await webView.click();
     await expect(status).toBeVisible();
     await expect(status).not.toContainText('无法刷新配置');
+    await expect(trigger).toContainText('Chrome（推荐）');
     await screenshot('save-failure');
     service.failure = '';
+    await webView.click();
+    await expect(trigger).toContainText('WebView 默认');
+    await openBrowser(page, mode, enlarged);
+    await expect(trigger).toContainText('WebView 默认');
+    await expect(status).toBeHidden();
+    await trigger.click();
     await lastOption.click();
     await expect(trigger).toContainText('Chrome');
     await expect(status).toBeHidden();

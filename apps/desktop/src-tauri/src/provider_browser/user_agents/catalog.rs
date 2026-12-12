@@ -3,6 +3,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, path::PathBuf, sync::Mutex};
 use tauri::{AppHandle, Manager};
 
+const CACHE_VERSION: u8 = 2;
+
 #[derive(Clone, Deserialize, PartialEq, Serialize)]
 pub(super) struct Cache {
     #[serde(default)]
@@ -80,6 +82,20 @@ impl Cache {
     }
 }
 
+fn initial_selection(saved: Option<Cache>, base: &str, owner: Option<&str>) -> String {
+    let Some(cache) = saved.filter(|c| c.version <= CACHE_VERSION && c.base == base) else {
+        return CHROME.into();
+    };
+    // Built-in choices are device preferences. Managed profiles still require the matching account.
+    if cache.selected == CHROME || cache.selected == SYSTEM {
+        return cache.selected;
+    }
+    if owner.is_some() && (owner == cache.owner.as_deref() || cache.version < 2) {
+        return cache.selected;
+    }
+    SYSTEM.into()
+}
+
 pub(super) fn load(app: &AppHandle) -> Result<(PathBuf, Cache)> {
     let path = app
         .path()
@@ -96,20 +112,7 @@ pub(super) fn load(app: &AppHandle) -> Result<(PathBuf, Cache)> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(BrowserError::Unavailable),
     };
-    let selected = saved
-        .filter(|c| c.version <= 2 && c.base == session.base)
-        .map_or_else(
-            || SYSTEM.into(),
-            |c| {
-                if c.selected == CHROME && c.version > 0 {
-                    CHROME.into()
-                } else if session.owner.is_some() && (session.owner == c.owner || c.version < 2) {
-                    c.selected
-                } else {
-                    SYSTEM.into()
-                }
-            },
-        );
+    let selected = initial_selection(saved, &session.base, session.owner.as_deref());
     app.manage(Memory::default());
     let state = app.state::<Memory>();
     let mut memory = state.0.lock().map_err(|_| BrowserError::Unavailable)?;
@@ -123,7 +126,7 @@ pub(super) fn load(app: &AppHandle) -> Result<(PathBuf, Cache)> {
     drop(memory);
     let needs_profiles = profiles.is_none() && selected != SYSTEM && selected != CHROME;
     let mut cache = Cache {
-        version: 2,
+        version: CACHE_VERSION,
         base: session.base,
         owner: session.owner,
         selected,
@@ -144,4 +147,45 @@ pub(super) fn current(app: &AppHandle) -> Result<Cache> {
             .map_err(|_| BrowserError::Unavailable)?;
     }
     Ok(cache)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BASE: &str = "https://admin.example";
+    const PROFILE: &str = "506a4a59-8cc2-4beb-957d-2b242d69fa90";
+
+    fn saved(selected: &str) -> Option<Cache> {
+        Some(
+            serde_json::from_value(serde_json::json!({
+                "version": 2, "base": BASE, "owner": "alice", "selected": selected
+            }))
+            .unwrap(),
+        )
+    }
+
+    #[test]
+    fn fresh_browser_uses_chrome_and_saved_builtin_choices_survive_login_changes() {
+        for owner in [None, Some("alice"), Some("bob")] {
+            assert_eq!(initial_selection(None, BASE, owner), CHROME);
+            for choice in [SYSTEM, CHROME] {
+                assert_eq!(initial_selection(saved(choice), BASE, owner), choice);
+            }
+        }
+    }
+
+    #[test]
+    fn managed_preferences_stay_scoped_to_their_owner_and_server() {
+        assert_eq!(
+            initial_selection(saved(PROFILE), BASE, Some("alice")),
+            PROFILE
+        );
+        assert_eq!(initial_selection(saved(PROFILE), BASE, Some("bob")), SYSTEM);
+        assert_eq!(initial_selection(saved(PROFILE), BASE, None), SYSTEM);
+        assert_eq!(
+            initial_selection(saved(PROFILE), "https://other.example", Some("alice")),
+            CHROME
+        );
+    }
 }

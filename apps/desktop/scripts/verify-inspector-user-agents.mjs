@@ -79,12 +79,15 @@ export async function verifyUserAgents(page, child) {
     request: { threadId: 'browser-settings', command: { action: 'userAgents', selected } },
   }), selected);
   const { userAgents } = await choose(undefined);
-  expect(userAgents.selected).toBe('system');
+  expect(userAgents.selected).toBe('chrome');
+  const chrome = await identity(child);
+  expect(chrome.headers.ua).toMatch(/Windows NT .* Chrome\/[\d.]+ Safari\/537\.36$/);
+  expect(chrome.navigator).toBe(chrome.headers.ua);
+  await choose('system');
   const native = await identity(child);
   expect(native.headers.ua).toContain(' Edg/');
   await choose('chrome');
-  const chrome = await identity(child);
-  expect(chrome.headers.ua).toMatch(/Windows NT .* Chrome\/[\d.]+ Safari\/537\.36$/);
+  expect(await identity(child)).toEqual(chrome);
   await toggle.click();
   await expect.poll(async () => (await identity(child)).headers.ua).toMatch(/Android .* Chrome\/.* Mobile Safari\//);
   await choose(userAgents.profiles.find(profile => profile.name === 'QA').id);

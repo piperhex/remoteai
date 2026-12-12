@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
-import { mkdir, copyFile, writeFile } from 'node:fs/promises';
+import { mkdir, copyFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect as playwrightExpect } from '@playwright/test';
@@ -215,6 +215,8 @@ if (action === 'start') {
     ? 'dev.codex.switch.inspector-managed-smoke' : 'dev.codex.switch.inspector-smoke';
   const settingsDirectory = path.join(process.env.APPDATA, identifier);
   await mkdir(settingsDirectory, { recursive: true });
+  // Previous smoke runs may have explicitly selected WebView in this test-only profile.
+  await rm(path.join(settingsDirectory, 'browser-user-agents.json'), { force: true });
   await writeFile(path.join(settingsDirectory, 'settings.json'), JSON.stringify({ cloudBaseUrl: 'http://127.0.0.1:18316', cloudUserId: 'profile-member' }));
   await writeFile(path.join(settingsDirectory, 'cloud-auth.json'), JSON.stringify({
     accessToken: 'profile-fixture', refreshToken: 'profile-fixture-refresh', deviceId: 'profile-device' }));
