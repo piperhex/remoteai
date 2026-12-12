@@ -28,9 +28,54 @@ async function connect(page: Page, fixture: Fixture, key = false) {
   await expect(page.getByRole('dialog', { name: 'SSH 连接' })).toBeHidden();
 }
 
+const entry = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true });
+
 async function fileAction(page: Page, name: string, action: string) {
-  await page.locator('.ssh-file-list button').filter({ hasText: name }).click({ button: 'right' });
+  await entry(page, name).click({ button: 'right' });
   await page.getByRole('menuitem', { name: action, exact: true }).click();
+}
+
+async function uploadAndRead(page: Page, name: string, content: string) {
+  await expect(entry(page, '中文目录')).toBeVisible();
+  const path = page.getByRole('textbox', { name: '远程路径' });
+  await path.fill('/中文目录');
+  await path.press('Enter');
+  await expect(page.getByRole('button', { name: '上一级', exact: true })).toBeEnabled();
+  await expect(path).toHaveValue('/中文目录');
+  const picker = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: '上传文件', exact: true }).click();
+  await (await picker).setFiles({ name, mimeType: 'text/plain', buffer: Buffer.from(content) });
+  await entry(page, name).click();
+  await expect(page.getByRole('textbox', { name: '文件内容', exact: true })).toHaveText(content);
+  await page.getByRole('button', { name: `关闭文件 ${name}`, exact: true }).click();
+  const back = page.getByRole('button', { name: '返回文件列表', exact: true });
+  if (await back.isVisible()) await back.click();
+}
+
+async function verifyDownload(page: Page, name: string, content: string) {
+  await fileAction(page, name, '下载');
+  await expect(page.getByRole('status').filter({ hasText: '已加入下载管理' })).toBeVisible();
+  const back = page.getByRole('button', { name: '返回终端', exact: true });
+  const inDrawer = await back.isVisible();
+  if (inDrawer) {
+    await back.click();
+    await page.getByRole('button', { name: '收起终端', exact: true }).click();
+  }
+  await page.getByRole('button', { name: '下载管理', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('article', { name, exact: true })
+    .getByRole('button', { name: '保存到设备', exact: true }).click();
+  const downloaded = await download;
+  expect(downloaded.suggestedFilename()).toBe(name);
+  const data: Buffer[] = [];
+  for await (const chunk of (await downloaded.createReadStream())!) data.push(Buffer.from(chunk));
+  expect(Buffer.concat(data).toString()).toBe(content);
+  await page.getByRole('button', { name: '返回 SSH', exact: true }).click();
+  if (inDrawer) await page.getByRole('button', { name: '打开远程终端', exact: true }).click();
+  if (!await page.getByRole('tree').isVisible()) {
+    await page.getByRole('button', { name: '远程文件浏览', exact: true }).click();
+  }
+  await expect(entry(page, name)).toBeVisible();
 }
 
 test('phone web: saves SSH to the account and browses files above the terminal drawer', async ({ page, request }, info) => {
@@ -44,28 +89,23 @@ test('phone web: saves SSH to the account and browses files above the terminal d
   await page.getByRole('button', { name: '远程文件浏览', exact: true }).click();
   const files = page.getByRole('dialog', { name: '远程文件浏览', exact: true });
   await expect(files).toBeVisible();
-  await files.getByRole('button', { name: /中文目录/ }).click();
-  await expect(files.getByRole('textbox', { name: '远程路径' })).toHaveValue('/中文目录');
-  await files.locator('input[type="file"]').setInputFiles({ name: 'phone.txt', mimeType: 'text/plain',
-    buffer: Buffer.from('phone upload') });
-  await files.getByRole('button', { name: /phone.txt/ }).click();
-  await expect(page.getByLabel('文件内容')).toHaveValue('phone upload');
-  await page.getByRole('button', { name: '关闭文件', exact: true }).click();
-  const download = page.waitForEvent('download');
-  await fileAction(page, 'phone.txt', '下载');
-  expect((await download).suggestedFilename()).toBe('phone.txt');
-  await page.screenshot({ path: info.outputPath('ssh-phone-files.png') });
+  const name = `phone-${Date.now()}.txt`;
+  await uploadAndRead(page, name, 'phone upload');
+  await verifyDownload(page, name, 'phone upload');
   await expect(files.getByRole('button', { name: '返回终端' })).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('ssh-phone-files.png'), animations: 'disabled' });
   await files.getByRole('button', { name: '返回终端' }).click();
   await expect(files).toBeHidden();
   await expect(page.locator('.xterm-rows').getByText('wsl-ssh>', { exact: false })).toBeVisible();
+  await page.getByRole('button', { name: '关闭终端 2' }).click();
   await page.getByRole('button', { name: '终端连接选项' }).click();
   await expect(page.getByRole('menuitem', { name: 'WSL test' })).toBeVisible();
   await page.getByRole('menuitem', { name: 'WSL test' }).click();
+  await expect(page.locator('.xterm-rows').getByText('wsl-ssh>', { exact: false })).toBeVisible();
   await expect(page.getByLabel('IP 或主机名')).toHaveCount(0);
-  await expect(page.getByLabel('密码', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('密码', { exact: true })).toHaveCount(0);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage }))).not.toContain(fixture.password);
   await page.screenshot({ path: info.outputPath('ssh-phone-saved.png') });
-  await page.getByRole('button', { name: /^取\s*消$/ }).click();
   await page.getByRole('button', { name: '关闭终端 2' }).click();
 });
 
@@ -86,23 +126,10 @@ for (const mode of ['local', 'remote', 'web']) {
     await page.getByRole('textbox', { name: '聊天输入' }).fill('SSH 运行时可以继续输入');
     await page.getByRole('button', { name: '远程文件浏览', exact: true }).click();
     await expect(page.getByRole('tab', { name: `${fixture.host} 远程文件浏览` })).toBeVisible();
-    await expect(page.getByRole('button', { name: /hello.txt/ })).toBeVisible();
-    await page.getByRole('button', { name: /中文目录/ }).click();
-    await expect(page.getByRole('textbox', { name: '远程路径' })).toHaveValue('/中文目录');
+    await expect(entry(page, 'hello.txt')).toBeVisible();
     const fileName = `ssh-${mode}-${Date.now()}.txt`;
-    await page.locator('input[type="file"]').setInputFiles({ name: fileName,
-      mimeType: 'text/plain', buffer: Buffer.from('WSL upload 中文\n') });
-    const file = page.getByRole('button', { name: new RegExp(fileName) });
-    await expect(file).toBeVisible(); await file.click();
-    await expect(page.getByLabel('文件内容')).toHaveValue('WSL upload 中文\n');
-    await page.getByRole('button', { name: '关闭文件', exact: true }).click();
-    const download = page.waitForEvent('download');
-    await fileAction(page, fileName, '下载');
-    const downloaded = await download;
-    expect(downloaded.suggestedFilename()).toBe(fileName);
-    const data: Buffer[] = [];
-    for await (const chunk of (await downloaded.createReadStream())!) data.push(Buffer.from(chunk));
-    expect(Buffer.concat(data).toString()).toBe('WSL upload 中文\n');
+    await uploadAndRead(page, fileName, 'WSL upload 中文\n');
+    await verifyDownload(page, fileName, 'WSL upload 中文\n');
     await page.getByRole('button', { name: 'English', exact: true }).click();
     await expect(page.getByRole('tab', { name: `${fixture.host} Remote files` })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Upload file', exact: true })).toBeVisible();
@@ -111,20 +138,20 @@ for (const mode of ['local', 'remote', 'web']) {
     await page.screenshot({ path: testInfo.outputPath(`ssh-${mode}.png`) });
     if (mode !== 'web') {
       await page.getByRole('button', { name: '切换主题' }).click();
-      await expect(page.locator('.ssh-file-path')).toHaveCSS('border-color', 'rgb(43, 47, 51)');
+      await expect(page.locator('.ssh-project-path')).toHaveCSS('border-color', 'rgb(43, 47, 51)');
       await page.screenshot({ path: testInfo.outputPath(`ssh-${mode}-dark.png`) });
     }
     await page.setViewportSize({ width: 900, height: 700 });
     await expect(page.getByRole('button', { name: '上传文件', exact: true })).toBeVisible();
-    await expect(page.locator('.ssh-file-actions')).toHaveCount(0);
+    await expect(entry(page, fileName)).toBeInViewport();
     await page.screenshot({ path: testInfo.outputPath(`ssh-${mode}-narrow.png`) });
     await page.setViewportSize({ width: 1440, height: 920 });
     await fileAction(page, fileName, '重命名');
-    await page.getByRole('textbox', { name: '文件名' }).fill(`renamed-${fileName}`);
-    await page.getByRole('button', { name: /^确\s*定$/ }).click();
+    await page.getByRole('textbox', { name: '名称', exact: true }).fill(`renamed-${fileName}`);
+    await page.getByRole('alertdialog').getByRole('button', { name: '确定', exact: true }).click();
     await fileAction(page, `renamed-${fileName}`, '删除');
-    await page.getByRole('dialog', { name: '删除', exact: true }).getByRole('button', { name: /^删\s*除$/ }).click();
-    await expect(page.getByRole('button', { name: new RegExp(`renamed-${fileName}`) })).toBeHidden();
+    await page.getByRole('alertdialog').getByRole('button', { name: '确认删除', exact: true }).click();
+    await expect(entry(page, `renamed-${fileName}`)).toBeHidden();
     const stored = await page.evaluate(() => localStorage.getItem('remoteai.ssh.profiles.v1'));
     expect(stored).toBeNull();
     const cloud = await request.get('http://127.0.0.1:1499/sync/ssh-profiles', {

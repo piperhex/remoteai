@@ -1,7 +1,10 @@
 //! Encrypted SSH loopback tests verify PTY acknowledgement and exact interactive input delivery.
 use crate::{Client, Command, Connect, Endpoint, Error, Event, Info, Size};
 use russh::{
-    keys::{ssh_key::private::Ed25519Keypair, HashAlg, PrivateKey},
+    keys::{
+        ssh_key::{private::Ed25519Keypair, LineEnding},
+        HashAlg, PrivateKey,
+    },
     server, Channel, ChannelId, Pty,
 };
 use std::{sync::Arc, time::Duration};
@@ -10,8 +13,17 @@ use tokio::{
     sync::{mpsc, Mutex},
 };
 
+const DROP_TRANSPORT: &[u8] = b"drop transport";
+const PASSWORD: &str = "fixture-password";
+
+fn client_key() -> PrivateKey {
+    PrivateKey::from(Ed25519Keypair::from_seed(&[62; 32]))
+}
+
 #[derive(Default)]
 struct Observed {
+    passwords: usize,
+    public_keys: usize,
     starts: Vec<Vec<u8>>,
     input: Vec<u8>,
     sizes: Vec<(u32, u32)>,
@@ -27,10 +39,24 @@ impl server::Handler for Server {
 
     async fn auth_password(
         &mut self,
-        _: &str,
+        username: &str,
         password: &str,
     ) -> Result<server::Auth, Self::Error> {
-        assert_eq!(password, "fixture-password");
+        self.observed.lock().await.passwords += 1;
+        if username != "fixture" || password != PASSWORD {
+            return Ok(server::Auth::reject());
+        }
+        Ok(server::Auth::Accept)
+    }
+    async fn auth_publickey(
+        &mut self,
+        username: &str,
+        key: server::VerifiedPublicKey<'_>,
+    ) -> Result<server::Auth, Self::Error> {
+        self.observed.lock().await.public_keys += 1;
+        if username != "fixture" || key.public_key != client_key().public_key() {
+            return Ok(server::Auth::reject());
+        }
         Ok(server::Auth::Accept)
     }
     async fn channel_open_session(
@@ -87,6 +113,10 @@ impl server::Handler for Server {
         data: &[u8],
         session: &mut server::Session,
     ) -> Result<(), Self::Error> {
+        if data == DROP_TRANSPORT {
+            // End the transport without a channel close or exit status.
+            return Err(russh::Error::Disconnect);
+        }
         self.observed.lock().await.input.extend_from_slice(data);
         if data == [3] {
             session.exit_status_request(channel, 130)?;
@@ -123,7 +153,31 @@ struct Fixture {
     observed: Arc<Mutex<Observed>>,
 }
 
-async fn fixture(command: Option<&str>, reject_pty: bool) -> Fixture {
+struct TestServer {
+    endpoint: Endpoint,
+    fingerprint: String,
+    observed: Arc<Mutex<Observed>>,
+}
+
+impl TestServer {
+    fn request(&self) -> Connect {
+        Connect {
+            endpoint: self.endpoint.clone(),
+            username: "fixture".into(),
+            fingerprint: self.fingerprint.clone(),
+            password: Some(PASSWORD.into()),
+            private_key: None,
+            passphrase: None,
+            size: Size {
+                cols: 100,
+                rows: 30,
+            },
+            x11: None,
+        }
+    }
+}
+
+async fn test_server(reject_pty: bool) -> TestServer {
     let key = PrivateKey::from(Ed25519Keypair::from_seed(&[61; 32]));
     let fingerprint = key.public_key().fingerprint(HashAlg::Sha256).to_string();
     let config = Arc::new(server::Config {
@@ -133,38 +187,37 @@ async fn fixture(command: Option<&str>, reject_pty: bool) -> Fixture {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let observed = Arc::new(Mutex::new(Observed::default()));
-    let handler = Server {
-        observed: observed.clone(),
-        channels: Vec::new(),
-        reject_pty,
+    let server = TestServer {
+        endpoint: Endpoint {
+            host: "127.0.0.1".into(),
+            port,
+        },
+        fingerprint,
+        observed: Arc::clone(&observed),
     };
     tokio::spawn(async move {
-        let (socket, _) = listener.accept().await.unwrap();
-        if let Ok(session) = server::run_stream(config, socket, handler).await {
-            // Explicit client close and a rejected PTY both intentionally end this fixture transport.
-            let _result = session.await;
+        while let Ok((socket, _)) = listener.accept().await {
+            let handler = Server {
+                observed: Arc::clone(&observed),
+                channels: Vec::new(),
+                reject_pty,
+            };
+            if let Ok(session) = server::run_stream(Arc::clone(&config), socket, handler).await {
+                // A failed handshake or interrupted connection must not stop the listener.
+                let _result = session.await;
+            }
         }
     });
+    server
+}
+
+async fn fixture(command: Option<&str>, reject_pty: bool) -> Fixture {
+    let server = test_server(reject_pty).await;
     let client = Arc::new(Client::default());
     let (send, output) = mpsc::unbounded_channel();
     let info = client
         .open_pty(
-            Connect {
-                endpoint: Endpoint {
-                    host: "127.0.0.1".into(),
-                    port,
-                },
-                username: "fixture".into(),
-                fingerprint,
-                password: Some("fixture-password".into()),
-                private_key: None,
-                passphrase: None,
-                size: Size {
-                    cols: 100,
-                    rows: 30,
-                },
-                x11: None,
-            },
+            server.request(),
             command.map(str::to_owned),
             Arc::new(move |event| send.send(event).is_ok()),
         )
@@ -173,7 +226,7 @@ async fn fixture(command: Option<&str>, reject_pty: bool) -> Fixture {
         client,
         info,
         output,
-        observed,
+        observed: server.observed,
     }
 }
 
@@ -249,4 +302,95 @@ async fn persistent_shell_closes_explicitly_and_pty_rejection_never_starts_a_scr
     let rejected = fixture(Some("must not start"), true).await;
     assert!(matches!(rejected.info, Err(Error::Connection)));
     assert!(rejected.observed.lock().await.starts.is_empty());
+}
+
+#[tokio::test]
+async fn probe_and_rejected_host_key_never_send_credentials() {
+    let server = test_server(false).await;
+    let client = Arc::new(Client::default());
+    let fingerprint = crate::probe(server.endpoint.clone()).await.unwrap();
+    assert_eq!(fingerprint, server.fingerprint);
+    let mut changed = server.request();
+    changed.fingerprint = "SHA256:changed".into();
+    assert!(matches!(
+        client.open_pty(changed, None, Arc::new(|_| true)).await,
+        Err(Error::HostKey)
+    ));
+    // The listener serves one connection at a time. This attempt also drains earlier handshakes.
+    let mut stale = server.request();
+    stale.password = Some("stale-password".into());
+    assert!(matches!(
+        client.open_pty(stale, None, Arc::new(|_| true)).await,
+        Err(Error::Authentication)
+    ));
+    let observed = server.observed.lock().await;
+    assert_eq!(observed.passwords, 1);
+    assert!(observed.starts.is_empty());
+}
+
+async fn open_shell(
+    client: &Arc<Client>,
+    request: Connect,
+) -> (String, mpsc::UnboundedReceiver<Event>) {
+    let (send, mut output) = mpsc::unbounded_channel();
+    let info = client
+        .open_pty(
+            request,
+            None,
+            Arc::new(move |event| send.send(event).is_ok()),
+        )
+        .await
+        .unwrap();
+    assert!(
+        matches!(event(&mut output).await, Event::Output { data } if data == b"shell ready\r\n")
+    );
+    (info.id, output)
+}
+
+fn write(id: &str, data: &[u8]) -> Command {
+    Command::WriteBinary {
+        id: id.to_owned(),
+        data: data.to_vec(),
+    }
+}
+
+#[tokio::test]
+async fn transport_loss_closes_old_session_and_allows_key_authenticated_reconnect() {
+    let server = test_server(false).await;
+    let client = Arc::new(Client::default());
+    let (old_id, mut old_output) = open_shell(&client, server.request()).await;
+    client
+        .command(write(&old_id, DROP_TRANSPORT))
+        .await
+        .unwrap();
+    assert!(matches!(
+        event(&mut old_output).await,
+        Event::Exit { code: None }
+    ));
+
+    let mut reconnect = server.request();
+    reconnect.password = None;
+    reconnect.private_key = Some(client_key().to_openssh(LineEnding::LF).unwrap().to_string());
+    let (id, mut output) = open_shell(&client, reconnect).await;
+    assert_ne!(old_id, id);
+    assert!(matches!(
+        client.command(write(&old_id, b"stale input")).await,
+        Err(Error::Closed)
+    ));
+
+    let payload = vec![0xab; crate::MAX_INPUT_BYTES];
+    client.command(write(&id, &payload)).await.unwrap();
+    let mut echoed = Vec::new();
+    while echoed.len() < payload.len() {
+        let Event::Output { data } = event(&mut output).await else {
+            panic!("session closed before the complete write arrived");
+        };
+        echoed.extend(data);
+    }
+    assert_eq!(echoed, payload);
+    client.command(Command::Close { id }).await.unwrap();
+    assert!(matches!(event(&mut output).await, Event::Exit { .. }));
+    let observed = server.observed.lock().await;
+    assert_eq!((observed.passwords, observed.public_keys), (1, 1));
+    assert_eq!(observed.input, payload);
 }
