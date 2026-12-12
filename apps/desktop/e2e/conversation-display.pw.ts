@@ -92,6 +92,37 @@ test("sent images sit above the text bubble and small originals retain their nat
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
 });
 
+test("long streamed replies keep web links and the composer usable across Mermaid errors", async ({ page }, info) => {
+  const inputTimeout = { timeout: 3_000 };
+  const reports = Array.from({ length: 120 }, (_, index) => `https://example.com/report/${index + 1}`);
+  const notes = reports.map((url, index) =>
+    `第 ${index + 1} 周的工作记录：完成需求评审、设计复核和回归测试。详情见 ${url}。`);
+  const links = "**http://localhost:3002**，www.example.com。`https://example.com/code`";
+  const partial = [...notes, links, "```mermaid\nflowchart TD\n A["].join("\n\n");
+  await page.route("**/favicon.ico", route => route.abort());
+  await open(page, fixture([{ ...answer, status: "inProgress", text: notes[0] }], true));
+  const reply = page.locator('[data-message-id="answer"]');
+  const input = page.getByLabel("消息", { exact: true });
+  await expect(reply.locator('[data-streaming="true"]')).toBeAttached();
+  await update(page, fixture([{ ...answer, status: "inProgress", text: partial }], true));
+  await input.fill("继续检查", inputTimeout);
+  await expect(reply.locator(".chat-mermaid-diagram")).toHaveAttribute("aria-busy", "false");
+  await expect(reply.locator(".chat-mermaid-source")).toHaveText("flowchart TD\n A[");
+  const complete = partial + "\n```\n\n```mermaid\nxychart\n title Weekly\n x-axis 1 --> 3\n line [2, 4, 3]\n```";
+  await update(page, fixture([{ ...answer, text: complete }]));
+  await expect(reply.locator(".chat-mermaid-canvas > svg")).toContainText("Weekly");
+  const destinations = await reply.locator("a").evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
+  expect(destinations).toEqual([...reports, "http://localhost:3002", "http://www.example.com"]);
+  await expect(reply.locator("strong a")).toHaveText("http://localhost:3002");
+  await expect(reply.locator("p code")).toHaveText("https://example.com/code");
+  await expect(page.locator("[data-mermaid-render]")).toHaveCount(0);
+  await expect(input).toHaveValue("继续检查");
+  await input.press("End", inputTimeout);
+  await input.press("1", inputTimeout);
+  await expect(input).toHaveValue("继续检查1");
+  await page.screenshot({ path: info.outputPath("local-streamed-links-charts.png") });
+});
+
 test("completed rich replies have a separate copy row and a wide table with working actions", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
