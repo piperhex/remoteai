@@ -51,6 +51,31 @@ async function pinch(page: Page) {
   await editor(page).locator('#fit').tap();
 }
 
+async function verifyTouchSheetActions(page: Page, label: string) {
+  const map = editor(page);
+  await map.locator('[data-action=sheetMenu]').tap();
+  await screenshot(page, label + '-sheets');
+  const menuItems = map.locator('#menu button');
+  const options = await menuItems.allTextContents();
+  await expect(map.locator('#menu [data-action=pasteSheet]')).toBeDisabled();
+  await map.locator('#menu [data-action=saveSheetAs]').tap();
+  await screenshot(page, label + '-sheet-export');
+  await map.locator('#modal [data-action=cancel]').tap();
+  await pressAndHold(page, map.locator('#sheets button[aria-selected=true]'));
+  await expect(menuItems).toHaveText(options);
+  await map.locator('#menu [data-action=copySheet]').tap();
+  await map.locator('[data-action=sheetMenu]').tap();
+  await map.locator('#menu [data-action=pasteSheet]').tap();
+  await expect(map.locator('#sheets button')).toHaveCount(3);
+  await map.locator('#undo').tap();
+  await expect(map.locator('#sheets button')).toHaveCount(2);
+  await map.locator('[data-action=sheetMenu]').tap();
+  await map.locator('#menu [data-action=duplicate]').tap();
+  await expect(map.locator('#sheets button')).toHaveCount(3);
+  await map.locator('#undo').tap();
+  await expect(map.locator('#sheets button')).toHaveCount(2);
+}
+
 for (const [size, dark] of [[14, false], [18, true]] as const) {
   const label = 'phone-393-' + size + (dark ? '-dark' : '-light');
   test(label + ' touch, inspector, sheet menu and restore match Android', async ({ page }) => {
@@ -76,17 +101,7 @@ for (const [size, dark] of [[14, false], [18, true]] as const) {
     await screenshot(page, label + '-scrolled');
     await map.locator('#tabs [data-action=close]').tap();
     await expect(map.locator('#inspector-panel')).toBeHidden();
-    await map.locator('[data-action=sheetMenu]').tap();
-    await screenshot(page, label + '-sheets');
-    const menuItems = map.locator('#menu button');
-    const options = await menuItems.allTextContents();
-    await page.keyboard.press('Escape');
-    await pressAndHold(page, map.locator('#sheets button[aria-selected=true]'));
-    await expect(menuItems).toHaveText(options);
-    await map.locator('#menu [data-action=duplicate]').tap();
-    await expect(map.locator('#sheets button')).toHaveCount(3);
-    await map.locator('#undo').tap();
-    await expect(map.locator('#sheets button')).toHaveCount(2);
+    await verifyTouchSheetActions(page, label);
     await map.locator('#add').tap();
     await map.locator('#input-box').fill('RemoteAI');
     await page.keyboard.press('Enter');

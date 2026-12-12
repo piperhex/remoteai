@@ -2,6 +2,23 @@ import { expect, type Page } from '@playwright/test';
 import { captures, editTitle, editor, logicSheet, mapEntry, pressAndHold, screenshot,
   verifyDirection } from './mind-map-support';
 
+async function verifyRemoteSheetActions(page: Page, label: string) {
+  const map = editor(page);
+  await map.locator('[data-action=sheetMenu]').click();
+  await expect(map.locator('#menu [data-action=pasteSheet]')).toBeDisabled();
+  await map.locator('#menu [data-action=copySheet]').click();
+  await map.locator('[data-action=sheetMenu]').click();
+  await map.locator('#menu [data-action=pasteSheet]').click();
+  await expect(map.locator('#sheets button')).toHaveCount(3);
+  await map.locator('[data-action=sheetMenu]').click();
+  await map.locator('#menu [data-action=saveSheetAs]').click();
+  await expect(map.locator('#modal strong')).toHaveText('逻辑图 2.xmind');
+  await screenshot(page, label + '-sheet-export');
+  await map.locator('#modal [data-action=cancel]').click();
+  await map.locator('#undo').click();
+  await expect(map.locator('#sheets button')).toHaveCount(2);
+}
+
 export async function checkRemoteMindMap(page: Page, dark: boolean) {
   const label = dark ? 'desktop-remote-dark' : 'desktop-remote-light';
   const chat = page.locator('.gui-remote-workspace:visible .chat-connection-status');
@@ -35,6 +52,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await page.mouse.wheel(0, 3000);
   await expect(panel.locator('[data-action=reset]')).toBeInViewport();
   await screenshot(page, label + '-scrolled');
+  await verifyRemoteSheetActions(page, label);
   await map.locator('#back').click();
   await discover.click();
   await expect(chat).toContainText('Relay', { timeout: 20_000 });

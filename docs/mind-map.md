@@ -8,7 +8,12 @@ sheet and keep their topics, folding state and attachments.
 
 - Select a tab or open the sheet list from the title. On a phone, the current tab opens the list.
 - Double-click a tab to rename it. Drag it to reorder the sheets. Right-click or long-press a tab for
-  rename, copy, move and delete. The sheet menu also provides these commands without dragging.
+  sheet commands. The arrow beside the tabs opens the same menu for the active sheet.
+- **Duplicate sheet** places a new copy next to the original. For more control, choose **Copy sheet**,
+  switch to the destination tab and choose **Paste sheet**. The copy is inserted after that tab.
+  This clipboard lasts for the open editor session. Copies have their own topic IDs and task dependencies.
+- **Save sheet as…** exports just that tab as an Xmind file. Links to topics on the same sheet are retained.
+  Use the whole workbook export to keep navigation between sheets.
 - Deleting a sheet requires confirmation. There must always be one sheet. Undo can recover a deleted
   sheet while the workbook is open. Up to 80 edits share one undo history across sheets.
 - Within an open workbook, each tab remembers the selected topics, pan and zoom when space permits.
@@ -16,6 +21,7 @@ sheet and keep their topics, folding state and attachments.
 - Use the inspector to change structure or switch a logic chart between right and left.
   **Move to new sheet** moves a branch and leaves a link in its place. The insert menu can link topics
   or point to another sheet. Web links require confirmation before opening.
+- These sheet operations follow the [Xmind sheet workflow](https://xmind.com/user-guide/sheet-new).
 
 ## Topic editing
 
@@ -23,6 +29,9 @@ Right-click or long-press a topic for its commands. Select adjacent siblings bef
 Drag either summary handle to change its range. Select the summary and add a child to continue the diagram.
 To draw a relationship, select the source, choose the relationship command, then select its destination.
 Drag the control points to change the curve.
+
+Use **Quick style** in the topic menu or the Style panel for emphasis. Apply the selected topic's style
+to other topics at the same depth or to the whole subtree. Manual topic widths stay independent.
 
 Double-click blank canvas to create a floating topic. Drag a branch onto the canvas to detach it, or onto
 a topic to change its parent. Drag a side handle to set a topic's width and double-click it to restore auto
@@ -42,6 +51,9 @@ Use the file picker on devices without clipboard or drag support.
 | Arrow keys | Navigate the structure |
 | Alt+Up or Alt+Down | Move a sibling |
 | Ctrl+/ | Fold or unfold a branch |
+| Ctrl+Alt+/ | Fold all branches, or unfold all if any are folded |
+| Ctrl+Shift+N or F4 | Open the note for the selected topic |
+| Ctrl+PageUp, Ctrl+PageDown | Switch to the previous or next sheet |
 | Ctrl+Shift+R, Ctrl+Shift+B, Ctrl+Shift+S | Relationship, boundary, summary |
 | Ctrl+1 through Ctrl+9 | Set or clear priority |
 | Ctrl+F | Find, jump to or replace topic titles |
@@ -52,15 +64,34 @@ Use the file picker on devices without clipboard or drag support.
 The zoom menu includes more shortcuts and gives access to controls hidden at narrow widths. Some host
 browsers reserve keyboard shortcuts. Use the corresponding buttons or context menu in those cases.
 
+## Outline and tasks
+
+Click a result in the outline to locate a topic. With a row focused, press Enter to add a sibling,
+Ctrl+Enter to add a child, Tab to indent, Shift+Tab to outdent or F2 to edit. Drag a row to the middle
+of another row to make it a child, or to an edge to insert it before or after the target. The same
+hierarchy controls are available by right-click or long-press. Use the filter below the search field
+to narrow results by note, marker, label, priority, task, completion or attachment. Replace all changes
+only the titles of matching rows in the current sheet.
+
+Task details include an optional assignee name, priority, dates, duration and progress. Assigning a name
+does not send a notification. Choose an existing task on the sheet as a predecessor to enforce a
+finish-to-start dependency. Moving a deadline later shifts affected successors forward while preserving
+their durations. Dates include both the first and last day. Undo reverts the whole change.
+In the Gantt view, drag the dot to change progress or the right handle to change duration.
+The arrow keys step by one, or by ten while Shift is pressed. Select a task name to open its details.
+
 ## Saving and exchanging files
 
 Edits save locally. With account sync enabled, the app also sends the workbook to the existing mind map
 endpoint. A conflict affects the entire workbook. If both versions contain useful changes, export the local
 workbook before accepting the server copy, then import the file as additional sheets and reconcile them.
 
-- **Xmind** exports all sheets. Import appends sheets and gives their topics new IDs. It reads modern,
-  unencrypted ZIP files with `content.json`. Standard topics, labels, notes, links, compatible boundaries,
-  summaries and relationships are supported. A different editor can render styles differently.
+- **Xmind** exports the entire workbook or just one sheet. Import appends sheets and gives their topics new IDs.
+  It reads modern, unencrypted ZIP files with `content.json`. Standard topics, labels, notes, links, compatible
+  boundaries, summaries and relationships are supported. Task progress uses
+  [Xmind markers](https://xmind.com/user-guide/marker-new)
+  and a numeric label for intermediate values. An unchanged import restores the exact progress without adding
+  duplicate labels. A different editor can render styles differently.
 - Additional Remote AI settings such as tasks, custom curves and formulas are restored when importing
   an unchanged export. If another editor rewrites the content, its standard data takes precedence.
   The Xmind exchange does not transfer attachments. Keep the originals on a device that holds them.

@@ -125,11 +125,26 @@ it('rejects duplicate topic IDs, dangling references and unsafe settings without
   expect(() => decodeBook({ ...previous, children: previous.children!.slice(0, -1) })).toThrow();
 });
 
+it('retains task schedules but refuses loops and predecessors in a different sheet', () => {
+  const sheet = workbook().sheets[1];
+  const encode = (marks: unknown[]) => encodeBook({ sheets: [{ ...sheet, marks }] });
+  const first = { id: 'c1', assignee: '张三', due: '2026-12-20' };
+  const second = { id: 'c2', predecessor: 'c1', hideTask: true };
+  expect(decodeBook(encode([first, second]))!.sheets[0].marks).toEqual([first, second]);
+  expect(() => encode([{ ...first, predecessor: 'c2' }, second])).toThrow();
+  expect(() => encode([{ ...first, predecessor: 'c1' }])).toThrow();
+  expect(() => encode([{ ...second, predecessor: 'root' }])).toThrow();
+  expect(() => encode([{ ...first, assignee: '人'.repeat(101) }])).toThrow();
+});
+
 it('loads translated offline labels and complete templates in every client language', () => {
   for (const locale of ['zh', 'ja', 'ru', 'en'] as const) {
     const labels = editorLabels(key => translateMessage(locale, key as 'client.mindMap.title'));
     expect(Object.values(labels).some(value => value.startsWith('client.'))).toBe(false);
-    expect(labels).toMatchObject({ branchName: expect.stringContaining('{n}'), logic: expect.any(String) });
+    expect(labels).toMatchObject({
+      branchName: expect.stringContaining('{n}'), logic: expect.any(String), saveSheetAs: expect.any(String),
+      taskCycle: expect.any(String), filterTopics: expect.any(String), quickStyle: expect.any(String),
+    });
   }
 });
 
