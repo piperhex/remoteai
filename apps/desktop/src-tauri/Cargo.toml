@@ -42,6 +42,7 @@ csw-ssh-client = { path = "../../../crates/ssh-client" }
 csw-chat-connectivity = { path = "../../../crates/chat-connectivity" }
 csw-provider-balance-script = { path = "../../../crates/provider-balance-script" }
 arboard = { version = "3.6.1", default-features = false, features = ["image-data"] }
+async-trait = "0.1"
 base64 = "0.22"
 bytes = "1"
 webrtc = "0.17.1"

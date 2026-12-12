@@ -1,5 +1,5 @@
 use super::super::{DesktopError, DesktopInput, Result};
-use super::{encoder::Encoder, model::StreamStats, native::Stream};
+use super::{encoder::Encoder, model::StreamStats, native::Stream, pacing::Delivery};
 use std::{
     path::PathBuf,
     sync::Arc,
@@ -7,8 +7,13 @@ use std::{
 };
 use tokio::sync::mpsc;
 
+const REPORT_INTERVAL: Duration = Duration::from_secs(2);
+
 struct Progress {
     started: Instant,
+    sampled: Instant,
+    report_due: Instant,
+    delivery: Delivery,
     frames: u32,
     bytes: usize,
     rate: super::rate_control::RateController,
@@ -17,8 +22,21 @@ struct Progress {
 impl Progress {
     fn reset(&mut self) {
         self.started = Instant::now();
+        self.sampled = self.started;
+        self.delivery = Delivery::default();
         self.frames = 0;
         self.bytes = 0;
+    }
+
+    fn observe(&mut self, stream: &Stream) -> Option<super::model::Profile> {
+        let peer = stream.peer.borrow();
+        let delivery = peer.pacer.take_sample();
+        self.delivery.merge(delivery);
+        let seconds = self.sampled.elapsed().as_secs_f64();
+        let bitrate = (std::mem::take(&mut self.bytes) as f64 * 8.0 / seconds) as u32;
+        self.sampled = Instant::now();
+        let feedback = *peer.feedback.borrow();
+        self.rate.observe(feedback, bitrate, delivery)
     }
 }
 
@@ -78,11 +96,14 @@ async fn video(
     let mut peers = stream.peer.subscribe();
     let mut feedback = peers.borrow().feedback.clone();
     let mut keyframe_version = 0;
-    let mut keyframe_at = Instant::now() - Duration::from_secs(1);
-    let mut interval = tokio::time::interval(Duration::from_secs(2));
+    let mut interval = tokio::time::interval(super::rate_control::SAMPLE_PERIOD);
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     interval.tick().await;
     let mut progress = Progress {
         started: Instant::now(),
+        sampled: Instant::now(),
+        report_due: Instant::now() + REPORT_INTERVAL,
+        delivery: Delivery::default(),
         frames: 0,
         bytes: 0,
         rate: super::rate_control::RateController::new(*settings.borrow()),
@@ -102,7 +123,8 @@ async fn video(
             _ = peers.changed() => {
                 feedback = peers.borrow_and_update().feedback.clone();
                 progress.rate.reset_network(); progress.reset();
-                keyframe_version = 0;
+                keyframe_version = feedback.borrow().keyframes;
+                peers.borrow().pacer.take_sample();
                 encoder.request_keyframe().await?;
             },
             changed = feedback.changed() => {
@@ -110,16 +132,16 @@ async fn video(
                     let failed = Arc::clone(&peers.borrow());
                     if !peers.has_changed().unwrap_or(false)
                         && !super::relay::recover(stream, &failed).await { return Err(DesktopError::Platform); }
-                    feedback = peers.borrow_and_update().feedback.clone();
+                    // Consume the peer change in its own branch, including the route reset and IDR.
                     continue;
                 }
                 let requested = feedback.borrow_and_update().keyframes;
-                if requested != keyframe_version && keyframe_at.elapsed() >= Duration::from_millis(250) {
+                if requested != keyframe_version {
                     if let Err(error) = encoder.request_keyframe().await {
                         if !super::capture_recovery::desktop_switch_recovery() { return Err(error); }
                         // The helper may have exited during a desktop switch; stdout recovery reopens it below.
                     }
-                    keyframe_version = requested; keyframe_at = Instant::now();
+                    keyframe_version = requested;
                 }
             },
             _ = settings.changed() => {
@@ -144,7 +166,7 @@ async fn video(
                     Err(error) => return Err(error),
                 };
                 progress.bytes += frame.len();
-                send_frame(stream, frame).await?; progress.frames += 1;
+                send_frame(stream, frame, encoder.bitrate).await?; progress.frames += 1;
             },
             _ = interval.tick() => {
                 monitor(stream, &path, encoder, &mut progress).await?;
@@ -163,7 +185,7 @@ async fn reconfigure(
     if encoder.power_changed() {
         let first =
             super::capture_recovery::power_transition(stream, path, encoder, profile).await?;
-        return send_frame(stream, first).await;
+        return send_frame(stream, first, encoder.bitrate).await;
     }
     match encoder.update(profile).await {
         Ok(true) => return Ok(()),
@@ -177,12 +199,12 @@ async fn reconfigure(
         Ok(opened) => opened,
         Err(_) if super::capture_recovery::desktop_switch_recovery() => {
             let first = super::capture_recovery::reopen(stream, path, encoder, profile).await?;
-            return send_frame(stream, first).await;
+            return send_frame(stream, first, encoder.bitrate).await;
         }
         Err(error) => return Err(error),
     };
     *encoder = next;
-    send_frame(stream, first).await
+    send_frame(stream, first, encoder.bitrate).await
 }
 
 async fn monitor(
@@ -191,19 +213,21 @@ async fn monitor(
     encoder: &mut Encoder,
     progress: &mut Progress,
 ) -> Result<()> {
-    maintain_access(stream).await?;
+    let next = progress.observe(stream);
+    if Instant::now() >= progress.report_due {
+        maintain_access(stream).await?;
+        report(stream, encoder, progress).await?;
+        progress.reset();
+        progress.report_due = progress.started + REPORT_INTERVAL;
+    }
     #[cfg(windows)]
     if encoder.power_changed() {
         let profile = *stream.profile.borrow();
         reconfigure(stream, path, encoder, profile).await?;
     }
-    report(stream, encoder, progress.frames, progress.started).await?;
-    let bitrate = (progress.bytes as f64 * 8.0 / progress.started.elapsed().as_secs_f64()) as u32;
-    let feedback = *stream.peer.borrow().feedback.borrow();
-    if let Some(profile) = progress.rate.sample(feedback, bitrate) {
+    if let Some(profile) = next {
         reconfigure(stream, path, encoder, profile).await?;
     }
-    progress.reset();
     Ok(())
 }
 
@@ -215,7 +239,7 @@ async fn maintain_access(stream: &Stream) -> Result<()> {
     stream.keep_alive().await
 }
 
-pub(super) async fn send_frame(stream: &Stream, data: Vec<u8>) -> Result<()> {
+pub(super) async fn send_frame(stream: &Stream, data: Vec<u8>, bitrate: u32) -> Result<()> {
     let duration = {
         let mut previous = stream.last_frame.lock().await;
         let now = Instant::now();
@@ -227,7 +251,7 @@ pub(super) async fn send_frame(stream: &Stream, data: Vec<u8>) -> Result<()> {
     let active = Arc::clone(&stream.peer.borrow());
     let result = tokio::time::timeout(
         Duration::from_millis(250),
-        super::direct::write(stream, data, duration, false),
+        super::direct::write(stream, data, duration, Some(bitrate)),
     )
     .await
     .map_err(|_| DesktopError::Platform)
@@ -238,7 +262,7 @@ pub(super) async fn send_frame(stream: &Stream, data: Vec<u8>) -> Result<()> {
     result
 }
 
-async fn report(stream: &Stream, encoder: &Encoder, frames: u32, started: Instant) -> Result<()> {
+async fn report(stream: &Stream, encoder: &Encoder, progress: &Progress) -> Result<()> {
     use super::model::Connection;
     use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType;
     let peer = Arc::clone(&stream.peer.borrow());
@@ -261,7 +285,7 @@ async fn report(stream: &Stream, encoder: &Encoder, frames: u32, started: Instan
         let mut current = stream.stats.lock().await;
         let stats = StreamStats {
             encoder: encoder.info(),
-            fps: (f64::from(frames) / started.elapsed().as_secs_f64()).round(),
+            fps: (f64::from(progress.frames) / progress.started.elapsed().as_secs_f64()).round(),
             width: encoder.width,
             height: encoder.height,
             bitrate: encoder.bitrate,
@@ -275,6 +299,15 @@ async fn report(stream: &Stream, encoder: &Encoder, frames: u32, started: Instan
     };
     let mut message = serde_json::to_value(&stats).map_err(|_| DesktopError::Platform)?;
     message["kind"] = "stats".into();
+    let delivery = progress.delivery;
+    message["videoSender"] = serde_json::json!({
+        "packets": delivery.packets,
+        "repairRequests": delivery.repair_requests,
+        "repairs": delivery.repairs,
+        "peakWriteMs": delivery.peak_write.as_millis(),
+        "peakFrameMs": delivery.peak_frame.as_millis(),
+        "rttMs": peer.feedback.borrow().rtt.map(|rtt| rtt.value.as_millis()),
+    });
     let sent = peer.controls.send_text(message.to_string()).await;
     if Arc::ptr_eq(&stream.peer.borrow(), &peer)
         && !(sent.is_err() && super::relay::recover(stream, &peer).await)

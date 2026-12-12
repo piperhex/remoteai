@@ -23,6 +23,7 @@ pub(super) struct Peer {
     pub controls: Arc<RTCDataChannel>,
     pub clipboard: Arc<RTCDataChannel>,
     pub video: Arc<TrackLocalStaticSample>,
+    pub pacer: super::pacing::Pacer,
     pub audio: Arc<TrackLocalStaticSample>,
     pub feedback: tokio::sync::watch::Receiver<super::feedback::Feedback>,
     pub transports: super::turn_transport::Transports,
@@ -99,8 +100,12 @@ async fn create_configured(options: PeerOptions, settings: SettingEngine) -> Res
     media
         .register_default_codecs()
         .map_err(|_| DesktopError::Platform)?;
-    let registry = register_default_interceptors(Registry::new(), &mut media)
-        .map_err(|_| DesktopError::Platform)?;
+    let pacer = super::pacing::Pacer::default();
+    let mut registry = Registry::new();
+    // The first registered writer also sees repairs emitted by the default NACK responder.
+    registry.add(Box::new(pacer.clone()));
+    let registry =
+        register_default_interceptors(registry, &mut media).map_err(|_| DesktopError::Platform)?;
     let api = APIBuilder::new()
         .with_setting_engine(settings)
         .with_media_engine(media)
@@ -157,9 +162,9 @@ async fn create_configured(options: PeerOptions, settings: SettingEngine) -> Res
         .add_track(Arc::clone(&video) as Arc<dyn TrackLocal + Send + Sync>)
         .await
         .map_err(|_| DesktopError::Platform)?;
-    configure_video_codec(&connection, &sender, codec).await?;
+    let ssrc = configure_video_codec(&connection, &sender, codec).await?;
     // Reading RTCP drives the default NACK/report interceptors. Periodic IDRs also bound recovery time.
-    let feedback = super::feedback::listen(sender);
+    let feedback = super::feedback::listen(sender, ssrc);
     let audio = super::audio::track(&connection).await?;
     let controls = connection
         .create_data_channel("remote-desktop-controls", None)
@@ -179,6 +184,7 @@ async fn create_configured(options: PeerOptions, settings: SettingEngine) -> Res
         controls,
         clipboard,
         video,
+        pacer,
         audio,
         feedback,
         transports,
@@ -192,8 +198,14 @@ async fn configure_video_codec(
     connection: &RTCPeerConnection,
     sender: &Arc<webrtc::rtp_transceiver::rtp_sender::RTCRtpSender>,
     codec: VideoCodec,
-) -> Result<()> {
-    let mut codecs = sender.get_parameters().await.rtp_parameters.codecs;
+) -> Result<u32> {
+    let parameters = sender.get_parameters().await;
+    let ssrc = parameters
+        .encodings
+        .first()
+        .ok_or(DesktopError::Platform)?
+        .ssrc;
+    let mut codecs = parameters.rtp_parameters.codecs;
     codecs.retain(|candidate| {
         candidate
             .capability
@@ -209,6 +221,7 @@ async fn configure_video_codec(
             return transceiver
                 .set_codec_preferences(codecs)
                 .await
+                .map(|_| ssrc)
                 .map_err(|_| DesktopError::Platform);
         }
     }

@@ -109,13 +109,14 @@ export class NativeRtcConnection extends EventTarget {
 
   async getStats() {
     const reports = await this.perform<Record<string, RTCStats>>({ kind: 'stats' });
-    const result = new Map(Object.entries(reports).map(([id, report]) =>
+    const { 'native-receiver': receiver, ...standard } = reports;
+    const result = new Map(Object.entries(standard).map(([id, report]) =>
       [id, { ...report, timestamp: report.timestamp * 1000 }]));
     if (this.media) {
       const video = [...result.values()].find(report => report.type === 'inbound-rtp'
         && (report as RTCInboundRtpStreamStats).kind === 'video');
       if (video) result.delete(video.id);
-      result.set('native-video', { ...video, ...this.media.stats() });
+      result.set('native-video', { ...video, ...receiver, ...this.media.stats() });
       result.set('native-video-codec', this.media.codecStats());
     }
     return result;

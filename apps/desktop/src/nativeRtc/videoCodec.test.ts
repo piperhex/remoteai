@@ -30,6 +30,7 @@ it('configures the incoming H.264 keyframe with the supported acceleration mode'
       return { supported: config.hardwareAcceleration === 'no-preference' };
     }
     configure = configure;
+    state = 'configured';
     decode() {}
     close() {}
   });
@@ -37,6 +38,7 @@ it('configures the incoming H.264 keyframe with the supported acceleration mode'
   try {
     media.receive({ kind: 'media', track: 'v', codec: 'video/H264', sampleRate: 90000, channels: 0,
       keyframe: true, timestamp: 1000 }, Uint8Array.of(0, 0, 1, 0x67, 0x42, 0xe0, 0x1f, 0x80));
+    await Promise.resolve();
     expect(configure).toHaveBeenCalledWith(expect.objectContaining({
       codec: 'avc1.42e01f', hardwareAcceleration: 'no-preference',
     }));

@@ -1,6 +1,31 @@
 import { expect, it } from 'vitest';
 import { DesktopAdaptation } from '../../../../shared/remote-desktop/adaptation';
 
+it('detects sustained active demand below the bitrate ceiling without penalizing isolated refreshes', () => {
+  const adaptation = new DesktopAdaptation({ quality: 'clear', fps: 45 });
+  const pressure = { loss: 0.02, bitrate: 4_000_000, sentBitrate: 6_000_000 };
+  for (let index = 0; index < 12; index++) {
+    adaptation.sample({ ...pressure, sentBitrate: 10_000_000, encodedFps: 1 });
+  }
+  expect(adaptation.profile()).toEqual({ width: 1920, fps: 45, bitrate: 8_000_000 });
+  for (let index = 0; index < 3; index++) {
+    adaptation.sample({ ...pressure, sentBitrate: 5_200_000, encodedFps: 42 });
+  }
+  expect(adaptation.profile()).toMatchObject({ width: 1920, fps: 35 });
+  for (let index = 0; index < 3; index++) {
+    adaptation.sample({ loss: 0, bitrate: 15_000_000, sentBitrate: 5_200_000, encodedFps: 34 });
+  }
+  expect(adaptation.profile()).toEqual({ width: 1920, fps: 45, bitrate: 8_000_000 });
+});
+
+it('recognizes a 6 Mbps active desktop on a 4 Mbps link with only 2% loss', () => {
+  const adaptation = new DesktopAdaptation();
+  for (let index = 0; index < 3; index++) {
+    adaptation.sample({ loss: 0.02, bitrate: 4_000_000, sentBitrate: 6_000_000, encodedFps: 60 });
+  }
+  expect(adaptation.profile().fps).toBe(50);
+});
+
 it.each(['auto', 'original'] as const)('keeps %s quality when a quiet screen uses little bandwidth', quality => {
   const adaptation = new DesktopAdaptation({ quality, fps: 60 });
   for (let index = 0; index < 60; index++) {

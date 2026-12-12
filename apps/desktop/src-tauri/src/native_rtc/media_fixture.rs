@@ -1,5 +1,6 @@
 //! Test-only camera/desktop replacement: encoded pattern frames and a tone, with no screen or microphone access.
 use super::{model::*, peer::Peer};
+use crate::remote_desktop::stream::Pacer;
 use bytes::Bytes;
 use serde_json::{json, Value};
 use std::{collections::HashMap, sync::Arc, time::Duration};
@@ -94,7 +95,18 @@ async fn track(peer: &Peer, mime: &str, clock_rate: u32) -> FixtureTrack {
     fixture
 }
 
-fn stream(peer: &Arc<Peer>, track: FixtureTrack, samples: Vec<Bytes>, duration: Duration) {
+struct Source {
+    samples: Vec<Bytes>,
+    duration: Duration,
+    pacer: Option<Pacer>,
+}
+
+fn stream(peer: &Arc<Peer>, track: FixtureTrack, source: Source) {
+    let Source {
+        samples,
+        duration,
+        pacer,
+    } = source;
     let weak = Arc::downgrade(peer);
     // Windows' async timer granularity undersupplies a 144 FPS source. Pace the isolated fixture
     // on its own blocking worker, matching the production capture helper's independent clock.
@@ -112,6 +124,9 @@ fn stream(peer: &Arc<Peer>, track: FixtureTrack, samples: Vec<Bytes>, duration: 
             }
             if peer.rtc.connection_state().to_string() != "connected" {
                 continue;
+            }
+            if let Some(pacer) = &pacer {
+                pacer.set_rate(8_000_000, samples[index % samples.len()].len());
             }
             if runtime
                 .block_on(track.write(&Sample {
@@ -173,12 +188,19 @@ pub(super) async fn native_rtc_fixture_open(
     if !matches!(codec.as_str(), "h264" | "h265") {
         return Err(Error::Invalid);
     }
-    let peer = Peer::new(Configuration {
+    let config = Configuration {
         ice_servers: Vec::new(),
         relay_only: false,
         receive_media: false,
-    })
-    .await?;
+    };
+    let pacer = Pacer::default();
+    let peer = if std::env::var("NATIVE_RTC_TEST_LOOPBACK").as_deref() == Ok("1") {
+        let mut registry = webrtc::interceptor::registry::Registry::new();
+        registry.add(Box::new(pacer.clone()));
+        Peer::loopback(config, registry).await?
+    } else {
+        Peer::new(config).await?
+    };
     let video = track(
         &peer,
         if codec == "h264" {
@@ -220,10 +242,21 @@ pub(super) async fn native_rtc_fixture_open(
     stream(
         &peer,
         video,
-        samples.0,
-        Duration::from_nanos(1_000_000_000 / u64::from(fps)),
+        Source {
+            samples: samples.0,
+            duration: Duration::from_nanos(1_000_000_000 / u64::from(fps)),
+            pacer: Some(pacer),
+        },
     );
-    stream(&peer, audio, samples.1, Duration::from_millis(20));
+    stream(
+        &peer,
+        audio,
+        Source {
+            samples: samples.1,
+            duration: Duration::from_millis(20),
+            pacer: None,
+        },
+    );
     reply(peer.clone(), spec.key);
     Ok(json!({"id":id,"sdp":peer.rtc.local_description().await.unwrap().sdp,"iceServers":[]}))
 }
