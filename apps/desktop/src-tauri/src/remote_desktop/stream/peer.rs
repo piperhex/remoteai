@@ -34,6 +34,16 @@ pub(super) struct Peer {
 
 #[cfg(test)]
 pub(super) async fn create_loopback() -> Result<Peer> {
+    create_isolated(vec![], false).await
+}
+
+#[cfg(all(test, windows))]
+pub(super) async fn create_test_relay(servers: Vec<IceServer>) -> Result<Peer> {
+    create_isolated(servers, true).await
+}
+
+#[cfg(test)]
+async fn create_isolated(servers: Vec<IceServer>, relay_only: bool) -> Result<Peer> {
     // State-machine tests exercise real DTLS/SCTP without depending on LAN/VPN interface routing.
     let mut settings = SettingEngine::default();
     settings.set_include_loopback_candidate(true);
@@ -41,9 +51,9 @@ pub(super) async fn create_loopback() -> Result<Peer> {
     settings.set_network_types(vec![webrtc::ice::network_type::NetworkType::Udp4]);
     create_configured(
         PeerOptions {
-            servers: vec![],
+            servers,
             separate_clipboard: false,
-            relay_only: false,
+            relay_only,
             codec: VideoCodec::H264,
         },
         settings,
@@ -164,7 +174,7 @@ async fn create_configured(options: PeerOptions, settings: SettingEngine) -> Res
         .map_err(|_| DesktopError::Platform)?;
     let ssrc = configure_video_codec(&connection, &sender, codec).await?;
     // Reading RTCP drives the default NACK/report interceptors. Periodic IDRs also bound recovery time.
-    let feedback = super::feedback::listen(sender, ssrc);
+    let feedback = super::feedback::listen(sender, ssrc, pacer.clone());
     let audio = super::audio::track(&connection).await?;
     let controls = connection
         .create_data_channel("remote-desktop-controls", None)

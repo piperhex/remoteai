@@ -65,7 +65,30 @@ fn repeated_nacks_expire_and_cannot_consume_next_frame_budget() {
     assert_eq!(repairs.classify(65535, later(250), RATE, MTU), Retry);
     assert_eq!(repairs.classify(65535, later(350), RATE, MTU), Suppress);
     assert_eq!(repairs.classify(0, later(700), RATE, MTU), Suppress);
+    assert_eq!(repairs.take_new_requests(), 2);
+    assert_eq!(repairs.classify(0, later(701), RATE, MTU), Suppress);
+    assert_eq!(repairs.take_new_requests(), 0);
     assert_eq!(repairs.classify(2, later(701), RATE, MTU), Original);
+}
+
+#[test]
+fn reported_position_counts_original_bytes_only_and_expires_across_sequence_wrap() {
+    let mut repairs = repair::History::default();
+    let now = Instant::now();
+    for sequence in [65534, 65535, 0, 1] {
+        assert_eq!(repairs.classify(sequence, now, RATE, MTU), Original);
+    }
+    assert_eq!(repairs.classify(65535, now, RATE, MTU), Retry);
+    let before = repairs.progress(65535).unwrap();
+    assert_eq!(before.sent, now);
+    assert_eq!((before.bytes, before.pending), (2400, 2400));
+    let after = repairs.progress(0).unwrap();
+    assert_eq!((after.bytes, after.pending), (3600, 1200));
+    assert!(repairs.progress(2).is_none());
+    for sequence in 2..=8192 {
+        repairs.classify(sequence, now, RATE, MTU);
+    }
+    assert!(repairs.progress(0).is_none());
 }
 
 #[test]
@@ -79,6 +102,7 @@ fn repeated_bursts_share_one_repair_budget_and_keep_original_order() {
         .filter(|&seq| repairs.classify(seq, now, RATE, MTU) == Retry)
         .count();
     assert_eq!(retried, 10);
+    assert_eq!(repairs.take_new_requests(), 200);
     assert_eq!(repairs.classify(200, now, RATE, MTU), Original);
     let later = now + Duration::from_millis(4);
     assert_eq!(repairs.classify(99, later, RATE, MTU), Retry);
@@ -129,6 +153,7 @@ async fn only_video_waits_and_retransmissions_share_the_writer() {
     writer.write(&packet, &attrs).await.unwrap();
     assert_eq!(counter.0.load(Ordering::Relaxed), 101);
     let sample = pacer.take_sample();
+    assert_eq!(sample.new_requests, 1);
     assert_eq!(
         (sample.packets, sample.repair_requests, sample.repairs),
         (100, 2, 1)

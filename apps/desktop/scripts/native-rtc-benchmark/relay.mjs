@@ -90,7 +90,16 @@ function run(executable, fixture, mode) {
 try {
   const executable = compile();
   const fixture = await setup();
-  for (const mode of webview ? ['paced'] : ['unpaced', 'paced']) run(executable, fixture, mode);
+  if (webview === '--phone') {
+    const ice = [{ ...fixture.ice, urls: ['turn:127.0.0.1:33479?transport=tcp'] }];
+    const env = { ...process.env, RTC_FIXTURE_ICE: JSON.stringify(ice) };
+    try {
+      execFileSync(process.execPath, [join(here, 'phone.mjs'), ...process.argv.slice(3)],
+        { ...options, env, timeout: 240_000, stdio: 'inherit' });
+    } catch { process.exitCode = 1; }
+  } else {
+    for (const mode of webview ? ['paced'] : ['unpaced', 'paced']) run(executable, fixture, mode);
+  }
   writeFileSync(join(local, 'finished'), '');
   const status = docker('wait', prefix + '-meter');
   console.log(docker('logs', prefix + '-meter'));

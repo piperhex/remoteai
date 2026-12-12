@@ -212,7 +212,7 @@ impl Encoder {
         Ok(())
     }
 
-    fn controllable(&self) -> bool {
+    pub(super) fn controllable(&self) -> bool {
         self.child.stdin.is_some()
             && self
                 .packets

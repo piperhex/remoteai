@@ -4,6 +4,9 @@ use std::cell::Cell;
 #[path = "rate_delivery_tests.rs"]
 mod delivery;
 
+#[path = "rate_control_progress_tests.rs"]
+mod progress;
+
 impl RateController {
     // Exercise the normal quality ladder in the absence of active packet-level telemetry.
     fn sample(&mut self, feedback: Feedback, sent_bitrate: u32) -> Option<Profile> {

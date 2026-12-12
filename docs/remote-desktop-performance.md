@@ -138,5 +138,6 @@ node apps/desktop/scripts/native-rtc-benchmark/relay.mjs $test.FullName
 
 播放截图和 JSON 位于 `.codex-tmp/native-rtc/video-track/1920x1080-60fps/{direct,udp,tcp,tls}/`。
 结束后停止该测试 Vite。桌面本地与托管远程的混合批次测试在 `nativeRtc/mediaBurst.test.ts`，
-托管通道使用模拟接口。Web 的三种视口由 `test:remote-desktop:e2e` 覆盖。没有对物理手机、
-macOS 或 Linux 桌面进行真实播放验收。
+托管通道使用模拟接口。Web 的三种视口由 `test:remote-desktop:e2e` 覆盖。
+后续的 [Windows 到 Android 真机测试](android-desktop-performance.md) 另列直连和中继结果。
+macOS 和 Linux 桌面仍未进行真实播放验收。

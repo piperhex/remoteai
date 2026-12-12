@@ -165,8 +165,19 @@ async fn video(
                     },
                     Err(error) => return Err(error),
                 };
-                progress.bytes += frame.len();
-                send_frame(stream, frame, encoder.bitrate).await?; progress.frames += 1;
+                let bytes = frame.len();
+                progress.bytes += bytes;
+                send_frame(stream, frame, encoder.bitrate).await?;
+                progress.frames += 1;
+                // Only Windows has a legacy FFmpeg fallback. Restarting it for
+                // every probe would cost more latency than the probe saves.
+                #[cfg(windows)]
+                if !encoder.controllable() {
+                    continue;
+                }
+                if let Some(profile) = progress.rate.startup_frame(bytes) {
+                    reconfigure(stream, &path, encoder, profile).await?;
+                }
             },
             _ = interval.tick() => {
                 monitor(stream, &path, encoder, &mut progress).await?;

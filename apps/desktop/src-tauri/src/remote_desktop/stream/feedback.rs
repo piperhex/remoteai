@@ -1,3 +1,4 @@
+use super::pacing::{Pacer, Receipt};
 use std::{
     sync::Arc,
     time::{Duration, Instant, SystemTime},
@@ -19,6 +20,8 @@ use webrtc::{
 const PLI_INTERVAL: Duration = Duration::from_millis(250);
 const MAX_RTT: Duration = Duration::from_secs(5);
 const NTP_TICKS: f64 = 65536.0;
+const LOW_DELAY: Duration = Duration::from_millis(75);
+const CURRENT_REPORT: Duration = Duration::from_millis(750);
 
 /// Timestamp each network measurement independently; keyframe requests do not refresh network evidence.
 #[derive(Clone, Copy)]
@@ -39,16 +42,34 @@ impl<T> NetworkReport<T> {
 #[derive(Clone, Copy, Default)]
 pub(super) struct Feedback {
     pub keyframes: u64,
+    pub progress: Option<NetworkReport<Receipt>>,
     pub loss: Option<NetworkReport<f64>>,
     pub capacity: Option<NetworkReport<u32>>,
     pub rtt: Option<NetworkReport<Duration>>,
 }
 
-pub(super) fn listen(sender: Arc<RTCRtpSender>, ssrc: u32) -> watch::Receiver<Feedback> {
+impl Feedback {
+    /// The highest received sequence is newer than the SR echoed to estimate RTT.
+    /// Use it to disambiguate stale RTT and an estimate limited by low encoder output.
+    pub fn timely(&self) -> bool {
+        self.loss.is_some_and(|loss| loss.value < 0.01)
+            && self.progress.is_some_and(|r| {
+                r.received_at.elapsed() <= CURRENT_REPORT
+                    && r.received_at.saturating_duration_since(r.value.sent) <= LOW_DELAY
+            })
+    }
+}
+
+pub(super) fn listen(
+    sender: Arc<RTCRtpSender>,
+    ssrc: u32,
+    pacer: Pacer,
+) -> watch::Receiver<Feedback> {
     let (output, receiver) = watch::channel(Feedback::default());
     tokio::spawn(async move {
         let mut video = VideoReports {
             ssrc,
+            pacer,
             ..Default::default()
         };
         while let Ok((packets, _)) = sender.read_rtcp().await {
@@ -68,6 +89,7 @@ pub(super) fn listen(sender: Arc<RTCRtpSender>, ssrc: u32) -> watch::Receiver<Fe
 #[derive(Default)]
 struct VideoReports {
     ssrc: u32,
+    pacer: Pacer,
     last_request: Option<Instant>,
     last_fir: Option<(u32, u8)>,
     last_sequence: Option<u32>,
@@ -118,6 +140,10 @@ impl VideoReports {
             return false;
         }
         self.last_sequence = Some(item.last_sequence_number);
+        feedback.progress = self
+            .pacer
+            .progress(item.last_sequence_number)
+            .map(NetworkReport::new);
         feedback.loss = Some(NetworkReport::new(f64::from(item.fraction_lost) / 256.0));
         let now = (unix2ntp(SystemTime::now()) >> 16) as u32;
         feedback.rtt = round_trip(now, item.last_sender_report, item.delay).map(NetworkReport::new);

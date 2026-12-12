@@ -6,6 +6,18 @@ use webrtc::{
 
 pub(super) const VIDEO_CLOCK_RATE: u32 = 90_000;
 
+#[path = "slice_packets.rs"]
+mod slice_packets;
+
+fn can_aggregate(track: &TrackLocalStaticSample) -> bool {
+    let codec = track.codec();
+    codec.mime_type.eq_ignore_ascii_case("video/H264")
+        && codec
+            .sdp_fmtp_line
+            .split(';')
+            .any(|field| field.trim() == "packetization-mode=1")
+}
+
 fn timed_samples(data: Vec<u8>, elapsed: Duration) -> [Sample; 2] {
     [
         Sample {
@@ -27,6 +39,11 @@ pub(super) async fn write_frame(
     data: Vec<u8>,
     elapsed: Duration,
 ) -> Result<()> {
+    let data = if data.starts_with(&[0, 0]) && can_aggregate(track) {
+        slice_packets::aggregate(data)
+    } else {
+        data
+    };
     for sample in timed_samples(data, elapsed) {
         track
             .write_sample(&sample)

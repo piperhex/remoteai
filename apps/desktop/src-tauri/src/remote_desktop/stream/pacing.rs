@@ -26,10 +26,20 @@ const GROUP_US: u64 = 3_000;
 const BURST_RATE_MULTIPLIER: u64 = 4;
 const YIELD_PACKETS: usize = 12;
 
+/// Original video bytes through the receiver's highest sequence, plus bytes sent after it.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Receipt {
+    pub started: Instant,
+    pub sent: Instant,
+    pub bytes: u64,
+    pub pending: u64,
+}
+
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Delivery {
     pub packets: u64,
     pub frames: u64,
+    pub new_requests: u64,
     pub repairs: u64,
     pub repair_requests: u64,
     pub peak_write: Duration,
@@ -41,6 +51,7 @@ impl Delivery {
     pub fn merge(&mut self, next: Self) {
         self.packets += next.packets;
         self.frames += next.frames;
+        self.new_requests += next.new_requests;
         self.repair_requests += next.repair_requests;
         self.repairs += next.repairs;
         self.peak_write = self.peak_write.max(next.peak_write);
@@ -167,7 +178,14 @@ impl Pacer {
     }
 
     pub(super) fn take_sample(&self) -> Delivery {
-        std::mem::take(&mut self.0.lock().unwrap().delivery)
+        let mut state = self.0.lock().unwrap();
+        let mut sample = std::mem::take(&mut state.delivery);
+        sample.new_requests = state.repairs.take_new_requests();
+        sample
+    }
+
+    pub(super) fn progress(&self, sequence: u32) -> Option<Receipt> {
+        self.0.lock().unwrap().repairs.progress(sequence as u16)
     }
 }
 

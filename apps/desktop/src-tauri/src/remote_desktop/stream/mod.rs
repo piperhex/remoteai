@@ -29,6 +29,8 @@ mod native_test;
 #[cfg(any(windows, target_os = "macos"))]
 mod pacing;
 #[cfg(all(test, windows))]
+mod phone_test;
+#[cfg(all(test, windows))]
 pub(crate) use pacing::Pacer;
 #[cfg(any(windows, target_os = "macos"))]
 mod packets;
