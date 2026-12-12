@@ -185,6 +185,14 @@ fn bump_catalog_revision(connection: &Connection) -> Result<(), String> {
 }
 
 fn restore_bin_state(codex_home: &Path, manifest: &BinManifest) -> Result<(), String> {
+    restore_bin_state_with_options(codex_home, manifest, false)
+}
+
+fn restore_bin_state_with_options(
+    codex_home: &Path,
+    manifest: &BinManifest,
+    allow_missing_diagnostics_and_indexes: bool,
+) -> Result<(), String> {
     let Some(backup) = &manifest.state_backup else {
         return restore_thread_visibility(
             latest_state_db(codex_home).as_deref(),
@@ -205,7 +213,17 @@ fn restore_bin_state(codex_home: &Path, manifest: &BinManifest) -> Result<(), St
         &manifest.session_id,
     )?;
     for snapshot in &backup.tables {
-        let path = bin_snapshot_path(codex_home, snapshot)?
+        let path = bin_snapshot_path(codex_home, snapshot)?;
+        if path.is_none()
+            && allow_missing_diagnostics_and_indexes
+            && ((snapshot.database == "logs" && snapshot.table == "logs")
+                || (snapshot.database.starts_with(CATALOG_PREFIX)
+                    && matches!(snapshot.table.as_str(), "local_thread_catalog" | "local_thread_catalog_scan_entries")))
+        {
+            // Different Codex hosts can store diagnostics separately or omit the local catalog.
+            continue;
+        }
+        let path = path
             .ok_or_else(|| "目标 Codex Home 暂不支持完整恢复，请更新并启动 Codex 后重试。备份仍在回收站中".to_string())?;
         let connection = Connection::open(&path).map_err(|error| error.to_string())?;
         if !table_exists(&connection, &snapshot.table)? {

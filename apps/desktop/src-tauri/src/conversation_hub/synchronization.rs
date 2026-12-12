@@ -22,6 +22,7 @@ const TRANSFER_TTL: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 pub(super) const INVALID: &str = "CONVERSATION_SYNC_INVALID";
 const FAILED: &str = "CONVERSATION_SYNC_FAILED";
 const CHANGED: &str = "CONVERSATION_SYNC_CHANGED";
+const INCOMPATIBLE: &str = "CONVERSATION_SYNC_INCOMPATIBLE";
 
 #[derive(Debug, thiserror::Error)]
 enum SyncError {
@@ -29,6 +30,8 @@ enum SyncError {
     Invalid,
     #[error("conversation changed after synchronization preview")]
     Changed,
+    #[error("incompatible conversation data format")]
+    Incompatible,
     #[error("synchronization storage failed: {0}")]
     Storage(String),
 }
@@ -38,6 +41,7 @@ impl From<String> for SyncError {
         match detail.as_str() {
             INVALID => Self::Invalid,
             CHANGED => Self::Changed,
+            INCOMPATIBLE => Self::Incompatible,
             _ => Self::Storage(detail),
         }
     }
@@ -145,10 +149,22 @@ fn boundary_error(error: &SyncError) -> String {
     match error {
         SyncError::Invalid => return INVALID.to_owned(),
         SyncError::Changed => return CHANGED.to_owned(),
+        SyncError::Incompatible => return INCOMPATIBLE.to_owned(),
         SyncError::Storage(_) => {}
     }
     crate::error_logs::record_codex_error(&format!("Conversation sync: {error}"));
     FAILED.to_owned()
+}
+
+fn migration_error(error: &super::home_migration_error::MigrationFailure) -> String {
+    let diagnostic = error.diagnostic();
+    if super::home_migration_reason::MigrationReason::classify(&error.detail)
+        == super::home_migration_reason::MigrationReason::Incompatible
+    {
+        crate::error_logs::record_codex_error(&format!("Conversation sync: {diagnostic}"));
+        return INCOMPATIBLE.to_owned();
+    }
+    diagnostic
 }
 
 fn run<R: Runtime>(app: tauri::AppHandle<R>, request: SyncRequest) -> Result<Value, SyncError> {

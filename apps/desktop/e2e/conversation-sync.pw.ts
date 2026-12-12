@@ -1,5 +1,17 @@
 import { expect, test } from '@playwright/test';
 
+test('remote import reports incompatible conversation data and stops automatic retries', async ({ page }) => {
+  await page.goto('/e2e/conversation-sync-harness.html?mode=remote&incompatible=1');
+  await page.getByRole('button', { name: '展开项目: F:/projects/remoteai', exact: true }).click();
+  await page.getByRole('checkbox').last().check();
+  await page.getByRole('button', { name: '对话同步', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('button', { name: '开始同步' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('两边的对话数据格式不兼容');
+  const calls = await page.evaluate(() => Reflect.get(window, 'syncCalls') as { request: { action: string } }[]);
+  expect(calls.filter(call => call.request.action === 'commit')).toHaveLength(1);
+});
+
 for (const path of ['relay', 'direct']) {
   test(`remote copy displays ${path} and measured speed`, async ({ page }) => {
     await page.goto(`/e2e/conversation-sync-harness.html?mode=remote&path=${path}&duplicates=1&hold=1`);

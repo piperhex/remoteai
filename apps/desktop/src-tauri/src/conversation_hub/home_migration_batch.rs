@@ -29,7 +29,7 @@ pub(super) fn migrate_home_batch(
             Err(error) => return Err(cleanup_batch_error(batch, error.for_session(&id))),
         }
     }
-    let result = restore_batch_target(target, &mut prepared)
+    let result = restore_batch_target(target, &mut prepared, false)
         .and_then(|()| remove_batch_source(source, &mut prepared));
     if let Err(mut error) = result {
         let rollback = rollback_batch(source, target.path, &prepared);
@@ -134,6 +134,7 @@ pub(super) fn copy_verified_file(source: &Path, target: &Path) -> Result<(), Str
 fn restore_batch_target(
     destination: MigrationDestination<'_>,
     prepared: &mut [PreparedSession],
+    synchronizing: bool,
 ) -> Result<(), MigrationFailure> {
     let target = destination.path;
     let mut available = super::home_migration_plan::target_session_ids(target)
@@ -152,7 +153,7 @@ fn restore_batch_target(
     // Every history file must exist before a thread becomes visible in the
     // destination database, including bases stored in another rollout.
     for item in prepared {
-        restore_target_session(destination, item, &available).map_err(|error| {
+        restore_target_session(destination, item, &available, synchronizing).map_err(|error| {
             MigrationFailure::new(MigrationStage::WriteDestinationHistory, error)
                 .for_session(&item.backup.manifest.session_id)
         })?;
@@ -179,6 +180,7 @@ fn restore_target_session(
     destination: MigrationDestination<'_>,
     item: &mut PreparedSession,
     available: &HashSet<String>,
+    synchronizing: bool,
 ) -> Result<(), String> {
     let target = destination.path;
     let mut manifest = relocated_bin_manifest(target, &item.backup.manifest)?;
@@ -190,7 +192,7 @@ fn restore_target_session(
     }
     retain_available_edges(&mut manifest, available);
     item.target_touched = true;
-    restore_bin_state(target, &manifest)?;
+    restore_bin_state_with_options(target, &manifest, synchronizing)?;
     append_index_entry(target, &manifest.session_id, &manifest.session_index_entry)
 }
 
@@ -340,7 +342,7 @@ pub(super) fn synchronize_batch(
         prepared.push(item);
     }
     let result = replace_sync_targets(destination.path, &mut prepared)
-        .and_then(|()| restore_batch_target(destination, &mut prepared))
+        .and_then(|()| restore_batch_target(destination, &mut prepared, true))
         .and_then(|()| match source {
             Some(source) => remove_batch_source(source, &mut prepared),
             None => Ok(()),
