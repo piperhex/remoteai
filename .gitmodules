@@ -19,3 +19,6 @@
 [submodule "apps/web"]
 	path = apps/web
 	url = https://github.com/piperhex/remoteai-web.git
+[submodule "packages/mind-elixir"]
+	path = packages/mind-elixir
+	url = https://github.com/piperhex/remoteai-mindmap.git

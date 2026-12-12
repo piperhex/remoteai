@@ -18,7 +18,6 @@ const slash = value => value.replaceAll('\\', '/');
 const hash = contents => createHash('sha256').update(contents).digest('hex');
 const pending = new Set([
   'scripts/test-browser.mjs', 'scripts/test-browser.d.mts', 'scripts/i18n-fixture.mjs',
-  'packages/mind-elixir/LICENSE', 'packages/mind-elixir/src/viselect/LICENSE',
   'apps/desktop/scripts/vite.config.ts', 'apps/desktop/e2e/chat-harness.html',
   'apps/desktop/e2e/chat-harness.ts', 'apps/desktop/e2e/mobile-fixture.mjs',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',
@@ -53,7 +52,7 @@ function collect(filename) {
   const relative = slash(path.relative(root, source));
   if (retainTests && isTestFixture(relative)) return;
   // Web is the host, and translations are supplied by the installed public package.
-  if (/^(shared|packages\/mind-elixir|apps\/(desktop|native)|scripts)\//.test(relative)) pending.add(relative);
+  if (/^(shared|apps\/(desktop|native)|scripts)\//.test(relative)) pending.add(relative);
 }
 
 function references(content, directory) {

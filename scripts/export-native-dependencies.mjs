@@ -13,7 +13,7 @@ if (boundaries.violations.length) throw new Error(JSON.stringify(boundaries.viol
 const files = {};
 const pending = new Set([
   'shared/browser/references/page.js', 'shared/browser/references/keyboard.js',
-  'shared/dependencies.json', 'packages/mind-elixir/LICENSE', 'packages/mind-elixir/src/viselect/LICENSE',
+  'shared/dependencies.json',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',
   'shared/localization/testLocale.ts', 'shared/project-browser/nativeEntry.tsx',
   'shared/lounge/nativeDocumentEntry.tsx', 'shared/file-preview/nativeHtmlPreparation.ts',
@@ -56,7 +56,7 @@ function collect(absolute) {
   const file = resolveSource(absolute);
   if (!file) return;
   const relative = slash(path.relative(root, file));
-  if (/^(shared|packages\/mind-elixir|apps\/(desktop|web)|scripts)\//.test(relative)) pending.add(relative);
+  if (/^(shared|apps\/(desktop|web)|scripts)\//.test(relative)) pending.add(relative);
 }
 
 for (const file of walk(destination).filter(file => sourcePattern.test(file))) {

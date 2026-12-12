@@ -15,8 +15,8 @@ import { openExternalUrl as openUrl } from "../../../../../shared/platform/openE
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { useDesktopMap } from '../../pages/discovery/useDesktopMap';
-import { browserDocument } from '../../../../../packages/mind-elixir/browser.js';
-import mapScriptUrl from '../../../../../packages/mind-elixir/runtime.js?url';
+import { browserDocument } from '@remoteai/mind-elixir/browser.js';
+import mapScriptUrl from '@remoteai/mind-elixir/runtime.js?url';
 import { MindMapPage } from '../../../../../shared/mind-map/MindMapPage';
 import { findAndroidReleaseAsset } from "../../../../../shared/app-update/androidRelease";
 import {

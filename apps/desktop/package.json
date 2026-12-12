@@ -48,6 +48,7 @@
     "@noble/hashes": "^1.8.0",
     "@reduxjs/toolkit": "^2.8.2",
     "@remoteai/i18n": "0.1.99",
+    "@remoteai/mind-elixir": "https://github.com/piperhex/remoteai-mindmap/releases/download/mindmap-v6.0.3/remoteai-mind-elixir-6.0.3.tgz",
     "@tauri-apps/api": "^2.8.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
     "@tauri-apps/plugin-opener": "^2.5.0",

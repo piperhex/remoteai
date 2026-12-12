@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { mindMapHTML } from '../../../packages/mind-elixir/document.js';
+import { mindMapHTML } from '@remoteai/mind-elixir/document.js';
 
 test('unselected image nodes share a preview and update when the local inventory changes', async ({ page }) => {
   const hash = '1'.repeat(64);

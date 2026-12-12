@@ -77,6 +77,23 @@ Dependency versions are locked by the root `package-lock.json` and `apps/desktop
 | `npm run release` | Bump the patch version, tag, and push a stable release |
 | `npm run release-beta` | Bump or create a beta prerelease tag |
 
+## Mind map editor
+
+Desktop, Web and Native install the prebuilt `@remoteai/mind-elixir` npm archive from
+[remoteai-mindmap releases](https://github.com/piperhex/remoteai-mindmap/releases).
+Regular installs, application builds and dependency exports work without the editor checkout.
+Desktop and Web load `browser.js` and `runtime.js?url`. Native loads the offline `document.js` in its WebView.
+
+To work on the editor itself, run `git submodule update --init packages/mind-elixir`. In that directory,
+switch to a development branch, run `npm ci` and `npm run check`, then follow the
+[editor release guide](https://github.com/piperhex/remoteai-mindmap#release).
+The matching `mindmap-v<version>` tag publishes a tested npm archive and its SHA-256 checksum.
+
+To adopt a release, update the pinned archive URL in each application's `package.json`. Run `npm install`
+in the parent for Desktop and separately in `apps/web` and `apps/native`. Verify and commit the lockfiles.
+Push the application submodules before updating their parent gitlinks. The optional editor gitlink selects
+source for development and has no effect on the installed package.
+
 ## Browser Preview and Desktop Mode
 
 The browser preview does not read real files, start OAuth, access real accounts, or open native windows. `apps/desktop/src/api/backend.ts` selects the appropriate implementation by detecting the Tauri runtime. When adding a backend operation, also define its preview behavior: provide demo/localStorage state or clearly report that the operation is unavailable.

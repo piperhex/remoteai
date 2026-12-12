@@ -27,6 +27,7 @@ const childBuildPaths = {
   ],
   'apps/web': commonBuildPaths,
   'packages/i18n': commonBuildPaths,
+  'packages/mind-elixir': commonBuildPaths,
   shared: commonBuildPaths,
 };
 

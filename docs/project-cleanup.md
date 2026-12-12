@@ -24,7 +24,7 @@ scratch directories are reported and retained. The complete build allowlist live
 `scripts/lib/clean-project-targets.mjs`.
 
 `--include-submodules` adds known build and scratch output in initialized admin, admin UI, Coze, native,
-web, i18n and shared submodules. Missing submodules are skipped. Each child uses its own Git index, HEAD and
+web, i18n, mind map and shared submodules. Missing submodules are skipped. Each child uses its own Git index, HEAD and
 ignore rules. The script does not initialize submodules, change revisions or regenerate dependency snapshots.
 
 Source files, build scripts, tracked output, `node_modules`, `.env`, authentication files, `.worktrees`,

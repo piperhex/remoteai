@@ -21,6 +21,16 @@ Keep all instructions in this `AGENTS.md` file in English.
   Keep those integration checks when changing CI; the child's standalone checks do not scan a parent implicitly.
 - Preserve admin and Coze submodule boundaries. Never modify their pinned dependency snapshots implicitly.
 
+## Mind Map Editor
+
+- `packages/mind-elixir` is the optional `https://github.com/piperhex/remoteai-mindmap.git` submodule.
+  Follow its `AGENTS.md` and push verified editor changes before updating the parent gitlink.
+- The editor builds and publishes its own versioned npm archive on GitHub Releases. Keep it outside parent
+  npm workspaces and build jobs. Desktop, Web and Native each pin the published `@remoteai/mind-elixir`
+  URL and integrity in their own manifests and lockfiles. Never copy editor files into dependency snapshots.
+- Use the public browser and runtime entries for Desktop and Web and the self-contained document for Native.
+  See `docs/development.md` for the release and dependency update process.
+
 ## Native Submodule
 
 - `apps/native` is the optional `https://github.com/piperhex/remoteai-native.git` submodule.
