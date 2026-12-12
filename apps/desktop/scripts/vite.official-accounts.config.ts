@@ -6,6 +6,10 @@ export default mergeConfig(base, defineConfig({ cacheDir: '../../.codex-tmp/offi
   name: 'official-accounts-fixture', enforce: 'pre',
   transform(code, id) {
     const file = id.replaceAll('\\', '/').split('?')[0];
+    // Simulate the package query without switching the rest of the dashboard out of demo mode.
+    if (file.endsWith('/ChatGptUpdateButton.tsx') || file.endsWith('/downloads/chatGptUpdate.ts')) {
+      return code.replace(/from '[^']+\/platform\/localBackend'/, "from '/e2e/chatgpt-package-fixture.ts'");
+    }
     if (file.endsWith('/shared/platform/localBackend.ts')) return code.replace(
       'if (isDesktopApp) return invokeTauri<T>(command, args);',
       `if (command === 'claude_account_request') {

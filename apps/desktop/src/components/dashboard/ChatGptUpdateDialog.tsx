@@ -22,7 +22,7 @@ export function ChatGptUpdateDialog({ update, onClose, onQueued, t }: Props) {
     setBusy(true);
     setFailed(false);
     try {
-      await enqueueChatGptInstaller(LOCAL_DOWNLOAD_OWNER, update.arch, update.target);
+      await enqueueChatGptInstaller(LOCAL_DOWNLOAD_OWNER, update.installer);
       onQueued();
     } catch { setFailed(true); }
     finally { working.current = false; setBusy(false); }
@@ -33,7 +33,7 @@ export function ChatGptUpdateDialog({ update, onClose, onQueued, t }: Props) {
     onOk={() => void confirm()} onCancel={() => { if (!working.current) onClose(); }}>
     <Descriptions column={1} size="small" items={[
       { key: 'current', label: t('update.currentVersion'), children: update.version },
-      { key: 'target', label: t('update.latestVersion'), children: <strong>{update.target}</strong> },
+      { key: 'target', label: t('update.latestVersion'), children: <strong>{update.installer.version}</strong> },
     ]} />
     {failed && <p role="alert">{t('chatGptUpdate.queueFailed')}</p>}
   </Modal>;

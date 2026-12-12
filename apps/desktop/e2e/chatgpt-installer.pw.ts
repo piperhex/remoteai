@@ -95,6 +95,52 @@ for (const scenario of [
   });
 }
 
+test('Windows updates only offer published installers and queue the confirmed version', async ({ page }, info) => {
+  const current = '26.1209.2770.0';
+  const target = '26.1209.4107.0';
+  const name = 'ChatGPT-x64.msix';
+  const url = (build: string) => cdn + 'releases/' + build + '/' + name;
+  const headers = { 'Access-Control-Allow-Origin': '*' };
+  let published = current;
+  const requests: string[] = [];
+  await setPlatform(page, 'Windows', 'x86');
+  await page.route(cdn + '**', route => {
+    const address = route.request().url();
+    requests.push(address);
+    if (address === cdn + 'windows-release.json') return route.fulfill({ headers, json: {
+      schemaVersion: 1, packageVersion: published, packages: [{ architecture: 'x64', downloadUrl: url(published) }],
+    } });
+    if (address === url(target)) return route.fulfill({ headers, contentType: 'application/vnd.ms-appx',
+      body: Buffer.alloc(2 * 1024 * 1024, 42) });
+    return route.abort();
+  });
+  await page.goto('/?installedChatGpt=' + current);
+  const update = page.getByRole('button', { name: '有可用的 ChatGPT 更新' });
+  const checked = page.waitForResponse(cdn + 'windows-release.json');
+  await page.getByRole('button', { name: '账户管理', exact: true }).click();
+  await (await checked).finished();
+  await expect(page.getByRole('columnheader', { name: '账户来源' })).toBeVisible();
+  await expect(update).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('local-current.png'), animations: 'disabled' });
+
+  published = target;
+  await page.reload();
+  await page.getByRole('button', { name: '账户管理', exact: true }).click();
+  await update.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText(current);
+  await expect(dialog).toContainText(target);
+  await expect(dialog).not.toHaveClass(/zoom-(?:appear|enter)/);
+  await page.screenshot({ path: info.outputPath('local-update.png'), animations: 'disabled' });
+  published = '26.1210.1234.0';
+  await dialog.getByRole('button', { name: '下载更新' }).click();
+  await expect(dialog).toContainText(name);
+  await dialog.getByRole('button', { name: /稍\s*后/ }).click();
+  await expect(page.getByRole('article', { name, exact: true })).toContainText('文件已就绪');
+  expect(requests).toEqual([cdn + 'windows-release.json', cdn + 'windows-release.json', url(target)]);
+  await page.screenshot({ path: info.outputPath('local-update-ready.png'), animations: 'disabled' });
+});
+
 test('a hosted Windows dashboard skips local package checks', async ({ page }) => {
   await page.route('**/e2e/hosted-installer-check', route => route.fulfill({ contentType: 'text/html',
     body: '<meta name="codex-switch-runtime" content="hosted">' }));
