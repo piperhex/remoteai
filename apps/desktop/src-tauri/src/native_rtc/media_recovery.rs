@@ -31,7 +31,7 @@ impl Recovery {
     }
 
     pub fn received(&self) {
-        self.0.send_if_modified(|pending| std::mem::take(pending));
+        self.0.send_if_modified(std::mem::take);
     }
 }
 

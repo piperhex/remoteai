@@ -105,7 +105,7 @@ impl Schedule {
             }
             return Slot::Yield;
         }
-        if self.packets % YIELD_PACKETS == 0 {
+        if self.packets.is_multiple_of(YIELD_PACKETS) {
             return Slot::Yield;
         }
         Slot::Send
