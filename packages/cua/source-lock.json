@@ -411,7 +411,7 @@
     "libs/cua-driver/rust/.cargo/config.toml": "abfe10038f81bfa37f7c0088533a825243917f83c8ff9e5cefba18b5ad2c4d02",
     "libs/cua-driver/rust/.gitignore": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
     "libs/cua-driver/rust/CHANGELOG.md": "f8a7a53768b26b3426272adf39cc196653ea068914c95349d3d7e3f0dbe2293a",
-    "libs/cua-driver/rust/Cargo.lock": "da5092b59b8f6c4f65aee941d6bfc8e1b01667942ffe31efbffbd39cfdddc047",
+    "libs/cua-driver/rust/Cargo.lock": "829ba2b17a289ae88fadbdb55173669f48b1a570e5a3d8b0e18890c23abcd648",
     "libs/cua-driver/rust/Cargo.toml": "6be6e00159fd63973f9b249a6cad6e039929d22527711a063dc5732deed2c8fc",
     "libs/cua-driver/rust/README.md": "712d5faa2c2059dfa941184138672588e5a691cb31ae13ae472e98c038863791",
     "libs/cua-driver/rust/Skills/cua-driver/BROWSER.md": "b008c6bfef08beaf030304adee72a297ddc0df436af32ee8fa643c0dff77efbf",

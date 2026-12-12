@@ -16,8 +16,8 @@ test("bold local URLs open as websites with exact addresses", async ({ page }, i
     await links.nth(index).click();
     const preview = page.getByRole("region", { name: "网页预览" });
     await expect(preview).toBeVisible();
-    await expect(preview).toContainText(url);
-    await expect(page.frameLocator('iframe[title="网页预览"]').getByRole("heading"))
+    await expect(preview.getByRole("combobox", { name: "页面地址" })).toHaveValue(url);
+    await expect(preview.frameLocator("iframe:visible").getByRole("heading"))
       .toHaveText(`已打开 ${url}`);
     await expect(page.locator("body")).not.toHaveAttribute("data-opened");
     await expect(page.locator("body")).not.toHaveAttribute("data-action");

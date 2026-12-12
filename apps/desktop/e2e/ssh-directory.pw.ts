@@ -53,11 +53,17 @@ async function drop(page: Page, target: Locator, options: { name: string; direct
   const transfer = await page.evaluateHandle(name => {
     const data = new DataTransfer(); data.items.add(new File(['真实上传内容'], name)); return data;
   }, options.name);
-  await target.dispatchEvent('dragover', { dataTransfer: transfer });
-  await expect(page.getByRole('status').filter({ hasText: '松开以上传到' })).toBeVisible();
-  await expect(page.getByRole('status').filter({ hasText: '松开以上传到' })).toContainText(options.directory);
-  await target.dispatchEvent('drop', { dataTransfer: transfer });
-  await transfer.dispose();
+  const hint = page.getByRole('status').filter({ hasText: '松开以上传到' });
+  try {
+    // The bridge sees the shell's directory before the UI polls it. Browsers keep sending dragover while hovering.
+    await expect.poll(async () => {
+      await target.dispatchEvent('dragover', { dataTransfer: transfer });
+      return await hint.isVisible() ? hint.innerText() : '';
+    }).toContain(options.directory);
+    await target.dispatchEvent('drop', { dataTransfer: transfer });
+  } finally {
+    await transfer.dispose();
+  }
 }
 
 for (const mode of ['local', 'remote', 'web']) {

@@ -5,6 +5,12 @@ This directory retains the upstream LGPL-3.0 license. `Cargo.toml` expands the u
 `easytier-proto` still points to the same Git revision. Existing upstream files and tests are retained to keep the
 patch reviewable and upgradable; their pre-existing size/style is not an invitation to refactor unrelated code.
 
+## Noise handshakes
+
+Both target configurations require `snow` 0.10.3 or later in the 0.10 series to keep the cipher state consistent
+after handshake errors ([RUSTSEC-2026-0626](https://rustsec.org/advisories/RUSTSEC-2026-0626.html)).
+The native and WebAssembly resolver features are unchanged.
+
 ## Behavior
 
 Upstream skips UDP punching between `Symmetric` and `SymmetricEasyInc` / `SymmetricEasyDec`.
