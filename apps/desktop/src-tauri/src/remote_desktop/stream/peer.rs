@@ -34,18 +34,23 @@ pub(super) struct Peer {
 
 #[cfg(test)]
 pub(super) async fn create_loopback() -> Result<Peer> {
-    create_isolated(vec![], false).await
+    create_isolated(vec![], false, Default::default()).await
 }
 
 #[cfg(all(test, windows))]
 pub(super) async fn create_test_relay(servers: Vec<IceServer>) -> Result<Peer> {
-    create_isolated(servers, true).await
+    create_isolated(servers, true, Default::default()).await
 }
 
 #[cfg(test)]
-async fn create_isolated(servers: Vec<IceServer>, relay_only: bool) -> Result<Peer> {
+pub(super) async fn create_isolated(
+    servers: Vec<IceServer>,
+    relay_only: bool,
+    network: webrtc::ice::udp_network::UDPNetwork,
+) -> Result<Peer> {
     // State-machine tests exercise real DTLS/SCTP without depending on LAN/VPN interface routing.
     let mut settings = SettingEngine::default();
+    settings.set_udp_network(network);
     settings.set_include_loopback_candidate(true);
     settings.set_ip_filter(Box::new(|ip| ip.is_loopback()));
     settings.set_network_types(vec![webrtc::ice::network_type::NetworkType::Udp4]);
@@ -282,15 +287,13 @@ fn bind_state(stream: &Arc<Stream>, peer: &Arc<Peer>) {
             Box::pin(async move {
                 if let (Some(stream), Some(peer)) = (weak.upgrade(), peer_weak.upgrade()) {
                     peer.ice.lock().await.state = state.to_string();
-                    if Arc::ptr_eq(&stream.peer.borrow(), &peer) {
-                        stream.stats.lock().await.ice = peer.ice.lock().await.clone();
-                        if matches!(
-                            state,
-                            RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
-                        ) && !super::relay::recover(&stream, &peer).await
-                        {
-                            stream.cancel.send_replace(true);
-                        }
+                    if matches!(
+                        state,
+                        RTCPeerConnectionState::Failed | RTCPeerConnectionState::Closed
+                    ) && Arc::ptr_eq(&stream.peer.borrow(), &peer)
+                        && !super::relay::recover(&stream, &peer).await
+                    {
+                        stream.cancel.send_replace(true);
                     }
                 }
             })

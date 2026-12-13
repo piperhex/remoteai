@@ -140,6 +140,14 @@ impl Stream {
         peer.signal(request).await
     }
 
+    /// Trickle ICE continues after the connecting event, before the video pump publishes stats.
+    pub(super) async fn status(&self) -> StreamStats {
+        let mut stats = self.stats.lock().await.clone();
+        let peer = Arc::clone(&self.peer.borrow());
+        stats.ice = peer.ice.lock().await.clone();
+        stats
+    }
+
     pub async fn close(&self) {
         self.cancel.send_replace(true);
         self.stats.lock().await.closed = true;

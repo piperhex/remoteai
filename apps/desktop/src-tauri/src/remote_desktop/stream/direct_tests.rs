@@ -1,5 +1,7 @@
 use super::*;
 
+#[path = "ice_tests.rs"]
+mod ice_tests;
 #[path = "standby_race_tests.rs"]
 mod standby_race_tests;
 use crate::remote_desktop::{

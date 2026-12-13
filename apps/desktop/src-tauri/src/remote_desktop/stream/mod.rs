@@ -282,13 +282,7 @@ pub(crate) async fn remote_desktop_stream_status(
     }
     #[cfg(any(windows, target_os = "macos"))]
     {
-        Ok(current(&id)
-            .await
-            .map_err(safe_error)?
-            .stats
-            .lock()
-            .await
-            .clone())
+        Ok(current(&id).await.map_err(safe_error)?.status().await)
     }
     #[cfg(not(any(windows, target_os = "macos")))]
     {
