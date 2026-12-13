@@ -191,17 +191,20 @@ test('uses host file pickers and a simulated microphone, then undoes the attache
   expect(await picker.element().getAttribute('accept')).toBe('image/*');
   await picker.setFiles({ name: 'diagram.png', mimeType: 'image/png',
     buffer: readFileSync(new URL('../src-tauri/icons/32x32.png', import.meta.url)) });
-  await expect(map.locator('footer img')).toHaveAttribute('src', /^data:image\/(png|jpeg|webp);base64,/);
+  await expect(map.locator('.me-root .me-tpc > img')).toHaveAttribute('src', /^blob:/);
+  await expect(map.locator('footer')).toBeHidden();
   await insert(page, 'audio');
   await map.locator('#modal [data-action=record]').click();
   await expect(map.locator('#modal [role=status]')).toContainText('0:01');
   await map.locator('#modal [data-action=stop]').click();
-  await expect(map.locator('footer .file')).toHaveCount(2);
+  await expect(map.locator('footer .file')).toHaveCount(1);
+  await expect(map.locator('footer')).not.toContainText('diagram.png');
   await screenshot(page, 'local-attachments');
   await map.locator('#undo').click();
-  await expect(map.locator('footer .file')).toHaveCount(1);
+  await expect(map.locator('footer')).toBeHidden();
+  await expect(map.locator('.me-root .me-tpc > img')).toHaveCount(1);
   await map.locator('#undo').click();
-  await expect(map.locator('footer .file')).toHaveCount(0);
+  await expect(map.locator('.me-root .me-tpc > img')).toHaveCount(0);
 });
 
 test('changes layouts, links sheets and searches the outline without changing a different sheet', async ({ page }) => {
@@ -271,9 +274,9 @@ test('pastes an image and drops another onto a specific branch', async ({ page }
         : new DragEvent(type, { dataTransfer: transfer, bubbles: true, cancelable: true });
       topic.dispatchEvent(event);
     }, { data, type });
-    await expect(branches.nth(index).locator('img')).toHaveAttribute('src', /^data:image\/(png|jpeg|webp);base64,/);
+    await expect(branches.nth(index).locator('img')).toHaveAttribute('src', /^blob:/);
   }
-  await expect(map.locator('footer .file')).toHaveCount(1);
+  await expect(map.locator('footer')).toBeHidden();
   await screenshot(page, 'local-image-drop');
   await map.locator('#undo').click();
   await expect(branches.nth(1).locator('img')).toHaveCount(0);

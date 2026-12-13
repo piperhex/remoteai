@@ -18,6 +18,9 @@ sheet and keep their topics, folding state and attachments.
   sheet while the workbook is open. Up to 80 edits share one undo history across sheets.
 - Within an open workbook, each tab remembers the selected topics, pan and zoom when space permits.
   The last active sheet is remembered on that device. Switching tabs alone does not change cloud history.
+- Drag the central topic with the left mouse button, a pen or one finger to move the whole diagram.
+  Its branches and connectors move together. Panning leaves the document and undo history unchanged.
+  On a touch screen, add a second finger to zoom. Use **Fit** to bring the diagram back into view.
 - Use the inspector to change structure or switch a logic chart between right and left.
   **Move to new sheet** moves a branch and leaves a link in its place. The insert menu can link topics
   or point to another sheet. Web links require confirmation before opening.
@@ -37,6 +40,24 @@ Double-click blank canvas to create a floating topic. Drag a branch onto the can
 a topic to change its parent. Drag a side handle to set a topic's width and double-click it to restore auto
 width. Paste an image onto the selected topic or drop one onto a specific branch in supported browsers.
 Use the file picker on devices without clipboard or drag support.
+
+### Pictures on topics
+
+Select a topic to work with its picture. Pictures appear on the topic only. The attachment bar below
+the diagram still lists documents, recordings and other files. Double-click the title to edit the text.
+Double-click the picture, or tap it twice on a phone, to open the full-size preview.
+
+- In local desktop mode the picture on the topic scales the original to fit. Remote desktop mode,
+  Web and the mobile app use a small preview until you open the picture.
+- If the original is missing, opening the preview requests it from another device signed in to the same
+  account. Keep a device with the original online for the first transfer. If it disconnects, reconnect
+  it and retry in the preview. Once the original has been verified and saved, you can reopen it offline.
+  Older devices can supply the original even if they cannot supply a small preview.
+- Close the preview with **×** or **Escape** on desktop, or tap the picture on a phone.
+  The selected topic stays selected. On desktop, press **F2** to edit it immediately.
+- Right-click or long-press a topic to view or remove a picture. If there is more than one, select a
+  file by name or browse the pictures in the preview. Confirm removal to detach the picture.
+  Undo restores the attachment.
 
 | Shortcut on Windows | Effect |
 | --- | --- |
@@ -141,6 +162,10 @@ npx playwright test --config scripts/playwright.mind-map.config.ts
 npx playwright test --config scripts/playwright.chat.config.ts remote-gui.pw.ts -g "mind map preserves"
 ```
 
+The image tests use separate browser sessions to check original file hashes, transfer timing, offline
+access and retries. Set `MIND_MAP_OUTPUT` to an absolute directory to save captures for a particular run.
+With Playwright's WebKit installed, set `MIND_MAP_WEBKIT=1` to include the narrow mobile WebKit check.
+
 For Android, use a dedicated physical arm64 test device with the screen unlocked. Build the isolated
 fixture using JDK 17, then select the test device via `ANDROID_SERIAL`. The fixture uses an offline account,
 requires an unused reverse port 18427, temporarily exercises system font scales 1.0 and 1.3, and restores
@@ -153,6 +178,17 @@ $env:NODE_ENV = "production"
 .\gradlew.bat :app:assembleRelease -I ../scripts/mind-map-fixture.init.gradle -PreactNativeArchitectures=arm64-v8a
 adb -s $env:ANDROID_SERIAL install -r app/build-mind-map/outputs/apk/release/app-release.apk
 node ../scripts/test-mind-map-android.mjs
+```
+
+For the browser-to-Android image test, build the same fixture with `-PmindMapImageTest=true` and install
+it with a fresh cache. Its distinct app ID ends in `.mindmapimagetest`. From `apps/desktop`, run
+the following with the Web and Native dependencies installed. The test starts its local relay and API
+and checks both the transfer and the rendered position of the central topic.
+
+```powershell
+$env:MIND_MAP_ANDROID_SERIAL = $env:ANDROID_SERIAL
+npx playwright test --config scripts/playwright.mind-map.config.ts mind-map-android.pw.ts
+Remove-Item Env:MIND_MAP_ANDROID_SERIAL
 ```
 
 Desktop and Web captures are written to the parent `.codex-tmp/mindmap/verified` directory.

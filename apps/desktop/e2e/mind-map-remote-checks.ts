@@ -1,5 +1,7 @@
 import { expect, type Page } from '@playwright/test';
-import { captures, editTitle, editor, logicSheet, mapEntry, pressAndHold, screenshot,
+import { dragCenter } from './mind-map-pan';
+import { verifyImage } from './mind-map-images';
+import { captures, editTitle, editor, limitCaptures, logicSheet, mapEntry, pressAndHold, screenshot,
   verifyDirection } from './mind-map-support';
 
 async function verifyRemoteSheetActions(page: Page, label: string) {
@@ -34,6 +36,8 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await expect(map.locator('#status')).toHaveText('已同步');
   await screenshot(page, label + '-logic');
   await page.locator('iframe[title="思维导图"]').screenshot({ path: captures + label + '-editor.png' });
+  await dragCenter(page, label);
+  await map.locator('#fit').click();
   await editTitle(page, '远程协作');
   await map.locator('.rhs .me-tpc').first().click({ button: 'right' });
   await expect(map.locator('#menu [data-action=grouping]')).toBeVisible();
@@ -55,6 +59,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await expect(panel.locator('[data-action=reset]')).toBeInViewport();
   await screenshot(page, label + '-scrolled');
   await verifyRemoteSheetActions(page, label);
+  await verifyImage(page, label, false);
   expect(await reads()).toBe(1);
   await map.locator('#back').click();
   await discover.click();
@@ -72,5 +77,5 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   });
   expect(cached).toMatchObject({ mindMapAttachmentMaxMiB: 32, mindMapNodeLimit: 6000 });
   await screenshot(page, label + '-restored');
-  await page.screenshot({ path: '../../.codex-tmp/map-limits/' + label + '.png', animations: 'disabled' });
+  await page.screenshot({ path: limitCaptures + label + '.png', animations: 'disabled' });
 }

@@ -1523,7 +1523,8 @@ export function DashboardApp() {
           )}
 
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} controller={mindMap}
-            html={browserDocument(mapScriptUrl)} onBack={() => setPage('discovery')} />}
+            originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
+            onBack={() => setPage('discovery')} />}
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
           {(page === 'mailbox' || (page === 'browser' && browserFromMail)) &&
             <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>

@@ -42,7 +42,8 @@ test('unselected image nodes share a preview and update when the local inventory
     document.querySelector('iframe')!.contentWindow!.postMessage({ type: 'preview', hash, url }, '*');
     return url;
   }, hash);
-  for (const image of [images.first(), images.last(), editor.locator('footer img')]) {
+  await expect(editor.locator('footer')).toBeHidden();
+  for (const image of [images.first(), images.last()]) {
     await expect(image).toHaveAttribute('src', source);
   }
   await expect(page.locator('output')).toHaveText('1');

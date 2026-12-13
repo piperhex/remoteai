@@ -3,6 +3,7 @@ import type { MapTopic, MapUpdate } from '../../../shared/mind-map/model';
 
 export const captures = process.env.MIND_MAP_OUTPUT
   ? process.env.MIND_MAP_OUTPUT + '/' : '../../.codex-tmp/mindmap/verified/';
+export const limitCaptures = process.env.MIND_MAP_OUTPUT ? captures + 'limits/' : '../../.codex-tmp/map-limits/';
 export const editor = (page: Page) => page.frameLocator('iframe[title="思维导图"]');
 export const mapEntry = (page: Page) => page.getByRole('button', { name: '思维导图', exact: true });
 export async function screenshot(page: Page, name: string) {
@@ -14,13 +15,65 @@ export function cloudStorage() {
   return { document: null as MapTopic | null, revision: 0 };
 }
 
-export async function startWeb(page: Page, storage = cloudStorage()) {
+async function attachmentSession(page: Page, peers: boolean) {
+  await page.routeWebSocket('wss://map.test/device-switch', () => {});
+  if (!peers) await page.routeWebSocket('wss://map.test/**', () => {});
+  else await page.routeWebSocket('wss://map.test/lounge/socket', route => {
+    route.onMessage(message => {
+      const { type } = JSON.parse(String(message));
+      if (type === 'authenticate') route.send(JSON.stringify({
+        type: 'ready', user: { id: 'alice', account: 'alice@example.test' }, attachments: true,
+      }));
+      if (type === 'ping') route.send(JSON.stringify({ type: 'pong' }));
+    });
+  });
+}
+
+export async function startDesktop(page: Page, storage: ReturnType<typeof cloudStorage>,
+  limits: () => unknown, peers = false) {
+  await attachmentSession(page, peers);
+  await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate }) => {
+    if (command === 'get_cloud_auth_state') {
+      return { enabled: true, authenticated: true, userId: 'fixture', baseUrl: 'https://map.test' };
+    }
+    if (command === 'codex_gui_devices') return {
+      currentDeviceId: 'this-computer', identity: { baseUrl: 'https://map.test', userId: 'fixture' },
+      devices: [{ deviceId: 'office', name: 'Office PC', platform: 'windows', online: true }],
+    };
+    if (command === 'cloud_mind_map_limits') return limits();
+    if (command === 'cloud_mind_map') {
+      if (args.request?.document) {
+        storage.document = args.request.document;
+        storage.revision++;
+      }
+      return { ...storage, conflict: false, replicas: {} };
+    }
+    if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
+    if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
+    if (command === 'get_app_settings') return { language: 'zh', privacyMode: true };
+    if (command === 'cloud_pull_totp') return { modifiedAt: null };
+    if (command.startsWith('list_') || command === 'fetch_cloud_notifications' || command === 'fetch_cloud_faqs') {
+      return [];
+    }
+    if (command.startsWith('plugin:event')) return 1;
+    return null;
+  });
+  await page.addInitScript(() => {
+    if (window.top !== window) return;
+    const metadata = { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } };
+    Object.assign(window, { isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      __TAURI_INTERNALS__: { invoke: Reflect.get(window, 'mapInvoke'), metadata,
+        transformCallback: () => 1, unregisterCallback() {} } });
+  });
+}
+
+export async function startWeb(page: Page, storage = cloudStorage(), peers = false) {
   await page.addInitScript(() => {
     if (window.top !== window) return;
     localStorage.setItem('codex-switch.web.session.v1', JSON.stringify({ baseUrl: 'https://map.test',
       accessToken: 'fixture', refreshToken: 'fixture', email: 'alice@example.test' }));
   });
-  await page.routeWebSocket('wss://map.test/**', () => {});
+  await attachmentSession(page, peers);
   await page.route('https://map.test/**', async route => {
     const path = new URL(route.request().url()).pathname;
     const responses: Record<string, unknown> = {
@@ -54,10 +107,17 @@ export async function preferences(page: Page, size: number, dark: boolean) {
   }, { size, dark });
 }
 
-export async function enter(page: Page, mode: 'local' | 'web' | 'phone') {
-  await page.goto(mode === 'local' ? '/' : 'http://127.0.0.1:1493/web/', { waitUntil: 'domcontentloaded' });
+export async function enter(page: Page, mode: 'local' | 'remote' | 'web' | 'phone') {
+  const desktop = mode === 'local' || mode === 'remote';
+  await page.goto(desktop ? '/' : 'http://127.0.0.1:1493/web/', { waitUntil: 'domcontentloaded' });
+  if (mode === 'remote') {
+    await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
+    await page.getByRole('button', { name: '切换设备', exact: true }).click();
+    await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: /Office PC/ }).click();
+    await expect(page.getByRole('button', { name: '切换主机：Office PC' })).toBeVisible();
+  }
   if (mode === 'phone') await page.getByRole('tab', { name: '发现', exact: true }).click();
-  else await page.locator(mode === 'local' ? '.app-sidebar' : '.desktop-sidebar')
+  else await page.locator(desktop ? '.app-sidebar' : '.desktop-sidebar')
     .getByRole('button', { name: '发现', exact: true }).click();
   await mapEntry(page).click();
   await expect(editor(page).locator('#sheets button').first()).toBeAttached({ timeout: 20_000 });

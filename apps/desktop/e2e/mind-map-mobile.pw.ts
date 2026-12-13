@@ -140,11 +140,13 @@ test('mobile multi-select, editing a task and attaching an image', async ({ page
   const [picker] = await Promise.all([page.waitForEvent('filechooser'), map.locator('#attach').tap()]);
   await picker.setFiles({ name: 'photo.png', mimeType: 'image/png',
     buffer: readFileSync(new URL('../src-tauri/icons/32x32.png', import.meta.url)) });
-  await expect(map.locator('footer img')).toHaveAttribute('src', /^data:image\//);
+  await expect(topics.nth(2).locator('img')).toHaveAttribute('src', /^data:image\/(png|jpeg|webp);base64,/);
+  await expect(map.locator('footer')).toBeHidden();
   await screenshot(page, 'phone-attachments');
   await expect(map.locator('#status')).toHaveText('已同步');
   await enter(page, 'phone');
   await expect(topics.nth(2).locator('.tags')).toContainText('65%');
   await topics.nth(2).tap();
-  await expect(map.locator('footer img')).toBeVisible();
+  await expect(topics.nth(2).locator('img')).toBeVisible();
+  await expect(map.locator('footer')).toBeHidden();
 });

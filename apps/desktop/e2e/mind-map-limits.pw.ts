@@ -1,10 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
-import type { MapUpdate } from '../../../shared/mind-map/model';
-import { cloudStorage, enter, logicSheet, mapEntry, preferences, startWeb } from './mind-map-support';
+import { expect, test } from '@playwright/test';
+import { cloudStorage, enter, limitCaptures as output, logicSheet, mapEntry,
+  preferences, startDesktop, startWeb } from './mind-map-support';
 
 const small = { mindMapRequestMaxKiB: 1024, mindMapNodeLimit: 1, mindMapAttachmentLimit: 512,
   mindMapAttachmentMaxMiB: 2 };
-const output = '../../.codex-tmp/map-limits/';
 
 test('new files respect the configured size and distinct attachment count', async ({ page }) => {
   const storage = cloudStorage();
@@ -36,39 +35,6 @@ test('new files respect the configured size and distinct attachment count', asyn
   expect(storage.revision).toBe(2);
 });
 
-async function desktop(page: Page, storage: ReturnType<typeof cloudStorage>, limits: () => typeof small) {
-  await page.routeWebSocket('wss://map.test/**', () => {});
-  await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate }) => {
-    if (command === 'get_cloud_auth_state') {
-      return { enabled: true, authenticated: true, userId: 'fixture', baseUrl: 'https://map.test' };
-    }
-    if (command === 'cloud_mind_map_limits') return limits();
-    if (command === 'cloud_mind_map') {
-      if (args.request?.document) {
-        storage.document = args.request.document;
-        storage.revision++;
-      }
-      return { ...storage, conflict: false, replicas: {} };
-    }
-    if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
-    if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
-    if (command === 'get_app_settings') return { language: 'zh', privacyMode: true };
-    if (command === 'cloud_pull_totp') return { modifiedAt: null };
-    if (command.startsWith('list_') || command === 'fetch_cloud_notifications' || command === 'fetch_cloud_faqs') {
-      return [];
-    }
-    if (command.startsWith('plugin:event')) return 1;
-    return null;
-  });
-  await page.addInitScript(() => {
-    if (window.top !== window) return;
-    const metadata = { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } };
-    Object.assign(window, { isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
-      __TAURI_INTERNALS__: { invoke: Reflect.get(window, 'mapInvoke'), metadata,
-        transformCallback: () => 1, unregisterCallback() {} } });
-  });
-}
-
 for (const mode of ['local', 'web', 'phone'] as const) {
   for (const dark of [false, true]) {
     const label = mode + (dark ? '-dark' : '-light');
@@ -81,7 +47,7 @@ for (const mode of ['local', 'web', 'phone'] as const) {
         await preferences(page, dark ? 18 : 14, dark);
         let reads = 0;
         const limits = () => ++reads === 1 ? small : { ...small, mindMapNodeLimit: 6000 };
-        if (mode === 'local') await desktop(page, storage, limits);
+        if (mode === 'local') await startDesktop(page, storage, limits);
         else {
           await startWeb(page, storage);
           await page.route('https://map.test/sync/mind-map/limits', route => {
