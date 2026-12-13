@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { cloudStorage, enter, limitCaptures as output, logicSheet, mapEntry,
+import { cloudStorage, enter, limitCaptures as output, logicSheet, openFirstMap,
   preferences, startDesktop, startWeb } from './mind-map-support';
 
 const small = { mindMapRequestMaxKiB: 1024, mindMapNodeLimit: 1, mindMapAttachmentLimit: 512,
@@ -65,7 +65,7 @@ for (const mode of ['local', 'web', 'phone'] as const) {
           animations: 'disabled' });
         await shot('limited');
         await map.locator('#back').click();
-        await mapEntry(page).click();
+        await openFirstMap(page);
         await expect(map.locator('#status')).toHaveText('已同步');
         await expect(map.locator('#sheets button')).toHaveCount(2);
         expect(storage.document?.id).toBe('remoteai_workbook_v2');

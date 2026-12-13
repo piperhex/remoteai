@@ -46,7 +46,7 @@ async function sheets(page: Page) {
   await options.click();
   await map.locator('#menu [data-action=duplicate]').click();
   await expect(map.locator('#sheets button')).toHaveCount(3);
-  await expect(map.locator('h1')).toHaveText('产品规划 2');
+  await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('产品规划 2');
   await options.click();
   await map.locator('#menu [data-action=moveLeft]').click();
   await expect(map.locator('#sheets button').nth(1)).toHaveText('产品规划 2');
@@ -58,7 +58,7 @@ async function sheets(page: Page) {
   await expect(map.locator('#sheets button')).toHaveCount(3);
   await page.keyboard.press('Control+y');
   await expect(map.locator('#sheets button')).toHaveCount(2);
-  await expect(map.locator('h1')).toHaveText('产品规划');
+  await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('产品规划');
 }
 
 for (const [mode, width, height, size, dark] of [
@@ -88,7 +88,7 @@ for (const [mode, width, height, size, dark] of [
       await map.locator('[data-action=sheets]:visible, #sheets [aria-selected=false]:visible').first().click();
       const first = map.locator('#menu [data-action=sheet]').first();
       if (await first.isVisible()) await first.click();
-      await expect(map.locator('h1')).toHaveText('思维导图');
+      await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('思维导图');
       await expect(map.locator('.me-tpc')).toHaveCount(1);
       await map.locator('h1').click();
       await map.locator('#menu [data-action=sheet]').nth(1).click();
@@ -98,9 +98,11 @@ for (const [mode, width, height, size, dark] of [
         expect(serverDocument()?.id).toBe('remoteai_workbook_v2');
       }
       await map.locator('#back').click();
+      await expect(map.locator('#files')).toBeVisible();
+      await map.locator('#back').click();
       await expect(mapEntry(page)).toBeVisible();
       await enter(page, mode);
-      await expect(map.locator('h1')).toHaveText('产品规划');
+      await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('产品规划');
       await expect(map.locator('.me-root .text')).toHaveText('新产品计划');
       await verifyDirection(page, true);
       await expect(map.locator('.me-tpc .icons')).toHaveCount(1);

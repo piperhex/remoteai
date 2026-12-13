@@ -16,6 +16,9 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
         "cloud_mind_map_limits" => serialize(block_on(crate::cloud::cloud_mind_map_limits(
             app, argument(&args, "identity")?,
         ))),
+        "cloud_mind_map_files" => serialize(block_on(crate::cloud::cloud_mind_map_files(
+            app, argument(&args, "identity")?,
+        ))),
         "cloud_mailbox" => serialize(block_on(crate::cloud::cloud_mailbox(
             app, argument(&args, "identity")?, argument(&args, "request")?,
         ))),

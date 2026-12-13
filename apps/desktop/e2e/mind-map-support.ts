@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { MapTopic, MapUpdate } from '../../../shared/mind-map/model';
+import type { MapCatalog } from './mind-map-catalog';
 
 export const captures = process.env.MIND_MAP_OUTPUT
   ? process.env.MIND_MAP_OUTPUT + '/' : '../../.codex-tmp/mindmap/verified/';
@@ -11,8 +12,10 @@ export async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: captures + name + '.png', animations: 'disabled' });
 }
 
-export function cloudStorage() {
-  return { document: null as MapTopic | null, revision: 0 };
+interface TestStorage { document: MapTopic | null; revision: number; catalog?: MapCatalog; offline?: boolean }
+
+export function cloudStorage(catalog?: MapCatalog): TestStorage {
+  return { document: null, revision: 0, catalog };
 }
 
 async function attachmentSession(page: Page, peers: boolean) {
@@ -41,7 +44,9 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
       devices: [{ deviceId: 'office', name: 'Office PC', platform: 'windows', online: true }],
     };
     if (command === 'cloud_mind_map_limits') return limits();
+    if (command === 'cloud_mind_map_files') return storage.catalog?.list() ?? null;
     if (command === 'cloud_mind_map') {
+      if (args.request?.fileId && storage.catalog) return storage.catalog.exchange(args.request);
       if (args.request?.document) {
         storage.document = args.request.document;
         storage.revision++;
@@ -76,6 +81,17 @@ export async function startWeb(page: Page, storage = cloudStorage(), peers = fal
   await attachmentSession(page, peers);
   await page.route('https://map.test/**', async route => {
     const path = new URL(route.request().url()).pathname;
+    if (storage.offline && (path === '/sync/mind-map' || path.startsWith('/api/v1/mind-maps'))) return route.abort();
+    if (storage.catalog && path.startsWith('/api/v1/mind-maps')) {
+      if (path === '/api/v1/mind-maps') {
+        expect(route.request().method()).toBe('GET');
+        return route.fulfill({ json: storage.catalog.list() });
+      }
+      expect(route.request().method()).toBe('PUT');
+      const input: MapUpdate = route.request().postDataJSON();
+      expect(input.fileId).toBeUndefined();
+      return route.fulfill({ json: storage.catalog.exchange({ ...input, fileId: path.split('/').pop() }) });
+    }
     const responses: Record<string, unknown> = {
       '/auth/me': { id: 'alice', email: 'alice@example.test', role: 'user' }, '/devices': { devices: [] },
       '/devices/providers': { providers: [] }, '/sync/accounts/web-summary': { accounts: [] },
@@ -107,7 +123,9 @@ export async function preferences(page: Page, size: number, dark: boolean) {
   }, { size, dark });
 }
 
-export async function enter(page: Page, mode: 'local' | 'remote' | 'web' | 'phone') {
+type MapMode = 'local' | 'remote' | 'web' | 'phone';
+
+export async function enterLibrary(page: Page, mode: MapMode) {
   const desktop = mode === 'local' || mode === 'remote';
   await page.goto(desktop ? '/' : 'http://127.0.0.1:1493/web/', { waitUntil: 'domcontentloaded' });
   if (mode === 'remote') {
@@ -120,9 +138,36 @@ export async function enter(page: Page, mode: 'local' | 'remote' | 'web' | 'phon
   else await page.locator(desktop ? '.app-sidebar' : '.desktop-sidebar')
     .getByRole('button', { name: '发现', exact: true }).click();
   await mapEntry(page).click();
+  await waitForFiles(page);
+  return editor(page);
+}
+
+export async function waitForFiles(page: Page) {
+  await expect(editor(page).locator('#files:not([aria-busy=true]) #new-file')).toBeVisible({ timeout: 20_000 });
+}
+
+export async function newFile(page: Page, name?: string) {
+  const map = editor(page);
+  await map.locator('#new-file').click();
+  await expect(map.locator('#modal input')).toBeVisible();
+  if (name) await map.locator('#modal input').fill(name);
+  await map.locator('#modal .primary').click();
+  await expect(map.locator('#sheets button').first()).toBeAttached({ timeout: 20_000 });
+}
+
+export async function openFirstMap(page: Page) {
+  await waitForFiles(page);
+  const first = editor(page).locator('[data-action=openFile]').first();
+  if (await first.count()) await first.click();
+  else await newFile(page);
   await expect(editor(page).locator('#sheets button').first()).toBeAttached({ timeout: 20_000 });
   await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
   return editor(page);
+}
+
+export async function enter(page: Page, mode: MapMode) {
+  await enterLibrary(page, mode);
+  return openFirstMap(page);
 }
 
 export async function logicSheet(page: Page) {

@@ -1522,7 +1522,7 @@ export function DashboardApp() {
           </>
           )}
 
-          {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} controller={mindMap}
+          {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}

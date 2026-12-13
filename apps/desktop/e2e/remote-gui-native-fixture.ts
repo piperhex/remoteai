@@ -5,6 +5,8 @@ import { applyThemeMode } from '../src/utils/themeMode';
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { demoProjectDirectories } from './demo-project-directories';
 import { demoGuiSettings } from './gui-settings-fixture';
+import { MapCatalog } from './mind-map-catalog';
+import type { MapUpdate } from '../../../shared/mind-map/model';
 import { conversationSyncFixture } from '../../../shared/testing/conversationSyncFixture';
 import type { SyncRequest } from '../../../shared/conversation/sync/types';
 import { setNativeDesktopRuntime } from '../../../shared/remote-desktop/runtime';
@@ -19,6 +21,7 @@ const parameters = new URLSearchParams(location.search);
 if (parameters.has('font')) saveGlobalFontSize(Number(parameters.get('font')));
 if (parameters.has('dark')) applyThemeMode('dark');
 const syncFixture = conversationSyncFixture(new URLSearchParams());
+const maps = new MapCatalog();
 const localSettingsOperations: Record<string, string> = {
   agent_hub_home: 'guiHomeRead', change_agent_hub_home: 'guiHomeChange',
   codex_gui_auto_switch_settings: 'guiAutoSwitchRead', codex_gui_set_auto_switch_settings: 'guiAutoSwitchWrite',
@@ -54,11 +57,9 @@ async function invoke(command: string, args: NativeArgs) {
     return { mindMapRequestMaxKiB: 1024, mindMapNodeLimit: 6000,
       mindMapAttachmentLimit: 512, mindMapAttachmentMaxMiB: 32 };
   }
+  if (command === 'cloud_mind_map_files' && parameters.has('mindMap')) return maps.list();
   if (command === 'cloud_mind_map' && parameters.has('mindMap')) {
-    const request = args.request as unknown as { document?: object; revision: number };
-    if (request.document) sessionStorage.setItem('map', JSON.stringify(request.document));
-    return { document: JSON.parse(sessionStorage.getItem('map') || 'null'),
-      revision: request.revision + Number(!!request.document), conflict: false, replicas: {} };
+    return maps.exchange(args.request as unknown as MapUpdate);
   }
   if (command === 'codex_gui_request') {
     const input = args.request as unknown as Record<string, unknown>;

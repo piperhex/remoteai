@@ -109,6 +109,8 @@ for (const [size, dark] of [[14, false], [18, true]] as const) {
     await expect(map.locator('#status')).toHaveText('已同步');
     await screenshot(page, label + '-edited');
     await map.locator('#back').tap();
+    await expect(map.locator('#files')).toBeVisible();
+    await map.locator('#back').tap();
     await expect(mapEntry(page)).toBeVisible();
     await screenshot(page, label + '-back');
     await enter(page, 'phone');

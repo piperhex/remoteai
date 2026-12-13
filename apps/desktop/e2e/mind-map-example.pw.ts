@@ -72,7 +72,7 @@ test('creates a multi-sheet project from an outline and restores the active shee
     await expect(map.locator('#modal li')).toHaveText(['操作速查', '新产品发布']);
     await map.locator('#modal .primary').click();
     await expect(map.locator('#sheets button')).toHaveCount(4);
-    await expect(map.locator('h1')).toHaveText('新产品发布 2');
+    await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('新产品发布 2');
     await expect(map.locator('.summary-child')).toHaveText('确认范围');
     await expect(map.locator('.me-root .icons')).toContainText('✎');
     await expect(map.locator('.me-tpc .tags')).toContainText('60%');

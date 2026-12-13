@@ -26,7 +26,7 @@ async function clipboardMenu(page: Page, name: string) {
   await map.locator('[data-action=sheetMenu]').click();
   await menu(page, 'pasteSheet').click();
   await expect(map.locator('#sheets button')).toHaveText(['思维导图', '逻辑图 2', '逻辑图']);
-  await expect(map.locator('h1')).toHaveText('逻辑图 2');
+  await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('逻辑图 2');
 }
 
 async function checkSavedSheet(page: Page, name: string) {
@@ -124,7 +124,7 @@ test('tab keyboard commands create a snapshot and cannot delete the selected top
   await page.keyboard.press('Control+v');
   await expect(tabs).toHaveText(['思维导图', '逻辑图 2', '逻辑图']);
   await page.keyboard.press('Control+PageDown');
-  await expect(map.locator('h1')).toHaveText('逻辑图');
+  await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('逻辑图');
   await tabs.nth(1).focus();
   await page.keyboard.press('Delete');
   await expect(map.locator('#modal strong')).toHaveText('逻辑图 2');

@@ -1,8 +1,23 @@
 # Mind maps and logic charts
 
-Open **Discover → Mind Map**. On a fresh canvas, pick a structure to start in the current sheet.
-Use **+** next to the tabs to add an independent diagram. Existing single-tree maps open as the first
-sheet and keep their topics, folding state and attachments.
+## Files and navigation
+
+Open **Discover → Mind Map** to see all your files. Choose **New map**, give the file a name and pick
+a structure on the blank canvas. Select an existing preview to continue working on that file. Your
+previous mind map appears as one file with its existing sheets, topics, folded branches and attachments.
+
+- The back arrow in the editor returns to **All maps**. From there, the arrow returns to Discover.
+  Android's Back gesture follows the same path after closing any open menu or dialog.
+- Switching to another tool and coming back during the same app session resumes the current file.
+  After quitting and reopening the app, or reloading the Web client, Mind Map starts at the file list.
+- Right-click or long-press a card, or use its **…** menu, to rename, duplicate or delete a file.
+  A duplicate starts with the same sheets and attachments and can be edited independently.
+  You can also focus a card and press **F2** to rename it. Confirm deletion only if the file can be removed
+  from all your synced devices.
+- The file list shows recent changes first. It loads previews as you scroll. A device that has yet to
+  render a sheet can show a simplified outline. Opening a list does not download the original pictures.
+- Use **+** beside the tabs to add a sheet inside the open file. All sheets in that file share a history.
+  Opening another file starts a separate editing session.
 
 ## Sheets and navigation
 
@@ -27,6 +42,10 @@ sheet and keep their topics, folding state and attachments.
 - These sheet operations follow the [Xmind sheet workflow](https://xmind.com/user-guide/sheet-new).
 
 ## Topic editing
+
+Select a branch. In a logic chart or two-sided map, click or tap the blue **+** below it to add a sibling
+directly after it. The **+** on the outer side adds a child. In an organization chart, the **+** on the
+right adds a sibling and the one below adds a child. A central topic only offers a child.
 
 Right-click or long-press a topic for its commands. Select adjacent siblings before creating a summary.
 Drag either summary handle to change its range. Select the summary and add a child to continue the diagram.
@@ -103,9 +122,11 @@ The arrow keys step by one, or by ten while Shift is pressed. Select a task name
 
 ## Saving and exchanging files
 
-Edits save locally. With account sync enabled, the app also sends the workbook to the existing mind map
-endpoint. A conflict affects the entire workbook. If both versions contain useful changes, export the local
-workbook before accepting the server copy, then import the file as additional sheets and reconcile them.
+Edits save locally as you work. Each file has its own cloud revision, so two devices can work on different
+files independently. If you go offline, you can keep editing the files already saved on that device.
+Use **Sync** in the editor or refresh the list once you reconnect. Changes to the same file can conflict.
+Export the local copy before accepting a conflicting version or deletion if you want to keep both.
+You can import the exported sheets later.
 
 - **Xmind** exports the entire workbook or just one sheet. Import appends sheets and gives their topics new IDs.
   It reads modern, unencrypted ZIP files with `content.json`. Standard topics, labels, notes, links, compatible
@@ -121,6 +142,17 @@ workbook before accepting the server copy, then import the file as additional sh
 
 ### Storage compatibility
 
+The original file keeps its existing account storage key and uses the ID `main`. Other files have a UUID
+and separate local entries. The app stores the selected sheet for each file locally. It keeps the open
+file in memory only. Rendered list previews stay in the local thumbnail cache.
+
+For cross-device file sync, upgrade the account service, run the existing-database migration
+`apps/admin/sql/20261213-mind-map-files.sql` and update the Kong routes. New databases use migration 045.
+The authenticated `GET /api/v1/mind-maps` lists names, IDs, revisions and modification times.
+`PUT /api/v1/mind-maps/:id` reads or updates one file. A deletion retains a revision so an outdated
+device cannot silently recreate the file. The older `/sync/mind-map` endpoint continues to serve the
+original file. Additional files remain on the device, pending sync, until the service supports them.
+
 The shared controller stores a plain tree for a basic, unnamed two-sided sheet. A richer document uses a
 `remoteai_workbook_v2` root containing the real sheet roots followed by numbered `remoteai_index_` chunks.
 This keeps attachment lookup and revision handling compatible with the existing service. The index holds
@@ -130,7 +162,7 @@ editing a workbook on them. Older clients only understand the plain-tree format.
 ### Sync limits
 
 Administrators can change the following whole-workbook limits under **Chat management → Chat settings → Mind maps**.
-All sheets share one revision and one set of limits.
+Limits apply separately to each file, including all its sheets.
 
 | Setting | Default | Allowed range |
 | --- | ---: | ---: |
@@ -146,7 +178,8 @@ sessions use the defaults. The service enforces current limits on each write, in
 
 Lower limits leave existing cloud documents and local files readable. A sync size warning means the edit
 is saved locally. Reduce the workbook or reopen it after an administrator raises the limit to resume sync.
-A save error means the previous valid local version remains. Undo or reduce the edit before leaving.
+A save error means the previous valid local version remains. Choose **Cancel** to keep editing or undo
+the change. If you confirm leaving, reopening the file restores the last successful save.
 The document still allows 64 levels from the top-level root and 16 KiB of UTF-8 per topic. Attachment
 originals stay on devices and are recovered separately from other devices signed into the same account.
 
@@ -179,6 +212,11 @@ $env:NODE_ENV = "production"
 adb -s $env:ANDROID_SERIAL install -r app/build-mind-map/outputs/apk/release/app-release.apk
 node ../scripts/test-mind-map-android.mjs
 ```
+
+For the file list and sibling checks, add `-PmindMapFileTest=true` to the Gradle command and install the
+resulting APK in its own fresh `.mindmapfilestest` test profile. Set `MIND_MAP_FILES_ONLY=1` when running
+the Node script. It checks the shortcut position, both back paths, process restart, file selection
+and scrolling to the final card at each font scale. Remove the variable before running other fixtures.
 
 For the browser-to-Android image test, build the same fixture with `-PmindMapImageTest=true` and install
 it with a fresh cache. Its distinct app ID ends in `.mindmapimagetest`. From `apps/desktop`, run

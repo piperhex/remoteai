@@ -1,8 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { dragCenter } from './mind-map-pan';
 import { verifyImage } from './mind-map-images';
-import { captures, editTitle, editor, limitCaptures, logicSheet, mapEntry, pressAndHold, screenshot,
-  verifyDirection } from './mind-map-support';
+import { captures, editTitle, editor, limitCaptures, logicSheet, mapEntry, newFile, openFirstMap, pressAndHold,
+  screenshot, verifyDirection, waitForFiles } from './mind-map-support';
 
 async function verifyRemoteSheetActions(page: Page, label: string) {
   const map = editor(page);
@@ -21,6 +21,33 @@ async function verifyRemoteSheetActions(page: Page, label: string) {
   await expect(map.locator('#sheets button')).toHaveCount(2);
 }
 
+async function verifyRemoteFiles(page: Page, label: string) {
+  const map = editor(page);
+  const topics = map.locator('.me-main .me-tpc');
+  await topics.first().click();
+  await expect(topics.first().locator('img')).toBeVisible();
+  await screenshot(page, label + '-sibling');
+  await topics.first().locator('.quick-add[data-action=addSibling]').click();
+  await map.locator('#input-box').fill('远程新增的同级');
+  await page.keyboard.press('Enter');
+  await expect(topics.nth(1).locator('.text')).toHaveText('远程新增的同级');
+  await map.locator('#back').click();
+  await waitForFiles(page);
+  await newFile(page, '远程测试');
+  await expect(map.locator('#undo')).toBeDisabled();
+  await expect(map.locator('.me-tpc')).toHaveCount(1);
+  await map.locator('#templates [data-layout=down]').click();
+  await map.locator('#back').click();
+  await waitForFiles(page);
+  await expect(map.locator('[data-file]')).toHaveCount(2);
+  await expect(map.locator('.map-cover img')).toHaveCount(2);
+  await screenshot(page, label + '-library');
+  await map.getByRole('button', { name: '未命名导图', exact: true }).click();
+  await expect(map.locator('#sheets button')).toHaveCount(2);
+  await expect(topics.nth(1).locator('.text')).toHaveText('远程新增的同级');
+  await expect(map.locator('.me-root .text')).toHaveText('远程协作');
+}
+
 export async function checkRemoteMindMap(page: Page, dark: boolean) {
   const reads = () => page.evaluate(() =>
     window.remoteGuiFixture.commands.filter(command => command === 'cloud_mind_map_limits').length);
@@ -31,6 +58,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await discover.click();
   await mapEntry(page).click();
   const map = editor(page);
+  await openFirstMap(page);
   await logicSheet(page);
   await verifyDirection(page, false);
   await expect(map.locator('#status')).toHaveText('已同步');
@@ -62,10 +90,14 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await verifyImage(page, label, false);
   expect(await reads()).toBe(1);
   await map.locator('#back').click();
+  await expect(map.locator('#files')).toBeVisible();
+  await screenshot(page, label + '-files');
+  await map.locator('#back').click();
   await discover.click();
   await expect(chat).toContainText('Relay', { timeout: 20_000 });
   await discover.click();
   await mapEntry(page).click();
+  await openFirstMap(page);
   await expect(map.locator('.me-root .text')).toHaveText('远程协作');
   await expect(map.locator('#sheets button')).toHaveCount(2);
   await verifyDirection(page, true);
@@ -78,4 +110,10 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   expect(cached).toMatchObject({ mindMapAttachmentMaxMiB: 32, mindMapNodeLimit: 6000 });
   await screenshot(page, label + '-restored');
   await page.screenshot({ path: limitCaptures + label + '.png', animations: 'disabled' });
+  await verifyRemoteFiles(page, label);
+  await map.locator('#back').click();
+  await waitForFiles(page);
+  await map.locator('#back').click();
+  await discover.click();
+  await expect(chat).toContainText('Relay', { timeout: 20_000 });
 }
