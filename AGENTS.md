@@ -105,6 +105,16 @@ Keep all instructions in this `AGENTS.md` file in English.
   or `testBrowserArguments` for raw Chromium launches. Bundled full Chromium can also trigger the
   password probe; preserve the workaround and existing launch flags, and keep them out of WebKit projects.
 
+## macOS Verification
+
+- On macOS, run macOS checks locally and skip remote lookup.
+- On other platforms, when macOS checks are needed, use `remote_list_computers` to find `MACs-iMac.lan` by device ID
+  `acbcfd57-baa4-49b9-9ff8-90030536ae78`. Run the checks with `remote_execute` using that exact `deviceId`
+  only when the device is online and `available` is `true`.
+- PR authors may lack access to this Mac. If the tools are unavailable, lookup fails, or the device is missing,
+  offline, or inaccessible, skip the remote checks and report what remains unverified. Continue with the other
+  checks without requesting access or blocking the PR.
+
 ## Automatic Commit and Push
 
 - After completing the requested changes and verifying them successfully, automatically commit the changes made for the current task and push the current branch to its configured upstream. Do not wait for a separate request to commit or push.
