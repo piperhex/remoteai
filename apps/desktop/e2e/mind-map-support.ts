@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { MapTopic, MapUpdate } from '../../../shared/mind-map/model';
 
-export const captures = '../../.codex-tmp/mindmap/verified/';
+export const captures = process.env.MIND_MAP_OUTPUT
+  ? process.env.MIND_MAP_OUTPUT + '/' : '../../.codex-tmp/mindmap/verified/';
 export const editor = (page: Page) => page.frameLocator('iframe[title="思维导图"]');
 export const mapEntry = (page: Page) => page.getByRole('button', { name: '思维导图', exact: true });
 export async function screenshot(page: Page, name: string) {

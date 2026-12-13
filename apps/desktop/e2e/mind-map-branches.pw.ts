@@ -60,7 +60,8 @@ test('edits a drilled-down branch, moves it to a new sheet and follows its topic
   await arrange(page, 'focus');
   await expect(map.locator('.me-root .text')).toHaveText('分支主题 1');
   await expect(map.locator('.me-tpc')).toHaveCount(4);
-  await map.locator('.me-tpc').filter({ hasText: '桌面' }).dblclick();
+  // The editor requires distinct timestamps for the two pointer releases.
+  await map.locator('.me-tpc').filter({ hasText: '桌面' }).dblclick({ delay: 30 });
   await map.locator('#input-box').fill('桌面本地与远程');
   await page.keyboard.press('Enter');
   await screenshot(page, 'local-drill');

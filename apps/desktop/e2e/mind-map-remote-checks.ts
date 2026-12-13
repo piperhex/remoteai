@@ -20,6 +20,8 @@ async function verifyRemoteSheetActions(page: Page, label: string) {
 }
 
 export async function checkRemoteMindMap(page: Page, dark: boolean) {
+  const reads = () => page.evaluate(() =>
+    window.remoteGuiFixture.commands.filter(command => command === 'cloud_mind_map_limits').length);
   const label = dark ? 'desktop-remote-dark' : 'desktop-remote-light';
   const chat = page.locator('.gui-remote-workspace:visible .chat-connection-status');
   await expect(chat).toContainText('Relay', { timeout: 20_000 });
@@ -53,6 +55,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await expect(panel.locator('[data-action=reset]')).toBeInViewport();
   await screenshot(page, label + '-scrolled');
   await verifyRemoteSheetActions(page, label);
+  expect(await reads()).toBe(1);
   await map.locator('#back').click();
   await discover.click();
   await expect(chat).toContainText('Relay', { timeout: 20_000 });
@@ -61,5 +64,13 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await expect(map.locator('.me-root .text')).toHaveText('远程协作');
   await expect(map.locator('#sheets button')).toHaveCount(2);
   await verifyDirection(page, true);
+  await expect.poll(reads).toBe(2);
+  const cached = await page.evaluate(() => {
+    const key = Object.keys(localStorage).find(name =>
+      name.startsWith('remoteai.mind-map.v1:') && name.endsWith(':limits'));
+    return key && JSON.parse(localStorage.getItem(key)!);
+  });
+  expect(cached).toMatchObject({ mindMapAttachmentMaxMiB: 32, mindMapNodeLimit: 6000 });
   await screenshot(page, label + '-restored');
+  await page.screenshot({ path: '../../.codex-tmp/map-limits/' + label + '.png', animations: 'disabled' });
 }

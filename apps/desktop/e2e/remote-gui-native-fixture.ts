@@ -50,6 +50,10 @@ type NativeArgs = { request: { clientId: string; deviceId: string; publicKey: st
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (command === 'cloud_mind_map_limits' && parameters.has('mindMap')) {
+    return { mindMapRequestMaxKiB: 1024, mindMapNodeLimit: 6000,
+      mindMapAttachmentLimit: 512, mindMapAttachmentMaxMiB: 32 };
+  }
   if (command === 'cloud_mind_map' && parameters.has('mindMap')) {
     const request = args.request as unknown as { document?: object; revision: number };
     if (request.document) sessionStorage.setItem('map', JSON.stringify(request.document));

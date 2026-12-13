@@ -106,11 +106,28 @@ This keeps attachment lookup and revision handling compatible with the existing 
 sheet settings and annotations. Only validated settings cross the editor bridge. Upgrade all devices before
 editing a workbook on them. Older clients only understand the plain-tree format.
 
-The existing endpoint accepts 512 KiB per request, 4,000 tree nodes including the container and index,
-64 levels from the top-level root, 16 KiB of UTF-8 per topic and 256 distinct attachment hashes.
-Each file is limited to 16 MiB. A sync size warning means the document is saved locally and needs to be
-reduced before it can sync. A save error means the previous valid local version remains. Undo or reduce
-the edit before leaving. Files are recovered separately from other devices signed into the same account.
+### Sync limits
+
+Administrators can change the following whole-workbook limits under **Chat management → Chat settings → Mind maps**.
+All sheets share one revision and one set of limits.
+
+| Setting | Default | Allowed range |
+| --- | ---: | ---: |
+| UTF-8 sync request, including attachment metadata and inventory | 512 KiB | 1–4,096 KiB |
+| Total nodes, including the workbook container and index | 4,000 | 1–20,000 |
+| Distinct attachments by content hash | 256 | 1–1,024 |
+| Size of each attachment | 16 MiB | 1–64 MiB |
+
+Each time a signed-in user opens the editor, it requests `GET /sync/mind-map/limits` once before syncing.
+Switching sheets and editing do not refresh the limits. If the request fails or takes over five seconds,
+the device uses the last valid settings for that account. Devices without cached settings and signed-out
+sessions use the defaults. The service enforces current limits on each write, including from older clients.
+
+Lower limits leave existing cloud documents and local files readable. A sync size warning means the edit
+is saved locally. Reduce the workbook or reopen it after an administrator raises the limit to resume sync.
+A save error means the previous valid local version remains. Undo or reduce the edit before leaving.
+The document still allows 64 levels from the top-level root and 16 KiB of UTF-8 per topic. Attachment
+originals stay on devices and are recovered separately from other devices signed into the same account.
 
 ## Verification
 
@@ -119,7 +136,7 @@ the browser suite. The tests use isolated storage and simulated account and rela
 
 ```powershell
 Set-Location apps/desktop
-npx vitest run --config scripts/vitest.config.ts src/pages/discovery/mindMap.test.ts
+npx vitest run --config scripts/vitest.config.ts src/pages/discovery/mindMap
 npx playwright test --config scripts/playwright.mind-map.config.ts
 npx playwright test --config scripts/playwright.chat.config.ts remote-gui.pw.ts -g "mind map preserves"
 ```
@@ -139,4 +156,6 @@ node ../scripts/test-mind-map-android.mjs
 ```
 
 Desktop and Web captures are written to the parent `.codex-tmp/mindmap/verified` directory.
+Sync limit captures use `.codex-tmp/map-limits`. Set `MIND_MAP_LIMITS_ONLY=1` to run just the Android
+limit and re-entry checks.
 The Android script writes to `apps/native/.codex-tmp/mind-map` unless `MIND_MAP_OUTPUT` is set.
