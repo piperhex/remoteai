@@ -52,7 +52,8 @@ async function fixture(name) {
   await fs.writeFile(path.join(root, 'homes', `${id}.json`), JSON.stringify(record));
   await fs.writeFile(path.join(home, 'config.toml'), `[mcp_servers.codex_switch_computer_use]\n`
     + `command = ${JSON.stringify(executable)}\nargs = ["--computer-use-mcp=${id}"]\n`
-    + 'enabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 150\n');
+    + 'enabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 150\n'
+    + 'env_vars = ["REMOTEAI_PLUGIN_HOST"]\n');
   return id;
 }
 
@@ -91,7 +92,7 @@ async function assertGone(pid) {
 
 let targetPid;
 try {
-  await fs.cp(source, path.join(root, `0.37.0-remoteai.4-${target}`), { recursive: true });
+  await fs.cp(source, path.join(root, `0.37.0-remoteai.5-${target}`), { recursive: true });
   const id = await fixture('authorized'), other = await fixture('ordinary');
   const owner = start(`--computer-use-authorization-probe=${id}`), readOwner = responses(owner);
   const request = async command => { owner.stdin.write(`${command}\n`); return readOwner(); };

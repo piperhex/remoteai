@@ -8,7 +8,7 @@ import guiStyles from '../src/pages/codexGui/GuiPluginsPage.module.less';
 const query = new URLSearchParams(location.search);
 const mode = query.get('state');
 const status: ComputerUseStatus = { installed: true, enabled: true, supported: true,
-  needsRepair: false, permissions: null, version: '0.37.0-remoteai.4',
+  needsRepair: false, permissions: null, version: '0.37.0-remoteai.5',
   administrator: query.has('plain') ? null : { requested: mode === 'active' || mode === 'denied',
     active: mode === 'active', inherited: false, attempted: mode === 'active' || mode === 'denied' } };
 document.body.dataset.authorizations = '0';

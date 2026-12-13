@@ -50,11 +50,11 @@ pub(super) fn select(os: &str, architecture: &str) -> Result<Asset> {
         }
         ("windows", "x86_64") => (
             "windows-x86_64",
-            "37ca2f2cea45000fba4f1ad4bcf4e2139e871d4c8aa80cb8b61e74a022d20d54",
+            "50f87bb3b68baacdfa7bbc96103d656615fc9532e2e6a3631fcbfd6b173c11f4",
         ),
         ("windows", "aarch64") => (
             "windows-arm64",
-            "996f8c5ecbf54b91d1ad34639d383a239fc2905e754ce736c82fbf9be50f1e51",
+            "34bebb639b28e3c10640f869ea4d804b48709265de059edebeb8f33deac3944b",
         ),
         _ => return Err(ComputerError::Unsupported),
     };

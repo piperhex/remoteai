@@ -14,7 +14,7 @@ const supported = ['win32', 'darwin'].includes(process.platform) && ['x64', 'arm
 const executable = path.resolve('apps/desktop/src-tauri/target/debug', process.platform === 'win32' ? 'csw.exe' : 'csw');
 const source = process.env.CSW_CUA_DRIVER_DIRECTORY;
 const codex = process.env.CSW_CUA_CODEX_BINARY;
-const version = '0.37.0-remoteai.4';
+const version = '0.37.0-remoteai.5';
 const driverVersion = '0.37.0';
 const timeoutMs = 30000;
 const cleanupOptions = { recursive: true, force: true, maxRetries: 10, retryDelay: 100 };
@@ -54,6 +54,7 @@ async function fixture(root, name) {
   await fs.writeFile(path.join(home, 'config.toml'),
     `[mcp_servers.codex_switch_computer_use]\ncommand = ${JSON.stringify(executable)}\n`
     + `args = [${JSON.stringify(argument)}]\nenabled = true\nstartup_timeout_sec = 30\ntool_timeout_sec = 150\n`
+    + (process.platform === 'win32' ? 'env_vars = ["REMOTEAI_PLUGIN_HOST"]\n' : '')
     + `[mcp_servers.codex_switch_computer_use.env]\nCSW_COMPUTER_USE_TEST_ROOT = ${JSON.stringify(root)}\n`);
   return { record, save, argument };
 }

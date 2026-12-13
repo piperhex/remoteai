@@ -22,7 +22,7 @@ pub(crate) use install::refresh_skill;
 pub(crate) use upgrade::start;
 static CHANGES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-const VERSION: &str = "0.37.0-remoteai.4";
+const VERSION: &str = "0.37.0-remoteai.5";
 // run_script allows 120 seconds; leave time for dispatch and the final response.
 const TOOL_TIMEOUT_SECONDS: u64 = 150;
 const MCP_SERVER: &str = "codex_switch_computer_use";
