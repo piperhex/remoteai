@@ -14,7 +14,7 @@ async function openPrivate(page: Page, mode: string, direct = true) {
   lounge.frame({ type: 'ready', user: { id: 'alice', account: 'alice@example.test' }, attachments: true,
     direct: true, receipts: true, blocked: [] });
   if (mobile) {
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
   } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
   if (direct) {
@@ -79,7 +79,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
           await page.close();
           await receiving.reload(); await target.ready();
           if (mode === 'mobile') {
-            await receiving.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+            await receiving.getByRole('tab', { name: '发现', exact: true }).click();
             await receiving.locator('.discovery-lounge').click();
             await receiving.getByRole('button', { name: direct ? '与 bob 私聊' : '群聊',
               exact: true }).filter({ visible: true }).click();

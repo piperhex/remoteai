@@ -18,7 +18,7 @@ async function openLounge(page: Page, mode: string) {
   lounge.frame({ type: 'ready', user: { id: 'alice', account: 'alice@example.test' }, attachments: true,
     direct: true, receipts: true, blocked: [] });
   if (mobile) {
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
   } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
   lounge.private('文件预览与下载');

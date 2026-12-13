@@ -20,9 +20,11 @@ public final class ImageGestureTest extends UiAutomatorTestCase {
         Configurator.getInstance().setWaitForIdleTimeout(0);
         UiObject image = new UiObject(new UiSelector().description(getParams().getString("label")));
         Rect bounds = image.getBounds();
+        // Some physical devices support shell screencap but not the legacy UiAutomator screenshot API.
+        boolean hostCapture = "host".equals(getParams().getString("capture"));
         File before = new File("/data/local/tmp/image-before.png");
         File after = new File("/data/local/tmp/image-after.png");
-        assertTrue(getUiDevice().takeScreenshot(before));
+        if (!hostCapture) assertTrue(getUiDevice().takeScreenshot(before));
         String direction = getParams().getString("direction");
         if ("edges".equals(direction)) {
             verifyEdgeGestures(image, bounds);
@@ -33,6 +35,10 @@ public final class ImageGestureTest extends UiAutomatorTestCase {
                 : image.pinchOut(70, GESTURE_STEPS));
         }
         Thread.sleep(500);
+        if (hostCapture) {
+            assertTrue("The host compares the rendered pictures after this gesture", image.exists());
+            return;
+        }
         String keepOpen = getParams().getString("keepOpen");
         UiSelector control = keepOpen == null ? new UiSelector().description("保存到相册")
             : new UiSelector().text(keepOpen);
