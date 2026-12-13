@@ -12,6 +12,7 @@ on:
       - "scripts/*desktop-privacy.mjs"
       - "apps/desktop/src-tauri/resources/remoteai-computer-use/**"
       - ".github/workflows/computer-use.yml"
+      - "scripts/install-intel-macos-protoc.sh"
       - "scripts/test-nextest.py"
   pull_request:
     paths:
@@ -24,6 +25,7 @@ on:
       - "scripts/*desktop-privacy.mjs"
       - "apps/desktop/src-tauri/resources/remoteai-computer-use/**"
       - ".github/workflows/computer-use.yml"
+      - "scripts/install-intel-macos-protoc.sh"
       - "scripts/test-nextest.py"
   workflow_dispatch:
 
@@ -71,7 +73,12 @@ jobs:
           cache-bin: false
           workspaces: "./apps/desktop/src-tauri -> target"
       - run: npm ci
-      - run: brew install protobuf
+      - name: Install protoc on Apple silicon
+        if: runner.arch == 'ARM64'
+        run: brew install protobuf
+      - name: Install prebuilt protoc on Intel macOS
+        if: runner.arch == 'X64'
+        run: bash scripts/install-intel-macos-protoc.sh
       - name: Build and test the universal macOS desktop video helper
         run: node scripts/build-desktop-video-macos.mjs
       - name: Build the universal privacy helper and test recovery protocol without changing displays
