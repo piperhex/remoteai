@@ -72,6 +72,27 @@ Keep all instructions in this `AGENTS.md` file in English.
 - Database upgrades live in `apps/admin/sql`. New endpoints require Kong route and authentication coverage;
   `go -C apps/admin test ./internal/server -run TestKong` must pass.
 
+## Mandatory HTTP API Versioning and Backward Compatibility
+
+- Every new Remote AI business API endpoint must use `/api/v{major}/<resource>`. Start new APIs at
+  `/api/v1/...`. Use the current major for new operations on an existing versioned API. Client release
+  numbers, request headers and payload fields cannot replace the version in the path.
+- Keep compatible changes on the same path and major. Add optional fields only when existing clients
+  can still send their original requests and handle the responses without changing behavior.
+- Breaking changes must ship on the next major path, for example `/api/v1/accounts` to `/api/v2/accounts`.
+  Examples include removing or renaming fields, changing types or meanings, requiring new inputs,
+  or changing status codes or error handling in ways that break existing clients.
+- Preserve published paths and contracts, including `/sync/accounts` and `/official-usage/v2/...`.
+  Migrate unversioned routes incrementally. Treat their current contract as v1 when choosing the next
+  major. Keep old and new routes working side by side until all supported clients have migrated and
+  the documented deprecation period has ended.
+- Make the new server route available before clients depend on it. Update affected Desktop, Web,
+  Native and Admin UI clients to select the intended version explicitly. Document the migration and
+  any fallback for older servers.
+- Before shipping, add and run contract tests for each affected version, including requests from
+  supported older clients against the updated server. Verify Kong routing and authentication for
+  both legacy and new paths.
+
 ## Browser Tests on Windows
 
 - Default to Playwright's bundled Chromium. Install it with `npx playwright install chromium`;
