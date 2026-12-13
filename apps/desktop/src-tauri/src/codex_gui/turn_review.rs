@@ -8,8 +8,11 @@ const DATABASE: &str = "turn-reviews.sqlite";
 pub(super) mod archive;
 mod files;
 mod index;
+mod legacy_observations;
 #[path = "turn_review_net.rs"]
 mod net;
+#[cfg(test)]
+mod observation_tests;
 
 pub(super) fn open(home: &Path) -> Result<Connection> {
     let db = Connection::open(home.join(DATABASE))?;
@@ -74,7 +77,7 @@ pub(super) fn save_observation(home: &Path, key: [&str; 2], observation: &Value)
 
 fn store_observation(db: &Connection, key: [&str; 2], observation: &Value) -> Result<()> {
     db.execute(
-        "INSERT OR REPLACE INTO observations VALUES (?1,?2,?3)",
+        "INSERT OR REPLACE INTO observations VALUES (?1,?2,json_set(?3,'$.scopeChecked',1))",
         params![key[0], key[1], observation.to_string()],
     )?;
     Ok(())
@@ -215,9 +218,10 @@ fn restore_with(
     let Some(db) = existing(home)? else {
         return Ok(());
     };
-    for turn in turns {
+    for turn in turns.iter_mut() {
         read_turn(&db, &id, turn)?;
     }
+    legacy_observations::filter(home, &db, &id, turns);
     Ok(())
 }
 

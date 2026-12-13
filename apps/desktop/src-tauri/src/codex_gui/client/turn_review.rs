@@ -18,7 +18,6 @@ pub(super) type PendingStarts = HashMap<u64, (String, ReviewStart)>;
 struct Journal {
     home: PathBuf,
     active: HashMap<TurnKey, ReviewStart>,
-    observations: HashMap<TurnKey, Value>,
     early_commands: HashSet<TurnKey>,
     gaps: HashSet<TurnKey>,
 }
@@ -61,7 +60,6 @@ impl ReviewQueue {
         let journal = Journal {
             home,
             active: HashMap::new(),
-            observations: HashMap::new(),
             early_commands: HashSet::new(),
             gaps: HashSet::new(),
         };
@@ -266,24 +264,19 @@ impl Client {
 
 impl Journal {
     fn observe_command(&mut self, key: TurnKey, publish: impl FnOnce(GuiEvent)) {
-        let Some((cwd, Some(baseline))) = self.active.get(&key) else {
+        let Some((cwd, Some(baseline))) = self.active.get_mut(&key) else {
             return;
         };
-        let observed = baseline.observe();
-        let previous = self.observations.get(&key);
-        if previous.is_none() && observed.paths.is_empty() {
+        let Some(change) = baseline.changed() else {
             return;
-        }
-        let observed = json!(observed);
-        if previous == Some(&observed) {
-            return;
-        }
+        };
+        let observed = json!(change);
         if turn_review::save_observation(&self.home, [&key.0, &key.1], &observed).is_err() {
             self.gaps.insert(key);
             return;
         }
+        baseline.mark_saved(change);
         let fields = json!({"workspaceObservation":&observed, "reviewCwd":cwd});
-        self.observations.insert(key.clone(), observed);
         publish(GuiEvent {
             method: "turn/review/updated".into(),
             id: None,
@@ -336,7 +329,6 @@ impl Journal {
         }
         if finished {
             self.early_commands.remove(&key);
-            self.observations.remove(&key);
             if let Some((_, Some(baseline))) = self.active.remove(&key) {
                 event.params["turn"]["workspaceObservation"] = json!(baseline.finish());
             }

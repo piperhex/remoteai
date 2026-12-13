@@ -1,6 +1,8 @@
 //! Before/after evidence is read-only. Other writers can share either kind of checkout.
 mod directory_files;
+mod scope;
 mod working_changes;
+pub(super) use scope::Overlap;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -8,6 +10,7 @@ use std::{
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 use working_changes::{Budget, WorkingChanges};
@@ -19,12 +22,14 @@ const MAX_RESULTS: usize = 1_000;
 
 pub(super) struct Baseline {
     directory: PathBuf,
+    scope: Arc<scope::Scope>,
+    previous: Option<Observation>,
     files: Option<io::Result<BTreeMap<String, [u8; 32]>>>,
     working: Vec<(String, Option<WorkingChanges>)>,
     complete: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Default, PartialEq, Serialize)]
 pub(super) struct Observation {
     pub(super) paths: Vec<String>,
     complete: bool,
@@ -35,20 +40,34 @@ pub(super) struct Observation {
 impl Baseline {
     pub(super) fn start(cwd: &str) -> Option<Self> {
         let directory = super::protocol::directory(cwd).ok()?;
+        let scope = scope::Scope::enter(&directory);
+        let mut baseline = Self {
+            directory,
+            scope,
+            previous: None,
+            files: None,
+            working: Vec::new(),
+            complete: false,
+        };
+        if !baseline.scope.shared() {
+            baseline.capture();
+        }
+        Some(baseline)
+    }
+
+    fn capture(&mut self) {
+        let directory = &self.directory;
         let Some(root) = directory
             .ancestors()
             .find(|path| path.join(".git").exists())
         else {
-            let working = WorkingChanges::start(&directory, false, &mut Budget::new())?;
-            return Some(Self {
-                directory,
-                working: vec![(String::new(), Some(working))],
-                complete: true,
-                files: None,
-            });
+            let working = WorkingChanges::start(directory, false, &mut Budget::new());
+            self.working.push((String::new(), working));
+            self.complete = true;
+            return;
         };
-        let repositories = super::git::tool::workspace_repositories(&directory);
-        let complete = repositories.is_ok();
+        let repositories = super::git::tool::workspace_repositories(directory);
+        self.complete = repositories.is_ok();
         let paths = repositories
             .map(|entries| {
                 entries
@@ -59,7 +78,7 @@ impl Baseline {
             })
             .unwrap_or_else(|_| vec![String::new()]);
         let mut budget = Budget::new();
-        let working = paths
+        self.working = paths
             .into_iter()
             .map(|prefix| {
                 let changes = WorkingChanges::start(&directory.join(&prefix), true, &mut budget);
@@ -67,31 +86,38 @@ impl Baseline {
             })
             .collect();
         // Linked worktrees also observe changes inside nested repositories.
-        let linked = root.join(".git").is_file()
-            && super::git::run(
-                root,
-                &[
-                    "rev-parse",
-                    "--path-format=absolute",
-                    "--git-dir",
-                    "--git-common-dir",
-                ],
-            )
-            .is_ok_and(|output| {
-                let layout = String::from_utf8_lossy(&output.stdout);
-                let mut lines = layout.lines();
-                output.status.success() && lines.next() != lines.next()
-            });
-        let files = linked.then(|| fingerprints(&directory));
-        Some(Self {
-            files,
-            working,
-            complete,
-            directory,
-        })
+        self.files = is_linked_worktree(root).then(|| fingerprints(directory));
+    }
+
+    fn skip_scan(&self) -> bool {
+        self.scope.shared()
+            && self
+                .previous
+                .as_ref()
+                .is_none_or(|last| last.previews.is_empty())
+    }
+
+    pub(super) fn changed(&self) -> Option<Observation> {
+        let observed = self.observe();
+        match &self.previous {
+            None if observed.paths.is_empty() => None,
+            Some(last) if *last == observed => None,
+            _ => Some(observed),
+        }
+    }
+
+    pub(super) fn mark_saved(&mut self, observed: Observation) {
+        self.previous = Some(observed);
     }
 
     pub(super) fn observe(&self) -> Observation {
+        if self.skip_scan() {
+            return Observation::default();
+        }
+        self.scope.filter(self.scan(), self.previous.as_ref())
+    }
+
+    fn scan(&self) -> Observation {
         let mut result = Observation {
             paths: vec![],
             previews: vec![],
@@ -143,7 +169,10 @@ impl Baseline {
     }
 
     pub(super) fn finish(self) -> Observation {
-        let mut observed = self.observe();
+        if self.skip_scan() {
+            return Observation::default();
+        }
+        let mut observed = self.scan();
         if let Some(before) = self.files {
             if let Ok((before, after)) =
                 before.and_then(|before| fingerprints(&self.directory).map(|after| (before, after)))
@@ -165,8 +194,26 @@ impl Baseline {
                 observed.complete = false;
             }
         }
-        observed
+        self.scope.filter(observed, self.previous.as_ref())
     }
+}
+
+fn is_linked_worktree(root: &Path) -> bool {
+    root.join(".git").is_file()
+        && super::git::run(
+            root,
+            &[
+                "rev-parse",
+                "--path-format=absolute",
+                "--git-dir",
+                "--git-common-dir",
+            ],
+        )
+        .is_ok_and(|output| {
+            let layout = String::from_utf8_lossy(&output.stdout);
+            let mut lines = layout.lines();
+            output.status.success() && lines.next() != lines.next()
+        })
 }
 
 fn fingerprints(directory: &Path) -> io::Result<BTreeMap<String, [u8; 32]>> {

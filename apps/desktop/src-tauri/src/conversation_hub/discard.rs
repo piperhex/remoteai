@@ -126,7 +126,7 @@ fn directory_size(path: &Path) -> u64 {
         .sum()
 }
 
-fn latest_versioned_db(codex_home: &Path, prefix: &str) -> Option<PathBuf> {
+pub(crate) fn latest_versioned_db(codex_home: &Path, prefix: &str) -> Option<PathBuf> {
     fs::read_dir(codex_home)
         .ok()?
         .filter_map(Result::ok)

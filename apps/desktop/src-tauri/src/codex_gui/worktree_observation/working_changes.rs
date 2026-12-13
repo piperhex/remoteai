@@ -22,7 +22,7 @@ pub(super) struct WorkingChanges {
     dirty: BTreeMap<String, Option<Image>>,
 }
 
-#[derive(Serialize)]
+#[derive(Eq, Hash, PartialEq, Serialize)]
 pub(super) struct Preview {
     pub(super) path: String,
     kind: &'static str,
