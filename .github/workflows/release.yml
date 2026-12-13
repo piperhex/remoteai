@@ -191,6 +191,10 @@ jobs:
         if: startsWith(matrix.name, 'ubuntu')
         run: node --test scripts/prepare-linux-appimage.test.mjs
 
+      - name: Test macOS bundle preparation
+        if: runner.os == 'macOS'
+        run: node --test scripts/verify-tauri-assets.test.mjs
+
       - name: Build and upload release assets
         uses: tauri-apps/tauri-action@v1
         env:
@@ -206,6 +210,16 @@ jobs:
           # complete updater manifest after every platform has finished.
           uploadUpdaterJson: false
           updaterJsonPreferNsis: true
+
+      - name: Verify packaged macOS signatures
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apps=(apps/desktop/src-tauri/target/*-apple-darwin/release/bundle/macos/*.app)
+          test "${#apps[@]}" -eq 1
+          codesign --verify --strict --all-architectures "${apps[0]}/Contents/MacOS/remoteai-home-migrator"
+          codesign --verify --strict --all-architectures "${apps[0]}"
 
       - name: Checkout current Windows package verifier
         if: matrix.name == 'windows-x86_64'

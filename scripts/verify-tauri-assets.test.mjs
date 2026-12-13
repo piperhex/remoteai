@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 const verifier = new URL("./verify-tauri-assets.mjs", import.meta.url);
 const executableName = process.platform === "win32" ? "csw.exe" : "csw";
@@ -88,4 +89,34 @@ test("does not fall back to dist when the configured frontend is missing", (cont
   const result = verify(fixture, { build: { frontendDist: "target/missing-frontend" } });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Frontend entry point is missing/);
+});
+
+test("the macOS bundle hook signs the Intel home migrator before Tauri signs csw", {
+  skip: process.platform !== "darwin",
+}, (context) => {
+  const fixture = createFixture(context);
+  const dist = join(fixture.desktop, "dist");
+  const release = join(fixture.target, "x86_64-apple-darwin", "release");
+  const migrator = join(release, "remoteai-home-migrator");
+  mkdirSync(release, { recursive: true });
+  writeFileSync(join(release, "csw"), writeAssets(dist, "intel").join("\0"));
+  execFileSync("xcrun", ["clang", "-arch", "x86_64", "-x", "c", "-", "-o", migrator],
+    { input: "int main(void) { return 0; }" });
+
+  const hook = fileURLToPath(new URL("./prepare-desktop-bundle.mjs", import.meta.url));
+  const runHook = () => spawnSync(process.execPath, [hook], {
+    cwd: fixture.desktop,
+    encoding: "utf8",
+    env: { ...process.env, CARGO_TARGET_DIR: fixture.target,
+      TAURI_CONFIG: JSON.stringify({ build: { frontendDist: dist } }) },
+  });
+  const result = runHook();
+  assert.equal(result.status, 0, result.stderr);
+  execFileSync("/usr/bin/codesign", ["--verify", "--strict", "-R",
+    '=identifier "dev.codex.switch.home-migrator"', migrator]);
+
+  rmSync(migrator);
+  const missing = runHook();
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /remoteai-home-migrator/);
 });

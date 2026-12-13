@@ -1,4 +1,6 @@
-import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { lstatSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { buildInstallerHelper } from "./build-installer-helper.mjs";
 import { packagedExecutable } from "./verify-tauri-assets.mjs";
 import { verifyWindowsRuntime } from "./verify-windows-runtime.mjs";
@@ -7,6 +9,18 @@ import { prepareXServer } from './prepare-x-server.mjs';
 
 if (process.platform === "linux") {
   await prepareLinuxAppImage();
+}
+
+if (process.platform === "darwin") {
+  // Tauri signs csw before the other binaries in Contents/MacOS. The Intel
+  // linker can leave the migrator unsigned, which prevents signing the app.
+  const migrator = join(dirname(packagedExecutable), "remoteai-home-migrator");
+  if (!lstatSync(migrator).isFile()) throw new Error(`Invalid home migrator: ${migrator}`);
+  execFileSync("/usr/bin/codesign", [
+    "--force", "--sign", "-", "--identifier", "dev.codex.switch.home-migrator", migrator,
+  ], { stdio: "inherit" });
+  execFileSync("/usr/bin/codesign", ["--verify", "--strict", "--all-architectures", migrator],
+    { stdio: "inherit" });
 }
 
 if (process.platform === "win32") {
