@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { localBackend, nativeShell } from './cli-gui-support';
+import { draftText, localBackend, nativeShell } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/agent-hub-focus');
 async function activateWindow(page: Page, native = false) {
@@ -29,8 +29,7 @@ for (const mode of ['local', 'remote']) {
           await selector.click();
           await page.getByRole('menuitem', { name: engine, exact: true }).click();
         }
-        const input = page.locator('[contenteditable=true]:visible, .chat-composer textarea:visible, '
-          + 'textarea.cli-gui-input:visible').first();
+        const input = page.locator('[contenteditable=true]:visible, .chat-composer textarea:visible').first();
         await expect(input).toBeVisible();
         await input.fill('保留草稿 Focus draft');
         await navigation.locator('button').nth(2).click();
@@ -45,8 +44,7 @@ for (const mode of ['local', 'remote']) {
         await selector.focus();
         await activateWindow(page, true);
         await expect(input).toBeFocused();
-        expect(await input.evaluate(node => node instanceof HTMLTextAreaElement ? node.value : node.textContent))
-          .toBe('保留草稿 Focus draft');
+        expect(await draftText(input)).toBe('保留草稿 Focus draft');
         await page.screenshot({ path: resolve(evidence, `${prefix}-activation.png`), animations: 'disabled' });
         await selector.focus();
         await activateWindow(page);

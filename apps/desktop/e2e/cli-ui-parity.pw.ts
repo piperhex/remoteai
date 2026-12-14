@@ -43,8 +43,7 @@ for (const mode of ['local', 'remote', 'web']) {
           await selector.click(); await page.getByRole('menuitem', { name: engine, exact: true }).click();
         }
         await expect(selector).toContainText(engine);
-        const root = engine === 'Codex GUI' ? page.locator('.cli-gui-codex-content:visible')
-          : page.locator('.cli-gui-pane');
+        const root = page.locator('.cli-gui-codex-content:visible');
         const input = root.locator('[contenteditable=true]:visible, textarea:visible').first();
         await expect(input).toBeVisible();
         await root.locator('[data-project-bar] button[aria-haspopup="menu"]').first().click();

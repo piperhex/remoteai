@@ -44,9 +44,7 @@ async fn execute(
     state: &CliGuiState,
     request: Request,
 ) -> Result<serde_json::Value> {
-    let request = tauri::async_runtime::spawn_blocking(move || request.validate())
-        .await
-        .map_err(|_| Error::Invalid)??;
+    let request = request.prepare(&app).await?;
     let client = {
         let mut current = state.0.lock().await;
         if !current.as_ref().is_some_and(|client| client.alive()) {

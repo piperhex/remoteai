@@ -9,7 +9,8 @@ export function LocalRunningConversations({ state, visible, onSelect, onOpen }: 
   state: GuiState; visible: boolean; onSelect: (id: string) => void; onOpen: () => void;
 }) {
   const sidebar = useSyncExternalStore(guiSidebar.subscribe, guiSidebar.snapshot);
-  return <RunningConversations entries={localRunningConversations(state, sidebar)} selected={state.selected}
+  return <RunningConversations threads={state.threads} entries={localRunningConversations(state, sidebar)}
+    selected={state.selected}
     readMetrics={visible && state.connection === 'ready' ? loadConversationMetrics : undefined}
     disabled={state.sending} onSelect={onSelect} onOpen={onOpen} />;
 }

@@ -2,22 +2,26 @@ import { uiText } from "../../../../../shared/localization/uiText";
 import { remoteErrorText } from "../../../../../shared/localization/errors";
 import { Button } from "antd";
 import { ArrowDown, ArrowUp, CornerDownRight, Pencil, Trash2 } from "lucide-react";
+import type { QueueMessage } from '../../../../../shared/remote-chat/queue';
 import type { QueuedMessage } from "../../../../../shared/conversation/types";
 import type { MessageQueue } from "./messageQueue";
 import styles from "./QueuedMessages.module.less";
 
 interface QueueProps {
   threadId: string;
-  messages: QueuedMessage[];
+  messages: (QueuedMessage | QueueMessage)[];
   running: boolean;
   connected: boolean;
-  queue: MessageQueue;
+  queue: Pick<MessageQueue, 'move' | 'remove'> & {
+    flush: (threadId: string, manual: boolean) => Promise<unknown>;
+    steer?: (threadId: string, id: string) => Promise<unknown>;
+  };
   editDisabled: boolean;
   onEdit: (id: string) => void;
 }
 
 interface QueueItemProps {
-  item: QueuedMessage;
+  item: QueuedMessage | QueueMessage;
   context: Omit<QueueProps, "messages">;
   canMoveUp: boolean;
   canMoveDown: boolean;
@@ -25,18 +29,22 @@ interface QueueItemProps {
 
 function QueueItem({ item, context, canMoveUp, canMoveDown }: QueueItemProps) {
   const { threadId, queue, running, connected, editDisabled, onEdit } = context;
+  const images = 'imageCount' in item ? item.imageCount : item.images.length;
+  const attachments = 'attachmentCount' in item ? item.attachmentCount : item.attachments?.length;
   return <li className={styles.item}>
     <div className={styles.row}>
       <CornerDownRight size={15} />
-      <span className={styles.text}>{item.text || item.attachments?.map((item) => item.name).join("、") || uiText("client.chat.imageMessage")}
-        {item.images.length > 0 && <small> · {item.images.length}  {uiText("client.chat.images")}</small>}
-        {Boolean(item.attachments?.length) && <small> · {item.attachments?.length}  {uiText("client.chat.attachments")}</small>}</span>
+      <span className={styles.text}>{item.text
+        || ('attachments' in item && item.attachments?.map(item => item.name).join("、"))
+        || uiText("client.chat.imageMessage")}
+        {images > 0 && <small> · {images}  {uiText("client.chat.images")}</small>}
+        {Boolean(attachments) && <small> · {attachments}  {uiText("client.chat.attachments")}</small>}</span>
       <Button type="text" size="small" aria-label={uiText("client.chat.moveQueuedMessageUp")} title={uiText("client.conversation.moveUp")} icon={<ArrowUp size={14} />}
         disabled={!canMoveUp} onClick={() => queue.move(threadId, item.id, "up")} />
       <Button type="text" size="small" aria-label={uiText("client.chat.moveQueuedMessageDown")} title={uiText("client.conversation.moveDown")} icon={<ArrowDown size={14} />}
         disabled={!canMoveDown} onClick={() => queue.move(threadId, item.id, "down")} />
-      <Button type="text" size="small" disabled={!running || !connected || item.busy}
-        onClick={() => void queue.steer(threadId, item.id)}>{uiText("client.conversation.moveDirection")}</Button>
+      <Button type="text" size="small" disabled={!running || !connected || item.busy || !queue.steer}
+        onClick={() => void queue.steer?.(threadId, item.id)}>{uiText("client.conversation.moveDirection")}</Button>
       <Button type="text" size="small" aria-label={uiText("client.chat.deleteQueuedMessage")} icon={<Trash2 size={14} />}
         disabled={item.busy} onClick={() => queue.remove(threadId, item.id)} />
       <Button type="text" size="small" aria-label={uiText("client.chat.editQueuedMessage")}

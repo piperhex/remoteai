@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -46,6 +46,57 @@ const workerOptions = { executable, host: resolve(desktop, 'src-tauri/resources/
 };
 let worker = createWorker(workerOptions);
 const request = input => worker.request(input);
+
+async function waitForTurn(target, text) {
+  for (let attempt = 0; attempt < 120; attempt++) {
+    const history = await request({ ...target, action: 'read' });
+    const index = history.entries.findIndex(item => item.role === 'user' && item.text === text);
+    if (index >= 0 && history.session.status !== 'running' && history.entries.slice(index + 1)
+      .some(entry => entry.role === 'assistant' && entry.text.includes('account route verified.'))) return history;
+    if (history.entries.some(entry => entry.role === 'error')) throw new Error(JSON.stringify(history));
+    await delay(1000);
+  }
+  throw new Error(`${target.engine} did not finish the handoff`);
+}
+
+async function verifySwitching() {
+  const rootSession = { engine: 'codex', id: crypto.randomUUID() };
+  let source = rootSession;
+  const targets = new Map();
+  let revision = 0;
+  for (const engine of ['claude', 'gemini', 'claude']) {
+    const native = targets.get(engine) ?? await request({ engine, action: 'create', cwd: root,
+      model: 'remoteai-test-model', effort: 'high' });
+    const target = { engine, id: native.id };
+    targets.set(engine, target);
+    const link = await request({ action: 'switchThread', engine, source, target, revision,
+      ...(source.engine === 'codex' && { codexTurnId: 'seed' }) });
+    revision = link.segments.length;
+    const text = 'Continue ' + revision;
+    const marker = crypto.randomUUID();
+    const context = '<codex_gui_conversation_context>' + JSON.stringify({ kind: 'agentHubHistory',
+      messages: [{ role: 'assistant', text: marker }] }) + '</codex_gui_conversation_context>';
+    const before = calls.length;
+    await request({ ...target, action: 'send', text, context, revision, messageId: crypto.randomUUID() });
+    const result = await waitForTurn(target, text);
+    assert.ok(calls.slice(before).some(call => JSON.stringify(call.messages).includes(marker)));
+    assert.ok(!JSON.stringify(result.entries).includes(marker));
+    assert.equal(result.entries.findLast(item => item.role === 'user').ordinal, revision === 4 ? 2 : 1);
+    source = target;
+  }
+  await worker.close(); worker = createWorker(workerOptions);
+  const links = await request({ engine: 'claude', action: 'threadLinks' });
+  const link = links.find(value => value.sessions.codex === rootSession.id);
+  assert.deepEqual(link.segments, [{ engine: 'codex', through: 'seed' }, { engine: 'claude', through: 1 },
+    { engine: 'gemini', through: 1 }, { engine: 'claude' }]);
+  for (const target of targets.values()) {
+    const restored = await request({ ...target, action: 'read' });
+    assert.ok(!JSON.stringify(restored.entries).includes('agentHubHistory'));
+    await request({ ...target, action: 'archive' });
+  }
+  console.log('Official CLI context transfer, return to native session and restart continuity passed.');
+}
+
 try {
   for (const engine of ['claude', 'gemini']) {
     let status = await request({ engine, action: 'status' });
@@ -84,6 +135,15 @@ try {
     const source = history.entries.find(entry => entry.role === 'user' && entry.images?.length)?.images[0];
     assert.ok(source, `${engine} must retain image history`);
     assert.equal(await request({ engine, action: 'image', id: session.id, source }), imageUrl);
+    const note = resolve(root, 'fixture-' + engine + '.md');
+    await writeFile(note, 'Agent Hub local file verification.');
+    const attachments = [{ kind: 'file', name: 'fixture-' + engine + '.md', path: note }];
+    const queued = 'Queued ' + crypto.randomUUID();
+    await request({ engine, action: 'send', id: session.id, text: queued, attachments,
+      messageId: crypto.randomUUID(), enqueue: true });
+    const delivered = await waitForTurn({ engine, id: session.id }, queued);
+    assert.deepEqual(delivered.entries.find(item => item.text === queued).attachments, attachments);
+    assert.ok(calls.slice(before).some(call => JSON.stringify(call.messages).includes(attachments[0].name)));
     await request({ engine, action: 'archive', id: session.id });
     await worker.close(); worker = createWorker(workerOptions);
     const restored = await request({ engine, action: 'read', id: session.id });
@@ -91,6 +151,12 @@ try {
     assert.equal(restoredMessage?.text, text, `${engine} must preserve image-only and text/image history after restart`);
     assert.equal(await request({ engine, action: 'image', id: session.id, source: restoredMessage.images[0] }), imageUrl);
     console.log('Official CLI + internal account bridge + image bytes + restart history passed:', engine);
+  }
+  await verifySwitching();
+  if (process.argv[2]) {
+    const { testAgentHub } = await import('./fixtures/agent-hub-switch.mjs');
+    await testAgentHub({ executable: process.argv[2], request, calls, waitForTurn,
+      restart: async () => { await worker.close(); worker = createWorker(workerOptions); } });
   }
 } finally {
   await worker.close();

@@ -111,16 +111,18 @@ function RemoteGuiSidebarContent({ state, controller, actions, accountPicker, fo
             const session = sidebar.session(thread);
             if (session) return <CliThreadRow key={thread.id} session={session} onSelect={actions.onClose} />;
             const view = threadPresentation(thread, state.sidebar, displayText);
-            const selected = (!cli || cli.state.engine === 'codex') && state.selected?.id === thread.id;
+            const selected = !cli?.state.origin && state.selected?.id === thread.id;
             return <RemoteThreadMenu key={thread.id} thread={thread} state={state} controller={controller}
               actions={threadActions} onClose={actions.onClose}>
               <div className={`${styles.thread} ${selected ? styles.selected : ''}`}>
                 <button type="button" className={styles.threadSelect} aria-label={view.title}
-                  aria-current={selected ? 'page' : undefined} disabled={!state.ready || state.sending}
+                  aria-current={selected ? 'page' : undefined}
+                  disabled={!state.ready || state.sending || cli?.state.busy}
                   onClick={() => { cli?.controller.showCodex(); void controller.select(thread); actions.onClose(); }}>
                   <span className={styles.threadTitle}>{view.title}</span>
                   <ThreadStatus running={view.running} unread={view.unread}
-                    needsInput={state.approvals.some(event => event.params.threadId === thread.id)} />
+                    needsInput={thread.agentActivity?.needsInput
+                      || state.approvals.some(event => event.params.threadId === thread.id)} />
                 </button>
               </div>
             </RemoteThreadMenu>;

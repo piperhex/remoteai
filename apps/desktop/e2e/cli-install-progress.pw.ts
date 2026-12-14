@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { localBackend, nativeShell } from './cli-gui-support';
+import { draftText, localBackend, nativeShell } from './cli-gui-support';
 import type { createCliGuiFixture } from './cli-gui-fixture';
 import type { InstallationProgress } from '../../../shared/cli/installProgressTypes';
 
@@ -16,12 +16,12 @@ for (const mode of ['local', 'remote', 'web']) {
         if (mode === 'local') await nativeShell(page);
         const fixture = await localBackend(page, false, { codexReady: true, manualInstall: true });
         await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&missing&native&progress${large ? '&large&dark' : ''}`);
-        const pane = page.locator('.cli-gui-pane');
+        const pane = page.locator('.cli-gui-codex-content');
         for (const engine of ['claude', 'gemini'] as const) {
           const name = engine === 'claude' ? 'Claude GUI' : 'Gemini GUI';
           await page.locator('.cli-gui-engine:visible').click();
           await page.getByRole('menuitem', { name, exact: true }).click();
-          await pane.getByRole('textbox', { name: '消息', exact: true }).fill('下载期间保留的草稿');
+          await pane.getByRole('textbox', { name: /^(聊天)?消息$/ }).fill('下载期间保留的草稿');
           await pane.locator('.cli-gui-setup').getByRole('button', { name: '一键安装', exact: true }).click();
           await expect(pane.locator('[data-install-phase="preparing"]')).toBeVisible();
           const update = async (progress: InstallationProgress) => {
@@ -34,7 +34,8 @@ for (const mode of ['local', 'remote', 'web']) {
           await update({ phase: 'downloading', fileName, downloaded: 8 * 1024 * 1024, total: 32 * 1024 * 1024 });
           await expect(pane.locator('.ant-progress-text')).toHaveText('25%');
           await expect(pane.locator('[data-install-bytes]')).toHaveText('8.0 MB / 32.0 MB');
-          await expect(pane.getByRole('textbox', { name: '消息', exact: true })).toHaveValue('下载期间保留的草稿');
+          await expect.poll(() => draftText(pane.getByRole('textbox', { name: /^(聊天)?消息$/ })))
+            .toBe('下载期间保留的草稿');
           await page.screenshot({ path: resolve(evidence,
             `${mode}-${large ? 'dark-narrow-large' : 'light-default'}-${engine}-downloading.png`) });
           await update({ phase: 'downloading', fileName, downloaded: 24 * 1024 * 1024, total: 32 * 1024 * 1024 });
@@ -51,7 +52,8 @@ for (const mode of ['local', 'remote', 'web']) {
           if (mode === 'local') fixture.finishInstall(engine);
           else await page.evaluate(engine => (window as FixtureWindow).cliFixture.finishInstall(engine), engine);
           await expect(pane.locator('.cli-gui-setup')).not.toBeVisible();
-          await expect(pane.getByRole('textbox', { name: '消息', exact: true })).toHaveValue('下载期间保留的草稿');
+          await expect.poll(() => draftText(pane.getByRole('textbox', { name: /^(聊天)?消息$/ })))
+            .toBe('下载期间保留的草稿');
         }
       });
   }

@@ -29,8 +29,9 @@ for (const mode of ['local', 'remote', 'web']) {
         }
         await expect(selector).toContainText(engine);
         await expect(selector).toContainText(/\d+\.\d+\.\d+/);
-        const root = engine === 'Codex GUI' ? page.locator('.cli-gui-codex-content:visible')
-          : page.locator('.cli-gui-pane');
+        const root = page.locator('.cli-gui-codex-content:visible');
+        await expect(root).toHaveCount(1);
+        await expect(page.locator('.cli-gui-pane')).toHaveCount(0);
         await expect(root.locator('[contenteditable=true]:visible, textarea:visible').first()).toBeVisible();
         await page.screenshot({ path: resolve(evidence,
           `${mode}-${large ? 'dark-large-narrow' : 'light-default'}-${engine.split(' ')[0]}.png`),

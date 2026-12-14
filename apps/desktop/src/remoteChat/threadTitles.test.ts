@@ -55,6 +55,20 @@ it.each(['direct', 'relay'] as const)('names the first remote send once over %s 
   expect(fetchCloudTitleSettings).toHaveBeenCalledTimes(1);
 });
 
+it('sends handoff context only to the selected agent, keeping it out of the title prompt', async () => {
+  const host = new ChatOperations();
+  await request(host, { operation: 'start' }, 'start');
+  const hidden = '<codex_gui_conversation_context>{"kind":"agentHubHistory","messages":["private history"]}'
+    + '</codex_gui_conversation_context>';
+  const text = thread.preview + '\n' + hidden;
+  await request(host, { operation: 'send', threadId: thread.id, text }, 'send');
+  await vi.waitFor(() => expect(receive).toHaveBeenCalledOnce());
+  expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({ operation: 'send', text }));
+  expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({
+    operation: 'generateTitle', threadId: thread.id, prompt: thread.preview,
+  }));
+});
+
 it('keeps sends and polling responsive while configuration and title generation are pending', async () => {
   let configure!: (value: { model: string; effort: 'low' }) => void;
   vi.mocked(fetchCloudTitleSettings).mockReturnValue(new Promise((resolve) => { configure = resolve; }));

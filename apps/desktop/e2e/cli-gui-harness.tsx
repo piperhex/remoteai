@@ -57,6 +57,13 @@ const controller = new ChatController(events => ({ start() {
       const data = await fetch('/__thread_history__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
       return body?.operation === 'syncHistory' ? { ...historyDelta(data.thread, body.known), page: data.page } as T : data;
     }
+    if (body?.operation === 'contextSettingsRead') {
+      const thread = fixture.codexThreads.find(item => item.id === body.threadId);
+      if (!thread) throw new Error('Unknown Codex thread');
+      return { capacity: thread.id === sidebarCodexThread.id ? 64000 : 128000 } as T;
+    }
+    if (body?.operation === 'usageSummary') return { totalTokens: 125000, estimatedCostUsd: 4.5,
+      primaryRemainingPercent: 80, primaryRemainingAggregated: false, providerEstimatedCost: null } as T;
     if (runningThreads && body?.operation === 'conversationMetrics') return runningFixtureMetrics(body.threadId) as T;
     if (params.has('changeReview') && body?.operation === 'guiTaskReview') return demoTaskReview(body) as T;
     if (params.has('changeReview') && (body?.operation?.startsWith('guiGit') ||
@@ -64,14 +71,20 @@ const controller = new ChatController(events => ({ start() {
       const data = await fetch('/__review_fixture__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
       return body?.operation === 'syncHistory' ? historyDelta(data.thread, body.known) as T : data as T;
     }
+    if (body?.operation === 'guiGitChanges') return { root: 'F:/projects/remoteai', branch: 'main',
+      head: null, files: [] } as T;
     if (body?.operation === 'queueRead') return { revision: 0, threads: {} } as T;
     if (body?.operation === 'list') return {
-      data: runningThreads ? (body.archived ? [] : runningThreads.slice(0, 3)) : [sidebarCodexThread],
+      data: runningThreads ? (body.archived ? [] : runningThreads.slice(0, 3)) : fixture.codexThreads,
       sidebar: runningThreads ? runningFixtureSidebar(runningThreads) : undefined, nextCursor: null } as T;
+    if (body && !runningThreads && ['read', 'resume', 'start', 'send'].includes(body.operation ?? '')) {
+      return fixture.codex(body) as T;
+    }
     if (body?.operation === 'read' || body?.operation === 'resume') return {
       thread: runningThreads?.find(thread => thread.id === body.threadId) ?? sidebarCodexThread } as T;
     if (body?.operation === 'syncHistory') return historyDelta(
-      runningThreads?.find(thread => thread.id === body.threadId) ?? sidebarCodexThread, body.known) as T;
+      runningThreads?.find(thread => thread.id === body.threadId)
+        ?? fixture.codexThreads.find(thread => thread.id === body.threadId) ?? sidebarCodexThread, body.known) as T;
     if (body?.operation === 'models' || body?.operation === 'modelsRefresh') {
       modelRequests.push(body);
       return { data: fixture.models() } as T;
@@ -85,6 +98,7 @@ controller.cliGui.subscribe = fixture.transport.subscribe;
 controller.cliGui.subscribeAccountChange = fixture.transport.subscribeAccountChange;
 Object.assign(controller.guiAccounts, fixture.accounts);
 controller.guiTools.projects.list = async () => [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }];
+controller.guiTools.projects.select = async ({ cwd }) => ({ cwd, label: 'Remote AI' });
 controller.guiTools.status = async () => ({ version: '0.150.0', installing: params.has('codex-progress'),
   release: params.has('codex-progress') ? { version: '0.151.0', size: 32 * 1024 * 1024 } : undefined,
   progress: params.has('codex-progress')

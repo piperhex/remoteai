@@ -63,7 +63,7 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
     await expect(row).toBeVisible({ timeout: 60_000 });
     await update([entry(10, 'Partial reply', 11)], 'running');
     await row.click();
-    const pane = page.locator('.cli-gui-pane');
+    const pane = page.locator('.cli-gui-codex-content');
     await expect(pane.getByText('Partial reply', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '加载更早的消息', exact: true }).click();
     await expect.poll(() => olderRequests).toBe(1);

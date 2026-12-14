@@ -24,7 +24,7 @@ for (const mode of ['local', 'remote']) {
     if (mode !== 'local') await page.evaluate(({ entries, earlier }) =>
       (window as FixtureWindow).cliFixture.setHistory('claude', entries, 'idle', earlier), { entries: latest, earlier: older });
     await row.click();
-    const pane = page.locator('.cli-gui-pane');
+    const pane = page.locator('.cli-gui-codex-content');
     await expect(pane.getByText(latest[0].text, { exact: true })).toBeVisible();
     await pane.getByRole('button', { name: '加载更早的消息', exact: true }).click();
     const jump = pane.getByRole('button', { name: mode === 'local' ? '回到最新消息' : '回到底部', exact: true });

@@ -1,4 +1,10 @@
-import { expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { afterEach, expect, it, vi } from 'vitest';
+import { act, createElement, useSyncExternalStore } from 'react';
+import { createRoot } from 'react-dom/client';
+import { useChatDraft } from '../../../shared/remote-chat/client/useChatDraft';
+import { DraftScopes } from '../../../shared/remote-chat/client/draftScopes';
+import { sessionKey } from '../../../shared/cli-gui/threadLinks';
 import { CliController } from '../../../shared/cli-gui/controller';
 import type { CliRequest, CliSession, ExternalEngine } from '../../../shared/cli-gui/types';
 
@@ -17,35 +23,66 @@ function setup(engine: ExternalEngine, fail = false) {
     if (request.action === 'catalog') return { status: 'ready', models: [{ id: 'model', label: 'Model' }], modes: [] } as T;
     return {} as T;
   } });
-  return { controller, calls, session };
+  const scopes = new DraftScopes();
+  const root = createRoot(document.createElement('div'));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  let result!: ReturnType<typeof useChatDraft>;
+  function Composer() {
+    const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot);
+    const scope = state.origin ? scopes.thread(sessionKey(state.origin)) : scopes.project(state.cwd);
+    result = useChatDraft({ threadId: scope, disabled: false, sending: state.busy,
+      selection: { model: state.model, effort: state.effort, access: 'read-only' },
+      send: input => controller.submit(input, { create: vi.fn(), send: vi.fn(),
+        claimDraft: id => scopes.created(scope, id) }) });
+    return null;
+  }
+  act(() => root.render(createElement(Composer)));
+  unmount = () => act(() => root.unmount());
+  return { controller, calls, session, draft: () => result };
 }
+let unmount: () => void;
+afterEach(() => { unmount(); vi.unstubAllGlobals(); });
+
 it.each(['claude', 'gemini'] as const)('%s accepts image-only sends and clears accepted attachments', async engine => {
-  const { controller, calls } = setup(engine);
-  await controller.refresh(); controller.chooseEngine(engine); await controller.loadCatalog();
-  controller.editImages([image]); await controller.send();
+  const { controller, calls, draft } = setup(engine);
+  await act(async () => {
+    await controller.refresh(); controller.chooseEngine(engine); await controller.loadCatalog();
+  });
+  await act(async () => draft().addImages(async () => [image]));
+  await act(async () => { expect(await draft().submit()).toBe(true); });
   expect(calls).toContainEqual(expect.objectContaining({ action: 'send', text: '', images: [image.url] }));
-  expect(controller.getSnapshot().images).toEqual([]);
+  expect(draft().images).toHaveLength(0);
 });
 it.each(['claude', 'gemini'] as const)('%s appends an annotation to its current draft', async engine => {
-  const { controller } = setup(engine);
-  await controller.refresh(); controller.chooseEngine(engine); await controller.loadCatalog();
-  controller.edit('Review this'); controller.editImages([image]);
-  controller.addAnnotatedImage(image.url);
-  expect(controller.getSnapshot()).toMatchObject({ draft: 'Review this', images: [image, { url: image.url }] });
-  expect(() => controller.addAnnotatedImage('invalid')).toThrow();
-  expect(controller.getSnapshot().images).toHaveLength(2);
-  controller.patch({ cwd: 'another-project' });
-  expect(controller.getSnapshot().images).toEqual([]);
-  controller.patch({ cwd: '' });
-  expect(controller.getSnapshot().images).toHaveLength(2);
+  const { controller, draft } = setup(engine);
+  await act(async () => {
+    await controller.refresh(); controller.chooseEngine(engine); await controller.loadCatalog();
+  });
+  await act(async () => { draft().setText('Review this'); await draft().addImages(async () => [image]); });
+  act(() => draft().addAnnotatedImage(image.url));
+  expect(draft()).toMatchObject({ text: 'Review this', images: [image, { url: image.url }] });
+  expect(() => draft().addAnnotatedImage('invalid')).toThrow();
+  expect(draft().images).toHaveLength(2);
+  act(() => controller.chooseEngine('codex'));
+  expect(draft().images).toHaveLength(2);
+  await act(async () => { controller.newConversation('another-project'); });
+  expect(draft().images).toHaveLength(0);
+  act(() => controller.newConversation());
+  expect(draft().images).toHaveLength(2);
 });
-it('keeps failed image drafts with the new session and isolates engines and conversations', async () => {
-  const { controller, session } = setup('claude', true);
-  await controller.refresh(); controller.chooseEngine('claude'); await controller.loadCatalog();
-  controller.editImages([image]); await controller.send();
-  expect(controller.getSnapshot().images).toEqual([image]);
-  controller.newConversation(); expect(controller.getSnapshot().images).toEqual([]);
-  controller.chooseEngine('gemini'); expect(controller.getSnapshot().images).toEqual([]);
-  controller.open(session); expect(controller.getSnapshot().images).toEqual([image]);
+it('keeps a failed first send with its created session and the same draft when the engine changes', async () => {
+  const { controller, session, draft } = setup('claude', true);
+  await act(async () => {
+    await controller.refresh(); controller.chooseEngine('claude'); await controller.loadCatalog();
+  });
+  await act(async () => { draft().setText('retry'); await draft().addImages(async () => [image]); });
+  await act(async () => { expect(await draft().submit()).toBe(false); });
+  expect(draft()).toMatchObject({ text: 'retry', images: [image] });
+  await act(async () => { controller.newConversation(); });
+  expect(draft()).toMatchObject({ text: '', images: [] });
+  await act(async () => { controller.chooseEngine('gemini'); });
+  expect(draft().images).toHaveLength(0);
+  await act(async () => { controller.open(session); await controller.refresh(); });
+  expect(draft()).toMatchObject({ text: 'retry', images: [image] });
   await vi.waitFor(() => expect(controller.getSnapshot().catalog?.status).toBe('ready'));
 });

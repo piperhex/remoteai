@@ -34,8 +34,8 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
       await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&native${large ? '&dark&large' : ''}`);
       await expect(page.locator('.cli-gui-engine:visible')).toBeVisible();
       await update(entries, 'running');
-      await page.getByRole('button', { name: engine === 'claude' ? '检查项目结构' : '整理测试计划', exact: true }).click();
-      const pane = page.locator('.cli-gui-pane');
+      await page.locator(`[data-cli-thread="${engine}-history"] button`).click();
+      const pane = page.locator('.cli-gui-codex-content');
       const badge = mode === 'local' ? pane.getByRole('button', { name: /^查看本轮修改：已编辑/ })
         : pane.locator('.chat-changes-pill');
       await expect(badge).toContainText(/已编辑.*2/);
@@ -58,6 +58,7 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
       await expect(dialog).toContainText('helloAfter');
       await dialog.press('Escape');
       await page.getByRole('button', { name: '查看文件更改', exact: true }).click();
+      await dialog.locator('label.ant-segmented-item').filter({ hasText: '本轮修改' }).click();
       await expect(dialog).toContainText('greeting.ts');
       expect(fixture.commands.filter(command => command.includes('undo'))).toEqual([]);
     });

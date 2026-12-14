@@ -3,14 +3,17 @@ import { useEffect, useRef, useState } from "react";
 import { useFilePaste } from "./useFilePaste";
 import { uiText } from "../../../../../shared/localization/uiText";
 import type { GuiController } from "./controller";
-import type { ComposerText } from "../../../../../shared/conversation/types";
+import type { AgentHub } from '../../../../../shared/cli-gui/useAgentHub';
+import { sessionKey } from '../../../../../shared/cli-gui/threadLinks';
+import type { ComposerText, MessageInput } from "../../../../../shared/conversation/types";
 import { attachmentKey, MAX_ATTACHMENTS, type AttachmentReference } from "../../../../../shared/conversation/attachmentTypes";
 import { validateUploadedFiles } from "../../../../../shared/remote-chat/composerAttachments";
 import { MAX_REPLY_QUOTES, MAX_QUOTE_CHARACTERS, quoteKey, quotedReply, type ReplyQuote } from "../../../../../shared/conversation/replyQuotes";
 import { queuedMessageText } from "../../../../../shared/conversation/queuedMessageDraft";
 import { MAX_CONVERSATION_REFERENCES } from "../../../../../shared/conversation/conversationReferences";
 import { validateChatImages } from '../../../../../shared/remote-chat/attachments';
-import { annotatedFiles, draftImageUrls, mergeDraftReferences, type DraftReference } from './fileImageDraft';
+import { annotatedFiles, draftImageUrls, isFileImage, mergeDraftReferences, readFileImage,
+  type DraftReference } from './fileImageDraft';
 
 import { IMAGE_TYPES, MAX_IMAGES, MAX_IMAGE_BYTES, readImage, type DraftImage } from "./draftImages";
 export { IMAGE_TYPES, MAX_IMAGES, MAX_IMAGE_BYTES, readImage, type DraftImage } from "./draftImages";
@@ -21,7 +24,7 @@ interface Draft extends ComposerText {
 }
 const EMPTY_DRAFT: Draft = { text: "", mentions: [], images: [] };
 
-export function useComposerDraft(key: string, controller: GuiController) {
+export function useComposerDraft(key: string, controller: GuiController, hub?: AgentHub) {
   const submitting = useRef(false);
   const [drafts, setDrafts] = useState<Record<string, Draft>>({});
   const recovered = controller.messageEditor.recoveredDrafts.get(key);
@@ -56,14 +59,17 @@ export function useComposerDraft(key: string, controller: GuiController) {
     update((value) => ({ ...value,
       text: value.text + (value.text && !/\s$/.test(value.text) ? "\n" : "") + text.trim() }));
   };
-  const editQueued = (id: string) => {
-    if (submitting.current) return false;
-    const message = controller.queue.take(key, id);
-    if (!message) return false;
+  const restoreQueued = (message: MessageInput) => {
     const restored: Draft = { ...queuedMessageText(message), attachments: message.attachments,
       images: message.images.map((url, index) => ({ id: randomUUID(),
         name: uiText("client.desktopComposerExtras.image", { value1: index + 1 }), url })) };
     update(() => restored);
+  };
+  const editQueued = (id: string) => {
+    if (submitting.current) return false;
+    const message = controller.queue.take(hub?.codexId ?? key, id);
+    if (!message) return false;
+    restoreQueued(message);
     return true;
   };
   const addQuote = (quote: ReplyQuote) => {
@@ -148,9 +154,18 @@ export function useComposerDraft(key: string, controller: GuiController) {
       [skill.path, { name: skill.name, path: skill.path }])).values()];
     try {
       const images = draftImageUrls(draft.images, draft.attachments);
-      const references = draft.attachments?.filter(item => !item.annotatedUrl);
+      const referenced = draft.attachments?.filter(item => !item.annotatedUrl);
+      const references = hub?.external ? referenced?.filter(item => !isFileImage(item)) : referenced;
+      if (hub?.external) {
+        const files = referenced?.filter(isFileImage) ?? [];
+        try { images.push(...await Promise.all(files.map(file => readFileImage(file.path, 'original')))); }
+        catch (error) { controller.report(error); return; }
+      }
       const text = quotedReply(draft.text, draft.quotes);
-      const accepted = goalMode ? await controller.goals.set({ objective: text, status: "active" })
+      const accepted = hub && (hub.external || hub.attached && !goalMode)
+        ? await hub.send({ text, images, skills, attachments: references, goalMode,
+          access: controller.getSnapshot().settings.access })
+        : goalMode ? await controller.goals.set({ objective: text, status: "active" })
         : references?.length
         ? await controller.send(text, images, skills, references)
         : await controller.send(text, images, skills);
@@ -159,7 +174,9 @@ export function useComposerDraft(key: string, controller: GuiController) {
         onAccepted?.();
       } else {
         const creating = key === "new" || key.startsWith("new:");
-        const selected = creating ? controller.getSnapshot().selected ?? key : key;
+        const origin = hub?.controller.getSnapshot().origin;
+        const created = origin ? sessionKey(origin) : controller.getSnapshot().selected;
+        const selected = creating ? created ?? key : key;
         setDrafts((values) => values[key] !== draft || selected === key || values[selected]
           ? values : { ...values, [key]: EMPTY_DRAFT, [selected]: draft });
       }
@@ -167,5 +184,5 @@ export function useComposerDraft(key: string, controller: GuiController) {
   };
   return { draft, reading, editText, editContent, appendDictation, removeImage, editImage, addImages, paste, pasteKeyDown,
     send, addAttachments, removeAttachment, addAnnotatedImage,
-    addQuote, removeQuote, clearQuotes, editQueued };
+    addQuote, removeQuote, clearQuotes, editQueued, restoreQueued };
 }

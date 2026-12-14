@@ -12,7 +12,7 @@ import type { Skill } from "../../../../../shared/conversation/types";
 import styles from "./ComposerAddMenu.module.less";
 
 export function ComposerAddMenu({ cwd, disabled, active, anchor, onFiles, onGoal, onPlugin, onSkill }: {
-  cwd: string; disabled: boolean; active: boolean; onFiles: () => void; onGoal: () => void;
+  cwd: string; disabled: boolean; active: boolean; onFiles: () => void; onGoal?: () => void;
   anchor: RefObject<HTMLDivElement>;
   onPlugin: (plugin: AttachmentReference) => void;
   onSkill: (skill: Skill) => void;
@@ -41,9 +41,9 @@ export function ComposerAddMenu({ cwd, disabled, active, anchor, onFiles, onGoal
     <button type="button" role="menuitem" className={styles.option} onClick={() => { close(); onFiles(); }}>
       <Paperclip size={19} /><span>{uiText("client.composer.filesAndFolders")}</span>
     </button>
-    <button type="button" role="menuitem" className={styles.option} onClick={() => { close(); onGoal(); }}>
+    {onGoal && <button type="button" role="menuitem" className={styles.option} onClick={() => { close(); onGoal(); }}>
       <Target size={19} /><span>{uiText("client.chat.goal")} <small>{uiText("client.composer.setAGoalToKeepWorkingToward")}</small></span>
-    </button>
+    </button>}
     <ComposerSkillSection catalog={skills}
       onChoose={(skill) => { close(); onSkill(skill); }} />
     <div className={styles.heading}>{uiText("client.chat.plugins")}</div>

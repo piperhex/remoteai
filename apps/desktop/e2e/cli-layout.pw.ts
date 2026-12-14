@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { localBackend, nativeShell } from './cli-gui-support';
+import { draftText, localBackend, nativeShell } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/cli-install-composer-evidence');
 for (const mode of ['local', 'remote', 'web']) {
@@ -29,7 +29,7 @@ for (const mode of ['local', 'remote', 'web']) {
         expect(Math.abs(current!.x - baseline!.x)).toBeLessThan(2);
         expect(Math.abs(current!.y - baseline!.y)).toBeLessThan(2);
         await expect(toolbar.getByRole('button')).toHaveCount(tools);
-        await expect(page.locator('.cli-gui-pane button').filter({ hasText: 'GPT-6' })).toBeVisible();
+        await expect(page.locator('.cli-gui-codex-content button').filter({ hasText: 'GPT-6' })).toBeVisible();
         await page.screenshot({ path: resolve(evidence, `${mode}-${large ? 'dark-narrow' : 'light'}-${engine.split(' ')[0]}-welcome.png`),
           animations: 'disabled' });
       }
@@ -41,13 +41,16 @@ for (const mode of ['local', 'remote', 'web']) {
       else await expect.poll(() => page.evaluate(() => (window as unknown as {
         cliModelRequests: { operation: string }[] }).cliModelRequests
         .filter(request => request.operation === 'modelsRefresh').length)).toBe(1);
-      await page.locator('.cli-gui-pane [data-project-bar] button[aria-haspopup="menu"]').first().click();
+      await page.locator('.cli-gui-codex-content [data-project-bar] button[aria-haspopup="menu"]').first().click();
       await page.getByRole('menuitemradio', { name: 'Remote AI', exact: true }).click();
-      await toolbar.getByRole('button').last().click();
+      const projectBar = page.locator('[data-project-bar]:visible');
+      await expect(projectBar.getByRole('button', { name: '打开 Git', exact: true })).toBeEnabled();
+      await expect(projectBar.getByRole('button', { name: '文件浏览', exact: true })).toBeEnabled();
+      await toolbar.getByRole('button', { name: '查看文件更改', exact: true }).click();
       const panel = page.locator('[data-details-panel]:visible');
       await expect(panel).toBeVisible();
-      await expect(panel.getByRole('button', { name: 'Git', exact: true })).toBeEnabled();
-      await expect(panel.getByRole('button', { name: '文件浏览', exact: true })).toBeEnabled();
+      await expect(panel.getByRole('radio', { name: '工作区修改', exact: true })).toBeChecked();
+      await expect(panel.getByRole('button', { name: '刷新 Git', exact: true })).toBeEnabled();
       await page.screenshot({ path: resolve(evidence, `${mode}-${large ? 'dark-narrow' : 'light'}-tools.png`),
         animations: 'disabled' });
       expect(errors).toEqual([]);
@@ -68,10 +71,10 @@ for (const mode of ['local', 'remote', 'web']) {
       for (const engine of ['Claude GUI', 'Gemini GUI']) {
         await selector.click();
         await page.getByRole('menuitem', { name: engine, exact: true }).click();
-        const pane = page.locator('.cli-gui-pane');
+        const pane = page.locator('.cli-gui-codex-content');
         const setup = pane.locator('.cli-gui-setup');
         await expect(setup.getByRole('button', { name: '一键安装', exact: true })).toBeVisible();
-        const input = pane.getByRole('textbox', { name: '消息', exact: true });
+        const input = pane.getByRole('textbox', { name: /^(聊天)?消息$/ });
         await expect(input).toBeVisible();
         await expect(input).toBeEditable();
         await input.fill(`${engine} 安装期间保留的草稿`);
@@ -87,13 +90,13 @@ for (const mode of ['local', 'remote', 'web']) {
         await setup.getByRole('button', { name: '一键安装', exact: true }).click();
         await expect(setup.getByRole('status')).toBeVisible();
         await expect(input).toBeVisible();
-        await expect(input).toHaveValue(`${engine} 安装期间保留的草稿`);
+        await expect.poll(() => draftText(input)).toBe(`${engine} 安装期间保留的草稿`);
         expect(await selector.evaluate(typography)).toEqual(originalTypography);
         await page.screenshot({ path: resolve(evidence,
           `${mode}-${large ? 'dark-narrow' : 'light'}-${engine.split(' ')[0]}-installing-composer.png`),
           animations: 'disabled' });
         await expect(setup).not.toBeVisible({ timeout: 10_000 });
-        await expect(input).toHaveValue(`${engine} 安装期间保留的草稿`);
+        await expect.poll(() => draftText(input)).toBe(`${engine} 安装期间保留的草稿`);
         expect(await selector.evaluate(typography)).toEqual(originalTypography);
       }
     });
@@ -103,7 +106,7 @@ for (const mode of ['local', 'remote', 'web']) {
 for (const mode of ['local', 'remote']) {
   test(`${mode}: keeps the selected wallpaper and composer surface`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 980 });
-    if (mode === 'local') await nativeShell(page);
+    await nativeShell(page);
     await localBackend(page);
     await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&native&skin`);
     const skin = page.locator('[data-dream-skin=true]');
@@ -114,9 +117,9 @@ for (const mode of ['local', 'remote']) {
     const baseline = await composer.evaluate(node => getComputedStyle(node).backgroundColor);
     await page.locator('.cli-gui-engine:visible').click();
     await page.getByRole('menuitem', { name: 'Claude GUI', exact: true }).click();
-    await expect(page.getByRole('textbox', { name: '消息', exact: true })).toBeVisible();
+    await expect(page.getByRole('textbox', { name: /^(聊天)?消息$/ })).toBeVisible();
     expect(await skin.evaluate(node => getComputedStyle(node).backgroundImage)).toBe(style);
-    expect(await page.locator('.cli-gui-pane textarea').evaluate(node =>
+    expect(await page.getByRole('textbox', { name: /^(聊天)?消息$/ }).evaluate(node =>
       getComputedStyle(node.closest('[class*="composer_"], .chat-composer')!).backgroundColor)).toBe(baseline);
     await page.screenshot({ path: resolve(evidence, `${mode}-wallpaper-claude.png`), animations: 'disabled' });
   });

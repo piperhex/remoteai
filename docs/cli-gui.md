@@ -1,46 +1,64 @@
-# Claude GUI and Gemini GUI
+# Agent Hub conversations with Codex, Claude and Gemini
 
-The desktop composer footer selects the CLI for a new conversation. Existing conversations retain their original
-engine. The selector displays that engine's installed CLI version on the selected computer; the Paseo runtime
-version is never displayed as the CLI version. Codex's service status remains available beside its selector.
+The CLI selector changes who answers the next message in the open conversation. Use the composer footer on
+desktop or the CLI row below the account in mobile chat settings. Choosing an engine keeps the current editor,
+draft, attachments, quotes, project, visible history and original sidebar entry. It does not start a session or
+send conversation data. Sending the next message creates a backing session only if that CLI has not participated
+before. Switching back resumes its existing session. A new conversation starts a separate history.
 
-Desktop local, desktop remote and Web reuse the existing conversation renderer, model picker,
-project picker, approval styles and composer layout. Each engine
-supports text messages, streamed timelines, tool details, permission choices, questions, older history and
-archiving. Archived conversations remain readable. This integration lists conversations created by Remote AI;
-it does not import unrelated native CLI or Paseo sessions.
+Each host uses its existing Codex messages, composer, model picker, project controls, history navigation,
+file change views and queue. Claude and Gemini supply their own models, permission modes, tool results,
+approvals, questions and installation actions. The selector displays the installed CLI version on the selected
+computer. Codex's service status stays beside its selector. If a provider does not report usage, its metrics
+are shown as unavailable. Archived conversations are read-only.
 
-Native Android/iOS exposes the CLI picker in chat settings, immediately below the account row. It runs the selected
-CLI on the connected computer through the same authenticated transport. Native uses its own sheets, model settings, project picker
-and message renderer, including approval questions, stop, older messages, search and long-press archive actions.
-The account picker scopes changes to the selected CLI. Drafts remain separate between engines and conversations.
-Mobile Web uses the same settings placement and omits desktop usage metrics from the compact composer.
-Both mobile hosts share the settings sheet's spacing and 88% maximum height. Mobile Web shows the device and
-connection status below the conversation title, with device selection and connection checks available there.
-Codex, Claude and Gemini reuse the compact settings fields, nested model picker and project selector on mobile.
-Permission labels retain each CLI's meaning and existing conversations keep their project and permission locks.
-CLI runtimes that do not expose usage metrics show unknown values instead of another engine's statistics.
+## Switching and history
+
+- Complete or stop a running turn, resolve any pending approval, and clear pending messages before switching.
+  This keeps replies, permissions and follow-ups on their intended provider. A host without the
+  `threadSwitchV1` capability retains its original engine for existing conversations.
+- A visible conversation has one original entry. The host records the provider IDs and boundaries between
+  turns in `thread-links-v1.json` inside the private CLI runtime. It checks the previous revision before
+  adding a switch. Entries from other native CLI or Paseo sessions are never imported.
+- Codex turns retain their IDs. Claude and Gemini turns are positioned by user-message ordinal because
+  native replay can change event sequence numbers. Each provider keeps its own history cursor and tool IDs.
+  The running list and sidebar navigate to the original conversation even when a different CLI is replying.
+- On a handoff, the destination receives the public turns it missed since its last contribution. The context
+  uses the existing hidden conversation envelope. It includes user text, final replies, plans and paths of
+  completed edits. It omits private reasoning, raw tool output, approval details, other hidden context and
+  attachment bytes. It uses the loaded history, starting with the most recent messages, up to 48 messages,
+  6,000 characters per message and 30,000 characters for the serialized envelope. Omitted history is marked
+  as truncated. Reattach a file or image when the destination needs its original contents.
+- File and folder mentions use paths on the selected computer. With `fileAttachmentsV1`, uploaded files
+  follow the same host transfer limits and attachment directory as Codex. Skill documents can be referenced
+  as files. With `conversationReferencesV1`, the host retrieves recent public messages of explicitly
+  selected Codex conversations without resuming them. The transcript retains the reference label.
+  Provider-specific references that cannot be represented are rejected with the draft intact.
+- On hosts with `queueV1`, follow-ups to Claude and Gemini wait on the computer for an idle session.
+  They can be reordered, edited or removed. The worker stores a claim before dispatch and pauses after a
+  failed delivery, stop or worker restart. Check the transcript before explicitly resuming a paused queue.
+  Live steering remains specific to providers that support it.
 
 ## Setup
 
 Choose the account or third-party provider in the existing GUI account picker, select a CLI in the desktop composer
 footer or mobile chat settings, then click Install. The application installs the vendor's official npm package
 and verifies its executable version. It also prepares the private conversation runtime and npm automatically. Existing
-system installations remain usable. The documentation links still point directly to:
+system installations remain usable. The installation links open the official guides.
 
 - Claude Code: https://code.claude.com/docs/en/setup#install-claude-code
 - Gemini CLI: https://geminicli.com/docs/get-started/installation/
 
-The install/update button performs installation; the adjacent external-link icon opens the vendor guide.
+The install/update button performs installation. The adjacent external-link icon opens the vendor guide.
 Packages come from registry.npmjs.org in an application-owned directory. The npm bootstrap archive is checked
-against its published SHA-512 integrity before safe extraction. Windows uses the app's bundled Node runtime;
-other systems need Node.js 22 or newer. Version discovery prefers the managed installation, then PATH.
+against its published SHA-512 integrity before safe extraction. Windows uses the app's bundled Node runtime.
+Other systems need Node.js 22 or newer. Version discovery prefers the managed installation, then PATH.
 
 Installation includes the exact `@getpaseo/server@0.15.4` release in the application's data
 directory. Its configuration, conversation state and logs are isolated from the user's Paseo home. A private
 loopback daemon with a random password runs inside the Node worker; public relay, web UI, MCP injection and
-Paseo plugins and speech features are disabled. CLI homes are private; users do not need separate Anthropic
-or Google login sessions. Existing CLI authentication files are not modified.
+Paseo plugins and speech features are disabled. CLI homes are private. The account bridge does not require
+separate Anthropic or Google login sessions. Existing CLI authentication files are not modified.
 
 ## Accounts and models
 
@@ -58,14 +76,14 @@ actual selected model and reasoning setting, and survives worker restarts.
 
 - `apps/desktop/cli-gui` owns the public Paseo SDK adapter and JSONL worker.
 - `apps/desktop/src-tauri/src/cli_gui` validates requests and manages the worker asynchronously.
-- `shared/cli-gui` owns normalized contracts, state and UI.
+- `shared/cli-gui` owns the provider contracts, session links, timeline projection and CLI-specific controls.
 - Remote requests reuse the authenticated chat transport's `cliGui` operation and existing event stream.
 
 Every operation verifies the conversation's provider and Remote AI ownership. Approval responses must match
 both a currently pending request and its exact provider action ID. Messages use client-generated IDs. Drafts
 are separate for each conversation, and stale history responses cannot replace a newer selection.
 
-The pinned public SDK exposes interruption through `agent.reload()`: Stop interrupts the current turn and
+The pinned public SDK exposes interruption through `agent.reload()`. Stop interrupts the current turn and
 reopens the same native session with its history. There is no private SDK import. Runtime upgrades must verify
 this behavior, the provider configuration schema and the projected-history cursor contract.
 
@@ -74,20 +92,24 @@ this behavior, the provider configuration schema and the projected-history curso
 Run the desktop build, `cli-gui/*.test.ts` using the desktop Vitest config, and `cli_gui` Rust tests plus Clippy.
 `apps/desktop/scripts/test-cli-gui-accounts.mjs` installs and runs the official Claude and Gemini executables
 in `.codex-tmp/cli-gui-accounts` against a controlled account-proxy fixture. It verifies model selection and
-real CLI replies without making paid model requests. Rust HTTP tests separately verify the shared GUI
+real CLI replies without making paid model requests. Pass a local Codex executable as the first argument
+to run all six changes of provider through the production Agent Hub controller and real CLI processes.
+The test starts an isolated Codex home with a local Responses server, checks that each model request contains
+the previous message, then verifies the ordered transcript after a cold restart. Rust HTTP tests verify the shared GUI
 provider route and credential isolation. `test-cli-gui-acp.mjs` exercises the real daemon against a deterministic ACP executable, including
 permission round trips, restart history, interruption and archived history. Run it directly with
-`node apps/desktop/scripts/test-cli-gui-acp.mjs`: it builds its own host and npm progress helper, installs
+`node apps/desktop/scripts/test-cli-gui-acp.mjs`. It builds its own host and npm progress helper, installs
 the pinned runtime in a new temporary directory, then repeats the scenario using that installation's cache.
-No previous smoke run or readiness marker is required. Each pass has a deadline; the test cleans its own
+No previous smoke run or readiness marker is required. Each pass has a deadline. The test cleans its own
 processes and temporary directory without touching other smoke caches. Process failure and timeout coverage
 runs with `node --test apps/desktop/scripts/cli-gui-acp-process.test.mjs`.
 
-`apps/desktop/e2e/cli-gui.pw.ts` exercises the production local/remote/Web UI with controlled transport fixtures.
+The suite in `apps/desktop/e2e/cli-*.pw.ts` exercises the production local/remote/Web UI with controlled transport fixtures.
 It covers per-conversation selection, distinct versions, exact approval choices, history, one-click installation,
 official documentation links, language switching, light/dark themes, 14/20 px font preferences and wide/narrow
-desktop windows. Screenshots are written to `.codex-tmp/cli-gui-account-evidence`. Actual paid account/model
-responses are not established by the deterministic proxy fixtures.
+desktop windows. The switch tests assert editor identity, all six directions, queue edits, failed first sends
+and reopening the original conversation. Screenshots are written to `.codex-tmp/agenthub-unified/screens`.
+The deterministic proxy fixtures do not exercise paid accounts.
 
 For Native, run `npm run check`, `npm test`, `npm run check:i18n`, `npm run export:android` and
 `npm run export:ios` inside `apps/native`. Build the isolated Android visual fixture from its `android/` directory:
@@ -98,9 +120,9 @@ $env:ANDROID_SERIAL = 'emulator-5554'
 node ../scripts/test-cli-gui-android.mjs
 ```
 
-The fixture uses the production native CLI components and a deterministic remote transport. Set
+The fixture uses the production native Codex conversation and a deterministic remote transport. Set
 `CLI_UI_SETTINGS_ONLY=1` for a focused visual check of the settings sheets. The full run covers light
-and dark themes at system font scales 1.0 and 1.3; physical Android and iOS visual checks remain separate.
+and dark themes at system font scales 1.0 and 1.3. Physical Android and iOS visual checks remain separate.
 Mobile Web coverage runs from the parent with `npx playwright test --config scripts/playwright.native-cli-web.config.mts
 --tsconfig scripts/tsconfig.native-cli-web.json`. Evidence goes to `apps/native/.codex-tmp/cli-gui-evidence`
 and `.codex-tmp/native-cli-evidence` respectively. These checks do not run paid models or publish an app release.

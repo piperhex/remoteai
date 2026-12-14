@@ -31,48 +31,39 @@ function setup(intercept?: (request: CliRequest) => Promise<unknown> | undefined
 }
 
 describe('per-conversation CLI state', () => {
-  it('keeps empty-project, project and existing drafts separate for each engine', async () => {
-    const { controller } = setup();
+  const host = { create: vi.fn(), send: vi.fn() };
+  it('keeps model and permission choices on unsent switches within the same project', async () => {
+    const { controller, calls } = setup(input => input.action === 'catalog'
+      ? Promise.resolve({ status: 'ready', models: [{ id: 'test' }, { id: 'other' }],
+        modes: [{ id: 'default' }, { id: 'plan' }] }) : undefined);
     await controller.refresh();
-    for (const engine of ['claude', 'gemini'] as const) {
-      controller.newConversation(); controller.chooseEngine(engine);
-      for (const cwd of ['', '/project-a', '/project-b']) {
-        controller.newConversation(cwd);
-        expect(controller.getSnapshot().draft).toBe('');
-        controller.edit(`${engine} ${cwd}`);
-      }
-      controller.open(conversation('existing', engine)); controller.edit(`${engine} existing`);
-      controller.newConversation('/project-a');
-      expect(controller.getSnapshot().draft).toBe(`${engine} /project-a`);
-      controller.patch({ cwd: '' });
-      expect(controller.getSnapshot().draft).toBe(`${engine} `);
-      controller.newConversation('/project-b');
-      expect(controller.getSnapshot().draft).toBe(`${engine} /project-b`);
-      controller.open(conversation('existing', engine));
-      expect(controller.getSnapshot().draft).toBe(`${engine} existing`);
-    }
-    await controller.refresh();
+    controller.chooseEngine('claude'); await controller.loadCatalog();
+    controller.patch({ mode: 'plan', model: 'other' });
+    controller.chooseEngine('gemini'); await controller.loadCatalog();
+    expect(controller.getSnapshot()).toMatchObject({ mode: 'default', model: 'test' });
+    controller.chooseEngine('codex'); controller.chooseEngine('claude'); await controller.loadCatalog();
+    expect(controller.getSnapshot()).toMatchObject({ mode: 'plan', model: 'other' });
+    expect(calls.some(call => call.action === 'create')).toBe(false);
+    controller.newConversation('/another'); await controller.loadCatalog();
+    expect(controller.getSnapshot()).toMatchObject({ mode: 'default', model: 'test' });
   });
 
   it.each(['claude', 'gemini'] as const)('sends %s projectless drafts with the original permission ID', async engine => {
     const { controller, calls } = setup();
     await controller.refresh();
-    controller.patch({ engine, model: 'test', cwd: '', mode: 'plan', draft: 'A general question' });
+    controller.patch({ engine, model: 'test', cwd: '', mode: 'plan' });
     await controller.loadCatalog();
     controller.patch({ mode: 'plan' });
-    await controller.send();
+    await controller.submit({ text: 'A general question', access: 'read-only' }, host);
     expect(calls).toContainEqual(expect.objectContaining({ engine, action: 'create', cwd: '', mode: 'plan' }));
     expect(calls).toContainEqual(expect.objectContaining({ engine, action: 'send', text: 'A general question' }));
   });
 
-  it('keeps drafts and versions separate and locks existing conversations', async () => {
+  it('keeps old servers working and does not offer a handoff they cannot persist', async () => {
     const { controller } = setup();
     await controller.refresh();
-    controller.chooseEngine('claude'); controller.edit('Claude draft');
-    controller.chooseEngine('gemini'); controller.edit('Gemini draft');
-    controller.chooseEngine('claude');
-    expect(controller.getSnapshot().draft).toBe('Claude draft');
     controller.open(conversation('existing'));
+    await vi.waitFor(() => expect(controller.getSnapshot().loading).toBe(false));
     controller.chooseEngine('gemini');
     expect(controller.getSnapshot().engine).toBe('claude');
     expect(controller.getSnapshot().runtime.gemini?.cliVersion).toBe('0.25.2');
@@ -94,9 +85,9 @@ describe('per-conversation CLI state', () => {
     const created = deferred<CliSession>();
     const { controller, calls } = setup(input => input.action === 'create' ? created.promise : undefined);
     await controller.refresh();
-    controller.chooseEngine('claude'); controller.patch({ cwd: '/project', model: 'test' }); controller.edit('hello');
+    controller.chooseEngine('claude'); controller.patch({ cwd: '/project', model: 'test' });
     await controller.loadCatalog();
-    const sending = controller.send();
+    const sending = controller.submit({ text: 'hello', access: 'read-only' }, host);
     controller.showCodex();
     created.resolve(conversation('created'));
     await sending;
@@ -108,10 +99,10 @@ describe('per-conversation CLI state', () => {
   it('preserves failed messages and forwards exact permission choices to their owner', async () => {
     const { controller, calls } = setup(input => input.action === 'send'
       ? Promise.reject(new Error('client.cliGui.connectionFailed')) : undefined);
-    controller.open(conversation('existing', 'gemini')); controller.edit('retry me');
+    controller.open(conversation('existing', 'gemini'));
     await vi.waitFor(() => expect(controller.getSnapshot().catalog?.status).toBe('ready'));
-    await controller.send();
-    expect(controller.getSnapshot().draft).toBe('retry me');
+    expect(await controller.submit({ text: 'retry me', access: 'read-only' }, host)).toBe(false);
+    expect(controller.getSnapshot().error).toBe('client.cliGui.connectionFailed');
     await controller.act({ engine: 'gemini', action: 'approve', id: 'existing',
       permissionId: 'pending-1', actionId: 'allow_once:42' });
     expect(calls.at(-1)?.engine).toBeDefined();
@@ -124,8 +115,7 @@ describe('per-conversation CLI state', () => {
     controller.filter(true);
     await vi.waitFor(() => expect(calls.some(input => input.action === 'list' && input.archived)).toBe(true));
     controller.open({ ...conversation('archived'), archived: true });
-    controller.edit('do not send');
-    await controller.send();
+    expect(await controller.submit({ text: 'do not send', access: 'read-only' }, host)).toBe(false);
     expect(calls.some(input => input.action === 'send')).toBe(false);
   });
 

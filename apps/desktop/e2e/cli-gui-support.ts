@@ -1,7 +1,10 @@
-import type { Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import type { Thread } from '../../../shared/conversation/types';
 import { runningFixtureMetrics } from './running-conversations-fixture';
+
+export const draftText = (input: Locator) => input.evaluate(node =>
+  node instanceof HTMLTextAreaElement ? node.value : node.textContent ?? '');
 
 export async function localBackend(page: Page, ready = true,
   options: { codexReady?: boolean; manualInstall?: boolean; threads?: Thread[] } = {}) {
@@ -23,6 +26,9 @@ export async function localBackend(page: Page, ready = true,
     if (command === 'codex_gui_cli_status') result = { version: (options.codexReady ?? ready) ? '0.150.0' : null };
     if (command === 'codex_gui_connect') result = [];
     if (command === 'codex_gui_git') result = cliGitStatus(args.request.cwd);
+    if (command === 'codex_gui_git_tool' && args.request.operation === 'changes') {
+      result = { root: args.request.cwd, branch: 'main', head: null, files: [] };
+    }
     if (command === 'codex_gui_queue_read') result = { revision: 0, threads: {} };
     if (command === 'codex_gui_queue_save') result = args.snapshot;
     if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: events.length },
@@ -31,9 +37,11 @@ export async function localBackend(page: Page, ready = true,
     if (command === 'codex_gui_request') {
       let data: unknown = { data: [], nextCursor: null };
       if (args.request.operation === 'list') data = {
-        data: options.threads ? (args.request.archived ? [] : options.threads) : [sidebarCodexThread], nextCursor: null };
-      if (['read', 'resume'].includes(args.request.operation)) data = {
-        thread: options.threads?.find(thread => thread.id === args.request.threadId) ?? sidebarCodexThread };
+        data: options.threads ? (args.request.archived ? [] : options.threads) : fixture.codexThreads,
+        nextCursor: null };
+      if (['read', 'resume', 'start', 'send'].includes(args.request.operation)) data = options.threads ? {
+        thread: options.threads.find(thread => thread.id === args.request.threadId) ?? sidebarCodexThread }
+        : fixture.codex(args.request);
       if (args.request.operation === 'models') {
         modelRequests.push(args.request);
         data = { data: fixture.models(), nextCursor: null };

@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { CliController } from '../../../shared/cli-gui/controller';
 import type { CliCatalog, CliRequest, CliSession, CliTransport } from '../../../shared/cli-gui/types';
 
+const host = { create: vi.fn(), send: vi.fn() };
 const nativeCatalog: CliCatalog = { status: 'ready', models: [{ id: 'sonnet', label: 'Sonnet' }], modes: [] };
 const session: CliSession = { id: 'native-old', engine: 'claude', model: 'old-sonnet', title: 'Old', cwd: '',
   status: 'idle', archived: false, permissions: [], updatedAt: '2026-11-11' };
@@ -13,8 +14,9 @@ function setup(catalog: (request: CliRequest) => Promise<CliCatalog> = async () 
     if (input.action === 'status') return { status: 'ready', version: 'test' } as T;
     if (input.action === 'list') return [] as T;
     if (input.action === 'catalog') return await catalog(input) as T;
-    if (input.action === 'read') return { session, entries: [], hasOlder: false } as T;
-    if (input.action === 'create') return { ...session, id: 'created', model: input.model } as T;
+    if (input.action === 'read') return { session: { ...session, id: input.id, engine: input.engine },
+      entries: [], hasOlder: false } as T;
+    if (input.action === 'create') return { ...session, engine: input.engine, id: 'created', model: input.model } as T;
     return {} as T;
   };
   const controller = new CliController({ request, subscribe: () => () => {},
@@ -26,7 +28,7 @@ it('sends a native Claude draft with its own model and no invented reasoning par
   const { controller, calls } = setup();
   await controller.refresh(); controller.chooseEngine('claude');
   await vi.waitFor(() => expect(controller.getSnapshot().model).toBe('sonnet'));
-  controller.edit('Hello'); await controller.send();
+  await controller.submit({ text: 'Hello', access: 'read-only' }, host);
   expect(calls).toContainEqual(expect.objectContaining({ action: 'create', model: 'sonnet', effort: undefined }));
   expect(calls).toContainEqual(expect.objectContaining({ action: 'send', model: 'sonnet', effort: undefined }));
 });
@@ -40,11 +42,11 @@ it('preserves a fixed old model when the account changes and rejects a missing s
   changeAccount();
   await vi.waitFor(() => expect(controller.getSnapshot().catalog?.models[0].id).toBe(session.model));
   expect(controller.getSnapshot().model).toBe(session.model);
-  controller.edit('Continue'); await controller.send();
+  await controller.submit({ text: 'Continue', access: 'read-only' }, host);
   expect(calls).toContainEqual(expect.objectContaining({ action: 'send', model: session.model }));
-  fixed = false; await controller.loadCatalog(); controller.edit('Unavailable');
+  fixed = false; await controller.loadCatalog();
   const sent = calls.filter(call => call.action === 'send').length;
-  await controller.send();
+  await controller.submit({ text: 'Unavailable', access: 'read-only' }, host);
   expect(controller.getSnapshot().model).toBe(session.model);
   expect(calls.filter(call => call.action === 'send')).toHaveLength(sent);
   stop();
@@ -55,9 +57,10 @@ it('blocks sends while loading and discards a late catalog from another CLI', as
   const pending = new Promise<CliCatalog>(resolve => { release = resolve; });
   const gemini: CliCatalog = { ...nativeCatalog, models: [{ id: 'gemini', label: 'Gemini', defaultEffort: 'none' }] };
   const { controller, calls } = setup(request => request.engine === 'claude' ? pending : Promise.resolve(gemini));
-  await controller.refresh(); controller.chooseEngine('claude'); controller.edit('Wait');
+  await controller.refresh(); controller.chooseEngine('claude');
   await vi.waitFor(() => expect(calls.some(call => call.action === 'catalog')).toBe(true));
-  await controller.send(); expect(calls.some(call => call.action === 'create')).toBe(false);
+  await controller.submit({ text: 'Wait', access: 'read-only' }, host);
+  expect(calls.some(call => call.action === 'create')).toBe(false);
   controller.chooseEngine('gemini');
   await vi.waitFor(() => expect(controller.getSnapshot().model).toBe('gemini'));
   release(nativeCatalog); await Promise.resolve();
@@ -70,8 +73,8 @@ it('keeps invalid reasoning choices visible but blocks sending them', async () =
   const { controller, calls } = setup(async () => catalog);
   await controller.refresh(); controller.chooseEngine('gemini');
   await vi.waitFor(() => expect(controller.getSnapshot().model).toBe('gpt-6'));
-  controller.patch({ effort: 'ultra', draft: 'Hello' }); await controller.send();
+  controller.patch({ effort: 'ultra' }); await controller.submit({ text: 'Hello', access: 'read-only' }, host);
   expect(calls.some(call => call.action === 'send')).toBe(false);
-  controller.patch({ effort: 'low' }); await controller.send();
+  controller.patch({ effort: 'low' }); await controller.submit({ text: 'Hello', access: 'read-only' }, host);
   expect(calls).toContainEqual(expect.objectContaining({ action: 'send', model: 'gpt-6', effort: 'low' }));
 });

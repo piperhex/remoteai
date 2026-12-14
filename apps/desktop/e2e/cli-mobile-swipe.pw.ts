@@ -10,12 +10,22 @@ test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true
 
 async function swipe(page: Page, right: boolean) {
   const session = await page.context().newCDPSession(page);
-  const start = right ? 90 : 290;
+  const start = right ? 150 : 290;
+  const y = await page.evaluate(start => {
+    const surface = document.querySelector('.chat-drawer') ?? document.querySelector('.chat-message-region');
+    const rect = surface!.getBoundingClientRect();
+    for (const percent of [0.5, 0.35, 0.65, 0.25, 0.75]) {
+      const y = Math.floor(rect.top + rect.height * percent);
+      const target = document.elementFromPoint(start, y);
+      if (target && surface!.contains(target) && !target.closest('button, input, a, textarea, [role=menu]')) return y;
+    }
+    return Math.floor(rect.top + rect.height / 2);
+  }, start);
   try {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y: 330 }] });
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: start, y }] });
     for (const distance of [30, 60, 100, 170]) {
       await session.send('Input.dispatchTouchEvent', { type: 'touchMove',
-        touchPoints: [{ x: start + (right ? distance : -distance), y: 330 }] });
+        touchPoints: [{ x: start + (right ? distance : -distance), y }] });
     }
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } finally { await session.detach(); }
@@ -48,11 +58,13 @@ for (const engine of ['claude', 'gemini'] as const) {
       await page.getByRole('button', { name: /聊天设置/ }).click();
       await page.getByRole('button', { name: '选择 CLI', exact: true }).click();
       await page.getByRole('radio', { name: engine === 'claude' ? 'Claude GUI' : 'Gemini GUI', exact: true }).click();
-      const input = page.locator('.cli-gui-pane textarea');
+      await expect(page.locator('.adm-popup:visible')).toHaveCount(0);
+      await expect(page.locator('.cli-gui-setup')).toHaveCount(0);
+      const input = page.locator('.cli-gui-codex-content textarea');
       await expect(input).toBeVisible();
       await navigate(page, `${label}-empty`);
       await input.fill('检查项目');
-      await page.locator('.cli-gui-pane').getByRole('button', { name: '发送消息', exact: true }).click();
+      await page.locator('.cli-gui-codex-content').getByRole('button', { name: '发送消息', exact: true }).click();
       await expect(input).toHaveValue('');
       await expect(page.getByText('检查项目', { exact: true })).toBeVisible();
       await page.screenshot({ path: resolve(evidence, `${label}-sent-cleared.png`) });
@@ -63,11 +75,12 @@ for (const engine of ['claude', 'gemini'] as const) {
         const fixture = (window as unknown as { cliFixture: ReturnType<typeof createCliGuiFixture> }).cliFixture;
         const seen: string[] = [];
         const observer = new MutationObserver(() => {
-          const text = document.querySelector('.cli-gui-pane .chat-message-region')?.textContent ?? '';
+          const text = document.querySelector('.cli-gui-codex-content .chat-message-region')?.textContent ?? '';
           const match = text.match(/Stream step \d+/)?.[0];
           if (match && seen.at(-1) !== match) seen.push(match);
         });
-        observer.observe(document.querySelector('.cli-gui-pane')!, { childList: true, characterData: true, subtree: true });
+        observer.observe(document.querySelector('.cli-gui-codex-content')!, {
+          childList: true, characterData: true, subtree: true });
         for (let index = 1; index <= 8; index++) {
           fixture.setHistory(engine, [{ id: 'user', first: 1, last: 1, role: 'user', text: 'Stream test' },
             { id: 'reply', first: 2, last: index + 2, role: 'assistant', text: `Stream step ${index}` }],

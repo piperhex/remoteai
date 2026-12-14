@@ -390,10 +390,24 @@ export class GuiController {
   send = (text: string, images: string[], skills: SkillReference[] = [], attachments: AttachmentReference[] = []) =>
     this.sendInput({ text, images, skills, attachments });
 
+  createHubThread = async (cwd: string) => {
+    const { settings, selected } = this.state;
+    const generation = this.selectionGeneration;
+    const { thread } = await guiApi.request<{ thread: Thread }>({ operation: 'start', cwd: cwd || undefined,
+      access: settings.access, model: settings.model || undefined });
+    if (generation === this.selectionGeneration && selected === this.state.selected) {
+      this.acceptSentThread(thread, { settings, selected, startedAtMs: Date.now() });
+      this.patch({ pendingRequest: undefined });
+    }
+    return thread;
+  };
+
+  sendHandoff = (input: MessageInput, context: string) => this.sendInput(input, context);
+
   continueInterrupted = (continueTurnId: string) =>
     this.sendInput({ text: CONTINUE_MESSAGE, images: [], skills: [], continueTurnId });
 
-  private sendInput = async (input: MessageInput) => {
+  private sendInput = async (input: MessageInput, context?: string) => {
     const { text, images, skills, attachments = [] } = input;
     const { selected, settings, conversations } = this.state;
     const projectOverride = selected ? this.state.projectOverrides[selected] : undefined;
@@ -404,6 +418,8 @@ export class GuiController {
       || this.state.connection !== "ready" || this.state.archived
       || (!text.trim() && !images.length && !skills.length && !attachments.length)) return false;
     const queueEnabled = isMessageQueueEnabled();
+    if (context && (!selected || conversations[selected]?.activeTurn
+      || this.state.queued[selected]?.length)) return false;
     if (input.continueTurnId && (!selected || conversations[selected]?.activeTurn
       || conversations[selected]?.turns.at(-1)?.id !== input.continueTurnId)) return false;
     if (!queueEnabled && selected && conversations[selected]?.activeTurn) {
@@ -436,8 +452,9 @@ export class GuiController {
       // Loaded threads can ignore resume overrides; apply project and access settings to each new turn.
       const inputs = await continuationInputs(thread.id, this.state.conversations[thread.id]?.turns.at(-1), input);
       if (!currentCatalog()) return false;
+      const payload = context ? [{ ...input, text: input.text + '\n' + context }] : inputs;
       const { turn } = await startWithInputs({ threadId: thread.id, model: settings.model || undefined,
-        effort: settings.effort || undefined, cwd: projectOverride, access: settings.access }, inputs);
+        effort: settings.effort || undefined, cwd: projectOverride, access: settings.access }, payload);
       // Completion can arrive before the request promise resolves. Never resurrect a completed turn.
       this.acceptSentTurn(thread.id, turn, inputs);
       void this.titles.generate(thread, inputs.map(message => message.text).join('\n'));

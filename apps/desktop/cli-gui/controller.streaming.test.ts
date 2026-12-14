@@ -98,10 +98,10 @@ it('keeps existing messages visible while a follow-up is sent', async () => {
   const test = await setup('gemini');
   const histories: (CliHistory | null)[] = [];
   test.controller.subscribe(() => histories.push(test.controller.getSnapshot().history));
-  test.controller.edit('Follow-up');
-  await test.controller.send();
+  expect(await test.controller.submit({ text: 'Follow-up', access: 'read-only' },
+    { create: vi.fn(), send: vi.fn() })).toBe(true);
   expect(histories.length).toBeGreaterThan(0);
   expect(histories.every(Boolean)).toBe(true);
-  expect(test.controller.getSnapshot().draft).toBe('');
+  expect(test.calls).toContainEqual(expect.objectContaining({ action: 'send', text: 'Follow-up' }));
   test.stop();
 });

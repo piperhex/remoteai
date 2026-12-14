@@ -25,10 +25,10 @@ import { ConversationImageGallery } from '../../../../../shared/chat/ImageGaller
 
 const EMPTY_TURNS: Turn[] = [];
 
-export function Messages({ value, selected, active = true, footer, pendingRequest, onQuote,
+export function Messages({ value, selected, active = true, footer, welcome, pendingRequest, onQuote,
   onEdit, onDelete, editDisabled, editCwd, onFork, forkDisabled, retry, onCancelRetry, onLoadOlder,
   canUndoChanges = true, onShowLatest, positions }: {
-  value?: Conversation; selected: string | null; active?: boolean; footer?: ReactNode;
+  value?: Conversation; selected: string | null; active?: boolean; footer?: ReactNode; welcome?: ReactNode;
   pendingRequest?: PendingRequest;
   onQuote?: (quote: ReplyQuote) => boolean;
   onEdit?: EditMessage; editDisabled?: boolean; editCwd?: string;
@@ -63,11 +63,11 @@ export function Messages({ value, selected, active = true, footer, pendingReques
       onWheel={history.onWheel} onScroll={onScroll}>
       <div ref={content} className={styles.messageScrollBody}>
         <div className={styles.messageContent}>
-          {!selected && <div className={styles.welcome}>
+          {!selected && (welcome ?? <div className={styles.welcome}>
             <div className={styles.welcomeIcon}><Terminal size={28} /></div>
             <h1>{uiText("client.chat.whatShallWeWorkOn")}</h1><p>{uiText("client.chat.askAQuestionOrChooseAProjectToGetStarted")}</p>
             <div className={styles.suggestions}><span>{uiText("client.chat.understandCode")}</span><span>{uiText("client.chat.buildAFeature")}</span><span>{uiText("client.chat.troubleshoot")}</span></div>
-          </div>}
+          </div>)}
           {selected && !value && <div className={styles.listEmpty}><Spin /><p>{uiText("client.conversation.loadingConversation")}</p></div>}
           {history.hasMore && <div className={styles.historyLoader}>
             {history.loading ? <span role="status"><Spin size="small" />{uiText("client.conversation.loadingEarlierMessages")}</span>

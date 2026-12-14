@@ -1,3 +1,4 @@
+import type { AttachmentReference } from '../../../shared/conversation/attachmentTypes';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -7,7 +8,7 @@ import { MAX_CHAT_IMAGE_CHARS } from '../../../shared/remote-chat/attachments';
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 const SOURCE_PREFIX = 'chat-image://';
 const MAX_ENCODED_BYTES = Math.ceil(MAX_IMAGE_BYTES / 3) * 4;
-interface MessageImages { images: string[]; text: string }
+interface MessageImages { images: string[]; text: string; attachments?: AttachmentReference[] }
 
 /** Validate untrusted IPC before constructing native SDK image blocks or touching storage. */
 export function cliImages(value: unknown): { data: string; mimeType: string }[] {
@@ -58,7 +59,8 @@ export class CliImages {
       });
       sources.push(SOURCE_PREFIX + digest);
     }
-    const contents = JSON.stringify({ text: value.text, images: sources });
+    const contents = JSON.stringify({ text: value.text, images: sources,
+      attachments: value.attachments?.map(({ kind, name, path }) => ({ kind, name, path })) });
     await this.write(join(directory, `${hash(messageId)}.json`), contents);
     await this.write(join(directory, `ordinal-${ordinal}.json`), contents);
   }

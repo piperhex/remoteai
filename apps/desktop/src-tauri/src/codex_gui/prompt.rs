@@ -38,12 +38,12 @@ pub(super) enum AttachmentKind {
     Plugin,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct AttachmentInput {
     pub(super) kind: AttachmentKind,
     pub(super) name: String,
     pub(super) path: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing)]
     pub(super) data: Option<String>,
 }
 

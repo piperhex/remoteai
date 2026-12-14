@@ -30,15 +30,7 @@ impl Client {
 
     pub(super) async fn prepare_conversation_context(&self, params: &mut Value) -> Result<()> {
         let references = context::references(params)?;
-        let count = references.len();
-        // Read each source without resuming it or changing its running turn.
-        let mut snapshots = join_all(references.iter().map(|id| async move {
-            let thread = self.reference_context(id).await?;
-            context::reference(&thread, count)
-        }))
-        .await
-        .into_iter()
-        .collect::<Result<Vec<_>>>()?;
+        let mut snapshots = self.reference_snapshots(&references).await?;
         let preferences =
             tauri::async_runtime::spawn_blocking(crate::provider_browser::assistant::load)
                 .await
@@ -46,6 +38,21 @@ impl Client {
                 .map_err(|_| GuiError::ContextSettings)?;
         snapshots.push(context::browser_preferences(preferences.response())?);
         context::append(params, snapshots)
+    }
+
+    /// Reading explicit mentions must not resume the source or attach unrelated browser settings.
+    pub(in crate::codex_gui) async fn reference_snapshots(
+        &self,
+        references: &[String],
+    ) -> Result<Vec<Value>> {
+        let count = references.len();
+        join_all(references.iter().map(|id| async move {
+            let thread = self.reference_context(id).await?;
+            context::reference(&thread, count)
+        }))
+        .await
+        .into_iter()
+        .collect()
     }
 
     /// Read activity only when requested; ordinary messages perform no running-thread lookups.

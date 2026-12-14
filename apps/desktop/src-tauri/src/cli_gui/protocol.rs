@@ -1,4 +1,5 @@
 use super::{Error, Result};
+use crate::codex_gui::{upload_policy::TransferMode, AttachmentInput};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -9,11 +10,51 @@ pub(crate) enum Engine {
     Gemini,
 }
 
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum ConversationEngine {
+    Codex,
+    Claude,
+    Gemini,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct AgentSession {
+    engine: ConversationEngine,
+    id: String,
+}
+
+impl AgentSession {
+    fn validate(&self) -> Result<()> {
+        bounded(&self.id, 200)?;
+        if self.id.contains(['/', '\\']) || self.id.chars().any(char::is_control) {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct Request {
     engine: Engine,
     #[serde(flatten)]
     action: Action,
+}
+
+#[derive(Debug, Deserialize, Serialize, PartialEq)]
+enum QueueCommand {
+    #[serde(rename = "queueSendNow")]
+    SendNow,
+    #[serde(rename = "queueRemove")]
+    Remove,
+    #[serde(rename = "queueTake")]
+    Take,
+    #[serde(rename = "queueMoveUp")]
+    MoveUp,
+    #[serde(rename = "queueMoveDown")]
+    MoveDown,
+    #[serde(rename = "queueFlush")]
+    Flush,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -25,6 +66,14 @@ pub(crate) struct Request {
 enum Action {
     Status,
     Install,
+    ThreadLinks,
+    SwitchThread {
+        source: AgentSession,
+        target: AgentSession,
+        revision: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        codex_turn_id: Option<String>,
+    },
     Catalog {
         cwd: Option<String>,
         id: Option<String>,
@@ -41,6 +90,8 @@ enum Action {
     Create {
         #[serde(default)]
         cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        backing: Option<bool>,
         model: String,
         mode: Option<String>,
         effort: Option<String>,
@@ -59,10 +110,28 @@ enum Action {
         id: String,
         text: String,
         message_id: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        context: Option<String>,
+        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+        reference_context: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        revision: Option<u32>,
         model: Option<String>,
         effort: Option<String>,
         #[serde(default)]
         images: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        attachments: Vec<AttachmentInput>,
+        #[serde(default, skip_serializing)]
+        transfer_mode: TransferMode,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        enqueue: Option<bool>,
+    },
+    Queue {
+        id: String,
+        command: QueueCommand,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        message_id: Option<String>,
     },
     Image {
         id: String,
@@ -120,8 +189,64 @@ fn directory(value: &str) -> Result<()> {
 }
 
 impl Request {
+    pub(super) async fn prepare(self, app: &tauri::AppHandle) -> Result<Self> {
+        let host = app.clone();
+        let (mut request, references) =
+            tauri::async_runtime::spawn_blocking(move || self.prepare_inputs(&host))
+                .await
+                .map_err(|_| Error::Invalid)??;
+        if let Action::Send {
+            reference_context, ..
+        } = &mut request.action
+        {
+            if !references.is_empty() {
+                *reference_context = Some(
+                    crate::codex_gui::cli_reference_context(app, &references)
+                        .await
+                        .map_err(|_| Error::Worker("client.cliGui.historyFailed".to_owned()))?,
+                );
+            }
+        }
+        Ok(request)
+    }
+
+    fn prepare_inputs(self, app: &tauri::AppHandle) -> Result<(Self, Vec<String>)> {
+        let mut request = self.validate()?;
+        let mut references = Vec::new();
+        if let Action::Send {
+            attachments,
+            transfer_mode,
+            ..
+        } = &mut request.action
+        {
+            if !attachments.is_empty() {
+                references = crate::codex_gui::prepare_cli_files(app, attachments, *transfer_mode)
+                    .map_err(Error::Worker)?;
+            }
+        }
+        Ok((request, references))
+    }
+
     pub(super) fn validate(self) -> Result<Self> {
         match &self.action {
+            Action::SwitchThread {
+                source,
+                target,
+                codex_turn_id,
+                ..
+            } => {
+                source.validate()?;
+                target.validate()?;
+                if source.engine == target.engine {
+                    return Err(Error::Invalid);
+                }
+                if let Some(turn_id) = codex_turn_id {
+                    bounded(turn_id, 200)?;
+                    if source.engine != ConversationEngine::Codex {
+                        return Err(Error::Invalid);
+                    }
+                }
+            }
             Action::SyncList {
                 search, checkpoint, ..
             } => {
@@ -142,6 +267,7 @@ impl Request {
                 model,
                 mode,
                 effort,
+                ..
             } => {
                 if !cwd.trim().is_empty() {
                     directory(cwd)?;
@@ -169,12 +295,19 @@ impl Request {
                 model,
                 effort,
                 images,
+                attachments,
+                context,
+                ..
             } => {
                 bounded(id, 200)?;
                 validate_images(images)?;
+                if let Some(context) = context {
+                    bounded(context, 128_000)?;
+                }
                 if text.len() > 1_000_000
                     || text.contains('\0')
-                    || (text.trim().is_empty() && images.is_empty())
+                    || attachments.len() > 32
+                    || (text.trim().is_empty() && images.is_empty() && attachments.is_empty())
                 {
                     return Err(Error::Invalid);
                 }
@@ -205,6 +338,16 @@ impl Request {
                 }
                 if let Some(cursor) = cursor {
                     bounded(&cursor.epoch, 200)?;
+                }
+            }
+            Action::Queue {
+                id,
+                command,
+                message_id,
+            } => {
+                bounded(id, 200)?;
+                if *command != QueueCommand::Flush {
+                    bounded(message_id.as_deref().ok_or(Error::Invalid)?, 200)?;
                 }
             }
             Action::Stop { id } | Action::Archive { id } => bounded(id, 200)?,
@@ -268,167 +411,4 @@ fn validate_images(images: &[String]) -> Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn directory_requests_preserve_scope_and_applied_checkpoint() {
-        let value = json!({"engine":"claude", "action":"syncList", "archived":false,
-        "search":"project", "more":true, "checkpoint":{
-            "schema":1, "epoch":"worker", "stream":"view", "scope":"query", "revision":42
-        }});
-        let request: Request = serde_json::from_value(value.clone()).unwrap();
-        assert_eq!(
-            serde_json::to_value(request.validate().unwrap()).unwrap(),
-            value
-        );
-    }
-
-    #[test]
-    fn directory_requests_reject_unbounded_or_empty_identifiers() {
-        let value = json!({"engine":"gemini", "action":"syncList", "archived":false,
-            "checkpoint":{"schema":1, "epoch":"", "stream":"view", "scope":"query", "revision":0}});
-        assert!(serde_json::from_value::<Request>(value)
-            .unwrap()
-            .validate()
-            .is_err());
-        let value = json!({"engine":"gemini", "action":"syncList", "archived":false,
-            "search":"x".repeat(4001)});
-        assert!(serde_json::from_value::<Request>(value)
-            .unwrap()
-            .validate()
-            .is_err());
-    }
-
-    #[test]
-    fn preserves_images_and_allows_image_only_messages() {
-        for engine in ["claude", "gemini"] {
-            let value = json!({"engine":engine,"action":"send","id":"agent",
-                "messageId":"message", "text":"", "images":["data:image/png;base64,aGVsbG8="]});
-            let request: Request = serde_json::from_value(value.clone()).unwrap();
-            assert_eq!(
-                serde_json::to_value(request.validate().unwrap()).unwrap()["images"],
-                value["images"]
-            );
-        }
-    }
-
-    #[test]
-    fn rejects_invalid_image_messages_and_image_paths() {
-        for images in [
-            json!([]),
-            json!(["https://example.com/image.png"]),
-            json!(["data:image/svg+xml;base64,aGVsbG8="]),
-            json!(vec!["data:image/png;base64,aGVsbG8="; 9]),
-        ] {
-            let request: Request =
-                serde_json::from_value(json!({"engine":"claude","action":"send",
-                "id":"agent","messageId":"message","text":"","images":images}))
-                .unwrap();
-            assert!(request.validate().is_err());
-        }
-        let request: Request = serde_json::from_value(json!({"engine":"gemini","action":"image",
-            "id":"agent","source":"../../secret.png"}))
-        .unwrap();
-        assert!(request.validate().is_err());
-    }
-
-    #[test]
-    fn rejects_arbitrary_engines_actions_and_directories() {
-        for value in [
-            json!({"engine":"shell","action":"status"}),
-            json!({"engine":"claude","action":"execute","command":"anything"}),
-        ] {
-            assert!(serde_json::from_value::<Request>(value).is_err());
-        }
-        let request: Request = serde_json::from_value(json!({"engine":"gemini","action":"create",
-            "cwd":"../outside", "model":"auto"}))
-        .unwrap();
-        assert!(request.validate().is_err());
-    }
-
-    #[test]
-    fn preserves_exact_provider_permission_choices() {
-        let value = json!({"engine":"gemini","action":"approve","id":"agent_1",
-            "permissionId":"permission_2","actionId":"allow-once:exact"});
-        let request: Request = serde_json::from_value(value).unwrap();
-        let serialized = serde_json::to_value(request.validate().unwrap()).unwrap();
-        assert_eq!(serialized["actionId"], "allow-once:exact");
-    }
-
-    #[test]
-    fn forwards_history_previews_and_exact_detail_reads_to_the_worker() {
-        let read =
-            json!({"engine":"claude","action":"read","id":"agent","cursor":{"epoch":"e","seq":7}});
-        for (field, value) in [("previews", json!(true)), ("detailId", json!("entry-7"))] {
-            let mut body = read.clone();
-            body[field] = value;
-            let request: Request = serde_json::from_value(body.clone()).unwrap();
-            assert_eq!(
-                serde_json::to_value(request.validate().unwrap()).unwrap(),
-                body
-            );
-        }
-        let request: Request = serde_json::from_value(read.clone()).unwrap();
-        assert_eq!(
-            serde_json::to_value(request.validate().unwrap()).unwrap(),
-            read
-        );
-    }
-
-    #[test]
-    fn forwards_chunk_offsets_and_explicit_release_for_the_requested_history_entry() {
-        let read = json!({"engine":"gemini","action":"read","id":"agent","cursor":null,"detailId":"entry"});
-        for part in [
-            json!({"token":"lease","offset":0}),
-            json!({"token":"lease"}),
-        ] {
-            let mut body = read.clone();
-            body["detailChunk"] = part;
-            let request: Request = serde_json::from_value(body.clone()).unwrap();
-            assert_eq!(
-                serde_json::to_value(request.validate().unwrap()).unwrap(),
-                body
-            );
-        }
-        let invalid =
-            json!({"engine":"gemini","action":"read","id":"agent","detailChunk":{"token":"lease"}});
-        assert!(serde_json::from_value::<Request>(invalid)
-            .unwrap()
-            .validate()
-            .is_err());
-    }
-
-    #[test]
-    fn preserves_catalog_session_binding() {
-        let request: Request =
-            serde_json::from_value(json!({"engine":"claude", "action":"catalog",
-            "id":"existing-session"}))
-            .unwrap();
-        assert_eq!(
-            serde_json::to_value(request.validate().unwrap()).unwrap()["id"],
-            "existing-session"
-        );
-    }
-
-    #[test]
-    fn accepts_projectless_create_without_weakening_explicit_directory_checks() {
-        for engine in ["claude", "gemini"] {
-            for cwd in [None, Some(""), Some("   ")] {
-                let mut value =
-                    json!({"engine": engine, "action": "create", "model": "account-model"});
-                if let Some(cwd) = cwd {
-                    value["cwd"] = json!(cwd);
-                }
-                let request: Request = serde_json::from_value(value).unwrap();
-                assert!(request.validate().is_ok());
-            }
-            let value = json!({"engine": engine, "action": "create", "cwd": "relative", "model": "account-model"});
-            assert!(serde_json::from_value::<Request>(value)
-                .unwrap()
-                .validate()
-                .is_err());
-        }
-    }
-}
+mod tests;

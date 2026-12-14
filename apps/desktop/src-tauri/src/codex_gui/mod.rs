@@ -7,6 +7,7 @@ mod attachment_uploads;
 pub(crate) mod auto_switch_policy;
 pub(crate) mod auto_switch_settings;
 mod cli_command;
+mod cli_inputs;
 mod client;
 pub(crate) mod clipboard;
 mod clipboard_dingtalk;
@@ -109,9 +110,11 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Mutex;
 
+pub(crate) use cli_inputs::{cli_reference_context, prepare_cli_files};
 use client::Client;
 use connection::connected;
 use error::{GuiError, Result};
+pub(crate) use prompt::AttachmentInput;
 use protocol::{ApprovalReply, GuiEvent, GuiRequest, GuiResponse};
 
 #[derive(Default)]

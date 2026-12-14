@@ -197,7 +197,7 @@ export class ChatOperations {
     const result = running.then((data) => response(request, data, mode))
       .catch((error: unknown): RpcResponse => ({ kind: 'response', id: request.id, error: operationError(error) }));
     const readOnly = request.method === 'request' && (READ_OPERATIONS.has(operation ?? '')
-      || (operation === 'cliGui' && ['status', 'list', 'syncList', 'read', 'catalog', 'image']
+      || (operation === 'cliGui' && ['status', 'list', 'syncList', 'read', 'catalog', 'image', 'threadLinks']
         .includes(String(object(object(request.body).request).action)))
       || (operation === 'guiGitSettings' && object(request.body).autoMessage === undefined)
       || (operation === 'guiGitWorkspace' && object(object(request.body).request).operation === 'status')
@@ -264,7 +264,13 @@ export class ChatOperations {
       if (body.operation === 'claudeAccounts') return invoke('claude_account_request', { request: body.request });
       if (body.operation === 'antigravityAccounts') return invoke('antigravity_account_request', { request: body.request });
       if (body.operation === 'cliGui') {
-        const result = await invoke<unknown>('cli_gui_request', { request: body.request });
+        const cli = object(body.request);
+        // Use the authenticated transport for the same upload policy as a native Codex send.
+        const request = cli.action === 'send' && cli.attachments !== undefined ? {
+          ...cli, transferMode: options.mode === 'direct' ? 'direct' : 'relay',
+          attachments: remoteAttachments(cli.attachments, options.mode),
+        } : cli;
+        const result = await invoke<unknown>('cli_gui_request', { request });
         if (result && typeof result === 'object' && 'checkpoint' in result) {
           const streams = this.cliDirectorySessions.get(options.owner) ?? new Set<string>();
           streams.add((result.checkpoint as { stream: string }).stream);

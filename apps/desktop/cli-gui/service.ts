@@ -1,5 +1,9 @@
+import { isAbsolute } from 'node:path';
+import { MAX_ATTACHMENTS } from '../../../shared/conversation/attachmentTypes';
+import { externalPrompt } from '../../../shared/cli-gui/filePrompt';
 import type { PaseoAgent, PaseoAgentHandle, PaseoClient } from '@getpaseo/client';
 import type { CliCatalog, CliChange, CliHistory, CliRequest, ExternalEngine } from '../../../shared/cli-gui/types';
+import { CliQueues } from './queue';
 import { CliDirectory } from './directory';
 import { CliRuntime } from './runtime';
 import { permission, session } from './mapping';
@@ -10,6 +14,11 @@ import { cliImages, CliImages } from './images';
 import { CliImageHistory } from './imageHistory';
 import { boundedCliHistory } from '../../../shared/cli-gui/historyWindow';
 import { CliDetailTransfers } from './detailTransfers';
+import { ThreadLinks } from './threadLinks';
+import { sessionLink, switchEngine } from '../../../shared/cli-gui/threadLinks';
+
+// Only the host resolves a conversation mention. The public request has no snapshot field.
+type PreparedSend = Extract<CliRequest, { action: 'send' }> & { referenceContext?: string };
 
 const OWNERSHIP = { remoteai: 'cli-gui' };
 const HISTORY_PAGE_SIZE = 100;
@@ -27,16 +36,26 @@ export class CliService {
   private imageHistory: CliImageHistory;
   private readonly directory: CliDirectory;
   private readonly detailTransfers = new CliDetailTransfers();
+  private readonly links: ThreadLinks;
+  private readonly queues: CliQueues;
+  private readonly queued = new Map<string, ReturnType<typeof setTimeout>>();
+  private closed = false;
   constructor(readonly runtime: Pick<CliRuntime, 'root' | 'status' | 'install' | 'connect' | 'close' | 'accountBridge'>,
     private changed: (change?: CliChange) => void) {
     this.directory = new CliDirectory({ session: (agent, engine) => this.session(agent, engine), changed });
     this.workspaces = new CliWorkspaces(runtime.root); this.images = new CliImages(runtime.root);
     this.imageHistory = new CliImageHistory(this.images);
+    this.links = new ThreadLinks(runtime.root);
+    this.queues = new CliQueues(runtime.root);
   }
 
   async request(request: CliRequest): Promise<unknown> {
     if (!['claude', 'gemini'].includes(request.engine)) throw new Error('client.cliGui.invalidRequest');
-    if (request.action === 'status') return { ...await this.runtime.status(request.engine), directorySyncV1: true };
+    if (request.action === 'status') {
+      return { ...await this.runtime.status(request.engine), directorySyncV1: true,
+        threadSwitchV1: true, fileAttachmentsV1: true, conversationReferencesV1: true, queueV1: true };
+    }
+    if (request.action === 'threadLinks') return this.links.read();
     if (request.action === 'install') return this.install(request.engine);
     if (this.maintaining) throw new Error('client.cliGui.busy');
     this.operations++;
@@ -49,6 +68,7 @@ export class CliService {
   private async execute(request: CliRequest) {
     if (request.action === 'read' && request.detailChunk) return this.detailTransfers.read(request);
     const client = await this.runtime.connect();
+    if (request.action === 'switchThread') return this.switchThread(client, request);
     if (request.action === 'syncList') return this.directory.request(client, request);
     if (request.action === 'catalog') {
       if (request.id) {
@@ -56,9 +76,12 @@ export class CliService {
         const bound = agent.current();
         if (bound?.labels.remoteaiClaudeAccount) {
           // The public SDK does not expose live model changes. Existing native sessions retain their model and account.
-          return { status: 'ready', models: [{ id: bound.model, label: bound.model, isDefault: true }], modes: [] };
+          const currentMode = bound.currentModeId ?? undefined;
+          return { status: 'ready', models: [{ id: bound.model, label: bound.model, isDefault: true }],
+            modes: currentMode ? [{ id: currentMode, label: currentMode }] : [], currentMode };
         }
-        return this.catalog(client, request.engine, request.cwd, false);
+        return { ...await this.catalog(client, request.engine, request.cwd, false),
+          currentMode: bound?.currentModeId ?? undefined };
       }
       return this.catalog(client, request.engine, request.cwd);
     }
@@ -72,13 +95,31 @@ export class CliService {
     if (!('id' in request)) throw new Error('client.cliGui.invalidRequest');
     return this.serialized(request.id, async () => {
       const agent = await this.owned(client, request.engine, request.id);
-      if (request.action === 'send') {
+      if (request.action === 'queue') {
+        if (request.command === 'queueSendNow' || request.command === 'queueFlush') {
+          if (agent.archivedAt || agent.status === 'running' || agent.pendingPermissions?.length) {
+            throw new Error('client.cliGui.busy');
+          }
+          if (request.command === 'queueSendNow') {
+            await this.queues.dispatch(request, item => this.send(agent, item, true), request.messageId);
+          } else await this.queues.edit(request);
+          await this.scheduleMessages(request.engine, request.id);
+        } else {
+          const draft = await this.queues.edit(request);
+          this.changed({ engine: request.engine, id: request.id, history: true });
+          return { draft };
+        }
+      } else if (request.action === 'send') {
         await this.send(agent, request);
       } else if (request.action === 'stop') {
         // The public SDK reload operation interrupts the turn and preserves the native session/history.
+        await this.queues.hold(request);
         await agent.reload();
       } else if (request.action === 'archive') {
-        if (agent.status === 'running') throw new Error('client.cliGui.busy');
+        if (agent.status === 'running' || agent.pendingPermissions?.length
+          || (await this.queues.items(request)).length) {
+          throw new Error('client.cliGui.busy');
+        }
         await agent.archive();
         this.watches.get(agent.id)?.(); this.watches.delete(agent.id);
       } else if (request.action === 'approve') await this.approve(agent, request);
@@ -87,22 +128,102 @@ export class CliService {
     });
   }
 
-  private async send(agent: PaseoAgentHandle, request: Extract<CliRequest, { action: 'send' }>) {
+  private async switchThread(client: PaseoClient, request: Extract<CliRequest, { action: 'switchThread' }>) {
+    const { source, target } = request;
+    if (request.engine !== switchEngine(source, target)) throw new Error('client.cliGui.invalidRequest');
+    // Always take both provider locks in the same order. A simultaneous send cannot cross the boundary.
+    const keys = [...new Set([source, target].filter(value => value.engine !== 'codex').map(value => value.id))].sort();
+    const write = () => this.links.change(request, async () => {
+      let ordinal: number | undefined;
+      for (const session of [source, target]) {
+        if (session.engine === 'codex') continue;
+        const agent = await this.owned(client, session.engine, session.id);
+        if (agent.archivedAt || agent.status === 'running' || agent.pendingPermissions?.length
+          || (await this.queues.items({ engine: session.engine, id: session.id })).length) {
+          throw new Error('client.cliGui.busy');
+        }
+        if (session === source) ordinal = await this.imageHistory.nextOrdinal(agent) - 1;
+        else if (!sessionLink(await this.links.read(), target) && await this.imageHistory.nextOrdinal(agent) !== 1) {
+          throw new Error('client.cliGui.invalidRequest');
+        }
+      }
+      return ordinal;
+    });
+    const link = await this.serialized(keys[0], () => keys.length === 2 ? this.serialized(keys[1], write) : write());
+    this.changed({ linksChanged: true });
+    return link;
+  }
+
+  private async scheduleMessages(engine: ExternalEngine, id: string) {
+    if (!await this.queues.pending({ engine, id }) || this.closed || this.queued.has(id)) return;
+    this.queued.set(id, setTimeout(() => { void this.deliverNext(engine, id); }, 900));
+  }
+
+  private async deliverNext(engine: ExternalEngine, id: string) {
+    const target = { engine, id };
+    this.operations++;
+    try {
+      await this.serialized(id, async () => {
+        if (this.closed || this.maintaining || !await this.queues.pending(target)) return;
+        const agent = await this.owned(await this.runtime.connect(), engine, id);
+        if (agent.archivedAt || agent.status === 'error' || agent.status === 'closed') {
+          await this.queues.hold(target);
+          return;
+        }
+        if (agent.status !== 'idle' || agent.activeTurn || agent.pendingPermissions?.length) return;
+        await this.queues.dispatch(target, item => this.send(agent, item, true));
+        await this.changedAgent(agent, engine);
+      });
+    } catch {
+      await this.queues.hold(target);
+      this.changed({ ...target, history: true });
+    } finally {
+      this.operations--;
+      this.queued.delete(id);
+    }
+    await this.scheduleMessages(engine, id);
+  }
+
+  private async send(agent: PaseoAgentHandle, request: PreparedSend, queued = false) {
     const images = cliImages(request.images);
-    if (typeof request.text !== 'string' || (!request.text.trim() && !images.length)
+    await this.links.assertActive(request, request.revision);
+    if (request.context && (typeof request.context !== 'string' || request.context.length > 128_000)) {
+      throw new Error('client.cliGui.invalidRequest');
+    }
+    const attachments = request.attachments ?? [];
+    if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS || attachments.some(item =>
+      !item || typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string'
+      || /[\x00-\x1f\x7f]/u.test(item.path) || (item.kind === 'conversation'
+        ? !/^codex-thread:\/\/[^/\\]{1,200}$/u.test(item.path) || item.data !== undefined
+        : !isAbsolute(item.path)))) throw new Error('client.cliGui.invalidRequest');
+    const files = attachments.filter(item => item.kind !== 'conversation');
+    if (files.length !== attachments.length) {
+      if (typeof request.referenceContext !== 'string' || !request.referenceContext.trim()
+        || request.referenceContext.length > 400_000) throw new Error('client.cliGui.historyFailed');
+    } else if (request.referenceContext !== undefined) throw new Error('client.cliGui.invalidRequest');
+    if (typeof request.text !== 'string' || (!request.text.trim() && !images.length && !attachments.length)
       || request.text.length > 1_000_000 || typeof request.messageId !== 'string'
       || !request.messageId.trim() || request.messageId.length > 200) throw new Error('client.cliGui.invalidRequest');
-    if (agent.archivedAt || agent.status === 'running' || agent.pendingPermissions?.length) {
+    if (agent.archivedAt || agent.pendingPermissions?.length) throw new Error('client.cliGui.busy');
+    const message = externalPrompt(request.text, files);
+    if (!queued && request.enqueue) {
+      await this.queues.add(request);
+      await this.scheduleMessages(request.engine, request.id);
+      return;
+    }
+    if (agent.status === 'running' || (!queued && (await this.queues.items(request)).length)) {
       throw new Error('client.cliGui.busy');
     }
     await this.watch(agent);
     await this.configureMessage(agent, request);
-    if (images.length || await this.images.has(request.id)) {
+    if (images.length || attachments.length || request.context || await this.images.has(request.id)) {
       const ordinal = await this.imageHistory.nextOrdinal(agent);
-      await this.images.save(request.id, request.messageId, { text: request.text, images: request.images ?? [] }, ordinal);
+      await this.images.save(request.id, request.messageId,
+        { text: request.text, images: request.images ?? [], attachments: request.attachments }, ordinal);
     }
-    const text = request.engine === 'claude' && !request.text.trim() ? IMAGE_ONLY_PROMPT : request.text;
-    await agent.send(text, { messageId: request.messageId, ...(images.length ? { images } : {}) });
+    const text = request.engine === 'claude' && !message.trim() && images.length ? IMAGE_ONLY_PROMPT : message;
+    const prompt = [text, request.referenceContext, request.context].filter(Boolean).join('\n');
+    await agent.send(prompt, { messageId: request.messageId, ...(images.length ? { images } : {}) });
   }
 
   private async install(engine: ExternalEngine) {
@@ -214,10 +335,11 @@ export class CliService {
       throw new Error('client.cliGui.unavailable');
     }
     const effort = cliRequestEffort(chosen, request.effort);
+    const labels = { ...OWNERSHIP, ...(request.backing && { remoteaiBacking: '1' }) };
     const binding = request.engine === 'claude' ? await selectedClaudeAccount(this.runtime.root) : null;
     if (binding) {
       const agent = await client.agents.create({ cwd: await this.workspaces.directory(request.cwd, true),
-        labels: { ...OWNERSHIP, remoteaiClaudeAccount: binding.id }, env: claudeAccountEnvironment(binding),
+        labels: { ...labels, remoteaiClaudeAccount: binding.id }, env: claudeAccountEnvironment(binding),
         config: { provider: `claude/${request.model}`, modeId: request.mode } });
       const snapshot = await agent.refresh();
       if (!snapshot) throw new Error('client.cliGui.connectionFailed');
@@ -233,7 +355,7 @@ export class CliService {
     // CLI model aliases stay native; the private bridge selects the actual account model.
     const cwd = await this.workspaces.directory(request.cwd, true);
     const agent = await client.agents.create({ cwd,
-      labels: { ...OWNERSHIP, remoteaiRoute: routeId }, env: bridge.environment(request.engine, routeId),
+      labels: { ...labels, remoteaiRoute: routeId }, env: bridge.environment(request.engine, routeId),
       config: { provider: `${request.engine}/${nativeModel}`, modeId: request.mode } });
     const snapshot = await agent.refresh();
     if (!snapshot) throw new Error('client.cliGui.connectionFailed');
@@ -265,8 +387,11 @@ export class CliService {
     const page = await agent.timeline.refetch({ direction: request.cursor ? 'before' : undefined,
       cursor: request.cursor, limit: HISTORY_PAGE_SIZE, projection: 'projected' });
     if (page.error || !page.agent) throw new Error('client.cliGui.historyFailed');
-    const entries = await this.imageHistory.entries(agent, page);
+    const linked = Boolean(sessionLink(await this.links.read(), request));
+    const entries = await this.imageHistory.entries(agent, page, linked);
+    const queue = await this.queues.items(request);
     const history: CliHistory = { session: await this.session(page.agent, request.engine), entries,
+      ...(queue.length && { queue }),
       cursor: page.startCursor ?? undefined, hasOlder: page.hasOlder };
     if (!request.detailId) return request.previews ? boundedCliHistory(history).history : history;
     const item = entries.find(entry => entry.id === request.detailId);
@@ -287,6 +412,9 @@ export class CliService {
   }
 
   async close() {
+    this.closed = true;
+    for (const timer of this.queued.values()) clearTimeout(timer);
+    this.queued.clear();
     this.detailTransfers.close();
     this.directory.close();
     for (const unsubscribe of this.watches.values()) unsubscribe();

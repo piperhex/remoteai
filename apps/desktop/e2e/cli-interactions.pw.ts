@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { localBackend, nativeShell } from './cli-gui-support';
+import { draftText, localBackend, nativeShell } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/cli-ui-parity-evidence');
 async function longPress(row: Locator) {
@@ -11,7 +11,7 @@ async function longPress(row: Locator) {
 }
 
 for (const mode of ['local', 'remote', 'web']) {
-  test(`${mode}: composer menus, isolated drafts and conversation gestures`, async ({ page }) => {
+  test(`${mode}: composer menus, shared drafts and conversation gestures`, async ({ page }) => {
     await mkdir(evidence, { recursive: true });
     await page.setViewportSize({ width: 960, height: 900 });
     if (mode === 'local') await nativeShell(page);
@@ -19,22 +19,20 @@ for (const mode of ['local', 'remote', 'web']) {
     await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&native&dark&large`);
     const selector = page.locator('.cli-gui-engine:visible');
     await selector.click(); await page.getByRole('menuitem', { name: 'Claude GUI', exact: true }).click();
-    const pane = page.locator('.cli-gui-pane');
-    const input = pane.getByRole('textbox', { name: '消息', exact: true });
+    const pane = page.locator('.cli-gui-codex-content');
+    const input = pane.getByRole('textbox', { name: /^(聊天)?消息$/ });
     await input.fill('检查项目文件');
     await pane.getByRole('button', { name: mode === 'local' ? '添加' : '添加内容', exact: true }).click();
-    await page.getByRole('menuitem', { name: '文件和文件夹', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox').fill('F:/projects/remote ai/README.md');
-    await expect(dialog).toHaveCSS('opacity', '1');
-    await page.screenshot({ path: resolve(evidence, `${mode}-dark-large-add-path.png`), animations: 'disabled' });
-    await dialog.getByRole('button', { name: /^添\s*加$/ }).click();
-    await expect(input).toHaveValue('检查项目文件\n"F:/projects/remote ai/README.md"');
+    const addAction = page.getByRole('menuitem', { name: mode === 'local' ? '文件和文件夹' : '项目文件', exact: true });
+    await expect(addAction).toBeVisible();
+    await page.screenshot({ path: resolve(evidence, `${mode}-dark-large-add-menu.png`), animations: 'disabled' });
+    await page.keyboard.press('Escape');
+    const draft = () => draftText(input);
     await selector.click(); await page.getByRole('menuitem', { name: 'Gemini GUI', exact: true }).click();
-    await expect(input).toHaveValue('');
-    await input.fill('独立的 Gemini 草稿');
+    expect(await draft()).toBe('检查项目文件');
+    await input.fill('保留共同的项目草稿');
     await selector.click(); await page.getByRole('menuitem', { name: 'Claude GUI', exact: true }).click();
-    await expect(input).toHaveValue('检查项目文件\n"F:/projects/remote ai/README.md"');
+    expect(await draft()).toBe('保留共同的项目草稿');
     const access = pane.getByRole('button', { name: /^访问权限：/ });
     await access.click();
     const permission = page.getByRole('menuitemradio', { name: '始终询问', exact: true });

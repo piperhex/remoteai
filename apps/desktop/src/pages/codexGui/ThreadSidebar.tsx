@@ -86,7 +86,8 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
     if (session) return <CliThreadRow key={thread.id} session={session} onSelect={() => onNavigate('conversation')} />;
     const running = isThreadRunning(state, thread);
     const busy = state.sending || Boolean(state.deleting);
-    const needsInput = state.approvals.some((event) => event.params.threadId === thread.id);
+    const needsInput = thread.agentActivity?.needsInput
+      || state.approvals.some((event) => event.params.threadId === thread.id);
     const items = threadMenuItems({ pinned: state.pins.includes(thread.id), archived: state.archived, translate: uiText,
       openProject: hasLocalBackend && Boolean(thread.cwd),
       disabled: action => {
@@ -106,7 +107,8 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
         if (key === "delete") setDeleting(thread);
       } }}>
       <div className={[styles.thread,
-        view === "conversation" && state.selected === thread.id ? styles.selected : ""].join(" ")}>
+        view === "conversation" && !cli?.state.origin && state.selected === thread.id
+          ? styles.selected : ""].join(" ")}>
         <button className={styles.threadSelect} disabled={state.sending}
           onClick={() => { cli?.controller.showCodex(); onNavigate("conversation"); void controller.select(thread.id); }}>
           <span className={styles.threadTitle}>{threadTitle(thread)}</span>

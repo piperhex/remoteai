@@ -5,6 +5,8 @@ import { fileChanges } from './fileChanges';
 
 export function session(agent: PaseoAgent, engine: ExternalEngine): CliSession {
   return { id: agent.id, engine, title: agent.title ?? '', cwd: agent.cwd, model: agent.model ?? '',
+    ...(agent.labels.remoteaiBacking === '1' && { backing: true }),
+    ...(agent.labels.remoteaiClaudeAccount && { fixedModel: true }),
     status: agent.status, updatedAt: agent.updatedAt, archived: Boolean(agent.archivedAt),
     permissions: agent.pendingPermissions.map(permission) };
 }
@@ -25,13 +27,9 @@ export function permission(request: AgentPermissionRequest): CliPermission {
 
 function toolText(detail: ToolCallDetail): string {
   switch (detail.type) {
-    case 'shell': return [detail.command, detail.output].filter(Boolean).join('\n');
-    case 'read': return [detail.filePath, detail.content].filter(Boolean).join('\n');
     case 'write': return [detail.filePath, detail.content].filter(Boolean).join('\n');
     case 'edit': return [detail.filePath, detail.unifiedDiff ?? detail.newString].filter(Boolean).join('\n');
     case 'plain_text': return detail.text ?? '';
-    case 'plan': return detail.text;
-    case 'search': return [detail.query, detail.content].filter(Boolean).join('\n');
     default: return JSON.stringify(detail, null, 2);
   }
 }
@@ -43,6 +41,13 @@ export function timelineEntry(item: AgentTimelineItem, first: number, last: numb
     case 'assistant_message': return { ...base, role: 'assistant', text: item.text };
     case 'reasoning': return { ...base, role: 'reasoning', text: item.text };
     case 'tool_call': {
+      const { detail, status } = item;
+      const failure = typeof item.error === 'string' ? item.error : '';
+      if (detail.type === 'shell') return { ...base, role: 'tool', tool: 'shell', status,
+        title: detail.command, text: detail.output || failure, cwd: detail.cwd, exitCode: detail.exitCode };
+      if (detail.type === 'read' || detail.type === 'search') return { ...base, role: 'tool', tool: detail.type,
+        title: detail.type === 'read' ? detail.filePath : detail.query, text: detail.content || failure, status };
+      if (detail.type === 'plan') return { ...base, role: 'tool', tool: 'plan', text: detail.text, status };
       const changes = fileChanges(item.detail);
       return { ...base, role: 'tool', text: changes ? '' : toolText(item.detail),
         title: item.name, status: item.status, ...(changes ? { changes } : {}) };

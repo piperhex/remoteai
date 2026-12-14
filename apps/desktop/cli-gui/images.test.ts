@@ -55,6 +55,68 @@ it.each(['claude', 'gemini'] as const)('%s sends real image blocks and restores 
       .rejects.toThrow('invalidRequest');
   });
 
+it.each(['claude', 'gemini'] as const)('%s restores the sent file as an attachment chip', async engine => {
+  const setup = await fixture(engine);
+  const path = join(setup.root, 'notes.md');
+  const attachments = [{ kind: 'file' as const, name: 'notes.md', path }];
+  const service = setup.service();
+  const send = { action: 'send' as const, engine, id: 'agent', messageId: 'file-1', text: '' };
+  await expect(service.request({ ...send, attachments: [{ ...attachments[0], data: 'aGVsbG8=' }] }))
+    .rejects.toThrow('unsupportedContent');
+  expect(setup.agent.send).not.toHaveBeenCalled();
+  await service.request({ ...send, attachments });
+  expect(setup.agent.send).toHaveBeenCalledExactlyOnceWith('@' + JSON.stringify(path), { messageId: 'file-1' });
+  setup.replay();
+  const history = await setup.service().request({ engine, action: 'read', id: 'agent' }) as CliHistory;
+  expect(history.entries[0]).toMatchObject({ attachments, text: '' });
+  expect(cliThread(history)?.turns?.[0].items[0].content).toContainEqual({ type: 'mention', name: 'notes.md', path });
+});
+
+it('sends selected conversation context and shows only the reference in history', async () => {
+  const setup = await fixture('claude');
+  const attachments = [{ kind: 'conversation' as const, name: 'Plan', path: 'codex-thread://plan' }];
+  const request = { action: 'send' as const, id: 'agent', engine: 'claude' as const, messageId: 'ref',
+    text: 'Check the plan', attachments };
+  const worker = setup.service();
+  await expect(worker.request(request)).rejects.toThrow('historyFailed');
+  const prepared = { ...request,
+    referenceContext: '<codex_gui_conversation_context>private</codex_gui_conversation_context>' };
+  await worker.request(prepared);
+  expect(setup.agent.send).toHaveBeenCalledExactlyOnceWith(request.text + '\n' + prepared.referenceContext,
+    { messageId: 'ref' });
+  setup.replay();
+  const history = await worker.request({ action: 'read', id: 'agent', engine: 'claude' }) as CliHistory;
+  expect(history.entries[0]).toMatchObject({ text: request.text, attachments });
+  expect(JSON.stringify(history)).not.toContain('private');
+});
+
+it('keeps a follow-up on its original provider until both the live turn and approvals finish', async () => {
+  const setup = await fixture('claude');
+  const target = { id: 'agent', engine: 'claude' as const };
+  const worker = setup.service();
+  setup.agent.status = 'running';
+  try {
+    await worker.request({ ...target, action: 'send', messageId: 'queued', text: 'Next', enqueue: true });
+    const history = await worker.request({ ...target, action: 'read' }) as CliHistory;
+    expect(history.queue).toEqual([expect.objectContaining({ id: 'queued', text: 'Next' })]);
+    expect(setup.agent.send).not.toHaveBeenCalled();
+    setup.agent.status = 'idle';
+    await expect(worker.request({ action: 'switchThread', engine: 'claude', source: target,
+      target: { engine: 'codex', id: 'new' }, revision: 0 })).rejects.toThrow('busy');
+    (setup.agent.pendingPermissions as unknown[]).push({ id: 'approval' });
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    expect(setup.agent.send).not.toHaveBeenCalled();
+    setup.agent.pendingPermissions = [];
+    await vi.waitFor(() => expect(setup.agent.send).toHaveBeenCalledExactlyOnceWith('Next', {
+      messageId: 'queued',
+    }), { timeout: 3000 });
+    await vi.waitFor(async () => {
+      const complete = await worker.request({ ...target, action: 'read' }) as CliHistory;
+      expect(complete.queue).toBeUndefined();
+    });
+  } finally { await worker.close(); }
+});
+
 it('rejects invalid MIME, base64, counts and payload shapes before sending', async () => {
   for (const images of [null, 'invalid', [png.replace('image/png', 'image/svg+xml')],
     [png.replace('iVBOR', '@VBOR')], [png + 'x'], Array(9).fill(png),

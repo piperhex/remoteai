@@ -2,6 +2,86 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn cli_files_use_the_same_upload_limits_and_only_forward_real_paths() {
+    let root = std::env::temp_dir().join(format!("csw-cli-upload-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    let mut files: Vec<AttachmentInput> = serde_json::from_value(json!([
+        {"kind":"file", "name":"notes.md", "path":"", "data":"aGVsbG8="},
+        {"kind":"folder", "name":"project", "path":root}
+    ]))
+    .unwrap();
+    let small = UploadLimits {
+        file_bytes: 4,
+        total_bytes: 4,
+    };
+    assert!(prepare_files(&mut files, TransferMode::Relay, &root, small).is_err());
+    assert!(!root.join("attachments").exists());
+    prepare_files(&mut files, TransferMode::Direct, &root, small).unwrap();
+    let payload = serde_json::to_value(&files).unwrap();
+    assert!(payload[0].get("data").is_none());
+    let target = Path::new(payload[0]["path"].as_str().unwrap())
+        .canonicalize()
+        .unwrap();
+    assert!(target.starts_with(&root));
+    assert_eq!(fs::read(target).unwrap(), b"hello");
+    for invalid in [
+        json!({"kind":"file","name":"a","path":"relative"}),
+        json!({"kind":"conversation","name":"a","path":"codex-thread://../bad"}),
+        json!({"kind":"file","name":"a","path":files[0].path,"data":"aGVsbG8="}),
+        json!({"kind":"folder","name":"a","path":"","data":"aGVsbG8="}),
+    ] {
+        let mut bad: AttachmentInput = serde_json::from_value(invalid).unwrap();
+        assert!(prepare_files(
+            std::slice::from_mut(&mut bad),
+            TransferMode::Direct,
+            &root,
+            small
+        )
+        .is_err());
+    }
+    assert!(root.starts_with(std::env::temp_dir().canonicalize().unwrap()));
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn cli_conversation_references_are_checked_and_deduplicated_before_any_reads() {
+    let root = std::env::temp_dir();
+    let mentions: Vec<_> = (0..9)
+        .map(|n| {
+            json!({"kind":"conversation","name":"Plan",
+        "path": format!("codex-thread://reference-{n}")})
+        })
+        .collect();
+    let mut items: Vec<AttachmentInput> = serde_json::from_value(json!(mentions)).unwrap();
+    assert!(prepare_files(
+        &mut items,
+        TransferMode::Relay,
+        &root,
+        UploadLimits::default()
+    )
+    .is_err());
+    items[8].path = items[7].path.clone();
+    let references = prepare_files(
+        &mut items,
+        TransferMode::Relay,
+        &root,
+        UploadLimits::default(),
+    )
+    .unwrap();
+    assert_eq!(references.len(), 8);
+    assert_eq!(references[0], "reference-0");
+    items[0].data = Some("aGVsbG8=".to_owned());
+    assert!(prepare_files(
+        &mut items,
+        TransferMode::Direct,
+        &root,
+        UploadLimits::default()
+    )
+    .is_err());
+}
+
+#[test]
 fn p2p_uploads_bypass_size_caps_without_exempting_relay_messages_in_the_same_batch() {
     let root = std::env::temp_dir().join(format!("csw-direct-upload-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&root).unwrap();

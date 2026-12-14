@@ -14,7 +14,58 @@ pub(super) fn prepare_request(
     root: &Path,
     limits: UploadLimits,
 ) -> Result<()> {
-    let attachments = request_attachments(request);
+    prepare(request_attachments(request), root, limits)
+}
+
+/// Resolve uploads on the host and return only validated IDs for explicitly selected conversations.
+pub(super) fn prepare_files(
+    items: &mut [AttachmentInput],
+    mode: TransferMode,
+    root: &Path,
+    limits: UploadLimits,
+) -> Result<Vec<String>> {
+    let mut references = Vec::new();
+    for item in items.iter() {
+        if item.name.trim().is_empty()
+            || item.name.len() > 500
+            || item.name.chars().any(char::is_control)
+            || item.path.len() > 16_384
+            || item.path.chars().any(char::is_control)
+        {
+            return Err(GuiError::Attachment);
+        }
+        let path = Path::new(&item.path);
+        match item.kind {
+            AttachmentKind::Conversation if item.data.is_none() => {
+                let id = super::conversation_context::reference_id(&item.path)?;
+                if !references.iter().any(|existing| existing == id) {
+                    references.push(id.to_owned());
+                }
+                if references.len() > super::conversation_context::MAX_REFERENCES {
+                    return Err(GuiError::ConversationReference);
+                }
+            }
+            AttachmentKind::File if item.data.is_some() && item.path.is_empty() => {}
+            AttachmentKind::File if item.data.is_none() && path.is_absolute() && path.is_file() => {
+            }
+            AttachmentKind::Folder
+                if item.data.is_none() && path.is_absolute() && path.is_dir() => {}
+            _ => return Err(GuiError::Attachment),
+        }
+    }
+    prepare(
+        items.iter_mut().map(|item| (item, mode)).collect(),
+        root,
+        limits,
+    )?;
+    Ok(references)
+}
+
+fn prepare(
+    attachments: Vec<(&mut AttachmentInput, TransferMode)>,
+    root: &Path,
+    limits: UploadLimits,
+) -> Result<()> {
     // Bound the complete request before decoding or creating files.
     let total: usize = attachments
         .iter()

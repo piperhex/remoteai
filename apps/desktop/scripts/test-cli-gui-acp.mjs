@@ -23,7 +23,8 @@ try {
   assert.deepEqual(await readdir(root), [], 'The first pass must start without a cache or readiness marker');
   console.log(`ACP smoke isolated root: ${root}`);
   // Build beside the installer: npm.ts resolves npm-progress.cjs relative to its bundle at runtime.
-  const common = { bundle: true, platform: 'node', target: 'node22' };
+  const common = { bundle: true, platform: 'node', target: 'node22',
+    tsconfig: resolve(desktop, 'cli-gui/tsconfig.json') };
   await build({ ...common, entryPoints: [resolve(desktop, 'cli-gui/npmProgress.ts')],
     outfile: join(root, 'npm-progress.cjs'), format: 'cjs' });
   await build({ ...common, stdin: { contents: [

@@ -7,7 +7,9 @@ import styles from "./ComposerSubmit.module.less";
 import { modelSelectionError } from "../../../../../shared/conversation/modelSelection";
 import { useMessageQueueEnabled } from "../../../../../shared/chat/useMessageQueueEnabled";
 
-export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, goalMode = false }: {
+export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, goalMode = false, stop, canQueue }: {
+  stop?: () => Promise<void>;
+  canQueue?: boolean;
   state: GuiState;
   controller: GuiController;
   hasDraft: boolean;
@@ -18,7 +20,7 @@ export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, g
   const queueEnabled = useMessageQueueEnabled();
   const current = state.selected ? state.conversations[state.selected] : undefined;
   const latest = current?.turns.at(-1);
-  const continuing = latest?.status === "interrupted" && !hasDraft && !goalMode;
+  const continuing = !stop && latest?.status === "interrupted" && !hasDraft && !goalMode;
   const disabled = state.connection !== "ready" || state.sending || state.archived || reading
     || Boolean(modelSelectionError(state.models, state.settings));
   const submit = async () => {
@@ -27,9 +29,10 @@ export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, g
     else if (hasDraft) await onSend();
   };
 
-  if (current?.activeTurn && !hasDraft) return <Button type="primary" shape="circle" className={styles.button}
+  if (current?.activeTurn && (!hasDraft || stop && !canQueue)) return <Button
+    type="primary" shape="circle" className={styles.button}
     icon={<Square size={14} fill="currentColor" />} aria-label={uiText("client.composer.stopGenerating")}
-    onClick={() => void controller.interrupt()} />;
+    onClick={() => void (stop ?? controller.interrupt)()} />;
 
   const label = current?.activeTurn && queueEnabled ? uiText("client.composer.addToQueue")
     : uiText(continuing ? "client.shared.continueGeneration" : "client.shared.sendMessage");
