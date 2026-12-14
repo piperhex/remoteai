@@ -1,5 +1,7 @@
 //! Upgrade enabled installations without holding the settings guard during downloads.
-use super::{install, package, platform, state, ComputerError, Result, CHANGES, VERSION};
+use super::{
+    install, package, platform, progress::Report, state, ComputerError, Result, CHANGES, VERSION,
+};
 use std::path::Path;
 
 /// Called only by desktop startup; never starts a driver or requests OS permissions.
@@ -17,7 +19,7 @@ pub(crate) fn start(app: tauri::AppHandle) {
 fn upgrade_installed(app: &tauri::AppHandle) -> Result<()> {
     let root = super::root()?;
     for home in state::installed_homes(&root)? {
-        if let Err(error) = ensure_enabled(app, &root, &home, || {}) {
+        if let Err(error) = ensure_enabled(app, &root, &home, &|_| {}, || {}) {
             eprintln!("Could not upgrade an enabled computer-use installation: {error}");
         }
     }
@@ -28,11 +30,12 @@ pub(super) fn ensure_enabled(
     app: &tauri::AppHandle,
     root: &Path,
     home: &Path,
+    report: Report<'_>,
     installing: impl FnOnce(),
 ) -> Result<()> {
     upgrade_with(root, home, || {
         installing();
-        package::ensure(app, root)
+        package::ensure(app, root, report)
     })
 }
 

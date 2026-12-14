@@ -9,9 +9,13 @@ pinned universal binary archive. Older macOS versions and other operating system
 
 1. Open Codex GUI in the Windows or Mac desktop application. On its first connection, **Computer Use 电脑助手**
    is automatically installed in the GUI's private Codex Home before the conversation service starts.
-   The first installation downloads the pinned package from Remote AI's GitHub Releases;
-   the GUI shows a preparation notice.
-2. Other Codex Homes can still install the assistant from the community plugin page.
+   The GUI shows a progress bar during setup. The percentage tracks the entire installation.
+   Download progress uses bytes received and falls back to the pinned archive size if the server
+   omits the file size. The final 15% covers verification,
+   unpacking and saving settings. The bar reaches 100% only after setup succeeds.
+2. Other Codex Homes can install or repair the assistant from the community plugin page.
+   The card shows progress for the selected Home. A verified local installation skips the download.
+   Connected desktop and Web viewers can follow the host's automatic setup without starting another install.
 3. Send a message in Codex GUI using the same Home. For example: “打开计算器，计算 6 × 7，并确认结果。”
 4. The model can discover CUA tools, inspect applications, operate their controls and receive screenshots.
    The existing GUI tool-result viewer renders the MCP image content directly.
@@ -52,7 +56,8 @@ The elevated broker hashes every pinned Windows package file and holds read-only
 It never accepts an arbitrary executable or command to launch. UAC secure-desktop prompts still require the user;
 `launch_app` continues to start ordinary applications with a standard-user token.
 
-When updating the pinned CUA release, download both verified Windows archives as `windows-x86_64.zip` and
+When updating the pinned CUA release, record the archive byte counts alongside the SHA-256 digests
+in `assets.rs` for all three targets. Download both verified Windows archives as `windows-x86_64.zip` and
 `windows-arm64.zip`, then run `apps/desktop/scripts/record-cua-windows-files.ps1 -ArchiveDirectory <directory>`.
 It checks the archives against `assets.rs` before recording individual hashes. Commit the generated inventory;
 the version and completeness regression tests prevent an upgrade from silently retaining an obsolete inventory.
@@ -146,10 +151,14 @@ it does not automatically register this source bundle in OpenAI's official plugi
 
 ```powershell
 npm run build:desktop
+npm run test:cli-gui:e2e -w @codex-switch/desktop -- cli-computer-use-progress.pw.ts
 npm exec -w @codex-switch/desktop -- vitest run --config scripts/vitest.config.ts --pool=threads src/pages/skillsMarket/ComputerUseCard/useComputerUse.test.tsx src/pages/codexGui/ConversationDetails.test.tsx
 cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests
+# Optional Windows test using the published archive and temporary Homes
+cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests `
+  real_install_reports_the_download -- --ignored
 cargo build --manifest-path apps/desktop/src-tauri/Cargo.toml --bin csw
 $env:CSW_CUA_DRIVER_DIRECTORY = '<verified extracted CUA 0.37.0-remoteai.5 directory>'
 $env:CSW_CUA_CODEX_BINARY = '<GUI-managed codex.exe path>'

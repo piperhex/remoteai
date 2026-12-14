@@ -28,6 +28,31 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(); });
 
+it("keeps progress across panel switches and ignores late events from earlier attempts", async () => {
+  let fail!: () => void;
+  let finish!: () => void;
+  api.computerUseAction.mockReturnValueOnce(new Promise((_, reject) => { fail = () => reject("failed"); }))
+    .mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(installed); }));
+  await act(async () => root.render(<Harness />));
+  let pending!: Promise<boolean>;
+  await act(async () => { pending = hook.run("install"); });
+  const report = api.computerUseAction.mock.calls[0][2];
+  expect(hook.progress).toEqual({ phase: "preparing" });
+  await act(async () => root.render(<Harness active={false} />));
+  await act(async () => root.render(<Harness />));
+  const downloading = { phase: "downloading", downloaded: 20, total: 100 };
+  await act(async () => report(downloading));
+  expect(hook.progress).toEqual(downloading);
+  await act(async () => { fail(); await pending; });
+  expect(hook.progress).toBeUndefined();
+  await act(async () => { pending = hook.run("enable"); });
+  const retry = api.computerUseAction.mock.calls[1][2];
+  await act(async () => { retry({ phase: "verifying" }); report(downloading); });
+  expect(hook.progress).toEqual({ phase: "verifying" });
+  await act(async () => { finish(); await pending; retry(downloading); });
+  expect(hook.progress).toBeUndefined();
+});
+
 it("requests macOS permissions only after an action and pauses polling while settings open", async () => {
   let finish!: () => void;
   api.requestComputerUsePermission.mockReturnValue(new Promise<void>((resolve) => { finish = resolve; }));
@@ -69,4 +94,4 @@ it.each(["enableAdministrator", "grantAdministrator"] as const)(
 });
 
 pluginPollingContract({ installed, status: api.computerUseStatus, action: api.computerUseAction,
-  Harness, readRoot: () => root, readHook: () => hook });
+  reportsProgress: true, Harness, readRoot: () => root, readHook: () => hook });

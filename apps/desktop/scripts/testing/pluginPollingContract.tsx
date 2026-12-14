@@ -8,6 +8,7 @@ type Contract<Status extends PollingStatus> = {
   installed: Status;
   status: Mock<(home: string) => Promise<Status>>;
   action: Mock<(home: string, action: 'install') => Promise<Status>>;
+  reportsProgress?: boolean;
   Harness: ComponentType<{ home?: string; active?: boolean }>;
   readRoot: () => Root;
   readHook: () => HookState<Status>;
@@ -21,7 +22,7 @@ export function pluginPollingContract<Status extends PollingStatus>(options: Con
 }
 
 function pollingContract<Status extends PollingStatus>({
-  installed, status, action, Harness, readRoot, readHook,
+  installed, status, action, reportsProgress, Harness, readRoot, readHook,
 }: Contract<Status>) {
   it("never overlaps status polling and stops when the card is inactive", async () => {
     let finish!: (status: Status) => void;
@@ -43,7 +44,7 @@ function pollingContract<Status extends PollingStatus>({
     await act(async () => { await readHook().run("install"); });
     await act(async () => finish({ ...installed, installed: false, enabled: false }));
     expect(readHook().status?.installed).toBe(true);
-    expect(action).toHaveBeenCalledWith("first", "install");
+    expect(action).toHaveBeenCalledWith("first", "install", ...(reportsProgress ? [expect.any(Function)] : []));
   });
 
   it("preserves action errors through polling and clears them on a successful retry", async () => {

@@ -11,6 +11,8 @@ pub(super) struct Asset {
     pub target: &'static str,
     pub suffix: &'static str,
     pub digest: &'static str,
+    /// Size of the pinned archive, for downloads without a Content-Length.
+    pub archive_bytes: u64,
     pub format: ArchiveFormat,
     pub files: &'static [&'static str],
 }
@@ -38,12 +40,13 @@ impl Asset {
 }
 
 pub(super) fn select(os: &str, architecture: &str) -> Result<Asset> {
-    let (target, digest) = match (os, architecture) {
+    let (target, digest, archive_bytes) = match (os, architecture) {
         ("macos", "x86_64" | "aarch64") => {
             return Ok(Asset {
                 target: "darwin-universal",
                 suffix: "-binary.tar.gz",
                 digest: "7d491f67f54be5f3b380ffd85c64b242eaefd05dad6df78012cde227c95aee2a",
+                archive_bytes: 53_254_204,
                 format: ArchiveFormat::TarGz,
                 files: MACOS_FILES,
             })
@@ -51,16 +54,19 @@ pub(super) fn select(os: &str, architecture: &str) -> Result<Asset> {
         ("windows", "x86_64") => (
             "windows-x86_64",
             "50f87bb3b68baacdfa7bbc96103d656615fc9532e2e6a3631fcbfd6b173c11f4",
+            34_213_013,
         ),
         ("windows", "aarch64") => (
             "windows-arm64",
             "34bebb639b28e3c10640f869ea4d804b48709265de059edebeb8f33deac3944b",
+            31_857_439,
         ),
         _ => return Err(ComputerError::Unsupported),
     };
     Ok(Asset {
         target,
         digest,
+        archive_bytes,
         suffix: ".zip",
         format: ArchiveFormat::Zip,
         files: WINDOWS_FILES,

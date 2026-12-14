@@ -146,6 +146,7 @@ function MobilePages() {
   </div>;
 }
 if (mode !== 'local') controller.start();
+if (mode !== 'local') Object.assign(window, { emitRemoteGuiEvent: runningEvent });
 Object.assign(window, { cliFixture: fixture, cliModelRequests: modelRequests, setCliLanguage: setInterfaceLanguage });
 if (runningThreads) Object.assign(window, {
   archiveRunningConversations: () => mode === 'local'

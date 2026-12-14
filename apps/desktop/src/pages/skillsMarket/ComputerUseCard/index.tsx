@@ -7,6 +7,8 @@ import type { ComputerUseStatus } from "../../../api/computerUse";
 import { translate } from "../../../i18n";
 import { uiText } from "../../../../../../shared/localization/uiText";
 import { useGuiLanguage } from "../../../../../../shared/localization/useGuiLanguage";
+import { ComputerUseMeter, useComputerUseCompletion }
+  from "../../../../../../shared/conversation/ComputerUseSetupAlert";
 import { useComputerUse } from "./useComputerUse";
 import { Permissions } from "./Permissions";
 import { Administrator } from "./Administrator";
@@ -32,7 +34,10 @@ function statusText(status: ComputerUseStatus | null) {
 
 export function ComputerUseCard({ homeId, active, onBusyChange }: Props) {
   const language = useGuiLanguage();
-  const { status, error, administratorError, busy, refresh, run, requestPermission } = useComputerUse(homeId, active);
+  const { status, error, administratorError, busy, progress, refresh, run, requestPermission }
+    = useComputerUse(homeId, active);
+  const ready = useComputerUseCompletion(Boolean(progress), Boolean(!busy && !error && status?.enabled));
+  const meter = ready ? { phase: "ready" } as const : progress;
   useEffect(() => { onBusyChange(busy); return () => onBusyChange(false); }, [busy, onBusyChange]);
   // The shared "启用" entry is the "Enabled" state label; the key-based copy holds the Enable/Uninstall actions.
   const uninstall = translate(language, "skills.official.uninstall");
@@ -48,7 +53,9 @@ export function ComputerUseCard({ homeId, active, onBusyChange }: Props) {
           && <Administrator status={status.administrator} busy={busy} error={administratorError} onAction={run} />}
       </div>
       <p>{uiText("client.desktopBuiltinPlugins.letsCodexSeeTheScreenClickTypeAndWorkWith")}</p>
-      <div className={styles.status} role="status">{statusText(status)}</div>
+      <div className={styles.status} role="status">
+        {meter ? <ComputerUseMeter progress={meter} /> : statusText(status)}
+      </div>
       {status?.permissions && <Permissions permissions={status.permissions} busy={busy} onRequest={requestPermission} />}
       {error && <div className={styles.error} role="alert">{displayError(error)}</div>}
       <div className="skill-card-meta"><span>Remote AI · CUA</span><span>{uiText("client.configLabels.computerUse")}</span></div>

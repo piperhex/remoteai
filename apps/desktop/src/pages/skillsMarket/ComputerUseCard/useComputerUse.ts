@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import type { ComputerUseProgress } from "../../../../../../shared/conversation/computerUseSetup";
 import { computerUseAction, computerUseStatus, requestComputerUsePermission,
   type ComputerUseAction, type ComputerUsePermission, type ComputerUseStatus }
   from "../../../api/computerUse";
@@ -10,6 +11,7 @@ export function useComputerUse(homeId: string, active: boolean) {
   const [error, setError] = useState("");
   const [administratorError, setAdministratorError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState<ComputerUseProgress>();
   const loading = useRef(false);
   const pendingRefresh = useRef<(() => void) | null>(null);
   const changing = useRef(false);
@@ -71,12 +73,23 @@ export function useComputerUse(homeId: string, active: boolean) {
       return false;
     } finally {
       changing.current = false;
-      if (mounted.current) setBusy(false);
+      if (mounted.current) {
+        setBusy(false);
+        setProgress(undefined);
+      }
     }
   };
   const run = async (action: ComputerUseAction) => {
     const administrator = ["enableAdministrator", "grantAdministrator", "revokeAdministrator"].includes(action);
-    const succeeded = await perform(() => computerUseAction(homeId, action), administrator);
+    const succeeded = await perform(() => {
+      if (action !== "install" && action !== "enable") return computerUseAction(homeId, action);
+      // A hidden panel pauses polling, but the same install keeps running.
+      let pending = true;
+      setProgress({ phase: "preparing" });
+      return computerUseAction(homeId, action, update => {
+        if (mounted.current && pending) setProgress(update);
+      }).finally(() => { pending = false; });
+    }, administrator);
     // A declined prompt updates the attempted state; refresh so the explicit retry stays available.
     if (!succeeded && (action === "enableAdministrator" || action === "grantAdministrator")) await refresh();
     return succeeded;
@@ -85,5 +98,5 @@ export function useComputerUse(homeId: string, active: boolean) {
     await requestComputerUsePermission(permission);
     return computerUseStatus(homeId);
   });
-  return { status, error, administratorError, busy, refresh, run, requestPermission };
+  return { status, error, administratorError, busy, progress, refresh, run, requestPermission };
 }

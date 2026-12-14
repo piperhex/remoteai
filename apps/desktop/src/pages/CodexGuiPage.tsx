@@ -223,7 +223,8 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
       {accountRequired && view === 'conversation' && installer.version && <GuiAccountNotice className={styles.error} />}
       {error && <Alert className={styles.error} message={formatRemoteError(language, error)}
         type="error" closable onClose={controller.clearError} />}
-      <GuiSetupAlerts computerUseSetup={state.computerUseSetup} unattendedSetup={state.unattendedSetup} />
+      <GuiSetupAlerts computerUseSetup={state.computerUseSetup} computerUseProgress={state.computerUseProgress}
+        unattendedSetup={state.unattendedSetup} />
       {navigationApproval && <button className={styles.pendingBanner} onClick={() => {
         openTaskConversation(navigationApproval.params.threadId!);
       }}>{uiText("client.composer.aConversationNeedsYourApprovalClickToReview")}</button>}

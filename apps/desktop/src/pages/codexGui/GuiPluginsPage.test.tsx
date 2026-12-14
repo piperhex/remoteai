@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { Channel } from "@tauri-apps/api/core";
+import { clearMocks, mockIPC } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import GuiPluginsPage from "./GuiPluginsPage";
 import type { Translate } from "../../i18n";
@@ -32,6 +34,7 @@ const official: OfficialPluginItem = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockIPC(() => undefined);
   const getComputedStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => getComputedStyle(element));
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -50,6 +53,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  clearMocks();
   document.body.innerHTML = "";
   vi.restoreAllMocks();
 });
@@ -91,7 +95,9 @@ it("keeps navigation local and pins community and built-in plugin operations to 
   await act(async () => card("Computer Use 电脑助手")
     .querySelector<HTMLButtonElement>(".skill-install-button")!.click());
   expect(backend.invoke).toHaveBeenCalledWith("chrome_plugin_action", { homeId: GUI_CODEX_HOME_ID, action: "enable" });
-  expect(backend.invoke).toHaveBeenCalledWith("computer_use_action", { homeId: GUI_CODEX_HOME_ID, action: "install" });
+  expect(backend.invoke).toHaveBeenCalledWith("computer_use_action", {
+    homeId: GUI_CODEX_HOME_ID, action: "install", onProgress: expect.any(Channel),
+  });
   await act(async () => card("远程命令")
     .querySelector<HTMLButtonElement>(".skill-install-button")!.click());
   expect(backend.invoke).toHaveBeenCalledWith("remote_command_action", { homeId: GUI_CODEX_HOME_ID, action: "install" });

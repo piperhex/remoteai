@@ -1,4 +1,4 @@
-use super::{install, platform, state, upgrade, ComputerError, Result, CHANGES};
+use super::{install, platform, progress::Report, state, upgrade, ComputerError, Result, CHANGES};
 use std::{fs, path::Path};
 
 const SETUP_DIRECTORY: &str = "gui-setup";
@@ -13,13 +13,14 @@ pub(crate) fn setup_gui(
     app: &tauri::AppHandle,
     home: &Path,
     installing: impl FnOnce(SetupKind),
+    report: Report<'_>,
 ) -> Result<()> {
     if platform::asset().is_err() {
         return Ok(());
     }
     let root = super::root()?;
     let mut installing = Some(installing);
-    upgrade::ensure_enabled(app, &root, home, || {
+    upgrade::ensure_enabled(app, &root, home, report, || {
         if let Some(installing) = installing.take() {
             installing(SetupKind::Upgrade);
         }
@@ -33,7 +34,7 @@ pub(crate) fn setup_gui(
                 installing(SetupKind::FirstInstall);
             }
         },
-        || install::install(app, &root, home),
+        || install::install(app, &root, home, report),
     )?;
     install::refresh_installed(&root, home)
 }

@@ -40,6 +40,35 @@ fn installs_per_home_and_revokes_running_generations() {
     assert!(configured(&second, true).unwrap());
 }
 
+#[cfg(windows)]
+#[test]
+#[ignore = "downloads the pinned CUA release into a temporary Home"]
+fn real_install_reports_the_download_and_reuses_the_verified_package() {
+    use crate::computer_use::InstallProgress::{Configuring, Downloading, Installing, Verifying};
+    use std::cell::RefCell;
+    let mut context = tauri::test::mock_context(tauri::test::noop_assets());
+    context.config_mut().app.windows.clear();
+    let app = tauri::Builder::default()
+        .any_thread()
+        .build(context)
+        .unwrap();
+    let fixture = Fixture::new();
+    let home = fixture.home("install");
+    let events = RefCell::new(Vec::new());
+    let report = |update| events.borrow_mut().push(update);
+    install(app.handle(), &fixture.0, &home, &report).unwrap();
+    let first = events.take();
+    assert!(first.iter().any(
+        |event| matches!(event, Downloading { downloaded, total: Some(total) }
+        if *downloaded > 0 && downloaded < total)
+    ));
+    assert!(first.ends_with(&[Verifying, Installing, Configuring]));
+    assert!(configured(&home, true).unwrap());
+    assert!(skill_matches(&home));
+    install(app.handle(), &fixture.0, &fixture.home("reuse"), &report).unwrap();
+    assert_eq!(events.take(), [Configuring]);
+}
+
 #[test]
 fn preserves_unrelated_config_and_refuses_foreign_entries() {
     let fixture = Fixture::new();

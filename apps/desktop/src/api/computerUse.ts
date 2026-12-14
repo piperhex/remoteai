@@ -1,4 +1,6 @@
 import { invoke } from "./backend";
+import { Channel } from "@tauri-apps/api/core";
+import type { ComputerUseProgress } from "../../../../shared/conversation/computerUseSetup";
 
 export interface ComputerUsePermissions {
   accessibility: boolean;
@@ -32,8 +34,10 @@ export function computerUseStatus(homeId: string) {
   return invoke<ComputerUseStatus>("computer_use_status", { homeId });
 }
 
-export function computerUseAction(homeId: string, action: ComputerUseAction) {
-  return invoke<ComputerUseStatus>("computer_use_action", { homeId, action });
+export function computerUseAction(homeId: string, action: ComputerUseAction,
+  onProgress?: (progress: ComputerUseProgress) => void) {
+  return invoke<ComputerUseStatus>("computer_use_action", { homeId, action,
+    ...(onProgress && { onProgress: new Channel(onProgress) }) });
 }
 
 export function requestComputerUsePermission(permission: ComputerUsePermission) {

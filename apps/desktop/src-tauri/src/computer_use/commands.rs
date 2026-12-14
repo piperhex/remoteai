@@ -67,9 +67,12 @@ pub(crate) async fn computer_use_status(
 #[tauri::command]
 pub(crate) async fn computer_use_action(
     app: tauri::AppHandle,
+    window: tauri::Webview,
     home_id: String,
     action: ComputerUseAction,
+    on_progress: Option<tauri::ipc::JavaScriptChannelId>,
 ) -> std::result::Result<ComputerUseStatus, String> {
+    let on_progress = on_progress.map(|id| id.channel_on(window));
     tauri::async_runtime::spawn_blocking(move || {
         platform::asset()?;
         let home = crate::codex_home::resolve_selected(&app, Some(&home_id))
@@ -99,7 +102,12 @@ pub(crate) async fn computer_use_action(
         automatic::remember(&root, &home)?;
         match action {
             ComputerUseAction::Install | ComputerUseAction::Enable => {
-                install::install(&app, &root, &home)?
+                install::install(&app, &root, &home, &|progress| {
+                    if let Some(channel) = &on_progress {
+                        // Closing the card must not interrupt installation.
+                        let _ = channel.send(progress);
+                    }
+                })?
             }
             ComputerUseAction::Disable => install::disable(&root, &home, false)?,
             ComputerUseAction::Remove => install::disable(&root, &home, true)?,

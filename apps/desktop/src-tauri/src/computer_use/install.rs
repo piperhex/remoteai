@@ -1,5 +1,6 @@
 use super::{
     package,
+    progress::Report,
     state::{self, Record},
     ComputerError, Result, HELPER_ARGUMENT, MCP_SERVER, TOOL_TIMEOUT_SECONDS, VERSION,
 };
@@ -128,8 +129,13 @@ pub(super) fn refresh_installed(root: &Path, home: &Path) -> Result<()> {
     write_skill(home)
 }
 
-pub(super) fn install(app: &tauri::AppHandle, root: &Path, home: &Path) -> Result<()> {
-    install_with(root, home, || package::ensure(app, root))
+pub(super) fn install(
+    app: &tauri::AppHandle,
+    root: &Path,
+    home: &Path,
+    report: Report<'_>,
+) -> Result<()> {
+    install_with(root, home, || package::ensure(app, root, report))
 }
 
 fn install_with(root: &Path, home: &Path, prepare: impl FnOnce() -> Result<()>) -> Result<()> {

@@ -10,6 +10,7 @@ mod install;
 mod package;
 pub(crate) mod permissions;
 mod platform;
+mod progress;
 mod session;
 mod state;
 mod upgrade;
@@ -19,6 +20,7 @@ use std::path::PathBuf;
 pub(crate) use automatic::{setup_gui, SetupKind};
 pub(crate) use client::ComputerSession;
 pub(crate) use install::refresh_skill;
+pub(crate) use progress::InstallProgress;
 pub(crate) use upgrade::start;
 static CHANGES: std::sync::Mutex<()> = std::sync::Mutex::new(());
 

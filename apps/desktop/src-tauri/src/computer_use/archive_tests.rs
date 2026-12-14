@@ -133,6 +133,7 @@ fn verifies_and_extracts_pinned_macos_release() {
     use sha2::{Digest, Sha256};
     let asset = assets::select("macos", "aarch64").unwrap();
     let bytes = fs::read(std::env::var_os("CSW_CUA_TEST_ARCHIVE").unwrap()).unwrap();
+    assert_eq!(bytes.len() as u64, asset.archive_bytes);
     assert_eq!(format!("{:x}", Sha256::digest(&bytes)), asset.digest);
     let directory = TemporaryDirectory::new();
     extract(&bytes, "unused", &directory.0, &asset).unwrap();
@@ -147,6 +148,7 @@ fn verifies_and_extracts_pinned_windows_release() {
     use sha2::{Digest, Sha256};
     let asset = assets::select("windows", std::env::consts::ARCH).unwrap();
     let bytes = fs::read(std::env::var_os("CSW_CUA_TEST_ARCHIVE").unwrap()).unwrap();
+    assert_eq!(bytes.len() as u64, asset.archive_bytes);
     assert_eq!(format!("{:x}", Sha256::digest(&bytes)), asset.digest);
     let directory = TemporaryDirectory::new();
     let prefix = format!(
