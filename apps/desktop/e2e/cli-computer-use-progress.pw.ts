@@ -88,6 +88,39 @@ async function checkRetry(page: Page, name: string, { emit, update }: ReturnType
   await capture(page, name + '-preparing');
 }
 
+test('the first local connection shows progress before chat startup returns', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await nativeShell(page);
+  const backend = await localBackend(page);
+  let connecting = false;
+  let finish!: () => void;
+  const setup = new Promise<void>(resolve => { finish = resolve; });
+  await page.route('**/__codex_switch__/api/invoke', async route => {
+    if (route.request().postDataJSON().command === 'codex_gui_connect') {
+      connecting = true;
+      await setup;
+    }
+    await route.fallback();
+  });
+  try {
+    await page.goto('/e2e/cli-gui-harness.html?mode=local&native');
+    await expect.poll(() => connecting, { timeout: 30_000 }).toBe(true);
+    const host = hostEvents(page, 'local');
+    await host.update({ phase: 'preparing' });
+    await checkProgress(page, 0);
+    await host.update(downloading);
+    await checkProgress(page, 61);
+    await capture(page, 'local-light-14px-first-connection');
+    expect(backend.commands).not.toContain('codex_gui_connect');
+    await host.emit({ computerUseSetup: 'ready' });
+    await checkProgress(page, 100);
+  } finally {
+    finish();
+  }
+  await expect.poll(() => backend.commands).toContain('codex_gui_connect');
+  await expect(meter(page)).toHaveCount(0);
+});
+
 for (const mode of ['local', 'remote', 'web']) {
   for (const large of [false, true]) {
     const name = mode + (large ? '-dark-20px-narrow' : '-light-14px');

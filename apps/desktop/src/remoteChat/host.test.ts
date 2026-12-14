@@ -106,6 +106,20 @@ async function receive(type: string, sessionId: string) {
   await Promise.resolve();
 }
 
+it('forwards setup progress and completion to connected viewers without a thread selection', async () => {
+  await receive('peer-open', 'viewer');
+  const send = vi.mocked(links.get('viewer')!.send);
+  send.mockClear();
+  const progress: GuiEvent = { method: 'computerUse/setup', params: { computerUseSetup: 'installing',
+    computerUseProgress: { phase: 'downloading', downloaded: 7, total: 10 } } };
+  const ready: GuiEvent = { method: 'computerUse/setup', params: { computerUseSetup: 'ready' } };
+  const [notify, transport] = vi.mocked(guiApi.subscribe).mock.lastCall!;
+  expect(transport).toBe(true);
+  notify(progress);
+  notify(ready);
+  expect(send.mock.calls).toEqual([[{ kind: 'event', event: progress }], [{ kind: 'event', event: ready }]]);
+});
+
 it('distinguishes balance refreshes from account switches while keeping account pickers updated', async () => {
   await receive('peer-open', 'phone');
   const send = vi.mocked(links.get('phone')!.send);

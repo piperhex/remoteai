@@ -9,14 +9,13 @@ pinned universal binary archive. Older macOS versions and other operating system
 
 1. Open Codex GUI in the Windows or Mac desktop application. On its first connection, **Computer Use 电脑助手**
    is automatically installed in the GUI's private Codex Home before the conversation service starts.
-   The GUI shows a progress bar during setup. The percentage tracks the entire installation.
-   Download progress uses bytes received and falls back to the pinned archive size if the server
-   omits the file size. The final 15% covers verification,
-   unpacking and saving settings. The bar reaches 100% only after setup succeeds.
-2. Other Codex Homes can install or repair the assistant from the community plugin page.
-   The card shows progress for the selected Home. A verified local installation skips the download.
-   Connected desktop and Web viewers can follow the host's automatic setup without starting another install.
-3. Send a message in Codex GUI using the same Home. For example: “打开计算器，计算 6 × 7，并确认结果。”
+   The progress bar tracks the entire installation. Download progress uses bytes received and falls
+   back to the pinned archive size if the server omits the file size. The final 15% covers verification,
+   unpacking and saving settings. The bar reaches 100% only after setup succeeds. Connected desktop
+   and Web viewers can follow the host's automatic setup without starting another install.
+2. To install or repair the assistant manually, open the community plugin page in desktop Codex GUI.
+   The Computer Use card shows progress. An existing local package can skip the download.
+3. Send a message in Codex GUI using the same Home, such as “打开计算器，计算 6 × 7，并确认结果。”
 4. The model can discover CUA tools, inspect applications, operate their controls and receive screenshots.
    The existing GUI tool-result viewer renders the MCP image content directly.
 5. Use **停用** to stop that Home's sessions, **启用 / 修复** to restore its setup, or **卸载** to remove
