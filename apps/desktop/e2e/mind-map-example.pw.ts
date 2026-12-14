@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
-import { captures, editTitle, editor, enter, preferences, screenshot } from './mind-map-support';
+import { captures, editTitle, editor, enter, importLaunchPlan, preferences, screenshot } from './mind-map-support';
 
 async function rename(page: Page, title: string) {
   const map = editor(page);
@@ -20,14 +20,7 @@ async function createExample(page: Page) {
     await editTitle(page, label);
   }
   await rename(page, '操作速查');
-  await map.locator('[data-action=newSheet]').click();
-  await map.locator('#menu [data-action=importOutline]').click();
-  await map.locator('#modal textarea').fill([
-    '新产品发布', '  确认目标', '    用户访谈', '    验收标准', '  拆解方案', '    交互原型', '    研发排期',
-    '  联调测试', '    桌面与移动端', '    异常与恢复', '  上线复盘', '    发布说明', '    收集反馈',
-  ].join('\n'));
-  await map.locator('#modal .primary').click();
-  await expect(map.locator('.rhs .me-tpc')).toHaveCount(12);
+  await importLaunchPlan(page);
   const branches = map.locator('.rhs > .me-wrapper > .me-parent > .me-tpc');
   await branches.first().click();
   await branches.nth(1).click({ modifiers: ['Control'] });

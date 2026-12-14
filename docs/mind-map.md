@@ -55,9 +55,14 @@ Drag the control points to change the curve.
 Use **Quick style** in the topic menu or the Style panel for emphasis. Apply the selected topic's style
 to other topics at the same depth or to the whole subtree. Manual topic widths stay independent.
 
-Double-click blank canvas to create a floating topic. Drag a branch onto the canvas to detach it, or onto
-a topic to change its parent. Drag a side handle to set a topic's width and double-click it to restore auto
-width. Paste an image onto the selected topic or drop one onto a specific branch in supported browsers.
+Double-click blank canvas to create a floating topic. Drag a branch into open space to detach it with
+all its children. You can then drag the floating branch around the canvas with a mouse or a finger.
+To reattach it, drag near the connecting lines. A blue line and a short bar show where the branch
+will go. Release before the first branch, between two branches, or after the last one. To make it a
+child instead, release over the center of a highlighted topic. Press Esc to cancel a drag.
+
+Drag a side handle to set a topic's width and double-click it to restore auto width.
+Paste an image onto the selected topic or drop one onto a specific branch in supported browsers.
 Use the file picker on devices without clipboard or drag support.
 
 ### Pictures on topics
@@ -197,9 +202,11 @@ npx playwright test --config scripts/playwright.chat.config.ts remote-gui.pw.ts 
 
 The image tests use separate browser sessions to check original file hashes, transfer timing, offline
 access and retries. Set `MIND_MAP_OUTPUT` to an absolute directory to save captures for a particular run.
-With Playwright's WebKit installed, set `MIND_MAP_WEBKIT=1` to include the narrow mobile WebKit check.
+With Playwright's WebKit installed, set `MIND_MAP_WEBKIT=1` to include the mobile WebKit checks.
+Run `mind-map-drag.pw.ts` to check detaching, repositioning, insertion previews, persistence, undo,
+touch cancellation and the transition from dragging to pinch zoom.
 
-For Android, use a dedicated physical arm64 test device with the screen unlocked. Build the isolated
+For the full Android suite, use a dedicated physical arm64 test device with the screen unlocked. Build the isolated
 fixture using JDK 17, then select the test device via `ANDROID_SERIAL`. The fixture uses an offline account,
 requires an unused reverse port 18427, temporarily exercises system font scales 1.0 and 1.3, and restores
 the initial scale on completion. The APK has a distinct package ID. It does not replace the regular app.
@@ -212,6 +219,12 @@ $env:NODE_ENV = "production"
 adb -s $env:ANDROID_SERIAL install -r app/build-mind-map/outputs/apk/release/app-release.apk
 node ../scripts/test-mind-map-android.mjs
 ```
+
+For branch dragging alone, the same fixture also runs on a dedicated emulator. Set `ANDROID_SERIAL`
+to its emulator serial before installation and use `-PreactNativeArchitectures=x86_64` for an x86_64 image.
+Set `MIND_MAP_DRAG_ONLY=1` before running the Node script and remove it afterwards. The test moves a
+branch twice, checks the blue preview before releasing it, then checks the synced order, children,
+undo and redo at both font scales.
 
 For the file list and sibling checks, add `-PmindMapFileTest=true` to the Gradle command and install the
 resulting APK in its own fresh `.mindmapfilestest` test profile. Set `MIND_MAP_FILES_ONLY=1` when running

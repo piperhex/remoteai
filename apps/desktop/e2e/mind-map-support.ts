@@ -178,6 +178,18 @@ export async function logicSheet(page: Page) {
   await expect(map.locator('#sheets button')).toHaveCount(2);
 }
 
+export async function importLaunchPlan(page: Page) {
+  const map = editor(page);
+  await map.locator('[data-action=newSheet]').click();
+  await map.locator('#menu [data-action=importOutline]').click();
+  await map.locator('#modal textarea').fill([
+    '新产品发布', '  确认目标', '    用户访谈', '    验收标准', '  拆解方案', '    交互原型', '    研发排期',
+    '  联调测试', '    桌面与移动端', '    异常与恢复', '  上线复盘', '    发布说明', '    收集反馈',
+  ].join('\n'));
+  await map.locator('#modal .primary').click();
+  await expect(map.locator('.rhs .me-tpc')).toHaveCount(12);
+}
+
 export async function pressAndHold(page: Page, target: Locator) {
   const bounds = (await target.boundingBox())!;
   const session = await page.context().newCDPSession(page);
