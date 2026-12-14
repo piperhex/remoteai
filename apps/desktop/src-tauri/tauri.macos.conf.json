@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "app": {
+    "security": {
+      "csp": {
+        "script-src": "'self' 'wasm-unsafe-eval' tauri://localhost/assets/mind-map/"
+      }
+    }
+  }
+}
