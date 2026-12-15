@@ -285,6 +285,22 @@ test('clearing a broadcast only excludes the same account and sender identity', 
   expect(await counts(page)).toEqual([2, 2]);
 });
 
+async function checkMobileRetry(page: Page) {
+  const warning = page.locator('.lounge-history-warning');
+  const retry = warning.getByRole('button');
+  const alertBottom = await warning.getByRole('alert').evaluate(node => node.getBoundingClientRect().bottom);
+  const button = await retry.evaluate(node => {
+    const { top, height } = node.getBoundingClientRect();
+    return { top, height };
+  });
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  expect(button.top).toBeGreaterThanOrEqual(alertBottom);
+  await page.getByRole('button', { name: '返回聊天列表', exact: true }).click();
+  await page.getByRole('button', { name: '群聊', exact: true }).click();
+  await expect(retry).toBeDisabled();
+  await expect(retry).toHaveAttribute('aria-busy', 'true');
+}
+
 for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
   test(`${mode}: aborted group writes remain retryable and are never marked saved early`, async ({ page }, info) => {
     const mobile = mode === 'mobile-web', web = mobile || mode === 'web';
@@ -297,18 +313,22 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
     relay.frame(broadcast(0));
     const warning = page.locator('.lounge-history-warning');
     const retry = warning.getByRole('button');
-    await expect(warning).toContainText('部分消息可能未保存');
+    await expect(warning.getByRole('alert')).toContainText('部分消息可能未保存');
+    await expect(retry).toHaveAttribute('aria-busy', 'false');
     await expect(messages(page)).toHaveCount(0);
     await expect.poll(() => page.evaluate(() => window.groupWrites.emptyWrites)).toBe(1);
     expect(await counts(page)).toEqual([0, 0]);
     await retry.click();
     await expect.poll(() => page.evaluate(() => window.groupWrites.aborted)).toBe(2);
     await expect(retry).toBeEnabled();
+    await expect(retry).toHaveAttribute('aria-busy', 'false');
     await page.screenshot({ path: info.outputPath(`${mode}-failed.png`), animations: 'disabled' });
     await page.evaluate(() => { window.groupWrites.fail = false; window.groupWrites.hold = true; });
     await retry.click();
     await expect(retry).toBeDisabled();
+    await expect(retry).toHaveAttribute('aria-busy', 'true');
     await expect(retry).toHaveText('正在重试');
+    if (mobile) await checkMobileRetry(page);
     await expect(messages(page)).toHaveCount(0);
     await page.screenshot({ path: info.outputPath(`${mode}-retrying.png`), animations: 'disabled' });
     await page.evaluate(() => { window.groupWrites.hold = false; });
