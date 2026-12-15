@@ -85,14 +85,6 @@ pub(super) fn scan(
     })
 }
 
-pub(super) fn inspect(path: &Path) -> Result<Scan> {
-    let mut file = File::open(path).map_err(|_| GuiError::FileRead)?;
-    let before = file.metadata().map_err(|_| GuiError::FileRead)?;
-    let result = scan(&mut file, None, 0, None)?;
-    unchanged(path, &before)?;
-    Ok(result)
-}
-
 pub(super) fn copy_range(
     source: &mut File,
     destination: &mut dyn Write,

@@ -195,23 +195,11 @@ pub(super) fn save(patch: Patch) -> Result<GuiResponse> {
         return Err(GuiError::ProjectFileWrite);
     }
     let changes = package::changes(&mut archive, &book, &patch.edits)?;
-    let mut staged =
-        tempfile::NamedTempFile::new_in(path.parent().ok_or(GuiError::ProjectFileWrite)?)
-            .map_err(|_| GuiError::ProjectFileWrite)?;
+    let mut staged = super::replacement::stage(&path)?;
     rewrite(&mut archive, &changes, staged.as_file_mut())?;
     let saved = file_bytes(staged.path())?;
     let checked = package::load(&mut open(&saved)?)?;
     let reply = document(&path, &saved, &checked, false)?;
-    staged
-        .as_file()
-        .set_permissions(permissions)
-        .and_then(|()| staged.as_file().sync_all())
-        .map_err(|_| GuiError::ProjectFileWrite)?;
-    if resolve(&patch.target)? != path || stream::inspect(&path)?.revision != patch.revision {
-        return Err(GuiError::ProjectFileConflict);
-    }
-    staged
-        .persist(path)
-        .map_err(|_| GuiError::ProjectFileWrite)?;
+    super::replacement::Original::new(&patch.target, &path, &patch.revision).replace(staged)?;
     Ok(reply)
 }

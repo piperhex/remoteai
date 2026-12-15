@@ -138,7 +138,11 @@ tao = { version = "0.35.3", default-features = false, features = ["rwh_06"] }
 [patch."https://github.com/EasyTier/EasyTier"]
 easytier-core = { path = "../../../crates/chat-connectivity/vendor/easytier-core" }
 
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
+libc = "0.2"
 objc2 = "0.6"
 core-foundation = "0.10"
 

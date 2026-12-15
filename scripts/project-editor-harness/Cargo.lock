@@ -275,7 +275,9 @@ name = "project-editor-harness"
 version = "0.1.0"
 dependencies = [
  "base64",
+ "libc",
  "roxmltree",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

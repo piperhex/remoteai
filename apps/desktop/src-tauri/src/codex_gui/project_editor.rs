@@ -18,6 +18,9 @@ const INLINE_BYTES: usize = 256 * 1024;
 const IMAGE_PREVIEW_BYTES: usize = 5 * 1024 * 1024;
 pub(super) mod blame;
 pub(super) mod locks;
+#[cfg(target_os = "macos")]
+pub(super) mod macos_staging;
+mod replacement;
 mod stream;
 mod transfer;
 mod windows;
@@ -239,27 +242,14 @@ fn save(request: Save) -> Result<Document> {
     if current.revision != request.revision {
         return Err(GuiError::ProjectFileConflict);
     }
-    let parent = path.parent().ok_or(GuiError::ProjectFileWrite)?;
-    let mut staged =
-        tempfile::NamedTempFile::new_in(parent).map_err(|_| GuiError::ProjectFileWrite)?;
-    let permissions = fs::metadata(&path)
-        .map_err(|_| GuiError::FileRead)?
-        .permissions();
+    let mut staged = replacement::stage(&path)?;
     staged
         .write_all(text.as_bytes())
-        .and_then(|()| staged.as_file().set_permissions(permissions))
-        .and_then(|()| staged.as_file().sync_all())
         .map_err(|_| GuiError::ProjectFileWrite)?;
-    // Resolve and check again after staging to retain edits made by other applications while staging.
-    if resolve(&request.target)? != path || stream::inspect(&path)?.revision != request.revision {
-        return Err(GuiError::ProjectFileConflict);
-    }
     // Prepare the saved baseline before replacement so a successful write cannot become a read error.
     let mut saved = snapshot(staged.path())?;
     saved.path = execution_path(&path);
-    staged
-        .persist(&path)
-        .map_err(|_| GuiError::ProjectFileWrite)?;
+    replacement::Original::new(&request.target, &path, &request.revision).replace(staged)?;
     Ok(saved)
 }
 
@@ -270,3 +260,7 @@ mod tests;
 #[cfg(test)]
 #[path = "project_editor/transfer_tests.rs"]
 mod transfer_tests;
+
+#[cfg(all(test, target_os = "macos"))]
+#[path = "project_editor/macos_tests.rs"]
+mod macos_tests;

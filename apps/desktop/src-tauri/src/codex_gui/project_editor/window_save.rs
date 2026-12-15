@@ -36,16 +36,8 @@ pub(in crate::codex_gui::project_editor) fn save(request: Save) -> Result<GuiRes
     let staged = stage(snapshot, &edit)?;
     let replacement = capture(staged.path(), &view.cancelled)?;
     let reply = response(document(&replacement, &edit))?;
-    if stream::inspect(&path)?.revision != request.revision || resolve(&request.target)? != path {
-        return Err(GuiError::ProjectFileConflict);
-    }
-    // Cancellation precedes the atomic replacement. Once committed, the exact saved baseline is returned.
-    if view.cancelled.load(Ordering::Relaxed) {
-        return Err(GuiError::FileExpired);
-    }
-    staged
-        .persist(&path)
-        .map_err(|_| GuiError::ProjectFileWrite)?;
+    replacement::Original::new(&request.target, &path, &request.revision)
+        .replace_cancellable(staged, Some(&view.cancelled))?;
     *slot = Some(replacement);
     Ok(reply)
 }
@@ -96,9 +88,7 @@ fn document(snapshot: &Snapshot, edit: &Edit<'_>) -> Document {
 }
 
 fn stage(snapshot: &mut Snapshot, edit: &Edit<'_>) -> Result<tempfile::NamedTempFile> {
-    let mut staged =
-        tempfile::NamedTempFile::new_in(edit.path.parent().ok_or(GuiError::ProjectFileWrite)?)
-            .map_err(|_| GuiError::ProjectFileWrite)?;
+    let mut staged = replacement::stage(edit.path)?;
     let end = edit.range.end.ok_or(GuiError::InvalidRequest)?;
     snapshot
         .file
@@ -123,16 +113,5 @@ fn stage(snapshot: &mut Snapshot, edit: &Edit<'_>) -> Result<tempfile::NamedTemp
         snapshot.size - end,
         edit.cancelled,
     )?;
-    let permissions = fs::metadata(edit.path)
-        .map_err(|_| GuiError::FileRead)?
-        .permissions();
-    if permissions.readonly() {
-        return Err(GuiError::ProjectFileWrite);
-    }
-    staged
-        .as_file()
-        .set_permissions(permissions)
-        .and_then(|()| staged.as_file().sync_all())
-        .map_err(|_| GuiError::ProjectFileWrite)?;
     Ok(staged)
 }

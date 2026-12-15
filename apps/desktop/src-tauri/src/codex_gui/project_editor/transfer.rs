@@ -76,8 +76,7 @@ fn create(request: &Save, path: PathBuf, chunk: &UploadChunk) -> Result<Upload> 
     if current.revision != request.revision {
         return Err(GuiError::ProjectFileConflict);
     }
-    let parent = path.parent().ok_or(GuiError::ProjectFileWrite)?;
-    let staged = tempfile::NamedTempFile::new_in(parent).map_err(|_| GuiError::ProjectFileWrite)?;
+    let staged = replacement::stage(&path)?;
     Ok(Upload {
         target: request.target.clone(),
         path,
@@ -125,29 +124,10 @@ fn finish(upload: Upload) -> Result<GuiResponse> {
     if document.kind != "text" {
         return Err(GuiError::ProjectFileWrite);
     }
-    let permissions = fs::metadata(&upload.path)
-        .map_err(|_| GuiError::FileRead)?
-        .permissions();
-    if permissions.readonly() {
-        return Err(GuiError::ProjectFileWrite);
-    }
-    upload
-        .staged
-        .as_file()
-        .set_permissions(permissions)
-        .and_then(|()| upload.staged.as_file().sync_all())
-        .map_err(|_| GuiError::ProjectFileWrite)?;
-    if stream::inspect(&upload.path)?.revision != upload.revision
-        || resolve(&upload.target)? != upload.path
-    {
-        return Err(GuiError::ProjectFileConflict);
-    }
     document.path = execution_path(&upload.path);
     let reply = response(document)?;
-    upload
-        .staged
-        .persist(&upload.path)
-        .map_err(|_| GuiError::ProjectFileWrite)?;
+    replacement::Original::new(&upload.target, &upload.path, &upload.revision)
+        .replace(upload.staged)?;
     Ok(reply)
 }
 
