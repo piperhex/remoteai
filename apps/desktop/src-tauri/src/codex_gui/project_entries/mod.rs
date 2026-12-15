@@ -1,6 +1,7 @@
 //! Project-scoped tree mutations. All filesystem work and the shared edit lock run off the UI thread.
 mod archive;
 mod archive_progress;
+mod delete;
 mod paths;
 #[cfg(test)]
 mod tests;
@@ -34,6 +35,14 @@ pub(crate) enum Error {
     TooLarge,
     #[error("下载已暂停。")]
     Cancelled,
+    #[cfg(any(target_os = "macos", not(unix)))]
+    #[error("{}", delete::message("locked", 0))]
+    Locked,
+    #[cfg(unix)]
+    #[error("{}", delete::message("denied", 0))]
+    DeleteDenied,
+    #[error("{}", delete::message("partial", *removed))]
+    PartialDelete { removed: usize },
     #[error("操作未完成，请确认文件仍存在且有访问权限。")]
     Operation,
 }
@@ -156,13 +165,7 @@ fn apply(root: &Path, source: &Path, action: Action) -> Result<std::path::PathBu
         Action::Copy { directory } => transfer(root, source, &directory, true),
         Action::Move { directory } => transfer(root, source, &directory, false),
         Action::Delete => {
-            tree::scan(source)?;
-            if source.is_dir() {
-                fs::remove_dir_all(source)
-            } else {
-                fs::remove_file(source)
-            }
-            .map_err(|_| Error::Operation)?;
+            delete::remove(root, source)?;
             Ok(source.to_owned())
         }
     }

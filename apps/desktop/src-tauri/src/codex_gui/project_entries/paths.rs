@@ -4,6 +4,17 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    metadata.file_type().is_symlink()
+}
+
 pub(super) fn root(cwd: &str) -> Result<PathBuf> {
     super::super::local_file::validate(cwd).map_err(|_| Error::Path)?;
     let path = Path::new(cwd);
@@ -20,7 +31,9 @@ pub(super) fn root(cwd: &str) -> Result<PathBuf> {
 /// Reject links before resolving, including links in ancestors, so mutations stay in this project.
 pub(super) fn resolve(root: &Path, source: &str) -> Result<PathBuf> {
     super::super::local_file::validate(source).map_err(|_| Error::Path)?;
-    let candidate = root.join(source);
+    // A trailing separator or "/." makes lstat follow a final directory symlink on Unix.
+    // Strip those syntactic components without ever resolving a parent traversal.
+    let candidate: PathBuf = root.join(source).components().collect();
     if candidate
         .components()
         .any(|part| matches!(part, Component::ParentDir))
@@ -34,7 +47,7 @@ pub(super) fn resolve(root: &Path, source: &str) -> Result<PathBuf> {
     let mut ancestor = Some(candidate.as_path());
     while let Some(current) = ancestor {
         let metadata = fs::symlink_metadata(current).map_err(|_| Error::Path)?;
-        if metadata.file_type().is_symlink() {
+        if is_link(&metadata) {
             return Err(Error::Link);
         }
         // System aliases above the selected project (for example macOS /var) are allowed.

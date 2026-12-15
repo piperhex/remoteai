@@ -164,6 +164,22 @@ it.each(['createFolder', 'copy', 'move', 'rename', 'delete'])
   expect(guiApi.request).toHaveBeenCalledExactlyOnceWith(body);
 });
 
+it.each(['direct', 'relay'] as const)('preserves failed delete counts without retrying the mutation over %s', async mode => {
+  const body = { operation: 'projectEntryAction', cwd: '/project', path: '/project/folder', action: 'delete' };
+  const operations = new ChatOperations();
+  const code = 'client.projectBrowser.unableToCompleteTheActionCheckThatTheFileExists';
+  for (const [reason, removed] of [['locked', 0], ['partial', 3]] as const) {
+    const error = JSON.stringify({ code, params: { reason, removed } });
+    vi.mocked(guiApi.request).mockClear().mockRejectedValueOnce(error);
+    const request = { kind: 'request' as const, id: 'delete-' + reason, method: 'request' as const, body };
+    const [first, retry] = await Promise.all([operations.execute(request, mode), operations.execute(request, mode)]);
+    expect(first).toMatchObject({ error });
+    expect(retry).toEqual(first);
+    expect(await operations.execute(request, mode)).toEqual(first);
+    expect(guiApi.request).toHaveBeenCalledExactlyOnceWith(body);
+  }
+});
+
 it('retains available skills when the plugin catalog fails', async () => {
   const skills = { data: [{ cwd: 'C:/project', skills: [], errors: [] }] };
   vi.mocked(guiApi.request).mockResolvedValueOnce(skills).mockRejectedValueOnce(new Error('unavailable'));
