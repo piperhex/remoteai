@@ -264,13 +264,15 @@ describe('application lifetime lounge', () => {
     const accepted = { type: 'accepted', id, sentAt: '2026-10-29T01:00:00Z' };
     socket.frame(accepted); await sending;
     expect(confirmed).toBe(true);
+    expect(controller.snapshot().messages).toEqual([]);
+    expect(controller.snapshot().unread).toBe(0);
+    socket.frame(accepted); socket.message(id, true); await settle();
+    expect(controller.snapshot().messages).toEqual([]);
+    expect(save).toHaveBeenCalledOnce();
+    finishSave(); await settle();
     expect(controller.snapshot().messages).toEqual([expect.objectContaining({ id, text: 'original',
       images: [image], reply: expect.objectContaining({ text: 'quote' }), sentAt: accepted.sentAt })]);
     expect(controller.snapshot().unread).toBe(0);
-    socket.frame(accepted); socket.message(id, true); await settle();
-    expect(controller.snapshot().messages).toHaveLength(1);
-    expect(save).toHaveBeenCalledOnce();
-    finishSave(); await settle();
   });
   it('ignores unknown or malformed acceptances and never uses group acknowledgements for actions', async () => {
     const socket = Socket.instances[0]; socket.ready();

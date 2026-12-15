@@ -4,7 +4,7 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 export default defineConfig({
   testDir: '../e2e',
   testMatch: ['lounge-drafts.pw.ts', 'lounge-mobile-gestures.pw.ts', 'lounge-group-send.pw.ts',
-    'lounge.pw.ts', 'lounge-replies.pw.ts',
+    'lounge.pw.ts', 'lounge-replies.pw.ts', 'lounge-persistence.pw.ts',
     'lounge-direct.pw.ts', 'lounge-device-sync.pw.ts', 'lounge-receipts.pw.ts', 'lounge-group-reads.pw.ts',
     'lounge-admin-badge.pw.ts', 'lounge-sounds.pw.ts',
     'group-read-observer.pw.ts', 'lounge-group-read-visibility.pw.ts',

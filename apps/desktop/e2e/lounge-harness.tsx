@@ -4,7 +4,7 @@ import { ConfigProvider, theme } from 'antd';
 import { LoungePage } from '../../../shared/lounge/LoungePage';
 import { useDesktopLounge } from '../src/lounge/useDesktopLounge';
 import { DashboardNavigation, type DashboardPage } from '../src/components/dashboard/DashboardNavigation';
-import { translate } from '../src/i18n';
+import { translate, type Translate } from '../src/i18n';
 import { setGuiLanguage } from '../../../shared/localization/uiText';
 import { useGuiLanguage } from '../../../shared/localization/useGuiLanguage';
 import { applyThemeMode } from '../src/utils/themeMode';
@@ -24,6 +24,7 @@ const dark = parameters.has('dark');
 applyThemeMode(dark ? 'dark' : 'light');
 setGuiLanguage('zh');
 declare global { interface Window { loungeFixture: {
+  controller: ReturnType<typeof useDesktopLounge>['controller'];
   setLanguage: typeof setGuiLanguage; setTheme: (mode: 'light' | 'dark') => void;
 } } }
 const auth: CloudAuthState = { enabled: true, authenticated: true, baseUrl: 'https://lounge.test',
@@ -32,13 +33,13 @@ const auth: CloudAuthState = { enabled: true, authenticated: true, baseUrl: 'htt
 
 function Fixture() {
   const [themeMode, setThemeMode] = useState(dark ? 'dark' : 'light');
-  window.loungeFixture = { setLanguage: setGuiLanguage,
-    setTheme: mode => { applyThemeMode(mode); setThemeMode(mode); } };
   const language = useGuiLanguage();
   const [page, setPage] = useState<DashboardPage>('accounts');
   const lounge = useDesktopLounge(auth);
+  window.loungeFixture = { controller: lounge.controller, setLanguage: setGuiLanguage,
+    setTheme: mode => { applyThemeMode(mode); setThemeMode(mode); } };
   const [accountOpen, setAccountOpen] = useState(false);
-  const t = (key: string, values?: Record<string, string | number>) => translate(language, key, values);
+  const t: Translate = (key, values) => translate(language, key, values);
   return <ConfigProvider theme={{ algorithm: [themeMode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
     theme.compactAlgorithm] }}><ApplicationTypography>
     <div className="app-shell sidebar-navigation-shell" style={{ gridTemplateRows: '38px 0 minmax(0, 1fr)' }}>
