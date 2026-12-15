@@ -36,6 +36,13 @@ if (params.has('largeDirectory')) seedLargeDirectory(10_001);
 if (params.has('largeText')) seedLargeText(params.has('atThreshold'));
 function fixtureRequest<T>(request: object): Promise<T> {
   const operation = (request as ProjectBrowserRequest).operation;
+  if (params.has('treeService') && (operation === 'projectFiles' || operation === 'projectEntryAction')) {
+    const tree = window as unknown as { projectTreeService: (request: object) => Promise<{ data: T; error?: string }> };
+    return tree.projectTreeService(request).then(({ data, error }) => {
+      if (error) throw new Error(error);
+      return data;
+    });
+  }
   if (params.has('fileSearchService') && operation === 'projectFiles' && 'query' in request) {
     return (window as unknown as { projectFileSearchService: (request: object) => Promise<T> })
       .projectFileSearchService(request);

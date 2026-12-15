@@ -40,6 +40,25 @@ it('preserves drafts after failed deletion, and removes only affected tabs after
   expect(store.getSnapshot().tabs.map(tab => tab.path)).toEqual(['/project/keep']);
 });
 
+it('refreshes every open tree before reporting a failed delete without losing the original error', async () => {
+  const { client, store } = fixture();
+  const request = { cwd: '/project', path: '/project/old', action: 'delete' as const };
+  const error = new Error('denied');
+  vi.mocked(client.mutate).mockImplementationOnce(() => { throw error; });
+  const refresh = vi.fn(async () => { throw new Error('disconnected'); });
+  let refreshed = false;
+  store.subscribeEntries(refresh);
+  store.subscribeEntries(async () => {
+    await Promise.resolve();
+    refreshed = store.getSnapshot().mutationPath === request.path;
+  });
+  await expect(store.mutate(request)).rejects.toBe(error);
+  expect(refreshed).toBe(true);
+  expect(refresh).toHaveBeenCalledExactlyOnceWith({ request, path: request.path, failed: true });
+  expect(client.mutate).toHaveBeenCalledOnce();
+  expect(store.getSnapshot().mutationPath).toBeUndefined();
+});
+
 it('serializes mutations against document reads, writes and other mutations', async () => {
   const { client, store } = fixture();
   await store.open('/project/old/a');
