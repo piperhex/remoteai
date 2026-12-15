@@ -1,5 +1,10 @@
 use super::*;
 
+enum TurnSource {
+    Started(Option<WorkspaceKey>),
+    History,
+}
+
 async fn observed_workspace(value: &Value) -> Option<WorkspaceKey> {
     let cwd = value["thread"]["cwd"].as_str()?;
     // Missing/deleted directories remain unknown and conservatively block branch changes while active.
@@ -88,7 +93,11 @@ impl Session {
         }
         thread.apply_snapshot(result, &pending);
         if let Some(turn) = result.get("turn") {
-            thread.accept_turn(turn, pending.workspace, &pending.completed);
+            thread.accept_turn(
+                turn,
+                TurnSource::Started(pending.workspace),
+                &pending.completed,
+            );
         }
         if thread.goal_revision == pending.goal_revision {
             if let Some(goal) = result.get("goal") {
@@ -155,7 +164,7 @@ impl Thread {
                 if starting_workspace.is_some() {
                     self.workspace = starting_workspace;
                 }
-                self.accept_turn(&params["turn"], self.workspace.clone(), &HashSet::new());
+                self.accept_turn(&params["turn"], TurnSource::Started(None), &HashSet::new());
             }
             "thread/goal/updated" | "thread/goal/cleared" => {
                 self.goal_revision += 1;
@@ -167,7 +176,7 @@ impl Thread {
             "thread/status/changed" => {
                 if let Some(status) = params["status"]["type"].as_str() {
                     self.turn_revision += 1;
-                    self.active_snapshot = status == "active";
+                    self.apply_status(status);
                 }
             }
             "thread/name/updated" => {
@@ -197,22 +206,40 @@ impl Thread {
         }
     }
 
-    fn accept_turn(
-        &mut self,
-        turn: &Value,
-        workspace: Option<WorkspaceKey>,
-        completed: &HashSet<String>,
-    ) {
+    fn accept_turn(&mut self, turn: &Value, source: TurnSource, completed: &HashSet<String>) {
         let Some(id) = turn["id"].as_str() else {
             return;
         };
-        if turn["status"] == "inProgress" && !completed.contains(id) {
-            self.turns.entry(id.to_owned()).or_default().workspace =
-                workspace.or_else(|| self.workspace.clone());
-            for item in turn["items"].as_array().into_iter().flatten() {
-                self.observe_files(id, item);
-            }
+        if turn["status"] != "inProgress" || completed.contains(id) {
+            return;
         }
+        self.turns.retain(|key, known| known.confirmed || key == id);
+        let known = self.turns.entry(id.to_owned()).or_default();
+        match source {
+            TurnSource::Started(workspace) => {
+                known.confirmed = true;
+                known.workspace = workspace.or_else(|| self.workspace.clone());
+            }
+            TurnSource::History if !known.confirmed => known.workspace = self.workspace.clone(),
+            TurnSource::History => {}
+        }
+        for item in turn["items"].as_array().into_iter().flatten() {
+            self.observe_files(id, item);
+        }
+    }
+
+    /// Only a known inactive status rules out a turn in a history response.
+    fn apply_status(&mut self, status: &str) -> bool {
+        match status {
+            "active" => self.active_snapshot = true,
+            "idle" | "notLoaded" | "systemError" => {
+                self.active_snapshot = false;
+                self.turns.retain(|_, turn| turn.confirmed);
+                return false;
+            }
+            _ => {}
+        }
+        true
     }
 
     fn apply_snapshot(&mut self, result: &Value, pending: &Pending) {
@@ -222,13 +249,26 @@ impl Thread {
         let Some(snapshot) = result.get("thread") else {
             return;
         };
-        if let Some(status) = snapshot["status"]["type"].as_str() {
-            self.active_snapshot = status == "active";
-        }
-        if let Some(turns) = snapshot["turns"].as_array() {
-            for turn in turns {
-                self.accept_turn(turn, self.workspace.clone(), &pending.completed);
+        let status = snapshot["status"]["type"].as_str();
+        if let Some(status) = status {
+            if !self.apply_status(status) {
+                return;
             }
+        }
+        let Some(turns) = snapshot["turns"].as_array() else {
+            return;
+        };
+        // Paginated history may report interrupted turns as inProgress while a later turn runs.
+        // Only the tail can be live. Older replies without thread status still need a fallback.
+        let current = match status {
+            Some("active") => turns.last(),
+            _ => turns
+                .iter()
+                .rev()
+                .find(|turn| turn["status"] == "inProgress"),
+        };
+        if let Some(turn) = current {
+            self.accept_turn(turn, TurnSource::History, &pending.completed);
         }
     }
 }

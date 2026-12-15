@@ -305,3 +305,84 @@ async fn observed_active_threads_stay_protected_without_a_turn_id() {
         .await;
     assert!(activity.change(main).await.is_ok());
 }
+
+async fn read_history(activity: &WorkspaceActivity, status: &str, turns: Value) {
+    activity
+        .begin(
+            "host",
+            WorkspaceRequest {
+                id: 42,
+                method: "thread/read",
+                params: &json!({"threadId": "chat", "includeTurns": true}),
+            },
+            None,
+        )
+        .await
+        .unwrap();
+    let reply = json!({"thread": {
+        "id": "chat", "name": "Interrupted task", "status": {"type": status}, "turns": turns
+    }});
+    activity.response("host", 42, Some(&reply)).await;
+}
+
+#[tokio::test]
+async fn inactive_history_after_restart_does_not_reserve_the_worktree() {
+    for status in ["notLoaded", "idle", "systemError"] {
+        let activity = WorkspaceActivity::default();
+        let turns = json!([
+            {"id": "before-restart", "status": "inProgress"},
+            {"id": "resumed", "status": "completed"}
+        ]);
+        read_history(&activity, status, turns).await;
+        activity.change(workspace("main")).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn completing_the_resumed_turn_releases_a_history_with_an_orphaned_turn() {
+    let activity = WorkspaceActivity::default();
+    let main = workspace("main");
+    submit(&activity, "host", &main, 1).await.unwrap();
+    acknowledge(&activity, 1).await;
+    let turns = json!([
+        {"id": "before-restart", "status": "inProgress"},
+        {"id": "turn", "status": "inProgress"}
+    ]);
+    read_history(&activity, "active", turns).await;
+    assert!(activity.change(main.clone()).await.is_err());
+    complete(&activity).await;
+    read_history(
+        &activity,
+        "idle",
+        json!([
+            {"id": "before-restart", "status": "interrupted"},
+            {"id": "turn", "status": "completed"}
+        ]),
+    )
+    .await;
+    activity.change(main).await.unwrap();
+}
+
+#[tokio::test]
+async fn idle_releases_only_turns_inferred_from_history() {
+    let activity = WorkspaceActivity::default();
+    let main = workspace("main");
+    let turns = json!([{"id": "turn", "status": "inProgress"}]);
+    read_history(&activity, "active", turns.clone()).await;
+    activity
+        .event(
+            "host",
+            "thread/status/changed",
+            &json!({"threadId": "chat", "status": {"type": "idle"}}),
+        )
+        .await;
+    activity.change(main.clone()).await.unwrap();
+
+    submit(&activity, "host", &main, 1).await.unwrap();
+    acknowledge(&activity, 1).await;
+    read_history(&activity, "active", turns).await;
+    read_history(&activity, "notLoaded", json!([])).await;
+    assert!(activity.change(main.clone()).await.is_err());
+    complete(&activity).await;
+    activity.change(main).await.unwrap();
+}

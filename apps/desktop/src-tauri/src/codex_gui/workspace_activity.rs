@@ -87,6 +87,8 @@ struct Thread {
 struct Turn {
     workspace: Option<WorkspaceKey>,
     files: HashSet<String>,
+    /// A start event or acknowledgement outlives a possibly stale history read.
+    confirmed: bool,
 }
 
 struct Pending {

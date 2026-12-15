@@ -282,6 +282,45 @@ async fn active_snapshots_recover_file_ownership_and_ignore_finished_turns() {
 }
 
 #[tokio::test]
+async fn active_history_protects_only_files_from_the_current_turn_after_a_restart() {
+    let activity = WorkspaceActivity::default();
+    let key = root("file-restarted");
+    activity
+        .begin(
+            "host",
+            WorkspaceRequest {
+                id: 1,
+                method: "thread/resume",
+                params: &json!({"threadId": "resumed", "cwd": key.0}),
+            },
+            Some(key.clone()),
+        )
+        .await
+        .unwrap();
+    let turn = |id: &str, path: &str| {
+        json!({
+            "id": id, "status": "inProgress",
+            "items": [{"type": "fileChange", "changes": [{"path": path}]}]
+        })
+    };
+    let snapshot = json!({"thread": {
+        "id": "resumed", "status": {"type": "active"},
+        "turns": [turn("old", "old.ts"), turn("resumed-turn", "current.ts")]
+    }});
+    activity.response("host", 1, Some(&snapshot)).await;
+    activity
+        .change_files(key.clone(), &["old.ts".into()])
+        .await
+        .unwrap();
+    assert_eq!(
+        conflict(&activity, &key, &["current.ts"]).await["code"],
+        "client.gitActivity.filesBusy"
+    );
+    complete(&activity, "resumed").await;
+    activity.change(key).await.unwrap();
+}
+
+#[tokio::test]
 async fn active_goals_keep_only_their_files_between_turns() {
     let activity = WorkspaceActivity::default();
     let key = root("file-goals");

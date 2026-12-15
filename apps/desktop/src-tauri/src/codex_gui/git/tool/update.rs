@@ -13,15 +13,69 @@ pub(super) fn preflight(root: &Path) -> Result<changes::Changes> {
     if state.files.iter().any(|file| file.conflict) {
         return Err(GitError::Conflict);
     }
-    // Git stash cannot save nested worktrees or changed gitlinks. Never claim to have saved them.
-    if state
-        .files
-        .iter()
-        .any(|file| file.submodule && file.reference_changed == Some(true))
-    {
+    // Stashes cannot preserve changed gitlinks. A child-first update can still be a pure
+    // fast-forward, but only the fetched parent commit can establish that.
+    let has_link_change = state.files.iter().any(|file| {
+        file.submodule && (file.reference_changed == Some(true) || !file.status.starts_with(' '))
+    });
+    if has_link_change && !state.files.iter().all(advanced_child) {
         return Err(GitError::UpdateSubmodule);
     }
     Ok(state)
+}
+
+fn advanced_child(file: &changes::Change) -> bool {
+    file.submodule && file.status == " M" && file.reference_changed == Some(true)
+}
+
+/// A parent diff can flag a changed gitlink even when the child already matches the target.
+/// Check the actual tree entry and the child's own worktree independently.
+fn child_matches(root: &Path, target: &str, path: &str) -> Result<bool> {
+    let child = root.join(path);
+    let Some(head) = changes::head(&child) else {
+        return Ok(false);
+    };
+    let tree = run(
+        root,
+        &["--literal-pathspecs", "ls-tree", "-z", target, "--", path],
+    )?;
+    if !tree.status.success() || tree.stdout != format!("160000 commit {head}\t{path}\0").as_bytes()
+    {
+        return Ok(false);
+    }
+    let status = run(
+        &child,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    Ok(status.status.success() && status.stdout.is_empty())
+}
+
+fn advance_parent(root: &Path, target: &str, files: &[changes::Change]) -> Result<()> {
+    if !run(root, &["merge-base", "--is-ancestor", "HEAD", target])?
+        .status
+        .success()
+    {
+        return Err(GitError::UpdateSubmodule);
+    }
+    for file in files {
+        if !child_matches(root, target, &file.path)? {
+            return Err(GitError::UpdateSubmodule);
+        }
+    }
+    // With no local commits to replay, both strategies have the same fast-forward result.
+    complete(
+        root,
+        actions::run(
+            root,
+            &["merge", "--ff-only", "--no-squash", "--no-edit", target],
+        ),
+    )
 }
 
 fn supports_autostash(root: &Path, strategy: &Strategy) -> Result<bool> {
@@ -49,6 +103,9 @@ pub(super) fn execute(
     target: &str,
 ) -> Result<()> {
     let state = preflight(root)?;
+    if state.files.iter().any(advanced_child) {
+        return advance_parent(root, target, &state.files);
+    }
     let files: Vec<_> = state.files.iter().filter(|file| !file.submodule).collect();
     let native = supports_autostash(root, &request.strategy)?;
     if !files.is_empty() {

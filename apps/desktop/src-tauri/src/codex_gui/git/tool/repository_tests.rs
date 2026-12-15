@@ -1,4 +1,5 @@
 use super::super::{output, repository};
+use super::action_tests::{action, remote_pair};
 use super::{changes, commit, file_actions, repositories, tests::Repo, GitError, SelectedFile};
 use crate::codex_gui::platform::execution_path;
 use std::{fs, path::Path};
@@ -19,6 +20,105 @@ fn add_child(parent: &Repo, source: &Repo, path: &str) {
     child.git(&["config", "commit.gpgsign", "false"]);
     // The parent owns the checkout's lifetime.
     std::mem::forget(child);
+}
+
+fn child_updated_before_parent(path: &str) -> (Repo, Repo, Repo) {
+    let source = Repo::new(true);
+    let (remote, local) = remote_pair();
+    add_child(&remote, &source, path);
+    remote.git(&["branch", "-f", "published", "HEAD"]);
+    action(&local, "update", None, "merge").unwrap();
+    local.git(&[
+        "-c",
+        "protocol.file.allow=always",
+        "submodule",
+        "update",
+        "--init",
+    ]);
+
+    source.write("one.txt", "new revision\n");
+    source.git(&["commit", "-am", "advance child"]);
+    for repo in [&remote, &local] {
+        repo.git(&["-C", path, "fetch", "origin"]);
+        repo.git(&["-C", path, "merge", "--ff-only", "origin/main"]);
+    }
+    remote.git(&["commit", "-am", "pin updated child"]);
+    remote.git(&["branch", "-f", "published", "HEAD"]);
+    (source, remote, local)
+}
+
+#[test]
+fn child_first_update_accepts_only_the_exact_upstream_gitlink() {
+    let path = "packages/子 项目 [1]";
+    for (operation, strategy) in [("update", "merge"), ("pull", "rebase")] {
+        let (source, remote, local) = child_updated_before_parent(path);
+        let child = local.0.join(path);
+        let child_head = changes::head(&source.0);
+        assert_eq!(changes::head(&child), child_head);
+        assert_eq!(
+            changes::read(&local.0).unwrap().files[0].reference_changed,
+            Some(true)
+        );
+        action(&local, operation, None, strategy).unwrap();
+        assert_eq!(changes::head(&local.0), changes::head(&remote.0));
+        assert_eq!(changes::head(&child), child_head);
+        assert!(changes::read(&local.0).unwrap().files.is_empty());
+        assert!(output(&local.0, &["stash", "list"]).unwrap().is_empty());
+        assert!(super::update_backup::read(&local.0).unwrap().is_none());
+    }
+}
+
+fn assert_update_blocked(local: &Repo, path: &str) {
+    let parent = changes::head(&local.0);
+    let child = changes::head(&local.0.join(path));
+    let index = output(&local.0, &["ls-files", "--stage"]).unwrap();
+    assert!(matches!(
+        action(local, "update", None, "merge"),
+        Err(GitError::UpdateSubmodule)
+    ));
+    assert_eq!(changes::head(&local.0), parent);
+    assert_eq!(changes::head(&local.0.join(path)), child);
+    assert_eq!(output(&local.0, &["ls-files", "--stage"]).unwrap(), index);
+    assert!(output(&local.0, &["stash", "list"]).unwrap().is_empty());
+    assert!(super::update_backup::read(&local.0).unwrap().is_none());
+}
+
+#[test]
+fn child_first_update_preserves_local_edits_and_staged_references() {
+    let (_source, _remote, local) = child_updated_before_parent("child");
+    local.git(&["config", "submodule.child.ignore", "all"]);
+    local.write("child/one.txt", "unsaved child work\n");
+    assert_update_blocked(&local, "child");
+    assert_eq!(
+        fs::read_to_string(local.0.join("child/one.txt")).unwrap(),
+        "unsaved child work\n"
+    );
+    local.write("child/one.txt", "new revision\n");
+    local.write("local.txt", "unsaved parent work\n");
+    assert_update_blocked(&local, "child");
+    assert_eq!(
+        fs::read_to_string(local.0.join("local.txt")).unwrap(),
+        "unsaved parent work\n"
+    );
+    fs::remove_file(local.0.join("local.txt")).unwrap();
+    local.git(&["add", "-f", "child"]);
+    assert_update_blocked(&local, "child");
+}
+
+#[test]
+fn child_first_update_rejects_unmatched_revisions_and_divergent_parents() {
+    let (source, _remote, local) = child_updated_before_parent("child");
+    let matching = changes::head(&source.0).unwrap();
+    source.write("one.txt", "different child\n");
+    source.git(&["commit", "-am", "child ahead of published parent"]);
+    local.git(&["-C", "child", "fetch", "origin"]);
+    local.git(&["-C", "child", "merge", "--ff-only", "origin/main"]);
+    assert_update_blocked(&local, "child");
+
+    local.git(&["-C", "child", "switch", "--detach", &matching]);
+    local.write("one.txt", "parent diverges\n");
+    local.git(&["commit", "-m", "local parent change", "--", "one.txt"]);
+    assert_update_blocked(&local, "child");
 }
 
 fn selection(root: &Path, path: &str) -> (Option<String>, Vec<SelectedFile>) {

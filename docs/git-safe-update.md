@@ -18,6 +18,14 @@ fetched commit. Failures in the fetch phase leave local files and the index unto
 - All commands remain under the existing workspace mutation guard and execute on a blocking worker,
   outside the Windows UI thread. Polling continues to use the existing single-flight request hook.
 
+## Task activity after a restart
+
+An active conversation can include an older interrupted turn marked as running in its history.
+Only the latest turn in an active conversation can restore file ownership. Idle or unloaded
+conversations release reservations inferred from history. A confirmed start stays protected until
+its completion or the end of its session. Pending submissions and active goals retain their own
+reservations.
+
 ## Conflicts and interrupted operations
 
 An unsuccessful Merge/Rebase remains available in the existing conflict editor. Continue completes
@@ -56,8 +64,15 @@ git stash apply --index <object-id>
 
 Untracked name collisions retain the remote file and the backup's untracked content. They can require
 manual recovery because Git does not represent those collisions as normal unmerged index entries.
-Changed submodule commit references are rejected before saving: Git stash cannot reliably preserve
-nested worktrees. The UI explains that their references need to be committed or reconciled first.
+
+## Submodule updates
+
+The project updates child repositories before their parent. If the only changes are unstaged
+submodule revisions, Pull and Update can fast-forward the parent when every changed child is clean
+and matches the fetched parent commit exactly. Both strategies advance the parent without stashing
+or checking out files in the children. Staged references, mismatched revisions, divergent parents
+and other local changes alongside changed references still require reconciliation. Git stash cannot
+reliably preserve nested worktrees.
 
 ## Verification
 
