@@ -22,6 +22,8 @@ export class AttachmentBroker {
   private readonly searches = new Map<string, Search>();
   recoveryRequests = 0;
   relayFrames = 0;
+  dropBulkRelay = false;
+  droppedPackets = 0;
   signalFrames = 0;
   readonly events: string[] = [];
   updatePolicy(changes: Partial<typeof DEFAULT_CHAT_POLICY>) {
@@ -61,6 +63,10 @@ export class AttachmentBroker {
         send(route, { type: 'sync-registered' }); return;
       }
       if (frame.type === 'renew-auth') { send(route, { type: 'auth-renewed' }); return; }
+      if (frame.type === 'note-connect' && /^note-[0-9a-f-]{36}-[0-9a-f]{64}$/.test(frame.id)) {
+        this.locate(endpoint, frame.id, frame.id);
+        return;
+      }
       if (frame.type === 'mind-map-connect' && /^mind-map-[0-9a-f]{64}$/.test(frame.id)) {
         this.locate(endpoint, frame.id, frame.id);
         return;
@@ -84,7 +90,10 @@ export class AttachmentBroker {
       }
       const pair = this.pairs.get(frame.sessionId);
       if (!pair) return;
-      if (frame.type === 'relay') this.relayFrames++;
+      if (frame.type === 'relay') {
+        this.relayFrames++;
+        if (this.dropBulkRelay && frame.payload.length > 1024) { this.droppedPackets++; return; }
+      }
       if (frame.type === 'signal') this.signalFrames++;
       send(pair[0] === endpoint ? pair[1].route : pair[0].route, frame);
       if (frame.type === 'peer-close') this.pairs.delete(frame.sessionId);

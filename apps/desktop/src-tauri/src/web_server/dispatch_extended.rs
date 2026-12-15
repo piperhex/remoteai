@@ -10,6 +10,9 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
         "cloud_ssh_profiles" => serialize(block_on(crate::cloud::cloud_ssh_profiles(
             app, argument(&args, "identity")?, argument(&args, "request")?,
         ))),
+        "cloud_note_directory" => serialize(block_on(crate::cloud::cloud_note_directory(
+            app, argument(&args, "identity")?, argument(&args, "request")?,
+        ))),
         "cloud_mind_map" => serialize(block_on(crate::cloud::cloud_mind_map(
             app, argument(&args, "identity")?, argument(&args, "request")?,
         ))),

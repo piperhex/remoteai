@@ -66,6 +66,8 @@ mod lounge;
 mod mailbox;
 mod mind_map;
 pub(crate) use mind_map::*;
+mod notes;
+pub(crate) use notes::*;
 mod official_usage;
 mod port_mappings;
 mod prompt_plugins;

@@ -6,7 +6,8 @@ import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { WebSocketServer, type WebSocket } from 'ws';
+import { WebSocketServer } from 'ws';
+import { pair } from './attachment-android';
 import { AttachmentBroker } from './lounge-attachments-support';
 import { imageHash, sendPhoto } from './mind-map-images';
 import { captures, type cloudStorage } from './mind-map-support';
@@ -63,26 +64,6 @@ async function checkPhotoMotion(page: Page, label: string) {
       next.filter((v, i) => Math.abs(v - frames[index][i]) > 36).length);
   }, shots);
   for (const count of changes) expect(count).toBeGreaterThan(1000);
-}
-
-function pair(socket: WebSocket, path: string | undefined, broker: AttachmentBroker) {
-  if (path === '/lounge/socket') {
-    socket.on('message', data => {
-      const { type } = JSON.parse(data.toString());
-      if (type === 'authenticate') socket.send(JSON.stringify({
-        type: 'ready', user: { id: 'discovery', account: 'discovery@example.test' }, attachments: true,
-      }));
-      if (type === 'ping') socket.send(JSON.stringify({ type: 'pong' }));
-    });
-  } else if (path === '/device-chat') {
-    broker.connect({
-      send: text => socket.send(text), onClose: fn => socket.on('close', fn),
-      onMessage: fn => socket.on('message', (data, binary) => {
-        if (binary && Buffer.isBuffer(data)) fn(data);
-        else fn(data.toString());
-      }),
-    });
-  } else socket.close();
 }
 
 function api(storage: ReturnType<typeof cloudStorage>, broker: AttachmentBroker) {

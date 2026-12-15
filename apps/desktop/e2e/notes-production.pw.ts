@@ -1,0 +1,49 @@
+import { expect, test } from '@playwright/test';
+import { existsSync, readFileSync } from 'node:fs';
+import { resolve, sep } from 'node:path';
+import { body, capture, create, Directory, startNotes, visit } from './notes-support';
+
+function desktopPolicy() {
+  const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
+  return Object.entries(config.app.security.csp).map(([key, value]) => key + ' ' + value).join('; ');
+}
+
+// Run after build:desktop and build:web to exercise the emitted, hashed editor assets.
+if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) {
+  test(mode + ' loads the bundled Vditor and local math fonts under the packaged policy', async ({ page }) => {
+    const desktop = mode === 'local';
+    const root = resolve(desktop ? 'dist' : '../web/dist');
+    const base = desktop ? 'http://127.0.0.1:1492/' : 'http://127.0.0.1:1493/web/';
+    const assets: string[] = [], errors: string[] = [];
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', event => {
+      if (event.type() === 'error' && /content security policy|unsafe-eval/i.test(event.text())) {
+        errors.push(event.text().slice(0, 200));
+      }
+    });
+    await startNotes(page, { mode, cloud: new Directory() });
+    await page.route(base + '**', async route => {
+      const file = route.request().url().slice(base.length).split('?')[0] || 'index.html';
+      const path = resolve(root, file);
+      if (!path.startsWith(root + sep) || !existsSync(path)) return route.abort();
+      if (file.startsWith('assets/notes/')) assets.push(file);
+      const headers = desktop && file === 'index.html' ? { 'Content-Security-Policy': desktopPolicy() } : undefined;
+      await route.fulfill({ path, headers });
+    });
+    await visit(page, mode);
+    expect(assets).toHaveLength(0);
+    await create(page);
+    expect(assets).toHaveLength(1);
+    expect(assets[0]).toMatch(/^assets\/notes\/editor-[0-9a-f]{16}\.js$/);
+    await body(page).evaluate(el => {
+      const clipboardData = new DataTransfer();
+      clipboardData.setData('text/plain', '\n\n$$\nE=mc^2\n$$\n');
+      el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
+    });
+    await expect(body(page).locator('.katex').first()).toBeAttached();
+    expect(await body(page).evaluate(async () => (await document.fonts.load('16px KaTeX_Main')).length))
+      .toBeGreaterThan(0);
+    await capture(page, mode + '-light-production');
+    expect(errors).toEqual([]);
+  });
+}

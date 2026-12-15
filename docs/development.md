@@ -77,6 +77,11 @@ Dependency versions are locked by the root `package-lock.json` and `apps/desktop
 | `npm run release` | Bump the patch version, tag, and push a stable release |
 | `npm run release-beta` | Bump or create a beta prerelease tag |
 
+## Notes
+
+See [Notes and offline replicas](notes.md) for the directory contract, device-to-device transfers,
+conflict handling and browser and Android verification.
+
 ## Mind map editor
 
 See [Mind maps and logic charts](mind-map.md) for editing shortcuts, file interchange, synchronization

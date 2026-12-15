@@ -12,7 +12,9 @@ export async function screenshot(page: Page, name: string) {
   await page.screenshot({ path: captures + name + '.png', animations: 'disabled' });
 }
 
-interface TestStorage { document: MapTopic | null; revision: number; catalog?: MapCatalog; offline?: boolean }
+interface TestStorage { document: MapTopic | null; revision: number; catalog?: MapCatalog; offline?: boolean;
+  noteDirectory?: (request: unknown) => unknown;
+}
 
 export function cloudStorage(catalog?: MapCatalog): TestStorage {
   return { document: null, revision: 0, catalog };
@@ -43,6 +45,7 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
       currentDeviceId: 'this-computer', identity: { baseUrl: 'https://map.test', userId: 'fixture' },
       devices: [{ deviceId: 'office', name: 'Office PC', platform: 'windows', online: true }],
     };
+    if (command === 'cloud_note_directory') return storage.noteDirectory?.(args.request);
     if (command === 'cloud_mind_map_limits') return limits();
     if (command === 'cloud_mind_map_files') return storage.catalog?.list() ?? null;
     if (command === 'cloud_mind_map') {
@@ -125,7 +128,7 @@ export async function preferences(page: Page, size: number, dark: boolean) {
 
 type MapMode = 'local' | 'remote' | 'web' | 'phone';
 
-export async function enterLibrary(page: Page, mode: MapMode) {
+export async function enterDiscovery(page: Page, mode: MapMode) {
   const desktop = mode === 'local' || mode === 'remote';
   await page.goto(desktop ? '/' : 'http://127.0.0.1:1493/web/', { waitUntil: 'domcontentloaded' });
   if (mode === 'remote') {
@@ -137,6 +140,10 @@ export async function enterLibrary(page: Page, mode: MapMode) {
   if (mode === 'phone') await page.getByRole('tab', { name: '发现', exact: true }).click();
   else await page.locator(desktop ? '.app-sidebar' : '.desktop-sidebar')
     .getByRole('button', { name: '发现', exact: true }).click();
+}
+
+export async function enterLibrary(page: Page, mode: MapMode) {
+  await enterDiscovery(page, mode);
   await mapEntry(page).click();
   await waitForFiles(page);
   return editor(page);

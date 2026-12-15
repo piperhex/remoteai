@@ -32,7 +32,7 @@
         "script-src": "'self' 'wasm-unsafe-eval'",
         "img-src": "'self' data: blob: http: https:",
         "style-src": "'self' 'unsafe-inline' https://fonts.googleapis.com",
-        "font-src": "'self' https://fonts.gstatic.com",
+        "font-src": "'self' data: https://fonts.gstatic.com",
         "frame-src": "'self' http://127.0.0.1:*",
         "object-src": "http://127.0.0.1:*",
         "media-src": "'self' blob: http://127.0.0.1:*",

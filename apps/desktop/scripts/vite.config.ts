@@ -1,13 +1,14 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { workspaceI18nAlias } from './workspaceI18nAlias';
+import { notesPlugin } from '../../../shared/notes/notesPlugin';
 import { imageEditorPlugin } from '../../../shared/chat/imageEditorPlugin';
 import { fontSizePlugin } from '../../../shared/appearance/fontSizePlugin';
 import { pdfAssetsPlugin } from '../../../shared/file-preview/pdfAssetsPlugin';
 import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAssetsPlugin';
 
 export default defineConfig({
-  plugins: [react(), imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
+  plugins: [react(), notesPlugin(), imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,
   resolve: { alias: [workspaceI18nAlias], dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs'] },
@@ -27,7 +28,7 @@ export default defineConfig({
         main: "index.html", quickMenu: "quick-menu.html", loungeTray: "lounge-tray.html", taskPet: "task-pet.html",
       },
       output: {
-        // Keep the macOS WebKit script-src exception limited to the sandboxed mind map runtime.
+        // Isolate the sandboxed mind map runtime from other scripts for the macOS WebKit policy.
         assetFileNames: ({ originalFileNames }) => originalFileNames.some(
           name => name.endsWith("/@remoteai/mind-elixir/runtime.js"),
         ) ? "assets/mind-map/[name]-[hash].[ext]" : "assets/[name]-[hash].[ext]",

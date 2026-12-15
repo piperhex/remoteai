@@ -48,6 +48,7 @@ import loungeSuite from './playwright.lounge.config';
 import macPermissionsSuite from './playwright.mac-permissions.config';
 import mermaidSuite from './playwright.mermaid.config';
 import mindMapSuite from './playwright.mind-map.config';
+import notesSuite from './playwright.notes.config';
 import officialAccountsSuite from './playwright.official-accounts.config';
 import pdfContinuousSuite from './playwright.pdf-continuous.config';
 import pdfPolicySuite from './playwright.pdf-policy.config';
@@ -134,6 +135,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.mac-permissions.config.ts': macPermissionsSuite,
   'playwright.mermaid.config.ts': mermaidSuite,
   'playwright.mind-map.config.ts': mindMapSuite,
+  'playwright.notes.config.ts': notesSuite,
   'playwright.official-accounts.config.ts': officialAccountsSuite,
   'playwright.pdf-continuous.config.ts': pdfContinuousSuite,
   'playwright.pdf-policy.config.ts': pdfPolicySuite,

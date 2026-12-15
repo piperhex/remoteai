@@ -14,6 +14,8 @@ import {
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
+import { NotesPage } from '../../../../../shared/notes/NotesPage';
+import { useDesktopNotes } from '../../pages/discovery/useDesktopNotes';
 import { useDesktopMap } from '../../pages/discovery/useDesktopMap';
 import { browserDocument } from '@remoteai/mind-elixir/browser.js';
 import mapScriptUrl from '@remoteai/mind-elixir/runtime.js?url';
@@ -366,6 +368,7 @@ export function DashboardApp() {
   const thirdPartyAppIntegration = useThirdPartyAppIntegration(notify, t);
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
+  const notes = useDesktopNotes(cloud.state, lounge.controller.attachments);
   const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
   const mailbox = useDesktopMailbox(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
   const mailUnread = useInboxUnread(mailbox?.client.inboxUnread);
@@ -1406,7 +1409,7 @@ export function DashboardApp() {
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
           ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
-            "mind-map"].includes(page)}>
+            "mind-map", "notes"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1414,7 +1417,7 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery", "mind-map"].includes(page)
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery", "mind-map", "notes"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
@@ -1428,7 +1431,8 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" ? "browser-desktop-main"
-          : page === "lounge" || page === "mailbox" || page === "mind-map" ? "lounge-desktop-main"
+          : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
+            ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
           : page === "providers" ? "providers-main"
@@ -1439,7 +1443,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map'].includes(page) && (
+            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes'].includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
@@ -1522,6 +1526,8 @@ export function DashboardApp() {
           </>
           )}
 
+          {page === 'notes' && <NotesPage key={notes.options.scope} library={notes}
+            onBack={() => setPage('discovery')} />}
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}

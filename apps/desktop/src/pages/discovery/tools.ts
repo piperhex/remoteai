@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Cable, FolderOpen, Mail, Monitor, Network, Server, ShieldCheck } from 'lucide-react';
+import { BarChart3, Bot, Cable, FolderOpen, Mail, Monitor, Network, NotebookPen, Server, ShieldCheck } from 'lucide-react';
 import { displayText } from '../../../../../shared/localization/messages';
 import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
 import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIcon';
@@ -13,6 +13,7 @@ import tokens from './art/tokens.webp';
 import totp from './art/totp.webp';
 import mailbox from './art/mailbox.webp';
 import mindMap from './art/mind-map.webp';
+import notes from './art/notes.webp';
 
 const tools = [
   { page: 'remoteDesktop', icon: Monitor, image: remoteDesktop, backend: true,
@@ -27,6 +28,7 @@ const tools = [
   { page: 'tokens', icon: BarChart3, image: tokens, backend: false, label: (t: Translate) => t('nav.tokenUsage') },
   { page: 'totp', icon: ShieldCheck, image: totp, backend: false, label: (t: Translate) => t('totp.action') },
   { page: 'mailbox', icon: Mail, image: mailbox, backend: false, label: () => displayText('client.mail.title') },
+  { page: 'notes', icon: NotebookPen, image: notes, backend: false, label: () => displayText('client.notes.title') },
   { page: 'mind-map', icon: Network, image: mindMap, backend: false, label: () => displayText('client.mindMap.title') },
 ] as const;
 
