@@ -124,7 +124,7 @@ test('bundled native editor: offline assets, mobile search/fold/save and close g
   await page.reload();
   await expect(editor).toContainText('keep my unsaved draft');
   await expect(page.getByRole('tab', { name: 'main.ts' }).locator('.pf-dirty-dot')).toBeVisible();
-  await editor.press('Control+s');
+  await editor.press('ControlOrMeta+s');
   await expect(page.getByRole('tab', { name: 'main.ts' }).locator('.pf-dirty-dot')).toHaveCount(0);
   expect(errors).toEqual([]);
   await longPress(page, page.getByRole('tab', { name: 'main.ts', exact: true }), '标签页操作');
@@ -159,7 +159,7 @@ test('bundled native editor: offline assets, mobile search/fold/save and close g
   ]);
   closed = false;
   const quoteEditor = page.getByRole('textbox', { name: '文件内容', exact: true }).first();
-  await quoteEditor.press('Control+a');
+  await quoteEditor.press('ControlOrMeta+a');
   await longPress(page, quoteEditor.locator('.cm-line').first(), '文本操作');
   await page.getByRole('menuitem', { name: '引用到聊天' }).click();
   await expect.poll(() => closed).toBe(true);
@@ -167,6 +167,51 @@ test('bundled native editor: offline assets, mobile search/fold/save and close g
     end: { line: 1, column: 20 }, text: 'shared native draft' }]);
   expect(snapshot?.tabs.find(tab => tab.path.endsWith('/main.ts'))?.text).toBe('shared native draft');
   expect(errors).toEqual([]);
+});
+
+test('offline tree deletion uses action labels and compatible localized errors', async ({ page }, info) => {
+  const html = readFileSync(new URL('../../native/assets/project-browser.html', import.meta.url), 'utf8');
+  const emit = (message: BrowserHostMessage) => page.evaluate(value => window.projectBrowserMessage(value), message);
+  let removed = 0;
+  const client = createProjectBrowserClient(browserRequest);
+  client.mutate = async () => {
+    const code = 'client.projectBrowser.unableToCompleteTheActionCheckThatTheFileExists';
+    throw new Error(JSON.stringify({ code, params: { reason: removed ? 'partial' : 'locked', removed } }));
+  };
+  await page.exposeFunction('nativeBrowserRequest', async (raw: string) => {
+    const reply = await handleBrowserRequest(raw, { client, cwd: browserRoot, connected: true });
+    if (reply) await emit(reply);
+  });
+  await page.addInitScript(() => {
+    window.ReactNativeWebView = { postMessage: message => { void window.nativeBrowserRequest(message); } };
+  });
+  await page.route('**/native-delete.html', route => route.fulfill({ contentType: 'text/html', body: html }));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/native-delete.html');
+  const labels = [
+    ['en', 'Delete', /0|Nothing was deleted/], ['ja', '削除', /0|何も削除されませんでした/],
+    ['ru', 'Удалить', /0|Ничего не удалено/], ['zh', '删除', /0|未删除任何内容/],
+  ] as const;
+  for (const [language, label, nothingDeleted] of labels) {
+    await emit({ type: 'settings', cwd: browserRoot, connected: true, labels: {}, theme: {}, language });
+    const folder = page.getByRole('treeitem', { name: 'src', exact: true });
+    await folder.click({ button: 'right' });
+    const action = page.getByRole('menuitem', { name: label, exact: true });
+    await expect(action).toBeVisible();
+    await page.screenshot({ path: info.outputPath('native-menu-' + language + '.png') });
+    await action.click();
+    const dialog = page.getByRole('alertdialog', { name: label, exact: true });
+    for (const count of [0, 3]) {
+      removed = count;
+      await dialog.locator('button[type=submit]').click();
+      const error = dialog.getByRole('alert');
+      await expect(error).toContainText(removed ? '3' : nothingDeleted);
+      await expect(error).not.toHaveText(/client\.|[{}]/);
+      await expect(dialog.locator('form > strong')).toHaveText(label);
+      await page.screenshot({ path: info.outputPath('native-delete-' + language + '-' + removed + '.png') });
+    }
+    await dialog.locator('button[type=button]').click();
+  }
 });
 
 test('bundled native PDF: original paper opens with its outline and live Admin limits', async ({ page }, info) => {
