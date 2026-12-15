@@ -1,4 +1,16 @@
-fn inject_hosted_runtime_marker(bytes: &[u8]) -> Vec<u8> {
+// In WebKit, a sandboxed srcdoc with its own policy cannot rely on the inherited
+// 'self'. Authorize the bundled frame scripts per response without trusting Host.
+fn hosted_index(bytes: &[u8]) -> (Vec<u8>, String) {
+    let nonce = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 16]>());
+    let policy = WEB_CONTENT_SECURITY_POLICY.replacen(
+        "script-src ",
+        &format!("script-src 'nonce-{nonce}' "),
+        1,
+    );
+    (inject_hosted_runtime_marker(bytes, &nonce), policy)
+}
+
+fn inject_hosted_runtime_marker(bytes: &[u8], nonce: &str) -> Vec<u8> {
     let Ok(html) = std::str::from_utf8(bytes) else {
         return bytes.to_vec();
     };
@@ -7,9 +19,12 @@ fn inject_hosted_runtime_marker(bytes: &[u8]) -> Vec<u8> {
     }
     if let Some(index) = html.find("<head>") {
         let insert_at = index + "<head>".len();
-        let mut output = String::with_capacity(html.len() + HOSTED_RUNTIME_MARKER.len());
+        let frame_marker = format!(r#"<meta name="remoteai-frame-script" nonce="{nonce}">"#);
+        let mut output =
+            String::with_capacity(html.len() + HOSTED_RUNTIME_MARKER.len() + frame_marker.len());
         output.push_str(&html[..insert_at]);
         output.push_str(HOSTED_RUNTIME_MARKER);
+        output.push_str(&frame_marker);
         output.push_str(&html[insert_at..]);
         return output.into_bytes();
     }

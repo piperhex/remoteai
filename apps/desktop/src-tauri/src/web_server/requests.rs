@@ -40,17 +40,14 @@ fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity
         return;
     };
 
-    let bytes = if is_index {
-        inject_hosted_runtime_marker(asset.bytes.as_ref())
+    let (bytes, policy) = if is_index {
+        hosted_index(&asset.bytes)
     } else {
-        asset.bytes
+        (asset.bytes, WEB_CONTENT_SECURITY_POLICY.to_owned())
     };
     let mut response = Response::from_data(bytes).with_status_code(StatusCode(200));
     response.add_header(header("Content-Type", &asset.mime_type));
-    response.add_header(header(
-        "Content-Security-Policy",
-        WEB_CONTENT_SECURITY_POLICY,
-    ));
+    response.add_header(header("Content-Security-Policy", &policy));
     response.add_header(header("X-Content-Type-Options", "nosniff"));
     response.add_header(header("X-Frame-Options", "DENY"));
     response.add_header(header("Referrer-Policy", "no-referrer"));

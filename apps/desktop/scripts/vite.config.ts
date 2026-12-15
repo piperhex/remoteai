@@ -28,10 +28,16 @@ export default defineConfig({
         main: "index.html", quickMenu: "quick-menu.html", loungeTray: "lounge-tray.html", taskPet: "task-pet.html",
       },
       output: {
-        // Isolate the sandboxed mind map runtime from other scripts for the macOS WebKit policy.
-        assetFileNames: ({ originalFileNames }) => originalFileNames.some(
-          name => name.endsWith("/@remoteai/mind-elixir/runtime.js"),
-        ) ? "assets/mind-map/[name]-[hash].[ext]" : "assets/[name]-[hash].[ext]",
+        // Only these classic scripts run in sandboxed documents with an opaque origin.
+        assetFileNames: ({ originalFileNames, names }) => {
+          if (originalFileNames.some(name => name.endsWith("/@remoteai/mind-elixir/runtime.js"))) {
+            return "assets/mind-map/[name]-[hash].[ext]";
+          }
+          if (names.some(name => name === "office-docx.js" || name === "office-pptx.js")) {
+            return "assets/office/[name]-[hash].[ext]";
+          }
+          return "assets/[name]-[hash].[ext]";
+        },
       },
     },
     target: process.env.TAURI_ENV_PLATFORM === "windows" ? "chrome105" : "safari13",

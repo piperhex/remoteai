@@ -55,11 +55,30 @@ mod tests {
     #[test]
     fn hosted_index_includes_the_runtime_marker_once() {
         let source = b"<!doctype html><html><head></head><body></body></html>";
-        let injected = inject_hosted_runtime_marker(source);
-        let injected_again = inject_hosted_runtime_marker(&injected);
+        let injected = inject_hosted_runtime_marker(source, "one");
+        let injected_again = inject_hosted_runtime_marker(&injected, "one");
         let html = String::from_utf8(injected_again).unwrap();
 
         assert_eq!(html.matches(HOSTED_RUNTIME_MARKER).count(), 1);
+        assert_eq!(html.matches("remoteai-frame-script").count(), 1);
+    }
+
+    #[test]
+    fn hosted_frame_nonce_matches_only_its_own_index_response() {
+        let source = b"<!doctype html><html><head></head><body></body></html>";
+        let (bytes, policy) = hosted_index(source);
+        let html = String::from_utf8(bytes).unwrap();
+        let (_, value) = html
+            .split_once(r#"name="remoteai-frame-script" nonce=""#)
+            .unwrap();
+        let (nonce, _) = value.split_once('"').unwrap();
+        assert_eq!(URL_SAFE_NO_PAD.decode(nonce).unwrap().len(), 16);
+        let directive = format!("'nonce-{nonce}' ");
+        assert!(policy.contains(&format!("script-src {directive}'self'")));
+        assert_eq!(policy.replace(&directive, ""), WEB_CONTENT_SECURITY_POLICY);
+        let (next, next_policy) = hosted_index(source);
+        assert!(!String::from_utf8(next).unwrap().contains(nonce));
+        assert!(!next_policy.contains(nonce));
     }
 
     fn remote_request() -> tiny_http::TestRequest {

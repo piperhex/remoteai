@@ -1,18 +1,21 @@
 import { createRequire } from 'node:module';
 import { build } from 'vite';
 import { expect, it } from 'vitest';
+import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAssetsPlugin';
+import { notesPlugin } from '../../../shared/notes/notesPlugin';
 import config from './vite.config';
 import base from '../src-tauri/tauri.conf.json';
 import mac from '../src-tauri/tauri.macos.conf.json';
 
-it('allows the packaged mind map script in sandboxed macOS frames without exposing other assets', async () => {
+it('limits the macOS sandbox exceptions to the packaged mind map, notes and Office scripts', async () => {
   const { resolve } = createRequire(import.meta.url);
   const result = await build({
-    configFile: false, publicDir: false, logLevel: 'silent',
+    configFile: false, publicDir: false, logLevel: 'silent', plugins: [notesPlugin(), officeAssetsPlugin()],
     build: { write: false, rollupOptions: {
       input: [
         resolve('@remoteai/mind-elixir/runtime.js') + '?url',
         resolve('@remoteai/mind-elixir/browser.js') + '?url',
+        resolve('../../../shared/file-preview/office/browserScript.ts'),
       ],
       preserveEntrySignatures: 'strict', output: config.build?.rollupOptions?.output,
     } },
@@ -20,13 +23,18 @@ it('allows the packaged mind map script in sandboxed macOS frames without exposi
   const [bundle] = Array.isArray(result) ? result : [result];
   if (!('output' in bundle)) throw new Error('Expected a production build');
   const assets = bundle.output.filter(file => file.type === 'asset').map(file => file.fileName);
-  const [script] = assets.filter(name => name.startsWith('assets/mind-map/'));
-  expect(script).toMatch(/^assets\/mind-map\/runtime-[\w-]+\.js$/);
+  const scripts = assets.filter(name => /^assets\/(mind-map|notes|office)\//.test(name)).sort();
+  expect(scripts).toEqual([
+    expect.stringMatching(/^assets\/mind-map\/runtime-[\w-]+\.js$/),
+    expect.stringMatching(/^assets\/notes\/editor-[0-9a-f]{16}\.js$/),
+    expect.stringMatching(/^assets\/office\/office-docx-[\w-]+\.js$/),
+    expect.stringMatching(/^assets\/office\/office-pptx-[\w-]+\.js$/),
+  ]);
   expect(assets).toContainEqual(expect.stringMatching(/^assets\/browser-[\w-]+\.js$/));
 
   // WebKit does not match the inherited 'self' for the opaque origin of an allow-scripts srcdoc.
-  const directory = new URL('.', 'tauri://localhost/' + script).href;
+  const directories = new Set(scripts.map(script => new URL('.', 'tauri://localhost/' + script).href));
   expect(mac.app.security.csp['script-src'].split(/\s+/).sort()).toEqual([
-    ...base.app.security.csp['script-src'].split(/\s+/), directory,
+    ...base.app.security.csp['script-src'].split(/\s+/), ...directories,
   ].sort());
-});
+}, 30_000);
