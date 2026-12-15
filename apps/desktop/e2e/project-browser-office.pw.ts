@@ -1,10 +1,69 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import desktopConfig from '../src-tauri/tauri.conf.json' with { type: 'json' };
 
 const names = ['field-notes.docx', 'milestones.pptx'];
 const files = Object.fromEntries(names.map(name => [name, readFileSync(join('e2e/fixtures', name), 'base64')]));
 test.setTimeout(120_000);
+
+async function prepareOfficeFiles(page: Page, mode: string, samples: Record<string, string>) {
+  await page.waitForFunction(() => 'setPreviewFiles' in window);
+  const desktop = mode === 'local' || mode === 'remote';
+  const policy = Object.entries(desktopConfig.app.security.csp).map(([key, value]) => `${key} ${value}`).join('; ');
+  await page.evaluate(({ data, csp }) => {
+    (window as unknown as { setPreviewFiles: (files: Record<string, string>) => void }).setPreviewFiles(data);
+    if (csp) {
+      const meta = document.createElement('meta');
+      meta.httpEquiv = 'Content-Security-Policy';
+      meta.content = csp;
+      document.head.append(meta);
+    }
+  }, { data: samples, csp: desktop ? policy : '' });
+}
+
+async function expectEmbeddedImage(frame: FrameLocator) {
+  const image = frame.locator('img, svg image').first();
+  await expect(image).toBeVisible();
+  // A blocked image can still have a layout box. Check the embedded pixels were decoded.
+  await expect.poll(() => image.evaluate(async element => {
+    if (element instanceof HTMLImageElement) return element.naturalWidth;
+    const probe = new Image();
+    probe.src = (element as SVGImageElement).href.baseVal;
+    return probe.decode().then(() => probe.naturalWidth, () => 0);
+  })).toBeGreaterThan(0);
+}
+
+test('a missing Office script can retry and malformed documents fail separately', async ({ page }, info) => {
+  await page.route('**/office-preview/docx.js', route => route.abort(), { times: 1 });
+  await page.goto('/e2e/project-browser-harness.html?mode=local&dark');
+  const broken = Buffer.from('not an Office archive').toString('base64');
+  await prepareOfficeFiles(page, 'local', { ...files, 'broken.docx': broken, 'broken.pptx': broken });
+  await page.getByRole('button', { name: '文件浏览', exact: true }).click();
+  const open = (name: string) => page.getByRole('treeitem', { name, exact: true }).click();
+  await open(names[0]);
+  await page.locator('iframe[title="field-notes.docx"]').waitFor({ state: 'attached' });
+  await page.evaluate(() => window.postMessage({ opening: true, page: 1, count: 1 }, '*'));
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('加载失败', { timeout: 8_000 });
+  await page.screenshot({ path: info.outputPath('office-startup-error.png') });
+  await alert.getByRole('button').click();
+  const word = page.frameLocator('iframe[title="field-notes.docx"]');
+  await expect(word.locator('section.docx')).toHaveCount(1);
+  await expect(word.getByText('项目周报 / Field notes')).toBeVisible();
+  for (const name of ['broken.docx', 'broken.pptx']) {
+    await open(name);
+    await expect(alert).toContainText('确认文件可访问且格式和大小受支持');
+    await expect(alert.getByRole('button')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(name + '-error.png') });
+  }
+  await open(names[1]);
+  await page.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(page.locator('.office-tools [role=status]')).toHaveText('2 / 2');
+  await page.getByRole('button', { name: '关闭文件 milestones.pptx', exact: true }).click();
+  await open(names[1]);
+  await expect(page.locator('.office-tools [role=status]')).toHaveText('1 / 2');
+});
 
 for (const mode of ['local', 'remote', 'web', 'mobile']) {
   test(`${mode} previews mixed-language Office files in an isolated reader`, async ({ page }, info) => {
@@ -17,10 +76,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
       if (/^https?:/.test(url) && new URL(url).hostname !== '127.0.0.1') external.push(url);
     });
     await page.goto(`/e2e/project-browser-harness.html?refreshHost&mode=${mode}`);
-    await page.waitForFunction(() => 'setPreviewFiles' in window);
-    await page.evaluate(data => (window as unknown as {
-      setPreviewFiles: (files: Record<string, string>) => void;
-    }).setPreviewFiles(data), files);
+    await prepareOfficeFiles(page, mode, files);
     if (mode === 'mobile') await page.getByRole('button', { name: '打开工具', exact: true }).click();
     await page.getByRole('button', { name: '文件浏览', exact: true }).click();
     expect(scripts).toEqual([]);
@@ -31,7 +87,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
       const frame = iframe.contentFrame();
       const slides = name.endsWith('.pptx');
       await expect(frame.getByText(slides ? '项目进度 / Milestones' : '项目周报 / Field notes')).toBeVisible();
-      await expect(frame.locator('img, svg image').first()).toBeVisible();
+      await expectEmbeddedImage(frame);
       await expect(frame.locator('iframe, object, embed')).toHaveCount(0);
       await expect(frame.getByText('Embedded HTML fixture')).toHaveCount(0);
       await page.screenshot({ path: info.outputPath(`${mode}-${slides ? 'slides' : 'word'}.png`) });
