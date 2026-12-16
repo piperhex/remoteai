@@ -1,9 +1,10 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { openDesktopDownload, revealDesktopDownload } from './openDownload';
+import { openDesktopDownload, readDesktopMap, revealDesktopDownload } from './openDownload';
 import type { DownloadTask } from '../../../../shared/downloads/types';
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), browser: vi.fn(), content: vi.fn(), native: true }));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
 vi.mock('../../../../shared/platform/localBackend', () => ({ invoke: mocks.invoke, isHostedWebApp: false,
+  get hasLocalBackend() { return mocks.native; },
   get isDesktopApp() { return mocks.native; } }));
 vi.mock('../../../../shared/downloads/openDownload', () => ({ openBrowserDownload: mocks.browser }));
 vi.mock('../../../../shared/downloads/storage', () => ({ downloadContent: mocks.content }));
@@ -35,4 +36,25 @@ it('web hosts retain browser opening', async () => {
   mocks.native = false; await openDesktopDownload(task);
   expect(mocks.browser).toHaveBeenCalledWith(task);
   expect(mocks.invoke).not.toHaveBeenCalled();
+});
+
+const map = { ...task, source: { owner: 'alice' }, name: 'map.rmind', size: 4 } as DownloadTask;
+it('reads managed maps by owner and ID with exact offsets and no file paths', async () => {
+  mocks.invoke.mockResolvedValueOnce('AAE=').mockResolvedValueOnce('Av8=');
+  const bytes = await readDesktopMap(map, new AbortController().signal);
+  expect([...bytes]).toEqual([0, 1, 2, 255]);
+  expect(mocks.invoke.mock.calls.map(call => call[1].request.request)).toEqual([0, 2].map(offset => ({
+    action: 'readMapExport', id: map.id, owner: 'alice', offset,
+  })));
+});
+it.each(['', 'AAECAwQ='])('rejects an empty or overlong map chunk', async data => {
+  mocks.invoke.mockResolvedValueOnce(data);
+  await expect(readDesktopMap(map, new AbortController().signal)).rejects.toThrow('client.mindMap.fileError');
+  expect(mocks.invoke).toHaveBeenCalledOnce();
+});
+it('stops requesting chunks when the map view has closed', async () => {
+  const controller = new AbortController();
+  mocks.invoke.mockImplementationOnce(async () => { controller.abort(); return 'AAE='; });
+  await expect(readDesktopMap(map, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mocks.invoke).toHaveBeenCalledOnce();
 });

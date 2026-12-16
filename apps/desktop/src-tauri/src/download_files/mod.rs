@@ -79,6 +79,11 @@ pub(crate) enum DownloadFileAction {
     Open {
         id: String,
     },
+    ReadMapExport {
+        id: String,
+        owner: String,
+        offset: u64,
+    },
     Reveal {
         id: String,
     },
@@ -95,6 +100,7 @@ pub(crate) enum Reply {
     Pages { pages: usize },
     Request(Option<receiver::BlockRequest>),
     Saved(bool),
+    MapBytes(String),
     Icon(Option<String>),
     Empty,
 }
@@ -149,6 +155,12 @@ fn perform_owned(
             Ok(Reply::Empty)
         }
         DownloadFileAction::Open { id } => launch(app, &id, "open"),
+        DownloadFileAction::ReadMapExport { id, owner, offset } => {
+            let entry = state.get(&root, &id)?;
+            let download = entry.lock().map_err(|_| DownloadError::Storage)?;
+            let record = download.record.as_ref().ok_or(DownloadError::Missing)?;
+            disk::read_map_export(&download.directory, record, &owner, offset).map(Reply::MapBytes)
+        }
         DownloadFileAction::Reveal { id } => launch(app, &id, "reveal"),
         DownloadFileAction::Save { id } => launch(app, &id, "save"),
         request => transfer::perform(&state, &root, request, client),

@@ -1536,6 +1536,7 @@ export function DashboardApp() {
             <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
+            downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}
             nativeDrop={isDesktopApp ? desktopMapDrop : undefined}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}
@@ -1547,7 +1548,8 @@ export function DashboardApp() {
             userId={cloud.state.authenticated ? cloud.state.userId : null} baseUrl={cloud.state.baseUrl}
             onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')}
             onOpenBrowser={() => setBrowserFromMail(true)} /></div>}
-          {page === "downloads" && <DownloadsPage auth={cloud.state} />}
+          {page === "downloads" && <DownloadsPage auth={cloud.state}
+            onOpenMap={read => { mindMap.openDownload(read); setPage('mind-map'); }} />}
           {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>
             <Suspense fallback={null}>

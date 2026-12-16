@@ -1,5 +1,6 @@
 //! Durable payloads and checkpoints. A ready file is the renamed payload, never a second copy.
 use super::model::{DownloadError, Record, Result, Task, MAX_FILE_BYTES, MAX_WRITE_BYTES};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
@@ -128,6 +129,40 @@ pub(super) fn ready_path(directory: &Path, record: &Record) -> Result<PathBuf> {
     }
     Ok(path)
 }
+/// Read only a published mind map from the requesting account. The host supplies no file path.
+pub(super) fn read_map_export(
+    directory: &Path,
+    record: &Record,
+    owner: &str,
+    offset: u64,
+) -> Result<String> {
+    const CHUNK: u64 = 1024 * 1024;
+    let task = &record.task;
+    let source = task.extra.get("source").ok_or(DownloadError::Invalid)?;
+    let limit = if task.name.ends_with(".rmind") {
+        128 * CHUNK
+    } else if task.name.ends_with(".xmind") {
+        16 * CHUNK
+    } else {
+        return Err(DownloadError::Invalid);
+    };
+    if !task.ready()
+        || task.external()
+        || task.size > limit
+        || offset >= task.size
+        || owner.is_empty()
+        || source["owner"].as_str() != Some(owner)
+        || source["deviceId"] != "mind-map"
+    {
+        return Err(DownloadError::Invalid);
+    }
+    let mut file = File::open(ready_path(directory, record)?)?;
+    file.seek(SeekFrom::Start(offset))?;
+    let mut bytes = vec![0; (task.size - offset).min(CHUNK) as usize];
+    file.read_exact(&mut bytes)?;
+    Ok(STANDARD.encode(bytes))
+}
+
 pub(super) fn finish(directory: &Path, record: &mut Record) -> Result<()> {
     if record.complete {
         ready_path(directory, record)?;

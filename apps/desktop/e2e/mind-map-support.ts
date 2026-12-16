@@ -1,18 +1,42 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 import type { MapTopic, MapUpdate } from '../../../shared/mind-map/model';
 import type { MapCatalog } from './mind-map-catalog';
+import { installMapDownloadHost, invokeMapHost } from './mind-map-download-host';
 
 export const captures = process.env.MIND_MAP_OUTPUT
   ? process.env.MIND_MAP_OUTPUT + '/' : '../../.codex-tmp/mindmap/verified/';
 export const limitCaptures = process.env.MIND_MAP_OUTPUT ? captures + 'limits/' : '../../.codex-tmp/map-limits/';
 export const editor = (page: Page) => page.frameLocator('iframe[title="思维导图"]');
 export const mapEntry = (page: Page) => page.getByRole('button', { name: '思维导图', exact: true });
+export async function swipeToEnd(page: Page, panel: Locator) {
+  const area = (await panel.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  try {
+    // End the swipe at rest. A tap during a fling stops scrolling instead of activating the close button.
+    const point = (p: number) => [{ x: area.x + 65, y: area.y + area.height * p }];
+    const remaining = () => panel.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
+    expect(await remaining()).toBeGreaterThan(0);
+    for (let step = 0; step < 7 && await remaining() > 2; step++) {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(.85) });
+      for (const p of [.73, .59, .44, .30, .15]) {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(p) });
+      }
+      await page.waitForTimeout(170);
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+    await expect.poll(remaining).toBeLessThanOrEqual(2);
+  } finally {
+    await session.detach();
+  }
+}
+
 export async function screenshot(page: Page, name: string) {
   await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
   await page.screenshot({ path: captures + name + '.png', animations: 'disabled' });
 }
 
 interface TestStorage { document: MapTopic | null; revision: number; catalog?: MapCatalog; offline?: boolean;
+  signedOut?: boolean;
   noteDirectory?: (request: unknown) => unknown;
 }
 
@@ -37,8 +61,10 @@ async function attachmentSession(page: Page, peers: boolean) {
 export async function startDesktop(page: Page, storage: ReturnType<typeof cloudStorage>,
   limits: () => unknown, peers = false) {
   await attachmentSession(page, peers);
+  const downloads = await installMapDownloadHost(page);
   await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate }) => {
     if (command === 'get_cloud_auth_state') {
+      if (storage.signedOut) return { enabled: true, authenticated: false };
       return { enabled: true, authenticated: true, userId: 'fixture', baseUrl: 'https://map.test' };
     }
     if (command === 'codex_gui_devices') return {
@@ -66,13 +92,15 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
     if (command.startsWith('plugin:event')) return 1;
     return null;
   });
+  await page.addInitScript(invokeMapHost);
   await page.addInitScript(() => {
     if (window.top !== window) return;
     const metadata = { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } };
     Object.assign(window, { isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
-      __TAURI_INTERNALS__: { invoke: Reflect.get(window, 'mapInvoke'), metadata,
+      __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => Reflect.get(window, 'invokeMapHost')(...args), metadata,
         transformCallback: () => 1, unregisterCallback() {} } });
   });
+  return downloads;
 }
 
 export async function startWeb(page: Page, storage = cloudStorage(), peers = false) {

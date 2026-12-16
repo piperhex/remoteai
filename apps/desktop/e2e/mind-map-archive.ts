@@ -61,7 +61,7 @@ export async function installDesktopDrop(page: Page) {
   await page.evaluate(() => {
     type Command = { event: string; handler: number; eventId: number; request: { paths: string[]; maxBytes: number } };
     const host = Reflect.get(window, '__TAURI_INTERNALS__') as {
-      invoke(cmd: string, args: Command): Promise<unknown>;
+      invoke(cmd: string, args: Command, options?: unknown): Promise<unknown>;
       transformCallback(fn: (data: unknown) => void): number;
     };
     const invoke = host.invoke;
@@ -70,10 +70,10 @@ export async function installDesktopDrop(page: Page) {
     let next = 20;
     host.transformCallback = fn => { callbacks.set(++next, fn); return next; };
     let file: { name: string; data: string } | undefined;
-    host.invoke = async (cmd, args) => {
+    host.invoke = async (cmd, args, options) => {
       if (cmd === 'plugin:event|listen') { events.set(args.handler, args.event); return args.handler; }
       if (cmd === 'plugin:event|unlisten') { events.delete(args.eventId); return; }
-      if (cmd !== 'codex_gui_dropped_files') return invoke(cmd, args);
+      if (cmd !== 'codex_gui_dropped_files') return invoke(cmd, args, options);
       if (!file || args.request.paths[0] !== 'C:/fixture/' + file.name || !args.request.maxBytes) throw Error();
       const result = { files: [{ ...file, mimeType: 'application/octet-stream' }] };
       file = undefined;

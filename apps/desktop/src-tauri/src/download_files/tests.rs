@@ -56,6 +56,42 @@ fn manifest(bytes: &[u8]) -> ManifestBuilder {
     builder
 }
 #[test]
+fn map_exports_read_only_the_owners_finished_archive_in_bounded_chunks() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let root = tempfile::tempdir().unwrap();
+    for extension in ["rmind", "xmind"] {
+        let mut task = task(BLOCK_BYTES + 3);
+        task.name = format!("plan.{extension}");
+        task.extra.insert(
+            "source".into(),
+            serde_json::json!({"deviceId": "mind-map", "owner": "alice"}),
+        );
+        let path = disk::directory(root.path(), &task.id).unwrap();
+        let mut record = disk::reset(&path, task, false).unwrap();
+        let bytes = vec![7; BLOCK_BYTES as usize];
+        disk::write(&path, &mut record, 0, &bytes).unwrap();
+        disk::write(&path, &mut record, BLOCK_BYTES, b"end").unwrap();
+        let read = |r: &super::model::Record, owner, offset| {
+            disk::read_map_export(&path, r, owner, offset)
+        };
+        assert!(read(&record, "alice", 0).is_err());
+        record.task.status = "completed".into();
+        disk::finish(&path, &mut record).unwrap();
+        disk::persist(&path, &record).unwrap();
+        let mut restored = disk::load(&path).unwrap();
+        assert_eq!(read(&restored, "alice", 0).unwrap(), STANDARD.encode(bytes));
+        assert_eq!(
+            read(&restored, "alice", BLOCK_BYTES).unwrap(),
+            STANDARD.encode(b"end")
+        );
+        assert!(read(&restored, "alice", BLOCK_BYTES + 3).is_err());
+        assert!(read(&restored, "bob", 0).is_err());
+        restored.task.extra.get_mut("source").unwrap()["deviceId"] = "other".into();
+        assert!(read(&restored, "alice", 0).is_err());
+    }
+}
+
+#[test]
 fn completed_file_survives_restart_and_open_never_rehashes_or_copies() {
     let root = tempfile::tempdir().unwrap();
     let state = DownloadFileState::default();

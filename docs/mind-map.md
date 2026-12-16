@@ -159,6 +159,22 @@ and can be undone together.
 - **PNG** captures the displayed sheet beyond the viewport, respecting folded branches and drill-down.
   **Markdown** exports the active sheet as an outline. Indentation in pasted outlines creates child topics.
 
+### Find an exported file
+
+Open **Downloads** on the device where you exported the map. Each export adds a separate entry with
+**Mind map** as its source, even when the name matches an earlier export. This includes library exports,
+single sheets, complete workbooks, Markdown and PNG. Entries belong to the current account. Desktop also
+shows files exported locally while signed out.
+
+Choose **Open** for an RMIND or Xmind entry to import a new copy. On phones, choose **Open → Mind map**.
+Later edits to the original map leave the exported copy unchanged. Removing a download leaves the maps
+in your library intact.
+
+Desktop and Web also start a regular download. You can save another copy from **Downloads** while the
+managed file is available. On Web, clearing site data also removes managed files. Keep a separate copy
+for long-term storage. Android uses the file in the device's Downloads folder, so deleting its entry also
+deletes that file. On iOS, use the share action to save a copy outside the app.
+
 ### Remote AI file format
 
 The `.rmind` file is an unencrypted, portable snapshot. Share it only with people who can see the entire
@@ -222,7 +238,7 @@ the browser suite. The tests use isolated storage and simulated account and rela
 
 ```powershell
 Set-Location apps/desktop
-npx vitest run --config scripts/vitest.config.ts src/pages/discovery/mindMap
+npx vitest run --config scripts/vitest.config.ts src/pages/discovery/mindMap src/downloads
 npx playwright test --config scripts/playwright.mind-map.config.ts
 npx playwright test --config scripts/playwright.chat.config.ts remote-gui.pw.ts -g "mind map preserves"
 ```
@@ -236,6 +252,8 @@ Run `mind-map-exchange.pw.ts` for both import formats, library and canvas drops,
 text and audio in a fresh profile, sheet append and undo, and rejection of damaged files.
 Run `mind-map-disk-drop.pw.ts` to check that Chromium delivers files from disk to the embedded editor,
 rejects a multi-file drop and opens saved RMIND and Xmind downloads.
+Run `mind-map-downloads.pw.ts` to check all four export formats, storage failures, same-name exports,
+reopening after a restart, saving again and deleting a download.
 
 For the full Android suite, use a dedicated physical arm64 test device with the screen unlocked. Build the isolated
 fixture using JDK 17, then select the test device via `ANDROID_SERIAL`. The fixture uses an offline account,
@@ -263,8 +281,10 @@ the Node script. It checks the shortcut position, both back paths, process resta
 and scrolling to the final card at each font scale. Remove the variable before running other fixtures.
 
 Use the same file-test APK with `MIND_MAP_EXCHANGE_ONLY=1` to check the system document picker and
-the long-press export action. This test saves uniquely named RMIND and Xmind downloads, opens each
-through the Android picker, checks the new maps and removes only its own test downloads.
+the long-press export action. At each font scale the test exports RMIND, Xmind, Markdown and PNG,
+scrolls to the last task in **Downloads** and checks batch removal. It then opens each map format
+through the Android picker and again from **Downloads** after a restart. It verifies the imported
+copies and removes only its own uniquely named test files.
 
 For the browser-to-Android image test, build the same fixture with `-PmindMapImageTest=true` and install
 it with a fresh cache. Its distinct app ID ends in `.mindmapimagetest`. From `apps/desktop`, run

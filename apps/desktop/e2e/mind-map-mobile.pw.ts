@@ -1,33 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { editor, enter, logicSheet, mapEntry, preferences, pressAndHold,
-  screenshot, startWeb } from './mind-map-support';
+  screenshot, startWeb, swipeToEnd } from './mind-map-support';
 
 // Match the usable viewport of the physical 1080 x 2400 device at 440 dpi, excluding Android system bars.
 test.use({ viewport: { width: 393, height: 810 }, hasTouch: true, isMobile: true });
-
-async function scrollPanel(page: Page) {
-  const panel = editor(page).locator('#properties');
-  const area = (await panel.boundingBox())!;
-  const session = await page.context().newCDPSession(page);
-  try {
-    // End the swipe at rest. A tap during a fling stops scrolling instead of activating the close button.
-    const point = (p: number) => [{ x: area.x + 65, y: area.y + area.height * p }];
-    const remaining = () => panel.evaluate(el => el.scrollHeight - el.clientHeight - el.scrollTop);
-    expect(await remaining()).toBeGreaterThan(0);
-    for (let step = 0; step < 7 && await remaining() > 2; step++) {
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(.85) });
-      for (const p of [.73, .59, .44, .30, .15]) {
-        await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(p) });
-      }
-      await page.waitForTimeout(170);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    }
-    await expect(panel.locator('[data-action=reset]')).toBeInViewport({ ratio: 1 });
-  } finally {
-    await session.detach();
-  }
-}
 
 async function pinch(page: Page) {
   const canvas = editor(page).locator('#canvas');
@@ -97,7 +74,9 @@ for (const [size, dark] of [[14, false], [18, true]] as const) {
     await map.locator('#tabs [data-action=canvas]').tap();
     await expect(map.locator('[name=direction]')).toBeInViewport();
     await screenshot(page, label + '-canvas');
-    await scrollPanel(page);
+    const properties = map.locator('#properties');
+    await swipeToEnd(page, properties);
+    await expect(properties.locator('[data-action=reset]')).toBeInViewport({ ratio: 1 });
     await screenshot(page, label + '-scrolled');
     await map.locator('#tabs [data-action=close]').tap();
     await expect(map.locator('#inspector-panel')).toBeHidden();

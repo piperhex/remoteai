@@ -3,7 +3,8 @@ import { isTauri } from '@tauri-apps/api/core';
 import { DownloadWorkspace } from '../../../../../shared/downloads/desktop/DownloadWorkspace';
 import { useDownloadTasks } from '../../../../../shared/downloads/useDownloadTasks';
 import { authenticatedDownloadOwner } from '../../downloads/useDesktopDownloads';
-import { openDesktopDownload, revealDesktopDownload } from '../../downloads/openDownload';
+import { openDesktopDownload, readDesktopMap, revealDesktopDownload } from '../../downloads/openDownload';
+import type { OpenMapDownload } from '../../../../../shared/mind-map/exportDownloads';
 import { LOCAL_DOWNLOAD_OWNER, useLocalGitDownloads } from '../../downloads/localGitDownloads';
 import { displayText, uiText } from '../../../../../shared/localization/uiText';
 import { useGuiLanguage } from '../../../../../shared/localization/useGuiLanguage';
@@ -25,7 +26,7 @@ function confirmRemove(count?: number) {
   });
 }
 
-export function DownloadsPage({ auth }: { auth: CloudAuthState }) {
+export function DownloadsPage({ auth, onOpenMap }: { auth: CloudAuthState; onOpenMap?: OpenMapDownload }) {
   useGuiLanguage();
   useLocalGitDownloads();
   const computers = useGuiComputers({ active: true, login: () => {},
@@ -35,6 +36,7 @@ export function DownloadsPage({ auth }: { auth: CloudAuthState }) {
   const owner = authenticatedDownloadOwner(auth);
   const { tasks, busy, error, run, removeTasks } = useDownloadTasks(owner, {
     confirmRemove, openDownload: openDesktopDownload, additionalOwner: LOCAL_DOWNLOAD_OWNER,
+    onOpenMap, readMap: readDesktopMap,
     revealDownload: isTauri() ? revealDesktopDownload : undefined,
   });
   return <div className={styles.page}>

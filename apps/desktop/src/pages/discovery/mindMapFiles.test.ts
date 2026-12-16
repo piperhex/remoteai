@@ -286,6 +286,53 @@ it('rejects a nested workbook and leaves the library unchanged when attachment s
   expect(library.entries).toHaveLength(0);
 });
 
+it('consumes each request from Downloads once after the editor is ready and keeps the original intact', async () => {
+  const { library, session, originals } = setup();
+  library.create('项目规划');
+  const original = library.current()!;
+  const file = await exported();
+  const pick = vi.fn(), read = vi.fn(async () => file);
+  library.openDownload(read);
+  const view = session(pick);
+  expect(read).not.toHaveBeenCalled();
+  expect(view.receive({ type: 'ready' })).toBe(false);
+  view.receive({ type: 'ready' });
+  await vi.waitFor(() => expect(library.current()?.file.name).toBe('项目规划 2'));
+  expect(library.current()?.file.active).toBe('budget');
+  expect(read).toHaveBeenCalledOnce();
+  expect(pick).not.toHaveBeenCalled();
+  expect(original.file.name).toBe('项目规划');
+  expect(originals.get(hash)).toEqual(bytes);
+  expect(library.takeDownload()).toBeUndefined();
+});
+
+it('cancels a slow download read when leaving the view without importing on the next visit', async () => {
+  const { library, session } = setup();
+  const file = await exported();
+  const read = vi.fn(async (_signal: AbortSignal) => file);
+  library.openDownload(read);
+  const view = session(vi.fn());
+  view.receive({ type: 'ready' });
+  view.close();
+  expect(read.mock.calls[0][0].aborted).toBe(true);
+  await Promise.resolve();
+  session(vi.fn()).receive({ type: 'ready' });
+  expect(read).toHaveBeenCalledOnce();
+  expect(library.entries).toHaveLength(0);
+});
+
+it('reports a full download history without announcing success, then permits retry', async () => {
+  const { library, session, download, send } = setup();
+  library.create('项目规划');
+  const files = session(vi.fn());
+  download.mockRejectedValueOnce(new Error('client.downloads.browser.limit'));
+  files.receive({ type: 'exportRmind' });
+  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith({ type: 'hint', key: 'downloadsFull' }));
+  expect(send).not.toHaveBeenCalledWith({ type: 'hint', key: 'exported' });
+  files.receive({ type: 'exportRmind' });
+  await vi.waitFor(() => expect(send).toHaveBeenLastCalledWith({ type: 'hint', key: 'exported' }));
+});
+
 it('supplies import, export and drop labels from the offline catalogs in all supported languages', () => {
   const imports = new Set<string>();
   for (const language of ['zh', 'ja', 'en', 'ru'] as const) {
@@ -295,6 +342,8 @@ it('supplies import, export and drop labels from the offline catalogs in all sup
     expect(labels.dropMap).toContain('.rmind');
     expect(labels.exportRmind).toContain('.rmind');
     expect(labels.importMap).toBeTruthy();
+    expect(labels.exported).toBe(translateMessage(language, 'client.downloads.addedToDownloads'));
+    expect(labels.downloadsFull).toBe(translateMessage(language, 'client.downloads.browser.limit'));
     imports.add(labels.importMap);
   }
   expect(imports.size).toBe(4);
