@@ -124,6 +124,49 @@ fn completed_file_survives_restart_and_open_never_rehashes_or_copies() {
     );
 }
 #[test]
+fn same_name_markdown_exports_survive_restart_and_delete_independently() {
+    let root = tempfile::tempdir().unwrap();
+    let state = DownloadFileState::default();
+    let original = "## 清晨\r\n\r\n带上相机 📷  \r\n".as_bytes();
+    let mut ids = Vec::new();
+    for bytes in [original, &[]] {
+        let mut item = task(bytes.len() as u64);
+        item.name = "周末出行计划.md".into();
+        item.status = "preparing".into();
+        item.extra.insert(
+            "source".into(),
+            serde_json::json!({"owner": "desktop-local", "deviceId": "notes"}),
+        );
+        ids.push(item.id.clone());
+        let entry = state.get(root.path(), &item.id).unwrap();
+        let mut download = entry.lock().unwrap();
+        download.reset(item.clone(), false).unwrap();
+        if !bytes.is_empty() {
+            download.write(0, bytes).unwrap();
+        }
+        item.received = item.size;
+        item.status = "completed".into();
+        download.put(item).unwrap();
+    }
+    drop(state);
+    let restarted = DownloadFileState::default();
+    let files = restarted.list(root.path()).unwrap();
+    assert_eq!(files.len(), 2);
+    for (id, bytes) in ids.iter().rev().zip([&[][..], original]) {
+        let entry = restarted.get(root.path(), id).unwrap();
+        let download = entry.lock().unwrap();
+        let record = download.record.as_ref().unwrap();
+        assert_eq!(record.task.status, "completed");
+        assert_eq!(record.task.extra["source"]["deviceId"], "notes");
+        let path = disk::ready_path(&download.directory, record).unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+        drop(download);
+        restarted.remove(root.path(), id).unwrap();
+    }
+    assert!(restarted.list(root.path()).unwrap().is_empty());
+}
+
+#[test]
 fn holes_and_wrong_hash_cannot_become_ready() {
     let root = tempfile::tempdir().unwrap();
     let mut task = task(6);

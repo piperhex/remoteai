@@ -26,7 +26,9 @@ function confirmRemove(count?: number) {
   });
 }
 
-export function DownloadsPage({ auth, onOpenMap }: { auth: CloudAuthState; onOpenMap?: OpenMapDownload }) {
+export function DownloadsPage({ auth, onOpenMap, onBack }: {
+  auth: CloudAuthState; onOpenMap?: OpenMapDownload; onBack?: () => void;
+}) {
   useGuiLanguage();
   useLocalGitDownloads();
   const computers = useGuiComputers({ active: true, login: () => {},
@@ -41,6 +43,7 @@ export function DownloadsPage({ auth, onOpenMap }: { auth: CloudAuthState; onOpe
   });
   return <div className={styles.page}>
     <DownloadWorkspace tasks={tasks} owner={owner} busy={!!busy} error={error} text={displayText}
+      onBack={onBack} backLabel={uiText('client.mobile.back')}
       run={run} removeTasks={removeTasks} allowReveal={isTauri()} />
   </div>;
 }

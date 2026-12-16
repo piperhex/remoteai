@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { body, capture, create, Directory, frame, startNotes, visit } from './notes-support';
+import { body, capture, create, Directory, frame, name, startNotes, visit } from './notes-support';
 
 function desktopPolicy() {
   const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
@@ -63,6 +63,17 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) 
     await editor.getByRole('button', { name: '自定义快捷键' }).click();
     await expect(editor.getByRole('dialog').locator('[data-action=toggle] kbd')).toHaveText('Ctrl+/');
     await expect(editor.getByRole('dialog').locator('[data-action=table] kbd')).toHaveText('Ctrl+T');
+    await editor.getByRole('dialog').getByRole('button', { name: '取消', exact: true }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent('download', { timeout: 15_000 }),
+      page.getByRole('button', { name: '导出 Markdown' }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(name + '.md');
+    expect(readFileSync(await download.path(), 'utf8')).toContain('E=mc^2');
+    await page.locator('.notes-notice').getByRole('button', { name: '查看' }).click();
+    const saved = page.locator('.download-workspace').getByRole('article', { name: name + '.md' });
+    await expect(saved).toContainText('已完成');
+    await capture(page, 'managed-note-' + mode + '-production');
     expect(errors).toEqual([]);
   });
 }

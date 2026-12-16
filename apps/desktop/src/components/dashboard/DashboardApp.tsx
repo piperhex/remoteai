@@ -323,6 +323,8 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
+  useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
   const [browserFromMail, setBrowserFromMail] = useState(false);
   useEffect(() => { if (page !== 'browser') setBrowserFromMail(false); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
@@ -1533,7 +1535,9 @@ export function DashboardApp() {
           )}
 
           <RetainedView active={page === 'notes'} key={'notes:' + notes.options.scope}>
-            <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')} />
+            <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')}
+              downloads={{ owner: downloadOwner || LOCAL_DOWNLOAD_OWNER,
+                open: () => { setDownloadsFromNotes(true); setPage('downloads'); } }} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}
@@ -1549,6 +1553,7 @@ export function DashboardApp() {
             onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')}
             onOpenBrowser={() => setBrowserFromMail(true)} /></div>}
           {page === "downloads" && <DownloadsPage auth={cloud.state}
+            onBack={downloadsFromNotes ? () => setPage('notes') : undefined}
             onOpenMap={read => { mindMap.openDownload(read); setPage('mind-map'); }} />}
           {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>

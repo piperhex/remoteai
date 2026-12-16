@@ -25,6 +25,7 @@ async function exported(page: Page, target: Locator, name: string, content: stri
   const download = page.waitForEvent('download', { timeout: 20_000 });
   await target.click();
   const file = await download;
+  await expect(page.locator('.notes-notice')).toContainText('已加入下载管理');
   expect(file.suggestedFilename()).toBe(name);
   expect(await readFile(await file.path(), 'utf8')).toBe(content);
   return file.path();
@@ -157,6 +158,14 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
     if (!phone) await expect(title(page)).toHaveValue('周日安排');
     await longPress(page, other);
     await capture(page, mode + '-files-long-press');
+    await exported(page, action(page, 'menuitem', '导出'), '拍摄计划.md', second);
+    await page.locator('.notes-notice').getByRole('button', { name: '查看' }).click();
+    const tasks = page.locator('.download-workspace, .downloads-page').getByRole('article');
+    await expect(tasks).toHaveCount(3);
+    await expect(tasks.filter({ hasText: '拍摄计划.md' })).toHaveCount(2);
+    await page.locator('.dw-back, .downloads-header button[aria-label="返回"]').click();
+    if (!phone) await expect(title(page)).toHaveValue('周日安排');
+    await longPress(page, other);
     await pick(page, action(page, 'menuitem', '导入'), [{ ...files[0], buffer: Buffer.from(third) }]);
     await expect(body(page)).toContainText(third);
     await body(page).press('Control+s');

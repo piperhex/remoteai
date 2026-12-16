@@ -49,8 +49,15 @@ account directory. The original files stay untouched.
 Use **Export Markdown** in the editor to save the current text as a `.md` file. The title becomes a
 safe filename and is not inserted into the text. Right-click a list entry or press and hold it to
 import files or export that entry directly. A note without a local copy needs an available peer.
-Desktop and Web use browser downloads. Android saves to **Downloads → Remote AI** and iOS opens
-the saved file for preview.
+Each export adds an independent copy to **Downloads** on this device. Select **View** in the
+confirmation to open it. Back returns to the note or list you were using. Editing a note or
+exporting it again under the same name leaves earlier copies intact. Removing a download leaves
+the original note intact.
+
+Desktop and Web also hand the file to the browser for saving. Removing the managed copy leaves
+files already saved outside the app in place. Android publishes the managed file in
+**Downloads → Remote AI**. iOS opens the managed file for preview. On mobile, deleting a download
+also removes its managed file.
 
 ## Where data lives
 
@@ -59,6 +66,7 @@ the saved file for preview.
 | Account directory | Account and note IDs, title, revision, opaque version key, modification time and deletion marker |
 | Desktop or browser | Account-scoped replicas, drafts and pending updates in IndexedDB `remoteai-notes` |
 | Native | The same records in the app's SQLite key-value store |
+| Downloads | Exported Markdown and download history on this device, separate from note synchronization |
 | Relay | Encrypted packets in transit, with no persistent body storage |
 
 A signed-out desktop has a separate local library. A signed-in device can read a saved copy without
@@ -112,5 +120,7 @@ The optional Android test uses a dedicated physical test device. Build the fixtu
 Install the isolated APK from `app/build-notes/outputs/apk/release` with an empty fixture cache.
 Set `NOTES_ANDROID_SERIAL` for the Playwright run. The script checks the foreground package,
 uses a temporary ADB reverse mapping on port 18427, tests system font scales 1.0 and 1.3 and
-restores the original scale. It checks a Markdown round trip using the system document picker and
-removes its test download after checking ownership. It uses a local fixture account and no production service.
+restores the original scale. It exports from the editor and the list, previews a managed copy,
+imports it through the system document picker and checks download history after restarting.
+It verifies the test app owns the file before removing it and checks that the notes remain.
+It uses a local fixture account and no production service.
