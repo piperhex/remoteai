@@ -17,9 +17,12 @@ export async function droppedReferences(paths: string[]) {
   return result.references;
 }
 
-export async function readDroppedFiles(paths: string[]): Promise<File[]> {
-  const maxBytes = Math.min(Number.MAX_SAFE_INTEGER,
+function chatDropLimit() {
+  return Math.min(Number.MAX_SAFE_INTEGER,
     fileUploadTotalByteLimit() + getChatPolicy().imageSourceMaxMb * MIB * MAX_CHAT_IMAGES);
+}
+
+export async function readDroppedFiles(paths: string[], maxBytes = chatDropLimit()): Promise<File[]> {
   const result = await invoke<DroppedFiles>('codex_gui_dropped_files', {
     request: { paths, mode: 'remote', maxBytes },
   });
