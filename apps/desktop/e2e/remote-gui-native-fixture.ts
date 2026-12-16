@@ -8,6 +8,7 @@ import { demoGuiSettings } from './gui-settings-fixture';
 import { MapCatalog } from './mind-map-catalog';
 import type { MapUpdate } from '../../../shared/mind-map/model';
 import { conversationSyncFixture } from '../../../shared/testing/conversationSyncFixture';
+import { portFixture } from '../../../shared/testing/portFixture';
 import type { SyncRequest } from '../../../shared/conversation/sync/types';
 import { setNativeDesktopRuntime } from '../../../shared/remote-desktop/runtime';
 import '../src/styles.css';
@@ -22,6 +23,7 @@ if (parameters.has('font')) saveGlobalFontSize(Number(parameters.get('font')));
 if (parameters.has('dark')) applyThemeMode('dark');
 const syncFixture = conversationSyncFixture(new URLSearchParams());
 const maps = new MapCatalog();
+const ports = portFixture();
 const localSettingsOperations: Record<string, string> = {
   agent_hub_home: 'guiHomeRead', change_agent_hub_home: 'guiHomeChange',
   codex_gui_auto_switch_settings: 'guiAutoSwitchRead', codex_gui_set_auto_switch_settings: 'guiAutoSwitchWrite',
@@ -53,6 +55,19 @@ type NativeArgs = { request: { clientId: string; deviceId: string; publicKey: st
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (parameters.has('ports')) {
+    if (command === 'list_port_owners') return ports({ operation: 'guiPortList' });
+    if (command === 'end_port_process') return ports({ ...args, operation: 'guiPortProcessEnd' });
+    if (command === 'get_cloud_auth_state') {
+      return { enabled: true, authenticated: true, userId: 'owner', baseUrl: 'https://fixture.test' };
+    }
+    if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
+    if (command === 'get_app_settings') return { language: 'zh', privacyMode: true };
+    if (command === 'cloud_pull_totp') return { modifiedAt: null };
+    if (command.startsWith('list_') || command.startsWith('fetch_cloud_')) return [];
+    if (!command.startsWith('gui_remote_') && !command.startsWith('plugin:event|')
+      && command !== 'codex_gui_devices') return null;
+  }
   if (command === 'cloud_mind_map_limits' && parameters.has('mindMap')) {
     return { mindMapRequestMaxKiB: 1024, mindMapNodeLimit: 6000,
       mindMapAttachmentLimit: 512, mindMapAttachmentMaxMiB: 32 };
@@ -128,7 +143,8 @@ Object.assign(window, { __TAURI_INTERNALS__: { invoke,
     pauseClipboard: () => { holdClipboard = true; },
     releaseClipboard: () => { holdClipboard = false; pendingClipboard.splice(0).forEach(resolve => resolve()); },
     releaseDirectory: () => { holdDirectory = false; pendingDirectories.splice(0).forEach(resolve => resolve()); } } });
-await import('./remote-gui-harness');
+if (parameters.has('ports')) await import('../src/main');
+else await import('./remote-gui-harness');
 
 declare global {
   interface Window { remoteGuiFixture: {

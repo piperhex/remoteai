@@ -3,6 +3,10 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
     use tauri::Manager;
 
     match command {
+        "list_port_owners" => serialize(block_on(crate::port_manager::list_port_owners())),
+        "end_port_process" => serialize(block_on(crate::port_manager::end_port_process(
+            argument(&args, "target")?,
+        ))),
         "agent_hub_terminal" => block_on(crate::gui_terminal::workspace::local(
             app, argument(&args, "identity")?, argument(&args, "request")?,
         )),

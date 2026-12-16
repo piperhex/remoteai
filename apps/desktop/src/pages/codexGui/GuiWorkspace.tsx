@@ -12,11 +12,13 @@ import { RemoteGuiWorkspaces } from "./remote/RemoteGuiWorkspaces";
 import type { ThreadNavigation } from "./useNotificationNavigation";
 import { accountScopeOf } from '../../taskPet/targets';
 import type { ReportSshHost } from '../../../../../shared/terminal/workspace/useSshHosts';
+import type { ReportPortHost } from '../discovery/DesktopPorts';
 
 export function GuiWorkspace(props: {
   acceptBrowserAnnotation?: boolean;
   computers: ReturnType<typeof useGuiComputers>;
   onSshHost?: ReportSshHost;
+  onPortHost?: ReportPortHost;
   sshDeviceId?: string;
   active: boolean; accounts: Account[]; providers: Provider[]; privacyMode: boolean;
   loading: boolean; windowControls?: ReactNode;
@@ -57,6 +59,7 @@ export function GuiWorkspace(props: {
         acceptBrowserAnnotation={props.acceptBrowserAnnotation} active={props.active} current={remote} identity={computers.identity} computers={computers}
         taskRequest={target?.deviceId && target.accountScope === accountScopeOf(computers.identity) ? target : undefined}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}
+        onPortHost={props.onPortHost}
         privacyMode={props.privacyMode} focusMode={focusMode} windowControls={props.windowControls} />
     }
   </>;

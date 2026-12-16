@@ -1,4 +1,4 @@
-import { BarChart3, Bot, Cable, FileSpreadsheet, FolderOpen, Mail, Monitor, Network,
+import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Monitor, Network,
   NotebookPen, Presentation, Server, ShieldCheck } from 'lucide-react';
 import { displayText } from '../../../../../shared/localization/messages';
 import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
@@ -6,6 +6,7 @@ import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIco
 import type { Translate } from '../../i18n';
 import remoteDesktop from './art/remoteDesktop.webp';
 import portMappings from './art/portMappings.webp';
+import ports from './art/ports.webp';
 import ssh from './art/ssh.webp';
 import logDiagnostics from './art/logDiagnostics.webp';
 import coze from './art/coze.webp';
@@ -23,6 +24,8 @@ const tools = [
     label: () => displayText('client.remoteDesktop.remoteDesktop') },
   { page: 'portMappings', icon: Cable, image: portMappings, backend: true,
     label: () => displayText('client.portForwarding.portMapping') },
+  { page: 'ports', icon: EthernetPort, image: ports, backend: true,
+    label: () => displayText('client.portManager.title') },
   { page: 'ssh', icon: Server, image: ssh, backend: true, label: () => displayText('client.discovery.ssh') },
   { page: 'logDiagnostics', icon: LogDiagnosticsIcon, image: logDiagnostics, backend: false,
     label: (t: Translate) => t('logDiagnostics.title') },

@@ -40,6 +40,7 @@ import { readTokenSummary } from './tokenSummary';
 import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION } from '../../../../shared/remote-chat/contextSettings';
 import { contextSettingsRequest } from './contextSettings';
 import { GUI_TOOL_OPERATIONS } from '../../../../shared/remote-chat/guiTools';
+import { LIST_PORTS } from '../../../../shared/port-manager/protocol';
 import { CODEX_STATUS_OPERATION } from '../../../../shared/codex-status/status';
 import { GUI_FILE_OPERATIONS } from '../../../../shared/remote-chat/files';
 import { RemoteFiles } from './files';
@@ -104,6 +105,7 @@ function terminalLinkRequest(request: RpcRequest): Cached['terminalLink'] {
     action: udpActions[String(stream.type)] ?? stream.type };
 }
 const READ_OPERATIONS = new Set([
+  LIST_PORTS,
   'historyItem',
   DIRECTORY_OPERATION,
   'recoveryList',
@@ -223,7 +225,7 @@ export class ChatOperations {
         || operation === 'videoRead' || operation === 'fileRead' || operation === 'projectFileRead'
         || operation === 'toolDetails' || operation === 'historyItem' || operation === 'savedTurnReview'
         || (operation === 'cliGui' && object(object(request.body).request).detailId !== undefined)
-        || operation === 'processDetails'
+        || operation === 'processDetails' || operation === LIST_PORTS
         || operation === 'projectFileBlame'
         || operation === 'guiFilePreviewText'
         || (operation === 'projectFileWrite' && typeof object(request.body).upload === 'object'
@@ -498,7 +500,7 @@ export class ChatOperations {
       this.titles.refreshSettings();
       return body === undefined ? approvals
         : { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
-          portStreamsV1: true,
+          portStreamsV1: true, portManagerV1: true,
           conversationViewsV1: true, taskRecoveryV1: true, conversationToolsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }

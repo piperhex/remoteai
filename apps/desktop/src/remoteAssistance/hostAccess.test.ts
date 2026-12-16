@@ -27,7 +27,8 @@ it('requires local consent and keeps cross-account sessions separate from normal
 it('blocks chat, terminals, file downloads, approvals and privacy mode for assistance sessions', () => {
   access.admit('helper', 'invitation');
   const base: RpcRequest = { kind: 'request', id: 'rpc', method: 'request', body: {} };
-  for (const operation of ['list', 'read', 'send', 'guiTerminalOpen', 'downloadOpen', 'fileBulk', 'guiAccountsRead']) {
+  for (const operation of ['list', 'read', 'send', 'guiTerminalOpen', 'downloadOpen', 'fileBulk', 'guiAccountsRead',
+    'guiPortList', 'guiPortProcessEnd']) {
     expect(access.denied('helper', { ...base, body: { operation } })?.error).toBeTruthy();
   }
   expect(access.denied('helper', { ...base, method: 'connect' })?.error).toBeTruthy();

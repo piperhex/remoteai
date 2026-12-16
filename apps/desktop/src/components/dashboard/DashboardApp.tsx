@@ -67,6 +67,7 @@ import { TotpCloudSyncSwitch } from "../TotpCloudSyncSwitch";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
+import { DesktopPorts, type RemotePortHost } from "../../pages/discovery/DesktopPorts";
 import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
 import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
 import { useSshHosts } from "../../../../../shared/terminal/workspace/useSshHosts";
@@ -671,7 +672,9 @@ export function DashboardApp() {
     setShowCloudLogin(true);
   }, []);
   const openCloudAccount = useCallback(() => setShowCloudAccount(true), []);
-  const computers = useGuiComputers({ active: ["codexGui", "portMappings", "remoteDesktop", "ssh", "browser"].includes(page),
+  const [portHost, setPortHost] = useState<RemotePortHost>();
+  const computers = useGuiComputers({
+    active: ["codexGui", "portMappings", "ports", "remoteDesktop", "ssh", "browser"].includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
@@ -1421,7 +1424,7 @@ export function DashboardApp() {
           </aside>
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
-          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
+          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "ssh", "discovery",
             "mind-map", "notes", "boards", "workbooks"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
@@ -1430,7 +1433,7 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "ssh", "discovery",
             "mind-map", "notes", "boards", "workbooks"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
@@ -1444,7 +1447,8 @@ export function DashboardApp() {
         </header>
 
         <main className={page === "accounts" ? "accounts-main"
-          : page === "browser" || page === "ssh" || page === "remoteDesktop" ? "browser-desktop-main"
+          : page === "browser" || page === "ssh" || page === "remoteDesktop" || page === "ports"
+            ? "browser-desktop-main"
           : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
             || page === "boards" || page === "workbooks"
             ? "lounge-desktop-main"
@@ -1458,7 +1462,8 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'boards', 'workbooks']
+            'remoteDesktop', 'portMappings', 'ports', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'boards',
+            'workbooks']
             .includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
@@ -1577,6 +1582,8 @@ export function DashboardApp() {
             </Suspense>
           </RetainedView>
           {page === "portMappings" && <PortMappingsPage key={JSON.stringify(computers.identity)} computers={computers} />}
+          {page === "ports" && <DesktopPorts computers={computers} host={portHost}
+            onBack={() => setPage("discovery")} />}
           <RetainedView active={page === "ssh"} scope={JSON.stringify([computers.identity, computers.current?.deviceId])}>
             <Suspense fallback={null}>
               <DesktopSshPage active={page === "ssh"} identity={computers.identity} computers={computers} hosts={sshHosts} />
@@ -1736,11 +1743,13 @@ export function DashboardApp() {
           </section>
           <CozeTab active={page === "coze"} />
           <section className={codexGuiStyles.panel} hidden={page !== "codexGui"}>
-            <RetainedView active={page === "codexGui" || (page === "ssh" && !!sshHosts.requestedId)}
+            <RetainedView active={page === "codexGui" || (page === "ssh" && !!sshHosts.requestedId)
+              || (page === "ports" && !!computers.current)}
               scope={JSON.stringify([cloud.state.authenticated, cloud.state.baseUrl, cloud.state.userId,
                 manager.info?.codexHome])}>
             <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"} active={page === "codexGui"} computers={computers} onSshHost={sshHosts.report}
               sshDeviceId={sshHosts.requestedId} notificationTarget={notificationTarget}
+              onPortHost={page === "ports" ? setPortHost : undefined}
               plugins={{ baseUrl: cloud.state.baseUrl, authenticated: cloud.state.authenticated,
                 currentUserId: cloud.state.userId, onLogin: openCloudLogin, notify, t }}
               windowControls={NATIVE_WINDOW_CONTROLS_ENABLED && <WindowControls onError={notify} t={t} />}

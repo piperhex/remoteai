@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ReportSshHost } from '../../../../../../shared/terminal/workspace/useSshHosts';
+import type { ReportPortHost } from '../../discovery/DesktopPorts';
 import { ConfigProvider } from 'antd';
 import { ConnectedChat } from '../../../../../../shared/remote-chat/views/ConnectedChat';
 import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
@@ -41,6 +42,7 @@ export default function RemoteGuiWorkspace(props: {
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
+  onPortHost?: ReportPortHost;
   taskRequest?: ThreadNavigation;
 }) {
   const { active, identity, device, computers } = props;
@@ -50,6 +52,12 @@ export default function RemoteGuiWorkspace(props: {
   const installer = useRemoteCliInstaller(chat.controller.guiTools,
     active && (chat.state.mode === 'direct' || chat.state.mode === 'relay'));
   const scope = JSON.stringify([identity.baseUrl, identity.userId, device.deviceId]);
+  const { ready, portManagerSupported, connectionIssue } = chat.state;
+  useEffect(() => {
+    if (!props.selected || !props.onPortHost) return;
+    props.onPortHost({ scope, client: chat.controller.guiTools.ports, ready, portManagerSupported, connectionIssue });
+    return () => props.onPortHost?.();
+  }, [props.selected, props.onPortHost, scope, chat.controller, ready, portManagerSupported, connectionIssue]);
   useDesktopDownloads({ identity, device, controller: chat.controller });
   const terminal = useRemoteTerminalPanel({ client: chat.controller.guiTools.terminal, connected: chat.state.ready,
     cwd: workspaceCwd });

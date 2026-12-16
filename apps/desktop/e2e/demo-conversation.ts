@@ -1,6 +1,8 @@
 import type { RpcRequest } from '../../../shared/remote-chat/protocol';
 import { GUI_TOOL_OPERATIONS } from '../../../shared/remote-chat/guiTools';
 import { demoGuiTools } from './demo-gui-tools';
+import { END_PORT_PROCESS, LIST_PORTS } from '../../../shared/port-manager/protocol';
+import { portFixture } from '../../../shared/testing/portFixture';
 import type { ChatLink } from '../../../shared/remote-chat/link';
 import type { GuiEvent, Item, Thread, Turn } from '../../../shared/conversation/types';
 import previewImage from '../src-tauri/icons/32x32.png?inline';
@@ -58,6 +60,7 @@ const threads = new Map([[welcome.id, welcome]]);
 const archived = new Set<string>();
 const approvals = new Map<string, { event: GuiEvent; thread: Thread; turn: Turn; link: DemoLink }>();
 const operations: Record<string, unknown>[] = [];
+const ports = portFixture();
 const streamErrors: string[] = [];
 let sequence = 0;
 const uniqueId = (name: string) => `${name}-${++sequence}`;
@@ -86,9 +89,14 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     const events = [...approvals.values()].map(({ event }) => event);
     // Advertise only capabilities implemented by this fixture.
     return request.body === undefined ? events
-      : { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true };
+      : { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true,
+        portManagerV1: deviceId !== 'laptop' };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
+  if (input.operation === LIST_PORTS || input.operation === END_PORT_PROCESS) {
+    operations.push({ ...input, method: request.method, deviceId });
+    return ports(input);
+  }
   if (input.operation === 'petReplyRead' || input.operation === 'petReplySend') {
     operations.push({ ...input, method: request.method, deviceId });
     return input.operation === 'petReplyRead' ? { turnId: input.turnId, text: '展开龙娘的用量详情我看看' } : true;

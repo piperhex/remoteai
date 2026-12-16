@@ -38,6 +38,7 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 remoteai-home = { path = "../../../crates/desktop-home" }
+remoteai-port-manager = { path = "../../../crates/port-manager" }
 csw-ssh-client = { path = "../../../crates/ssh-client" }
 csw-chat-connectivity = { path = "../../../crates/chat-connectivity" }
 csw-provider-balance-script = { path = "../../../crates/provider-balance-script" }

@@ -16,6 +16,7 @@ import { checkModelAvailability } from './model-availability-checks';
 import { checkRemoteAccountPrompt } from './gui-account-prompt-check';
 import { checkRemoteBrowserRetention } from './remote-browser-retention-checks';
 import { checkRemoteMindMap } from './mind-map-remote-checks';
+import { checkPortList, portCapture } from './port-manager-checks';
 
 declare global { interface Window { desktopTest: typeof desktopTest } }
 
@@ -58,6 +59,50 @@ async function chooseComputer(page: Page, name: string) {
   await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
   await page.getByRole('button', { name: '切换设备', exact: true }).click();
   await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: new RegExp(name) }).click();
+}
+
+for (const dark of [false, true]) for (const remote of [false, true]) {
+  const mode = 'desktop-' + (remote ? 'remote' : 'local') + (dark ? '-dark' : '-light');
+  test('Discover manages ports in ' + mode, async ({ context, page }, info) => {
+    test.slow();
+    // The full dashboard also imports the key-pair helper. Use the module's browser implementation.
+    await page.route('**/src/remoteChat/sessionCipher.ts*', async route => {
+      const response = await route.fetch();
+      const module = (await response.text()).replace(/import \{ isDesktopApp \} from [^;]+;/,
+        'const isDesktopApp = false;');
+      return route.fulfill({ response, body: module });
+    });
+    await page.routeWebSocket('wss://fixture.test/**', () => {});
+    if (remote) {
+      const host = await context.newPage();
+      await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true'
+        + '&socket=' + encodeURIComponent(endpoint));
+      await expect(host.locator('#status')).toHaveText('registered');
+    }
+    await page.setViewportSize(dark ? { width: 920, height: 780 } : { width: 1360, height: 900 });
+    await page.addInitScript(dark => {
+      localStorage.setItem('codex-switch:language', 'zh');
+      localStorage.setItem('codex-switch:theme-mode', dark ? 'dark' : 'light');
+    }, dark);
+    await page.goto('/e2e/remote-gui-harness.html?ports&socket=' + encodeURIComponent(endpoint)
+      + (dark ? '&dark&font=18' : ''));
+    await page.waitForFunction(() => !!window.remoteGuiFixture, undefined, { timeout: 45_000 });
+    await expect(page.locator('#root')).not.toBeEmpty({ timeout: 45_000 });
+    await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click({ timeout: 25_000 });
+    const entry = page.getByRole('group', { name: '端口管理' }).getByRole('button', { name: '端口管理', exact: true });
+    await expect(entry).toBeVisible();
+    await portCapture(page, info, mode + '-discover');
+    await entry.click();
+    const panel = page.getByRole('region', { name: '端口管理' });
+    if (remote) {
+      await panel.getByRole('button', { name: '选择电脑' }).click();
+      await page.getByRole('button', { name: 'Office PC 在线' }).click();
+      await expect(panel).toContainText('Office PC');
+    }
+    await checkPortList(page, info, mode);
+    expect(await page.evaluate(() => window.remoteGuiFixture.commands.filter(c => c === 'end_port_process')))
+      .toHaveLength(remote ? 0 : 1);
+  });
 }
 
 for (const mode of ['light', 'dark'] as const) for (const blocked of [false, true]) {

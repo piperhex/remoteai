@@ -1782,6 +1782,7 @@ dependencies = [
  "rand 0.9.4",
  "regex",
  "remoteai-home",
+ "remoteai-port-manager",
  "reqwest 0.12.28",
  "roxmltree",
  "rqrr",
@@ -7225,6 +7226,22 @@ dependencies = [
  "sha2 0.10.9",
  "tempfile",
  "uuid",
+]
+
+[[package]]
+name = "remoteai-port-manager"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "hmac 0.12.1",
+ "libc",
+ "rand 0.9.4",
+ "rustix 1.1.4",
+ "serde",
+ "sha2 0.10.9",
+ "sysinfo",
+ "thiserror 2.0.18",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -67,6 +67,7 @@ mod official_models;
 mod official_plugins;
 mod open_code;
 mod platform;
+mod port_manager;
 mod port_mapping;
 mod preset_provider;
 mod prompt_plugins;
@@ -472,6 +473,8 @@ pub fn run() {
             local_proxy::gui_system_prompts::codex_gui_system_prompt_settings,
             local_proxy::gui_system_prompts::codex_gui_set_system_prompt_settings,
             gui_terminal::workspace::agent_hub_terminal,
+            port_manager::list_port_owners,
+            port_manager::end_port_process,
             gui_terminal::workspace::agent_hub_peer_terminal,
             gui_terminal::codex_gui_terminal_open,
             gui_terminal::ssh::codex_gui_ssh_probe,

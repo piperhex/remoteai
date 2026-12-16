@@ -11,7 +11,7 @@ const parentBuildPaths = [
   'apps/desktop/test-results', 'apps/desktop/playwright-report',
   'apps/website/dist', 'apps/website/.prerender',
   'apps/website/test-results', 'apps/website/playwright-report',
-  'crates/chat-connectivity/target', 'crates/ssh-client/target',
+  'crates/chat-connectivity/target', 'crates/port-manager/target', 'crates/ssh-client/target',
   'crates/ssh-mobile/target', 'crates/provider-balance-script/target',
   'scripts/installer-fixture/target', 'scripts/project-editor-harness/target',
 ];

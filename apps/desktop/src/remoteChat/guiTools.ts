@@ -1,4 +1,5 @@
 import { invoke } from '../api/backend';
+import { END_PORT_PROCESS, LIST_PORTS } from '../../../../shared/port-manager/protocol';
 import { CODEX_STATUS_OPERATION } from '../../../../shared/codex-status/status';
 import { readCodexServiceStatus } from '../api/codexServiceStatus';
 import { guiApi } from '../../../../shared/conversation/api';
@@ -43,6 +44,8 @@ async function install(version: string) {
 export async function guiToolRequest(body: Record<string, unknown>) {
   if (GUI_SETTINGS_OPERATIONS.has(String(body.operation))) return guiSettingsRequest(body);
   switch (body.operation) {
+    case LIST_PORTS: return invoke('list_port_owners');
+    case END_PORT_PROCESS: return invoke('end_port_process', { target: body.target });
     case CODEX_STATUS_OPERATION: return readCodexServiceStatus();
     case 'guiBrowser': return invoke('codex_gui_browser', { request: body.request });
     case PROJECT_LIST_OPERATION: return readRemoteProjects();
