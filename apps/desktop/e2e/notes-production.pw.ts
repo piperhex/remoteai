@@ -22,6 +22,22 @@ async function highlightCell(page: Page, mode: string) {
   await capture(page, 'toolbar-' + mode + '-production');
 }
 
+async function dragDivider(page: Page, mode: string) {
+  const editor = frame(page);
+  const bar = editor.getByRole('separator', { name: '调整编辑区域大小' });
+  const source = editor.locator('.vditor-sv');
+  const before = (await source.boundingBox())!.width;
+  const { x, y, width, height } = (await bar.boundingBox())!;
+  await page.mouse.move(x + width / 2, y + height / 2);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 - 120, y + height / 2, { steps: 6 });
+  await expect(bar).toHaveAttribute('data-dragging');
+  expect((await source.boundingBox())!.width).toBeCloseTo(before - 120, 0);
+  await capture(page, 'split-' + mode + '-production-dragging');
+  await page.mouse.up();
+  await expect(bar).not.toHaveAttribute('data-dragging');
+}
+
 // Run after build:desktop and build:web to exercise the emitted, hashed editor assets.
 if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'remote', 'web'] as const) {
   test(mode + ' loads the bundled Vditor and local math fonts under the packaged policy', async ({ page }) => {
@@ -62,6 +78,7 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'remote', 'web'] 
     await page.keyboard.press('Control+Slash');
     await expect(editor.locator('.vditor-sv')).toBeVisible();
     await expect(editor.locator('.vditor-preview .katex').first()).toBeVisible();
+    await dragDivider(page, mode);
     await page.keyboard.press('Control+Slash');
     await expect(editor.locator('.vditor-wysiwyg')).toBeVisible();
     await page.keyboard.press('Control+t');

@@ -35,9 +35,12 @@ export async function expectNoteInsets(page: Page) {
       const panel = el.parentElement!;
       const parentLeft = panel.getBoundingClientRect().left + panel.clientLeft;
       const box = el.getBoundingClientRect();
-      const split = el.matches('.vditor-sv') ? panel.querySelector('.vditor-preview') : null;
-      const preview = split?.getClientRects()[0];
-      const right = preview && preview.left > box.left ? preview.left : parentLeft + panel.clientWidth;
+      const split = el.matches('.vditor-sv') ? panel.querySelector('.note-splitter') : null;
+      const divider = split?.getClientRects()[0];
+      // Split panes can be fractional pixels wide, while clientWidth rounds to a whole pixel.
+      const rightInset = panel.offsetWidth - panel.clientWidth - panel.clientLeft;
+      const parentRight = panel.getBoundingClientRect().right - rightInset;
+      const right = divider && divider.left > box.left ? divider.left : parentRight;
       const left = box.left - parentLeft + parseFloat(style.paddingLeft);
       return [left, right - box.right + parseFloat(style.paddingRight)];
     });

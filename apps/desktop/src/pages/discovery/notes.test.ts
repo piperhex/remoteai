@@ -121,6 +121,9 @@ it('rejects unknown modes and keeps usable preferences if storage is blocked', (
   expect(blocked.mode()).toBe('ir');
   blocked.saveMode('wysiwyg');
   expect(blocked.mode()).toBe('wysiwyg');
+  blocked.saveSplitRatio(false, 0.67);
+  expect(blocked.splitRatio(false)).toBe(0.67);
+  expect(blocked.splitRatio(true)).toBe(0.5);
   const unknown = notePreferences({ getItem: () => 'invalid', setItem: vi.fn(), removeItem: vi.fn() });
   expect(unknown.mode()).toBe('ir');
   expect(unknown.shortcuts()).toEqual(defaultShortcuts);
@@ -129,6 +132,26 @@ it('rejects unknown modes and keeps usable preferences if storage is blocked', (
   expect(blocked.shortcuts()).toEqual(custom);
   expect(editorMessage({ type: 'mode', mode: 'unknown' })).toBeUndefined();
   expect(editorMessage({ type: 'mode', mode: 'sv', markdown: 'unrelated' })).toEqual({ type: 'mode', mode: 'sv' });
+});
+
+it('keeps split proportions local, separate by orientation and bounded', () => {
+  const { saved, options: { preferences } } = fixture();
+  expect(preferences.splitRatio(false)).toBe(0.5);
+  preferences.saveSplitRatio(false, 0.6);
+  preferences.saveSplitRatio(true, 0.4);
+  preferences.saveSplitRatio(true, 1);
+  expect(preferences.splitRatio(false)).toBe(0.6);
+  expect(preferences.splitRatio(true)).toBe(0.4);
+  for (const ratio of [undefined, null, '0.5', NaN, Infinity, 0.09, 0.91]) {
+    expect(editorMessage({ type: 'split', ratio })).toBeUndefined();
+  }
+  for (const value of ['invalid', 'Infinity', '', '-1', '0.99']) {
+    saved.set('remoteai:notes:source-height', value);
+    expect(preferences.splitRatio(true)).toBe(0.5);
+  }
+  for (const ratio of [0.1, 0.5, 0.9]) {
+    expect(editorMessage({ type: 'split', ratio, markdown: 'unrelated' })).toEqual({ type: 'split', ratio });
+  }
 });
 
 it('adds the table shortcut to old preferences without changing custom bindings', () => {

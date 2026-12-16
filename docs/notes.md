@@ -15,6 +15,13 @@ Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instan
 the first press opens Split view. The Markdown and its live preview appear side by side on desktop
 and one above the other on phones. The mode menu still lets you select any of the three views.
 
+Drag the divider left or right on desktop, or up or down on a phone. Press **Esc** during a drag
+to cancel it. Double-click or double-tap the divider to return to equal panes. The app remembers
+each layout's proportions on this device without creating a new note revision.
+
+With the divider focused, use the arrow keys to move it in 5% steps. **Home** and **End** move
+it to either limit. Press **Enter** to restore an even split.
+
 Open **Edit mode → Customize shortcuts** in the formatting toolbar. Select an action and press
 the new combination, or choose the modifier keys and the final key from the lists. Select **Save**
 to apply it to all notes on this device. You can also change the shortcuts for bold, italic,
