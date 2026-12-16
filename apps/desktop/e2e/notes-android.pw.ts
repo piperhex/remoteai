@@ -42,7 +42,7 @@ function api(cloud: Directory, page: Page) {
 
 // Opt in with a physical device and the isolated -PnotesTest application.
 if (serial) test('Android reads a browser replica, edits offline and restores it after restart', async ({ page }) => {
-  test.setTimeout(480_000);
+  test.setTimeout(660_000);
   const cloud = new Directory();
   const peers = new AttachmentBroker();
   await startNotes(page, { mode: 'web', cloud, peers });

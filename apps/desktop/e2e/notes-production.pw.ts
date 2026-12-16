@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { body, capture, create, Directory, frame, name, startNotes, visit } from './notes-support';
@@ -8,10 +8,24 @@ function desktopPolicy() {
   return Object.entries(config.app.security.csp).map(([key, value]) => key + ' ' + value).join('; ');
 }
 
+async function highlightCell(page: Page, mode: string) {
+  const editor = frame(page);
+  const cell = editor.locator('.vditor-wysiwyg td').first();
+  await cell.click();
+  await page.keyboard.insertText('已确认');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await page.keyboard.press('Shift+ArrowLeft');
+  await editor.locator('.vditor-toolbar [data-type=highlight]').click();
+  await expect(cell.locator('mark')).toHaveText('确认');
+  await editor.getByRole('toolbar').getByRole('button', { name: '居中' }).click();
+  await expect(cell).toHaveAttribute('align', 'center');
+  await capture(page, 'toolbar-' + mode + '-production');
+}
+
 // Run after build:desktop and build:web to exercise the emitted, hashed editor assets.
-if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) {
+if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'remote', 'web'] as const) {
   test(mode + ' loads the bundled Vditor and local math fonts under the packaged policy', async ({ page }) => {
-    const desktop = mode === 'local';
+    const desktop = mode !== 'web';
     const root = resolve(desktop ? 'dist' : '../web/dist');
     const base = desktop ? 'http://127.0.0.1:1492/' : 'http://127.0.0.1:1493/web/';
     const assets: string[] = [], errors: string[] = [];
@@ -55,6 +69,7 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) 
     await picker.getByRole('button', { name: '3 × 4' }).click();
     const table = editor.locator('.vditor-wysiwyg table');
     await expect(table.locator('th')).toHaveCount(4);
+    await highlightCell(page, mode);
     await table.locator('td').first().click({ button: 'right' });
     await expect(editor.getByRole('menuitem', { name: '复制表格' })).toBeVisible();
     await capture(page, 'table-' + mode + '-production-menu');
@@ -69,7 +84,8 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) 
       page.getByRole('button', { name: '导出 Markdown' }).click(),
     ]);
     expect(download.suggestedFilename()).toBe(name + '.md');
-    expect(readFileSync(await download.path(), 'utf8')).toContain('E=mc^2');
+    const markdown = readFileSync(await download.path(), 'utf8');
+    for (const token of ['E=mc^2', '已==确认==', ':--------:']) expect(markdown).toContain(token);
     await page.locator('.notes-notice').getByRole('button', { name: '查看' }).click();
     const saved = page.locator('.download-workspace').getByRole('article', { name: name + '.md' });
     await expect(saved).toContainText('已完成');

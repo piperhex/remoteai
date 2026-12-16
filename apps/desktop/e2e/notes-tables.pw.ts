@@ -440,10 +440,12 @@ test('table controls switch languages offline without replacing the note', async
   await body(page).press('Control+t');
   await selectSize(page, 3, 3);
   const locales = [
-    ['en', 'Insert table', 'Copy table'], ['ja', '表を挿入', '表をコピー'],
-    ['ru', 'Вставить таблицу', 'Скопировать таблицу'], ['zh', '插入表格', '复制表格'],
+    ['en', 'Insert table', 'Copy table', 'Resize table', 'Highlight'],
+    ['ja', '表を挿入', '表をコピー', '表のサイズを変更', 'ハイライト'],
+    ['ru', 'Вставить таблицу', 'Скопировать таблицу', 'Изменить размер таблицы', 'Выделить цветом'],
+    ['zh', '插入表格', '复制表格', '调整表格', '高亮'],
   ];
-  for (const [language, insert, copy] of locales) {
+  for (const [language, insert, copy, resize, highlight] of locales) {
     await page.evaluate(value => {
       const key = 'codex-switch.web.language.v1';
       localStorage.setItem(key, value);
@@ -451,6 +453,9 @@ test('table controls switch languages offline without replacing the note', async
     }, language);
     const button = tool(page, 'table');
     await expect(button).toHaveAttribute('aria-label', insert + ' <Ctrl+T>', { timeout: 15000 });
+    await expect(tool(page, 'highlight')).toHaveAttribute('aria-label', highlight);
+    await table(page).locator('th').first().click();
+    await expect(frame(page).getByRole('toolbar').getByRole('button', { name: resize })).toBeVisible();
     await button.click();
     const panel = frame(page).getByRole('dialog', { name: insert });
     await expect(panel).toBeVisible();

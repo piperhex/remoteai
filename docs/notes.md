@@ -21,6 +21,13 @@ to apply it to all notes on this device. You can also change the shortcuts for b
 strikethrough, inserting a table and saving a note. To undo your changes, choose **Reset to defaults**
 and **Save**.
 
+## Highlighting text
+
+Select text and click the **Highlight** pen in the formatting toolbar. Click it again to remove the
+highlight. On phones the pen is next to **Bold**. You can also type `==text==` in Markdown, even
+within a word or a table cell. In `asfsaf==as==f`, only the last `as` is highlighted. Inside code,
+the equals signs stay literal.
+
 ## Tables
 
 Click **Insert table** in the toolbar or press **Ctrl+T**. On a phone, open **More → Insert table**.
@@ -30,8 +37,16 @@ The picker starts at three rows and three columns. The first row is the header. 
 cell of the size you want in the grid, or enter the row and column counts and press **Enter** or
 **Insert**. The picker accepts up to 10,000 cells. Press **Esc** to cancel.
 
-Right-click or press and hold a cell to insert, move or delete rows and columns. In Split view you can
-do this directly in the preview. **Ctrl+Enter** adds a row below the current one. **Alt+↑** and
+Select a cell to show the toolbar above the table. Press **Alt+F10** to reach it with the keyboard.
+**Resize table** shows columns first, then rows including the header. Choose a size on the grid or
+enter both numbers. If shrinking would delete content, review the warning before confirming.
+
+**Align left**, **Center** and **Align right** apply to the entire column, including the header.
+In the Markdown separator row, `:---`, `:--:` and `---:` represent these alignments. A column
+without explicit alignment uses `----`. Longer entries extend the dashes to match the column.
+
+Choose **More**, right-click or press and hold a cell to insert, move or delete rows and columns.
+In Split view you can do this directly in the preview. **Ctrl+Enter** adds a row below the current one. **Alt+↑** and
 **Alt+↓** move a row, and **Alt+←** and **Alt+→** move a column with its alignment. **Shift+F10**
 opens the same menu from the keyboard.
 
