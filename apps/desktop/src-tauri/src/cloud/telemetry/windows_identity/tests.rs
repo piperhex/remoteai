@@ -1,6 +1,6 @@
 use super::*;
 use serde_json::json;
-use std::{os::windows::fs::OpenOptionsExt, sync::Barrier, thread};
+use std::{fs, os::windows::fs::OpenOptionsExt, sync::Barrier, thread};
 use tempfile::tempdir;
 
 struct RegistryFixture(String);

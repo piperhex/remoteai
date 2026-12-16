@@ -79,3 +79,55 @@ fn a_marker_collision_keeps_existing_user_files_and_active_location() {
     assert!(fs::read_dir(next).unwrap().next().is_none());
     assert!(state.history.is_empty());
 }
+
+#[test]
+fn device_id_survives_an_empty_home_migration_and_history_cleanup() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = plain(&temp.path().canonicalize().unwrap());
+    let registry = Registry::in_directory(&base);
+    let previous = Uuid::new_v4();
+    assert_eq!(registry.device_id(Some(previous)).unwrap(), previous);
+    let mut state = registry.location().unwrap();
+    let old = state.current.clone();
+    let next = base.join("empty");
+    fs::create_dir(&old).unwrap();
+    fs::create_dir(&next).unwrap();
+    fs::write(old.join("installation.json"), "legacy").unwrap();
+    let job = Request {
+        id: Uuid::new_v4(),
+        target: next,
+        copy: false,
+    };
+    registry.install(&mut state, &job).unwrap();
+    registry.save(&state).unwrap();
+    registry.clean(job.id).unwrap();
+    assert!(!old.exists());
+    let restarted = Registry::in_directory(&base);
+    assert_eq!(restarted.device_id(None).unwrap(), previous);
+    let other = Registry::in_directory(&base.join("other-user"));
+    assert_ne!(other.device_id(None).unwrap(), previous);
+}
+
+#[test]
+fn a_damaged_device_record_needs_a_known_id_and_io_errors_are_not_absence() {
+    let temp = tempfile::tempdir().unwrap();
+    let registry = Registry::in_directory(temp.path());
+    let id = registry.device_id(None).unwrap();
+    let path = registry.control.join("device-id.json");
+    fs::write(&path, b"corrupt").unwrap();
+    assert_eq!(
+        registry.device_id(None).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(fs::read(&path).unwrap(), b"corrupt");
+    assert_eq!(registry.device_id(Some(id)).unwrap(), id);
+    assert_eq!(registry.device_id(None).unwrap(), id);
+
+    let original = registry.control.join("original");
+    fs::rename(&path, &original).unwrap();
+    fs::create_dir(&path).unwrap();
+    assert!(registry.device_id(Some(Uuid::new_v4())).is_err());
+    fs::remove_dir(&path).unwrap();
+    fs::rename(original, path).unwrap();
+    assert_eq!(registry.device_id(None).unwrap(), id);
+}

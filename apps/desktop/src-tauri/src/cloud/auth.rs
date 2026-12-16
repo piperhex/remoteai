@@ -60,7 +60,7 @@ pub(super) fn set_cloud_base_url_blocking<R: Runtime>(
             clear_cloud_credentials(app)?;
         }
         write_app_settings(app, &settings)?;
-        let credentials = read_cloud_credentials(app);
+        let credentials = read_cloud_credentials(app)?;
         Ok(cloud_state(&settings, &credentials))
     })
 }

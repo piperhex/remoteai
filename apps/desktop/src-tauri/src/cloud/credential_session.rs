@@ -120,7 +120,7 @@ pub(super) fn cloud_snapshot_locked<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<(AppSettings, CloudCredentials), String> {
     let settings = read_app_settings(app)?;
-    let mut credentials = read_cloud_credentials(app);
+    let mut credentials = read_cloud_credentials(app)?;
     let epoch = epoch(app)?;
     credentials.session = Some(SessionSnapshot {
         refresh_version: epoch.refresh.version()?,

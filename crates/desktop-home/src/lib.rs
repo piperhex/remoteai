@@ -1,6 +1,7 @@
 //! Stable storage for the desktop data location, outside every selectable Home.
 pub mod copy;
 mod history;
+mod identity;
 mod migration;
 #[cfg(test)]
 mod tests;

@@ -10,18 +10,40 @@ pub(super) fn cloud_credentials_path<R: Runtime>(
         .join("cloud-auth.json"))
 }
 
-pub(super) fn read_cloud_credentials<R: Runtime>(app: &tauri::AppHandle<R>) -> CloudCredentials {
+pub(super) fn read_cloud_credentials<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<CloudCredentials, String> {
     let mut credentials: CloudCredentials = cloud_credentials_path(app)
         .ok()
         .and_then(|path| fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default();
-    if credentials.device_id.is_none() {
+    if cfg!(target_os = "macos") {
+        bind_local_device(app, &mut credentials)?;
+    } else if credentials.device_id.is_none() {
         credentials.device_id = read_or_create_installation_state(app)
             .ok()
             .map(|installation| installation.device_id);
     }
-    credentials
+    Ok(credentials)
+}
+
+// A restored login can carry another Mac's ID. Resolve it once per app, outside the login lifetime.
+fn bind_local_device<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    credentials: &mut CloudCredentials,
+) -> Result<(), String> {
+    struct LocalDeviceId(String);
+    let id = match app.try_state::<LocalDeviceId>() {
+        Some(cached) => cached.0.clone(),
+        None => {
+            let id = read_or_create_installation_state(app)?.device_id;
+            app.manage(LocalDeviceId(id.clone()));
+            id
+        }
+    };
+    credentials.device_id = Some(id);
+    Ok(())
 }
 
 pub(super) fn write_cloud_credentials<R: Runtime>(

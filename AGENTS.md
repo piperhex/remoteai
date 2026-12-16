@@ -109,7 +109,7 @@ Keep all instructions in this `AGENTS.md` file in English.
 
 - On macOS, run macOS checks locally and skip remote lookup.
 - On other platforms, when macOS checks are needed, use `remote_list_computers` to find `MACs-iMac.lan` by device ID
-  `acbcfd57-baa4-49b9-9ff8-90030536ae78`. Run the checks with `remote_execute` using that exact `deviceId`
+  `3b531925-2465-44fd-9e8d-415366697abe`. Run the checks with `remote_execute` using that exact `deviceId`
   only when the device is online and `available` is `true`.
 - PR authors may lack access to this Mac. If the tools are unavailable, lookup fails, or the device is missing,
   offline, or inaccessible, skip the remote checks and report what remains unverified. Continue with the other

@@ -12,6 +12,28 @@ fn mock_logins_keep_a_stable_device_id_per_application_directory() {
 }
 
 #[test]
+fn cloud_requests_send_the_installation_id_after_login_recovery() {
+    let fixture = Fixture::new();
+    let app = fixture.app.handle();
+    let original = read_or_create_installation_state(app).unwrap().device_id;
+    let mut saved = fixture.credentials();
+    // macOS must replace a foreign backup's ID. Other clients still support logins without an ID.
+    saved.device_id = cfg!(target_os = "macos").then(|| Uuid::new_v4().to_string());
+    write_cloud_credentials(app, &saved).unwrap();
+
+    let worker = fixture.request("/protected");
+    let request = fixture.recv("/protected");
+    let sent = request
+        .headers()
+        .iter()
+        .find(|header| header.field.equiv("X-Device-ID"))
+        .map(|header| header.value.as_str().to_owned());
+    respond(request, 200, json!({}));
+    worker.join().unwrap().unwrap();
+    assert_eq!(sent, Some(original));
+}
+
+#[test]
 fn rejection_of_old_credentials_does_not_cancel_a_new_login_already_in_progress() {
     let fixture = Fixture::new();
     let old = fixture.request("/protected");

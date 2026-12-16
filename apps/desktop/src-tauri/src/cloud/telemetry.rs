@@ -1,6 +1,8 @@
 use super::*;
 use std::{io, path::Path};
 
+#[cfg(any(target_os = "macos", test))]
+mod macos_identity;
 #[cfg(windows)]
 mod windows_identity;
 
@@ -22,13 +24,33 @@ pub(super) fn read_or_create_installation_state<R: Runtime>(
     {
         windows_identity::load(&path, &app.config().identifier)
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "macos")]
+    {
+        macos_identity::load(&path, &app.config().identifier)
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     {
         if let Ok(Some(state)) = read_installation_file(&path) {
             return Ok(state);
         }
         write_new_installation(&path, Uuid::new_v4().to_string())
     }
+}
+
+// Serialize first registration across processes as well as concurrent startup workers.
+#[cfg(any(windows, target_os = "macos", test))]
+fn lock_installation(path: &Path) -> io::Result<fs::File> {
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let file = fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    file.lock()?;
+    Ok(file)
 }
 
 fn read_installation_file(path: &Path) -> io::Result<Option<InstallationState>> {

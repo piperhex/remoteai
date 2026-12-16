@@ -1,5 +1,5 @@
-use super::{read_installation_file, write_new_installation, InstallationState};
-use std::{fs, io, path::Path};
+use super::{lock_installation, read_installation_file, write_new_installation, InstallationState};
+use std::{io, path::Path};
 use uuid::Uuid;
 use winreg::{
     enums::{HKEY_CURRENT_USER_LOCAL_SETTINGS, KEY_QUERY_VALUE, KEY_SET_VALUE},
@@ -23,7 +23,6 @@ pub(super) fn load(path: &Path, identifier: &str) -> Result<InstallationState, S
 }
 
 fn load_from(path: &Path, registry_key: Option<&str>) -> Result<InstallationState, String> {
-    // Keep concurrent startup and activity workers (including other processes) on the same ID.
     let _guard = lock_installation(path).map_err(|err| err.to_string())?;
     let state = read_installation_file(path).map_err(|err| err.to_string())?;
     let Some(registry_key) = registry_key else {
@@ -42,20 +41,6 @@ fn load_from(path: &Path, registry_key: Option<&str>) -> Result<InstallationStat
     }
     // Report registration again after a reinstall or when a restored file belongs to a different ID.
     write_new_installation(path, id)
-}
-
-fn lock_installation(path: &Path) -> io::Result<fs::File> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let file = fs::File::options()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(path.with_extension("lock"))?;
-    file.lock()?;
-    Ok(file)
 }
 
 fn resolve_device_id(key: &RegKey, state: Option<&InstallationState>) -> io::Result<String> {
