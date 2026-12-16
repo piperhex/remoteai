@@ -19,6 +19,8 @@ const pending = new Set([
   'shared/lounge/nativeDocumentEntry.tsx', 'shared/file-preview/nativeHtmlPreparation.ts',
   'shared/remote-desktop/ime.ts', 'shared/chat/touchTextSelection.ts',
   'shared/notes/editor.js', 'shared/notes/editorShortcuts.js', 'shared/notes/editor.css',
+  'shared/notes/tableMarkdown.js', 'shared/notes/editorTables.js',
+  'shared/notes/tablePopup.js', 'shared/notes/tablePopup.css',
   'shared/scripts/build-note-editor.mjs',
   'shared/terminal/theme.ts', 'shared/terminal/grid.ts', 'shared/terminal/webview.js', 'shared/terminal/webviewTouch.js',
 ]);

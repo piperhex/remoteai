@@ -50,9 +50,19 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) 
     await expect(editor.locator('.vditor-preview .katex').first()).toBeVisible();
     await page.keyboard.press('Control+Slash');
     await expect(editor.locator('.vditor-wysiwyg')).toBeVisible();
+    await page.keyboard.press('Control+t');
+    const picker = editor.getByRole('dialog', { name: '插入表格' });
+    await picker.getByRole('button', { name: '3 × 4' }).click();
+    const table = editor.locator('.vditor-wysiwyg table');
+    await expect(table.locator('th')).toHaveCount(4);
+    await table.locator('td').first().click({ button: 'right' });
+    await expect(editor.getByRole('menuitem', { name: '复制表格' })).toBeVisible();
+    await capture(page, 'table-' + mode + '-production-menu');
+    await page.keyboard.press('Escape');
     await editor.locator('[data-type=edit-mode]').click();
     await editor.getByRole('button', { name: '自定义快捷键' }).click();
     await expect(editor.getByRole('dialog').locator('[data-action=toggle] kbd')).toHaveText('Ctrl+/');
+    await expect(editor.getByRole('dialog').locator('[data-action=table] kbd')).toHaveText('Ctrl+T');
     expect(errors).toEqual([]);
   });
 }

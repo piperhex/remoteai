@@ -45,6 +45,26 @@ async function longPress(page: Page, row: Locator) {
 }
 
 test.use({ hasTouch: true });
+
+test('table formatting preserves other tables, fenced samples and Windows line endings', async ({ page }) => {
+  const storage = await startNotes(page, { mode: 'web', cloud: new Directory() });
+  storage.offline = true;
+  await visit(page, 'web');
+  const table = '|Item|Cost|\r\n|---|---|\r\n|Tea|5|';
+  const formatted = '| Item | Cost |\r\n| ---- | ---- |\r\n| Tea  | 5    |';
+  const start = '出发  \r\n\r\n~~~md\r\n' + table + '\r\n~~~\r\n\r\n' + table + '\r\n\r\n';
+  const end = '\r\n\r\n**收据**  \r\n留存\r\n';
+  await pick(page, action(page, 'button', '导入'), [{
+    name: '清单.md', mimeType: 'text/markdown', buffer: Buffer.from(start + table + end),
+  }]);
+  const tables = body(page).locator('table');
+  await expect(tables).toHaveCount(2);
+  await tables.last().locator('th').first().click({ button: 'right' });
+  await frame(page).getByRole('menuitem', { name: '格式化表格源码' }).click();
+  await expect(frame(page).locator('.vditor-tip--show')).toContainText('表格源码已格式化');
+  await exported(page, action(page, 'button', '导出'), '清单.md', start + formatted + end);
+});
+
 async function roundTrip(page: Page, phone: boolean) {
   const mode = phone ? 'phone' : 'web';
   const storage = await startNotes(page, { mode, cloud: new Directory() });

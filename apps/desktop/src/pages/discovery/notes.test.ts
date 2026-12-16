@@ -131,6 +131,32 @@ it('rejects unknown modes and keeps usable preferences if storage is blocked', (
   expect(editorMessage({ type: 'mode', mode: 'sv', markdown: 'unrelated' })).toEqual({ type: 'mode', mode: 'sv' });
 });
 
+it('adds the table shortcut to old preferences without changing custom bindings', () => {
+  const { saved, options: { preferences } } = fixture();
+  const previous = { toggle: 'Ctrl+Shift+M', save: 'Ctrl+S', bold: 'Alt+B', italic: 'Alt+I', strike: 'Ctrl+D' };
+  saved.set('remoteai:notes:shortcuts', JSON.stringify(previous));
+  expect(preferences.shortcuts()).toEqual({ ...previous, table: 'Ctrl+T' });
+  expect(isNoteShortcuts(previous)).toBe(false);
+  expect(isNoteShortcuts({ ...previous, table: 'Alt+I' })).toBe(false);
+  preferences.saveShortcuts({ ...previous, table: 'Ctrl+Shift+T' });
+  expect(preferences.shortcuts().table).toBe('Ctrl+Shift+T');
+  saved.set('remoteai:notes:shortcuts', JSON.stringify({ ...previous, table: 'Ctrl+S' }));
+  expect(preferences.shortcuts()).toEqual(defaultShortcuts);
+});
+
+it('accepts table clipboard requests and dialog state only with valid payloads', () => {
+  const copy = { type: 'copyTable', markdown: '| A | B |\n| -- | :---: |\n| 1 | 2 |\n' };
+  expect(editorMessage(copy)).toEqual(copy);
+  const oneColumn = { ...copy, markdown: 'Title\n|---|\nvalue\n' };
+  expect(editorMessage(oneColumn)).toEqual(oneColumn);
+  for (const markdown of ['test', '|a|b|', '|x|\nplain-text', 'Heading\n---', '', 1, null]) {
+    expect(editorMessage({ ...copy, markdown })).toBeUndefined();
+  }
+  const state = { type: 'editorDialog', open: true };
+  expect(editorMessage(state)).toEqual(state);
+  expect(editorMessage({ ...state, open: 1 })).toBeUndefined();
+});
+
 it('only accepts complete shortcut configurations with distinct supported bindings', () => {
   const { preferences } = fixture().options;
   const shortcuts = { ...defaultShortcuts, toggle: 'Alt+/', italic: 'Cmd+Shift+I' };

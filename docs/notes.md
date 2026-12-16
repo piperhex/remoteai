@@ -17,8 +17,26 @@ and one above the other on phones. The mode menu still lets you select any of th
 
 Open **Edit mode → Customize shortcuts** in the formatting toolbar. Select an action and press
 the new combination, or choose the modifier keys and the final key from the lists. Select **Save**
-to apply it to all notes on this device. You can also change bold, italic, strikethrough and save
-shortcuts here. To undo your changes, choose **Reset to defaults** and **Save**.
+to apply it to all notes on this device. You can also change the shortcuts for bold, italic,
+strikethrough, inserting a table and saving a note. To undo your changes, choose **Reset to defaults**
+and **Save**.
+
+## Tables
+
+Click **Insert table** in the toolbar or press **Ctrl+T**. On a phone, open **More → Insert table**.
+If your browser uses **Ctrl+T** to open a tab, use the toolbar or assign another shortcut in Notes.
+
+The picker starts at three rows and three columns. The first row is the header. Click the bottom-right
+cell of the size you want in the grid, or enter the row and column counts and press **Enter** or
+**Insert**. The picker accepts up to 10,000 cells. Press **Esc** to cancel.
+
+Right-click or press and hold a cell to insert, move or delete rows and columns. In Split view you can
+do this directly in the preview. **Ctrl+Enter** adds a row below the current one. **Alt+↑** and
+**Alt+↓** move a row, and **Alt+←** and **Alt+→** move a column with its alignment. **Shift+F10**
+opens the same menu from the keyboard.
+
+**Copy table** copies that table as Markdown. **Format table Markdown** aligns the source columns.
+To remove the entire table, choose **Delete table**. Use **Undo** to restore it.
 
 ## Markdown files
 
