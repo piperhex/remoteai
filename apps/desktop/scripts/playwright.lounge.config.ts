@@ -3,7 +3,7 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 
 export default defineConfig({
   testDir: '../e2e',
-  testMatch: ['lounge-drafts.pw.ts', 'lounge-mobile-gestures.pw.ts', 'lounge-group-send.pw.ts',
+  testMatch: ['lounge-links.pw.ts', 'lounge-drafts.pw.ts', 'lounge-mobile-gestures.pw.ts', 'lounge-group-send.pw.ts',
     'lounge.pw.ts', 'lounge-replies.pw.ts', 'lounge-persistence.pw.ts',
     'lounge-direct.pw.ts', 'lounge-device-sync.pw.ts', 'lounge-receipts.pw.ts', 'lounge-group-reads.pw.ts',
     'lounge-admin-badge.pw.ts', 'lounge-sounds.pw.ts',
@@ -26,7 +26,7 @@ export default defineConfig({
       command: 'npx vite --config scripts/vite.config.ts --host 127.0.0.1 --port 1487 --strictPort',
       url: 'http://127.0.0.1:1487/e2e/lounge-harness.html',
       reuseExistingServer: !process.env.CI },
-    { command: 'npx vite --config scripts/vite.config.ts --host 127.0.0.1 --port 1486 --strictPort', cwd: '../../web',
+    { command: 'npm run dev -- --host 127.0.0.1 --port 1486 --strictPort', cwd: '../../web',
       url: 'http://127.0.0.1:1486/web/', reuseExistingServer: !process.env.CI },
   ],
 });

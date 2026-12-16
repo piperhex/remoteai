@@ -45,7 +45,7 @@ for (const width of [320, 390]) {
       },
     } }));
     await page.goto(webURL); await relay.ready();
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
     await page.getByRole('button', { name: '群聊', exact: true }).click();
     relay.push('长按消息操作');

@@ -131,7 +131,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(mobile || mode === 'web' ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     await relay.ready();
     if (mobile) {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();

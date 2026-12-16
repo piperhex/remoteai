@@ -1,7 +1,7 @@
 import { useContext, useMemo, useState } from 'react';
 import { BrowserNavigationContext } from '../../../../../shared/browser/BrowserNavigationProvider';
 import { BrowserClientContext } from '../../../../../shared/file-preview/workspace/browserClient';
-import { randomUUID } from '../../../../../shared/crypto/randomUUID';
+import { openHostedStandalone } from '../../../../../shared/browser/hostedStandalone';
 import { useDesktopLayout } from '../../../../../shared/layout/useDesktopLayout';
 import { ComposeMail } from '../../../../../shared/mailbox/MailForms';
 import { mailtoDraft } from '../../../../../shared/mailbox/mailtoDraft';
@@ -61,11 +61,7 @@ export function DesktopMailbox({ baseUrl, userId, mailbox, active, onSignIn, onB
   const openConnectionUrl = async (url: string) => {
     if (!isHostedWebApp) return openMailTab(url);
     if (!browser) throw new Error('Browser unavailable');
-    // Hosted pages run third-party websites on the serving computer's built-in browser.
-    const requestId = randomUUID();
-    const { tab } = await browserClient.request({ threadId: `mailbox-${requestId}`,
-      command: { action: 'open', destination: 'standalone', url, requestId } });
-    if (!tab) throw new Error('Browser unavailable');
+    const tab = await openHostedStandalone(browserClient, 'mailbox', url);
     browser.openManaged(tab, browserClient);
     onOpenBrowser();
   };

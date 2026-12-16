@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { LoungePage } from '../../../shared/lounge/LoungePage';
+import { BrowserNavigationProvider } from '../../../shared/browser/BrowserNavigationProvider';
+import { BrowserPage } from '../../../shared/browser/BrowserPage';
+import { RetainedView } from '../../../shared/RetainedView';
 import { useDesktopLounge } from '../src/lounge/useDesktopLounge';
 import { DashboardNavigation, type DashboardPage } from '../src/components/dashboard/DashboardNavigation';
 import { translate, type Translate } from '../src/i18n';
@@ -35,6 +38,7 @@ function Fixture() {
   const [themeMode, setThemeMode] = useState(dark ? 'dark' : 'light');
   const language = useGuiLanguage();
   const [page, setPage] = useState<DashboardPage>('accounts');
+  const browser = page === 'browser';
   const lounge = useDesktopLounge(auth);
   window.loungeFixture = { controller: lounge.controller, setLanguage: setGuiLanguage,
     setTheme: mode => { applyThemeMode(mode); setThemeMode(mode); } };
@@ -42,6 +46,7 @@ function Fixture() {
   const t: Translate = (key, values) => translate(language, key, values);
   return <ConfigProvider theme={{ algorithm: [themeMode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
     theme.compactAlgorithm] }}><ApplicationTypography>
+    <BrowserNavigationProvider onOpen={() => setPage('browser')}>
     <div className="app-shell sidebar-navigation-shell" style={{ gridTemplateRows: '38px 0 minmax(0, 1fr)' }}>
       <div className="window-titlebar" style={{ padding: 8 }}>Remote AI · {parameters.get('mode') ?? 'local'}
         <div className="window-titlebar-tools"><CloudAccountMenu email={auth.userEmail} user={lounge.state.user}
@@ -52,15 +57,20 @@ function Fixture() {
           loungeAvailable={auth.authenticated}
           variant="sidebar" t={(key, values) => translate(language, key, values)} />
       </aside>
-      <main className={page === 'lounge' ? 'lounge-desktop-main' : undefined}>{page === 'lounge' ? <LoungePage controller={lounge.controller}
-        onAssistance={parameters.has('assistance') ? assistanceStore.request : undefined}
-        mobile={parameters.has('mobile')} onBack={() => setPage('accounts')} />
+      <main className={browser ? 'browser-desktop-main' : page === 'lounge' ? 'lounge-desktop-main' : undefined}>
+        <RetainedView active={browser}>
+          <BrowserPage language={language} active={browser} returnTo="lounge" onClose={() => setPage('lounge')} />
+        </RetainedView>
+        {page === 'lounge' || browser ? <LoungePage active={!browser} controller={lounge.controller}
+          onAssistance={parameters.has('assistance') ? assistanceStore.request : undefined}
+          mobile={parameters.has('mobile')} onBack={() => setPage('accounts')} />
         : page === 'downloads' ? <DownloadsPage auth={auth} />
           : page === 'settings' ? <div style={{ padding: 24 }}>
             <CloudAccountIdentity controller={lounge.controller} email={auth.userEmail ?? ''}
               onDetails={() => setAccountOpen(true)} /></div>
           : <div style={{ padding: 32 }} data-testid="other-page">{parameters.get('mode') ?? 'local'}</div>}</main>
     </div>
+    </BrowserNavigationProvider>
     {parameters.has('assistance') && <RemoteAssistance auth={auth} onLogin={() => {}} />}
     {accountOpen && <CloudAccountModal email={auth.userEmail} baseUrl={auth.baseUrl}
       loungeController={lounge.controller} changingPassword={false} onChangePassword={async () => true}

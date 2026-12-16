@@ -8,7 +8,7 @@ import zhCN from "antd/locale/zh_CN";
 import ruRU from "antd/locale/ru_RU";
 import jaJP from "antd/locale/ja_JP";
 import {
-  ArrowLeft, CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
+  CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
   Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
@@ -326,8 +326,8 @@ export function DashboardApp() {
   const [page, setPage] = useState<DashboardPage>("codexGui");
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
-  const [browserFromMail, setBrowserFromMail] = useState(false);
-  useEffect(() => { if (page !== 'browser') setBrowserFromMail(false); }, [page]);
+  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge'>();
+  useEffect(() => { if (page !== 'browser') setBrowserReturnPage(undefined); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
   const [cleanupOpen, setCleanupOpen] = useState(false);
@@ -1385,7 +1385,10 @@ export function DashboardApp() {
       },
     }}>
       <HostedNotificationCenter />
-      <BrowserNavigationProvider onOpen={() => setPage("browser")}>
+      <BrowserNavigationProvider onOpen={() => {
+        if (page === 'lounge') setBrowserReturnPage('lounge');
+        setPage('browser');
+      }}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
       {browserDownloadMessages}
       <div className={`app-shell${NATIVE_WINDOW_CONTROLS_ENABLED ? " custom-titlebar-shell" : ""}${
@@ -1552,13 +1555,13 @@ export function DashboardApp() {
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
-          {(page === 'mailbox' || (page === 'browser' && browserFromMail)) &&
+          {(page === 'mailbox' || (page === 'browser' && browserReturnPage === 'mailbox')) &&
             <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>
             <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])} mailbox={mailbox}
             active={page === 'mailbox'}
             userId={cloud.state.authenticated ? cloud.state.userId : null} baseUrl={cloud.state.baseUrl}
             onSignIn={() => setShowCloudLogin(true)} onBack={() => setPage('discovery')}
-            onOpenBrowser={() => setBrowserFromMail(true)} /></div>}
+            onOpenBrowser={() => setBrowserReturnPage('mailbox')} /></div>}
           {page === "downloads" && <DownloadsPage auth={cloud.state}
             onBack={downloadsFromNotes ? () => setPage('notes') : undefined}
             onOpenMap={read => { mindMap.openDownload(read); setPage('mind-map'); }} />}
@@ -1576,17 +1579,16 @@ export function DashboardApp() {
           </RetainedView>
           <RetainedView active={page === "browser"}>
             <BrowserPage onReferenced={() => setPage("codexGui")} language={language} active={page === "browser"}
-              returnAtStart={browserFromMail} onClose={() => setPage(browserFromMail ? 'mailbox' : 'codexGui')}
-              sidebarToggle={<>{sidebarToggle}{browserFromMail && <button type="button"
-                title={uiText('client.mail.back')} aria-label={uiText('client.mail.back')} onClick={() => setPage('mailbox')}>
-                <ArrowLeft size={17} /></button>}</>} tabBarHost={browserTabBarHost}
+              returnTo={browserReturnPage} onClose={() => setPage(browserReturnPage ?? 'codexGui')}
+              sidebarToggle={sidebarToggle} tabBarHost={browserTabBarHost}
               detachedWindowControls={target => <WindowControls target={target} onError={notify} t={t} />}
               windowControls={page === "browser" && NATIVE_WINDOW_CONTROLS_ENABLED
                 && <WindowControls onError={notify} t={t} />}
               homeBaseUrl={cloud.state.baseUrl?.trim() || DEFAULT_CLOUD_BASE_URL}
               homeTransport={nativeBrowserHomeTransport} />
           </RetainedView>
-          {page === "lounge" && <LoungePage controller={lounge.controller} onLogin={openCloudLogin}
+          {(page === 'lounge' || (page === 'browser' && browserReturnPage === 'lounge')) &&
+            <LoungePage active={page === 'lounge'} controller={lounge.controller} onLogin={openCloudLogin}
             messageTarget={loungeMessageTarget}
             onAssistance={isDesktopApp ? assistanceStore.request : undefined} />}
           {page === "logDiagnostics" && <LogDiagnosticsPage activeTab={diagnosticsTab}

@@ -25,7 +25,7 @@ for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       const relay = await setupLounge(page, true);
       await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
       await page.addStyleTag({ content: `.lounge-mobile .lounge-text { font-size: ${14 * scale}px; }` });
