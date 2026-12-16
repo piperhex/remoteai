@@ -72,6 +72,9 @@ impl<'a> Original<'a> {
         if cancelled.is_some_and(|flag| flag.load(Ordering::Relaxed)) {
             return Err(GuiError::FileExpired);
         }
+        // On Windows our read handle can prevent replacement. Keep it through the final version check.
+        #[cfg(windows)]
+        drop(source);
         staged
             .persist(self.path)
             .map_err(|_| GuiError::ProjectFileWrite)?;

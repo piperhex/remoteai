@@ -65,8 +65,10 @@ fn single_file_paste_preserves_bytes_and_chooses_unused_names() {
 #[test]
 fn failed_paste_cleans_staging_and_preserves_the_existing_destination() {
     let root = tempfile::tempdir().unwrap();
-    let source = root.path().join("original");
-    let destination = root.path().join("taken");
+    // Match the canonical paths passed by perform() so the copy reaches the destination check.
+    let canonical = root.path().canonicalize().unwrap();
+    let source = canonical.join("original");
+    let destination = canonical.join("taken");
     fs::write(&destination, b"keep").unwrap();
     fs::write(&source, b"new").unwrap();
     assert!(matches!(
