@@ -16,6 +16,10 @@ platform views, random bytes, and background PBKDF2 through its BrowserData modu
   checks revisions, and broadcasts accepted documents only to that account's devices.
 - Clients persist outstanding edits and merge them against the latest server revision before saving.
   A stale offline device does not re-upload its entire old history after another device deletes it.
+- The server can accept a revision while omitting a visit whose timestamp is ahead of its clock.
+  Clients keep that submitted visit locally, including its original URL and query string, until the
+  reply confirms its ID. Retries start after five seconds and back off to five minutes. Deleting
+  the visit cancels its pending addition. Visits outside the sync window stay local.
 - Password origins, usernames and passwords are AES-256-GCM ciphertext. Each operation uses a fresh
   nonce and authenticates the vault salt and record ID. PBKDF2-HMAC-SHA256 uses 600,000 iterations,
   a random 128-bit salt and a separate user passphrase of at least 12 characters.
