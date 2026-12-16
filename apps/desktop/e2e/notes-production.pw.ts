@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
-import { body, capture, create, Directory, startNotes, visit } from './notes-support';
+import { body, capture, create, Directory, frame, startNotes, visit } from './notes-support';
 
 function desktopPolicy() {
   const config = JSON.parse(readFileSync('src-tauri/tauri.conf.json', 'utf8'));
@@ -44,6 +44,15 @@ if (process.env.NOTES_PRODUCTION) for (const mode of ['local', 'web'] as const) 
     expect(await body(page).evaluate(async () => (await document.fonts.load('16px KaTeX_Main')).length))
       .toBeGreaterThan(0);
     await capture(page, mode + '-light-production');
+    const editor = frame(page);
+    await page.keyboard.press('Control+Slash');
+    await expect(editor.locator('.vditor-sv')).toBeVisible();
+    await expect(editor.locator('.vditor-preview .katex').first()).toBeVisible();
+    await page.keyboard.press('Control+Slash');
+    await expect(editor.locator('.vditor-wysiwyg')).toBeVisible();
+    await editor.locator('[data-type=edit-mode]').click();
+    await editor.getByRole('button', { name: '自定义快捷键' }).click();
+    await expect(editor.getByRole('dialog').locator('[data-action=toggle] kbd')).toHaveText('Ctrl+/');
     expect(errors).toEqual([]);
   });
 }

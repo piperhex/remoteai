@@ -1,5 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
-import { back, body, capture, create, Directory, frame, name, rows, startNotes, title, visit } from './notes-support';
+import { expect, test } from '@playwright/test';
+import {
+  back, body, capture, create, Directory, frame, name, pasteMarkdown, rows, startNotes, switchMode, title, visit,
+} from './notes-support';
 
 const markdown = [
   '## 周六 · 湖畔散步', '',
@@ -9,25 +11,6 @@ const markdown = [
   '> 记得在日落前回到栈桥。', '',
   '```js', 'const distance = 8', '```', '',
 ].join('\n');
-
-async function mode(page: Page, next: 'ir' | 'wysiwyg' | 'sv') {
-  const editor = frame(page);
-  // Wait until Vditor has finished rebuilding selection and toolbar state after a mode change.
-  await expect(editor.locator('.vditor-hint:visible')).toHaveCount(0);
-  await editor.locator('[data-type=edit-mode]').click({ timeout: 5000 });
-  await editor.locator('[data-mode=' + next + ']').click({ timeout: 5000 });
-  await expect(editor.locator('.vditor-' + next).first()).toBeVisible();
-}
-
-async function paste(page: Page, text: string) {
-  await body(page).click();
-  await page.keyboard.press('Control+a');
-  await body(page).evaluate((el, md) => {
-    const clipboardData = new DataTransfer();
-    clipboardData.setData('text/plain', md);
-    el.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData }));
-  }, text);
-}
 
 for (const modeName of ['local', 'remote', 'web', 'phone'] as const) {
   test(modeName + ' formats Markdown, switches modes and searches offline content', async ({ page }) => {
@@ -39,7 +22,7 @@ for (const modeName of ['local', 'remote', 'web', 'phone'] as const) {
     await startNotes(page, { mode: modeName, cloud, dark });
     await visit(page, modeName);
     await create(page);
-    await paste(page, markdown);
+    await pasteMarkdown(page, markdown);
     await expect(body(page).locator('table')).toContainText('码头');
     await expect(body(page).locator('input[type=checkbox]')).toHaveCount(2);
     await page.keyboard.press('Control+s');
@@ -48,15 +31,15 @@ for (const modeName of ['local', 'remote', 'web', 'phone'] as const) {
     const label = modeName + (dark ? '-dark-' : '-light-');
     await capture(page, label + 'markdown');
     const version = cloud.list().entries[0].revision;
-    await mode(page, 'wysiwyg');
+    await switchMode(page, 'wysiwyg');
     await expect(frame(page).locator('.vditor-wysiwyg table')).toContainText('码头');
     await title(page).focus();
     await capture(page, label + 'wysiwyg');
-    await mode(page, 'sv');
+    await switchMode(page, 'sv');
     await expect(frame(page).locator('.vditor-sv')).toHaveValue(/南门/);
-    if (modeName !== 'phone') await expect(frame(page).locator('.vditor-preview table')).toBeVisible();
+    await expect(frame(page).locator('.vditor-preview table')).toBeVisible();
     await capture(page, label + 'source');
-    await mode(page, 'ir');
+    await switchMode(page, 'ir');
     await expect(body(page)).toContainText('湖边咖啡馆');
     await page.keyboard.press('Control+s');
     await expect(page.locator('.notes-status')).toContainText('版本 ' + version);
@@ -80,7 +63,7 @@ test('editor content cannot load external resources and uses local math renderin
   await startNotes(page, { mode: 'web', cloud: new Directory() });
   await visit(page, 'web');
   await create(page);
-  await paste(page, '![remote](https://external.invalid/image.png)\n\n$$\nE = mc^2\n$$\n\n');
+  await pasteMarkdown(page, '![remote](https://external.invalid/image.png)\n\n$$\nE = mc^2\n$$\n\n');
   await title(page).focus();
   await expect(body(page).locator('.katex').first()).toBeAttached({ timeout: 8000 });
   await expect(page.locator('.notes-editor')).toHaveAttribute('sandbox', 'allow-scripts');

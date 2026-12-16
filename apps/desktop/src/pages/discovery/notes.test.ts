@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, expect, it, vi } from 'vitest';
+import { editorMessage } from '../../../../../shared/notes/document';
 import { NoteLibrary } from '../../../../../shared/notes/library';
+import { notePreferences } from '../../../../../shared/notes/preferences';
+import { defaultShortcuts, isNoteShortcuts } from '../../../../../shared/notes/shortcuts';
 import { currentCopy, maxNoteBytes, parseDirectory, versionId,
   type NoteChange, type NoteCopy, type NoteEntry, type NoteOptions, type NoteRecord,
 } from '../../../../../shared/notes/model';
@@ -44,14 +47,128 @@ function fixture(records: NoteRecord[] = []) {
       return { read: result.read, close };
     }),
   };
-  const options = { scope: 'alice', store, directory, peers, newId: randomUUID };
+  const saved = new Map<string, string>();
+  const preferences = notePreferences({
+    getItem: key => saved.get(key) ?? null,
+    setItem: (key, value) => saved.set(key, value),
+    removeItem: key => saved.delete(key),
+  });
+  const options = { scope: 'alice', store, directory, peers, preferences, newId: randomUUID };
   function start() {
     const library = new NoteLibrary(options);
     disconnect.push(library.connect());
     return library;
   }
-  return { options, data, remote, store, directory, peers, close, start, library: start() };
+  return { options, data, remote, store, directory, peers, close, saved, start, library: start() };
 }
+
+it('keeps the mode local and resumes only the selected note in the same library', async () => {
+  const { options, library, saved, start, directory } = fixture();
+  await library.load();
+  expect(options.preferences.mode()).toBe('ir');
+  library.create();
+  library.edit({ title: 'Private title', markdown: 'Private text' });
+  await library.refresh();
+  options.preferences.saveMode('sv');
+  const resumed = start();
+  await resumed.load();
+  expect(resumed.active).toBe(library.active);
+  expect(resumed.options.preferences.mode()).toBe('sv');
+  expect(options.preferences.openNote('bob')).toBeNull();
+  expect([...saved.values()].sort()).toEqual([library.active, 'sv'].sort());
+  expect(directory.put).toHaveBeenCalledOnce();
+  resumed.leave();
+  const list = start();
+  await list.load();
+  expect(list.active).toBeUndefined();
+  expect(options.preferences.mode()).toBe('sv');
+});
+
+it('never restores removed or unavailable notes or downloads them in the background', async () => {
+  const remote = entry(draft());
+  const removed = { id: randomUUID(), draft: { ...draft(), deleted: true } };
+  const { options, start, peers } = fixture([{ id: remote.id, remote }, removed]);
+  for (const id of [remote.id, removed.id, randomUUID()]) {
+    options.preferences.saveOpenNote(options.scope, id);
+    const resumed = start();
+    await resumed.load();
+    expect(resumed.active).toBeUndefined();
+    expect(options.preferences.openNote(options.scope)).toBeNull();
+  }
+  expect(peers.openReader).not.toHaveBeenCalled();
+});
+
+it('resumes the last selection even when a different note is newer and clears it on deletion', async () => {
+  const first = { id: randomUUID(), draft: draft('first') };
+  const newer = { id: randomUUID(), draft: { ...draft('newer'), modified: 2 } };
+  const { options, library, start } = fixture([first, newer]);
+  await library.load();
+  await library.open(newer.id);
+  await library.open(first.id);
+  const resumed = start();
+  await resumed.load();
+  expect(resumed.entries()[0].id).toBe(newer.id);
+  expect(resumed.active).toBe(first.id);
+  resumed.remove();
+  expect(options.preferences.openNote(options.scope)).toBeNull();
+  await vi.waitFor(() => expect(resumed.syncing).toBe(false));
+  expect(resumed.entries().map(row => row.id)).toEqual([newer.id]);
+});
+
+it('rejects unknown modes and keeps usable preferences if storage is blocked', () => {
+  const unavailable = () => { throw new Error('unavailable'); };
+  const blocked = notePreferences({ getItem: unavailable, setItem: unavailable, removeItem: unavailable });
+  expect(blocked.mode()).toBe('ir');
+  blocked.saveMode('wysiwyg');
+  expect(blocked.mode()).toBe('wysiwyg');
+  const unknown = notePreferences({ getItem: () => 'invalid', setItem: vi.fn(), removeItem: vi.fn() });
+  expect(unknown.mode()).toBe('ir');
+  expect(unknown.shortcuts()).toEqual(defaultShortcuts);
+  const custom = { ...defaultShortcuts, toggle: 'Ctrl+Shift+M' };
+  blocked.saveShortcuts(custom);
+  expect(blocked.shortcuts()).toEqual(custom);
+  expect(editorMessage({ type: 'mode', mode: 'unknown' })).toBeUndefined();
+  expect(editorMessage({ type: 'mode', mode: 'sv', markdown: 'unrelated' })).toEqual({ type: 'mode', mode: 'sv' });
+});
+
+it('only accepts complete shortcut configurations with distinct supported bindings', () => {
+  const { preferences } = fixture().options;
+  const shortcuts = { ...defaultShortcuts, toggle: 'Alt+/', italic: 'Cmd+Shift+I' };
+  expect(editorMessage({ type: 'shortcuts', shortcuts })).toEqual({ type: 'shortcuts', shortcuts });
+  preferences.saveShortcuts(shortcuts);
+  expect(preferences.shortcuts()).toEqual(shortcuts);
+  for (const toggle of ['Ctrl+Alt+9', 'Ctrl+C', 'Ctrl+B', 'Ctrl+Z', 'Ctrl+Shift+V', 'Ctrl', '/', 'Shift+B', null]) {
+    expect(editorMessage({ type: 'shortcuts', shortcuts: { ...shortcuts, toggle } })).toBeUndefined();
+  }
+  expect(isNoteShortcuts({ toggle: 'Ctrl+/' })).toBe(false);
+  expect(isNoteShortcuts({ ...shortcuts, extra: 'Ctrl+Shift+P' })).toBe(false);
+  expect(isNoteShortcuts({ ...shortcuts, save: 'Alt+/' })).toBe(false);
+});
+
+it('imports independent files without an empty revision and exports a different draft without navigating', async () => {
+  const { library, start, directory } = fixture();
+  await library.load();
+  const documents = [{ title: 'Plan', markdown: '# Morning\r\n' }, { title: 'Plan', markdown: 'Afternoon' }];
+  library.create(documents);
+  const [first, second] = library.entries();
+  expect(library.active).toBe(first.id);
+  expect(second.id).not.toBe(first.id);
+  const key = library.editorKey;
+  const signal = new AbortController().signal;
+  expect(await library.copyForExport(second.id, signal)).toMatchObject(documents[1]);
+  expect(library.active).toBe(first.id);
+  expect(library.editorKey).toBe(key);
+  await library.refresh();
+  expect(directory.put).toHaveBeenCalledTimes(2);
+  expect(JSON.stringify(directory.put.mock.calls)).not.toMatch(/Morning|Afternoon/);
+  const resumed = start();
+  await resumed.load();
+  expect(resumed.active).toBe(first.id);
+  expect(await resumed.copyForExport(first.id, signal)).toMatchObject(documents[0]);
+  resumed.remove();
+  expect(await resumed.copyForExport(first.id, signal)).toBeUndefined();
+  await vi.waitFor(() => expect(resumed.syncing).toBe(false));
+});
 
 it('publishes only metadata after writing the replica and never infers a title from Markdown', async () => {
   const { library, directory, data, remote } = fixture();
@@ -164,7 +281,7 @@ it('a new remote version blocks a pending delete and keeps the previous readable
 it('a remote tombstone retires the original while a conflicting local draft survives separately', async () => {
   const copy = { ...draft(), revision: 1 };
   const remote = entry(copy);
-  const { library, remote: server } = fixture([{ id: remote.id, copy, remote }]);
+  const { library, remote: server, start } = fixture([{ id: remote.id, copy, remote }]);
   await library.load();
   await library.open(remote.id);
   library.edit({ markdown: 'recovered' });
@@ -174,6 +291,9 @@ it('a remote tombstone retires the original while a conflicting local draft surv
   expect(library.active).not.toBe(remote.id);
   expect(currentCopy(library.selected!)?.markdown).toBe('recovered');
   expect(server.get(remote.id)?.deleted).toBe(true);
+  const resumed = start();
+  await resumed.load();
+  expect(resumed.active).toBe(library.active);
 });
 
 it('a stale offline edit forks immediately and a late download cannot replace it', async () => {

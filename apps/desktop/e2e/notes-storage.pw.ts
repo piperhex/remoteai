@@ -18,7 +18,6 @@ if (process.env.NOTES_WEBKIT) test('mobile WebKit restores a new offline draft a
       await sync(page);
       await expect(page.locator('.notes-status')).toContainText('等待同步');
       await visit(page, 'phone');
-      await rows(page).first().tap();
       await expect(body(page)).toContainText(marker, { timeout: 20_000 });
       await expect(title(page)).toHaveValue(name);
       await capture(page, 'phone-light-webkit');
@@ -72,6 +71,8 @@ test('switching languages keeps offline content and loads translated controls wi
     ['en', 'Note text', 'en-US'], ['ja', 'ノート本文', 'ja-JP'], ['ru', 'Текст заметки', 'ru-RU'],
     ['zh', '笔记正文', 'zh-CN'],
   ];
+  const translated = new Set<string>();
+  const shortcutLabels = new Set<string>();
   for (const [language, label, locale] of locales) {
     await page.evaluate(value => {
       const key = 'codex-switch.web.language.v1';
@@ -81,5 +82,29 @@ test('switching languages keeps offline content and loads translated controls wi
     await expect(page.locator('.notes-editor')).toHaveAttribute('title', label);
     await expect(body(page)).toContainText(marker);
     await expect(page.frameLocator('.notes-editor').locator('html')).toHaveAttribute('lang', locale);
+    const editor = page.frameLocator('.notes-editor');
+    await editor.locator('[data-type=edit-mode]').click();
+    const settings = editor.locator('.note-command').last();
+    await expect(settings).toBeInViewport();
+    const shortcutLabel = await settings.innerText();
+    expect(shortcutLabel).not.toMatch(/client\.notes/);
+    shortcutLabels.add(shortcutLabel);
+    await settings.click();
+    await expect(editor.getByRole('dialog', { name: shortcutLabel })).toBeVisible();
+    await capture(page, 'web-' + language + '-shortcut-locale');
+    await page.keyboard.press('Escape');
+    await expect(editor.getByRole('dialog')).toBeHidden();
+    await rows(page).first().press('Shift+F10');
+    const menu = page.locator('.notes-file-menu');
+    await expect(menu.getByRole('menuitem')).toHaveCount(2);
+    for (const action of await menu.getByRole('menuitem').allTextContents()) {
+      expect(action).toContain('Markdown');
+      await expect(page.getByRole('button', { name: action, exact: true })).toBeVisible();
+      translated.add(action);
+    }
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
   }
+  expect(translated.size).toBe(locales.length * 2);
+  expect(shortcutLabels.size).toBe(locales.length);
 });

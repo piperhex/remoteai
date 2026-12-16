@@ -15,7 +15,9 @@ import { openExternalUrl as openUrl } from "../../../../../shared/platform/openE
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { NotesPage } from '../../../../../shared/notes/NotesPage';
+import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopNotes } from '../../pages/discovery/useDesktopNotes';
+import { readDroppedFiles, subscribeFileDrop } from '../../pages/codexGui/fileDrop';
 import { useDesktopMap } from '../../pages/discovery/useDesktopMap';
 import { browserDocument } from '@remoteai/mind-elixir/browser.js';
 import mapScriptUrl from '@remoteai/mind-elixir/runtime.js?url';
@@ -191,6 +193,10 @@ const REPOSITORY_URL = "https://github.com/piperhex/remoteai";
 const LATEST_RELEASE_API_URL = "https://api.github.com/repos/piperhex/remoteai/releases/latest";
 const APP_LOGO_URL = new URL("../../../src-tauri/icons/128x128.png", import.meta.url).href;
 const NATIVE_WINDOW_CONTROLS_ENABLED = isDesktopApp && navigator.userAgent.includes("Windows");
+const noteDrop = isDesktopApp ? {
+  subscribe: subscribeFileDrop,
+  readFiles: (paths: string[]) => readDroppedFiles(paths, maxNoteBytes),
+} : undefined;
 const MemoAccountsPage = memo(AccountsPage);
 const DesktopRemoteDesktopPage = lazy(() => import("../../pages/DesktopRemoteDesktopPage"));
 const DesktopSshPage = lazy(() => import("../../pages/ssh/DesktopSshPage"));
@@ -1526,8 +1532,9 @@ export function DashboardApp() {
           </>
           )}
 
-          {page === 'notes' && <NotesPage key={notes.options.scope} library={notes}
-            onBack={() => setPage('discovery')} />}
+          <RetainedView active={page === 'notes'} key={'notes:' + notes.options.scope}>
+            <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')} />
+          </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}

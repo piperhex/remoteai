@@ -1,8 +1,24 @@
 import { expect, test, type Page } from '@playwright/test';
 import { enterDiscovery } from './mind-map-support';
-import { back, body, capture, create, Directory, entry, frame, rows, startNotes, sync, visit } from './notes-support';
+import {
+  back, body, capture, create, Directory, entry, expectNoteInsets, frame, rows, startNotes, sync, visit,
+} from './notes-support';
 
 test.use({ hasTouch: true });
+
+async function swipeUp(page: Page, x: number, from: number, to: number, count: number) {
+  const session = await page.context().newCDPSession(page);
+  try {
+    for (let pass = 0; pass < count; pass++) {
+      const point = (y: number) => [{ x, y }];
+      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(from) });
+      for (let y = from - 20; y >= to; y -= 20) {
+        await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(y) });
+      }
+      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    }
+  } finally { await session.detach(); }
+}
 
 async function scrollToLast(page: Page, phone: boolean) {
   const list = page.locator('.notes-rows');
@@ -13,23 +29,40 @@ async function scrollToLast(page: Page, phone: boolean) {
   expect(metrics.gap).toBeLessThanOrEqual(1);
   expect(metrics.thumb).toBe('8px');
   expect(metrics.fits).toBe(false);
-  if (phone) {
-    const session = await page.context().newCDPSession(page);
-    try {
-      for (let pass = 0; pass < 5; pass++) {
-        const point = (y: number) => [{ x: 195, y }];
-        await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(540) });
-        for (let y = 510; y >= 180; y -= 30) {
-          await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(y) });
-        }
-        await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-      }
-    } finally { await session.detach(); }
-  } else {
+  if (phone) await swipeUp(page, 195, 540, 180, 5);
+  else {
     await list.hover();
     await page.mouse.wheel(0, 6000);
   }
   await expect(rows(page).last()).toBeInViewport({ ratio: .95 });
+}
+
+async function checkShortcutLayout(page: Page, phone: boolean, label: string) {
+  const size = page.viewportSize()!;
+  const editor = frame(page);
+  const panel = editor.getByRole('dialog', { name: '自定义快捷键' });
+  await page.setViewportSize({ ...size, height: 930 });
+  await editor.locator('[data-type=edit-mode]').click();
+  await editor.getByRole('button', { name: '自定义快捷键' }).click();
+  await expect(panel).toBeVisible();
+  expect(await panel.evaluate(el => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
+  await capture(page, label + '-shortcuts-fit');
+  await page.setViewportSize({ ...size, height: 440 });
+  await expect.poll(() => panel.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect(await panel.evaluate(el => getComputedStyle(el, '::-webkit-scrollbar').width)).toBe('8px');
+  if (phone) {
+    const { x, y, width, height } = (await panel.boundingBox())!;
+    await swipeUp(page, x + width / 2, y + height - 24, y + 16, 4);
+  } else {
+    await panel.hover();
+    await page.mouse.wheel(0, 1200);
+  }
+  const save = panel.getByRole('button', { name: '保存', exact: true });
+  await expect(save).toBeInViewport({ ratio: .99 });
+  await capture(page, label + '-shortcuts-end');
+  await save.click();
+  await expect(panel).toBeHidden();
+  await page.setViewportSize(size);
 }
 
 for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
@@ -49,11 +82,24 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       expect(await frame(page).locator('.vditor-toolbar').evaluate(el => el.scrollWidth - el.clientWidth))
         .toBeLessThanOrEqual(1);
       await expect(body(page)).toBeVisible();
+      await expectNoteInsets(page);
       await capture(page, label + '-narrow');
+      await checkShortcutLayout(page, phone, label);
       await back(page);
       const list = page.locator('.notes-rows');
       expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
       await capture(page, label + '-fits');
+      await rows(page).first().click({ button: 'right' });
+      const actions = page.locator('.notes-file-menu').getByRole('menuitem');
+      await expect(actions).toHaveCount(2);
+      await actions.last().click({ trial: true, timeout: 5000 });
+      for (const action of await actions.all()) {
+        await expect(action).toBeInViewport({ ratio: .99 });
+        expect(await action.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+      }
+      if (size === 18) await capture(page, label + '-file-menu');
+      await page.keyboard.press('Escape');
+      await expect(actions).toHaveCount(0);
       cloud.seed(18);
       await sync(page);
       await expect(rows(page)).toHaveCount(19);

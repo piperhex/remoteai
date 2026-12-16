@@ -1,0 +1,189 @@
+import { devices, expect, test, webkit, type Locator, type Page } from '@playwright/test';
+import { readFile } from 'node:fs/promises';
+import { AttachmentBroker } from './lounge-attachments-support';
+import { back, body, capture, Directory, frame, rows, startNotes, switchMode, title, visit } from './notes-support';
+
+const original = '## 湖边晨跑\r\n\r\n周日 **七点** 出发，沿湖边慢跑。  \r\n带好水和毛巾。\r\n\r\n- [x] 定好闹钟\r\n';
+const second = '带上相机，去东门看日出。';
+const third = '傍晚在西门集合，沿步道散步。';
+const files = [
+  { name: '周日安排.MD', mimeType: 'text/markdown', buffer: Buffer.from('\ufeff' + original) },
+  { name: '拍摄计划.markdown', mimeType: 'application/octet-stream', buffer: Buffer.from(second) },
+];
+const action = (page: Page, role: 'button' | 'menuitem', name: string) =>
+  page.getByRole(role, { name: name + ' Markdown', exact: true });
+
+async function pick(page: Page, target: Locator, selected = files) {
+  const dialog = page.waitForEvent('filechooser', { timeout: 6000 });
+  await target.click();
+  const chooser = await dialog;
+  expect(chooser.isMultiple()).toBe(true);
+  await chooser.setFiles(selected);
+}
+
+async function exported(page: Page, target: Locator, name: string, content: string) {
+  const download = page.waitForEvent('download', { timeout: 20_000 });
+  await target.click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe(name);
+  expect(await readFile(await file.path(), 'utf8')).toBe(content);
+  return file.path();
+}
+
+async function longPress(page: Page, row: Locator) {
+  await expect(action(page, 'menuitem', '导入')).toBeHidden();
+  const box = (await row.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    ] });
+    await expect(action(page, 'menuitem', '导入')).toBeVisible();
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await session.detach(); }
+  await action(page, 'menuitem', '导出').click({ trial: true, timeout: 5000 });
+}
+
+test.use({ hasTouch: true });
+async function roundTrip(page: Page, phone: boolean) {
+  const mode = phone ? 'phone' : 'web';
+  const storage = await startNotes(page, { mode, cloud: new Directory() });
+  storage.offline = true;
+  await visit(page, mode);
+  await pick(page, action(page, 'button', '导入'), [files[0]]);
+  await expect(body(page).locator('strong')).toHaveText('七点');
+  await switchMode(page, 'sv', phone);
+  const source = frame(page).locator('.vditor-sv');
+  const updated = '# 日出\n\n' + second + '\n';
+  await source.fill(updated);
+  await title(page).fill('清晨.md');
+  const saved = await exported(page, action(page, 'button', '导出'), '清晨.md', updated);
+  if (phone) await back(page);
+  const open = action(page, 'button', '导入');
+  await pick(page, open, []);
+  await expect(open).toBeEnabled();
+  await expect(rows(page)).toHaveCount(1);
+  await pick(page, open, [{ name: '清晨.md', mimeType: 'text/markdown', buffer: await readFile(saved) }]);
+  await expect(title(page)).toHaveValue('清晨');
+  await expect(source).toHaveValue(updated);
+  await expect(frame(page).locator('.vditor-preview h1')).toHaveText('日出');
+  await expect(frame(page).locator('.vditor-preview p')).toHaveText(second);
+  await capture(page, mode + '-file-roundtrip');
+  await back(page);
+  await expect(rows(page)).toHaveCount(2);
+}
+
+test('a cancelled file dialog preserves the offline edit and its exported Markdown reopens', async ({ page }) => {
+  await roundTrip(page, false);
+});
+
+if (process.env.NOTES_WEBKIT) test('iPhone WebKit imports, edits, exports and reopens an offline file', async () => {
+  const browser = await webkit.launch();
+  try {
+    const page = await browser.newPage({ ...devices['iPhone 13'], locale: 'zh-CN', deviceScaleFactor: 1 });
+    await roundTrip(page, true);
+  } finally { await browser.close(); }
+});
+
+test('a list export fetches an uncached peer copy without opening it or changing the current note', async ({
+  page, browser,
+}) => {
+  const peers = new AttachmentBroker();
+  const cloud = new Directory();
+  await startNotes(page, { mode: 'local', cloud, peers });
+  await visit(page, 'local');
+  await pick(page, action(page, 'button', '导入'), [files[1]]);
+  await expect(body(page)).toContainText(second);
+  await body(page).press('Control+s');
+  await expect(page.locator('.notes-status')).toContainText('本机副本');
+  const other = await browser.newPage();
+  try {
+    await startNotes(other, { mode: 'web', cloud, peers });
+    await visit(other, 'web');
+    const remote = rows(other).filter({ hasText: '拍摄计划' });
+    await expect(remote).toContainText('其他设备');
+    await pick(other, action(other, 'button', '导入'), [files[0]]);
+    await expect(title(other)).toHaveValue('周日安排');
+    await remote.click({ button: 'right' });
+    await exported(other, action(other, 'menuitem', '导出'), '拍摄计划.md', second);
+    await expect(remote).toContainText('其他设备');
+    await expect(title(other)).toHaveValue('周日安排');
+    await expect(body(other).locator('strong')).toHaveText('七点');
+    expect(peers.recoveryRequests).toBe(1);
+    expect(JSON.stringify(cloud.puts)).not.toMatch(/七点|日出/);
+  } finally { await other.close(); }
+});
+
+for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
+  test(mode + ' imports separate files and exports the clicked note from both list gestures', async ({ page }) => {
+    const phone = mode === 'phone';
+    if (phone) await page.setViewportSize({ width: 393, height: 810 });
+    const cloud = new Directory();
+    await startNotes(page, { mode, cloud, dark: mode === 'remote' });
+    await visit(page, mode);
+    await pick(page, action(page, 'button', '导入'));
+    await expect(title(page)).toHaveValue('周日安排');
+    await expect(body(page).locator('strong')).toHaveText('七点');
+    await capture(page, mode + '-import');
+    await exported(page, action(page, 'button', '导出'), '周日安排.md', original);
+    if (phone) await back(page);
+    await expect(rows(page)).toHaveCount(2);
+    const other = rows(page).filter({ hasText: '拍摄计划' });
+    await other.click({ button: 'right' });
+    await expect(action(page, 'menuitem', '导入')).toBeVisible();
+    await action(page, 'menuitem', '导出').click({ trial: true, timeout: 5000 });
+    await capture(page, mode + '-files-context');
+    await exported(page, action(page, 'menuitem', '导出'), '拍摄计划.md', second);
+    if (!phone) await expect(title(page)).toHaveValue('周日安排');
+    await longPress(page, other);
+    await capture(page, mode + '-files-long-press');
+    await pick(page, action(page, 'menuitem', '导入'), [{ ...files[0], buffer: Buffer.from(third) }]);
+    await expect(body(page)).toContainText(third);
+    await body(page).press('Control+s');
+    await expect.poll(() => cloud.entries.size).toBe(3);
+    await visit(page, mode);
+    await expect(body(page)).toContainText(third);
+    await back(page);
+    await expect(rows(page)).toHaveCount(3);
+    await expect(rows(page).filter({ hasText: '周日安排' })).toHaveCount(2);
+    expect(JSON.stringify(cloud.puts)).not.toMatch(/湖边晨跑|相机|步道/);
+  });
+}
+
+async function drag(target: Locator, event: 'dragenter' | 'drop', name: string, text: string) {
+  await target.evaluate((element, value) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([value.text], value.name, { type: 'text/markdown' }));
+    const drag = new DragEvent(value.event, { dataTransfer, bubbles: true, cancelable: true });
+    element.dispatchEvent(drag);
+    if (!drag.defaultPrevented) throw new Error('The browser could open the file over the app.');
+  }, { event, name, text });
+}
+
+for (const mode of ['web', 'phone'] as const) {
+  test(mode + ' drops onto the list and the editor without overwriting the current document', async ({ page }) => {
+    if (mode === 'phone') await page.setViewportSize({ width: 393, height: 810 });
+    await startNotes(page, { mode, cloud: new Directory(), dark: true, size: 18 });
+    await visit(page, mode);
+    const list = page.locator('.notes-rows');
+    await drag(list, 'dragenter', '拍摄计划.md', second);
+    await expect(page.locator('.notes-drop')).toBeVisible();
+    await capture(page, mode + '-drop');
+    await drag(page.locator('.notes-drop'), 'drop', '拍摄计划.md', second);
+    await expect(body(page)).toContainText(second);
+    await drag(body(page), 'dragenter', '晚间散步.md', third);
+    await capture(page, mode + '-drop-editor');
+    await drag(body(page), 'drop', '晚间散步.md', third);
+    await expect(title(page)).toHaveValue('晚间散步');
+    await expect(body(page)).toContainText(third);
+    await capture(page, mode + '-dropped');
+    await drag(body(page), 'drop', '其他.pdf', 'ignored');
+    await expect(page.locator('.notes-notice')).toContainText('.markdown');
+    await expect(body(page)).toContainText(third);
+    await capture(page, mode + '-drop-invalid');
+    await back(page);
+    await expect(rows(page)).toHaveCount(2);
+    await rows(page).filter({ hasText: '拍摄计划' }).click();
+    await expect(body(page)).toContainText(second);
+  });
+}

@@ -4,6 +4,36 @@ Open **Discover → Notes**. Desktop users can also pin Notes to the sidebar. En
 from the Markdown. The title is visible in the account directory, so avoid including sensitive text
 in it. An empty title receives a localized placeholder. Search covers titles and locally available text.
 
+Switching tabs keeps the editor open with its selection and scroll position. When you reopen Notes,
+the app restores the last note for that account if a local copy is still available. Use **Back to notes**
+to start at the list next time. The editor mode applies to all notes on this device. These preferences
+stay local and switching modes does not create a new revision.
+
+## Editor shortcuts
+
+Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instant rendering**,
+the first press opens Split view. The Markdown and its live preview appear side by side on desktop
+and one above the other on phones. The mode menu still lets you select any of the three views.
+
+Open **Edit mode → Customize shortcuts** in the formatting toolbar. Select an action and press
+the new combination, or choose the modifier keys and the final key from the lists. Select **Save**
+to apply it to all notes on this device. You can also change bold, italic, strikethrough and save
+shortcuts here. To undo your changes, choose **Reset to defaults** and **Save**.
+
+## Markdown files
+
+Use **Import Markdown** above the list or drop files anywhere on the Notes page, including over an
+open editor. Choose UTF-8 `.md` or `.markdown` files, up to 16 MiB in total. Each file becomes a new
+note, even if a title already exists. The first file opens automatically. An invalid selection leaves
+the library unchanged. The filename without its extension becomes the title and is visible in the
+account directory. The original files stay untouched.
+
+Use **Export Markdown** in the editor to save the current text as a `.md` file. The title becomes a
+safe filename and is not inserted into the text. Right-click a list entry or press and hold it to
+import files or export that entry directly. A note without a local copy needs an available peer.
+Desktop and Web use browser downloads. Android saves to **Downloads → Remote AI** and iOS opens
+the saved file for preview.
+
 ## Where data lives
 
 | Location | Stored data |
@@ -64,4 +94,5 @@ The optional Android test uses a dedicated physical test device. Build the fixtu
 Install the isolated APK from `app/build-notes/outputs/apk/release` with an empty fixture cache.
 Set `NOTES_ANDROID_SERIAL` for the Playwright run. The script checks the foreground package,
 uses a temporary ADB reverse mapping on port 18427, tests system font scales 1.0 and 1.3 and
-restores the original scale. It uses a local fixture account and no production service.
+restores the original scale. It checks a Markdown round trip using the system document picker and
+removes its test download after checking ownership. It uses a local fixture account and no production service.

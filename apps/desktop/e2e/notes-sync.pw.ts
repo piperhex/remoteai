@@ -35,7 +35,6 @@ test('an account peer serves a note beyond the library and a second replica work
       await page.close();
       storage.offline = true;
       await visit(second, 'phone');
-      await rows(second).first().click();
       await expect(body(second)).toContainText(marker, { timeout: 10_000 });
       expect(peers.recoveryRequests).toBe(1);
       expect(JSON.stringify(cloud.list())).not.toContain(marker);

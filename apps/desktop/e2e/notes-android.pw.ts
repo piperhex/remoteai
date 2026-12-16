@@ -8,7 +8,7 @@ import { promisify } from 'node:util';
 import { WebSocketServer } from 'ws';
 import { pair } from './attachment-android';
 import { AttachmentBroker } from './lounge-attachments-support';
-import { create, Directory, marker, name, startNotes, visit } from './notes-support';
+import { create, Directory, name, plan, startNotes, visit } from './notes-support';
 
 const serial = process.env.NOTES_ANDROID_SERIAL;
 
@@ -47,7 +47,7 @@ if (serial) test('Android reads a browser replica, edits offline and restores it
   const peers = new AttachmentBroker();
   await startNotes(page, { mode: 'web', cloud, peers });
   await visit(page, 'web');
-  await create(page);
+  await create(page, name, plan);
   const respond = api(cloud, page);
   const server = createServer(async (req, res) => {
     const data = await respond(req);
@@ -62,14 +62,14 @@ if (serial) test('Android reads a browser replica, edits offline and restores it
     const port = (server.address() as AddressInfo).port;
     const result = await promisify(execFile)(process.execPath, ['scripts/test-notes-android.mjs'], {
       cwd: resolve('../native'), windowsHide: true, env: {
-        ...process.env, ANDROID_SERIAL: serial, NOTES_PORT: String(port), NOTES_MARKER: marker, NOTES_TITLE: name,
+        ...process.env, ANDROID_SERIAL: serial, NOTES_PORT: String(port), NOTES_MARKER: plan, NOTES_TITLE: name,
         NOTES_OUTPUT: resolve('../../.codex-tmp/notes/screenshots'),
       },
     });
     console.log(result.stdout);
     expect(peers.recoveryRequests).toBe(1);
     expect(peers.relayFrames).toBeGreaterThan(0);
-    expect(JSON.stringify(cloud.puts)).not.toMatch(/旅行手记|Weekend/);
+    expect(JSON.stringify(cloud.puts)).not.toMatch(/南门|Weekend/);
   } finally {
     for (const socket of sockets.clients) socket.terminate();
     sockets.close();
