@@ -14,10 +14,11 @@ import {
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
+import { BoardsPage } from '../../../../../shared/boards/BoardsPage';
 import { NotesPage } from '../../../../../shared/notes/NotesPage';
 import { WorkbooksPage } from '../../../../../shared/workbooks/WorkbooksPage';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
-import { useDesktopNotes } from '../../pages/discovery/useDesktopNotes';
+import { useDesktopLibraries } from '../../pages/discovery/useDesktopLibraries';
 import { readDroppedFiles, subscribeFileDrop } from '../../pages/codexGui/fileDrop';
 import { desktopMapDrop, useDesktopMap } from '../../pages/discovery/useDesktopMap';
 import { browserDocument } from '@remoteai/mind-elixir/browser.js';
@@ -377,7 +378,7 @@ export function DashboardApp() {
   const thirdPartyAppIntegration = useThirdPartyAppIntegration(notify, t);
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
-  const notes = useDesktopNotes(cloud.state, lounge.controller.attachments);
+  const { notes, boards } = useDesktopLibraries(cloud.state, lounge.controller.attachments);
   const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
   const mailbox = useDesktopMailbox(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
   const mailUnread = useInboxUnread(mailbox?.client.inboxUnread);
@@ -1421,7 +1422,7 @@ export function DashboardApp() {
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
           ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
-            "mind-map", "notes", "workbooks"].includes(page)}>
+            "mind-map", "notes", "boards", "workbooks"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1430,7 +1431,7 @@ export function DashboardApp() {
             </button>
           )}
           {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
-            "mind-map", "notes", "workbooks"].includes(page)
+            "mind-map", "notes", "boards", "workbooks"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
@@ -1444,7 +1445,8 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" ? "browser-desktop-main"
-          : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes" || page === "workbooks"
+          : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
+            || page === "boards" || page === "workbooks"
             ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
@@ -1456,7 +1458,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'workbooks']
+            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'boards', 'workbooks']
             .includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
@@ -1540,6 +1542,9 @@ export function DashboardApp() {
           </>
           )}
 
+          <RetainedView active={page === 'boards'} key={'boards:' + boards.options.scope}>
+            <BoardsPage library={boards} onBack={() => setPage('discovery')} />
+          </RetainedView>
           <RetainedView active={page === 'notes'} key={'notes:' + notes.options.scope}>
             <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')}
               downloads={{ owner: downloadOwner || LOCAL_DOWNLOAD_OWNER,

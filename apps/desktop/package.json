@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test:chat:e2e": "node ../../scripts/test-playwright.mjs --config scripts/playwright.chat.config.ts",
+    "test:boards": "node ../../scripts/test-playwright.mjs --config scripts/playwright.boards.config.ts",
     "test:workbooks": "node ../../scripts/test-playwright.mjs --config scripts/playwright.workbooks.config.ts",
     "test:cli-gui:e2e": "node ../../scripts/test-playwright.mjs --config scripts/playwright.cli-gui.config.ts",
     "test:chat:android": "node e2e/android-chat-regression.mjs",

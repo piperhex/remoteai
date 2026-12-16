@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
 import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
+import { exportEditor as exportBoardEditor } from '../packages/excalidraw/scripts/build.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
@@ -127,6 +128,7 @@ if (!releaseArchive.test(i18n)) {
 }
 const license = fs.readFileSync(path.join(root, 'LICENSE'), 'utf8').replaceAll('\r\n', '\n').replace(/\n+$/, '\n');
 const workbookEditor = await exportEditor(vendor, files);
+const excalidraw = await exportBoardEditor(vendor, files);
 fs.writeFileSync(path.join(vendor, 'LICENSE'), license);
 files.LICENSE = hash(license);
 const orderedPaths = [...new Set([...Object.keys(previous), ...Object.keys(files)])]
@@ -148,7 +150,8 @@ fs.writeFileSync(manifestPath, JSON.stringify({
     nativeSource: { repository: 'https://github.com/piperhex/remoteai-native.git',
       revision: git(path.join(root, 'apps/native')) },
   } : {}),
-  i18n, workbookEditor, files: Object.fromEntries(orderedPaths.map(relative => [relative, files[relative]])),
+  i18n, workbookEditor, excalidraw,
+  files: Object.fromEntries(orderedPaths.map(relative => [relative, files[relative]])),
 }, null, 2) + '\n');
 for (const relative of Object.keys(previous)) {
   const target = path.resolve(vendor, relative);

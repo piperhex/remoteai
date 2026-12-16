@@ -1,5 +1,5 @@
 import { BarChart3, Bot, Cable, FileSpreadsheet, FolderOpen, Mail, Monitor, Network,
-  NotebookPen, Server, ShieldCheck } from 'lucide-react';
+  NotebookPen, Presentation, Server, ShieldCheck } from 'lucide-react';
 import { displayText } from '../../../../../shared/localization/messages';
 import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
 import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIcon';
@@ -16,6 +16,7 @@ import mailbox from './art/mailbox.webp';
 import mindMap from './art/mind-map.webp';
 import notes from './art/notes.webp';
 import workbooks from './art/workbooks.webp';
+import boards from './art/boards.svg';
 
 const tools = [
   { page: 'remoteDesktop', icon: Monitor, image: remoteDesktop, backend: true,
@@ -34,6 +35,8 @@ const tools = [
   { page: 'workbooks', icon: FileSpreadsheet, image: workbooks, backend: false,
     label: () => displayText('client.workbooks.title') },
   { page: 'mind-map', icon: Network, image: mindMap, backend: false, label: () => displayText('client.mindMap.title') },
+  { page: 'boards', icon: Presentation, image: boards, backend: false,
+    label: () => displayText('client.boards.title') },
 ] as const;
 
 export type DiscoveryTool = typeof tools[number]['page'];

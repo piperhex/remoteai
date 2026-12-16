@@ -6,6 +6,7 @@ on:
     paths:
       - 'shared'
       - 'packages/i18n'
+      - 'packages/excalidraw/**'
       - 'packages/xlsx-viewer/**'
       - '.gitmodules'
       - 'scripts/export-admin-ui-dependencies.mjs'
@@ -22,6 +23,7 @@ on:
     paths:
       - 'shared'
       - 'packages/i18n'
+      - 'packages/excalidraw/**'
       - 'packages/xlsx-viewer/**'
       - '.gitmodules'
       - 'scripts/export-admin-ui-dependencies.mjs'
@@ -61,6 +63,8 @@ jobs:
           scripts/sync-native-release.test.mjs
           scripts/i18n-host-manifest.test.mjs
       - run: npm run check:boundaries
+      - name: Verify and build the local drawing editor
+        run: npm run check -w @remoteai/excalidraw && npm run build -w @remoteai/excalidraw
       - name: Verify and build the vendored spreadsheet editor
         run: npm run check -w xlsx-viewer && npm run build -w xlsx-viewer
       - run: npm run check:i18n

@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { workspaceI18nAlias } from './workspaceI18nAlias';
+import { boardsPlugin } from '../../../shared/boards/boardsPlugin';
 import { notesPlugin } from '../../../shared/notes/notesPlugin';
 import { workbookPlugin } from '../../../shared/workbooks/workbookPlugin';
 import { imageEditorPlugin } from '../../../shared/chat/imageEditorPlugin';
@@ -10,6 +11,7 @@ import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAs
 
 export default defineConfig({
   plugins: [react(), notesPlugin(), workbookPlugin(new URL('../../../packages/xlsx-viewer/', import.meta.url)),
+    boardsPlugin(new URL('../../../packages/excalidraw/', import.meta.url)),
     imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,

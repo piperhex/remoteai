@@ -77,6 +77,12 @@ Dependency versions are locked by the root `package-lock.json` and `apps/desktop
 | `npm run release` | Bump the patch version, tag, and push a stable release |
 | `npm run release-beta` | Bump or create a beta prerelease tag |
 
+## Drawing boards
+
+See [Drawing boards](boards.md) for device storage, version management and verification.
+The [Excalidraw workspace](../packages/excalidraw/README.md) contains the pinned editor source
+and the instructions for refreshing Web and Native bundles.
+
 ## Notes
 
 See [Notes and offline replicas](notes.md) for the directory contract, device-to-device transfers,

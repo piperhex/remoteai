@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" fill="none">
+  <defs>
+    <radialGradient id="bg" cx=".5" cy=".37" r=".72">
+      <stop stop-color="#245f54"/><stop offset="1" stop-color="#061f23"/>
+    </radialGradient>
+    <linearGradient id="paper" x2=".55" y2="1">
+      <stop stop-color="#fffdf0"/><stop offset="1" stop-color="#e3efdd"/>
+    </linearGradient>
+    <linearGradient id="pencil" x2="1" y2="0">
+      <stop stop-color="#986025"/><stop offset=".48" stop-color="#ffda85"/><stop offset="1" stop-color="#cc8538"/>
+    </linearGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="4" cy="4" r="1.6" fill="#71b5a4"/>
+    </pattern>
+    <filter id="shadow" x="-.4" y="-.4" width="1.8" height="2">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#001414" flood-opacity=".5"/>
+    </filter>
+  </defs>
+  <path fill="url(#bg)" d="M0 0h720v480H0z"/>
+  <path fill="url(#dots)" opacity=".29" d="M0 0h720v480H0z"/>
+  <g transform="rotate(-8 355 209)" filter="url(#shadow)">
+    <rect x="154" y="86" width="377" height="250" rx="22" fill="#194d45" stroke="#5fb797" stroke-width="3"/>
+    <rect x="163" y="81" width="377" height="249" rx="20" fill="url(#paper)"/>
+    <rect x="172" y="91" width="360" height="228" rx="16" fill="url(#dots)" opacity=".5"/>
+    <g stroke-linecap="round" stroke-linejoin="round">
+      <path d="M293 244Q325 191 362 164L440 263L251 273Z" fill="#67bfa7"/>
+      <path d="M220 267Q279 204 311 178L376 245" fill="#a7ddc6"/>
+      <path d="M209 269Q290 190 311 173L377 246M339 201Q349 181 367 162L445 265Q323 271 214 269"
+        stroke="#154c47" stroke-width="7"/>
+      <path d="M224 264L312 179M367 167L438 264" stroke="#1a574b" stroke-width="3"/>
+      <path d="M304 184L255 258M314 193L276 256M324 204L300 253" stroke="#46a885" stroke-width="4"/>
+      <circle cx="253" cy="148" r="28" fill="#ffc05f"/>
+      <path d="M265 122C221 101 203 175 253 175C288 175 291 134 265 119" stroke="#78582d" stroke-width="4"/>
+      <path d="M401 135Q425 114 437 142Q449 127 465 132" stroke="#245449" stroke-width="5"/>
+      <path d="M220 293Q343 284 411 291" stroke="#669489" stroke-width="4"/>
+    </g>
+  </g>
+  <g transform="translate(548 79) rotate(36)" filter="url(#shadow)">
+    <rect width="38" height="196" rx="8" fill="url(#pencil)"/>
+    <path d="M0 26H38M0 32H38" stroke="#83592c" stroke-width="4"/>
+    <path d="M0 190L19 247L38 190Z" fill="#ffe6b6"/>
+    <path d="M12 226L19 247L26 226Z" fill="#203131"/>
+    <path d="M12 44V179" stroke="#fff3bf" stroke-linecap="round" stroke-width="3"/>
+  </g>
+</svg>

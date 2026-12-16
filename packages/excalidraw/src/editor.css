@@ -1,0 +1,20 @@
+html, body, #canvas { height: 100%; width: 100%; margin: 0; overflow: hidden; overscroll-behavior: none; }
+html { touch-action: none; }
+#canvas .excalidraw {
+  --color-primary: var(--board-accent);
+  --color-primary-darker: color-mix(in srgb, var(--board-accent) 80%, black);
+  --color-primary-darkest: color-mix(in srgb, var(--board-accent) 70%, black);
+  --color-primary-light: color-mix(in srgb, var(--board-accent) 14%, var(--island-bg-color));
+  --color-primary-light-darker: color-mix(in srgb, var(--board-accent) 26%, var(--island-bg-color));
+  --color-brand-hover: var(--board-accent);
+  --color-brand-active: var(--color-primary-darker);
+  --color-surface-primary-container: var(--color-primary-light-darker);
+  --color-on-primary-container: var(--color-on-surface);
+  --color-surface-high: color-mix(in srgb, var(--board-accent) 8%, var(--island-bg-color));
+}
+#canvas .excalidraw .library-menu-browse-button,
+#canvas .excalidraw a[href^="http"] { display: none; }
+#canvas .excalidraw .Tooltip, #canvas .excalidraw .popover { max-width: min(400px, 94vw); }
+@media (pointer: coarse) {
+  #canvas .excalidraw .HintViewer { display: none; }
+}
