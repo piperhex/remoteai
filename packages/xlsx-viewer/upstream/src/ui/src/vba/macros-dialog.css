@@ -1,0 +1,235 @@
+:host {
+	display: contents;
+}
+office-ui-dialog {
+	/* A dark page leaves the shared scrim too faint: darken it there. */
+	--office-overlay: light-dark(rgb(0 0 0 / 40%), rgb(0 0 0 / 65%));
+}
+office-ui-dialog::part(box) {
+	width: min(34rem, calc(100vw - 2 * var(--office-space-4)));
+	border-color: light-dark(
+		var(--office-border),
+		color-mix(in srgb, var(--office-foreground) 35%, var(--office-background))
+	);
+	box-shadow: var(--office-shadow-lg);
+}
+office-ui-dialog.options-dialog::part(box) {
+	width: min(24rem, calc(100vw - 2 * var(--office-space-4)));
+}
+.layout {
+	display: flex;
+	gap: var(--office-space-4);
+	align-items: stretch;
+}
+.main {
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: var(--office-space-1);
+	min-width: 0;
+}
+.main label {
+	margin-top: var(--office-space-2);
+}
+.main label:first-child {
+	margin-top: 0;
+}
+input,
+select {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: var(--office-control-height-lg);
+	padding: var(--office-space-1) var(--office-space-2);
+	border: var(--office-border-width) solid var(--office-control-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-background);
+	color: var(--office-foreground);
+	font: inherit;
+}
+input:focus-visible,
+select:focus-visible,
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: var(--office-focus-offset);
+}
+.list {
+	box-sizing: border-box;
+	height: 11rem;
+	overflow: auto;
+	border: var(--office-border-width) solid var(--office-control-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-background);
+}
+.option {
+	padding: var(--office-space-1) var(--office-space-2);
+	cursor: default;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+.option:hover {
+	background: var(--office-surface);
+}
+.option[aria-selected='true'] {
+	background: var(--office-selected);
+	box-shadow: inset 3px 0 0 var(--office-accent);
+}
+.option[data-active] {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+.empty {
+	margin: 0;
+	padding: var(--office-space-2);
+	color: var(--office-muted-foreground);
+}
+.description {
+	margin-top: var(--office-space-2);
+}
+.description p {
+	min-height: 2.8em;
+	margin: var(--office-space-1) 0 0;
+	padding: var(--office-space-1) var(--office-space-2);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-surface);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+.notice {
+	margin: var(--office-space-2) 0 0;
+	padding: var(--office-space-1-5) var(--office-space-2);
+	border-radius: var(--office-radius-md);
+	background: var(--office-notice-background);
+	color: var(--office-notice-foreground);
+}
+.commands {
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	gap: var(--office-space-2);
+	width: 8rem;
+}
+button {
+	box-sizing: border-box;
+	min-height: var(--office-control-height-lg);
+	padding: var(--office-space-1) var(--office-space-3);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-surface);
+	color: var(--office-foreground);
+	font: 500 var(--office-font-size) / 1.2 var(--office-font);
+	cursor: pointer;
+	touch-action: manipulation;
+}
+button:hover:not(:disabled, [aria-disabled='true']) {
+	background: var(--office-selected);
+}
+/* Unavailable commands stay readable (a reason is announced for most): softer, not faint. */
+button:disabled,
+button[aria-disabled='true'] {
+	border-style: dashed;
+	background: transparent;
+	color: color-mix(in srgb, var(--office-foreground) 72%, var(--office-background));
+	cursor: not-allowed;
+}
+button.primary {
+	border-color: var(--office-accent);
+	background: var(--office-accent);
+	color: var(--office-accent-foreground);
+}
+.commands .cancel {
+	margin-top: auto;
+}
+.options {
+	display: flex;
+	flex-direction: column;
+	gap: var(--office-space-1);
+}
+.options-macro {
+	margin: 0 0 var(--office-space-2);
+	overflow-wrap: anywhere;
+}
+.shortcut {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-2);
+}
+.shortcut input {
+	width: 3rem;
+	text-align: center;
+}
+.hint {
+	margin: 0 0 var(--office-space-2);
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-sm);
+}
+.error {
+	margin: 0 0 var(--office-space-2);
+	color: var(--office-danger);
+}
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+@media (max-width: 30rem) {
+	.layout {
+		flex-direction: column;
+	}
+	.commands {
+		flex-direction: row;
+		flex-wrap: wrap;
+		width: auto;
+	}
+	.commands button {
+		flex: 1 1 6rem;
+	}
+	.commands .cancel {
+		margin-top: 0;
+	}
+}
+@media (pointer: coarse) {
+	button,
+	input,
+	select {
+		min-height: var(--office-target-size-touch);
+	}
+	input,
+	select {
+		font-size: var(--office-font-size-touch);
+	}
+	.option {
+		padding-block: var(--office-space-2);
+	}
+}
+@media (forced-colors: active) {
+	.option[aria-selected='true'] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+		box-shadow: none;
+	}
+	.option[data-active] {
+		outline-color: CanvasText;
+	}
+	button:disabled,
+	button[aria-disabled='true'] {
+		color: GrayText;
+		border-color: GrayText;
+	}
+	button.primary {
+		border-color: ButtonText;
+		background: ButtonFace;
+		color: ButtonText;
+	}
+	.notice,
+	.description p {
+		border: 1px solid CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+}

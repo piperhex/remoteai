@@ -1,0 +1,64 @@
+/* In the top layer the panel is a popover: drop the UA's centring inset, margin and colour. */
+.ribbon-popover.ribbon-overflow-panel:where([popover]) {
+	inset: auto;
+	margin: 0;
+	color: inherit;
+}
+.ribbon-popover.ribbon-overflow-panel {
+	box-sizing: border-box;
+	display: flex;
+	max-width: calc(100vw - 12px);
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+	scrollbar-width: thin;
+}
+
+.ribbon-scroll-more {
+	position: sticky;
+	right: 0;
+	z-index: 2;
+	flex: none;
+	align-self: center;
+	margin-left: auto;
+	width: 28px;
+	height: 40px;
+	padding: 0;
+	border: 1px solid var(--office-border, #c8c6c4);
+	border-radius: 4px;
+	background: var(--office-background, #fff);
+	color: var(--office-foreground, #201f1e);
+	font-size: 20px;
+	line-height: 1;
+	cursor: pointer;
+}
+/* A fade into the chevron: content scrolling under it dims out instead of being cut off by the box. */
+.ribbon-scroll-more::before {
+	content: '';
+	position: absolute;
+	top: -1px;
+	right: calc(100% + 1px);
+	bottom: -1px;
+	width: 32px;
+	background: linear-gradient(to right, transparent, var(--office-background, #fff));
+	pointer-events: none;
+}
+
+@media (pointer: coarse) {
+	.ribbon-scroll-more {
+		width: var(--office-target-size-touch, 44px);
+		height: var(--office-target-size-touch, 44px);
+	}
+	/* The ribbon grows to fit 44px targets instead of clipping them. */
+	.ribbon-panel {
+		height: auto !important;
+		min-height: 104px;
+		-webkit-overflow-scrolling: touch;
+	}
+	.ribbon-panel .ribbon-group button,
+	.ribbon-panel .ribbon-group select,
+	.ribbon-panel .ribbon-group input,
+	.ribbon-panel .ribbon-group .ribbon-overflow-button {
+		min-width: var(--office-target-size-touch, 44px);
+		min-height: var(--office-target-size-touch, 44px);
+	}
+}

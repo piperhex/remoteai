@@ -1,0 +1,153 @@
+:host {
+	display: contents;
+}
+:host([data-controlled]) {
+	display: block;
+	position: fixed;
+	z-index: var(--office-z-popover);
+	color: var(--office-popover-foreground);
+	font: var(--office-font-size-sm) / var(--office-line-height) var(--office-font);
+}
+:host([data-controlled][hidden]) {
+	display: none;
+}
+
+/* Children mode: a popover panel around the slotted menu items. */
+.panel {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	min-width: var(--office-context-menu-min-width);
+	padding: var(--office-space-1);
+	box-sizing: border-box;
+	background: var(--office-background);
+	color: var(--office-foreground);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--_office-look-menu-radius, var(--office-radius));
+	box-shadow: var(--_office-look-menu-shadow, var(--office-shadow));
+	font-family: var(--office-font);
+}
+.panel[hidden] {
+	display: none;
+}
+
+/* Controlled mode: the host is the fixed box; rows are drawn here from `state`. */
+.menu {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	min-width: var(--office-menu-min-width);
+	max-height: calc(100vh - 2 * var(--office-space-2));
+	overflow-y: auto;
+	padding: var(--office-space-1-5) 0;
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-popover);
+	color: inherit;
+	box-shadow: var(--office-shadow-lg);
+	-webkit-user-select: none;
+	user-select: none;
+}
+.menu:focus {
+	outline: none;
+}
+.item {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-1-5);
+	width: 100%;
+	min-height: var(--office-field-height);
+	padding: var(--office-space-1-5) var(--office-space-3);
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-align: start;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.item:hover:not(:disabled),
+.item:focus:not(:disabled) {
+	background: var(--office-selected);
+	outline: none;
+}
+.item:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+.item:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+.item.danger {
+	color: var(--office-danger);
+}
+.item svg {
+	width: var(--office-icon-size-md);
+	height: var(--office-icon-size-md);
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.check {
+	flex: none;
+	width: var(--office-icon-size);
+	text-align: center;
+}
+.shortcut {
+	margin-inline-start: auto;
+	padding-inline-start: var(--office-space-4);
+	color: var(--office-muted-foreground);
+}
+.separator {
+	height: var(--office-border-width);
+	margin: var(--office-space-1) 0;
+	background: var(--office-border);
+}
+.heading {
+	padding: var(--office-space-1-5) var(--office-space-3) var(--office-space-0);
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-2xs);
+	font-weight: var(--office-font-weight-bold);
+	letter-spacing: 0.06em;
+	text-transform: uppercase;
+}
+
+@media (pointer: coarse) {
+	.item {
+		min-height: var(--office-target-size-touch);
+	}
+}
+@media (forced-colors: active) {
+	.panel,
+	.menu {
+		border-color: CanvasText;
+		background: Canvas;
+		color: CanvasText;
+		box-shadow: none;
+	}
+	.item,
+	.item.danger {
+		color: CanvasText;
+	}
+	.item:disabled {
+		color: GrayText;
+		opacity: 1;
+	}
+	.item:hover:not(:disabled),
+	.item:focus:not(:disabled) {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+	.separator {
+		background: CanvasText;
+	}
+	.heading {
+		color: CanvasText;
+	}
+}

@@ -1,0 +1,126 @@
+:host {
+	display: inline-flex;
+	vertical-align: middle;
+}
+:host([submenu]) {
+	display: flex;
+}
+:host([submenu]) .wrap {
+	width: 100%;
+}
+:host([submenu]) .main {
+	flex: 1;
+	justify-content: flex-start;
+	padding-left: var(--office-space-6);
+}
+.wrap {
+	display: inline-flex;
+	align-items: stretch;
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+}
+:host([variant='stacked']) .wrap {
+	flex-direction: column;
+}
+button {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--office-space-1);
+	min-width: var(--office-target-size);
+	min-height: var(--office-target-size);
+	padding: 0 var(--office-space-1-5);
+	border: 0;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: var(--office-foreground);
+	font: inherit;
+	font-size: var(--office-font-size-sm);
+	cursor: pointer;
+	white-space: nowrap;
+}
+:host([variant='stacked']) .main {
+	flex-direction: column;
+	padding: var(--office-space-1) var(--office-space-1-5) 0;
+}
+/* WCAG 2.5.8: the stacked caret is a minimum-size target. Its face keeps the icon height, as in Office;
+   the rest is a clear border that hangs below the control, so nothing moves. */
+:host([variant='stacked']) .caret {
+	/* The WCAG minimum target is the control height. */
+	--_hang: calc(var(--office-control-height) - var(--office-icon-size-md));
+	min-height: calc(var(--office-icon-size-md) + var(--_hang));
+	margin-bottom: calc(-1 * var(--_hang));
+	padding: 0 var(--office-space-1-5) var(--office-space-0);
+	border-bottom: var(--_hang) solid transparent;
+	background-clip: padding-box;
+}
+:host([variant='stacked']) .caret:is(:hover, [aria-expanded='true']) {
+	background-clip: padding-box;
+}
+:host([variant='stacked']:not([command])) .main {
+	padding-bottom: 0;
+}
+.wrap:hover:not(.disabled) {
+	border-color: var(--office-border);
+}
+button:hover:not(:disabled) {
+	background: var(--office-surface);
+}
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+button[aria-expanded='true'] {
+	background: var(--office-surface);
+}
+.caret svg {
+	width: var(--office-icon-size-sm);
+	height: var(--office-icon-size-sm);
+}
+svg {
+	width: var(--office-icon-size-ml);
+	height: var(--office-icon-size-ml);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+svg:not([data-painted]) {
+	display: none;
+}
+.panel {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	min-width: var(--office-menu-min-width);
+	padding: var(--office-space-1);
+	box-sizing: border-box;
+	background: var(--office-background);
+	color: var(--office-foreground);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--_office-look-menu-radius, var(--office-radius));
+	box-shadow: var(--_office-look-menu-shadow, var(--office-shadow));
+}
+.panel[hidden] {
+	display: none;
+}
+
+@media (forced-colors: active) {
+	button {
+		color: ButtonText;
+	}
+	button:disabled {
+		color: GrayText;
+	}
+	.panel {
+		border-color: CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+}

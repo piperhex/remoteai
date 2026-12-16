@@ -15,6 +15,7 @@ import { openExternalUrl as openUrl } from "../../../../../shared/platform/openE
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
 import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { NotesPage } from '../../../../../shared/notes/NotesPage';
+import { WorkbooksPage } from '../../../../../shared/workbooks/WorkbooksPage';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopNotes } from '../../pages/discovery/useDesktopNotes';
 import { readDroppedFiles, subscribeFileDrop } from '../../pages/codexGui/fileDrop';
@@ -1417,7 +1418,7 @@ export function DashboardApp() {
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
           ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
-            "mind-map", "notes"].includes(page)}>
+            "mind-map", "notes", "workbooks"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1425,7 +1426,8 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery", "mind-map", "notes"].includes(page)
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ssh", "discovery",
+            "mind-map", "notes", "workbooks"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
@@ -1439,7 +1441,7 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" ? "browser-desktop-main"
-          : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
+          : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes" || page === "workbooks"
             ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
@@ -1451,7 +1453,8 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes'].includes(page) && (
+            'remoteDesktop', 'portMappings', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'workbooks']
+            .includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
             <AccountManagementToolbar section={page} onSectionChange={setPage} t={t}
@@ -1538,6 +1541,10 @@ export function DashboardApp() {
             <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')}
               downloads={{ owner: downloadOwner || LOCAL_DOWNLOAD_OWNER,
                 open: () => { setDownloadsFromNotes(true); setPage('downloads'); } }} />
+          </RetainedView>
+          <RetainedView active={page === 'workbooks'} key={'workbooks:' + notes.options.scope}>
+            <WorkbooksPage scope={notes.options.scope} owner={downloadOwner || LOCAL_DOWNLOAD_OWNER}
+              onBack={() => setPage('discovery')} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}

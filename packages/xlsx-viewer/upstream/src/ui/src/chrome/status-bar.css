@@ -1,0 +1,201 @@
+:host {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-3);
+	min-height: var(--office-status-bar-height);
+	padding: 0 var(--office-space-2);
+	font-size: var(--office-font-size-xs);
+	background: var(--office-surface);
+	color: var(--office-foreground);
+	border-top: var(--office-border-width) solid var(--office-border);
+	font-family: var(--office-font);
+}
+::slotted([slot='end']) {
+	margin-inline-start: auto;
+}
+.bar {
+	display: contents;
+}
+[hidden] {
+	display: none !important;
+}
+:host([data-controlled]) {
+	display: block;
+	flex: none;
+	padding: 0;
+	gap: 0;
+}
+:host([data-controlled]) .bar {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-1);
+	width: 100%;
+	min-height: var(--office-status-bar-height);
+	padding: var(--office-space-0) var(--office-space-2);
+	color: var(--office-muted-foreground);
+}
+:host([data-controlled]) ::slotted([slot='end']) {
+	margin-inline-start: 0;
+}
+.items {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: center;
+	min-width: 0;
+	overflow: hidden;
+}
+.item {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+/* The page counter is the one text that stays whole. */
+.item[aria-live] {
+	flex: none;
+}
+.item + .item::before {
+	content: '';
+	display: inline-block;
+	width: var(--office-border-width);
+	height: var(--office-space-3);
+	margin: 0 var(--office-space-2);
+	vertical-align: middle;
+	background: var(--office-border);
+	opacity: var(--office-status-bar-separator-opacity);
+}
+.item.sr,
+.item.sr::before {
+	position: absolute;
+	width: var(--office-space-px);
+	height: var(--office-space-px);
+	margin: calc(-1 * var(--office-space-px));
+	padding: 0;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+	border: 0;
+}
+.item.sr::before {
+	display: none;
+}
+.item.saving {
+	color: var(--office-warning);
+}
+.item.error {
+	color: var(--office-danger);
+}
+.spacer {
+	flex: 1;
+}
+.toggles,
+.group {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-0);
+}
+/* The cards look (look.ts) turns the view switcher and the zoom into pills. */
+.group {
+	border-radius: var(--_office-look-pill, 0);
+	background: var(--_office-look-pill-track, transparent);
+}
+.group button {
+	border-radius: var(--_office-look-pill, var(--office-radius-sm));
+}
+.sep {
+	flex: none;
+	width: var(--office-border-width);
+	height: var(--office-space-3);
+	margin: 0 var(--office-space-0);
+	background: var(--office-border);
+	opacity: var(--office-status-bar-separator-opacity);
+}
+.bar button {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--office-space-1);
+	min-width: var(--office-control-height-xs);
+	min-height: var(--office-control-height-xs);
+	padding: var(--office-space-1);
+	border: 0;
+	border-radius: var(--office-radius-sm);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.bar button:hover {
+	background: var(--office-selected);
+	color: var(--office-foreground);
+}
+.bar button[aria-pressed='true'] {
+	color: var(--office-accent-ink);
+}
+.bar button:active {
+	opacity: 0.8;
+}
+.bar button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: var(--office-focus-offset);
+}
+.bar svg {
+	flex: none;
+	width: var(--office-icon-size);
+	height: var(--office-icon-size);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.toggle svg,
+.zoom-step svg {
+	width: var(--office-icon-size-sm);
+	height: var(--office-icon-size-sm);
+}
+.zoom-fit {
+	min-width: var(--office-zoom-value-width);
+	font-variant-numeric: tabular-nums;
+}
+@media (max-width: 767px) {
+	.narrow-hide,
+	.toggle .label {
+		display: none !important;
+	}
+}
+@media (pointer: coarse) {
+	.bar button {
+		min-width: var(--office-touch-target, 44px);
+		min-height: var(--office-touch-target, 44px);
+	}
+}
+@media (forced-colors: active) {
+	:host {
+		background: Canvas;
+		color: CanvasText;
+		border-top-color: CanvasText;
+	}
+	.bar button {
+		color: ButtonText;
+	}
+	.bar button:hover {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+	.bar button[aria-pressed='true'] {
+		border: var(--office-border-width) solid Highlight;
+	}
+	.bar button:focus-visible {
+		outline-color: Highlight;
+	}
+	.sep,
+	.item + .item::before {
+		background: CanvasText;
+	}
+}

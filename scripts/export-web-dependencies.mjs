@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
+import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const args = process.argv.slice(2);
 const retainTests = args.includes('--retain-tests');
+const retainDesktop = args.includes('--retain-desktop-sources');
 const destination = path.resolve(args.find(argument => !argument.startsWith('--')) ?? path.join(root, 'apps/web'));
 const vendor = path.join(destination, 'vendor');
 const boundaries = inspectSourceBoundaries({ shared: path.join(root, 'shared'), applications: [destination] });
@@ -33,9 +35,14 @@ const manifestPath = path.join(vendor, 'source-lock.json');
 const previousManifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
 const previous = previousManifest.files ?? {};
 const isTestFixture = relative => relative.startsWith('apps/desktop/e2e/');
-const retained = retainTests ? Object.keys(previous).filter(isTestFixture) : [];
-if (retainTests && retained.length === 0) throw new Error('Retaining tests requires an existing dependency snapshot.');
-for (const relative of retained) pending.add(relative);
+const isDesktopSource = relative => relative.startsWith('apps/desktop/src/');
+const retain = relative => (retainTests && isTestFixture(relative)) || (retainDesktop && isDesktopSource(relative));
+for (const [enabled, matches] of [[retainTests, isTestFixture], [retainDesktop, isDesktopSource]]) {
+  if (!enabled) continue;
+  const retained = Object.keys(previous).filter(matches);
+  if (!retained.length) throw new Error('Retaining desktop sources requires an existing dependency snapshot.');
+  for (const relative of retained) pending.add(relative);
+}
 
 function walk(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap(entry => {
@@ -55,7 +62,7 @@ function collect(filename) {
   const source = resolveSource(filename);
   if (!source) return;
   const relative = slash(path.relative(root, source));
-  if (retainTests && isTestFixture(relative)) return;
+  if (retain(relative)) return;
   // Web is the host, and translations are supplied by the installed public package.
   if (/^(shared|apps\/(desktop|native)|scripts)\//.test(relative)) pending.add(relative);
 }
@@ -79,11 +86,11 @@ for (const filename of walk(destination).filter(filename => sourcePattern.test(f
 
 fs.mkdirSync(vendor, { recursive: true });
 for (const relative of pending) {
-  // Business-only updates keep the prior test fixtures and their original source provenance.
-  if (retainTests && isTestFixture(relative)) {
+  // A Web update can keep independently shipped desktop sources without rolling them back.
+  if (retain(relative)) {
     let contents = fs.readFileSync(path.join(vendor, relative));
     if (textPattern.test(relative)) contents = Buffer.from(contents.toString('utf8').replaceAll('\r\n', '\n'));
-    if (hash(contents) !== previous[relative]) throw new Error(`Changed retained fixture: ${relative}`);
+    if (hash(contents) !== previous[relative]) throw new Error(`Changed retained source: ${relative}`);
     files[relative] = previous[relative];
     if (sourcePattern.test(relative)) references(contents.toString('utf8'), path.dirname(path.join(root, relative)));
     continue;
@@ -119,6 +126,7 @@ if (!releaseArchive.test(i18n)) {
   throw new Error('Web must pin a published @remoteai/i18n release before exporting dependencies.');
 }
 const license = fs.readFileSync(path.join(root, 'LICENSE'), 'utf8').replaceAll('\r\n', '\n').replace(/\n+$/, '\n');
+const workbookEditor = await exportEditor(vendor, files);
 fs.writeFileSync(path.join(vendor, 'LICENSE'), license);
 files.LICENSE = hash(license);
 const orderedPaths = [...new Set([...Object.keys(previous), ...Object.keys(files)])]
@@ -131,11 +139,16 @@ fs.writeFileSync(manifestPath, JSON.stringify({
     revision: previousManifest.retainedTestSources?.revision ?? previousManifest.revision,
     paths: ['apps/desktop/e2e/'],
   } } : {}),
+  ...(retainDesktop ? { retainedDesktopSources: {
+    repository: previousManifest.retainedDesktopSources?.repository ?? previousManifest.repository,
+    revision: previousManifest.retainedDesktopSources?.revision ?? previousManifest.revision,
+    paths: ['apps/desktop/src/'],
+  } } : {}),
   ...(fs.existsSync(path.join(root, 'apps/native/.git')) ? {
     nativeSource: { repository: 'https://github.com/piperhex/remoteai-native.git',
       revision: git(path.join(root, 'apps/native')) },
   } : {}),
-  i18n, files: Object.fromEntries(orderedPaths.map(relative => [relative, files[relative]])),
+  i18n, workbookEditor, files: Object.fromEntries(orderedPaths.map(relative => [relative, files[relative]])),
 }, null, 2) + '\n');
 for (const relative of Object.keys(previous)) {
   const target = path.resolve(vendor, relative);

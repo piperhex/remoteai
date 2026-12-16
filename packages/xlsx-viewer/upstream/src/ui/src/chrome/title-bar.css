@@ -1,0 +1,327 @@
+:host {
+	display: block;
+	flex: none;
+}
+:host([data-empty]) {
+	display: none !important;
+}
+[hidden] {
+	display: none !important;
+}
+.bar {
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-1);
+	width: 100%;
+	height: var(--office-title-bar-height);
+	padding: 0 var(--office-space-2);
+	border-bottom: var(--office-border-width) solid var(--office-title-bar-border);
+	background: var(--office-title-bar-background);
+	color: var(--office-title-bar-foreground);
+	font: var(--office-font-size-xs)/var(--office-line-height-tight) var(--office-font);
+	-webkit-user-select: none;
+	user-select: none;
+}
+:host([placement='belowRibbon']) .bar {
+	height: auto;
+	min-height: var(--office-title-bar-below-height);
+	padding-block: var(--office-space-0);
+}
+.mark {
+	flex: none;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: var(--office-title-bar-mark-size);
+	height: var(--office-title-bar-mark-size);
+	border-radius: var(--office-radius-sm);
+	background: var(--office-title-bar-mark-background);
+	color: var(--office-title-bar-mark-foreground);
+	font-size: var(--office-font-size-2xs);
+	font-weight: var(--office-font-weight-bold);
+}
+.autosave {
+	flex: none;
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-1-5);
+	padding: 0 var(--office-space-0) 0 var(--office-space-1-5);
+	white-space: nowrap;
+}
+.label,
+.dot,
+.status {
+	color: var(--office-muted-foreground);
+	white-space: nowrap;
+}
+.sep {
+	flex: none;
+	width: var(--office-border-width);
+	height: var(--office-space-4);
+	margin: 0 var(--office-space-1);
+	background: var(--office-title-bar-border);
+}
+.qat {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-0);
+	min-width: 0;
+}
+.qat button,
+.search-toggle,
+.results button {
+	box-sizing: border-box;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--office-space-1);
+	min-width: var(--office-control-height-md);
+	min-height: var(--office-control-height-md);
+	padding: var(--office-space-1);
+	border: 0;
+	border-radius: var(--office-radius-sm);
+	background: transparent;
+	color: var(--office-muted-foreground);
+	font: inherit;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+.qat button:hover:not(:disabled),
+.search-toggle:hover:not(:disabled) {
+	background: var(--office-selected);
+}
+.qat button:active:not(:disabled),
+.search-toggle:active:not(:disabled) {
+	opacity: 0.7;
+}
+.qat button:disabled {
+	opacity: 0.4;
+	cursor: not-allowed;
+}
+.qat small {
+	font-size: var(--office-font-size-xs);
+	white-space: nowrap;
+}
+svg {
+	flex: none;
+	width: var(--office-icon-size);
+	height: var(--office-icon-size);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.file {
+	display: flex;
+	align-items: baseline;
+	gap: var(--office-space-1-5);
+	min-width: 0;
+	padding: 0 var(--office-space-1);
+	flex: 0 1 auto;
+}
+/* `centered`: the file name sits in the middle of the bar, as in Visio's window title. */
+@media (min-width: 761px) {
+	:host([centered]) .bar {
+		position: relative;
+	}
+	:host([centered]) .file {
+		position: absolute;
+		inset-inline-start: 50%;
+		transform: translateX(-50%);
+	}
+	:host([centered][dir='rtl']) .file {
+		transform: translateX(50%);
+	}
+}
+.name {
+	max-width: var(--office-title-bar-name-max-width);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	color: var(--office-title-bar-name-foreground);
+	font-size: var(--office-font-size-sm);
+	font-weight: var(--office-font-weight-medium);
+}
+.status.saving {
+	color: var(--office-warning);
+}
+.status.error {
+	color: var(--office-danger);
+}
+.search {
+	position: relative;
+	flex: 1;
+	display: flex;
+	justify-content: center;
+	min-width: 0;
+	padding: 0 var(--office-space-2);
+}
+.box {
+	position: relative;
+	width: 100%;
+	max-width: var(--office-title-bar-search-max-width);
+	min-width: 0;
+}
+.box > [part='search'] {
+	width: 100%;
+}
+.results {
+	position: absolute;
+	z-index: var(--office-z-popover);
+	top: calc(100% + var(--office-space-1));
+	right: 0;
+	left: 0;
+	max-height: var(--office-title-bar-results-max-height);
+	overflow-y: auto;
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-lg);
+	background: var(--office-popover);
+	color: var(--office-popover-foreground);
+	box-shadow: var(--office-shadow-lg);
+}
+.heading {
+	padding: var(--office-space-1-5) var(--office-space-3);
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-2xs);
+	font-weight: var(--office-font-weight-bold);
+	letter-spacing: 0.05em;
+	text-transform: uppercase;
+}
+.empty {
+	padding: var(--office-space-2) var(--office-space-3);
+	color: var(--office-muted-foreground);
+}
+.results button {
+	display: flex;
+	width: 100%;
+	justify-content: flex-start;
+	gap: var(--office-space-2);
+	padding: var(--office-space-1-5) var(--office-space-3);
+	border-radius: 0;
+	color: inherit;
+	text-align: start;
+}
+.results button:hover,
+.results button[aria-selected='true'] {
+	background: var(--office-title-bar-result-selected);
+}
+.results .cat {
+	margin-inline-start: auto;
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-2xs);
+	text-transform: capitalize;
+}
+.results .content {
+	border-top: var(--office-border-width) solid var(--office-border);
+}
+.end {
+	flex: none;
+	/* Without a search box nothing else pushes the account to the far edge. */
+	margin-inline-start: auto;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: var(--office-space-1);
+}
+.sr {
+	position: absolute;
+	width: var(--office-space-px);
+	height: var(--office-space-px);
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: var(--office-focus-offset);
+}
+@media (max-width: 767px), (max-width: 1023px) and (max-height: 520px) {
+	:host(:not([placement='belowRibbon'], [mobile-quick-access])) {
+		display: none !important;
+	}
+	:host([mobile-quick-access]) .bar > :not(.mark, .qat, .file) {
+		display: none;
+	}
+	:host([mobile-quick-access]) .file {
+		flex: 1;
+	}
+	:host([mobile-quick-access][centered]) .file {
+		position: static;
+		transform: none;
+	}
+	:host([mobile-quick-access]) .status {
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+}
+/* Keep room for the document at the short viewports used for reflow. */
+@media (max-width: 1023px) and (max-height: 280px) {
+	:host([mobile-quick-access]:not([placement='belowRibbon'])) {
+		display: none !important;
+	}
+}
+@media (max-width: 1100px) {
+	.qat small {
+		display: none;
+	}
+	.name {
+		max-width: var(--office-title-bar-name-max-width-narrow);
+	}
+}
+@media (pointer: coarse) {
+	.qat button,
+	.search-toggle,
+	.results button {
+		min-width: var(--office-target-size-touch);
+		min-height: var(--office-target-size-touch);
+	}
+	.bar {
+		height: auto;
+		min-height: var(--office-target-size-touch);
+	}
+}
+@media (forced-colors: active) {
+	.bar {
+		border-bottom-color: CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+	.mark {
+		border: var(--office-border-width) solid CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+	.label,
+	.dot,
+	.status,
+	.name,
+	.qat button,
+	.search-toggle,
+	.results button {
+		color: CanvasText;
+	}
+	.sep {
+		background: CanvasText;
+	}
+	.qat button:hover:not(:disabled),
+	.search-toggle:hover:not(:disabled),
+	.results button:hover,
+	.results button[aria-selected='true'] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+	.qat button:disabled {
+		color: GrayText;
+		opacity: 1;
+	}
+	.results {
+		border-color: CanvasText;
+		background: Canvas;
+	}
+	button:focus-visible {
+		outline-color: Highlight;
+	}
+}

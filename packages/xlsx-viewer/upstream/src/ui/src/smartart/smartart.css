@@ -1,0 +1,25 @@
+:host {
+	display: block;
+}
+svg {
+	display: block;
+	width: 100%;
+	height: auto;
+	max-height: 100%;
+}
+text {
+	pointer-events: none;
+}
+text:not([font-family]) {
+	font-family: var(--office-font);
+}
+.empty {
+	padding: var(--office-space-2);
+	font-size: var(--office-font-size-sm);
+	color: var(--office-muted-foreground);
+}
+@media (forced-colors: active) {
+	text {
+		fill: CanvasText;
+	}
+}

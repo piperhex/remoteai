@@ -1,0 +1,83 @@
+:host {
+	position: relative;
+	display: block;
+	flex: none;
+}
+:host([hidden]) {
+	display: none !important;
+}
+button.details {
+	box-sizing: border-box;
+	flex: none;
+	min-height: var(--office-control-height);
+	padding: var(--office-space-1) var(--office-space-2);
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	text-decoration: underline;
+	cursor: pointer;
+	touch-action: manipulation;
+}
+button.details:hover {
+	background: color-mix(in srgb, currentColor 10%, transparent);
+}
+button.details:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(var(--office-focus-offset) / 2);
+}
+.details-panel {
+	position: absolute;
+	inset-inline-end: var(--office-space-4);
+	top: 100%;
+	z-index: var(--office-z-popover);
+	box-sizing: border-box;
+	width: min(24rem, calc(100% - 2 * var(--office-space-4)));
+	padding: var(--office-space-3) var(--office-space-4);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-popover);
+	color: var(--office-popover-foreground);
+	box-shadow: var(--office-shadow-lg);
+	font: var(--office-font-size-sm) / 1.4 var(--office-font);
+}
+.details-panel[hidden] {
+	display: none;
+}
+.details-panel h3 {
+	margin: 0 0 var(--office-space-2);
+	font-size: var(--office-font-size);
+	font-weight: 600;
+}
+.details-panel p,
+.details-panel ul {
+	margin: 0 0 var(--office-space-2);
+}
+.details-panel ul {
+	padding-inline-start: var(--office-space-5);
+}
+.details-panel code {
+	font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+}
+.publisher {
+	color: var(--office-muted-foreground);
+}
+@media (pointer: coarse) {
+	button.details {
+		min-height: var(--office-target-size-touch);
+	}
+}
+@media (forced-colors: active) {
+	button.details {
+		color: ButtonText;
+	}
+	.details-panel {
+		border-color: CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+	button.details:focus-visible {
+		outline-color: Highlight;
+	}
+}

@@ -1,0 +1,433 @@
+/* Ribbon: tabs, panels, groups and controls. Mirrors docx-viewer's styles/ribbon*.css. */
+.xve-ribbon-gallery[data-office-gallery] .trigger {
+	flex-direction: column;
+	justify-content: flex-start;
+	gap: 2px;
+	height: 76px;
+	padding: 3px 3px 2px;
+	font-size: 11px;
+	line-height: 1.15;
+	white-space: normal;
+	text-align: center;
+}
+.xve-ribbon-gallery[data-office-gallery] .trigger > svg {
+	width: 28px;
+	height: 28px;
+}
+.xve-ribbon-gallery[data-office-gallery] .trigger > span:not([aria-hidden]) {
+	max-width: 56px;
+}
+.xve-ribbon-gallery[data-office-gallery] .trigger > span[aria-hidden] {
+	line-height: 12px;
+}
+.ribbon-group[data-label='Illustrations'] :is(button.ribbon-large, .xve-ribbon-gallery .trigger) {
+	min-width: 58px;
+}
+.ribbon-group[data-label='Illustrations'] button.ribbon-menu-button > .ribbon-icon:last-child {
+	margin-top: 0;
+}
+.xve-ribbon {
+	position: relative;
+	display: flex;
+	flex: none;
+	min-width: 0;
+	flex-direction: column;
+	background: var(--surface);
+	border-bottom: 1px solid var(--line);
+}
+/* The tab row, File button and collapse button are the shared office-ui-ribbon; these colour it. */
+.xve-ribbon {
+	--office-ribbon-contextual: var(--office-accent-ink);
+}
+.xve-ribbon::part(file) {
+	font-weight: 600;
+}
+.ribbon-panel {
+	display: flex;
+	flex: none;
+	box-sizing: border-box;
+	height: 104px;
+	min-width: 0;
+	align-items: stretch;
+	gap: 4px;
+	padding: 6px 10px 4px;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: thin;
+}
+.ribbon-group {
+	position: relative;
+	display: flex;
+	flex: 0 0 auto;
+	align-items: flex-start;
+	min-width: 0;
+	gap: 2px;
+	padding: 2px 10px 18px 2px;
+	border-right: 1px solid var(--line);
+}
+.ribbon-group:last-child {
+	border: 0;
+}
+.ribbon-group::after {
+	position: absolute;
+	right: 0;
+	bottom: 2px;
+	left: 0;
+	color: var(--muted);
+	font-size: 10px;
+	line-height: 1.1;
+	text-align: center;
+	white-space: nowrap;
+	content: attr(data-caption);
+}
+.ribbon-caption-sizer {
+	position: absolute;
+	visibility: hidden;
+	font-size: 10px;
+	white-space: nowrap;
+}
+.ribbon-stack {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+.ribbon-stack > .ribbon-stack {
+	flex-direction: row;
+	align-items: center;
+}
+.ribbon-separator {
+	align-self: stretch;
+	width: 1px;
+	margin: 2px 3px;
+	background: var(--line);
+}
+.ribbon-stack > .ribbon-separator {
+	width: auto;
+	height: 1px;
+}
+.ribbon-stack > .ribbon-stack > .ribbon-separator {
+	width: 1px;
+	height: 20px;
+}
+
+/* Buttons */
+.ribbon-group button {
+	flex: none;
+	min-width: 28px;
+	height: 28px;
+	max-width: 100%;
+	padding: 0 4px;
+	overflow: hidden;
+	border: 1px solid transparent;
+	border-radius: 4px;
+	background: transparent;
+	color: var(--ink);
+	font: 400 var(--office-font-size-sm, 12px)/var(--office-line-height, 1.4)
+		var(--xve-font, var(--office-font, system-ui, sans-serif));
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.ribbon-group button:hover:not(:disabled) {
+	border-color: var(--line);
+	background: var(--accent-soft);
+}
+.ribbon-group button[aria-pressed='true'],
+.ribbon-group button[aria-expanded='true'] {
+	border-color: color-mix(in srgb, var(--xl) 45%, transparent);
+	background: color-mix(in srgb, var(--xl) 20%, transparent);
+}
+.ribbon-group button:active:not(:disabled) {
+	background: color-mix(in srgb, var(--xl) 28%, transparent);
+}
+.ribbon-group button:focus-visible {
+	outline: 2px solid var(--xl);
+	outline-offset: -2px;
+}
+.ribbon-group button:disabled,
+.ribbon-group input:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.ribbon-group button.ribbon-small {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 4px;
+	height: 24px;
+	padding: 0 3px;
+}
+.ribbon-group button.ribbon-small.ribbon-labelled {
+	justify-content: flex-start;
+	padding: 0 6px 0 4px;
+}
+.ribbon-group button.ribbon-large {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: flex-start;
+	gap: 2px;
+	width: auto;
+	min-width: 48px;
+	height: 76px;
+	padding: 3px 3px 2px;
+	font-size: 11px;
+	line-height: 1.15;
+	white-space: normal;
+	text-align: center;
+}
+.ribbon-large > .ribbon-icon:last-child:not(:first-child) {
+	margin-top: auto;
+}
+.ribbon-large > span,
+.ribbon-caption {
+	/* Two balanced lines (see ribbon/caption.ts); the button grows to the widest. */
+	white-space: pre;
+}
+.ribbon-icon {
+	flex: none;
+}
+.ribbon-icon[data-icon$='-caret'],
+.ribbon-icon[data-icon='caret'] {
+	opacity: 0.8;
+}
+
+/* Split buttons: a main half and a caret that opens a menu or the colour grid. */
+.ribbon-split {
+	display: inline-flex;
+	align-items: stretch;
+}
+.ribbon-split.ribbon-split-large {
+	flex-direction: column;
+}
+.ribbon-group .ribbon-split > button:first-child {
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+.ribbon-group .ribbon-split > .ribbon-caret {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+}
+/* WCAG 2.5.8: the caret is a 24px target. Its face stays 14px wide, as in Excel; the 10px after
+   it is a clear right border no state paints, so the hit area grows without the button looking
+   any different. */
+.ribbon-group .ribbon-split:not(.ribbon-split-large) > .ribbon-caret {
+	/* As tall as its small main half, so a stack of splits keeps the 24px rows of the others. */
+	height: 24px;
+	width: 24px;
+	min-width: 24px;
+	border-right: 10px solid transparent;
+	background-clip: padding-box;
+}
+.ribbon-group
+	.ribbon-split:not(.ribbon-split-large)
+	> .ribbon-caret:is(:hover, :active, [aria-expanded='true']) {
+	border-right-color: transparent;
+	background-clip: padding-box;
+	box-shadow: inset -1px 0 var(--line);
+}
+/* The icon half and the caption half share the large button's 76px; the caption half holds two
+   caption lines over the caret, as Excel's "Add Chart Element" does. */
+.ribbon-group .ribbon-split-large > button:first-child {
+	height: 37px;
+	border-radius: 4px 4px 0 0;
+}
+.ribbon-group .ribbon-split-large > .ribbon-caret {
+	width: auto;
+	height: 39px;
+	padding: 0 3px 1px;
+	border-radius: 0 0 4px 4px;
+	font-size: 11px;
+	line-height: 1.15;
+	flex-direction: column;
+	justify-content: flex-start;
+	gap: 0;
+}
+.ribbon-color {
+	position: relative;
+}
+.ribbon-group button.ribbon-color::after {
+	position: absolute;
+	right: 4px;
+	bottom: 2px;
+	left: 4px;
+	height: 3px;
+	background: var(--bar, transparent);
+	outline: 1px solid var(--line);
+	content: '';
+}
+
+/* Editable combo boxes (font name and size) and plain selects. */
+.ribbon-labelled-select {
+	display: grid;
+	grid-template-columns: 1fr 58px;
+	align-items: center;
+	gap: 4px;
+	white-space: nowrap;
+}
+
+.ribbon-combo {
+	display: inline-flex;
+	align-items: stretch;
+	height: 24px;
+	border: 1px solid var(--control-line);
+	border-radius: 3px;
+	background: var(--surface);
+}
+.ribbon-combo:focus-within {
+	border-color: var(--xl);
+	outline: 1px solid var(--xl);
+}
+.ribbon-combo input {
+	flex: 1;
+	min-width: 0;
+	padding: 0 6px;
+	border: 0;
+	background: transparent;
+	color: var(--ink);
+	font: var(--office-font-size-sm, 12px)/var(--office-line-height, 1.4)
+		var(--xve-font, var(--office-font, system-ui, sans-serif));
+	outline: none;
+}
+.ribbon-group .ribbon-combo .ribbon-caret {
+	width: 18px;
+	min-width: 18px;
+	height: 100%;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+}
+
+/* Plain drop-downs (Number Format) and gallery previews. */
+.ribbon-group select.ribbon-select {
+	height: 24px;
+	padding: 0 6px;
+	border: 1px solid var(--control-line);
+	border-radius: 3px;
+	background: var(--surface);
+	color: var(--ink);
+	font: var(--office-font-size-sm, 12px)/var(--office-line-height, 1.4)
+		var(--xve-font, var(--office-font, system-ui, sans-serif));
+	text-overflow: ellipsis;
+}
+.ribbon-group select.ribbon-select:focus-visible {
+	outline: 2px solid var(--xl);
+	outline-offset: -1px;
+}
+.ribbon-gallery-preview {
+	display: block;
+	height: 36px;
+	margin-bottom: 3px;
+	border: 1px solid var(--line);
+	border-radius: 2px;
+	background: #fff;
+	color: #1f1f1f;
+	font-size: 11px;
+	line-height: 36px;
+	text-align: center;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+.ribbon-gallery-preview > svg {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* Dialog launcher: the corner arrow of a group. */
+.ribbon-group button.ribbon-launcher {
+	position: absolute;
+	right: 2px;
+	bottom: 0;
+	z-index: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	min-width: 14px;
+	height: 14px;
+	padding: 0;
+	color: var(--muted);
+}
+
+/* Collapsed groups: a narrow ribbon folds its rightmost groups into one dropdown each. An
+   unfolded group keeps its button, hidden by a rule that must outrank `button.ribbon-large`. */
+.ribbon-group:not([data-collapsed]) > .ribbon-overflow-button {
+	display: none;
+}
+.ribbon-group[data-collapsed] {
+	padding-right: 4px;
+}
+.ribbon-group[data-collapsed] > :not(.ribbon-overflow-button) {
+	display: none !important;
+}
+.ribbon-group[data-collapsed] > button.ribbon-overflow-button {
+	display: flex;
+}
+.ribbon-group[data-collapsed]::after {
+	display: none;
+}
+.ribbon-overflow-panel .ribbon-group {
+	min-height: 84px;
+	padding-right: 2px;
+	border: 0;
+}
+
+/* KeyTips */
+.xve-keytip {
+	position: absolute;
+	bottom: -2px;
+	left: 50%;
+	z-index: 70;
+	min-width: 16px;
+	padding: 1px 4px;
+	border: 1px solid var(--line);
+	border-radius: 3px;
+	background: var(--office-keytip-background, #fff);
+	color: var(--office-keytip-foreground, #1f1f1f);
+	font: 600 var(--office-font-size-xs, 11px)/var(--office-line-height, 1.4)
+		var(--xve-font, var(--office-font, system-ui, sans-serif));
+	text-align: center;
+	pointer-events: none;
+	transform: translateX(-50%);
+}
+.xve-keytip-command {
+	position: fixed;
+	bottom: auto;
+}
+
+/* Command icon accents inherit the common semantic palette. */
+:host {
+	--ribbon-accent-blue: var(--office-info, #2b7cd3);
+	--ribbon-accent-green: var(--office-accent, #2f9e5f);
+	--ribbon-accent-red: var(--office-danger, #d13438);
+	--ribbon-accent-orange: var(--office-warning, #d9822b);
+}
+.ribbon-icon[data-accent='blue'] {
+	color: var(--ribbon-accent-blue);
+}
+.ribbon-icon[data-accent='green'] {
+	color: var(--ribbon-accent-green);
+}
+.ribbon-icon[data-accent='red'] {
+	color: var(--ribbon-accent-red);
+}
+.ribbon-icon[data-accent='orange'] {
+	color: var(--ribbon-accent-orange);
+}
+
+/* Forced colours: selected, current and pressed states keep a system highlight. */
+@media (forced-colors: active) {
+	.ribbon-group button[aria-pressed='true'] {
+		forced-color-adjust: none;
+		border-color: Highlight;
+		background: Highlight;
+		color: HighlightText;
+	}
+}

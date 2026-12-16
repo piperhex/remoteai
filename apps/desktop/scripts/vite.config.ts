@@ -2,13 +2,15 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { workspaceI18nAlias } from './workspaceI18nAlias';
 import { notesPlugin } from '../../../shared/notes/notesPlugin';
+import { workbookPlugin } from '../../../shared/workbooks/workbookPlugin';
 import { imageEditorPlugin } from '../../../shared/chat/imageEditorPlugin';
 import { fontSizePlugin } from '../../../shared/appearance/fontSizePlugin';
 import { pdfAssetsPlugin } from '../../../shared/file-preview/pdfAssetsPlugin';
 import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAssetsPlugin';
 
 export default defineConfig({
-  plugins: [react(), notesPlugin(), imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
+  plugins: [react(), notesPlugin(), workbookPlugin(new URL('../../../packages/xlsx-viewer/', import.meta.url)),
+    imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,
   resolve: { alias: [workspaceI18nAlias], dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs'] },

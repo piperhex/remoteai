@@ -1,0 +1,2 @@
+* text=auto eol=lf
+upstream/** text eol=lf linguist-vendored

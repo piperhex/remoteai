@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test:chat:e2e": "node ../../scripts/test-playwright.mjs --config scripts/playwright.chat.config.ts",
+    "test:workbooks": "node ../../scripts/test-playwright.mjs --config scripts/playwright.workbooks.config.ts",
     "test:cli-gui:e2e": "node ../../scripts/test-playwright.mjs --config scripts/playwright.cli-gui.config.ts",
     "test:chat:android": "node e2e/android-chat-regression.mjs",
     "test:chat:android:background": "node e2e/android-background-chat.mjs",
@@ -47,7 +48,7 @@
     "@noble/curves": "^1.9.7",
     "@noble/hashes": "^1.8.0",
     "@reduxjs/toolkit": "^2.8.2",
-    "@remoteai/i18n": "0.1.115",
+    "@remoteai/i18n": "0.1.119",
     "@remoteai/mind-elixir": "https://github.com/piperhex/remoteai-mindmap/releases/download/mindmap-v6.5.1/remoteai-mind-elixir-6.5.1.tgz",
     "@tauri-apps/api": "^2.8.0",
     "@tauri-apps/plugin-dialog": "^2.4.0",
@@ -84,6 +85,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "vditor": "4.0.1",
+    "xlsx-viewer": "2.3.1",
     "zmodem.js": "^0.1.10"
   },
   "devDependencies": {

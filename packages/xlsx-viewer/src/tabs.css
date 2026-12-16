@@ -1,0 +1,22 @@
+.head[part="head"] { background: #217346; border: 0; min-height: 31px; flex-wrap: nowrap; }
+.head[part="head"]::after { content: none; }
+.head .file { padding-inline: 18px; font-weight: 500; }
+.head :is(.file, .collapse, [role="tab"]) { background: transparent; color: #fff; }
+.head :is(.file, .collapse, [role="tab"]):hover { background: #185c37; color: #fff; }
+.head [role="tab"] { padding-inline: 15px; }
+.head [role="tab"][aria-selected="true"] { background: var(--chrome, #f3f3f3); color: var(--office-accent-ink); }
+.head [role="tab"][aria-selected="true"]::after { display: none; }
+.head :is(.file, .collapse, [role="tab"]):focus-visible { outline-color: #fff; }
+.head slot[name=actions] { margin-inline-start: auto; }
+.head .collapse { margin-inline-start: 4px; }
+::slotted(.tab-scroll-more) { color: white; }
+@media (max-width: 900px) {
+  .head :is(.file, [role="tab"]) { padding-inline: 10px; }
+}
+@media (pointer: coarse) {
+  .head :is(.file, .collapse, [role="tab"]) { min-height: 42px; }
+}
+@media (max-width: 520px) {
+  .head .collapse { margin: 0; }
+  .head :is(.file, [role="tab"]) { padding-inline: 9px; }
+}

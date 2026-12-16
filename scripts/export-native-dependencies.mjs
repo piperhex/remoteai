@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
+import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const destination = path.resolve(process.argv[2] ?? path.join(root, 'apps/native'));
@@ -107,10 +108,11 @@ writeJson(path.join(vendor, 'package.json'), {
   devDependencies: Object.fromEntries(Object.entries(shared.devDependencies)
     .filter(([name]) => name.startsWith('@types/'))),
 });
+const workbookEditor = await exportEditor(vendor, files);
 writeJson(path.join(vendor, 'source-lock.json'), {
   repository: 'https://github.com/piperhex/remoteai.git', revision: git(['rev-parse', 'HEAD']),
   sharedSource: { repository: 'https://github.com/piperhex/remoteai-shared.git',
-    revision: git(['rev-parse', 'HEAD'], path.join(root, 'shared')) }, i18n, files,
+    revision: git(['rev-parse', 'HEAD'], path.join(root, 'shared')) }, i18n, workbookEditor, files,
 });
 for (const relative of Object.keys(previous)) {
   const target = path.resolve(vendor, relative);

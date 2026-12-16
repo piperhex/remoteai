@@ -1,0 +1,81 @@
+/* VBA MsgBox on top of the message dialog's sheet: icon beside the prompt, buttons in a row. */
+.message-row {
+	display: flex;
+	align-items: flex-start;
+	gap: var(--office-space-3);
+}
+.message-row.end {
+	justify-content: flex-end;
+	text-align: end;
+}
+.message-row .message {
+	flex: 1 1 auto;
+	min-width: 0;
+	max-height: 50vh;
+}
+.msgbox-icon {
+	flex: none;
+	width: 32px;
+	height: 32px;
+}
+.msgbox-icon .disc {
+	stroke: none;
+}
+.msgbox-icon .mark {
+	fill: none;
+	stroke-width: 3;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.icon-critical .disc {
+	fill: var(--office-danger);
+}
+.icon-critical .mark {
+	stroke: var(--office-danger-foreground);
+}
+.icon-question .disc,
+.icon-information .disc {
+	fill: var(--office-accent);
+}
+.icon-question .mark,
+.icon-information .mark {
+	stroke: var(--office-accent-foreground);
+}
+.icon-question .dot,
+.icon-information .dot {
+	fill: var(--office-accent-foreground);
+}
+.icon-exclamation .disc {
+	fill: var(--office-warning);
+}
+.icon-exclamation .mark {
+	stroke: var(--office-foreground);
+}
+.icon-exclamation .dot {
+	fill: var(--office-foreground);
+}
+.actions {
+	justify-content: flex-end;
+}
+/* The default button is outlined, as the Windows message box draws it, not filled. */
+button.default {
+	border-color: var(--office-accent);
+	box-shadow: inset 0 0 0 1px var(--office-accent);
+}
+@media (forced-colors: active) {
+	button.default {
+		border-color: Highlight;
+		box-shadow: inset 0 0 0 1px Highlight;
+	}
+	.msgbox-icon .disc {
+		fill: Canvas;
+		stroke: CanvasText;
+		stroke-width: 1.5;
+	}
+	.msgbox-icon .mark {
+		stroke: CanvasText;
+	}
+	.msgbox-icon .dot {
+		fill: CanvasText;
+	}
+}

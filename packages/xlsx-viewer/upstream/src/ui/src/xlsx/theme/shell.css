@@ -1,0 +1,357 @@
+/* Frame, title bar and status bar. Mirrors docx-viewer's chrome (styles/base.css,
+   chrome-titlebar.css, status-dialogs.css) with --xve-* tokens. */
+:host {
+	--xl: var(--xve-primary, var(--office-accent));
+	--xl-strong: color-mix(in srgb, var(--xve-primary, var(--office-accent)) 70%, #000);
+	--xl-soft: color-mix(in srgb, var(--xve-primary, var(--office-accent)) 12%, transparent);
+	--accent-soft: var(--xl-soft);
+	--ink: var(--xve-foreground, var(--office-foreground));
+	--muted: var(--xve-muted-foreground, var(--office-muted-foreground));
+	--line: var(--xve-border, var(--office-border));
+	/* Form control boundaries (combo boxes, fields): 3:1 against the chrome. */
+	--control-line: var(--xlsx-theme-input);
+	--surface: var(--xve-card, var(--office-surface));
+	--chrome: var(--xve-background, var(--office-background));
+	display: block;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+	color: var(--ink);
+	font: var(--office-font-size, 13px)/var(--office-line-height, 1.4)
+		var(--xve-font, var(--office-font, system-ui, sans-serif));
+}
+.xve-frame {
+	position: relative;
+	display: flex;
+	box-sizing: border-box;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+	min-width: 0;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--surface);
+}
+:focus-visible {
+	outline: 2px solid var(--xve-ring, var(--office-ring));
+	outline-offset: 1px;
+}
+[hidden],
+[data-xve-hidden] {
+	display: none !important;
+}
+.xve-icon {
+	flex: none;
+}
+.xve-icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 28px;
+	height: 28px;
+	padding: 0 6px;
+	border: 0;
+	border-radius: 4px;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.xve-icon-button:hover:not(:disabled),
+.xve-icon-button[aria-pressed='true'] {
+	background: var(--xl-soft);
+}
+.xve-icon-button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+/* Workspace: formula bar, grid and sheet tabs between the ribbon and the status bar. */
+.xve-workspace {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	flex-direction: column;
+	background: var(--xve-sheet-bg, var(--office-paper));
+}
+.xve-formula-row {
+	flex: none;
+	min-width: 0;
+	border-bottom: 1px solid var(--line);
+	background: var(--surface);
+}
+.xve-grid-host {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+	overflow: hidden;
+	background: var(--xve-sheet-bg, var(--office-paper));
+	color-scheme: light;
+}
+.xve-grid-host > * {
+	flex: 1;
+	min-width: 0;
+}
+.xve-tabs-row {
+	flex: none;
+	min-width: 0;
+	border-top: 1px solid var(--line);
+	background: var(--chrome);
+}
+.xve-comments-pane,
+.xve-pivot-pane,
+.xve-selection-pane,
+.xve-a11y-pane {
+	flex: none;
+	width: 230px;
+	max-width: 40%;
+	overflow: auto;
+	box-sizing: border-box;
+	padding: 10px;
+	border-left: 1px solid var(--line);
+	background: var(--surface);
+}
+.xve-comments-pane,
+.xve-a11y-pane {
+	width: 300px;
+}
+.xve-a11y-pane header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.xve-a11y-pane h2 {
+	margin: 0;
+	font-size: 14px;
+}
+.xve-a11y-pane h3 {
+	margin: 12px 0 4px;
+	font-size: 13px;
+}
+.xve-a11y-list {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+.xve-a11y-list li {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 2px;
+	padding-block: 2px;
+}
+.xve-a11y-list li > button:first-child {
+	text-align: start;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 0;
+	padding: 4px;
+}
+.xve-a11y-list li > button:first-child:hover {
+	background: var(--xl-soft);
+}
+.xve-a11y-list li > button:not(:first-child) {
+	align-self: flex-start;
+	margin-inline-start: 4px;
+}
+.xve-pivot-pane {
+	width: 280px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+.xve-pivot-pane[hidden] {
+	display: none;
+}
+.xve-pivot-pane header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.xve-pivot-pane h2 {
+	margin: 0;
+	font-size: 14px;
+}
+.xve-pivot-pane h3 {
+	margin: 0 0 2px;
+	font-size: 12px;
+}
+.xve-pivot-pane-note {
+	margin: 0;
+	padding: 4px 6px;
+	border-left: 3px solid var(--line);
+	font-size: 12px;
+}
+.xve-pivot-pane-fields {
+	margin: 0;
+	padding: 4px;
+	max-height: 200px;
+	overflow: auto;
+	list-style: none;
+	border: 1px solid var(--line);
+}
+.xve-pivot-pane-field label {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+.xve-pivot-pane-areas {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+.xve-pivot-pane-area ul {
+	margin: 0;
+	padding: 2px;
+	min-height: 48px;
+	list-style: none;
+	border: 1px solid var(--line);
+}
+.xve-pivot-pane-over {
+	outline: 2px dashed var(--accent, currentColor);
+}
+.xve-pivot-pane-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 2px 4px;
+	cursor: grab;
+}
+.xve-pivot-pane-item:focus-visible {
+	outline: 2px solid var(--accent, currentColor);
+	outline-offset: -2px;
+}
+.xve-pivot-pane-item-menu {
+	cursor: pointer;
+}
+.xve-pivot-pane-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.xve-pivot-pane-live {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
+	white-space: nowrap;
+}
+.xve-comments-pane header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+.xve-comments-pane h2 {
+	margin: 0;
+	font-size: 14px;
+}
+.xve-comments-new {
+	margin-block: 8px;
+}
+.xve-selection-pane header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+.xve-selection-pane h2 {
+	margin: 0;
+	font-size: 1em;
+}
+.xve-selection-pane ul {
+	margin: 8px 0 0;
+	padding: 0;
+	list-style: none;
+}
+.xve-selection-pane li {
+	display: flex;
+	flex-wrap: wrap;
+}
+.xve-selection-pane li > ul {
+	flex: 1 0 100%;
+	margin: 0;
+	padding-inline-start: 16px;
+}
+.xve-selection-pane li > button {
+	flex: 1 1 0;
+	min-width: 0;
+	text-align: start;
+	font: inherit;
+	color: inherit;
+	background: transparent;
+	border: 0;
+	padding: 6px;
+}
+.xve-selection-pane li > .xve-selection-visibility {
+	flex: none;
+	width: 32px;
+	text-align: center;
+}
+.xve-selection-pane li > button:hover:not(:disabled),
+.xve-selection-pane li > button[aria-pressed='true'] {
+	background: var(--xl-soft);
+}
+.xve-empty {
+	position: absolute;
+	z-index: 5;
+	inset: 0;
+	display: grid;
+	place-items: center;
+	color: var(--muted);
+	background: var(--chrome);
+}
+:host([show-formula-bar='false']) .xve-formula-row,
+:host([show-toolbar='false']) .xve-ribbon {
+	display: none;
+}
+
+/* Title bar: drawn by the shared office-ui-title-bar; the mark, background and borders come from its tokens. */
+.xve-titlebar,
+[part='quick-access-toolbar'] {
+	display: block;
+	flex: none;
+	--office-title-bar-background: var(--chrome);
+	--office-title-bar-foreground: var(--ink);
+	--office-title-bar-border: var(--line);
+	--office-title-bar-mark-background: var(--xl);
+	--office-title-bar-mark-foreground: var(
+		--xve-primary-foreground,
+		var(--office-accent-foreground)
+	);
+}
+
+/* Status bar: drawn by the shared office-ui-status-bar; this places it and styles the slotted stats. */
+.xve-status {
+	display: block;
+	flex: none;
+	min-width: 0;
+	border-top: 1px solid var(--line);
+}
+.xve-status-stats {
+	margin-inline-end: 10px;
+	min-width: 0;
+	overflow: hidden;
+	color: var(--ink);
+	font-size: 11px;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+/* Forced colours: selected, current and pressed states keep a system highlight. */
+@media (forced-colors: active) {
+	.xve-icon-button[aria-pressed='true'],
+	.xve-selection-pane li > button[aria-pressed='true'] {
+		forced-color-adjust: none;
+		border-color: Highlight;
+		background: Highlight;
+		color: HighlightText;
+	}
+}

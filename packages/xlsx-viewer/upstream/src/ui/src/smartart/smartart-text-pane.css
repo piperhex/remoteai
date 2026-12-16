@@ -1,0 +1,180 @@
+:host {
+	display: flex;
+	flex-direction: column;
+	min-width: calc(var(--office-space-6) * 8);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius);
+	background: var(--office-background);
+	color: var(--office-foreground);
+	font-family: var(--office-font);
+	font-size: var(--office-font-size);
+	box-shadow: var(--office-shadow);
+}
+[hidden] {
+	display: none !important;
+}
+.header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--office-space-2);
+	padding: var(--office-space-1) var(--office-space-2);
+	border-bottom: var(--office-border-width) solid var(--office-border);
+	background: var(--office-surface);
+}
+.title {
+	font-weight: var(--office-font-weight-bold);
+}
+.close {
+	min-width: var(--office-control-height-xs);
+	min-height: var(--office-control-height-xs);
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.close:hover {
+	background: var(--office-surface);
+}
+.close:focus-visible,
+.append:focus-visible,
+.tool:focus-visible,
+input:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(var(--office-focus-width) * -1);
+}
+.outline {
+	margin: 0;
+	padding: var(--office-space-2);
+	list-style: none;
+	overflow-y: auto;
+	max-height: calc(var(--office-space-6) * 10);
+}
+.line {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: var(--office-space-2);
+	padding-inline-start: calc(var(--level, 0) * var(--office-space-5));
+}
+.bullet {
+	flex: none;
+	width: calc(var(--office-space-1) * 1.5);
+	height: calc(var(--office-space-1) * 1.5);
+	border-radius: var(--office-radius-full);
+	background: var(--office-foreground);
+}
+input {
+	flex: 1;
+	min-width: 0;
+	min-height: var(--office-control-height-xs);
+	padding: 0 var(--office-space-1);
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+}
+input:hover {
+	border-color: var(--office-border);
+}
+.line[aria-selected='true'] input {
+	background: var(--office-selected);
+}
+input::placeholder {
+	color: var(--office-muted-foreground);
+}
+.empty {
+	margin: 0;
+	padding: var(--office-space-3);
+	color: var(--office-muted-foreground);
+}
+.marker {
+	flex: none;
+	min-width: var(--office-space-3);
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-xs);
+	text-align: center;
+}
+.append,
+.tool {
+	min-height: var(--office-control-height-xs);
+	padding: 0 var(--office-space-1);
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.append {
+	margin-inline-start: auto;
+	border-color: var(--office-border);
+}
+.append:hover:not(:disabled),
+.tool:hover:not(:disabled) {
+	background: var(--office-background);
+	border-color: var(--office-border);
+}
+.append:disabled,
+.tool:disabled,
+input:disabled {
+	opacity: 0.45;
+	cursor: not-allowed;
+}
+.tools,
+.styles {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--office-space-1);
+}
+.styles {
+	flex-basis: 100%;
+	padding-inline-start: var(--office-space-5);
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-xs);
+}
+.swatch {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--office-space-1);
+}
+.swatch input {
+	flex: none;
+	width: var(--office-space-5);
+	min-height: 0;
+	height: var(--office-space-4);
+	padding: 0;
+	border-color: var(--office-border);
+	cursor: pointer;
+}
+.toggle.bold {
+	font-weight: var(--office-font-weight-bold);
+}
+.toggle.italic {
+	font-style: italic;
+}
+.toggle[aria-pressed='true'] {
+	border-color: var(--office-accent);
+	background: var(--office-selected);
+}
+.note {
+	margin: 0;
+	padding: 0 var(--office-space-2) var(--office-space-2);
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-xs);
+}
+
+/* Forced colours: selected, current and pressed states keep a system highlight. */
+@media (forced-colors: active) {
+	.line[aria-selected='true'] input,
+	.toggle[aria-pressed='true'] {
+		forced-color-adjust: none;
+		border-color: Highlight;
+		background: Highlight;
+		color: HighlightText;
+	}
+}

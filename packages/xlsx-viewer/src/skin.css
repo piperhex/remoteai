@@ -1,0 +1,69 @@
+/* The app owns the workbook title, save acknowledgement and file operations. */
+.xve-frame > .xve-titlebar, .xve-frame > [part~="title-bar"], .xve-frame > .xve-quick-access { display: none; }
+.xve-frame {
+  --office-font-size: calc(13px * var(--book-scale, 1));
+  --office-ribbon-tab-height: max(30px, 2.25em);
+  --office-font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+}
+.xve-frame .xve-ribbon { background: var(--chrome); }
+.xve-ribbon .xve-ribbon-actions {
+  --office-foreground: #fff;
+  --office-muted-foreground: #fff;
+  --office-background: #217346;
+  --office-field-border: #ffffff99;
+  --office-surface: #185c37;
+  --office-selected: #174f31;
+}
+.xve-ribbon-actions::part(mode-select) {
+  background: #217346; color: #fff; border-color: #ffffff99;
+}
+.xve-ribbon-actions::part(mode-select):hover { background: #185c37; }
+.xve-ribbon .tab-scroll-more {
+  background: #217346; color: #fff; border: none; border-radius: 0;
+  font-weight: 600; margin: 0;
+}
+.xve-ribbon .tab-scroll-more:hover { background: #185c37; }
+.xve-frame .xfb-input:focus-within, .xve-frame .xfb-namebox:focus-within { outline-color: #158044; }
+.xve-ribbon .ribbon-panel { padding-inline: 6px; }
+.xve-ribbon .ribbon-group::after { font-size: max(10px, .85em); }
+.xve-frame .xfb { padding: 4px 6px; gap: 2px; }
+.xve-frame .xfb-cancel, .xve-frame .xfb-enter { display: flex; }
+.xfb:not(.xfb-editing) :is(.xfb-cancel, .xfb-enter) { color: var(--muted); opacity: .56; pointer-events: none; }
+.xfb-editing .xfb-cancel { color: #c83e36; }
+.xfb-editing .xfb-enter { color: #158044; }
+.xve-frame .xfb-fx i { font-size: 1.15em; font-weight: 600; }
+.xve-frame .xfb-input, .xve-frame .xfb-namebox { background: var(--surface); border-color: var(--line); }
+.xve-frame .xfb:not(.xfb-expanded) .xfb-input,
+.xve-frame .xfb-name { min-height: 1.65em; }
+.xve-frame .xg-assist { max-width: min(400px, calc(100vw - 8px)); }
+.xve-frame .xg-assist-desc { line-height: 1.45; }
+.xve-frame .xg-assist-option[aria-selected="true"] { color: #fff; background: #217346; }
+[data-dialog="insert-function"] :is(.xve-syntax, .xve-note, .xve-field-label) { margin: 0; overflow-wrap: anywhere; }
+[data-dialog="insert-function"] .xve-row { align-items: flex-end; }
+[data-dialog="insert-function"] .xve-row .xve-btn { flex: 0 0 auto; }
+[data-dialog="insert-function"] .xve-option[aria-selected="true"] { color: white; background: #217346; }
+@media (pointer: coarse) {
+  [data-dialog="insert-function"] .xve-listbox { max-height: min(24dvh, 180px); min-height: 80px; }
+  [data-dialog="insert-function"] :is(.xve-btn, .xve-input) { min-height: 38px; font-size: 16px; }
+  [data-dialog="insert-function"] .xve-option { padding-block: 8px; }
+}
+.xve-frame .xst-tab.xst-active { color: var(--office-accent-ink); font-weight: 600; }
+:host([phone]) .xve-frame .xve-ribbon-actions { display: none; }
+:host([phone]) .xve-frame .xfb-namebox { width: 72px; min-width: 62px; }
+:host([phone]) .xfb-actions { margin-left: 0; padding-inline: 0; }
+:host([phone]) .xfb-btn, :host([phone]) .xfb-name-toggle { min-width: 32px; width: 32px; }
+:host([phone]) .xfb-name-toggle { min-width: 24px; width: 24px; }
+:host([phone]) .xfb:not(.xfb-editing) :is(.xfb-cancel, .xfb-enter) { display: none; }
+:host([phone]) .xfb-input .xg-field-input, :host([phone]) .xfb-input .xg-field-backdrop {
+  font-size: 16px; line-height: 24px; padding: 8px 5px;
+}
+:host([phone]) .xfb .xfb-input { min-height: 40px; }
+:host([phone]) .xg-handle::before { content: ""; position: absolute; inset: -8px; touch-action: none; }
+:host([phone]) .xg-handle { touch-action: none; }
+:host([phone]) .xg-assist-option { padding: 9px; }
+:host([phone]) .xg-assist-list { max-height: min(180px, 28vh); }
+:host([phone]) .xg-assist-tip { overflow-wrap: anywhere; white-space: normal; }
+.xve-frame:has(.xfb-editing .xg-formula) .xg-view { touch-action: none; }
+@media (max-width: 750px) {
+  .xve-frame .xve-ribbon-actions { display: none; }
+}

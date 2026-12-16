@@ -1,0 +1,65 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { buildEditor } from './build.mjs';
+import { fixture } from './browser-fixture.mjs';
+
+const source = await buildEditor();
+test('loads the local script under the desktop CSP and switches languages without resetting cells', async t => {
+  const { browser, page, frame, errors, language } = await fixture({ source, desktop: true });
+  t.after(() => browser.close());
+  const formula = frame.locator('.xfb .xg-field-input');
+  await formula.fill('=SUM(6,7)');
+  await formula.press('Enter');
+  await frame.locator('xlsx-editor').evaluate(editor => editor.select('A1'));
+  await page.context().setOffline(true);
+  const names = new Set();
+  for (const code of ['en', 'ru', 'ja', 'zh']) {
+    await language(code);
+    await frame.locator('html[lang^="' + code + '"]').waitFor({ timeout: 5000 });
+    names.add(await frame.locator('.title .more').getAttribute('aria-label'));
+    const home = await frame.locator('.xve-ribbon [role=tab]').first().textContent();
+    assert.equal(home.trim(), code === 'zh' ? '开始' : 'Home');
+    assert.equal(await frame.locator('.xst-add').getAttribute('title'), code === 'zh' ? '新建工作表' : 'New sheet');
+    assert.equal(await frame.locator('.xfb-fx').getAttribute('aria-label'),
+      code === 'zh' ? '插入函数' : 'Insert Function');
+    assert.equal(await formula.inputValue(), '=SUM(6,7)');
+  }
+  assert.equal(names.size, 4);
+  assert.deepEqual(errors, []);
+});
+
+for (const [width, height] of [[1550, 780], [850, 650], [390, 780]]) {
+  test(`offline editor at ${width}px`, async t => {
+    const { browser, page, frame, errors } = await fixture({ width, height, phone: width < 500, source });
+    t.after(() => browser.close());
+    const book = frame.locator('xlsx-editor');
+    const formula = frame.locator('.xfb .xg-field-input');
+    const screenshot = async state => {
+      if (process.env.XLSX_SCREENSHOTS) {
+        await page.screenshot({ path: `${process.env.XLSX_SCREENSHOTS}/package-${width}-${state}.png` });
+      }
+    };
+    await screenshot('blank');
+    await formula.fill('=SU');
+    await frame.locator('.xg-assist-option[data-name=SUM]').waitFor({ timeout: 4000 });
+    await screenshot('suggest');
+    const draft = () => page.evaluate(() => window.messages.findLast(event => event.type === 'draft')?.editing);
+    assert.equal(await draft(), true);
+    await frame.locator('.xfb-cancel').click();
+    await page.waitForFunction(() => window.messages.findLast(event => event.type === 'draft')?.editing === false);
+    assert.equal(await formula.inputValue(), '');
+    if (width > 900) {
+      const mode = frame.locator('.xve-ribbon-actions .mode-select');
+      assert.deepEqual(await mode.evaluate(control => {
+        const style = getComputedStyle(control);
+        return [style.color, style.backgroundColor];
+      }), ['rgb(255, 255, 255)', 'rgb(33, 115, 70)']);
+    }
+    await formula.fill('=SUM(2,3)');
+    await formula.press('Enter');
+    await book.evaluate(editor => editor.select('A1'));
+    assert.equal(await formula.inputValue(), '=SUM(2,3)');
+    await screenshot('calculated');
+    assert.deepEqual(errors, []);
+  });
+}

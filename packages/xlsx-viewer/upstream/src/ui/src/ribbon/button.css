@@ -1,0 +1,182 @@
+:host {
+	display: inline-flex;
+	vertical-align: middle;
+}
+button {
+	box-sizing: border-box;
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--office-space-1-5);
+	min-width: var(--office-target-size);
+	min-height: var(--office-target-size);
+	padding: 0 var(--office-space-2);
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: var(--office-foreground);
+	font: inherit;
+	font-size: var(--office-font-size-sm);
+	cursor: pointer;
+	white-space: nowrap;
+}
+:host([variant='stacked']) button {
+	flex-direction: column;
+	padding: var(--office-space-1) var(--office-space-2);
+}
+button:hover:not(:disabled) {
+	background: var(--office-surface);
+}
+button:active:not(:disabled) {
+	background: var(--office-selected);
+}
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(var(--office-focus-offset) / 2);
+}
+button[aria-pressed='true'],
+button[aria-expanded='true'] {
+	border-color: var(--office-accent);
+	background: var(--office-surface);
+}
+:host([active]) button {
+	background: var(--office-command-active);
+	color: var(--office-accent-ink);
+}
+button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+img.glyph,
+svg {
+	width: var(--office-icon-size-ml);
+	height: var(--office-icon-size-ml);
+	flex: none;
+	color: var(--office-command-icon-color);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+img.glyph {
+	object-fit: contain;
+}
+svg.glyph:not([data-painted]) {
+	display: none;
+}
+.label[hidden],
+.caret[hidden],
+.badge[hidden] {
+	display: none;
+}
+/* Office trails a menu chevron after the last line of the label. */
+.caret {
+	display: inline-block;
+	width: var(--office-icon-size-xs);
+	height: var(--office-icon-size-xs);
+	margin-inline-start: var(--office-space-0);
+	vertical-align: middle;
+	color: var(--office-muted-foreground);
+}
+.badge {
+	position: absolute;
+	top: 0;
+	inset-inline-end: 0;
+	padding: 0 var(--office-space-0);
+	border-radius: var(--office-radius-full);
+	background: var(--office-accent);
+	color: var(--office-accent-foreground);
+	font-size: var(--office-font-size-3xs);
+}
+
+/* Large ribbon command: a big glyph above a two-line label. */
+:host([size='large']) button {
+	flex-direction: column;
+	justify-content: flex-start;
+	gap: var(--office-space-0);
+	min-width: var(--office-command-large-min-width);
+	max-width: var(--office-command-large-max-width);
+	height: var(--office-command-large-height);
+	padding: var(--office-space-0) var(--office-space-1);
+	border: 0;
+	white-space: normal;
+	text-align: center;
+	line-height: var(--office-line-height-tight);
+}
+:host([size='large']) .glyph {
+	width: var(--office-command-large-icon);
+	height: var(--office-command-large-icon);
+}
+
+/* Small ribbon command: icon and label in one row. */
+:host([size='small']) button {
+	justify-content: flex-start;
+	min-width: 0;
+	height: var(--office-control-height);
+	min-height: var(--office-control-height);
+	padding: 0 var(--office-space-1-5);
+	border: 0;
+	text-align: start;
+}
+:host([size='small']) .glyph {
+	width: var(--office-command-small-icon);
+	height: var(--office-command-small-icon);
+}
+
+/* Tall, label-less tool tiles (pens, erasers). */
+:host([icon-only][tall]) button {
+	min-width: var(--office-command-tall-min-width);
+	height: var(--office-command-tall-height);
+	padding: var(--office-space-1);
+}
+:host([icon-only][tall]) svg.glyph {
+	width: var(--office-command-tall-icon);
+	height: var(--office-command-tall-icon);
+}
+:host([icon-only][tall][active]) button {
+	box-shadow: inset 0 0 0 var(--office-border-width) var(--office-accent);
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+	:host([size='small']) button {
+		min-height: var(--office-target-size-touch);
+	}
+	:host([icon-only]) button {
+		min-width: var(--office-target-size-touch);
+	}
+}
+@media (forced-colors: active) {
+	button {
+		border-color: ButtonText;
+		color: ButtonText;
+		background: ButtonFace;
+	}
+	img.glyph,
+	svg {
+		color: ButtonText;
+	}
+	button:disabled {
+		color: GrayText;
+		border-color: GrayText;
+	}
+	button[aria-pressed='true'],
+	button[aria-expanded='true'],
+	:host([active]) button,
+	:host([icon-only][tall][active]) button {
+		/* No text backplate: it would paint Canvas behind the HighlightText label. */
+		forced-color-adjust: none;
+		border-color: Highlight;
+		background: Highlight;
+		color: HighlightText;
+		box-shadow: none;
+	}
+	button[aria-pressed='true'] svg,
+	button[aria-expanded='true'] svg,
+	:host([active]) button img.glyph,
+	svg {
+		forced-color-adjust: none;
+		color: HighlightText;
+	}
+}

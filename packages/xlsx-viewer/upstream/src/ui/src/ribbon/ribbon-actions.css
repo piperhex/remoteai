@@ -1,0 +1,114 @@
+:host {
+	display: inline-flex;
+	flex: none;
+	align-items: center;
+	gap: var(--office-space-1-5);
+	padding-inline-start: var(--office-space-2);
+	color: var(--office-foreground);
+	font: inherit;
+	font-size: var(--office-font-size);
+}
+[hidden] {
+	display: none !important;
+}
+.glyph {
+	flex: none;
+	width: var(--office-icon-size-md);
+	height: var(--office-icon-size-md);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.glyph:not([data-painted]) {
+	display: none;
+}
+.mode {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	height: var(--office-control-height-md);
+}
+.mode > .glyph {
+	position: absolute;
+	inset-inline-start: var(--office-space-2);
+	pointer-events: none;
+}
+.mode-select {
+	height: var(--office-control-height-md);
+	padding: 0 var(--office-space-1-5) 0 calc(var(--office-space-2) * 2 + var(--office-icon-size-md));
+	border: var(--office-border-width) solid var(--office-field-border);
+	border-radius: var(--office-radius-sm);
+	background: var(--office-background);
+	color: var(--office-foreground);
+	font: inherit;
+	cursor: pointer;
+}
+button {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	gap: var(--office-space-1-5);
+	height: var(--office-control-height-md);
+	padding: 0 var(--office-space-2-5);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-sm);
+	background: transparent;
+	color: var(--office-foreground);
+	font: inherit;
+	white-space: nowrap;
+	cursor: pointer;
+}
+.comments:hover {
+	background: var(--office-surface);
+}
+.comments[aria-pressed='true'] {
+	background: var(--office-selected);
+}
+.badge {
+	min-width: var(--office-space-4);
+	padding: 0 var(--office-space-1);
+	border-radius: var(--office-radius-full);
+	background: var(--office-accent);
+	color: var(--office-accent-foreground);
+	font-size: var(--office-font-size-2xs);
+	line-height: var(--office-space-4);
+	text-align: center;
+}
+.share {
+	padding: 0 var(--office-space-3);
+	border-color: var(--office-accent);
+	background: var(--office-accent);
+	color: var(--office-accent-foreground);
+}
+.share:hover,
+.share[aria-pressed='true'] {
+	/* Darkened here rather than read from --office-accent-hover, which resolves where the theme
+	   is installed and so would miss a product's own accent. */
+	filter: brightness(0.88);
+}
+.mode-select:focus-visible,
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: var(--office-focus-offset);
+}
+/* Narrow windows keep the icons and drop the labels, as Office's simplified layout does. */
+@media (max-width: 900px) {
+	.label {
+		display: none;
+	}
+	button {
+		padding: 0 var(--office-space-1-5);
+	}
+}
+
+/* Forced colours: selected, current and pressed states keep a system highlight. */
+@media (forced-colors: active) {
+	.comments[aria-pressed='true'] {
+		forced-color-adjust: none;
+		border-color: Highlight;
+		background: Highlight;
+		color: HighlightText;
+	}
+}

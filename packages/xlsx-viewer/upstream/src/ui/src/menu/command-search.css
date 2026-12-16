@@ -1,0 +1,108 @@
+:host {
+	display: inline-flex;
+	align-items: center;
+	min-width: 0;
+	font-family: var(--office-font);
+}
+.field {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-1-5);
+	width: 100%;
+	min-width: 0;
+	height: var(--office-target-size);
+	padding: 0 var(--office-space-2);
+	box-sizing: border-box;
+	border: var(--office-border-width) solid var(--office-field-border);
+	border-radius: var(--office-radius);
+	color: var(--office-muted-foreground);
+}
+.field:hover,
+.field:focus-within {
+	background: var(--office-background);
+}
+.field:focus-within {
+	border-color: var(--office-field-border-focus);
+	/* A hairline border's new colour never reaches 3:1 against the colour it replaces
+	   (WCAG 1.4.11), so the box carries the shared ring. Inset: the field fills its own box. */
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+input {
+	flex: 1;
+	min-width: 0;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: var(--office-foreground);
+	font: inherit;
+	font-size: var(--office-font-size);
+}
+svg {
+	width: var(--office-icon-size-md);
+	height: var(--office-icon-size-md);
+	flex: none;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+ul {
+	position: fixed;
+	inset: auto;
+	margin: 0;
+	padding: var(--office-space-1);
+	min-width: var(--office-search-popup-min-width);
+	max-height: var(--office-search-popup-max-height);
+	overflow: auto;
+	box-sizing: border-box;
+	list-style: none;
+	background: var(--office-background);
+	color: var(--office-foreground);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--_office-look-menu-radius, var(--office-radius));
+	box-shadow: var(--_office-look-menu-shadow, var(--office-shadow));
+	font-size: var(--office-font-size-sm);
+}
+ul[hidden] {
+	display: none;
+}
+li {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	min-height: var(--office-target-size);
+	padding: var(--office-space-0) var(--office-space-2-5);
+	border-radius: var(--office-radius-sm);
+	cursor: pointer;
+}
+li[data-active] {
+	background: var(--office-surface);
+}
+li[aria-disabled='true'] {
+	cursor: not-allowed;
+	color: var(--office-muted-foreground);
+}
+li small {
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-xs);
+}
+li.empty {
+	cursor: default;
+	color: var(--office-muted-foreground);
+}
+
+@media (forced-colors: active) {
+	.field,
+	ul {
+		border-color: CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+	li[data-active] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+	}
+}

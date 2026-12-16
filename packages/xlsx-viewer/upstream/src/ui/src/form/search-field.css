@@ -1,0 +1,86 @@
+/* Tokens: --office-field-*. */
+:host {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-2);
+	box-sizing: border-box;
+	width: 100%;
+	height: var(--office-field-height-lg);
+	padding: 0 var(--office-space-3);
+	border: var(--office-border-width) solid var(--office-field-border);
+	border-radius: var(--office-field-radius);
+	background: var(--office-field-background);
+	color: var(--office-field-placeholder);
+	font: inherit;
+}
+:host(:focus-within) {
+	border-color: var(--office-field-border-focus);
+	/* A recoloured hairline border is not an indicator: against the border it replaces it stays
+	   under 3:1 (WCAG 1.4.11). The box takes the shared ring, inset so it keeps its footprint. */
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+:host([variant='titlebar']) {
+	height: var(--office-field-height);
+	gap: var(--office-space-1-5);
+	padding-inline: var(--office-space-3-5);
+	border-color: var(--office-field-border);
+	border-radius: var(--office-radius-md);
+	background: var(--office-background);
+}
+:host([variant='titlebar']:focus-within) {
+	border-color: var(--office-field-border-focus);
+	color: var(--office-foreground);
+}
+:host([disabled]) {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+svg {
+	width: var(--office-icon-size-md);
+	height: var(--office-icon-size-md);
+	flex: none;
+}
+:host([variant='titlebar']) svg {
+	width: var(--office-icon-size);
+	height: var(--office-icon-size);
+}
+input {
+	min-width: 0;
+	width: 100%;
+	height: 100%;
+	flex: 1;
+	padding: 0;
+	border: 0;
+	outline: 0;
+	background: transparent;
+	color: var(--office-field-foreground);
+	font: inherit;
+	font-size: var(--office-font-size);
+}
+:host([variant='titlebar']) input {
+	font-size: var(--office-font-size-xs);
+	color: var(--office-foreground);
+}
+input::placeholder {
+	color: var(--office-field-placeholder);
+	opacity: 0.8;
+}
+input::-webkit-search-cancel-button {
+	display: none;
+}
+
+@media (forced-colors: active) {
+	:host {
+		border-color: CanvasText;
+		background: Canvas;
+		color: CanvasText;
+	}
+	:host(:focus-within) {
+		outline: var(--office-focus-width) solid Highlight;
+		outline-offset: var(--office-focus-offset);
+	}
+	input {
+		color: CanvasText;
+	}
+}

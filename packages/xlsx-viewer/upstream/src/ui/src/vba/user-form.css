@@ -1,0 +1,110 @@
+:host {
+	display: contents;
+}
+dialog {
+	position: fixed;
+	inset: 0;
+	z-index: calc(var(--office-z-popover) + 150);
+	width: max-content;
+	min-width: min(14rem, calc(100vw - var(--office-space-6)));
+	max-width: calc(100vw - var(--office-space-6));
+	max-height: var(--office-dialog-max-height);
+	box-sizing: border-box;
+	padding: 0;
+	margin: auto;
+	overflow: hidden;
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-lg);
+	background: var(--office-popover);
+	color: var(--office-popover-foreground);
+	box-shadow: var(--office-shadow-lg);
+	font: var(--office-font-size) / 1.3 var(--office-font);
+}
+dialog[open] {
+	display: flex;
+	flex-direction: column;
+}
+dialog::backdrop {
+	background: var(--office-overlay);
+}
+header {
+	display: flex;
+	gap: var(--office-space-4);
+	align-items: center;
+	justify-content: space-between;
+	padding: var(--office-space-3) var(--office-space-3) var(--office-space-3) var(--office-space-5);
+	border-bottom: var(--office-border-width) solid var(--office-border);
+}
+header div {
+	min-width: 0;
+}
+#kind {
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-sm);
+}
+h2 {
+	margin: 0;
+	font-weight: 600;
+	font-size: var(--office-font-size-lg);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	max-width: min(22rem, 55vw);
+}
+.viewport {
+	overflow: auto;
+}
+.body {
+	position: relative;
+	overflow: hidden;
+}
+.body > * {
+	position: absolute;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+button,
+input {
+	box-sizing: border-box;
+	margin: 0;
+	font: inherit;
+	color: var(--office-foreground);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius-md);
+}
+input[type='text'] {
+	background: var(--office-background);
+	padding-inline: var(--office-space-2);
+}
+label {
+	display: flex;
+	gap: var(--office-space-2);
+	align-items: center;
+}
+input[type='checkbox'] {
+	accent-color: var(--office-accent);
+}
+button {
+	background: var(--office-surface);
+	cursor: pointer;
+}
+button:hover:enabled {
+	background: var(--office-selected);
+}
+.close {
+	flex: none;
+	width: var(--office-control-height-lg);
+	height: var(--office-control-height-lg);
+	font-size: var(--office-font-size-lg);
+	border-color: transparent;
+	background: transparent;
+}
+:disabled,
+[aria-disabled='true'] {
+	opacity: 0.65;
+	cursor: default;
+}
+:is(button, input):focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: var(--office-focus-offset);
+}

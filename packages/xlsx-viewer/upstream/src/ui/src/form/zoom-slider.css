@@ -1,0 +1,71 @@
+:host {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--office-space-0);
+	font-size: var(--office-font-size-xs);
+	color: var(--office-foreground);
+	font-family: var(--office-font);
+}
+button {
+	box-sizing: border-box;
+	display: inline-grid;
+	place-items: center;
+	min-width: var(--office-target-size);
+	min-height: var(--office-target-size);
+	padding: 0;
+	border: var(--office-border-width) solid transparent;
+	border-radius: var(--office-radius);
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-size: var(--office-font-size-lg);
+	line-height: 1;
+	cursor: pointer;
+}
+button:hover:not(:disabled) {
+	background: var(--office-background);
+}
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(var(--office-focus-offset) / 2);
+}
+button:disabled {
+	opacity: 0.5;
+	cursor: not-allowed;
+}
+input {
+	width: var(--office-zoom-slider-width);
+	min-width: var(--office-zoom-slider-min-width);
+	margin: 0 var(--office-space-0);
+}
+output {
+	min-width: var(--office-zoom-value-width);
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+svg {
+	width: var(--office-icon-size-md);
+	height: var(--office-icon-size-md);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+:host(:not([fit])) .fit {
+	display: none;
+}
+
+@media (pointer: coarse), (max-width: 767px) {
+	input {
+		flex: 1;
+	}
+}
+@media (forced-colors: active) {
+	button {
+		color: ButtonText;
+	}
+	button:disabled {
+		color: GrayText;
+	}
+}

@@ -1,0 +1,87 @@
+:host {
+	display: flex;
+	flex-direction: column;
+	gap: var(--office-space-3);
+	font-family: var(--office-font);
+	font-size: var(--office-font-size);
+	color: var(--office-foreground);
+}
+/* Keep the current chart preview and grouping on screen when the catalogue is long. */
+:host([change-only]) office-ui-gallery {
+	max-height: min(45vh, 28rem);
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+@media (min-width: 760px) {
+	:host([change-only]) {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		grid-template-rows: auto auto 1fr;
+		align-items: start;
+	}
+	:host([change-only]) office-ui-gallery {
+		grid-row: 1 / 4;
+		max-height: min(65vh, 32rem);
+	}
+	:host([change-only]) .preview {
+		grid-column: 2;
+		grid-row: 1;
+	}
+	:host([change-only]) .field {
+		grid-column: 2;
+		grid-row: 2;
+	}
+}
+[hidden] {
+	display: none !important;
+}
+.field {
+	display: flex;
+	flex-direction: column;
+	gap: var(--office-space-1);
+}
+.field > span {
+	font-size: var(--office-font-size-sm);
+	color: var(--office-muted-foreground);
+}
+.field small {
+	color: var(--office-muted-foreground);
+	font-size: var(--office-font-size-2xs);
+}
+input,
+select,
+textarea {
+	box-sizing: border-box;
+	width: 100%;
+	min-height: var(--office-control-height-md);
+	padding: var(--office-space-1) var(--office-space-2);
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius);
+	background: var(--office-background);
+	color: inherit;
+	font: inherit;
+}
+textarea {
+	font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+	resize: vertical;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: 0;
+}
+.preview {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	aspect-ratio: 360 / 220;
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius);
+	background: var(--office-background);
+}
+.preview svg {
+	max-width: 100%;
+	height: auto;
+}

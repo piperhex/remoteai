@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable", "ESNext.Disposable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "types": ["react", "react-dom"],
+    "paths": {
+      "#workbook-function": ["./src/insertFunction.ts"],
+      "@christophervr/xlsx-react-viewer": ["./upstream/viewers/xlsx/packages/react/src/index.ts"],
+      "@christophervr/xlsx-core": ["./upstream/viewers/xlsx/packages/core/src/index.ts"],
+      "@christophervr/xlsx-core/load": ["./upstream/viewers/xlsx/packages/core/src/load.ts"],
+      "xlsx-web-component": ["./upstream/viewers/xlsx/packages/web-component/src/index.ts"],
+      "xlsx-bindings/*": ["./upstream/viewers/xlsx/packages/bindings/src/*"],
+      "ooxml-ui/chart-format-locales": ["./upstream/src/ui/src/chart/format-pane-locales/index.ts"],
+      "ooxml-ui": ["./upstream/src/ui/src/index.ts"],
+      "ooxml-ui/*": ["./upstream/src/ui/src/*"],
+      "ooxml-core/xml": ["./upstream/src/core/xml/public.ts"],
+      "ooxml-core/*": ["./upstream/src/core/*"],
+      "#embedded-workbook-chart": ["./upstream/src/core/xlsx/ui/dialogs/embedded-chart-entry.ts"],
+      "#xpath-runtime": ["./upstream/src/core/xml/xpath-runtime.ts"],
+      "#inkml-runtime": ["./upstream/src/core/drawingml/inkml/runtime.ts"],
+      "#list-number-formats": ["./upstream/src/core/docx/numbering-word-formats.ts"]
+    }
+  },
+  "include": ["src", "upstream/src/ui/src/raw.d.ts"]
+}

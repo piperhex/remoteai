@@ -1,0 +1,82 @@
+:host {
+	display: block;
+	min-height: 0;
+	overflow: auto;
+	background: var(--office-background);
+	color: var(--office-foreground);
+	font: var(--office-font-size) / 1.3 var(--office-font);
+}
+:host([hidden]) {
+	display: none !important;
+}
+[role='tree'] {
+	position: relative;
+	padding: var(--office-space-1) 0;
+}
+/* The Tab stop when it is scrolled out of the drawn rows: drawn in its place, out of the flow. */
+.away {
+	position: absolute;
+	inset-inline: 0;
+}
+.item {
+	outline: none;
+}
+.row {
+	display: flex;
+	align-items: center;
+	gap: var(--office-space-1);
+	min-height: var(--office-control-height);
+	padding-inline-end: var(--office-space-2);
+	white-space: nowrap;
+	cursor: default;
+	user-select: none;
+}
+.row:hover {
+	background: var(--office-surface);
+}
+.item[aria-selected='true'] {
+	background: var(--office-selected);
+	box-shadow: inset 3px 0 0 var(--office-accent);
+}
+.item:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+.twisty {
+	display: inline-block;
+	width: 1em;
+	flex: none;
+	color: var(--office-muted-foreground);
+	text-align: center;
+}
+.glyph {
+	flex: none;
+	width: var(--office-icon-size-md);
+	height: var(--office-icon-size-md);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: var(--office-icon-stroke);
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.locked {
+	margin-inline-start: var(--office-space-2);
+	color: var(--office-muted-foreground);
+	font-style: italic;
+}
+@media (pointer: coarse) {
+	.row {
+		min-height: var(--office-target-size-touch);
+	}
+}
+@media (forced-colors: active) {
+	.item[aria-selected='true'] {
+		forced-color-adjust: none;
+		background: Highlight;
+		color: HighlightText;
+		box-shadow: none;
+	}
+	.item:focus-visible {
+		outline-color: CanvasText;
+	}
+}

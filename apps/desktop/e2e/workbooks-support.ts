@@ -1,0 +1,62 @@
+import { expect, type Page } from '@playwright/test';
+import { cloudStorage, enterDiscovery, preferences, startDesktop, startWeb } from './mind-map-support';
+
+export type Mode = 'local' | 'remote' | 'web' | 'phone';
+export const frame = (page: Page) => page.frameLocator('.workbook-editor');
+export const formula = (page: Page) => frame(page).locator('.xfb .xg-field-input');
+export const row = (page: Page) => page.locator('.workbook-row');
+export const book = (page: Page) => frame(page).locator('xlsx-editor');
+
+export async function capture(page: Page, name: string) {
+  await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
+  const folder = process.env.WORKBOOK_SCREENSHOTS || '../../.codex-tmp/workbooks/screenshots';
+  await page.screenshot({ path: folder + '/' + name + '.png', animations: 'disabled' });
+}
+
+export async function start(page: Page, mode: Mode, size = 14, dark = false) {
+  const storage = cloudStorage();
+  await preferences(page, size, dark);
+  if (mode === 'phone') await page.setViewportSize({ width: 393, height: 820 });
+  if (mode === 'web' || mode === 'phone') await startWeb(page, storage);
+  else await startDesktop(page, storage, () => ({}));
+}
+
+export async function visit(page: Page, mode: Mode, name?: string) {
+  if (mode === 'phone' || mode === 'web') {
+    await page.goto('http://127.0.0.1:15925/web/', { waitUntil: 'domcontentloaded' });
+    const nav = mode === 'phone' ? page.getByRole('tab', { name: '发现', exact: true })
+      : page.locator('.desktop-sidebar').getByRole('button', { name: '发现', exact: true });
+    await nav.click();
+  } else await enterDiscovery(page, mode);
+  const open = page.getByRole('button', { name: '表格', exact: true });
+  await open.scrollIntoViewIfNeeded();
+  if (name) await capture(page, name + '-discover');
+  await open.click();
+  await expect(page.locator('.workbook-add')).toBeEnabled({ timeout: 15000 });
+}
+
+export async function ready(page: Page, name: string) {
+  await expect(frame(page).locator('.filename')).toHaveText(name + '.xlsx', { timeout: 20_000 });
+  await expect(formula(page)).toBeVisible();
+  if (process.env.WORKBOOK_PRODUCTION === '1') {
+    const filename = /\/assets\/workbooks\/editor-[a-f\d]{16}\.js$/;
+    await expect(frame(page).locator('script[src]')).toHaveAttribute('src', filename);
+  }
+  const box = await page.locator('.workbook-editor').boundingBox();
+  expect(box!.height).toBeGreaterThan(380);
+}
+
+export async function select(page: Page, address: string) {
+  await book(page).evaluate((node, address) => {
+    (node as HTMLElement & { select(address: string): void }).select(address);
+  }, address);
+}
+
+export async function edit(page: Page, address: string, value: string) {
+  await select(page, address);
+  await formula(page).click();
+  await formula(page).press('Control+a');
+  await page.keyboard.insertText(value);
+  await expect(formula(page)).toHaveValue(value);
+  await formula(page).press('Enter');
+}

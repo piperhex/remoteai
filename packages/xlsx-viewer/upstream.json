@@ -1,0 +1,19 @@
+{
+  "repository": "https://github.com/ChristopherVR/ooxml",
+  "revision": "5c3f4679af5e9db3f513748c191b3885b686f2c5",
+  "versions": {
+    "ooxml-core": "2.20.0",
+    "ooxml-ui": "2.18.0",
+    "xlsx-bindings": "0.1.0",
+    "@christophervr/xlsx-core": "2.1.0",
+    "@christophervr/xlsx-react-viewer": "2.3.1",
+    "xlsx-web-component": "0.1.0",
+    "xlsx-angular-viewer": "2.3.1",
+    "xlsx-solid-viewer": "2.3.1",
+    "xlsx-svelte-viewer": "2.3.1",
+    "xlsx-vanilla-viewer": "2.3.1",
+    "xlsx-vue-viewer": "2.3.1"
+  },
+  "files": 3564,
+  "sha256": "47fb596ce2e19517c705a220f2742038db312610771a253d1f3232da5c18b828"
+}

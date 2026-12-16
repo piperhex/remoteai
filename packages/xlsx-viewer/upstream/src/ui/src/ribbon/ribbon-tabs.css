@@ -1,0 +1,248 @@
+:host {
+	display: block;
+	min-width: 0;
+}
+.head {
+	display: flex;
+	align-items: stretch;
+	min-width: 0;
+	border-bottom: var(--office-border-width) solid var(--office-border);
+}
+.file {
+	flex: none;
+	min-height: var(--office-ribbon-tab-height);
+	margin: 0 var(--office-space-1) 0 0;
+	padding: var(--office-space-1-5) var(--office-space-4);
+	border: 0;
+	border-radius: 0;
+	background: var(--office-accent);
+	color: var(--office-accent-foreground);
+	font: inherit;
+	font-size: var(--office-font-size);
+	cursor: pointer;
+}
+.file:hover {
+	background: var(--office-accent-hover);
+}
+.file[hidden] {
+	display: none;
+}
+[role='tablist'] {
+	display: flex;
+	flex: 0 1 auto;
+	align-items: stretch;
+	min-width: 0;
+	overflow-x: auto;
+	scrollbar-width: none;
+	scroll-snap-type: x proximity;
+	scroll-padding-inline: var(--office-space-4);
+	overscroll-behavior-x: contain;
+	-webkit-overflow-scrolling: touch;
+}
+[role='tablist']::-webkit-scrollbar {
+	display: none;
+}
+[role='tab'] {
+	scroll-snap-align: start;
+	position: relative;
+	flex: none;
+	min-height: var(--office-ribbon-tab-height);
+	padding: var(--office-space-1-5) var(--office-space-3);
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	color: var(--office-muted-foreground);
+	font: inherit;
+	font-size: var(--office-font-size);
+	cursor: pointer;
+}
+[role='tab']:hover {
+	color: var(--office-foreground);
+	background: var(--office-surface);
+}
+/*
+ * When the tabs do not fit (a phone, or a host's add-in tabs) the strip scrolls: the edge with more
+ * tabs fades out and the chevron in the end slot pages through them (ribbon-tab-cue.ts sets the
+ * attributes). A tab under the fade stays focusable; the arrow keys scroll it into view. The fade is
+ * as wide as the chevron (a target); a mask reads only alpha, so its opaque stop is plain black.
+ */
+:host([data-tabs-end]) [role='tablist'] {
+	mask-image: linear-gradient(to right, black calc(100% - var(--office-target-size)), transparent);
+}
+:host([data-tabs-start]) [role='tablist'] {
+	mask-image: linear-gradient(to left, black calc(100% - var(--office-target-size)), transparent);
+}
+:host([data-tabs-start][data-tabs-end]) [role='tablist'] {
+	mask-image: linear-gradient(
+		to right,
+		transparent,
+		black var(--office-target-size),
+		black calc(100% - var(--office-target-size)),
+		transparent
+	);
+}
+[role='tab'][aria-selected='true'] {
+	color: var(--office-accent-ink);
+}
+[role='tab'][aria-selected='true']::after {
+	content: '';
+	position: absolute;
+	inset: auto 0 0;
+	height: var(--office-tab-indicator-width);
+	background: var(--office-accent);
+}
+[role='tab'][data-contextual],
+[role='tab'][data-contextual][aria-selected='true'] {
+	color: var(--office-ribbon-contextual);
+}
+[role='tab'][data-contextual][aria-selected='true']::after {
+	background: var(--office-ribbon-contextual);
+}
+[role='tab']:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+/* The File tab is filled with the accent, and `--office-ring` is a shade of the accent: the ring
+   was drawn in the colour it sat on, so focus showed nothing at all. */
+.file:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring-on-accent);
+	outline-offset: calc(-1 * var(--office-focus-width));
+}
+slot[name='end'] {
+	display: flex;
+	flex: none;
+}
+::slotted(.tab-scroll-more) {
+	flex: none;
+	align-self: center;
+	inline-size: var(--office-target-size);
+	block-size: var(--office-target-size);
+	margin-inline: var(--office-space-1);
+	padding: 0;
+	border: var(--office-border-width) solid var(--office-border);
+	border-radius: var(--office-radius);
+	background: var(--office-background);
+	color: var(--office-foreground);
+	font: inherit;
+	font-size: var(--office-font-size-lg);
+	cursor: pointer;
+}
+::slotted(.tab-scroll-more[hidden]) {
+	display: none;
+}
+::slotted(.tab-scroll-more:focus-visible) {
+	outline: var(--office-focus-width) solid var(--office-ring);
+}
+::slotted([slot='search']) {
+	align-self: center;
+}
+/* The auto start margin keeps the actions, and the collapse button after them, at the right end of
+   the tab row even while the slot is empty. */
+slot[name='actions'] {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: var(--office-space-1);
+	margin-inline: auto var(--office-space-1);
+}
+
+.collapse {
+	flex: none;
+	align-self: center;
+	width: var(--office-target-size);
+	height: var(--office-target-size);
+	margin-inline: 0 var(--office-space-1);
+	padding: 0;
+	border: 0;
+	border-radius: var(--office-radius-sm);
+	background: none;
+	color: var(--office-muted-foreground);
+	cursor: pointer;
+}
+.collapse[hidden] {
+	display: none;
+}
+.collapse:hover {
+	background: var(--office-surface);
+}
+.collapse:focus-visible {
+	outline: var(--office-focus-width) solid var(--office-ring);
+}
+.collapse .glyph {
+	width: var(--office-icon-size);
+	height: var(--office-icon-size);
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.5;
+	transform: rotate(90deg);
+}
+.collapse[aria-pressed='true'] .glyph {
+	transform: rotate(-90deg);
+}
+:host([collapsed][peek]) {
+	position: relative;
+}
+:host([collapsed][peek]) ::slotted([data-ribbon-tab]:not([hidden])) {
+	position: absolute;
+	inset: 100% 0 auto;
+	z-index: 60;
+	border-bottom: var(--office-border-width) solid var(--office-border);
+	background: var(--office-background);
+	box-shadow: var(--office-shadow);
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+	.file,
+	[role='tab'] {
+		min-height: var(--office-target-size-touch);
+	}
+	[role='tab'] {
+		min-width: var(--office-target-size-touch);
+	}
+}
+@media (pointer: coarse) {
+	.collapse {
+		width: var(--office-target-size-touch);
+		height: var(--office-target-size-touch);
+	}
+}
+@media (max-width: 760px), (pointer: coarse) {
+	.file {
+		min-width: var(--office-ribbon-file-min-width);
+	}
+}
+/* A phone portrait row cannot hold the tabs and the actions: the tabs keep the first row (File, a
+   scrolling tab strip and its chevron) and the actions wrap under them. The strip has no basis, so
+   the chevron never wraps onto a row of its own; the zero-height break ends the first row. */
+@media (max-width: 520px) {
+	.head {
+		flex-wrap: wrap;
+	}
+	.head::after {
+		content: '';
+		order: 1;
+		flex-basis: 100%;
+	}
+	[role='tablist'] {
+		flex: 1 1 0;
+	}
+	slot[name='actions'] {
+		order: 2;
+	}
+	.collapse {
+		order: 3;
+	}
+}
+@media (forced-colors: active) {
+	.file {
+		border: var(--office-border-width) solid ButtonText;
+	}
+	[role='tab'][aria-selected='true'],
+	[role='tab'][data-contextual][aria-selected='true'] {
+		color: CanvasText;
+	}
+	[role='tab'][aria-selected='true']::after,
+	[role='tab'][data-contextual][aria-selected='true']::after {
+		background: Highlight;
+	}
+}

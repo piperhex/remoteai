@@ -1,0 +1,47 @@
+// Format-neutral SmartArt (DiagramML): the part model, DOM parsers for the data, layout, colours,
+// quick-style and cached-drawing parts, relationship resolution and a loader. `pptx` and `docx`
+// adapt to it; nothing here knows about slides or documents.
+export * from './types';
+export type * from './model';
+export * from './engine';
+export * from './layout';
+export * from './hierarchy';
+export * from './text';
+export * from './edit';
+export * from './write';
+export * from './attributes';
+export * from './layout-category';
+export * from './catalogue';
+export * from './strings/index';
+export * from './relationships';
+export * from './data-model';
+export * from './definitions';
+export * from '../drawingml/drawing-color';
+export * from '../drawingml/drawing-color-css';
+export * from '../drawingml/drawing-color-brightness';
+export * from '../drawingml/drawing-fill';
+export * from '../drawingml/drawing-text';
+export * from '../drawingml/drawing-geometry';
+export * from './drawing';
+export * from './scene-3d';
+export * from './scene-camera';
+export * from './drawing-bounds';
+export * from './drawing-view';
+export * from './drawing-label-color';
+export * from './drawing-text-frame';
+export * from './drawing-from-views';
+export * from './approximate';
+export * from './layout-preview';
+export * from './picture-layout';
+export * from './cache-metadata';
+export * from './drawing-resolve';
+export * from './drawing-theme';
+export * from './load';
+export { attributeReader } from './dom';
+export * from '../drawingml/write-color';
+export * from '../drawingml/write-fill';
+export * from '../drawingml/drawing-shadow';
+export * from '../drawingml/gradient-presets';
+export * from '../drawingml/gradient-geometry';
+export * from '../drawingml/rect-path-gradient';
+export * from '../drawingml/shape-path-gradient';

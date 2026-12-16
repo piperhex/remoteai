@@ -1,0 +1,43 @@
+{
+  "name": "xlsx-viewer",
+  "private": true,
+  "version": "2.3.1",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.3"
+  },
+  "exports": {
+    "./build": "./scripts/build.mjs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/verify-upstream.mjs && tsc --noEmit",
+    "test": "node --test scripts/editor.test.mjs"
+  },
+  "dependencies": {
+    "@christophervr/ole2": "0.17.0",
+    "@xmldom/xmldom": "0.9.12",
+    "emf-converter": "5.0.15",
+    "fflate": "0.8.4",
+    "jpeg-js": "0.4.4",
+    "jszip": "3.10.2",
+    "lib0": "0.2.120",
+    "lit": "3.3.3",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vba-interpreter": "0.2.91",
+    "xpath": "0.1.0",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@types/react": "^18.3.18",
+    "@types/react-dom": "^18.3.5",
+    "esbuild": "0.25.12",
+    "less": "^4.9.0",
+    "typescript": "~5.9.3"
+  }
+}
