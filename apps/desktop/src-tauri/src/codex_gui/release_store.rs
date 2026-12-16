@@ -43,7 +43,7 @@ pub(super) fn status(root: &Path) -> Result<CliStatus> {
     Ok(CliStatus { version, release })
 }
 
-pub(super) fn ready(root: &Path, version: &str) -> bool {
+pub(crate) fn ready(root: &Path, version: &str) -> bool {
     valid_version(version) && super::publish_package::ready(&root.join(version))
 }
 

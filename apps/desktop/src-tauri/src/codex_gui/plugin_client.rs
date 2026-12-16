@@ -3,6 +3,7 @@
 use super::{identity, releases::Executable};
 use serde_json::{json, Value};
 use std::{path::PathBuf, process::Stdio, time::Duration};
+use tauri::Manager;
 use tokio::{
     io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines},
     process::{Child, ChildStdin, ChildStdout},
@@ -39,6 +40,12 @@ pub(crate) struct PluginClient {
 
 impl PluginClient {
     pub(crate) async fn start(app: tauri::AppHandle, home_id: String) -> Result<Self> {
+        let _activity = app
+            .state::<super::GuiState>()
+            .activity
+            .clone()
+            .read_owned()
+            .await;
         let (binary, home) = tauri::async_runtime::spawn_blocking(move || {
             let binary = super::releases::executable(&app).map_err(|_| PluginError::MissingCli)?;
             let home = crate::codex_home::resolve_selected(&app, Some(&home_id))

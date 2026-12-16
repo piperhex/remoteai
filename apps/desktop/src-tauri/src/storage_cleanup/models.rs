@@ -1,6 +1,12 @@
 use serde::{Deserialize, Serialize};
 use std::{path::PathBuf, time::SystemTime};
 
+#[derive(Clone, Copy)]
+pub(super) enum VersionPolicy {
+    Automatic,
+    Manual(SystemTime),
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Category {
