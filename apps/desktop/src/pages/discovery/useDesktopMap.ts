@@ -4,6 +4,13 @@ import { useBrowserLibrary } from '../../../../../shared/mind-map/useBrowserMap'
 import type { MapReply, MapSync } from '../../../../../shared/mind-map/model';
 import type { LoungeAttachmentManager } from '../../../../../shared/lounge/attachmentManager';
 import type { CloudAuthState } from '../../types';
+import { mapFileLimit } from '../../../../../shared/mind-map/rmind';
+import { readDroppedFiles, subscribeFileDrop } from '../codexGui/fileDrop';
+
+export const desktopMapDrop = {
+  subscribe: subscribeFileDrop,
+  readFiles: (paths: string[]) => readDroppedFiles(paths, mapFileLimit(paths[0])),
+};
 
 export function useDesktopMap(auth: CloudAuthState, peers: LoungeAttachmentManager) {
   const { baseUrl, userId, authenticated } = auth;

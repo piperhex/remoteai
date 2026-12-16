@@ -18,7 +18,7 @@ import { NotesPage } from '../../../../../shared/notes/NotesPage';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopNotes } from '../../pages/discovery/useDesktopNotes';
 import { readDroppedFiles, subscribeFileDrop } from '../../pages/codexGui/fileDrop';
-import { useDesktopMap } from '../../pages/discovery/useDesktopMap';
+import { desktopMapDrop, useDesktopMap } from '../../pages/discovery/useDesktopMap';
 import { browserDocument } from '@remoteai/mind-elixir/browser.js';
 import mapScriptUrl from '@remoteai/mind-elixir/runtime.js?url';
 import { MindMapPage } from '../../../../../shared/mind-map/MindMapPage';
@@ -1536,6 +1536,7 @@ export function DashboardApp() {
             <NotesPage library={notes} nativeDrop={noteDrop} onBack={() => setPage('discovery')} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
+            nativeDrop={isDesktopApp ? desktopMapDrop : undefined}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}
           {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}

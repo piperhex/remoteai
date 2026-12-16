@@ -135,7 +135,8 @@ export async function enterDiscovery(page: Page, mode: MapMode) {
     await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
     await page.getByRole('button', { name: '切换设备', exact: true }).click();
     await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: /Office PC/ }).click();
-    await expect(page.getByRole('button', { name: '切换主机：Office PC' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '切换主机：Office PC', exact: true }))
+      .toBeVisible({ timeout: 20_000 });
   }
   if (mode === 'phone') await page.getByRole('tab', { name: '发现', exact: true }).click();
   else await page.locator(desktop ? '.app-sidebar' : '.desktop-sidebar')

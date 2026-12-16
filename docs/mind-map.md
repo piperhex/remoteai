@@ -133,9 +133,23 @@ Use **Sync** in the editor or refresh the list once you reconnect. Changes to th
 Export the local copy before accepting a conflicting version or deletion if you want to keep both.
 You can import the exported sheets later.
 
-- **Xmind** exports the entire workbook or just one sheet. Import appends sheets and gives their topics new IDs.
-  It reads modern, unencrypted ZIP files with `content.json`. Standard topics, labels, notes, links, compatible
-  boundaries, summaries and relationships are supported. Task progress uses
+Use **Import file** or drop one `.rmind` or `.xmind` file onto the library or editor. It opens as a new file.
+If the name is taken, the copy receives a number. A failed import leaves the current map in place.
+On phones, tap **+** in the editor for **Import file** and **Export**. You can also long-press a map
+in the library to export it directly. On Android, drag one document from a file manager that supports
+sharing files between apps and release it over the map when the drop prompt appears.
+
+To add sheets to the open map, select **+** beside the tabs and choose **Import sheets from file**.
+Review the sheet names, then confirm. The imported sheets receive fresh IDs, keep their links to each other
+and can be undone together.
+
+- **Complete map · .rmind** saves the whole Remote AI map, including the selected sheet, styles, notes,
+  tasks, links, images, audio and attachments. Use the editor's export dialog or **Export as .rmind** in
+  the library card menu. If an original attachment is unavailable, bring the device holding it online
+  and retry. The app only offers the download once it has checked every original.
+- **Xmind** exports the entire workbook or just one sheet. Import reads unencrypted ZIP files with
+  `content.json` or legacy `content.xml`, preferring JSON when both exist. Standard topics, labels, notes,
+  links, compatible boundaries, summaries and relationships are supported. Task progress uses
   [Xmind markers](https://xmind.com/user-guide/marker-new)
   and a numeric label for intermediate values. An unchanged import restores the exact progress without adding
   duplicate labels. A different editor can render styles differently.
@@ -144,6 +158,19 @@ You can import the exported sheets later.
   The Xmind exchange does not transfer attachments. Keep the originals on a device that holds them.
 - **PNG** captures the displayed sheet beyond the viewport, respecting folded branches and drill-down.
   **Markdown** exports the active sheet as an outline. Indentation in pasted outlines creates child topics.
+
+### Remote AI file format
+
+The `.rmind` file is an unencrypted, portable snapshot. Share it only with people who can see the entire
+map and its attachments. It excludes account identity, device records, sync revisions, paths and caches.
+
+Version 1 starts with the five ASCII bytes `RMIND`, one version byte (`1`), a four-byte unsigned big-endian
+manifest length and the 32-byte SHA-256 digest of the manifest. The UTF-8 JSON manifest stores `name`,
+`active` (the selected root ID) and `sheets`. The remaining bytes contain each distinct original once, in
+ascending order of its lowercase SHA-256 hash. Topic file records supply each original's hash, size, name
+and MIME type. Import verifies the version, manifest, workbook and every original before creating a file.
+The maximum file size is 128 MiB with an 8 MiB manifest. Xmind imports accept up to 16 MiB with a 4 MiB
+limit per content or metadata entry. The regular sync limits still apply to imported maps.
 
 ### Storage compatibility
 
@@ -205,6 +232,10 @@ access and retries. Set `MIND_MAP_OUTPUT` to an absolute directory to save captu
 With Playwright's WebKit installed, set `MIND_MAP_WEBKIT=1` to include the mobile WebKit checks.
 Run `mind-map-drag.pw.ts` to check detaching, repositioning, insertion previews, persistence, undo,
 touch cancellation and the transition from dragging to pinch zoom.
+Run `mind-map-exchange.pw.ts` for both import formats, library and canvas drops, offline recovery of images,
+text and audio in a fresh profile, sheet append and undo, and rejection of damaged files.
+Run `mind-map-disk-drop.pw.ts` to check that Chromium delivers files from disk to the embedded editor,
+rejects a multi-file drop and opens saved RMIND and Xmind downloads.
 
 For the full Android suite, use a dedicated physical arm64 test device with the screen unlocked. Build the isolated
 fixture using JDK 17, then select the test device via `ANDROID_SERIAL`. The fixture uses an offline account,
@@ -230,6 +261,10 @@ For the file list and sibling checks, add `-PmindMapFileTest=true` to the Gradle
 resulting APK in its own fresh `.mindmapfilestest` test profile. Set `MIND_MAP_FILES_ONLY=1` when running
 the Node script. It checks the shortcut position, both back paths, process restart, file selection
 and scrolling to the final card at each font scale. Remove the variable before running other fixtures.
+
+Use the same file-test APK with `MIND_MAP_EXCHANGE_ONLY=1` to check the system document picker and
+the long-press export action. This test saves uniquely named RMIND and Xmind downloads, opens each
+through the Android picker, checks the new maps and removes only its own test downloads.
 
 For the browser-to-Android image test, build the same fixture with `-PmindMapImageTest=true` and install
 it with a fresh cache. Its distinct app ID ends in `.mindmapimagetest`. From `apps/desktop`, run

@@ -63,11 +63,11 @@ async function fileMenu(page: Page, label: string, target: Locator) {
   const map = editor(page);
   const menu = map.locator('#menu button');
   await target.click({ button: 'right' });
-  await expect(menu).toHaveText(['重命名', '创建副本', '删除导图']);
+  await expect(menu).toHaveText(['重命名', '创建副本', '导出为 .rmind', '删除导图']);
   await screenshot(page, label + '-menu');
   await page.keyboard.press('Escape');
   await pressAndHold(page, target);
-  await expect(menu).toHaveText(['重命名', '创建副本', '删除导图']);
+  await expect(menu).toHaveText(['重命名', '创建副本', '导出为 .rmind', '删除导图']);
 }
 
 async function rename(page: Page, label: string) {
