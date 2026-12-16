@@ -8,6 +8,7 @@ for (const width of [1440, 900]) test(`retains account tables and charts across 
     await page.addInitScript(() => {
       localStorage.setItem('codex-switch:language', 'en');
       localStorage.setItem('codex-switch:navigation-style', 'sidebar');
+      localStorage.setItem('codex-switch:discovery-sidebar-tools', JSON.stringify(['tokens']));
       localStorage.setItem('codex-switch:providers', JSON.stringify([{
         id: 'retained-provider', name: 'Test provider', kind: 'custom', group: '',
         baseUrl: 'https://example.test/v1', model: 'gpt-5', models: ['gpt-5'], apiFormat: 'openaiResponses',
@@ -58,7 +59,11 @@ for (const width of [1440, 900]) test(`retains account tables and charts across 
     await expect(providerBody).toBeVisible();
     const providerNode = await providerBody.elementHandle();
     await page.screenshot({ path: info.outputPath(`desktop-preview-providers-${width}.png`) });
+    const toolbar = page.locator('main > header');
+    const providerWidth = (await toolbar.boundingBox())!.width;
     await page.locator('#account-section-claudeCode').click();
+    await expect(page.locator('.third-party-apps-page')).toBeVisible();
+    expect((await toolbar.boundingBox())!.width).toBe(providerWidth);
     await page.locator('#account-section-providers').click();
     expect(await providerNode?.evaluate(node => node.isConnected)).toBe(true);
     const timings = [];

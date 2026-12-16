@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Button, Card, Modal, Select, Space, Switch, Typography } from "antd";
 import { Play, RefreshCw, SquareTerminal } from "lucide-react";
 import { ThirdPartyAppsSetupNotice } from "./ThirdPartyAppsSetupNotice";
+import "./thirdPartyAppsPage.less";
 import type { Translate, TranslationKey } from "../i18n";
 import type {
   ClaudeSubagentModel,

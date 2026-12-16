@@ -122,6 +122,36 @@ for (const mode of ["table", "cards"] as const) {
   }
 }
 
+test("app integration toolbar and square panels span the available width", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1080 });
+  await prepareAccounts(page, { mode: "table", navigation: "sidebar", proxyRunning: false });
+  await page.getByRole("tab", { name: "三方 App 接入", exact: true }).click();
+  const panel = page.locator(".third-party-apps-page");
+  const notice = panel.locator(".third-party-apps-setup");
+  const card = panel.locator(".third-party-apps-card");
+  await expect(notice).toBeVisible();
+  await expect(card).toBeVisible();
+  for (const element of [notice, card, card.locator(".ant-card-body"), panel.getByRole("list")]) {
+    await expect(element).toHaveCSS("border-radius", "0px");
+  }
+  const container = page.locator("main.claude-code-main");
+  await expect(container).toHaveCSS("scrollbar-gutter", "auto");
+  const main = (await container.boundingBox())!;
+  for (const element of [page.locator("main > header"), panel, notice, card]) {
+    const box = (await element.boundingBox())!;
+    expect(box.x).toBe(main.x);
+    expect(box.width).toBe(main.width);
+  }
+  await page.setViewportSize({ width: 900, height: 720 });
+  expect(await panel.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  const last = panel.getByRole("listitem").last();
+  await expect(last).not.toBeInViewport();
+  await panel.hover();
+  await page.mouse.wheel(0, 1000);
+  await expect(last).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("main > header")).toBeInViewport();
+});
+
 for (const navigation of ["sidebar", "top"] as const) {
   test(`${navigation} app integration keeps the two switches above its app list`, async ({ page }) => {
     const errors: string[] = [];

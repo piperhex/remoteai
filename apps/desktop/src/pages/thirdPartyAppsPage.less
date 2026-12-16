@@ -1,0 +1,67 @@
+@import (reference) "../../../../shared/chat/threadScrollbar.less";
+
+main.claude-code-main .third-party-apps-page {
+  .thread-scrollbar(var(--muted));
+  min-height: 0;
+  overflow-y: auto;
+  // Let the final switch scroll clear of the help button in the bottom corner.
+  padding-bottom: 24px;
+}
+
+.third-party-apps-card.ant-card {
+  border-color: var(--line);
+  border-inline: 0;
+  border-radius: 0;
+
+  &:first-child { border-top: 0; }
+  > .ant-card-body { border-radius: inherit; }
+}
+
+.third-party-apps-topbar-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  min-height: 36px;
+}
+.third-party-apps-topbar-control { display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
+.third-party-apps-topbar-control .ant-typography { font-size: 12px; }
+.third-party-apps-list-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 10px;
+}
+.third-party-apps-list-heading > span:last-child { max-width: 400px; font-size: 11px; }
+.third-party-apps-list { border: 1px solid var(--line); }
+.third-party-app-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-height: 58px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.third-party-app-row:last-child { border-bottom: 0; }
+.third-party-app-identity,
+.third-party-app-row-actions { display: flex; align-items: center; gap: 10px; }
+.third-party-app-identity { flex-shrink: 0; white-space: nowrap; }
+.third-party-app-row-actions { min-width: 0; justify-content: flex-end; }
+.third-party-app-row-actions > .ant-switch { flex-shrink: 0; }
+.third-party-app-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 auto;
+  border-radius: 9px;
+  color: var(--green-dark);
+  background: var(--green-soft);
+}
+@media (max-width: 720px) {
+  .third-party-apps-list-heading,
+  .third-party-app-row { align-items: flex-start; flex-direction: column; }
+  .third-party-app-row-actions { width: 100%; justify-content: space-between; }
+}
