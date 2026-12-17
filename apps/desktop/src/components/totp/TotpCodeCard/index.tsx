@@ -2,6 +2,8 @@ import { Button, Popconfirm, Progress, Tooltip } from "antd";
 import { Copy, Pencil, Trash2 } from "lucide-react";
 import type { Translate } from "../../../i18n";
 import type { TotpEntry } from "../../../utils/totp";
+import type { BindingBadge } from "../../../../../../shared/totp/accountBinding";
+import { uiText } from "../../../../../../shared/localization/uiText";
 import styles from "./index.module.less";
 
 interface TotpCodeCardProps {
@@ -12,7 +14,7 @@ interface TotpCodeCardProps {
   onCopy: () => void;
   onDelete?: () => void;
   onEdit?: () => void;
-  badge?: string;
+  badge?: BindingBadge;
   t: Translate;
 }
 
@@ -39,17 +41,20 @@ export function TotpCodeCard({
     <article className={`${styles.styleScope} totp-code-card`}>
       <div className="totp-code-heading">
         <div><strong>{entry.issuer}</strong><span>{entry.accountName}</span></div>
-        {badge ? <span className="totp-code-badge">{badge}</span> : <div className="totp-code-actions">
+        <div className="totp-code-actions">
+          {badge && <span className="totp-code-badge">{uiText(`client.totpBinding.${badge}`)}</span>}
           {onEdit && <Tooltip title={t("totp.edit")} styles={{ root: { maxWidth: 400 } }}>
-            <Button type="text" size="small" icon={<Pencil size={14} />} onClick={onEdit} />
+            <Button type="text" size="small" aria-label={t("totp.edit")} icon={<Pencil size={14} />} onClick={onEdit} />
           </Tooltip>}
-          {onDelete && <Popconfirm title={t("totp.deleteConfirm")} okText={t("table.delete")}
+          {onDelete && <Popconfirm title={badge === "bound" ? uiText("client.totpBinding.deleteCopy")
+            : t("totp.deleteConfirm")} okText={t("table.delete")}
+            styles={{ root: { maxWidth: 400 } }}
             cancelText={t("table.cancel")} okButtonProps={{ danger: true }} onConfirm={onDelete}>
             <Tooltip title={t("table.delete")} styles={{ root: { maxWidth: 400 } }}>
-              <Button type="text" danger size="small" icon={<Trash2 size={14} />} />
+              <Button type="text" danger size="small" aria-label={t("table.delete")} icon={<Trash2 size={14} />} />
             </Tooltip>
           </Popconfirm>}
-        </div>}
+        </div>
       </div>
       <button type="button" className="totp-code-button" disabled={!code} onClick={onCopy}>
         <span className="totp-code-value">{displayCode(code)}</span>

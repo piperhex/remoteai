@@ -36,6 +36,7 @@ fn valid_totp_entry() -> CloudTotpEntry {
     CloudTotpEntry {
         id: "10000000-0000-4000-8000-000000000001".to_string(),
         issuer: "Example".to_string(),
+        chat_gpt_binding: None,
         account_name: "person@example.com".to_string(),
         secret: "JBSWY3DPEHPK3PXP".to_string(),
         algorithm: "SHA1".to_string(),
@@ -43,6 +44,20 @@ fn valid_totp_entry() -> CloudTotpEntry {
         period: 30,
         created_at: "2026-08-15T10:00:00Z".to_string(),
         updated_at: Some("2026-08-15T10:00:00Z".to_string()),
+    }
+}
+
+#[test]
+fn totp_vault_round_trips_explicit_bindings_without_marking_legacy_entries() {
+    let mut legacy = serde_json::to_value(valid_totp_entry()).unwrap();
+    legacy["issuer"] = "ChatGPT".into();
+    assert!(legacy.get("chatGptBinding").is_none());
+    let entry: CloudTotpEntry = serde_json::from_value(legacy.clone()).unwrap();
+    assert_eq!(serde_json::to_value(entry).unwrap(), legacy);
+    for state in ["pending", "linked"] {
+        legacy["chatGptBinding"] = state.into();
+        let entry: CloudTotpEntry = serde_json::from_value(legacy.clone()).unwrap();
+        assert_eq!(serde_json::to_value(entry).unwrap(), legacy);
     }
 }
 

@@ -1,4 +1,5 @@
 import { copyText } from '../../../../../shared/clipboard';
+import type { BindingBadge } from '../../../../../shared/totp/accountBinding';
 import { reportCopyFailure } from '../../../../../shared/clipboardMessage';
 import { useEffect, useMemo, useState } from "react";
 import { Button, Empty, Input, Select } from "antd";
@@ -13,6 +14,7 @@ import styles from "./index.module.less";
 
 interface TotpManagerProps {
   boundEntries?: TotpEntry[];
+  badges: ReadonlyMap<string, BindingBadge>;
   manager: ReturnType<typeof useTotpEntries>;
   t: Translate;
 }
@@ -40,7 +42,7 @@ function useTotpCodes(entries: TotpEntry[]) {
   return { codes, now };
 }
 
-export function TotpManager({ boundEntries = [], manager, t }: TotpManagerProps) {
+export function TotpManager({ boundEntries = [], badges, manager, t }: TotpManagerProps) {
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<TotpEntry | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -98,7 +100,7 @@ export function TotpManager({ boundEntries = [], manager, t }: TotpManagerProps)
             onCopy={() => void copyCode(entry)}
             onDelete={boundEntryIds.has(entry.id) ? undefined : () => manager.deleteEntry(entry.id)}
             onEdit={boundEntryIds.has(entry.id) ? undefined : () => openForm(entry)}
-            badge={boundEntryIds.has(entry.id) ? t("totp.accountBound") : undefined} t={t} />)}
+            badge={boundEntryIds.has(entry.id) ? "bound" : badges.get(entry.id)} t={t} />)}
         </div> : <Empty className="totp-empty" description={t("totp.filterEmpty")} />}
       </> : <Empty className="totp-empty" description={t("totp.empty")} />}
       <TotpFormModal open={formOpen} entry={editing} t={t}

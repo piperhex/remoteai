@@ -1,23 +1,10 @@
 import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { signHmac } from '../../../../shared/crypto/hmac';
-export type TotpAlgorithm = "SHA1" | "SHA256" | "SHA512";
+import type { TotpAlgorithm, TotpDraft, TotpEntry } from '../../../../shared/totp/accountBinding';
+export type { TotpAlgorithm, TotpDraft, TotpEntry } from '../../../../shared/totp/accountBinding';
 
 export const TOTP_STORAGE_KEY = "codex-switch:totp-entries:v1";
 export const TOTP_CLOUD_SYNC_KEY = "codex-switch:totp-cloud-sync-enabled";
-
-export interface TotpEntry {
-  id: string;
-  issuer: string;
-  accountName: string;
-  secret: string;
-  algorithm: TotpAlgorithm;
-  digits: 6 | 8;
-  period: number;
-  createdAt: string;
-  updatedAt: string;
-}
-
-export type TotpDraft = Omit<TotpEntry, "id" | "createdAt" | "updatedAt">;
 
 export interface TotpTombstone {
   id: string;
@@ -47,6 +34,7 @@ function decodeLabel(pathname: string) {
 }
 
 function parseDigits(value: string | null): 6 | 8 {
+  if (value !== null && value !== "6" && value !== "8") throw new Error("invalid-digits");
   return value === "8" ? 8 : 6;
 }
 

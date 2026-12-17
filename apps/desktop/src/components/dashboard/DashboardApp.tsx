@@ -63,6 +63,8 @@ import { FeedbackModal } from "../modals/FeedbackModal";
 import { TokenUsageHeatmap } from "../TokenUsageHeatmap";
 import { TokenUsagePanel } from "../TokenUsagePanel";
 import { TotpPage } from "../../pages/TotpPage";
+import { AccountBindingDialog } from "../../../../../shared/totp/AccountBindingDialog";
+import { useAccountBinding } from "../../../../../shared/totp/useAccountBinding";
 import { TotpCloudSyncSwitch } from "../TotpCloudSyncSwitch";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DownloadsPage } from "../../pages/DownloadsPage";
@@ -487,6 +489,15 @@ export function DashboardApp() {
   const responseHeaderTimeout = useResponseHeaderTimeout(notify);
   const upstream429RetryTimeout = useUpstream429RetryTimeout(notify);
   const manager = useAccountManager(notify, t, accountCloudSync);
+  const totpBinding = useAccountBinding({
+    accounts: manager.accounts,
+    entries: totpManager.entries,
+    scope: JSON.stringify([cloud.state.baseUrl, cloud.state.userId, cloud.state.userEmail]),
+    refresh: id => manager.refreshAccountDetails(id, { requireFresh: true }),
+    save: (id, details) => manager.saveAccountNote(id, details, true),
+    updateEntry: totpManager.updateEntry,
+    onLinked: () => notify(uiText("client.totpBinding.saved")),
+  });
   const providerManager = useProviderManager(notify, t, providerCloudSync);
   const antigravity = useAntigravityAccounts(localAntigravityAccounts, page === "accounts" && hasLocalBackend,
     providerManager.providers);
@@ -1567,7 +1578,8 @@ export function DashboardApp() {
             nativeDrop={isDesktopApp ? desktopMapDrop : undefined}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
             onBack={() => setPage('discovery')} />}
-          {page === "totp" && <TotpPage accounts={manager.accounts} manager={totpManager} t={t} />}
+          {page === "totp" && <TotpPage accounts={manager.accounts}
+            binding={totpBinding} manager={totpManager} t={t} />}
           {(page === 'mailbox' || (page === 'browser' && browserReturnPage === 'mailbox')) &&
             <div style={{ display: page === 'mailbox' ? 'contents' : 'none' }}>
             <DesktopMailbox key={JSON.stringify([cloud.state.baseUrl, cloud.state.userId])} mailbox={mailbox}
@@ -1871,6 +1883,8 @@ export function DashboardApp() {
           </section>
         </main>
 
+        {!showLogin && !showCloudLogin && !manager.loading && !totpManager.syncing
+          && <AccountBindingDialog prompt={totpBinding.prompt} privateMode={privacyMode.enabled} />}
         {chatGptUpdate && <ChatGptUpdateDialog update={chatGptUpdate} onClose={() => setChatGptUpdate(null)}
           onQueued={() => { setChatGptUpdate(null); setPage("downloads"); }} t={t} />}
         <InstallerReadyPrompt owner={LOCAL_DOWNLOAD_OWNER} openInstaller={isDesktopApp ? {

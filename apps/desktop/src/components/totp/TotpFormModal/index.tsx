@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Form, Input, InputNumber, Modal, Select, Space } from "antd";
 import { Camera, ScanQrCode } from "lucide-react";
+import { uiText } from "../../../../../../shared/localization/uiText";
+import { resolveTotpDraft, withAccountPreset } from "../../../../../../shared/totp/accountBinding";
+import { ServiceNameField } from "../../../../../../shared/totp/ServiceNameField";
 import type { Translate } from "../../../i18n";
 import {
   normalizeTotpSecret,
@@ -39,6 +42,7 @@ function normalizeFormDraft(values: TotpDraft): TotpDraft {
 
 export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModalProps) {
   const [form] = Form.useForm<TotpDraft>();
+  const [official, setOfficial] = useState(false);
   const [error, setError] = useState("");
   const [imported, setImported] = useState(false);
   const [readingQr, setReadingQr] = useState(false);
@@ -47,6 +51,7 @@ export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModa
 
   useEffect(() => {
     if (!open) return;
+    setOfficial(Boolean(entry?.chatGptBinding));
     form.setFieldsValue(entry ? {
       issuer: entry.issuer,
       accountName: entry.accountName,
@@ -61,7 +66,14 @@ export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModa
   }, [entry, form, open]);
 
   const applyImportedDraft = (draft: TotpDraft) => {
-    form.setFieldsValue(draft);
+    const current = withAccountPreset(form.getFieldsValue(true), official);
+    const values = resolveTotpDraft(current, draft);
+    if (typeof values === "string") {
+      setImported(false);
+      setError(uiText(values));
+      return;
+    }
+    form.setFieldsValue(values);
     setError("");
     setImported(true);
   };
@@ -80,11 +92,17 @@ export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModa
 
   const save = async () => {
     try {
-      const current = form.getFieldsValue(true);
-      const parsed = current.secret?.trim().toLowerCase().startsWith("otpauth://")
+      const current = withAccountPreset(form.getFieldsValue(true), official);
+      const imported = current.secret?.trim().toLowerCase().startsWith("otpauth://")
         ? parseOtpAuthUri(current.secret)
-        : await form.validateFields().then(normalizeFormDraft);
-      onSave(parsed);
+        : undefined;
+      if (!imported) await form.validateFields();
+      const draft = resolveTotpDraft(imported ? current : normalizeFormDraft(current), imported);
+      if (typeof draft === "string") {
+        setError(uiText(draft));
+        return;
+      }
+      onSave(draft);
       onCancel();
     } catch (cause) {
       if (cause instanceof Error) setError(t("totp.invalidSecret"));
@@ -95,7 +113,7 @@ export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModa
     <Modal className={`${styles.styleScope} totp-form-modal`} open={open} centered width={520}
       title={t(entry ? "totp.editTitle" : "totp.addTitle")}
       okText={t("totp.save")} cancelText={t("table.cancel")}
-      onOk={() => void save()} onCancel={onCancel}>
+      okButtonProps={{ disabled: readingQr }} onOk={() => void save()} onCancel={onCancel}>
       {!entry && <div className="totp-qr-import">
         <input ref={fileInputRef} type="file" accept="image/*" hidden onChange={(event) => {
           const file = event.target.files?.[0];
@@ -114,13 +132,17 @@ export function TotpFormModal({ entry, onCancel, onSave, open, t }: TotpFormModa
         <div className="totp-form-row">
           <Form.Item name="issuer" label={t("totp.issuer")}
             rules={[{ required: true, whitespace: true, message: t("totp.issuerRequired") }]}>
-            <Input maxLength={160} placeholder={t("totp.issuerPlaceholder")} />
+            <ServiceNameField label={t("totp.issuer")} placeholder={t("totp.issuerPlaceholder")}
+              official={official} onPreset={(selected) => { setOfficial(selected); setError(""); }} />
           </Form.Item>
-          <Form.Item name="accountName" label={t("totp.accountName")}
-            rules={[{ required: true, whitespace: true, message: t("totp.accountRequired") }]}>
-            <Input maxLength={320} placeholder={t("totp.accountPlaceholder")} />
+          <Form.Item name="accountName" label={official ? uiText("client.totpBinding.email") : t("totp.accountName")}
+            rules={[{ required: true, whitespace: true, message: official
+              ? uiText("client.totpBinding.invalidEmail") : t("totp.accountRequired") }]}>
+            <Input maxLength={320} inputMode={official ? "email" : "text"}
+              placeholder={official ? "name@example.com" : t("totp.accountPlaceholder")} />
           </Form.Item>
         </div>
+        {official && <div className="totp-binding-hint">{uiText("client.totpBinding.hint")}</div>}
         <Form.Item name="secret" label={t("totp.secret")}
           extra={t("totp.secretHint")}
           rules={[{ required: true, whitespace: true, message: t("totp.secretRequired") }]}>

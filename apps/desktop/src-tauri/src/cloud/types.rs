@@ -66,11 +66,21 @@ pub(super) struct CloudProvidersResponse {
     pub(super) deleted_provider_ids: Vec<String>,
 }
 
+/// Only an explicit choice in the authenticator can opt a key into account matching.
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ChatGptBinding {
+    Pending,
+    Linked,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CloudTotpEntry {
     pub(super) id: String,
     pub(super) issuer: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) chat_gpt_binding: Option<ChatGptBinding>,
     pub(super) account_name: String,
     pub(super) secret: String,
     pub(super) algorithm: String,

@@ -15,8 +15,15 @@
   .totp-code-heading span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .totp-code-heading strong { color: var(--ink); font-size: 13px; }
   .totp-code-heading span { color: var(--muted); font-size: 11px; }
-  .totp-code-actions { display: flex; flex: 0 0 auto; gap: 2px; }
-  .totp-code-badge { flex: 0 0 auto; color: var(--green-dark); font-size: 10px; font-weight: 700; }
+  .totp-code-actions { display: flex; align-items: center; justify-content: end; max-width: 58%; gap: 2px; }
+  .totp-code-heading .totp-code-badge {
+    color: var(--green-dark);
+    font-weight: 600;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: end;
+    margin-inline-end: 4px;
+  }
 
   .totp-code-button {
     width: 100%;

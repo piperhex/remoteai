@@ -40,6 +40,7 @@ interface TestStorage { document: MapTopic | null; revision: number; catalog?: M
   boardDirectory?: (request: unknown) => unknown;
   workbookDirectory?: (request: unknown) => unknown;
   packetHost?: (command: string, input: unknown) => unknown;
+  accountHost?: (command: string, args: unknown) => unknown;
   noteDirectory?: (request: unknown) => unknown;
 }
 
@@ -66,6 +67,8 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
   await attachmentSession(page, peers);
   const downloads = await installMapDownloadHost(page);
   await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate }) => {
+    const accountResult = storage.accountHost?.(command, args);
+    if (accountResult !== undefined) return accountResult;
     if (storage.packetHost && command.startsWith('remote_chat_crypto_')) return storage.packetHost(command, args);
     if (storage.packetHost && command === 'native_rtc_open') throw new Error('Fixture uses encrypted relay');
     if (command === 'get_cloud_auth_state') {
@@ -100,13 +103,29 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
     return null;
   });
   await page.addInitScript(invokeMapHost);
-  await page.addInitScript(() => {
+  await page.addInitScript((accountEvents) => {
     if (window.top !== window) return;
     const metadata = { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } };
+    const callbacks = new Map<number, (event: { payload: unknown }) => void>();
+    let nextId = 1;
+    const invoke = (command: string, args?: { event?: string; handler?: number }) => {
+      if (command === 'plugin:event|listen' && args?.event) {
+        const handler = callbacks.get(args.handler ?? 0);
+        if (handler) window.addEventListener('fixture-' + args.event, event => {
+          handler({ payload: (event as CustomEvent).detail });
+        });
+      }
+      return Reflect.get(window, 'invokeMapHost')(command, args);
+    };
     Object.assign(window, { isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
-      __TAURI_INTERNALS__: { invoke: (...args: unknown[]) => Reflect.get(window, 'invokeMapHost')(...args), metadata,
-        transformCallback: () => 1, unregisterCallback() {} } });
-  });
+      __TAURI_INTERNALS__: { invoke: accountEvents ? invoke
+        : (...args: unknown[]) => Reflect.get(window, 'invokeMapHost')(...args), metadata,
+        transformCallback: (callback: (event: { payload: unknown }) => void) => {
+          if (!accountEvents) return 1;
+          callbacks.set(++nextId, callback);
+          return nextId;
+        }, unregisterCallback: (id: number) => callbacks.delete(id) } });
+  }, Boolean(storage.accountHost));
   return downloads;
 }
 

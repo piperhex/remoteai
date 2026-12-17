@@ -454,23 +454,25 @@ export function useAccountManager(
     [setAutoSwitchAccounts],
   );
 
-  const saveAccountNote = useCallback(async (id: string, details: AccountDetailsDraft) => {
+  const saveAccountNote = useCallback(async (id: string, details: AccountDetailsDraft, quiet = false) => {
     try {
       await updateAccountNote(id, details);
       setAccounts((items) => items.map((item) => item.id === id ? { ...item, ...details } : item));
-      notify(t("toast.accountDetailsSaved"));
+      if (!quiet) notify(t("toast.accountDetailsSaved"));
       await cloudSync?.pushAccount?.(id);
       return true;
     } catch (error) {
-      notify(accountOperationError(error));
+      if (!quiet) notify(accountOperationError(error));
       return false;
     }
   }, [cloudSync, notify, t]);
 
-  const refreshAccountDetails = useCallback(async (id: string): Promise<Account | null> => {
+  const refreshAccountDetails = useCallback(async (id: string, options?: { requireFresh?: boolean })
+    : Promise<Account | null> => {
     try {
       await cloudSync?.pullAccount?.(id);
     } catch (error) {
+      if (options?.requireFresh) return null;
       notify(accountOperationError(error));
     }
     const dashboard = await readDashboard();
