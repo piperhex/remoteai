@@ -3,6 +3,8 @@ mod disk;
 pub(crate) mod hosted;
 mod manifest;
 mod model;
+mod preview;
+pub(crate) use preview::preview_path;
 mod receiver;
 #[cfg(test)]
 mod session_tests;

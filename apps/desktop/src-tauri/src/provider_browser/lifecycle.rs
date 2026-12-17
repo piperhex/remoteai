@@ -22,6 +22,10 @@ pub(crate) fn handle_page_load(webview: &Webview, payload: &PageLoadPayload<'_>)
     if webview.label() != "main" || !matches!(payload.event(), PageLoadEvent::Started) {
         return;
     }
+    #[cfg(windows)]
+    if let Err(error) = webview.run_on_main_thread(super::downloads::windows::pdf::clear) {
+        eprintln!("Browser preview cleanup failed: {error}");
+    }
     super::annotation::reset(webview);
     let app = webview.app_handle().clone();
     if let Some(state) = app.try_state::<super::mappings::State>() {

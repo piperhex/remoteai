@@ -17,17 +17,19 @@ fn record(app: &AppHandle, id: &str) -> Result<PathBuf> {
 #[cfg(windows)]
 pub(super) fn completed(app: AppHandle, id: String, path: PathBuf) {
     tauri::async_runtime::spawn_blocking(move || {
-        let result = (|| -> Result<()> {
-            let record = record(&app, &id)?;
-            std::fs::create_dir_all(record.parent().ok_or(Error::Unavailable)?)
-                .map_err(|_| Error::Unavailable)?;
-            let value = serde_json::to_vec(&path).map_err(|_| Error::Unavailable)?;
-            std::fs::write(record, value).map_err(|_| Error::Unavailable)
-        })();
-        if let Err(error) = result {
+        if let Err(error) = save_record(&app, &id, &path) {
             eprintln!("Browser download record failed: {error}");
         }
     });
+}
+
+#[cfg(windows)]
+pub(super) fn save_record(app: &AppHandle, id: &str, path: &Path) -> Result<()> {
+    let record = record(app, id)?;
+    std::fs::create_dir_all(record.parent().ok_or(Error::Unavailable)?)
+        .map_err(|_| Error::Unavailable)?;
+    let value = serde_json::to_vec(path).map_err(|_| Error::Unavailable)?;
+    std::fs::write(record, value).map_err(|_| Error::Unavailable)
 }
 
 pub(super) fn open(app: &AppHandle, id: &str, action: Action, live: Option<PathBuf>) -> Result<()> {
@@ -54,14 +56,21 @@ fn recorded_path(app: &AppHandle, id: &str) -> Result<PathBuf> {
 
 #[cfg(windows)]
 pub(crate) fn completed_icon(app: &AppHandle, id: uuid::Uuid, name: &str) -> Option<String> {
-    let id = id.hyphenated().to_string();
-    // The UI may observe completion just before the worker persists the destination.
-    let path = recorded_path(app, &id)
-        .or_else(|_| target(app, &id, name))
-        .ok()?;
+    let path = preview_path(app, id, name)?;
     path.is_file()
         .then(|| crate::file_icons::download(&path))
         .flatten()
+}
+
+pub(crate) fn preview_path(app: &AppHandle, id: uuid::Uuid, name: &str) -> Option<PathBuf> {
+    let id = id.hyphenated().to_string();
+    let path = recorded_path(app, &id);
+    // The UI may observe completion just before the worker persists the destination.
+    #[cfg(windows)]
+    let path = path.or_else(|_| target(app, &id, name));
+    #[cfg(not(windows))]
+    let _ = name;
+    path.ok()
 }
 
 #[cfg(windows)]

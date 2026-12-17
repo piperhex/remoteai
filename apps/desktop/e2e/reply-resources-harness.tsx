@@ -17,6 +17,9 @@ import { ChatImage, ChatImageContext } from '../../../shared/remote-chat/views/C
 import { guiApi } from '../../../shared/conversation/api';
 import { ImageThreadContext } from '../../../shared/conversation/useImageSource';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
+import { PdfDownloads } from '../../../shared/downloads/PdfDownloads';
+import { downloadManager } from '../../../shared/downloads/manager';
+import { verifiedDownloadContent } from '../../../shared/downloads/openDownload';
 import { filePreviewKind } from '../../../shared/file-preview/kinds';
 import type { FileClient } from '../../../shared/remote-chat/fileDownload';
 import { readHtmlDocument } from '../../../shared/remote-chat/htmlDocument';
@@ -37,6 +40,9 @@ Object.defineProperty(globalThis, 'isTauri', { value: mode === 'local', configur
 localStorage.setItem('codex-switch:theme-mode', params.has('dark') ? 'dark' : 'light');
 setGuiLanguage('zh');
 Object.assign(window, { setPreviewLanguage: setGuiLanguage,
+  savedPreviews: async () => Promise.all(downloadManager.snapshot().map(async task => ({
+    name: task.name, data: fromByteArray(new Uint8Array(await (await verifiedDownloadContent(task)).arrayBuffer())),
+  }))),
   setPdfPolicy: (limit: number) => setChatPolicy({ ...DEFAULT_CHAT_POLICY, filePreviewMaxMb: limit }) });
 const names = ['page.html', 'image.svg', 'video.mp4', 'sound.wav', 'report.PDF', 'guide.md',
   'settings.json', 'archive.zip', 'setup.exe', '项目资源与动画素材归档-用于检查较长文件名称在窄窗口中的换行显示.zip'];
@@ -138,7 +144,9 @@ function Harness() {
       actions: mode === 'web' ? fileApi : undefined }}>
     <ImageThreadContext.Provider value={threadId}>
     <ChatImageContext.Provider value={params.has('source') ? { threadId, ready: true, load: imageLoad } : null}>
-      <div style={{ height: '100vh' }}><Workspace threadId={threadId}>{content}</Workspace></div>
+      <PdfDownloads owner="pdf-test">
+        <div style={{ height: '100vh' }}><Workspace threadId={threadId}>{content}</Workspace></div>
+      </PdfDownloads>
     </ChatImageContext.Provider></ImageThreadContext.Provider>
     </ChatFileContext.Provider></FileThreadContext.Provider>
     </FileEnvironmentContext.Provider></BrowserClientContext.Provider>

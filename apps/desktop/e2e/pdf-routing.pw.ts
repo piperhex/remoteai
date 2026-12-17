@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
 import { samplePdf } from './preview-samples';
 
+declare global {
+  interface Window { savedPreviews: () => Promise<{ name: string; data: string }[]> }
+}
+
 async function fixture(page: Page, options: {
   mode: string; dark?: boolean; legacy?: boolean; unavailable?: boolean; standalone?: boolean;
 }) {
@@ -50,6 +54,24 @@ for (const mode of ['local', 'remote', 'web']) {
       await active.getByRole('button', { name: '下一页', exact: true }).click();
       await expect(active.getByRole('textbox', { name: '页码', exact: true })).toHaveValue('2');
       await expect(active.locator('.file-pdf-page[data-pdf-page="2"] canvas')).toBeVisible();
+      const download = active.locator('.file-pdf-download');
+      await expect(download).toBeEnabled();
+      await expect(download).toHaveAccessibleName(/下载.*report.PDF/);
+      expect(await page.evaluate(() => window.savedPreviews())).toEqual([]);
+      const screenshot = `../../.codex-tmp/pdf-open/${mode}-agenthub-${dark ? 'dark-20' : 'light'}`;
+      await page.screenshot({ path: `${screenshot}.png` });
+      await page.context().setOffline(true);
+      await download.evaluate(button => {
+        (button as HTMLButtonElement).click();
+        (button as HTMLButtonElement).click();
+      });
+      await expect(download).toHaveAccessibleName('已加入下载管理。');
+      await expect(download).toBeDisabled();
+      expect(await page.evaluate(() => window.savedPreviews())).toEqual([
+        { name: 'report.PDF', data: samplePdf().toString('base64') },
+      ]);
+      await page.screenshot({ path: `${screenshot}-saved.png` });
+      await page.context().setOffline(false);
       await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark-narrow-font20' : 'light-wide'}-pdf.png`) });
       await browser.getByRole('button', { name: '刷新', exact: true }).click();
       await expect(active.getByRole('textbox', { name: '页码', exact: true })).toHaveValue('1');

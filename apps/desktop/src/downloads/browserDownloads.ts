@@ -3,6 +3,7 @@ import { listen } from '@tauri-apps/api/event';
 import { downloadManager } from '../../../../shared/downloads/manager';
 import { registerBrowserDownloads } from '../../../../shared/downloads/browserTasks';
 import { DownloadSpeed } from '../../../../shared/downloads/downloadSpeed';
+import { uiText } from '../../../../shared/localization/uiText';
 import type { DownloadTask } from '../../../../shared/downloads/types';
 import { LOCAL_DOWNLOAD_OWNER } from './localGitDownloads';
 import { BrowserRecovery } from './browserRecovery';
@@ -17,6 +18,17 @@ export interface BrowserDownloadSnapshot {
 
 export type BrowserDownloadNotice = 'confirmation' | 'added' | 'confirmed' | 'failed';
 
+export function browserDownloadTask(value: BrowserDownloadSnapshot): DownloadTask {
+  const deviceName = value.origin && value.origin !== 'null'
+    ? value.origin : uiText('client.configLabels.builtInBrowser');
+  return { id: `browser-${value.id}`, name: value.name,
+    source: { owner: LOCAL_DOWNLOAD_OWNER, deviceId: 'local', deviceName, scope: 'computer', path: value.name },
+    status: value.status, received: value.received, size: value.size, createdAt: value.createdAt,
+    completedAt: value.status === 'completed' ? Date.now() : undefined, message: snapshotMessage(value, false),
+    browser: { id: value.id, sequence: value.sequence,
+      awaitingConfirmation: value.awaitingConfirmation, canResume: value.canResume } };
+}
+
 export async function connectBrowserDownloads(notify: (notice: BrowserDownloadNotice) => void) {
   const seen = new Map<string, number>();
   const speeds = new Map<string, DownloadSpeed>();
@@ -28,20 +40,15 @@ export async function connectBrowserDownloads(notify: (notice: BrowserDownloadNo
     queue = queue.then(async () => {
       if (removed.has(value.id) || (seen.get(value.id) ?? -1) >= value.sequence) return;
       const first = !seen.has(value.id);
-      const id = `browser-${value.id}`;
+      const task = browserDownloadTask(value);
+      const { id } = task;
       const previous = downloadManager.snapshot().find(task => task.id === id);
       const recovering = recovery?.update(value);
       const speed = speeds.get(id) ?? new DownloadSpeed(value.received, Date.now());
       speeds.set(id, speed);
-      const task: DownloadTask = { id, name: value.name,
-        source: { owner: LOCAL_DOWNLOAD_OWNER, deviceId: 'local', deviceName: value.origin,
-          scope: 'computer', path: value.name },
-        status: recovering ? 'queued' : value.status, received: value.received, size: value.size, createdAt: value.createdAt,
-        completedAt: value.status === 'completed' ? previous?.completedAt ?? Date.now() : undefined,
-        bytesPerSecond: value.status === 'downloading' ? speed.sample(value.received, Date.now()) : undefined,
-        message: snapshotMessage(value, !!recovering),
-        browser: { id: value.id, sequence: value.sequence,
-          awaitingConfirmation: value.awaitingConfirmation, canResume: value.canResume } };
+      if (recovering) { task.status = 'queued'; task.message = snapshotMessage(value, true); }
+      if (value.status === 'completed' && previous?.completedAt) task.completedAt = previous.completedAt;
+      if (value.status === 'downloading') task.bytesPerSecond = speed.sample(value.received, Date.now());
       await downloadManager.updateBrowser(task);
       seen.set(value.id, value.sequence);
       if (first) notify(value.awaitingConfirmation ? 'confirmation' : 'added');

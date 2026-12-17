@@ -7,6 +7,8 @@ mod native_smoke;
 mod navigation;
 mod range;
 mod server;
+mod target;
+pub(crate) use target::PreviewTarget;
 pub(crate) mod website;
 
 use super::{
@@ -52,16 +54,14 @@ pub(crate) use lifecycle::{handle_page_load, handle_window_event};
 #[tauri::command]
 pub(crate) async fn codex_gui_open_file_preview(
     webview: Webview,
-    target: FileTarget,
+    target: PreviewTarget,
 ) -> std::result::Result<Option<PreviewData>, String> {
     website::validate_owner(&webview).map_err(|error| error.to_string())?;
     let generation = webview
         .state::<PreviewSessions>()
         .generation
         .load(Ordering::Acquire);
-    let path = file_actions::resolve_target(&webview.state::<GuiState>(), &target)
-        .await
-        .map_err(|error| error.to_string())?;
+    let path = target.resolve(webview.app_handle()).await?;
     let session = tauri::async_runtime::spawn_blocking(move || load_session(&path, &target))
         .await
         .map_err(|_| PreviewError::Open.to_string())?
@@ -87,15 +87,13 @@ pub(crate) async fn codex_gui_open_file_preview(
 
 fn load_session(
     path: &std::path::Path,
-    target: &FileTarget,
+    target: &PreviewTarget,
 ) -> Result<Option<(PreviewData, server::PreviewServer)>> {
-    let Some(mut data) = content::load(path)? else {
+    let Some(mut data) = target.load(path)? else {
         return Ok(None);
     };
-    let server = server::PreviewServer::start(path)?;
+    let server = server::PreviewServer::start(path, target.assets())?;
     data.url = server.url.clone();
-    data.line = target.line;
-    data.column = target.column;
     data.session_id = uuid::Uuid::new_v4().to_string();
     Ok(Some((data, server)))
 }

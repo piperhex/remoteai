@@ -34,7 +34,7 @@ fn image_navigation_retains_the_document_policy_and_existing_asset_scope() {
     let html = "<!doctype html><html><body><a href=\"photo.png\">Photo</a></body></html>";
     let path = fixture.file("index.html", html.as_bytes());
     fixture.file("photo.png", b"image bytes");
-    let server = PreviewServer::start(&path).unwrap();
+    let server = PreviewServer::start(&path, Assets::Adjacent).unwrap();
     let client = client();
     assert_eq!(
         client.get(&server.url).send().unwrap().text().unwrap(),
@@ -78,7 +78,7 @@ fn large_html_streams_through_forwarded_host_with_navigation_and_plain_source() 
         "x".repeat(3 * 1024 * 1024)
     );
     let path = fixture.file("manual.html", html.as_bytes());
-    let server = PreviewServer::start(&path).unwrap();
+    let server = PreviewServer::start(&path, Assets::Adjacent).unwrap();
     let host = "127.0.0.1:54321";
     server.forward_host(host.into()).unwrap();
     let client = client();
@@ -117,7 +117,7 @@ fn navigation_script_matches_the_original_utf16_encoding() {
             .flat_map(encode)
             .collect();
         let path = fixture.file("index.html", &bytes);
-        let server = PreviewServer::start(&path).unwrap();
+        let server = PreviewServer::start(&path, Assets::Adjacent).unwrap();
         let body = client()
             .get(format!(
                 "{}?__preview_navigation={}",
@@ -146,7 +146,7 @@ fn remote_preview_allows_only_the_registered_loopback_host_and_keeps_asset_and_r
     let fixture = Fixture::new();
     let path = fixture.file("index.html", b"<img src=\"photo.png\">");
     fixture.file("photo.png", b"0123456789");
-    let server = PreviewServer::start(&path).unwrap();
+    let server = PreviewServer::start(&path, Assets::Adjacent).unwrap();
     let client = client();
     let forwarded = "127.0.0.1:54321";
     assert_eq!(
@@ -216,7 +216,7 @@ fn remote_preview_allows_only_the_registered_loopback_host_and_keeps_asset_and_r
 fn media_streams_support_full_reads_head_and_seek_without_loading_the_whole_file() {
     let fixture = Fixture::new();
     let path = fixture.file("视频 #1+.mp4", b"0123456789");
-    let server = PreviewServer::start(&path).unwrap();
+    let server = PreviewServer::start(&path, Assets::Adjacent).unwrap();
     let client = client();
     let full = client.get(&server.url).send().unwrap();
     assert_eq!(full.status(), 200);
@@ -265,7 +265,7 @@ fn only_the_selected_file_and_contained_web_assets_are_served() {
     let path = fixture.file("index.html", b"<h1>Hello</h1>");
     fixture.file("style.css", b"h1 { color: red }");
     fixture.file(".env", b"PRIVATE=hidden");
-    let server = PreviewServer::start(&path).unwrap();
+    let server = PreviewServer::start(&path, Assets::Adjacent).unwrap();
     let client = client();
     let page = client.get(&server.url).send().unwrap();
     assert_eq!(page.status(), 200);
@@ -305,6 +305,7 @@ fn only_the_selected_file_and_contained_web_assets_are_served() {
     assert_eq!(client.post(&server.url).send().unwrap().status(), 403);
     let scope = Scope {
         file: path,
+        assets: Assets::Adjacent,
         root: fixture.0.clone(),
         token: "test".into(),
         host: String::new(),

@@ -30,8 +30,15 @@ impl Drop for PreviewServer {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Assets {
+    Adjacent,
+    FileOnly,
+}
+
 pub(super) struct Scope {
     file: PathBuf,
+    assets: Assets,
     root: PathBuf,
     token: String,
     host: String,
@@ -39,9 +46,10 @@ pub(super) struct Scope {
 }
 
 impl Scope {
-    pub(super) fn new(path: &Path, token: String, host: String) -> Result<Self> {
+    pub(super) fn new(path: &Path, token: String, host: String, assets: Assets) -> Result<Self> {
         Ok(Self {
             file: path.to_owned(),
+            assets,
             root: path.parent().ok_or(PreviewError::Read)?.to_owned(),
             token,
             host,
@@ -63,10 +71,15 @@ impl PreviewServer {
         Ok(())
     }
 
-    pub fn start(path: &Path) -> Result<Self> {
+    pub fn start(path: &Path, assets: Assets) -> Result<Self> {
         let server = Arc::new(Server::http("127.0.0.1:0").map_err(|_| PreviewError::Open)?);
         let host = server.server_addr().to_string();
-        let scope = Arc::new(Scope::new(path, uuid::Uuid::new_v4().to_string(), host)?);
+        let scope = Arc::new(Scope::new(
+            path,
+            uuid::Uuid::new_v4().to_string(),
+            host,
+            assets,
+        )?);
         let mut url =
             url::Url::parse(&format!("http://{}/", scope.host)).map_err(|_| PreviewError::Open)?;
         url.path_segments_mut()
@@ -131,7 +144,7 @@ fn resolve(scope: &Scope, target: &str) -> Option<PathBuf> {
     if !path.starts_with(&scope.root) || !path.is_file() {
         return None;
     }
-    if path != scope.file && !is_web_asset(&path) {
+    if path != scope.file && (matches!(scope.assets, Assets::FileOnly) || !is_web_asset(&path)) {
         return None;
     }
     Some(path)

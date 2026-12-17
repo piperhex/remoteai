@@ -52,6 +52,29 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
+for (const mode of ['local', 'remote'] as const) {
+  test(`${mode} the external opener is called only after picking it from the menu`, async ({ page }) => {
+    await page.goto('/e2e/download-manager-harness.html?collapsed');
+    await page.evaluate(async selected => {
+      window.desktopDownloads.delay = 0;
+      if (selected === 'local') await window.desktopDownloads.addLocal('offline.html');
+      else await window.desktopDownloads.addRemote('report.PDF');
+    }, mode);
+    await page.getByRole('navigation').getByRole('button', { name: '下载管理', exact: true }).click();
+    const button = page.locator('.dw-ready-row').getByRole('button',
+      { name: mode === 'local' ? '打开' : '打开方式', exact: true });
+    await expect(button).toBeEnabled();
+    await page.getByRole('button', { name: '断开办公电脑' }).click();
+    await button.click();
+    const opens = () => page.evaluate(() => window.downloadRevealFixture.requests.filter(r => r.action === 'open'));
+    await expect(page.getByRole('menuitem', { name: '在内置浏览器中打开' })).toBeVisible();
+    expect(await opens()).toHaveLength(0);
+    await page.getByRole('menuitem', { name: '用外部应用打开' }).click();
+    await expect.poll(opens).toEqual([{ action: 'open', id: expect.any(String) }]);
+    expect(page.context().pages()).toHaveLength(1);
+  });
+}
+
 for (const mode of ['local', 'remote'] as const) for (const narrow of [false, true]) {
   test(`${mode} downloads reveal verified local content${narrow ? ' in a narrow dark window' : ''}`, async ({ page }) => {
     test.setTimeout(90_000);

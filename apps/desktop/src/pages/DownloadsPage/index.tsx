@@ -1,5 +1,6 @@
 import { Modal } from 'antd';
 import { isTauri } from '@tauri-apps/api/core';
+import { isHostedWebApp } from '../../../../../shared/platform/localBackend';
 import { DownloadWorkspace } from '../../../../../shared/downloads/desktop/DownloadWorkspace';
 import { useDownloadTasks } from '../../../../../shared/downloads/useDownloadTasks';
 import { authenticatedDownloadOwner } from '../../downloads/useDesktopDownloads';
@@ -36,6 +37,8 @@ export function DownloadsPage({ auth, onOpenMap, onBack }: {
       ? { baseUrl: auth.baseUrl, userId: auth.userId } : null });
   useDesktopSyncHosts(computers);
   const owner = authenticatedDownloadOwner(auth);
+  const externalOpenLabel = isTauri() ? uiText('client.filePreview.openInExternalApp')
+    : isHostedWebApp ? uiText('client.downloads.saveToDevice') : undefined;
   const { tasks, busy, error, run, removeTasks } = useDownloadTasks(owner, {
     confirmRemove, openDownload: openDesktopDownload, additionalOwner: LOCAL_DOWNLOAD_OWNER,
     onOpenMap, readMap: readDesktopMap,
@@ -43,7 +46,7 @@ export function DownloadsPage({ auth, onOpenMap, onBack }: {
   });
   return <div className={styles.page}>
     <DownloadWorkspace tasks={tasks} owner={owner} busy={!!busy} error={error} text={displayText}
-      onBack={onBack} backLabel={uiText('client.mobile.back')}
+      onBack={onBack} backLabel={uiText('client.mobile.back')} externalOpenLabel={externalOpenLabel}
       run={run} removeTasks={removeTasks} allowReveal={isTauri()} />
   </div>;
 }

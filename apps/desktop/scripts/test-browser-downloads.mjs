@@ -9,6 +9,8 @@ import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 
 const executable = process.argv[2];
 if (!executable) throw new Error('Pass the compiled native test executable; start Vite on 1552.');
+// The PDF fixture reuses the TypeScript sample via Node 22's type stripping support.
+const pdf = process.argv.includes('--pdf') ? await import('./testing/browserPdf.mjs') : undefined;
 const output = new URL('../../../.codex-tmp/browser-downloads/', import.meta.url);
 await mkdir(output, { recursive: true });
 const address = Object.values(os.networkInterfaces()).flat().find(item => item.family === 'IPv4' && !item.internal)?.address;
@@ -16,6 +18,7 @@ if (!address) throw new Error('A LAN address is required to verify insecure blob
 const origin = `http://${address}:18329`;
 const size = 8 * 1024 * 1024;
 const server = http.createServer((request, response) => {
+  if (pdf?.serve(request, response)) return;
   if (request.url.startsWith('/slow')) {
     response.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': size,
       'Content-Disposition': 'attachment; filename="sample.bin"', 'Accept-Ranges': 'bytes' });
@@ -77,6 +80,10 @@ try {
       .some(child => child.url().startsWith(origin))).toBe(true);
     const child = children.contexts().flatMap(context => context.pages()).filter(child => child.url().startsWith(origin)).at(-1);
     child.on('console', message => { log += `\nchild: ${message.type()}: ${message.text()}`; });
+    if (pdf) {
+      await pdf.verify({ page, child, scenario, expect });
+      continue;
+    }
     await child.getByRole('button', { name: 'Blob APK' }).click();
     await expect.poll(async () => (await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads')))
       .filter(task => task.awaitingConfirmation).length).toBe(1);
@@ -122,7 +129,7 @@ try {
     expect(remaining.some(task => task.awaitingConfirmation)).toBe(false);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
-  console.log('Native HTTP/blob downloads passed in local and remote modes.');
+  console.log(`Native ${pdf ? 'PDF previews' : 'HTTP/blob downloads'} passed in local and remote modes.`);
 } finally {
   await writeFile(new URL('native.log', output), log);
   await browser?.close(); await children?.close(); native.kill();

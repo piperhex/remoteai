@@ -83,6 +83,7 @@ import { BookmarkProvider } from "../../../../../shared/browser/bookmarks/contex
 import { desktopBrowserVaultKeyStorage } from "../../api/browserVaultKey";
 import { BrowserPage } from "../../../../../shared/browser/BrowserPage";
 import { BrowserNavigationProvider } from "../../../../../shared/browser/BrowserNavigationProvider";
+import { BrowserPdfPreviews } from "../../downloads/BrowserPdfPreviews";
 import { nativeBrowserHomeTransport } from '../../api/browserHome';
 import { CloudAccountIdentity } from './CloudAccountIdentity';
 import { authenticatedDownloadOwner } from "../../downloads/useDesktopDownloads";
@@ -1389,12 +1390,13 @@ export function DashboardApp() {
       },
     }}>
       <HostedNotificationCenter />
-      <BrowserNavigationProvider onOpen={() => {
+      <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
         if (page === 'lounge') setBrowserReturnPage('lounge');
         setPage('browser');
       }}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
       {browserDownloadMessages}
+      <BrowserPdfPreviews />
       <div className={`app-shell${NATIVE_WINDOW_CONTROLS_ENABLED ? " custom-titlebar-shell" : ""}${
         sidebarNavigationEnabled ? " sidebar-navigation-shell" : ""
       }${sidebarNavigationEnabled && navigationStyle.sidebarCollapsed ? " sidebar-collapsed" : ""}${

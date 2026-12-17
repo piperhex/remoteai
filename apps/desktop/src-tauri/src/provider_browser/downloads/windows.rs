@@ -6,6 +6,7 @@ use webview2_com::{
     Microsoft::Web::WebView2::Win32::*, StateChangedEventHandler,
 };
 use windows::core::{Interface, HSTRING, PWSTR};
+pub(in crate::provider_browser) mod pdf;
 
 struct Transfer {
     operation: ICoreWebView2DownloadOperation,
@@ -16,6 +17,7 @@ struct Transfer {
     snapshot: Snapshot,
     paused_by_user: bool,
     path: PathBuf,
+    preview: Option<pdf::Preview>,
 }
 
 // COM interfaces never leave their owning UI apartment. Commands dispatch onto that apartment.
@@ -29,11 +31,11 @@ pub(in crate::provider_browser) fn install(
     unsafe {
         let core: ICoreWebView2_4 = core.cast()?;
         core.add_DownloadStarting(
-            &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+            &DownloadStartingEventHandler::create(Box::new(move |sender, args| {
                 let Some(args) = args else {
                     return Ok(());
                 };
-                if let Err(error) = start(&app, &args) {
+                if let Err(error) = start(&app, sender.as_ref(), &args) {
                     args.SetCancel(true)?;
                     eprintln!("Browser download setup failed: {error}");
                     return Err(error);
@@ -48,6 +50,7 @@ pub(in crate::provider_browser) fn install(
 
 fn start(
     app: &AppHandle,
+    sender: Option<&ICoreWebView2>,
     args: &ICoreWebView2DownloadStartingEventArgs,
 ) -> windows::core::Result<()> {
     // SAFETY: Invoked only by DownloadStarting on its owning COM apartment; COM strings are consumed once.
@@ -59,7 +62,14 @@ fn start(
         let mut suggested = PWSTR::null();
         args.ResultFilePath(&mut suggested)?;
         let id = uuid::Uuid::new_v4().to_string();
-        let path = files::target(app, &id, &take_pwstr(suggested))
+        let suggested = take_pwstr(suggested);
+        let preview = pdf::prepare(&operation, sender, &uri, &suggested)?;
+        let path = preview
+            .as_ref()
+            .map_or_else(
+                || files::target(app, &id, &suggested),
+                |preview| Ok(preview.file.path.clone()),
+            )
             .map_err(|_| windows::core::Error::from_hresult(windows::Win32::Foundation::E_FAIL))?;
         args.SetResultFilePath(&HSTRING::from(path.to_string_lossy().as_ref()))?;
         args.SetHandled(true)?;
@@ -79,6 +89,7 @@ fn start(
                     snapshot,
                     paused_by_user: false,
                     path,
+                    preview,
                 },
             )
         });
@@ -112,20 +123,25 @@ fn observe(
 }
 
 fn publish(app: &AppHandle, id: &str) -> windows::core::Result<()> {
-    let value = TRANSFERS.with_borrow_mut(|items| -> windows::core::Result<Option<Snapshot>> {
+    let value = TRANSFERS.with_borrow_mut(|items| -> windows::core::Result<_> {
         let Some(item) = items.get_mut(id) else {
             return Ok(None);
         };
         let previous = item.snapshot.status;
         item.snapshot.sequence += 1;
         refresh(item)?;
+        if let Some(preview) = &item.preview {
+            preview.status.send_replace(item.snapshot.status);
+            return Ok((item.snapshot.sequence == 1)
+                .then(|| ("browser-pdf-preview", item.snapshot.clone())));
+        }
         if previous != Status::Completed && item.snapshot.status == Status::Completed {
             files::completed(app.clone(), id.to_string(), item.path.clone());
         }
-        Ok(Some(item.snapshot.clone()))
+        Ok(Some(("browser-download", item.snapshot.clone())))
     })?;
-    if let Some(snapshot) = value {
-        if let Err(error) = app.emit_to("main", "browser-download", snapshot) {
+    if let Some((event, snapshot)) = value {
+        if let Err(error) = app.emit_to("main", event, snapshot) {
             eprintln!("Browser download notification failed: {error}");
         }
     }
@@ -179,8 +195,13 @@ fn refresh(item: &mut Transfer) -> windows::core::Result<()> {
 pub(super) async fn list(app: &AppHandle) -> Result<Vec<Snapshot>> {
     let (send, receive) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
-        let items = TRANSFERS
-            .with_borrow(|items| items.values().map(|item| item.snapshot.clone()).collect());
+        let items = TRANSFERS.with_borrow(|items| {
+            items
+                .values()
+                .filter(|item| item.preview.is_none())
+                .map(|item| item.snapshot.clone())
+                .collect()
+        });
         if send.send(items).is_err() {
             eprintln!("Browser download list receiver closed");
         }
@@ -195,7 +216,7 @@ pub(super) async fn completed_path(app: &AppHandle, id: String) -> Result<Option
         let path = TRANSFERS.with_borrow(|items| {
             items
                 .get(&id)
-                .filter(|item| item.snapshot.status == Status::Completed)
+                .filter(|item| item.preview.is_none() && item.snapshot.status == Status::Completed)
                 .map(|item| item.path.clone())
         });
         if send.send(path).is_err() {

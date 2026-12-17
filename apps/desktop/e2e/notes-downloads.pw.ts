@@ -124,7 +124,9 @@ test('a saved note follows the UI language and opens its own Markdown even while
     await expect(snapshots(page).locator('.dw-source')).toHaveText(source);
     await expect(snapshots(page).locator('strong')).toHaveText(filename);
   }
-  const [tab] = await Promise.all([page.waitForEvent('popup'), snapshots(page).locator('.dw-open').click()]);
+  await snapshots(page).locator('.dw-open').click();
+  const [tab] = await Promise.all([page.waitForEvent('popup'),
+    page.getByRole('menuitem', { name: '在浏览器中打开', exact: true }).click()]);
   try {
     await expect(tab.locator('pre')).toHaveText(first.replaceAll('\r\n', '\n'));
     expect(await tab.evaluate(() => document.contentType)).toBe('text/plain');

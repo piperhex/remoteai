@@ -2,10 +2,13 @@
 mod files;
 #[cfg(windows)]
 pub(crate) use files::completed_icon;
+pub(crate) use files::preview_path;
 #[cfg(all(test, windows))]
 mod smoke;
 #[cfg(windows)]
 pub(super) mod windows;
+#[cfg(windows)]
+pub(crate) use windows::pdf::pdf_path;
 
 use serde::{Deserialize, Serialize};
 use tauri::{Manager, Webview};
@@ -90,6 +93,8 @@ pub(crate) enum Action {
     Remove,
     Open,
     Reveal,
+    #[cfg(windows)]
+    SavePdf,
 }
 
 #[cfg(any(test, windows))]
@@ -126,12 +131,19 @@ pub(crate) async fn browser_download_action(
     webview: Webview,
     id: String,
     action: Action,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<Option<Snapshot>, String> {
     if webview.label() != "main" || uuid::Uuid::parse_str(&id).is_err() {
         return Err(Error::Invalid.to_string());
     }
     let app = webview.app_handle().clone();
-    hosted_action(app, id, action).await
+    #[cfg(windows)]
+    if matches!(action, Action::SavePdf) {
+        return windows::pdf::save(&app, id)
+            .await
+            .map(Some)
+            .map_err(|error| error.to_string());
+    }
+    hosted_action(app, id, action).await.map(|()| None)
 }
 
 pub(crate) async fn hosted_action(
@@ -140,6 +152,10 @@ pub(crate) async fn hosted_action(
     action: Action,
 ) -> std::result::Result<(), String> {
     if uuid::Uuid::parse_str(&id).is_err() {
+        return Err(Error::Invalid.to_string());
+    }
+    #[cfg(windows)]
+    if matches!(action, Action::SavePdf) {
         return Err(Error::Invalid.to_string());
     }
     if matches!(action, Action::Open | Action::Reveal) {

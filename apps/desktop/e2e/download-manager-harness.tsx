@@ -2,6 +2,7 @@ import '../src/downloads/installNativeDownloads';
 import { useMemo, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
+import { BrowserNavigationProvider } from '../../../shared/browser/BrowserNavigationProvider';
 import { DownloadsPage } from '../src/pages/DownloadsPage';
 import { authenticatedDownloadOwner, useDesktopDownloads } from '../src/downloads/useDesktopDownloads';
 import { FileMenu } from '../../../shared/conversation/FileMenu';
@@ -127,7 +128,9 @@ function Harness() {
       </div>
       {devices.map(item => <Workspace key={item.deviceId} device={item}
         active={page === 'codexGui' && device === item.deviceId} />)}
-      {page === 'downloads' && <DownloadsPage auth={{ ...auth, userId: owner }} />}
+      {page === 'downloads' && <BrowserNavigationProvider onOpen={() => {}}>
+        <DownloadsPage auth={{ ...auth, userId: owner }} />
+      </BrowserNavigationProvider>}
       {page === 'logDiagnostics' && <p>日志诊断</p>}
     </main>
   </div></ConfigProvider>;

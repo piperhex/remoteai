@@ -1,3 +1,4 @@
+use super::super::content;
 use super::*;
 use std::{fs, io::Read, path::PathBuf};
 use tiny_http::{Header, Method, TestRequest};
@@ -63,6 +64,30 @@ fn hosted_previews_preserve_kind_location_and_stream_from_the_listener_origin() 
         assert_eq!(response.status_code(), StatusCode(200));
         assert_eq!(body(response), "preview contents");
     }
+}
+
+#[test]
+fn download_previews_hide_storage_paths_and_never_serve_adjacent_assets() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("report #1.html");
+    fs::write(&path, "preview").unwrap();
+    fs::write(fixture.0.join("private.json"), "secret").unwrap();
+    let target = PreviewTarget::Download {
+        download_id: "test".into(),
+        owner: "owner".into(),
+    };
+    let (data, scope) = load_session(&path, &target).unwrap().unwrap();
+    assert_eq!(data.path, "/Downloads/report #1.html");
+    assert_eq!(
+        body(prepare_response(&request(&data.url).into(), Some(&scope))),
+        "preview"
+    );
+    let base = data.url.rsplit_once('/').unwrap().0;
+    let adjacent = request(&format!("{base}/private.json")).into();
+    assert_eq!(
+        prepare_response(&adjacent, Some(&scope)).status_code(),
+        StatusCode(404)
+    );
 }
 
 #[test]

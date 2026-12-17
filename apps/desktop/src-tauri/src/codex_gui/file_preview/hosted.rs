@@ -1,8 +1,5 @@
 //! Browser previews use the listener's origin and an unguessable, file-scoped capability.
-use super::{
-    content, file_actions, server, FileTarget, GuiState, PreviewData, PreviewError,
-    PreviewSessions, Result,
-};
+use super::{server, PreviewData, PreviewError, PreviewSessions, PreviewTarget, Result};
 use std::{
     collections::HashMap,
     path::Path,
@@ -63,11 +60,9 @@ impl HostedSessions {
 /// Only the authenticated invoke endpoint may create a preview capability.
 pub(crate) async fn open(
     app: AppHandle,
-    target: FileTarget,
+    target: PreviewTarget,
 ) -> std::result::Result<Option<PreviewData>, String> {
-    let path = file_actions::resolve_target(&app.state::<GuiState>(), &target)
-        .await
-        .map_err(|error| error.to_string())?;
+    let path = target.resolve(&app).await?;
     let loaded = tauri::async_runtime::spawn_blocking(move || load_session(&path, &target))
         .await
         .map_err(|_| PreviewError::Open.to_string())?
@@ -83,13 +78,16 @@ pub(crate) async fn open(
     Ok(Some(data))
 }
 
-fn load_session(path: &Path, target: &FileTarget) -> Result<Option<(PreviewData, server::Scope)>> {
-    let Some(mut data) = content::load(path)? else {
+fn load_session(
+    path: &Path,
+    target: &PreviewTarget,
+) -> Result<Option<(PreviewData, server::Scope)>> {
+    let Some(mut data) = target.load(path)? else {
         return Ok(None);
     };
     data.session_id = uuid::Uuid::new_v4().to_string();
     let token = format!("{}{}", PATH_PREFIX.trim_start_matches('/'), data.session_id);
-    let scope = server::Scope::new(path, token, String::new())?;
+    let scope = server::Scope::new(path, token, String::new(), target.assets())?;
     // A fixed base is used only for URL escaping; clients receive a same-origin path.
     let mut url = url::Url::parse("http://localhost/").map_err(|_| PreviewError::Open)?;
     url.set_path(&format!("{PATH_PREFIX}{}/", data.session_id));
@@ -98,8 +96,6 @@ fn load_session(path: &Path, target: &FileTarget) -> Result<Option<(PreviewData,
         .pop_if_empty()
         .push(&data.name);
     data.url = url.path().to_owned();
-    data.line = target.line;
-    data.column = target.column;
     Ok(Some((data, scope)))
 }
 
