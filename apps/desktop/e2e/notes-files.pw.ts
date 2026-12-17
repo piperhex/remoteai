@@ -1,7 +1,8 @@
 import { devices, expect, test, webkit, type Locator, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { AttachmentBroker } from './lounge-attachments-support';
-import { back, body, capture, Directory, frame, rows, startNotes, switchMode, title, visit } from './notes-support';
+import { back, body, capture, Directory, frame, longPressNote, rows, startNotes, switchMode, title, visit }
+  from './notes-support';
 
 const original = '## 湖边晨跑\r\n\r\n周日 **七点** 出发，沿湖边慢跑。  \r\n带好水和毛巾。\r\n\r\n- [x] 定好闹钟\r\n';
 const second = '带上相机，去东门看日出。';
@@ -29,20 +30,6 @@ async function exported(page: Page, target: Locator, name: string, content: stri
   expect(file.suggestedFilename()).toBe(name);
   expect(await readFile(await file.path(), 'utf8')).toBe(content);
   return file.path();
-}
-
-async function longPress(page: Page, row: Locator) {
-  await expect(action(page, 'menuitem', '导入')).toBeHidden();
-  const box = (await row.boundingBox())!;
-  const session = await page.context().newCDPSession(page);
-  try {
-    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
-      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
-    ] });
-    await expect(action(page, 'menuitem', '导入')).toBeVisible();
-    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-  } finally { await session.detach(); }
-  await action(page, 'menuitem', '导出').click({ trial: true, timeout: 5000 });
 }
 
 test.use({ hasTouch: true });
@@ -156,7 +143,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
     await capture(page, mode + '-files-context');
     await exported(page, action(page, 'menuitem', '导出'), '拍摄计划.md', second);
     if (!phone) await expect(title(page)).toHaveValue('周日安排');
-    await longPress(page, other);
+    await longPressNote(page, other);
     await capture(page, mode + '-files-long-press');
     await exported(page, action(page, 'menuitem', '导出'), '拍摄计划.md', second);
     await page.locator('.notes-notice').getByRole('button', { name: '查看' }).click();
@@ -165,7 +152,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
     await expect(tasks.filter({ hasText: '拍摄计划.md' })).toHaveCount(2);
     await page.locator('.dw-back, .downloads-header button[aria-label="返回"]').click();
     if (!phone) await expect(title(page)).toHaveValue('周日安排');
-    await longPress(page, other);
+    await longPressNote(page, other);
     await pick(page, action(page, 'menuitem', '导入'), [{ ...files[0], buffer: Buffer.from(third) }]);
     await expect(body(page)).toContainText(third);
     await body(page).press('Control+s');

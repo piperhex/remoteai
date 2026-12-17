@@ -91,7 +91,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await capture(page, label + '-fits');
       await rows(page).first().click({ button: 'right' });
       const actions = page.locator('.notes-file-menu').getByRole('menuitem');
-      await expect(actions).toHaveCount(2);
+      await expect(actions).toHaveText(['重命名', '导入 Markdown', '导出 Markdown', '删除']);
       await actions.last().click({ trial: true, timeout: 5000 });
       for (const action of await actions.all()) {
         await expect(action).toBeInViewport({ ratio: .99 });

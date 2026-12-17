@@ -219,6 +219,77 @@ it('imports independent files without an empty revision and exports a different 
   await vi.waitFor(() => expect(resumed.syncing).toBe(false));
 });
 
+it('renames and removes only the requested id when two notes have the same title', async () => {
+  const { library, remote, directory, options, start } = fixture();
+  await library.load();
+  library.create([{ title: 'Plan', markdown: 'Keep' }, { title: 'Plan', markdown: '# Other\n' }]);
+  await library.refresh();
+  const active = library.active!;
+  const target = library.entries().find(row => row.id !== active)!;
+  const key = library.editorKey;
+  const before = target.copy!;
+  library.edit({ markdown: 'In progress' });
+  expect(await library.renameEntry(target.id, '  Trip  ')).toBe(true);
+  expect(library.record(target.id)?.draft).toMatchObject({ title: 'Trip', markdown: '# Other\n', salt: before.salt });
+  expect(library.selected?.draft?.markdown).toBe('In progress');
+  await library.refresh();
+  expect(remote.get(target.id)).toMatchObject({ title: 'Trip', versionKey: target.remote!.versionKey });
+  expect(remote.get(active)?.title).toBe('Plan');
+  expect(JSON.stringify(directory.put.mock.calls)).not.toMatch(/In progress|Other/);
+  library.remove(target.id);
+  expect(library.active).toBe(active);
+  expect(library.editorKey).toBe(key);
+  expect(options.preferences.openNote(options.scope)).toBe(active);
+  await vi.waitFor(() => expect(library.syncing).toBe(false));
+  expect(remote.get(target.id)?.deleted).toBe(true);
+  const resumed = start();
+  await resumed.load();
+  expect(resumed.entries().map(row => row.id)).toEqual([active]);
+  expect(resumed.selected?.copy?.markdown).toBe('In progress');
+});
+
+it('does not write invalid, unchanged, missing or deleted rename targets', async () => {
+  const row = entry(draft());
+  const { library, store, directory } = fixture([{ id: row.id, remote: row }]);
+  await library.load();
+  for (const name of ['  ', '\n\t', ' Plan ']) expect(await library.renameEntry(row.id, name)).toBe(false);
+  expect(await library.renameEntry(randomUUID(), 'New')).toBe(false);
+  expect(directory.put).not.toHaveBeenCalled();
+  expect(store.write).not.toHaveBeenCalled();
+  library.remove(row.id);
+  expect(await library.renameEntry(row.id, 'Undelete')).toBe(false);
+  await vi.waitFor(() => expect(library.syncing).toBe(false));
+  expect(directory.put).toHaveBeenCalledOnce();
+});
+
+it('renames a newer remote body without downloading it or publishing the stale local copy', async () => {
+  const copy = { ...draft('Previous'), revision: 1 };
+  const latest = entry(draft('Remote'), 2);
+  const { library, remote, directory, peers } = fixture([{ id: latest.id, copy, remote: latest }]);
+  await library.load();
+  expect(await library.renameEntry(latest.id, 'New')).toBe(true);
+  expect(directory.put).toHaveBeenCalledWith(latest.id, {
+    revision: 2, title: 'New', versionKey: latest.versionKey, deleted: false,
+  });
+  expect(library.record(latest.id)?.copy).toEqual(copy);
+  expect(remote.get(latest.id)).toMatchObject({ title: 'New', revision: 3 });
+  library.remove(latest.id);
+  expect(library.notice).toBe('changed');
+  expect(library.entries()).toHaveLength(1);
+  expect(peers.openReader).not.toHaveBeenCalled();
+});
+
+it('adopts a concurrent rename without replacing it or creating an empty local document', async () => {
+  const initial = entry(draft());
+  const { library, remote, peers } = fixture([{ id: initial.id, remote: initial }]);
+  await library.load();
+  const latest = { ...initial, revision: 2, title: 'Elsewhere' };
+  remote.set(initial.id, latest);
+  expect(await library.renameEntry(initial.id, 'New')).toBe(false);
+  expect(library.entries()).toEqual([{ id: initial.id, remote: latest }]);
+  expect(peers.openReader).not.toHaveBeenCalled();
+});
+
 it('publishes only metadata after writing the replica and never infers a title from Markdown', async () => {
   const { library, directory, data, remote } = fixture();
   await library.refresh();

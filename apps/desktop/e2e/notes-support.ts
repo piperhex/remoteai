@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { enterDiscovery } from './mind-map-support';
 import { startLibrary, type Mode, type Options } from './replica-support';
 
@@ -15,9 +15,30 @@ export const marker = '旅行手记';
 export const name = '周末出行计划';
 export const plan = '明早九点从南门出发，带上相机和雨伞。';
 
-export async function capture(page: Page, name: string) {
+export async function capture(page: Page, name: string, showCaret = false) {
   await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
-  await page.screenshot({ path: '../../.codex-tmp/notes/screenshots/' + name + '.png', animations: 'disabled' });
+  await page.screenshot({
+    path: '../../.codex-tmp/notes/screenshots/' + name + '.png', animations: 'disabled',
+    caret: showCaret ? 'initial' : 'hide',
+    style: showCaret ? '[contenteditable], textarea { caret-animation: manual; }' : undefined,
+  });
+}
+
+export async function longPressNote(page: Page, row: Locator) {
+  const menu = page.locator('.notes-file-menu');
+  await expect(menu).toBeHidden();
+  const box = (await row.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  try {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [
+      { x: box.x + box.width / 2, y: box.y + box.height / 2 },
+    ] });
+    await expect(menu.getByRole('menuitem', { name: '导入 Markdown' })).toBeVisible();
+  } finally {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await session.detach();
+  }
+  await menu.getByRole('menuitem', { name: '导出 Markdown' }).click({ trial: true, timeout: 5000 });
 }
 
 export async function expectNoteInsets(page: Page) {
