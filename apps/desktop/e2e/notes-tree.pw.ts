@@ -197,10 +197,10 @@ async function restoreExpansion(page: Page, mode: Mode, label: string) {
   await expect(node(page, note)).toBeVisible();
 }
 
-async function removeFolder(page: Page, cloud: Directory, label: string) {
+async function confirmRemoval(page: Page, label: string) {
   await open(page, top, '删除');
   await expect(dialog(page)).toContainText(top);
-  await expect(dialog(page)).toContainText('子文件夹和笔记');
+  await expect(dialog(page)).toContainText(/同步后.*所有设备.*此文件夹.*子文件夹和笔记.*无法撤销/);
   await expect(dialog(page)).not.toHaveClass(/-appear|-enter/);
   await capture(page, label + '-delete');
   await dialog(page).getByRole('button', { name: /取\s*消/ }).click();
@@ -210,6 +210,10 @@ async function removeFolder(page: Page, cloud: Directory, label: string) {
   await expect(node(page, top)).toHaveCount(0);
   await expect(node(page, active)).toBeVisible();
   await expect(node(page, other)).toBeVisible();
+}
+
+async function removeFolder(page: Page, cloud: Directory, label: string) {
+  await confirmRemoval(page, label);
   await expect.poll(() => cloud.list().entries.filter(entry => entry.deleted).length).toBe(3);
   await expect.poll(() => cloud.tree?.folders.length).toBe(1);
   await capture(page, label + '-deleted');
@@ -244,6 +248,74 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       if (!phone) await expect(title(page)).toHaveValue(active);
     });
   }
+}
+
+test('signed-in devices sync offline moves and deletions but keep expansion local', async ({ page, browser }) => {
+  const cloud = new Directory();
+  cloud.tree = emptyTree();
+  const desktop = await startNotes(page, { mode: 'local', cloud });
+  await visit(page, 'local');
+  await importNotes(page, false);
+  await expect.poll(() => cloud.list().entries.length).toBe(4);
+  desktop.offline = true;
+  await createFolder(page, top);
+  await createFolder(page, child, top);
+  await createFolder(page, other);
+  await drag(page, note, child, { phone: false });
+  await drag(page, '拍摄清单', top, { phone: false });
+  await visit(page, 'local');
+  await expect(node(page, note)).toHaveAttribute('aria-level', '3');
+  await expect(body(page)).toContainText('记录想法');
+  await expect(page.locator('.notes-notice')).toContainText('已保留本机更改');
+  await capture(page, 'tree-sync-local-offline');
+  expect(cloud.tree).toEqual(emptyTree());
+
+  const phone = await browser.newPage({ viewport: { width: 393, height: 810 }, hasTouch: true });
+  try {
+    const mobile = await startNotes(phone, { mode: 'phone', cloud });
+    await visit(phone, 'phone');
+    await expect(node(phone, note)).toHaveAttribute('aria-level', '1');
+    desktop.offline = false;
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await expect.poll(() => cloud.tree?.placements.length).toBe(2);
+    await sync(phone);
+    await expect(node(phone, top)).toHaveAttribute('aria-expanded', 'false');
+    await expect(node(phone, note)).toHaveCount(0);
+    await capture(phone, 'tree-sync-phone-collapsed');
+    await button(phone, '展开全部').click();
+    await expect(node(phone, note)).toHaveAttribute('aria-level', '3');
+    await expect(node(phone, '拍摄清单')).toHaveAttribute('aria-level', '2');
+    await row(phone, other).click();
+    await expect(node(phone, other)).toHaveAttribute('aria-expanded', 'false');
+    await capture(phone, 'tree-sync-phone-expanded');
+    await deleteOffline(phone, mobile, cloud);
+    await sync(page);
+    await expect(node(page, top)).toHaveCount(0);
+    await expect(page.getByRole('treeitem')).toHaveCount(3);
+    await expect(node(page, other)).toHaveAttribute('aria-expanded', 'true');
+    await expect(node(page, '备忘')).toBeVisible();
+    await expect(body(page)).toContainText('记录想法');
+    await capture(page, 'tree-sync-local-deleted');
+  } finally { await phone.close(); }
+});
+
+async function deleteOffline(phone: Page, mobile: { offline?: boolean }, cloud: Directory) {
+  mobile.offline = true;
+  await confirmRemoval(phone, 'tree-sync-phone');
+  await expect(phone.locator('.notes-notice')).toContainText('已保留本机更改');
+  await visit(phone, 'phone');
+  await expect(phone.locator('.notes-notice')).toContainText('已保留本机更改');
+  await expect(node(phone, other)).toHaveAttribute('aria-expanded', 'false');
+  await expect(node(phone, top)).toHaveCount(0);
+  await expect(phone.getByRole('treeitem')).toHaveCount(3);
+  await capture(phone, 'tree-sync-phone-offline-deleted');
+  expect(cloud.list().entries.every(entry => !entry.deleted)).toBe(true);
+  expect(cloud.tree?.placements).toHaveLength(2);
+  mobile.offline = false;
+  await phone.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect.poll(() => cloud.tree?.placements).toEqual([]);
+  expect(cloud.tree?.folders.map(folder => folder.title)).toEqual([other]);
+  expect(cloud.list().entries.filter(entry => entry.deleted)).toHaveLength(2);
 }
 
 test('signed-out desktop persists a tree, checks duplicates and deletes an open subtree', async ({ page }) => {
