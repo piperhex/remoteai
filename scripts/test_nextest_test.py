@@ -8,11 +8,44 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().with_name("test-nextest.py")
 FIXTURE = SCRIPT.parent / "testing/fixtures/timeout-retry"
 ROOT = Path.cwd() / ".codex-tmp/ci-tests/nextest-retry-verification"
 WRAPPER = runpy.run_path(str(SCRIPT))
+
+
+class NextestEnvironmentTests(unittest.TestCase):
+    def test_macos_preserves_the_temp_directory_but_resolves_its_alias_for_the_child(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            physical = root / "real temp"
+            physical.mkdir()
+            if os.name == "nt":
+                # Avoid requiring symlink privileges on Windows.
+                alias = root / "real temp" / ".." / "real temp"
+            else:
+                alias = root / "alias"
+                alias.symlink_to(physical, target_is_directory=True)
+            with patch.dict(os.environ, TMPDIR=str(alias)):
+                with patch.object(sys, "platform", "darwin"):
+                    env = WRAPPER["nextest_environment"]()
+                    self.assertEqual(env["TMPDIR"], str(physical.resolve(strict=True)))
+                    self.assertEqual(os.environ["TMPDIR"], str(alias))
+                with patch.object(sys, "platform", "linux"):
+                    self.assertEqual(WRAPPER["nextest_environment"]()["TMPDIR"], str(alias))
+
+    def test_unset_temp_directory_uses_the_macos_user_directory_only_on_macos(self):
+        with tempfile.TemporaryDirectory() as temp, patch.dict(os.environ, {}, clear=True):
+            with patch.object(subprocess, "check_output", return_value=temp + "\n") as getconf:
+                with patch.object(sys, "platform", "linux"):
+                    self.assertNotIn("TMPDIR", WRAPPER["nextest_environment"]())
+                with patch.object(sys, "platform", "darwin"):
+                    env = WRAPPER["nextest_environment"]()
+                    self.assertEqual(env["TMPDIR"], str(Path(temp).resolve(strict=True)))
+                    self.assertNotIn("TMPDIR", os.environ)
+                getconf.assert_called_once_with(["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], text=True)
 
 
 class NextestRetryTests(unittest.TestCase):

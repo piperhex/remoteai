@@ -66,6 +66,19 @@ def retry_arguments(args, cases):
     return [*retained, "-E", exact_filter(cases)]
 
 
+def nextest_environment():
+    env = os.environ.copy()
+    # Rust keeps the spelling of TMPDIR. On macOS /var is an alias for /private/var,
+    # so a fixture path can otherwise differ from its canonical project root.
+    if sys.platform == "darwin":
+        # Preserve the per-user macOS directory even if launchd did not set TMPDIR.
+        temp = env.get("TMPDIR") or subprocess.check_output(
+            ["/usr/bin/getconf", "DARWIN_USER_TEMP_DIR"], text=True
+        ).rstrip("\n")
+        env["TMPDIR"] = str(Path(temp).resolve(strict=True))
+    return env
+
+
 def run_attempt(args, directory):
     directory.mkdir(parents=True)
     report = directory / "junit.xml"
@@ -77,7 +90,7 @@ def run_attempt(args, directory):
     command = ["cargo", "nextest", "run", *selected, "--retries", "0", "--no-fail-fast", "--no-tests", "fail",
                "--tool-config-file", f"timeout-retry:{config}"]
     with (directory / "console.log").open("w", encoding="utf-8") as log:
-        with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        with subprocess.Popen(command, env=nextest_environment(), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                               text=True, encoding="utf-8", errors="replace") as child:
             for line in child.stdout:
                 print(line, end="", flush=True)
@@ -120,7 +133,7 @@ def main():
     sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     args = sys.argv[1:]
     if not os.environ.get("CI"):
-        return subprocess.call(["cargo", "nextest", "run", *args])
+        return subprocess.call(["cargo", "nextest", "run", *args], env=nextest_environment())
     default = Path(__file__).resolve().parent.parent / ".codex-tmp/ci-tests/rust"
     root = Path(os.environ.get("TEST_DIAGNOSTICS_DIR", default)).resolve()
     root.mkdir(parents=True, exist_ok=True)
