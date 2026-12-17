@@ -54,53 +54,58 @@ fn forward_official_upstream<R: Runtime>(
     }));
     let upstream_url = official_url(&upstream_endpoint);
     let body = official_body_for_upstream(method, &upstream_endpoint, body, model);
-    let mut payload = send_official_request(
-        &client,
+    let upstream = OfficialHttpRequest {
         method,
-        &upstream_url,
+        url: &upstream_url,
         headers,
-        body.as_slice(),
-        &credentials.authentication,
-    )?;
+        body: &body,
+    };
+    let mut payload = send_official_request(app, &client, &upstream, &credentials.authentication)?;
     if invalid_agent_identity_task_response(&credentials.authentication, &payload) {
         diagnostic_retry("agent_identity_task_refresh", Duration::ZERO);
         record_retried_proxy_response(&payload);
         // Recalculate discovery's remaining credential budget before another network operation.
         refresh_agent_identity_task(&mut credentials.authentication, app, &http_client()?)?;
-        payload = send_official_request(
-            &client,
-            method,
-            &upstream_url,
-            headers,
-            body.as_slice(),
-            &credentials.authentication,
-        )?;
+        payload = send_official_request(app, &client, &upstream, &credentials.authentication)?;
     }
     payload.token_usage_account = Some(credentials.token_usage_account);
     Ok(payload)
 }
 
-fn send_official_request(
+struct OfficialHttpRequest<'a> {
+    method: &'a Method,
+    url: &'a str,
+    headers: &'a [(String, String)],
+    body: &'a [u8],
+}
+
+/// Accept both local request paths and fully resolved official upstream URLs.
+fn is_responses_url(value: &str) -> bool {
+    let url = url::Url::parse(value).ok();
+    let path = url.as_ref().map_or(value, url::Url::path);
+    let path = path.strip_prefix("/backend-api/codex").unwrap_or(path);
+    is_responses_endpoint(request_path(path))
+}
+
+fn send_official_request<R: Runtime>(
+    app: &tauri::AppHandle<R>,
     client: &Client,
-    method: &Method,
-    upstream_url: &str,
-    headers: &[(String, String)],
-    body: &[u8],
+    upstream: &OfficialHttpRequest<'_>,
     authentication: &OfficialRequestAuthentication,
 ) -> Result<UpstreamPayload, String> {
-    let body = responses_lite::prepare(method, upstream_url, headers, body.to_vec())
+    let headers = upstream.headers;
+    let body = responses_lite::prepare(upstream.method, upstream.url, headers, upstream.body.to_vec())
         .map_err(|error| error.wire())?;
     diagnostic_event(json!({
         "event": "official_request_prepared", "request": diagnostic_request_options(&body),
         "responsesLite": responses_lite::enabled(headers)
     }));
-    let request_method = reqwest_method(method)?;
+    let request_method = reqwest_method(upstream.method)?;
     let response = send_with_timeout_retries(
         || {
             let mut request = client
-                .request(request_method.clone(), upstream_url)
-                .header("originator", ORIGINATOR)
-                .header("User-Agent", "codex_cli_rs/0.1.0");
+                .request(request_method.clone(), upstream.url)
+                .header("originator", ORIGINATOR);
             match authentication {
                 OfficialRequestAuthentication::OAuth {
                     access_token,
@@ -123,9 +128,7 @@ fn send_official_request(
                     }
                 }
             }
-            let request = apply_forward_headers(request, headers, true);
-            official_model_request::apply_user_agent(request, method, upstream_url, headers)
-                .body(body.to_vec())
+            official_user_agent::apply(app, request, upstream).body(body.to_vec())
         },
         "Official Codex proxy request failed",
     )?;

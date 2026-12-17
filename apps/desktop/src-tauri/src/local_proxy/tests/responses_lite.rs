@@ -68,17 +68,21 @@ fn responses_lite_provider_transport_repairs_every_continuation() {
 
 #[test]
 fn responses_lite_official_transport_also_repairs_context() {
+    let app = breakdown_responsiveness_test_app();
     let (url, worker) = lite_upstream();
     let authentication = OfficialRequestAuthentication::OAuth {
         access_token: "fixture".into(),
         chatgpt_account_id: None,
     };
     let response = send_official_request(
+        app.handle(),
         &Client::new(),
-        &Method::Post,
-        &format!("{url}/backend-api/codex/responses"),
-        &lite_test_headers(),
-        br#"{"reasoning":{"effort":"high"}}"#,
+        &OfficialHttpRequest {
+            method: &Method::Post,
+            url: &format!("{url}/backend-api/codex/responses"),
+            headers: &lite_test_headers(),
+            body: br#"{"reasoning":{"effort":"high"}}"#,
+        },
         &authentication,
     )
     .unwrap();
@@ -93,6 +97,7 @@ fn responses_lite_official_transport_also_repairs_context() {
 
 #[test]
 fn responses_lite_large_requests_reach_official_and_provider_upstreams() {
+    let app = breakdown_responsiveness_test_app();
     const REPORTED_REQUEST_BYTES: usize = 136_965_209;
     let authentication = OfficialRequestAuthentication::OAuth {
         access_token: "fixture".into(),
@@ -108,11 +113,14 @@ fn responses_lite_large_requests_reach_official_and_provider_upstreams() {
         body.resize(REPORTED_REQUEST_BYTES, b' ');
         let response = if official {
             send_official_request(
+                app.handle(),
                 &Client::new(),
-                &Method::Post,
-                &format!("{url}/backend-api/codex/responses"),
-                &lite_test_headers(),
-                &body,
+                &OfficialHttpRequest {
+                    method: &Method::Post,
+                    url: &format!("{url}/backend-api/codex/responses"),
+                    headers: &lite_test_headers(),
+                    body: &body,
+                },
                 &authentication,
             )
         } else {

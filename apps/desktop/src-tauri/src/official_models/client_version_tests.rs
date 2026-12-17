@@ -140,6 +140,7 @@ fn offline_selection_uses_the_highest_valid_stable_version() {
         ("0.156.0-alpha.1", "broken", MIN_CODEX_MODEL_CLIENT_VERSION),
     ] {
         fixture.cache(cli, switch);
+        assert_eq!(cached_client_version(&fixture.paths), expected);
         assert_eq!(
             resolve_model_client_version(&fixture.paths, || Err(
                 ReleaseLookupError::InvalidVersion
@@ -152,6 +153,10 @@ fn offline_selection_uses_the_highest_valid_stable_version() {
 #[test]
 fn missing_caches_use_latest_release_or_minimum_when_offline() {
     let fixture = Fixture::new();
+    assert_eq!(
+        cached_client_version(&fixture.paths),
+        MIN_CODEX_MODEL_CLIENT_VERSION
+    );
     assert_eq!(
         resolve_model_client_version(&fixture.paths, || Ok(Version::new(0, 155, 0))),
         "0.155.0"

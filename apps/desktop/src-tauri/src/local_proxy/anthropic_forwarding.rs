@@ -49,7 +49,7 @@ struct AnthropicOfficialContext<'a> {
 
 fn forward_anthropic_official<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
-    _headers: &[(String, String)],
+    headers: &[(String, String)],
     body: Vec<u8>,
     context: AnthropicOfficialContext<'_>,
 ) -> Result<UpstreamPayload, String> {
@@ -98,15 +98,18 @@ fn forward_anthropic_official<R: tauri::Runtime>(
         .map_err(|_| request_error::RequestError::new(
             request_error::Stage::Request, request_error::Problem::Encode).wire())?;
     let mut payload = send_official_request(
+        app,
         &client,
-        &Method::Post,
-        &official_url("/v1/responses"),
-        // Claude Desktop sends Anthropic-specific headers that are not valid
-        // Codex headers. The official route supplies its own authentication
-        // and client identity; forwarding this request header set can make
-        // reqwest reject the upstream builder before any network call.
-        &[],
-        &encoded,
+        &OfficialHttpRequest {
+            method: &Method::Post,
+            url: &official_url("/v1/responses"),
+            // Only the client identity crosses protocols. Claude-specific headers can be
+            // invalid for Codex, and the official account supplies its own credentials.
+            headers: official_user_agent::client_header(headers)
+                .map(std::slice::from_ref)
+                .unwrap_or_default(),
+            body: &encoded,
+        },
         &credentials.authentication,
     )?;
     payload.token_usage_account = Some(credentials.token_usage_account);

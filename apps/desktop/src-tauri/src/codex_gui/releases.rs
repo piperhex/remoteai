@@ -69,7 +69,7 @@ struct Progress {
     phase: &'static str,
 }
 
-pub(super) fn root(app: &AppHandle) -> Result<PathBuf> {
+pub(super) fn root<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<PathBuf> {
     Ok(app
         .path()
         .app_data_dir()
@@ -81,6 +81,11 @@ pub(super) fn root(app: &AppHandle) -> Result<PathBuf> {
 
 fn valid_version(version: &str) -> bool {
     version.len() < 80 && semver::Version::parse(version).is_ok()
+}
+
+/// Read the active package without initializing updates or activating a pending release.
+pub(crate) fn installed_version<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<String> {
+    store::installed(&root(app).ok()?).ok()?.version
 }
 
 pub(super) fn installed(app: &AppHandle) -> Result<Installed> {

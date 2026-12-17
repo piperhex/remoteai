@@ -5,7 +5,7 @@ use reqwest::blocking::Client;
 use semver::Version;
 use serde::Deserialize;
 
-use crate::storage::{read_json, Paths};
+use crate::storage::Paths;
 
 pub(crate) const MIN_CODEX_MODEL_CLIENT_VERSION: &str = "0.152.0";
 const LATEST_CODEX_RELEASE_URL: &str = "https://registry.npmjs.org/@openai/codex/latest";
@@ -56,6 +56,15 @@ fn resolve_model_client_version(
             None
         }
     };
+    best_known_version(paths, latest)
+}
+
+/// Use the same offline fallback as model discovery without making a release request.
+pub(crate) fn cached_client_version(paths: &Paths) -> String {
+    best_known_version(paths, None)
+}
+
+fn best_known_version(paths: &Paths, latest: Option<Version>) -> String {
     // Include Switch's successful response so an older CLI cache cannot undo an online refresh.
     [
         latest,
@@ -71,8 +80,14 @@ fn resolve_model_client_version(
 }
 
 fn cached_version(path: &Path) -> Option<Version> {
-    let value = read_json(path).ok()?;
-    stable_version(value.get("client_version")?.as_str()?)
+    // A fallback UA needs only the version, even when the cached model catalog is large.
+    #[derive(Deserialize)]
+    struct CatalogVersion {
+        client_version: String,
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let catalog: CatalogVersion = serde_json::from_slice(&bytes).ok()?;
+    stable_version(&catalog.client_version)
 }
 
 fn stable_version(value: &str) -> Option<Version> {

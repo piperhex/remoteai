@@ -1,3 +1,5 @@
+const RETRY_USER_AGENT: &str = "codex_cli_rs/0.170.0 (Windows 11; x86_64) codex-tui";
+
 fn authentication_retry_upstream(status: u16) -> (String, thread::JoinHandle<Vec<String>>) {
     let server = Server::http("127.0.0.1:0").unwrap();
     let url = format!("http://{}", server.server_addr());
@@ -8,6 +10,13 @@ fn authentication_retry_upstream(status: u16) -> (String, thread::JoinHandle<Vec
                 .recv_timeout(Duration::from_secs(10))
                 .unwrap()
                 .unwrap();
+            let agents: Vec<_> = request
+                .headers()
+                .iter()
+                .filter(|header| header.field.equiv("User-Agent"))
+                .map(|header| header.value.as_str())
+                .collect();
+            assert_eq!(agents, [RETRY_USER_AGENT]);
             authorizations.push(
                 request
                     .headers()
@@ -69,7 +78,7 @@ fn assert_gui_authentication_http_retry(mode: &str, status: u16) {
         app.handle(),
         &Method::Post,
         "/codex-gui/v1/responses",
-        &[],
+        &[("User-Agent".into(), RETRY_USER_AGENT.into())],
         br#"{"model":"test-model","input":"hello","stream":false}"#.to_vec(),
         Some("auth-http-session"),
         None,

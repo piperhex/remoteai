@@ -19,8 +19,9 @@ use crate::{
 mod admin_tests;
 mod client_version;
 mod context_defaults;
-pub(crate) use client_version::model_client_version;
-pub(crate) use client_version::MIN_CODEX_MODEL_CLIENT_VERSION;
+pub(crate) use client_version::{
+    cached_client_version, model_client_version, MIN_CODEX_MODEL_CLIENT_VERSION,
+};
 pub(crate) use context_defaults::request_context_defaults_refresh;
 
 const OFFICIAL_MODEL_CACHE_FILENAME: &str = "official-models-cache.json";

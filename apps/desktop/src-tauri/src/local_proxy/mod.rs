@@ -47,7 +47,7 @@ mod official_context_models;
 mod official_context_startup;
 mod official_input;
 mod official_model_cache;
-mod official_model_request;
+mod official_user_agent;
 mod provider_reasoning;
 mod provider_request_options;
 mod provider_tool_schema;
@@ -151,6 +151,7 @@ mod tests {
     include!("tests/part_02.rs");
     include!("tests/part_03.rs");
     include!("tests/official_input.rs");
+    mod official_user_agent_http;
     include!("tests/part_04.rs");
     include!("tests/part_05.rs");
     include!("tests/part_06.rs");

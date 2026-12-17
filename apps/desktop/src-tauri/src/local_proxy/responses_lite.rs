@@ -22,7 +22,7 @@ pub(super) fn prepare(
     headers: &[(String, String)],
     body: Vec<u8>,
 ) -> Result<Vec<u8>, RequestError> {
-    if *method != Method::Post || !is_responses_url(url) || !enabled(headers) {
+    if *method != Method::Post || !super::is_responses_url(url) || !enabled(headers) {
         return Ok(body);
     }
     let encoding = super::header_value(headers, "content-encoding").unwrap_or("identity");
@@ -48,13 +48,6 @@ pub(super) fn prepare(
     let encoded = encode(&encoded, encoding)?;
     super::diagnostic_event(json!({ "event": "responses_lite_context_repaired" }));
     Ok(encoded)
-}
-
-fn is_responses_url(value: &str) -> bool {
-    let url = url::Url::parse(value).ok();
-    let path = url.as_ref().map_or(value, url::Url::path);
-    let path = path.strip_prefix("/backend-api/codex").unwrap_or(path);
-    super::is_responses_endpoint(super::request_path(path))
 }
 
 fn decode<'a>(body: &'a [u8], encoding: &str) -> Result<Cow<'a, [u8]>, RequestError> {

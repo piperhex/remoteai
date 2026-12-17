@@ -75,9 +75,9 @@ fn refresh_agent_identity_task<R: Runtime>(
     Ok(())
 }
 
-fn apply_forward_headers(
+fn apply_forward_headers<'a>(
     mut request: reqwest::blocking::RequestBuilder,
-    headers: &[(String, String)],
+    headers: impl IntoIterator<Item = &'a (String, String)>,
     skip_auth: bool,
 ) -> reqwest::blocking::RequestBuilder {
     for (name, value) in headers {
