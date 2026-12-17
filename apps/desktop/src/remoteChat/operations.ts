@@ -398,13 +398,16 @@ export class ChatOperations {
       const acknowledged = acknowledgedMessages.merge(current);
       const first = acknowledged.turns?.find(turn => turn.items.length);
       const start = !page?.hasMore && first ? { turnId: first.id, itemId: first.items[0].id } : page?.start;
-      const sliced = sliceHistory(acknowledged, page ? { start, deferProcesses: window.deferProcesses } : window);
+      // The disk reader rounds a cursor to the start of a process group. Forward reads need the exact item.
+      const sliced = sliceHistory(acknowledged, page && !window.newer
+        ? { start, deferProcesses: window.deferProcesses } : window);
       const { delta, images, page: sentPage, cut } = await prepareBrowserHistoryDelta(sliced.thread, known, window);
       this.images.rememberHistory(thread.id, images);
-      const hasMore = Boolean(page?.hasMore || sliced.page.hasMore || (cut && !window.older));
+      const keepStart = window.older || window.newer;
+      const hasMore = Boolean(page?.hasMore || sliced.page.hasMore || (cut && !keepStart));
       return { ...delta,
         page: { ...sentPage, hasMore: Boolean(sentPage.start && hasMore),
-          ...(cut && (window.older ? { hasNewer: true } : { trimmedOlder: true })) } };
+          ...(cut && (keepStart ? { hasNewer: true } : { trimmedOlder: true })) } };
     }
     if (request.method === 'request' && body.operation === 'historyItem') {
       const { threadId, turnId, itemId } = body;

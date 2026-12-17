@@ -1,19 +1,15 @@
 import { expect, test } from '@playwright/test';
-import { mkdir } from 'node:fs/promises';
-import { resolve } from 'node:path';
 import type { CliEntry } from '../../../shared/cli-gui/types';
 import type { createCliGuiFixture } from './cli-gui-fixture';
 import { localBackend, nativeShell } from './cli-gui-support';
 
-const evidence = resolve('../../.codex-tmp/native-memory/screenshots');
 const entry = (seq: number, text: string): CliEntry => ({ id: String(seq), role: 'assistant', text, first: seq, last: seq });
 const older = Array.from({ length: 400 }, (_, seq) => entry(seq, `Earlier response ${seq + 1}`));
 const latest = [entry(400, 'Latest response from the computer')];
 type FixtureWindow = Window & { cliFixture: ReturnType<typeof createCliGuiFixture> };
 
-for (const mode of ['local', 'remote']) {
-  test(`${mode} returns from a bounded older reading window to the live CLI conversation`, async ({ page }) => {
-    await mkdir(evidence, { recursive: true });
+for (const mode of ['local', 'remote', 'web']) for (const gesture of ['wheel', 'shortcut']) {
+  test(`${mode} returns from bounded CLI history using the ${gesture}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1280, height: 850 });
     if (mode === 'local') await nativeShell(page);
     const fixture = await localBackend(page);
@@ -30,9 +26,15 @@ for (const mode of ['local', 'remote']) {
     const jump = pane.getByRole('button', { name: mode === 'local' ? '回到最新消息' : '回到底部', exact: true });
     await expect(jump).toBeVisible();
     await expect(pane.getByText(latest[0].text, { exact: true })).toHaveCount(0);
-    await page.screenshot({ path: resolve(evidence, `desktop-${mode}-older-window.png`), animations: 'disabled' });
-    await jump.click();
+    await page.screenshot({ path: info.outputPath(`${mode}-older-window.png`), animations: 'disabled' });
+    if (gesture === 'shortcut') await jump.click();
+    else {
+      const viewport = page.getByLabel(mode === 'local' ? '对话消息' : '聊天记录', { exact: true });
+      await viewport.hover({ position: { x: 10, y: 35 } });
+      await page.mouse.wheel(0, 1000);
+    }
     await expect(pane.getByText(latest[0].text, { exact: true })).toBeInViewport();
-    await page.screenshot({ path: resolve(evidence, `desktop-${mode}-latest.png`), animations: 'disabled' });
+    await expect(jump).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(`${mode}-latest.png`), animations: 'disabled' });
   });
 }

@@ -237,7 +237,8 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
             : !hub.installed
               ? <div className="cli-gui-install-region"><CliInstaller /></div> : undefined}
           positions={controller.readingPositions} canUndoChanges={codexActions && !hub.attached}
-          onShowLatest={cli.state.olderView && cli.controller.showLatest}
+          onShowLatest={hub.attached ? cli.controller.showLatest : undefined}
+          onLoadNewer={cli.state.olderView && cli.controller.loadNewer}
           onLoadOlder={hub.attached ? async () => { await hub.loadOlder(); return undefined; }
             : controller.loadOlderHistory}
           retry={state.capacityRetry} onCancelRetry={() => controller.capacityRetry.cancel()}

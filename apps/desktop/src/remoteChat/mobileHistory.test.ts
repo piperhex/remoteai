@@ -231,6 +231,71 @@ it('keeps an explicitly expanded window while a burst moves the live cursor beyo
   } finally { controller.stop(); stream.close(); }
 });
 
+it.each([false, true])('reads forward across a long running turn without skipping items (grouped: %s)', async grouped => {
+  const remote = conversation(0);
+  const turn = remote.turns![0];
+  turn.status = 'inProgress';
+  turn.items = Array.from({ length: 20 }, (_, i) =>
+    ({ id: String(i), type: 'userMessage', text: String(i) }));
+  const { controller, stream } = await connected(remote);
+  controller.deferProcessDetails = grouped;
+  try {
+    await controller.select({ ...remote, turns: [] });
+    await controller.loadOlder();
+    turn.items.push(...Array.from({ length: 1050 }, (_, i) => ({
+      id: String(20 + i), type: 'agentMessage', phase: 'commentary' as const, text: String(20 + i),
+    })));
+    await controller.refreshSelected();
+    expect(controller.snapshot().olderView?.thread.turns?.[0].items.at(-1)?.id).toBe('19');
+    const seen = new Set<string>();
+    for (let page = 0; page < 10; page++) {
+      const { olderView, selected } = controller.snapshot();
+      const items = (olderView?.thread ?? selected)?.turns?.[0].items ?? [];
+      expect(items.length).toBeLessThanOrEqual(400);
+      if (seen.size) expect(seen.has(items[0].id), `Page ${page} after ${seen.size} items starts at ${items[0].id}`)
+        .toBe(true);
+      for (const item of items) seen.add(item.id);
+      if (!olderView) break;
+      await controller.loadNewer();
+    }
+    expect(controller.snapshot().olderView).toBeUndefined();
+    expect([...seen]).toEqual(turn.items.map(item => item.id));
+  } finally { controller.stop(); stream.close(); }
+});
+
+it.each(['shortcut', 'switch', 'stream'])('handles a delayed forward read during %s', async action => {
+  const remote = conversation(20);
+  const { controller, stream, emit } = await connected(remote);
+  try {
+    await controller.select({ ...remote, turns: [] });
+    await controller.loadOlder();
+    remote.turns!.push({ id: 'burst', status: 'completed', items: Array.from({ length: 401 }, (_, i) =>
+      ({ id: 'new-' + i, type: 'agentMessage', text: String(i) })) });
+    await controller.refreshSelected();
+    expect(controller.snapshot().olderView).toBeDefined();
+    let finish!: (value: { thread: Thread }) => void;
+    vi.mocked(guiApi.request).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const pending = controller.loadNewer();
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'));
+    await controller.loadNewer();
+    if (action === 'shortcut') controller.showLatest();
+    if (action === 'switch') controller.back();
+    if (action === 'stream') emit({ method: 'turn/started', params: { threadId: remote.id,
+      turn: { id: 'live', status: 'inProgress', items: [{ id: 'streamed', type: 'agentMessage', text: 'Live' }] } } });
+    finish({ thread: remote });
+    await pending;
+    expect(controller.snapshot().historyLoading).toBe(false);
+    if (action !== 'stream') expect(controller.snapshot().olderView).toBeUndefined();
+    if (action === 'switch') expect(controller.snapshot().selected).toBeNull();
+    if (action === 'shortcut') expect(controller.snapshot().selected?.turns?.at(-1)?.items.at(-1)?.id).toBe('new-400');
+    if (action === 'stream') {
+      await controller.loadNewer();
+      expect(controller.snapshot().olderView).toBeUndefined();
+      expect(controller.snapshot().selected?.turns?.at(-1)?.id).toBe('live');
+    }
+  } finally { controller.stop(); stream.close(); }
+});
+
 it('clears stale waiting on both host and client after an interrupted turn is replaced', async () => {
   const remote = conversation(2);
   const { controller, stream, emit } = await connected(remote);

@@ -35,6 +35,46 @@ function setup() {
 }
 
 describe('CLI history pagination races', () => {
+  it('walks toward live history with overlap using only the existing before-cursor operation', async () => {
+    const entries = Array.from({ length: 1250 }, (_, i) => entry(i, String(i)));
+    const reads: number[] = [];
+    const request: CliTransport['request'] = async <T>(input: CliRequest): Promise<T> => {
+      if (input.action !== 'read' || !input.cursor) throw new Error('Expected a page read');
+      const { seq } = input.cursor;
+      reads.push(seq);
+      return history(entries.slice(Math.max(0, seq - 100), seq)) as T;
+    };
+    const controller = new CliController({ request, subscribe: () => () => {} });
+    controller.patch({ engine: 'claude', selected: session, history: history(entries.slice(-100)),
+      olderView: history(entries.slice(0, 400)) });
+    const seen = new Set<number>();
+    for (let page = 0; page < 25; page++) {
+      const { history, olderView } = controller.getSnapshot();
+      const items = (olderView ?? history)!.entries;
+      expect(items.length).toBeLessThanOrEqual(HISTORY_ENTRY_LIMIT);
+      if (seen.size) expect(seen.has(items[0].first)).toBe(true);
+      items.forEach(item => seen.add(item.first));
+      if (!olderView) break;
+      await controller.loadNewer();
+    }
+    expect(reads.length).toBeLessThanOrEqual(16);
+    expect(controller.getSnapshot().olderView).toBeUndefined();
+    expect([...seen]).toEqual(entries.map(item => item.first));
+  });
+
+  it('ignores a delayed forward page when the shortcut has already returned to live history', async () => {
+    const { controller, page, calls } = setup();
+    controller.patch({ olderView: history([entry(1, 'older')]) });
+    const request = controller.loadNewer();
+    await controller.loadNewer();
+    expect(calls.filter(input => input.action === 'read')).toHaveLength(1);
+    controller.showLatest();
+    page.resolve(history([entry(2, 'delayed')]));
+    await request;
+    expect(controller.getSnapshot().olderView).toBeUndefined();
+    expect(controller.getSnapshot().history?.entries.map(item => item.first)).toEqual([10]);
+  });
+
   it('moves the live cursor through 10,000 entries and can read older pages past the resident boundary', async () => {
     const { controller, refresh, page, nextPage } = setup();
     let newest = history([]);
@@ -79,6 +119,17 @@ describe('CLI history pagination races', () => {
     expect(controller.getSnapshot().olderView).toBe(expanded);
     expect(controller.getSnapshot().history?.entries[0].text).toBe('latest');
   });
+  it('keeps following a new live burst after the reader has scrolled back to the latest entry', async () => {
+    const { controller, refresh } = setup();
+    controller.patch({ olderView: history([entry(9, 'before')]) });
+    await controller.loadNewer();
+    expect(controller.getSnapshot().olderView).toBeUndefined();
+    controller.showLatest();
+    await refresh(history([entry(2000, 'latest')]));
+    expect(controller.getSnapshot().olderView).toBeUndefined();
+    expect(controller.getSnapshot().history?.entries[0].text).toBe('latest');
+  });
+
   it('merges into the completed refresh, retains new messages and deduplicates overlap', async () => {
     const { controller, page, refresh, calls } = setup();
     const reading = controller.loadOlder();

@@ -1,6 +1,6 @@
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject, type WheelEvent } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import type { ScrollMovement } from "../../../../../shared/chat/useScrollMovement";
-import { canScrollWithin } from "../../../../../shared/chat/canScrollWithin";
+import { useHistoryGestures } from "../../../../../shared/chat/useHistoryGestures";
 import { messageWindow, type MessageCursor } from "./messageWindow";
 import { hasMessageCursor } from "./guiReadingPosition";
 import type { Turn } from "../../../../../shared/conversation/types";
@@ -18,10 +18,11 @@ interface Options {
   away: boolean;
   hasEarlier?: boolean;
   loadEarlier?: () => Promise<Turn[] | undefined>;
+  loadLater?: () => Promise<void>;
 }
 
 export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewport, movement,
-  pauseFollowing, away, savedStart, hasEarlier, loadEarlier }: Options) {
+  pauseFollowing, away, savedStart, hasEarlier, loadEarlier, loadLater }: Options) {
   const [window, setWindow] = useState<{ selected: string | null; start?: MessageCursor }>({ selected });
   const [loading, setLoading] = useState(false);
   const frame = useRef<number>();
@@ -106,8 +107,10 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
     });
     return true;
   };
+  const hasMore = range.hasMore || Boolean(hasEarlier && loadEarlier);
+  const hasNewer = range.hasNewer || Boolean(loadLater);
   const loadPage = (direction: 'older' | 'newer') => {
-    if (!(direction === 'older' ? range.hasMore || (hasEarlier && loadEarlier) : range.hasNewer)) return false;
+    if (!(direction === 'older' ? hasMore : hasNewer)) return false;
     return load(() => {
       const version = generation.current;
       const apply = (fetched?: Turn[]) => {
@@ -119,6 +122,10 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
           start: messageWindow(fetched ?? next.turns, { start: next.range.start, [direction]: true }).start });
       };
       if (direction === 'older' && !latest.current.range.hasMore && loadEarlier) return loadEarlier().then(apply);
+      if (direction === 'newer' && !latest.current.range.hasNewer && loadLater) {
+        if (latest.current.away) return loadLater();
+        return;
+      }
       apply();
     });
   };
@@ -139,17 +146,13 @@ export function useMessageWindow({ turns = EMPTY_TURNS, selected, active, viewpo
     if (offsetChange > 0 && nearBottom && loadNewer()) return 0;
     return offsetChange;
   };
-  const onWheel = (event: WheelEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.ctrlKey || event.deltaY === 0
-      || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
-    const node = viewport.current;
-    if (!node) return;
-    if (canScrollWithin(event.target, node, event.deltaY)) return;
-    if (pending.current) return;
-    // Collapsed activity can leave the viewport too short to emit a scroll event.
-    if (event.deltaY < 0 && node.scrollTop <= 0) loadOlder();
-    if (event.deltaY > 0 && node.scrollHeight - node.scrollTop - node.clientHeight < LOAD_DISTANCE) loadNewer();
-  };
-  return { ...range, hasMore: range.hasMore || Boolean(hasEarlier && loadEarlier),
-    loading, onScroll, onWheel, loadOlder, loadNewer };
+  const gestures = useHistoryGestures({
+    atTop: () => Boolean(viewport.current && viewport.current.scrollTop <= 0),
+    atBottom: () => {
+      const node = viewport.current;
+      return Boolean(node && node.scrollHeight - node.scrollTop - node.clientHeight < LOAD_DISTANCE);
+    },
+    older: loadOlder, newer: loadNewer,
+  });
+  return { ...range, hasMore, hasNewer, loading, onScroll, gestures, loadOlder, loadNewer };
 }

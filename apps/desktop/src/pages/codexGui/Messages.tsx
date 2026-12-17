@@ -27,7 +27,7 @@ const EMPTY_TURNS: Turn[] = [];
 
 export function Messages({ value, selected, active = true, footer, welcome, pendingRequest, onQuote,
   onEdit, onDelete, editDisabled, editCwd, onFork, forkDisabled, retry, onCancelRetry, onLoadOlder,
-  canUndoChanges = true, onShowLatest, positions }: {
+  canUndoChanges = true, onShowLatest, onLoadNewer, positions }: {
   value?: Conversation; selected: string | null; active?: boolean; footer?: ReactNode; welcome?: ReactNode;
   pendingRequest?: PendingRequest;
   onQuote?: (quote: ReplyQuote) => boolean;
@@ -35,13 +35,15 @@ export function Messages({ value, selected, active = true, footer, welcome, pend
   onDelete?: DeleteMessage;
   canUndoChanges?: boolean;
   onLoadOlder?: () => Promise<Turn[] | undefined>;
+  onLoadNewer?: () => Promise<void>;
   onShowLatest?: () => void;
   positions?: ThreadScrollPositions<GuiReadingPosition>;
   onFork?: (threadId: string, turnId: string) => Promise<boolean>; forkDisabled?: boolean;
 } & CapacityRetryControl) {
   const last = lastUserMessage(value);
   const { viewport, content, history, showJumpToLatest, onScroll, jumpToLatest }
-    = useMessageViewport({ selected, active, value, positions, loadEarlier: onLoadOlder });
+    = useMessageViewport({ selected, active, value, positions, loadEarlier: onLoadOlder, loadLater: onLoadNewer,
+      onShowLatest });
   const entries = useMemo(() => groupVisibleTurns(history.entries), [history.entries]);
   const quote = useQuoteSelection({ root: content, selected, enabled: active && Boolean(onQuote) });
   const sending = pendingRequest && pendingRequest.threadId === selected && !value?.activeTurn;
@@ -60,7 +62,7 @@ export function Messages({ value, selected, active = true, footer, welcome, pend
     }} />}
     <div ref={viewport} className={styles.messageViewport} aria-label={uiText("client.conversation.conversationMessages")}
       data-history-newer={history.hasNewer || undefined}
-      onWheel={history.onWheel} onScroll={onScroll}>
+      {...history.gestures} onScroll={onScroll}>
       <div ref={content} className={styles.messageScrollBody}>
         <div className={styles.messageContent}>
           {!selected && (welcome ?? <div className={styles.welcome}>
@@ -100,7 +102,7 @@ export function Messages({ value, selected, active = true, footer, welcome, pend
           {sending && <WorkingStatus key={`sending:${selected}`} active={active} pendingRequest={pendingRequest} />}
         </div>
         <div className={styles.messageFooter}>
-          {(showJumpToLatest || history.hasNewer || onShowLatest) && <button type="button" className={styles.jumpToLatest}
+          {(showJumpToLatest || history.hasNewer) && <button type="button" className={styles.jumpToLatest}
             onClick={() => { onShowLatest?.(); jumpToLatest(); }}>
             <ArrowDown size={15} />{uiText("client.conversation.jumpToLatestMessage")}</button>}
           {footer}
