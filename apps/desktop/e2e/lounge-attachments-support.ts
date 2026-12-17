@@ -64,6 +64,7 @@ export class AttachmentBroker {
       }
       if (frame.type === 'renew-auth') { send(route, { type: 'auth-renewed' }); return; }
       if ((frame.type === 'note-connect' && /^note-[0-9a-f-]{36}-[0-9a-f]{64}$/.test(frame.id))
+        || (frame.type === 'workbook-connect' && /^workbook-[0-9a-f-]{36}-[0-9a-f]{64}$/.test(frame.id))
         || (frame.type === 'board-connect' && /^board-[0-9a-f-]{36}-[0-9a-f]{64}$/.test(frame.id))) {
         this.locate(endpoint, frame.id, frame.id);
         return;

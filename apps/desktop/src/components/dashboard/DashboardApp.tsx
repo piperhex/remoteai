@@ -380,7 +380,9 @@ export function DashboardApp() {
   const thirdPartyAppIntegration = useThirdPartyAppIntegration(notify, t);
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
-  const { notes, boards } = useDesktopLibraries(cloud.state, lounge.controller.attachments);
+  const downloadOwner = authenticatedDownloadOwner(cloud.state);
+  const { notes, boards, workbooks } = useDesktopLibraries(cloud.state,
+    lounge.controller.attachments, downloadOwner || LOCAL_DOWNLOAD_OWNER);
   const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
   const mailbox = useDesktopMailbox(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
   const mailUnread = useInboxUnread(mailbox?.client.inboxUnread);
@@ -1289,7 +1291,6 @@ export function DashboardApp() {
       : undefined;
   const proxyControlsBusy = providerManager.proxyBusy || chatGptOperation !== null;
   const sidebarNavigationEnabled = navigationStyle.style === "sidebar";
-  const downloadOwner = authenticatedDownloadOwner(cloud.state);
   useSyncDownloadAccount(downloadOwner);
   useDesktopMailDownloads(cloud.state);
   const proxySpeedControl = <ExternalProxySpeedButton proxy={providerManager.localProxy}
@@ -1558,7 +1559,7 @@ export function DashboardApp() {
                 open: () => { setDownloadsFromNotes(true); setPage('downloads'); } }} />
           </RetainedView>
           <RetainedView active={page === 'workbooks'} key={'workbooks:' + notes.options.scope}>
-            <WorkbooksPage scope={notes.options.scope} owner={downloadOwner || LOCAL_DOWNLOAD_OWNER}
+            <WorkbooksPage library={workbooks}
               onBack={() => setPage('discovery')} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}

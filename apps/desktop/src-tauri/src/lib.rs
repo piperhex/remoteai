@@ -547,6 +547,7 @@ pub fn run() {
             cloud::cloud_mind_map_limits,
             cloud::cloud_note_directory,
             cloud::cloud_board_directory,
+            cloud::cloud_workbook_directory,
             cloud::cloud_cancel_mail_attachment,
             cloud::cloud_cancel_mail_read,
             cloud::cloud_provider_market,

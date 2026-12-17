@@ -22,7 +22,8 @@ async function populate(page: Page) {
           file.onsuccess = () => {
             for (let i = 1; i <= 28; i++) {
               const id = crypto.randomUUID();
-              const info = { ...original, id, name: '费用明细 ' + i, updated: original.updated - i * 3600000 };
+              const info = { ...original, id, sync: undefined, name: '费用明细 ' + i,
+                updated: original.updated - i * 3600000 };
               index.add(info, [scope, id]);
               content.add(file.result, [scope, id]);
             }
@@ -45,17 +46,21 @@ async function endOfList(page: Page, touch: boolean) {
     const client = await page.context().newCDPSession(page);
     const point = (ratio: number) => [{ x: box.x + box.width / 2, y: box.y + box.height * ratio }];
     try {
-      for (let pass = 0; pass < 6; pass++) {
+      // The privacy footer wraps at larger font sizes. Budget swipes from the visible list height.
+      const passes = await rows.evaluate(node => Math.ceil(2 * node.scrollHeight / node.clientHeight));
+      for (let pass = 0; pass < passes; pass++) {
         await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: point(.88) });
         for (const at of [.75, .6, .45, .3, .15]) {
           await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: point(at) });
         }
         await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-        if (await rows.evaluate(node => node.scrollTop + node.clientHeight >= node.scrollHeight - 2)) break;
+        if (await rows.evaluate(node => node.scrollTop + node.clientHeight >= node.scrollHeight - 1)) break;
       }
     } finally { await client.detach(); }
   }
-  await expect(row(page).last()).toBeInViewport({ ratio: .95 });
+  await expect.poll(() => rows.evaluate(node => node.scrollHeight - node.scrollTop - node.clientHeight))
+    .toBeLessThanOrEqual(1);
+  await expect(row(page).last()).toBeInViewport({ ratio: .99 });
 }
 
 for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
@@ -65,7 +70,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
     for (const [size, dark] of [[14, false], [19, true]] as const) {
       test('scrolls the workbook list at ' + size + 'px', async ({ page }) => {
         const label = mode + (dark ? '-dark-19' : '-light-14');
-        await start(page, mode, size, dark);
+        await start(page, mode, { size, dark });
         await visit(page, mode);
         await page.locator('.workbook-add').click();
         await ready(page, '工作簿1');

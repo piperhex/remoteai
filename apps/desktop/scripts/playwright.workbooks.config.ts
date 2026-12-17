@@ -6,6 +6,7 @@ const web = 'http://127.0.0.1:15925/web/';
 const vite = process.env.WORKBOOK_PRODUCTION === '1' ? 'npx vite preview' : 'npx vite';
 export default defineConfig({
   testDir: '../e2e',
+  tsconfig: '../tsconfig.tests.json',
   testMatch: ['workbooks-*.pw.ts'],
   timeout: 125_000,
   workers: 1,

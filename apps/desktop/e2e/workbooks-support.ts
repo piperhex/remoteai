@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
-import { cloudStorage, enterDiscovery, preferences, startDesktop, startWeb } from './mind-map-support';
+import { enterDiscovery } from './mind-map-support';
+import { Directory, startLibrary, type Options } from './replica-support';
 
 export type Mode = 'local' | 'remote' | 'web' | 'phone';
 export const frame = (page: Page) => page.frameLocator('.workbook-editor');
@@ -13,13 +14,22 @@ export async function capture(page: Page, name: string) {
   await page.screenshot({ path: folder + '/' + name + '.png', animations: 'disabled' });
 }
 
-export async function start(page: Page, mode: Mode, size = 14, dark = false) {
-  const storage = cloudStorage();
-  await preferences(page, size, dark);
-  if (mode === 'phone') await page.setViewportSize({ width: 393, height: 820 });
-  if (mode === 'web' || mode === 'phone') await startWeb(page, storage);
-  else await startDesktop(page, storage, () => ({}));
+export async function captureDialog(page: Page, name: string) {
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog).not.toHaveClass(/ant-zoom-/);
+  await expect(dialog).toHaveCSS('opacity', '1');
+  await expect(dialog).toBeInViewport({ ratio: .99 });
+  await capture(page, name);
 }
+
+export async function start(page: Page, mode: Mode, options: Partial<Omit<Options, 'mode'>> = {}) {
+  if (mode === 'phone') await page.setViewportSize({ width: 393, height: 820 });
+  return startLibrary('workbooks', page, { mode, cloud: new Directory(), ...options });
+}
+
+export const sync = (page: Page) => page.getByRole('button', { name: '同步工作簿列表' }).click();
+export const back = (page: Page) => frame(page).locator('.title button').first().click();
 
 export async function visit(page: Page, mode: Mode, name?: string) {
   if (mode === 'phone' || mode === 'web') {
@@ -37,6 +47,7 @@ export async function visit(page: Page, mode: Mode, name?: string) {
 
 export async function ready(page: Page, name: string) {
   await expect(frame(page).locator('.filename')).toHaveText(name + '.xlsx', { timeout: 20_000 });
+  await expect(page.locator('.workbook-page')).toHaveAttribute('aria-busy', 'false', { timeout: 20_000 });
   await expect(formula(page)).toBeVisible();
   if (process.env.WORKBOOK_PRODUCTION === '1') {
     const filename = /\/assets\/workbooks\/editor-[a-f\d]{16}\.js$/;

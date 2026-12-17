@@ -2,6 +2,7 @@ use super::*;
 
 const NOTES: &str = "/api/v1/notes";
 const BOARDS: &str = "/api/v1/boards";
+const WORKBOOKS: &str = "/api/v1/workbooks";
 const MAX_TITLE: usize = 128;
 const KEY_LENGTH: usize = 64;
 
@@ -159,6 +160,16 @@ pub(crate) async fn cloud_board_directory(
     request_directory(app, identity, request, BOARDS).await
 }
 
+/// Exchange directory metadata only. Workbooks travel on the encrypted device connection.
+#[tauri::command]
+pub(crate) async fn cloud_workbook_directory(
+    app: tauri::AppHandle,
+    identity: GuiCloudIdentity,
+    request: ReplicaRequest,
+) -> Result<ReplicaReply, String> {
+    request_directory(app, identity, request, WORKBOOKS).await
+}
+
 async fn request_directory(
     app: tauri::AppHandle,
     identity: GuiCloudIdentity,
@@ -167,6 +178,7 @@ async fn request_directory(
 ) -> Result<ReplicaReply, String> {
     let (invalid, offline) = match directory {
         BOARDS => ("client.boards.invalid", "client.boards.offline"),
+        WORKBOOKS => ("client.workbooks.invalid", "client.workbooks.offline"),
         _ => ("client.notes.invalid", "client.notes.offline"),
     };
     tauri::async_runtime::spawn_blocking(move || exchange(&app, identity, request, directory))
@@ -225,6 +237,7 @@ mod tests {
             (Method::PUT, "/api/v1/notes/tree".into(), Some(tree.clone()))
         );
         assert!(parse(request()).unwrap().parts(BOARDS).is_err());
+        assert!(parse(request()).unwrap().parts(WORKBOOKS).is_err());
         for field in ["expanded", "body", "markdown", "salt"] {
             let mut raw = request();
             raw["tree"]["folders"][0][field] = json!("private");
@@ -244,7 +257,8 @@ mod tests {
     }
 
     #[test]
-    fn board_and_note_directories_have_no_body_transport() {
+    fn document_directories_have_no_body_transport() {
+        check_directory(WORKBOOKS, "/api/v1/workbooks");
         check_directory(BOARDS, "/api/v1/boards");
         check_directory(NOTES, "/api/v1/notes");
     }
@@ -264,7 +278,9 @@ mod tests {
             ReplicaRequest::List.parts(directory).unwrap(),
             (Method::GET, expected.into(), None)
         );
-        for field in ["scene", "files", "elements", "appState", "salt", "markdown"] {
+        for field in [
+            "scene", "files", "elements", "appState", "salt", "markdown", "bytes", "sheet",
+        ] {
             let mut input = raw.clone();
             input["change"][field] = json!("private");
             assert!(parse(input).is_err());

@@ -11,7 +11,7 @@ import { pair } from './attachment-android';
 import { AttachmentBroker } from './lounge-attachments-support';
 import type { Directory } from './replica-support';
 
-type Library = 'notes' | 'boards';
+type Library = 'notes' | 'boards' | 'workbooks';
 
 function api(kind: Library, cloud: Directory, page: Page) {
   let theme = 'light', offline = false;
@@ -20,6 +20,7 @@ function api(kind: Library, cloud: Directory, page: Page) {
     if (url.pathname === '/fixture/state') {
       theme = url.searchParams.get('theme') || theme;
       if (!offline && url.searchParams.has('offline')) { offline = true; await page.close(); }
+      if (url.searchParams.has('online')) offline = false;
       if (url.searchParams.has('seed')) { offline = false; cloud.seed(28, kind === 'boards' ? '设计草图 ' : undefined); }
       if (url.searchParams.has('folders') && cloud.tree?.folders.length === 1) {
         const parentId = cloud.tree.folders[0].id;
@@ -78,11 +79,14 @@ export async function androidReplica(options: AndroidReplicaOptions, readBack?: 
   await once(server, 'listening');
   try {
     const port = (server.address() as AddressInfo).port;
-    const script = options.folders ? 'test-note-tree-android' : 'test-' + kind + '-android';
+    const script = kind === 'workbooks' ? 'test-workbooks-sync-android'
+      : options.folders ? 'test-note-tree-android' : 'test-' + kind + '-android';
+    const output = kind === 'workbooks' && process.env.WORKBOOK_SCREENSHOTS
+      || '../../.codex-tmp/' + kind + '/screenshots';
     const result = await promisify(execFile)(process.execPath, ['scripts/' + script + '.mjs'], {
       cwd: resolve('../native'), windowsHide: true, env: {
         ...process.env, ANDROID_SERIAL: serial, ...fields, [prefix + '_PORT']: String(port),
-        [prefix + '_OUTPUT']: resolve('../../.codex-tmp/' + kind + '/screenshots'),
+        [prefix + '_OUTPUT']: resolve(output),
       },
     });
     console.log(result.stdout);

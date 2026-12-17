@@ -1,19 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { book, capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
+import { book, capture, captureDialog, edit, formula, frame, ready, row, select, start, visit }
+  from './workbooks-support';
 
 type Point = { x: number; y: number };
 async function center(node: Locator) {
   const box = (await node.boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-}
-
-async function captureDialog(page: Page, name: string) {
-  const dialog = page.getByRole('dialog');
-  await expect(dialog).toBeVisible();
-  await expect(dialog).not.toHaveClass(/ant-zoom-/);
-  await expect(dialog).toHaveCSS('opacity', '1');
-  await expect(dialog).toBeInViewport({ ratio: .99 });
-  await capture(page, name);
 }
 
 async function drag(page: Page, from: Point, to: Point, touch: boolean) {
@@ -146,7 +138,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
     });
 
     test('renames and deletes a workbook from a context menu', async ({ page }) => {
-      await start(page, mode, 19, true);
+      await start(page, mode, { size: 19, dark: true });
       if (!touch) await page.setViewportSize({ width: 1080, height: 760 });
       await visit(page, mode);
       await page.locator('.workbook-add').click();
@@ -173,7 +165,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await expect(file).toContainText('统计表');
       await file.click({ button: 'right' });
       await actions.last().click();
-      await expect(page.getByText('确定删除“统计表”吗？删除后无法恢复。')).toBeVisible();
+      await expect(page.getByText('确定删除“统计表”吗？同步后，所有设备都会移除这份工作簿。')).toBeVisible();
       await captureDialog(page, mode + '-dark-19-delete');
       await page.getByRole('button', { name: '删除工作簿' }).click();
       await expect(row(page)).toHaveCount(0);

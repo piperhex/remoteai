@@ -23,12 +23,39 @@ the first Back gesture may dismiss the keyboard.
   rename it, or use its right-click or long-press menu. A formula such as `='汇总'!$A$1+B2` can
   refer to a different sheet in the same file. The zoom control is in the status bar.
 
-## Saving and compatibility
+## Account sync and offline editing
 
-The editor saves on this device. Desktop and Web store each account's workbooks in IndexedDB.
-Native uses SQLite. Local desktop sessions without an account have a separate local collection.
-Remote desktop mode uses storage on the device displaying the editor. Signing in elsewhere does
-not transfer these files. Export backups before clearing site data or uninstalling the app.
+Sign in to the same account and service on both devices. The list refreshes when you open it
+and periodically while it is visible. Use the refresh button to check immediately. Workbooks
+saved under that account before the upgrade join the list automatically. Signed-out desktop
+workbooks stay in a separate collection. To move one into your account, export it and import
+the file after signing in.
+
+The account service keeps the workbook name, ID, version key, revision, modification time and
+deletion marker. Choose a name you are comfortable storing there. The workbook, active sheet
+and private salt travel over an encrypted device connection. Listing files does not download
+their contents.
+
+- To open or export an uncached file, keep the app running on any device that holds the
+  requested version. That device can be on another page. If it is unavailable, bring it online
+  and choose **Retry**. Open important workbooks before going offline.
+- A downloaded workbook stays available for local editing. Offline changes save on this device
+  and resume syncing after reconnecting, including after restarting the app. An older cached
+  copy can still open if the latest version is unavailable.
+- A new version leaves the current editor intact. Choose **Get latest** to open it. Editing
+  an older version or making conflicting offline edits preserves the changes in a separate
+  workbook. An offline edit also survives a deletion made elsewhere.
+- Renaming a workbook only changes the directory entry. If one device edits the cells while
+  another only renames the file, both changes stay together. If both change the name, the first
+  name accepted by the service wins. Confirming a deletion removes the workbook on other
+  devices as they sync. An offline deletion hides the file immediately.
+  If a newer rename prevents deletion, the original device can reopen its cached workbook.
+
+Desktop and Web store copies in IndexedDB. Native uses SQLite. Remote desktop mode uses the
+device displaying the editor. **Export backups before clearing site data or uninstalling the
+app.** A directory entry alone cannot recover a workbook if every copy has been removed.
+
+## Saving and compatibility
 
 Accepted edits save automatically. Switching files and returning to the list commit the active input
 and wait for storage. Invalid input or a failed write stops the switch. Correct or cancel an invalid input.
@@ -51,6 +78,19 @@ password-protected workbooks are unsupported. Check complex files in Excel befor
 The app's file controls and common function descriptions follow the interface language. The upstream
 ribbon uses English for Japanese and Russian. Some additional function descriptions are in English.
 
+## Release order
+
+Apply [the database migration](../apps/admin/sql/20261217-workbook-directory.sql) on existing
+installations. Update the protected Kong route and deploy the Go API and device gateway before
+releasing the clients. See [the server contract](../apps/admin/docs/workbooks.md) for
+`GET /api/v1/workbooks`, `PUT /api/v1/workbooks/:id` and `workbook-connect`. Older servers
+leave changes pending locally. Older clients keep their local workbooks and existing APIs.
+
+The receiving device checks the length, salted SHA-256 digest and XLSX signature before saving
+an incoming version. A new local save is durable before the client publishes its metadata.
+Pending changes and the exact request survive a lost response. A per-file revision check
+protects newer work on another device.
+
 ## Verification
 
 See [the local editor package](../packages/xlsx-viewer/README.md) for source verification and builds.
@@ -70,6 +110,8 @@ npm run test:workbooks -w apps/desktop
 The tests exercise the actual React pages and editor with local Tauri and network fixtures.
 They cover desktop local and remote modes, desktop and phone Web, touch and mouse gestures, file
 operations, conflicting writes, formula recalculation, offline reopen and XLSX interchange.
+The sync fixture simulates the directory and device discovery. It exercises encrypted transfers,
+offline edits, a missing source, conflict copies, rename, deletion and signed-out isolation.
 Set `WORKBOOK_SCREENSHOTS` to an absolute directory for screenshots.
 To exercise the packaged JavaScript, build Desktop and Web first and set `WORKBOOK_PRODUCTION=1`.
 The same tests run against both production outputs and verify the editor's content-hashed URL.
@@ -101,4 +143,20 @@ Push-Location android
 Pop-Location
 adb install -r android/app/build-workbooks/outputs/apk/debug/app-debug.apk
 node scripts/test-workbooks-android.mjs
+```
+
+For the cross-device test, start in the repository root with the same generated Android project
+and a free test phone. The separate `workbooksynctest` installation needs an empty test cache.
+The test uses temporary ADB reverse port 18427 and restores the original font scale. It opens a
+workbook from Web, closes the source, edits on Android offline, restarts and serves the saved
+formulas to a fresh desktop client.
+
+```powershell
+$env:WORKBOOKS_ANDROID_SERIAL = '<test device serial>'
+$env:NODE_ENV = 'production'
+Push-Location apps/native/android
+.\gradlew.bat :app:assembleDebug -I ../scripts/discovery-back-fixture.init.gradle -PworkbookSyncTest -PreactNativeArchitectures=arm64-v8a
+adb -s $env:WORKBOOKS_ANDROID_SERIAL install -r app/build-workbooksync/outputs/apk/debug/app-debug.apk
+Pop-Location
+npm run test:workbooks -w apps/desktop -- workbooks-android.pw.ts
 ```

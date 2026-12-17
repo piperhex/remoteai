@@ -38,6 +38,8 @@ export async function screenshot(page: Page, name: string) {
 interface TestStorage { document: MapTopic | null; revision: number; catalog?: MapCatalog; offline?: boolean;
   signedOut?: boolean;
   boardDirectory?: (request: unknown) => unknown;
+  workbookDirectory?: (request: unknown) => unknown;
+  packetHost?: (command: string, input: unknown) => unknown;
   noteDirectory?: (request: unknown) => unknown;
 }
 
@@ -64,6 +66,8 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
   await attachmentSession(page, peers);
   const downloads = await installMapDownloadHost(page);
   await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate }) => {
+    if (storage.packetHost && command.startsWith('remote_chat_crypto_')) return storage.packetHost(command, args);
+    if (storage.packetHost && command === 'native_rtc_open') throw new Error('Fixture uses encrypted relay');
     if (command === 'get_cloud_auth_state') {
       if (storage.signedOut) return { enabled: true, authenticated: false };
       return { enabled: true, authenticated: true, userId: 'fixture', baseUrl: 'https://map.test' };
@@ -73,6 +77,7 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
       devices: [{ deviceId: 'office', name: 'Office PC', platform: 'windows', online: true }],
     };
     if (command === 'cloud_board_directory') return storage.boardDirectory?.(args.request);
+    if (command === 'cloud_workbook_directory') return storage.workbookDirectory?.(args.request);
     if (command === 'cloud_note_directory') return storage.noteDirectory?.(args.request);
     if (command === 'cloud_mind_map_limits') return limits();
     if (command === 'cloud_mind_map_files') return storage.catalog?.list() ?? null;

@@ -42,7 +42,7 @@ export class Directory {
 }
 
 export interface Options { mode: Mode; cloud: Directory; dark?: boolean; size?: number; peers?: AttachmentBroker }
-export async function startLibrary(kind: 'boards' | 'notes', page: Page, options: Options) {
+export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page: Page, options: Options) {
   const { mode, cloud, dark = false, size = 14, peers } = options;
   const storage = cloudStorage();
   await preferences(page, size, dark);
@@ -60,7 +60,11 @@ export async function startLibrary(kind: 'boards' | 'notes', page: Page, options
       return route.fulfill({ json: cloud.put(request.url().split('/').pop()!, request.postDataJSON()) });
     });
   } else {
-    storage[kind === 'boards' ? 'boardDirectory' : 'noteDirectory'] = raw => {
+    if (peers && kind === 'workbooks' && process.env.WORKBOOK_PRODUCTION === '1') {
+      storage.packetHost = (await import('./replica-crypto')).replicaCrypto();
+    }
+    const field = { boards: 'boardDirectory', notes: 'noteDirectory', workbooks: 'workbookDirectory' } as const;
+    storage[field[kind]] = raw => {
       if (storage.offline) throw new Error('offline');
       const input = raw as { operation: string; id: string; change: ReplicaChange; tree?: unknown };
       if (input.operation === 'list') return cloud.list();
