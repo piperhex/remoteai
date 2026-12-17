@@ -131,7 +131,7 @@ async fn async_requests_reach_http_and_socks_proxies_without_local_dns() {
         let (proxy, worker) = fixture(scheme);
         let config = parse_windows_proxy(proxy.as_str(), None).unwrap();
         let target = Url::parse(target_for(scheme)).unwrap();
-        let builder = resolve_async(reqwest::Client::builder(), target.clone(), move |url| {
+        let route = resolve_async(target.clone(), move |url| {
             assert_eq!(
                 url.as_str(),
                 target_for(scheme),
@@ -141,7 +141,8 @@ async fn async_requests_reach_http_and_socks_proxies_without_local_dns() {
         })
         .await
         .unwrap();
-        let response = builder
+        let response = route
+            .apply(reqwest::Client::builder())
             .timeout(DEADLINE)
             .build()
             .unwrap()
@@ -186,19 +187,15 @@ fn blocking_requests_reach_socks_proxies_without_local_dns() {
 #[tokio::test(flavor = "current_thread")]
 async fn slow_proxy_discovery_keeps_async_polling_responsive() {
     let (finish, pending) = mpsc::channel();
-    let task = tokio::spawn(resolve_async(
-        reqwest::Client::builder(),
-        Url::parse(TARGET).unwrap(),
-        move |_| {
-            pending.recv_timeout(DEADLINE).unwrap();
-            None
-        },
-    ));
+    let task = tokio::spawn(resolve_async(Url::parse(TARGET).unwrap(), move |_| {
+        pending.recv_timeout(DEADLINE).unwrap();
+        None
+    }));
     // A current-thread runtime catches accidental blocking in the lookup callback.
     for _ in 0..3 {
         tokio::time::sleep(Duration::from_millis(10)).await;
         assert!(!task.is_finished());
     }
     finish.send(()).unwrap();
-    drop(task.await.unwrap().unwrap());
+    assert!(task.await.unwrap().unwrap().0.is_none());
 }

@@ -123,11 +123,7 @@ fn should_skip_header(name: &str, skip_auth: bool) -> bool {
 fn http_client() -> Result<Client, String> {
     let timeout = model_catalog_deadline::credential_timeout(UPSTREAM_RESPONSE_IDLE_TIMEOUT)
         .map_err(|error| error.to_string())?;
-    crate::system_proxy::apply(Client::builder())
-        .timeout(timeout)
-        .connect_timeout(UPSTREAM_CONNECT_TIMEOUT)
-        .redirect(transport_settings::redirect_policy(transport_settings::current().max_redirects))
-        .build()
+    http_clients::blocking(timeout, transport_settings::current().max_redirects)
         .map_err(|error| format!("Failed to create proxy HTTP client: {error}"))
 }
 
