@@ -18,6 +18,31 @@ enum ReplicaError {
 pub(crate) enum ReplicaRequest {
     List,
     Put { id: String, change: ReplicaChange },
+    PutTree { tree: NoteTree },
+}
+
+/// Folder placement is independent of note body revisions and local view preferences.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct NoteTree {
+    revision: u64,
+    folders: Vec<NoteFolder>,
+    placements: Vec<NotePlacement>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NoteFolder {
+    id: String,
+    parent_id: String,
+    title: String,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct NotePlacement {
+    id: String,
+    parent_id: String,
 }
 
 /// Only directory fields can cross the account API boundary.
@@ -44,8 +69,45 @@ pub(crate) struct ReplicaEntry {
 #[derive(Deserialize, Serialize)]
 #[serde(untagged)]
 pub(crate) enum ReplicaReply {
-    List { entries: Vec<ReplicaEntry> },
-    Put { entry: ReplicaEntry, conflict: bool },
+    List {
+        entries: Vec<ReplicaEntry>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tree: Option<NoteTree>,
+    },
+    Put {
+        entry: ReplicaEntry,
+        conflict: bool,
+    },
+    Tree {
+        tree: NoteTree,
+        conflict: bool,
+    },
+}
+
+fn valid_id(id: &str) -> bool {
+    Uuid::parse_str(id).is_ok_and(|key| !key.is_nil() && key.to_string() == id)
+}
+
+fn valid_title(title: &str) -> bool {
+    !title.is_empty()
+        && title.trim() == title
+        && title.chars().count() <= MAX_TITLE
+        && !title.chars().any(char::is_control)
+}
+
+impl NoteTree {
+    fn valid(&self) -> bool {
+        let mut ids = std::collections::HashSet::new();
+        self.folders.iter().all(|folder| {
+            valid_id(&folder.id)
+                && ids.insert(&folder.id)
+                && valid_title(&folder.title)
+                && (folder.parent_id.is_empty() || valid_id(&folder.parent_id))
+        }) && self
+            .placements
+            .iter()
+            .all(|item| valid_id(&item.id) && ids.insert(&item.id) && valid_id(&item.parent_id))
+    }
 }
 
 impl ReplicaChange {
@@ -53,10 +115,7 @@ impl ReplicaChange {
         if self.deleted {
             return self.title.is_empty() && self.version_key.is_empty();
         }
-        !self.title.is_empty()
-            && self.title.trim() == self.title
-            && self.title.chars().count() <= MAX_TITLE
-            && !self.title.chars().any(char::is_control)
+        valid_title(&self.title)
             && self.version_key.len() == KEY_LENGTH
             && self
                 .version_key
@@ -67,15 +126,18 @@ impl ReplicaChange {
 
 impl ReplicaRequest {
     fn parts(self, directory: &str) -> Result<(Method, String, Option<Value>), ReplicaError> {
-        let Self::Put { id, change } = self else {
-            return Ok((Method::GET, directory.into(), None));
+        let (path, body) = match self {
+            Self::List => return Ok((Method::GET, directory.into(), None)),
+            Self::Put { id, change } if valid_id(&id) && change.valid() => {
+                (format!("{directory}/{id}"), serde_json::to_value(change))
+            }
+            Self::PutTree { tree } if directory == NOTES && tree.valid() => {
+                (format!("{NOTES}/tree"), serde_json::to_value(tree))
+            }
+            _ => return Err(ReplicaError::Invalid),
         };
-        let key = Uuid::parse_str(&id).map_err(|_| ReplicaError::Invalid)?;
-        if key.is_nil() || key.to_string() != id || !change.valid() {
-            return Err(ReplicaError::Invalid);
-        }
-        let body = serde_json::to_value(change).map_err(|_| ReplicaError::Invalid)?;
-        Ok((Method::PUT, format!("{directory}/{key}"), Some(body)))
+        let body = body.map_err(|_| ReplicaError::Invalid)?;
+        Ok((Method::PUT, path, Some(body)))
     }
 }
 
@@ -146,6 +208,40 @@ fn exchange(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_notes_accept_folder_metadata_and_legacy_lists_still_decode() {
+        let parent = Uuid::new_v4().to_string();
+        let tree = json!({
+            "revision": 0,
+            "folders": [{"id":parent,"title":"Trip","parentId":""}],
+            "placements": [{"id":Uuid::new_v4().to_string(),"parentId":parent}]
+        });
+        let request = || json!({"operation": "putTree", "tree":tree});
+        let parse = |data| serde_json::from_value::<ReplicaRequest>(data);
+        let parts = parse(request()).unwrap().parts(NOTES).unwrap();
+        assert_eq!(
+            parts,
+            (Method::PUT, "/api/v1/notes/tree".into(), Some(tree.clone()))
+        );
+        assert!(parse(request()).unwrap().parts(BOARDS).is_err());
+        for field in ["expanded", "body", "markdown", "salt"] {
+            let mut raw = request();
+            raw["tree"]["folders"][0][field] = json!("private");
+            assert!(parse(raw).is_err());
+        }
+        let mut raw = request();
+        raw["tree"]["placements"][0]["parentId"] = json!("../notes");
+        assert!(parse(raw).unwrap().parts(NOTES).is_err());
+        for reply in [
+            json!({"entries":[]}),
+            json!({"entries":[],"tree":tree}),
+            json!({"tree":tree,"conflict":false}),
+        ] {
+            let parsed = serde_json::from_value::<ReplicaReply>(reply.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), reply);
+        }
+    }
 
     #[test]
     fn board_and_note_directories_have_no_body_transport() {

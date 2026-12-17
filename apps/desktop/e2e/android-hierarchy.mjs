@@ -21,8 +21,9 @@ export async function prepareHierarchy({ adb, output }) {
   const gestures = fileURLToPath(new URL('./android/ImageGestureTest.java', import.meta.url));
   const quotes = fileURLToPath(new URL('./android/QuoteMenuTest.java', import.meta.url));
   const desktop = fileURLToPath(new URL('./android/RemoteDesktopGestureTest.java', import.meta.url));
+  const notes = fileURLToPath(new URL('./android/NoteGestureTest.java', import.meta.url));
   await exec(executable('javac'), ['--release', '8', '-encoding', 'UTF-8',
-    '-cp', libraries.join(path.delimiter), '-d', build, source, gestures, quotes, desktop]);
+    '-cp', libraries.join(path.delimiter), '-d', build, source, gestures, quotes, desktop, notes]);
   const compiler = path.join(sdk, 'build-tools', '35.0.0', 'lib', 'd8.jar');
   const outputJar = path.join(build, 'hierarchy.jar');
   const args = ['-cp', compiler, 'com.android.tools.r8.D8'];
@@ -30,7 +31,8 @@ export async function prepareHierarchy({ adb, output }) {
   args.push('--output', outputJar, path.join(build, 'dev/codexswitch/testing/HierarchyDump.class'),
     path.join(build, 'dev/codexswitch/testing/ImageGestureTest.class'),
     path.join(build, 'dev/codexswitch/testing/QuoteMenuTest.class'),
-    path.join(build, 'dev/codexswitch/testing/RemoteDesktopGestureTest.class'));
+    path.join(build, 'dev/codexswitch/testing/RemoteDesktopGestureTest.class'),
+    path.join(build, 'dev/codexswitch/testing/NoteGestureTest.class'));
   await exec(executable('java'), args);
   await adb('push', outputJar, '/data/local/tmp/chat-hierarchy.jar');
 }

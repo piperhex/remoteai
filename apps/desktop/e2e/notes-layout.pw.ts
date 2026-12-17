@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
 import { enterDiscovery } from './mind-map-support';
 import {
   back, body, capture, create, Directory, entry, expectNoteInsets, frame, rows, startNotes, sync, visit,
@@ -107,6 +108,58 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await capture(page, label + '-end');
       await page.getByRole('button', { name: '返回发现' }).click();
       await expect(entry(page)).toBeVisible();
+    });
+  }
+}
+
+async function lastDestination(page: Page, phone: boolean) {
+  const choices = page.locator('.notes-destinations');
+  const last = choices.getByRole('button').last();
+  const { x, y, width, height } = (await choices.boundingBox())!;
+  const panel = (await page.locator('.notes-move-dialog .ant-modal-content').boundingBox())!;
+  expect(Math.abs(panel.x + panel.width - x - width)).toBeLessThanOrEqual(1);
+  expect(await choices.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  expect(await choices.evaluate(el => getComputedStyle(el, '::-webkit-scrollbar').width)).toBe('8px');
+  if (phone) await swipeUp(page, x + width / 2, y + height - 20, y + 15, 6);
+  else {
+    await choices.hover();
+    await page.mouse.wheel(0, 6000);
+  }
+  await expect(last).toBeInViewport({ ratio: .95 });
+  await last.click();
+  await expect(last).toHaveAttribute('aria-pressed', 'true');
+}
+
+for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
+  for (const dark of [false, true]) for (const size of [14, 18]) {
+    const label = 'tree-' + mode + '-' + (dark ? 'dark-' : 'light-') + size;
+    test(label + ' scrolls nested folders and move destinations', async ({ page }) => {
+      const phone = mode === 'phone';
+      const cloud = new Directory();
+      const top = { title: '读书笔记', id: randomUUID(), parentId: '' };
+      const children = Array.from({ length: 24 }, (_, i) =>
+        ({ title: '阅读计划 ' + (i + 1), id: randomUUID(), parentId: top.id }));
+      cloud.seed(1);
+      cloud.tree = { revision: 1, folders: [top, ...children], placements: [] };
+      await page.setViewportSize(phone ? { width: 393, height: 810 } : { width: 994, height: 732 });
+      await startNotes(page, { mode, dark, size, cloud });
+      await visit(page, mode);
+      await expect(rows(page)).toHaveCount(2);
+      const list = page.locator('.notes-rows');
+      expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+      await capture(page, label + '-fit');
+      await page.getByRole('button', { name: '展开全部' }).click();
+      await expect(rows(page)).toHaveCount(26);
+      await scrollToLast(page, phone);
+      await capture(page, label + '-end');
+      await page.locator('.notes-grip').last().click();
+      await expect(page.getByRole('dialog')).toBeVisible();
+      await expect(page.getByRole('dialog')).not.toHaveClass(/-appear|-enter/);
+      await lastDestination(page, phone);
+      await capture(page, label + '-destinations');
+      await page.getByRole('dialog').getByRole('button', { name: /移\s*动/, exact: true }).click();
+      await expect(page.getByRole('treeitem', { name: '阅读记录 1' })).toHaveAttribute('aria-level', '3');
+      await expect.poll(() => cloud.tree?.placements[0]?.parentId).toBe(children.at(-1)?.id);
     });
   }
 }

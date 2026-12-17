@@ -1,5 +1,6 @@
 import { type Page } from '@playwright/test';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -20,14 +21,22 @@ function api(kind: Library, cloud: Directory, page: Page) {
       theme = url.searchParams.get('theme') || theme;
       if (!offline && url.searchParams.has('offline')) { offline = true; await page.close(); }
       if (url.searchParams.has('seed')) { offline = false; cloud.seed(28, kind === 'boards' ? '设计草图 ' : undefined); }
-      return { theme, offline, count: cloud.entries.size };
+      if (url.searchParams.has('folders') && cloud.tree?.folders.length === 1) {
+        const parentId = cloud.tree.folders[0].id;
+        const children = Array.from({ length: 24 }, (_, i) =>
+          ({ title: '阅读计划 ' + (i + 1), id: randomUUID(), parentId }));
+        cloud.putTree({ ...cloud.tree, folders: [...cloud.tree.folders, ...children] });
+      }
+      return { theme, offline, count: cloud.entries.size, tree: cloud.tree };
     }
     if (url.pathname.startsWith('/api/v1/' + kind)) {
       if (offline) return;
       if (req.method === 'GET') return cloud.list();
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
-      return cloud.put(url.pathname.split('/').pop()!, JSON.parse(Buffer.concat(chunks).toString()));
+      const change = JSON.parse(Buffer.concat(chunks).toString());
+      if (kind === 'notes' && url.pathname === '/api/v1/notes/tree') return cloud.putTree(change);
+      return cloud.put(url.pathname.split('/').pop()!, change);
     }
     switch (url.pathname) {
       case '/fixture/config': return { theme };
@@ -47,6 +56,7 @@ interface AndroidReplicaOptions {
   peers: AttachmentBroker;
   serial: string;
   fields: Record<string, string>;
+  folders?: boolean;
 }
 
 export async function androidReplica(options: AndroidReplicaOptions, readBack?: () => Promise<void>) {
@@ -68,7 +78,8 @@ export async function androidReplica(options: AndroidReplicaOptions, readBack?: 
   await once(server, 'listening');
   try {
     const port = (server.address() as AddressInfo).port;
-    const result = await promisify(execFile)(process.execPath, ['scripts/test-' + kind + '-android.mjs'], {
+    const script = options.folders ? 'test-note-tree-android' : 'test-' + kind + '-android';
+    const result = await promisify(execFile)(process.execPath, ['scripts/' + script + '.mjs'], {
       cwd: resolve('../native'), windowsHide: true, env: {
         ...process.env, ANDROID_SERIAL: serial, ...fields, [prefix + '_PORT']: String(port),
         [prefix + '_OUTPUT']: resolve('../../.codex-tmp/' + kind + '/screenshots'),
