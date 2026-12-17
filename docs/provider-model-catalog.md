@@ -41,7 +41,10 @@ Remote AI 主动刷新仍查找最新稳定版，失败时使用已知版本；�
 不再固定为 `codex_cli_rs/0.1.0`；转发已有 CLI 请求时保留其身份，避免发送重复的 `User-Agent`。
 admin-go 已使用同一版本生成查询参数与请求头，并通过出站代理测试验证认证和参数。
 
-### 官方对话请求的 User-Agent
+### 官方请求的客户端标识
+
+本地代理向 Codex 官方接口转发请求时，保留客户端传入的第一条非空、有效的 `originator`，例如 AgentHub 的 `codex-tui`。
+没有有效值时使用 `codex_cli_rs`。每次请求只发送一条 `originator`，其取值与 `User-Agent` 相互独立。
 
 本地代理向官方转发对话和上下文压缩请求时，只发送一条 `User-Agent`，保留客户端传入的第一个非空且有效的值。
 如果客户端未提供有效值，代理会按 Remote AI 当前安装的 Codex CLI 版本生成 `codex_cli_rs/<版本号>`。

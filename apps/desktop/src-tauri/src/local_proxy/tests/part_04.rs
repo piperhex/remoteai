@@ -395,7 +395,7 @@ fn respond_payload_preserves_model_cache_headers() {
 }
 
 #[test]
-fn inbound_official_auth_routing_headers_are_not_forwarded() {
+fn generic_forwarding_skips_credentials_and_originator() {
     for header in [
         "authorization",
         "x-api-key",

@@ -1,10 +1,11 @@
-//! Select one client identity before forwarding headers to the official Codex endpoint.
-use super::OfficialHttpRequest;
+//! Forward a single User-Agent and originator to the official Codex endpoint.
+use super::{OfficialHttpRequest, ORIGINATOR};
 use crate::official_models::MIN_CODEX_MODEL_CLIENT_VERSION;
 use reqwest::{blocking::RequestBuilder, header, Url};
 use tiny_http::Method;
 
 const LEGACY_USER_AGENT: &str = "codex_cli_rs/0.1.0";
+const ORIGINATOR_HEADER: &str = "originator";
 
 fn cli_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     crate::codex_gui::releases::installed_version(app)
@@ -16,12 +17,20 @@ fn cli_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
         .unwrap_or_else(|| MIN_CODEX_MODEL_CLIENT_VERSION.to_owned())
 }
 
-pub(super) fn client_header(headers: &[(String, String)]) -> Option<&(String, String)> {
+fn client_header<'a>(headers: &'a [(String, String)], key: &str) -> Option<&'a (String, String)> {
     headers.iter().find(|(name, value)| {
-        name.eq_ignore_ascii_case("user-agent")
+        name.eq_ignore_ascii_case(key)
             && !value.trim().is_empty()
             && header::HeaderValue::from_str(value).is_ok()
     })
+}
+
+pub(super) fn identity_headers(headers: &[(String, String)]) -> Vec<(String, String)> {
+    [header::USER_AGENT.as_str(), ORIGINATOR_HEADER]
+        .into_iter()
+        .filter_map(|name| client_header(headers, name))
+        .cloned()
+        .collect()
 }
 
 pub(super) fn apply<R: tauri::Runtime>(
@@ -37,13 +46,16 @@ fn apply_with_version(
     upstream: &OfficialHttpRequest<'_>,
     cli_version: impl FnOnce() -> String,
 ) -> RequestBuilder {
-    // RequestBuilder::header appends. Keep all UA copies out of the generic forwarding pass.
+    // The generic pass already skips originator. Exclude User-Agent too because header() appends.
     let forwarded = upstream
         .headers
         .iter()
-        .filter(|(name, _)| !name.eq_ignore_ascii_case("user-agent"));
-    let request = super::apply_forward_headers(request, forwarded, true);
-    if let Some((_, value)) = client_header(upstream.headers) {
+        .filter(|(name, _)| !name.eq_ignore_ascii_case(header::USER_AGENT.as_str()));
+    let originator = client_header(upstream.headers, ORIGINATOR_HEADER)
+        .map_or(ORIGINATOR, |(_, value)| value.as_str());
+    let request = super::apply_forward_headers(request, forwarded, true)
+        .header(ORIGINATOR_HEADER, originator);
+    if let Some((_, value)) = client_header(upstream.headers, header::USER_AGENT.as_str()) {
         return request.header(header::USER_AGENT, value.as_str());
     }
     let version = match upstream.method {
@@ -139,8 +151,14 @@ mod tests {
         let user_agent = "codex_cli_rs/0.170.0 (Windows 11; x86_64) WindowsTerminal";
         let request = request(
             "https://chatgpt.com/backend-api/codex/models?client_version=0.170.0",
-            &[("User-Agent".into(), user_agent.into())],
+            &[
+                ("User-Agent".into(), user_agent.into()),
+                ("Originator".into(), "custom_client".into()),
+                ("originator".into(), "ignored".into()),
+            ],
         );
+        assert_eq!(request.headers()["originator"], "custom_client");
+        assert_eq!(request.headers().get_all("originator").iter().count(), 1);
         assert_eq!(request.headers()[header::USER_AGENT], user_agent);
         assert_eq!(
             request.headers().get_all(header::USER_AGENT).iter().count(),

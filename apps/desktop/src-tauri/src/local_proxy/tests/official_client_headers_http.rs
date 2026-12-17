@@ -65,7 +65,7 @@ fn values<'a>(headers: &'a [Header], name: &'static str) -> Vec<&'a str> {
 }
 
 #[test]
-fn responses_send_only_the_first_nonempty_client_identity() {
+fn responses_use_first_valid_client_headers_and_official_credentials() {
     let (app, _directory) = fixture();
     let agent = "codex_cli_rs/0.170.0 (Windows 11; x86_64) WindowsTerminal";
     let headers = [
@@ -73,26 +73,60 @@ fn responses_send_only_the_first_nonempty_client_identity() {
         ("user-agent".into(), "invalid\r\nX-Injection: bad".into()),
         ("uSeR-aGeNt".into(), agent.into()),
         ("USER-AGENT".into(), "second/1".into()),
-        ("originator".into(), "external".into()),
+        ("Originator".into(), " \t".into()),
+        ("originator".into(), "invalid\r\nX-Injection: bad".into()),
+        ("oRiGiNaToR".into(), "codex-tui".into()),
+        ("ORIGINATOR".into(), "second".into()),
+        ("Authorization".into(), "Bearer client-token".into()),
+        ("ChatGPT-Account-Id".into(), "client-account".into()),
         ("X-Request-Id".into(), "preserved".into()),
     ];
     let sent = capture(app.handle(), "/v1/responses", &headers);
     assert_eq!(values(&sent, "User-Agent"), [agent]);
     assert!(values(&sent, "X-Injection").is_empty());
-    assert_eq!(values(&sent, "originator"), [ORIGINATOR]);
+    assert_eq!(values(&sent, "originator"), ["codex-tui"]);
+    assert_eq!(
+        values(&sent, "Authorization"),
+        ["Bearer test-token-ua@example.test"]
+    );
+    assert_eq!(values(&sent, "ChatGPT-Account-Id"), ["test-workspace"]);
     assert_eq!(values(&sent, "X-Request-Id"), ["preserved"]);
+}
+
+#[test]
+fn originator_falls_back_only_when_no_valid_value_is_present() {
+    let (app, _directory) = fixture();
+    for (name, value) in [
+        ("User-Agent", "codex-tui/0.178.0"),
+        ("originator", "  "),
+        ("Originator", "bad\r\nX-Injection: bad"),
+    ] {
+        let headers = [(name.into(), value.into())];
+        let sent = capture(app.handle(), "/v1/responses", &headers);
+        assert_eq!(values(&sent, "originator"), ["codex_cli_rs"]);
+        assert!(values(&sent, "X-Injection").is_empty());
+    }
 }
 
 #[test]
 fn missing_and_blank_agents_follow_the_active_cli_installation() {
     let (app, directory) = fixture();
     let root = directory.path().join("codex-cli");
-    for (path, version, headers) in [
-        ("/responses?client_version=0.1.0", "0.171.0", vec![]),
+    for (path, version, headers, originator) in [
+        (
+            "/responses?client_version=0.1.0",
+            "0.171.0",
+            vec![],
+            "codex_cli_rs",
+        ),
         (
             "/v1/responses/compact",
             "0.172.0",
-            vec![("user-agent".into(), " ".into())],
+            vec![
+                ("user-agent".into(), " ".into()),
+                ("Originator".into(), "Codex Desktop".into()),
+            ],
+            "Codex Desktop",
         ),
     ] {
         let bin = root.join(version).join("bin");
@@ -108,6 +142,7 @@ fn missing_and_blank_agents_follow_the_active_cli_installation() {
         )
         .unwrap();
         let sent = capture(app.handle(), path, &headers);
+        assert_eq!(values(&sent, "originator"), [originator]);
         assert_eq!(
             values(&sent, "User-Agent"),
             [format!("codex_cli_rs/{version}")]
@@ -136,15 +171,17 @@ fn incomplete_installation_uses_the_locally_known_client_version() {
 }
 
 #[test]
-fn messages_bridge_keeps_the_agent_without_forwarding_anthropic_headers() {
+fn messages_bridge_keeps_client_identity_without_forwarding_anthropic_headers() {
     let (app, _directory) = fixture();
     let headers = [
         ("User-Agent".into(), "claude-cli/1.2.3".into()),
+        ("Originator".into(), "Claude Desktop".into()),
         ("anthropic-version".into(), "2023-06-01".into()),
         ("x-api-key".into(), "client-key".into()),
     ];
     let sent = capture(app.handle(), "/v1/messages", &headers);
     assert_eq!(values(&sent, "User-Agent"), ["claude-cli/1.2.3"]);
+    assert_eq!(values(&sent, "originator"), ["Claude Desktop"]);
     assert!(values(&sent, "anthropic-version").is_empty());
     assert!(values(&sent, "x-api-key").is_empty());
 }

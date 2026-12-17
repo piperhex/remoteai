@@ -103,9 +103,7 @@ fn send_official_request<R: Runtime>(
     let request_method = reqwest_method(upstream.method)?;
     let response = send_with_timeout_retries(
         || {
-            let mut request = client
-                .request(request_method.clone(), upstream.url)
-                .header("originator", ORIGINATOR);
+            let mut request = client.request(request_method.clone(), upstream.url);
             match authentication {
                 OfficialRequestAuthentication::OAuth {
                     access_token,
@@ -128,7 +126,7 @@ fn send_official_request<R: Runtime>(
                     }
                 }
             }
-            official_user_agent::apply(app, request, upstream).body(body.to_vec())
+            official_client_headers::apply(app, request, upstream).body(body.to_vec())
         },
         "Official Codex proxy request failed",
     )?;

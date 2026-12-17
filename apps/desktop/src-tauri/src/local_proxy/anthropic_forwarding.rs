@@ -105,9 +105,7 @@ fn forward_anthropic_official<R: tauri::Runtime>(
             url: &official_url("/v1/responses"),
             // Only the client identity crosses protocols. Claude-specific headers can be
             // invalid for Codex, and the official account supplies its own credentials.
-            headers: official_user_agent::client_header(headers)
-                .map(std::slice::from_ref)
-                .unwrap_or_default(),
+            headers: &official_client_headers::identity_headers(headers),
             body: &encoded,
         },
         &credentials.authentication,
