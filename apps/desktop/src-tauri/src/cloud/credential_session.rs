@@ -8,6 +8,7 @@ pub(super) struct SessionEpoch {
     pub(super) browser_generation: uuid::Uuid,
     pub(super) refresh: super::refresh_flight::RefreshFlight,
     pub(super) ssh_cache: super::ssh_profiles::cache::SessionCache,
+    pub(super) mail_http: super::mailbox::MailHttp,
 }
 
 impl Default for SessionEpoch {
@@ -16,6 +17,7 @@ impl Default for SessionEpoch {
             browser_generation: uuid::Uuid::new_v4(),
             refresh: Default::default(),
             ssh_cache: Default::default(),
+            mail_http: Default::default(),
         }
     }
 }

@@ -9,11 +9,12 @@ import { useMailbox } from '../../../../../shared/mailbox/useMailbox';
 import { useMailboxSession, type MailboxSession } from '../../../../../shared/mailbox/useMailboxSession';
 import { enqueueMailAttachment } from '../../../../../shared/downloads/mailAttachments';
 import { MailHeading, MailWelcome } from '../../../../../shared/mailbox/MailElements';
-import { createMailboxClient, requireSecureMailServer, type MailboxClient } from '../../../../../shared/mailbox/client';
+import { createMailboxClient, type MailboxClient } from '../../../../../shared/mailbox/client';
 import { browserMailboxCache, mailboxCacheScope } from '../../../../../shared/mailbox/browserCache';
 import { MailboxPage } from '../../../../../shared/mailbox/MailboxPage';
 import { displayText as t } from '../../../../../shared/localization/messages';
-import { isDesktopApp, isHostedWebApp, invoke } from '../../../../../shared/platform/localBackend';
+import { isDesktopApp, isHostedWebApp } from '../../../../../shared/platform/localBackend';
+import { desktopMailRequest } from '../../api/mailboxTransport';
 
 const openWebMessage = async (url: string) => { window.open(url, '_blank', 'noopener,noreferrer'); };
 
@@ -33,10 +34,8 @@ function MailtoTab({ client, scope, url, openUrl }: {
 }
 
 export function useDesktopMailbox(baseUrl?: string | null, userId?: string | null) {
-  const client = useMemo(() => baseUrl && userId ? createMailboxClient((path, method, body) => {
-    if (isHostedWebApp) requireSecureMailServer(window.location.origin);
-    return invoke('cloud_mailbox', { identity: { baseUrl, userId }, request: { path, method, body } });
-  }) : undefined, [baseUrl, userId]);
+  const client = useMemo(() => baseUrl && userId
+    ? createMailboxClient(desktopMailRequest({ baseUrl, userId })) : undefined, [baseUrl, userId]);
   const cache = useMemo(() => browserMailboxCache(mailboxCacheScope(baseUrl, userId)), [baseUrl, userId]);
   return useMailboxSession(client, cache);
 }

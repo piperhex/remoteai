@@ -3,6 +3,8 @@ use std::io::Read;
 
 mod download;
 mod download_operations;
+mod http;
+pub(super) use http::MailHttp;
 
 const UNAVAILABLE: &str = "client.mail.unavailable";
 const INVALID: &str = "client.mail.invalid";
@@ -51,11 +53,21 @@ fn validated_method(request: &MailboxRequest) -> Result<Method, String> {
     let receipt = matches!(segments.as_slice(), ["accounts", id, "messages", uid, "read"]
         if valid_id(id) && valid_id(uid));
     let all_providers = request.method == "GET" && route == "accounts" && query == "include=other";
+    let quick_folders =
+        query == "counts=quick" && matches!(segments.as_slice(), ["accounts", _, "folders"]);
     let attachment = is_attachment(&segments);
-    if request.operation_id.is_some() && !attachment {
+    if request.operation_id.is_some() && !(attachment || preview) {
         return Err(INVALID.into());
     }
-    if !(query.is_empty() || list || detail || preview || receipt || attachment || all_providers) {
+    if !(query.is_empty()
+        || list
+        || detail
+        || preview
+        || receipt
+        || attachment
+        || all_providers
+        || quick_folders)
+    {
         return Err(INVALID.into());
     }
     let method = match (request.method.as_str(), segments.as_slice()) {
@@ -101,13 +113,17 @@ fn read_mail_response(response: CloudResponse) -> Result<Value, String> {
         .take(MAX_MESSAGE_JSON as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| UNAVAILABLE)?;
+    decode_json(status, &bytes)
+}
+
+fn decode_json(status: StatusCode, bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() > MAX_MESSAGE_JSON {
         return Err(UNAVAILABLE.into());
     }
     if status.is_success() && bytes.is_empty() {
         return Ok(Value::Null);
     }
-    let payload: Value = serde_json::from_slice(&bytes).map_err(|_| UNAVAILABLE)?;
+    let payload: Value = serde_json::from_slice(bytes).map_err(|_| UNAVAILABLE)?;
     if status.is_success() {
         return Ok(payload);
     }
@@ -186,6 +202,14 @@ pub(crate) async fn cloud_cancel_mail_attachment(
     identity: GuiCloudIdentity,
     operation_id: Uuid,
 ) -> Result<(), String> {
+    cloud_cancel_mail_read(identity, operation_id).await
+}
+
+#[tauri::command]
+pub(crate) async fn cloud_cancel_mail_read(
+    identity: GuiCloudIdentity,
+    operation_id: Uuid,
+) -> Result<(), String> {
     download_operations::cancel(&identity, operation_id).await
 }
 
@@ -195,18 +219,18 @@ pub(crate) async fn cloud_mailbox(
     identity: GuiCloudIdentity,
     request: MailboxRequest,
 ) -> Result<Value, String> {
-    let route = request.path.split('?').next().unwrap_or_default();
-    if route
-        .strip_prefix("/api/mailbox/")
-        .is_some_and(|path| is_attachment(&path.split('/').collect::<Vec<_>>()))
-    {
+    if request.method == "GET" {
         validated_method(&request)?;
-        return download_operations::run(
-            &identity,
-            request.operation_id,
-            download::attachment(&app, &identity, &request.path),
-        )
-        .await;
+        let route = request.path.split('?').next().unwrap_or_default();
+        let binary = route
+            .strip_prefix("/api/mailbox/")
+            .is_some_and(|path| is_attachment(&path.split('/').collect::<Vec<_>>()));
+        let read = http::get(&app, &identity, &request.path, binary);
+        return if binary || request.operation_id.is_some() {
+            download_operations::run(&identity, request.operation_id, read).await
+        } else {
+            read.await
+        };
     }
     tauri::async_runtime::spawn_blocking(move || exchange(&app, identity, request))
         .await
@@ -216,6 +240,24 @@ pub(crate) async fn cloud_mailbox(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn operation_ids_only_cancel_previews_and_attachments() {
+        for (method, suffix, expected) in [
+            ("GET", "/preview", true),
+            ("GET", "/attachments/2", true),
+            ("GET", "", false), // opening a message may mark it read
+            ("POST", "/read", false),
+        ] {
+            let request = MailboxRequest {
+                method: method.into(),
+                path: format!("/api/mailbox/accounts/u/messages/1.7{suffix}?folder=INBOX"),
+                body: (method == "POST").then(|| json!({})),
+                operation_id: Some(Uuid::new_v4()),
+            };
+            assert_eq!(validated_method(&request).is_ok(), expected);
+        }
+    }
 
     #[test]
     fn permits_only_mailbox_operations() {
@@ -232,6 +274,9 @@ mod tests {
                 true,
             ),
             ("GET", "/accounts?include=other", true),
+            ("GET", "/accounts/u/folders?counts=quick", true),
+            ("GET", "/accounts/u/folders?counts=unknown", false),
+            ("GET", "/accounts/u/folders?counts=quick&url=other", false),
             ("GET", "/unread", true),
             ("POST", "/recipients/search", true),
             ("GET", "/recipients/search", false),

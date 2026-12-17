@@ -256,6 +256,23 @@ describe('combined inbox', () => {
     expect(await store.selectAllInboxes()).toBe(false);
   });
 
+  it('drops an unlinked stream before paging when the cached directory expires', async () => {
+    const { client, store } = twoAccounts();
+    vi.mocked(client.messages).mockImplementation(async id =>
+      page(Array.from({ length: 30 }, (_, i) => dated(String(30 - i), 60 - i * 2 - Number(id === second.id)))));
+    await store.refresh();
+    await store.selectAllInboxes();
+    expect(store.snapshot().messages.some(item => item.accountId === second.id)).toBe(true);
+    vi.mocked(client.accounts).mockResolvedValue([account]);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 6 * 24 * 60 * 60 * 1000);
+    try {
+      await store.more();
+      expect(store.snapshot()).toMatchObject({ allInboxes: false, accountId: account.id, next: '' });
+      expect(store.snapshot().messages).toHaveLength(30);
+      expect(store.snapshot().messages.every(item => item.accountId === account.id)).toBe(true);
+    } finally { clock.mockRestore(); }
+  });
+
   it('backfills a failed second page without duplicating UIDs or undoing reads in another inbox', async () => {
     const { client, store } = twoAccounts();
     const initial = Array.from({ length: 30 }, (_, i) => dated(String(100 - i), 100 - i));

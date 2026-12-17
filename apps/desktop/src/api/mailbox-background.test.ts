@@ -38,7 +38,7 @@ async function seededSession(allInboxes: boolean) {
   return { mailbox: new MailboxSession(client, storage), storage, scope, pages };
 }
 
-it.each([false, true])('defers cached history until entry, including on an immediate return (combined=%s)', async all => {
+it.each([false, true])('keeps deep history offline and only checks the viewport on entry (combined=%s)', async all => {
   const { mailbox, storage, scope, pages } = await seededSession(all);
   let wake!: () => void;
   const firstPages = all ? ['a', 'b'] : ['a'];
@@ -65,17 +65,33 @@ it.each([false, true])('defers cached history until entry, including on an immed
       }
     }
     const exit = mailbox.enter(vi.fn());
+    mailbox.store.setVisibleRange(0, 10);
     await idle();
+    expect(pages.mock.calls.map(([id, , before]) => [id, before])).toEqual(firstPages.map(id => [id, '']));
+    expect(mailbox.store.snapshot().messages.at(-1)?.id).toBe('1.1');
+    pages.mockClear();
+    mailbox.store.setVisibleRange(depth - 10, depth + 1);
+    await idle();
+    expect(pages).toHaveBeenCalledTimes(firstPages.length);
+    expect(pages.mock.calls.every(([, , before]) => /^1\.\d{1,2}$/.test(before))).toBe(true);
     const rows = mailbox.store.snapshot().messages;
     expect(rows).toHaveLength(depth);
     expect(rows.some(item => item.id === '1.5')).toBe(false);
     expect(rows.find(item => item.id === '1.4')?.unread).toBe(false);
     expect(mailbox.store.snapshot().next).toBe('');
+    pages.mockClear();
+    mailbox.store.setVisibleRange(1490, 1500);
+    await idle();
+    expect(pages).toHaveBeenCalledTimes(firstPages.length);
+    const checked = mailbox.store.snapshot().messages;
+    expect(checked.map(item => item.id)).toEqual(rows.map(item => item.id));
+    expect(checked.find(item => item.id === '1.4')?.unread).toBe(false);
+    expect(mailbox.store.snapshot().next).toBe('');
     exit();
   } finally { stop(); clock.mockRestore(); }
 });
 
-it('stops deep paging when a retained mailbox is hidden and resumes when it becomes visible', async () => {
+it('stops checking unseen spans when hidden and checks the new visible range on return', async () => {
   const { mailbox, pages } = await seededSession(false);
   const read = pages.getMockImplementation()!;
   let unblock!: () => void;
@@ -87,15 +103,21 @@ it('stops deep paging when a retained mailbox is hidden and resumes when it beco
   const leave = mailbox.enter(vi.fn());
   const stop = mailbox.start({ subscribe: () => () => {}, isVisible: () => true });
   try {
+    await vi.waitFor(() => expect(mailbox.store.snapshot().busy).toBe(false));
+    expect(pages).toHaveBeenCalledOnce();
+    mailbox.store.setVisibleRange(25, 35);
     await vi.waitFor(() => expect(pages).toHaveBeenCalledTimes(2));
+    mailbox.store.setVisibleRange(150, 200);
     mailbox.setPageActive(false);
     unblock();
     await vi.waitFor(() => expect(mailbox.store.snapshot().busy).toBe(false));
     expect(pages).toHaveBeenCalledTimes(2);
     mailbox.setPageActive(true);
+    mailbox.store.setVisibleRange(depth - 10, depth + 1);
     await vi.waitFor(() => expect(mailbox.store.snapshot().messages.at(-1)?.id).toBe('1.1'));
     await vi.waitFor(() => expect(mailbox.store.snapshot().busy).toBe(false));
     expect(mailbox.store.snapshot().messages).toHaveLength(depth);
     expect(mailbox.store.snapshot().messages.some(item => item.id === '1.5')).toBe(false);
+    expect(pages).toHaveBeenCalledTimes(3);
   } finally { unblock(); leave(); stop(); }
 });

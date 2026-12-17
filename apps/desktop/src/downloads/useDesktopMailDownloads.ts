@@ -1,11 +1,8 @@
 import { useEffect } from 'react';
-import { randomUUID } from '../../../../shared/crypto/randomUUID';
+import { fetchDesktopMailRead } from '../api/mailboxTransport';
 import { bindMailDownloads } from '../../../../shared/downloads/mailAttachments';
-import { waitWithSignal } from '../../../../shared/http/requestDeadline';
 import { mailboxCacheScope } from '../../../../shared/mailbox/browserCache';
 import { MAIL_ATTACHMENT_LIMITS } from '../../../../shared/mailbox/attachments';
-import { requireSecureMailServer } from '../../../../shared/mailbox/client';
-import { isHostedWebApp, invoke } from '../../../../shared/platform/localBackend';
 import type { CloudAuthState } from '../types';
 import { authenticatedDownloadOwner } from './useDesktopDownloads';
 
@@ -13,20 +10,12 @@ type MailIdentity = { baseUrl: string; userId: string };
 type MailBytes = { size: number; dataBase64: string };
 
 export async function fetchDesktopMailAttachment(identity: MailIdentity, path: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  if (isHostedWebApp) requireSecureMailServer(window.location.origin);
-  const operationId = randomUUID();
-  const cancel = () => {
-    void invoke('cloud_cancel_mail_attachment', { identity, operationId }).catch(() => undefined);
-  };
-  signal.addEventListener('abort', cancel, { once: true });
   try {
-    return await waitWithSignal(invoke<MailBytes>('cloud_mailbox',
-      { identity, request: { path, method: 'GET', operationId } }, { signal }), signal);
+    return await fetchDesktopMailRead<MailBytes>(identity, path, signal, 'cloud_cancel_mail_attachment');
   } catch (error) {
     if (error === 'client.mail.attachmentTooLarge') throw new Error(error);
     throw error;
-  } finally { signal.removeEventListener('abort', cancel); }
+  }
 }
 
 export function useDesktopMailDownloads(auth: CloudAuthState) {

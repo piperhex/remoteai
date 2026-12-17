@@ -217,10 +217,11 @@ describe('device mailbox cache', () => {
     expect(previous.detail).toHaveBeenCalledTimes(1);
     previous.store.dispose();
 
-    const { client, providers, store, detail } = session(storage);
+    const { client, providers, store, detail, messages } = session(storage);
     let offline!: (reason: Error) => void;
     providers.mockRejectedValue(Error('client.mail.unavailable'));
-    vi.mocked(client.folders).mockReturnValueOnce(new Promise((_resolve, reject) => { offline = reject; }));
+    vi.mocked(client.folders).mockRejectedValue(Error('client.mail.unavailable'));
+    messages.mockReturnValueOnce(new Promise((_resolve, reject) => { offline = reject; }));
     const pending = store.refresh();
     await vi.waitFor(() => expect(store.snapshot().messages).toHaveLength(38));
     expect(store.snapshot()).toMatchObject({ busy: true, total: 38, showingCached: true });
@@ -235,7 +236,7 @@ describe('device mailbox cache', () => {
     expect(bodies.size).toBe(1);
   });
 
-  it('refreshes cached pages through the previous depth and removes disappeared messages and their bodies', async () => {
+  it('updates the head first and removes disappeared bodies after confirming the last page', async () => {
     const { storage, bodies } = disk();
     const a = session(storage);
     await a.store.refresh();
@@ -246,6 +247,11 @@ describe('device mailbox cache', () => {
       ? { messages: rows(7, 31), total: 37, next: '' }
       : { messages: rows(30, 1), total: 37, next: 'second' });
     await b.store.refresh();
+    expect(b.messages).toHaveBeenCalledOnce();
+    expect(b.store.snapshot()).toMatchObject({ busy: false, total: 37, next: 'second' });
+    expect(b.store.snapshot().messages[0].id).toBe('5.99');
+    b.store.setVisibleRange(20, 31);
+    await vi.waitFor(() => expect(b.store.snapshot().busy).toBe(false));
     expect(b.messages).toHaveBeenCalledTimes(2);
     expect(b.store.snapshot().messages).toHaveLength(37);
     expect(b.store.snapshot().messages[0].id).toBe('5.99');
@@ -262,6 +268,13 @@ describe('device mailbox cache', () => {
     expect(b.messages).toHaveBeenCalledTimes(1);
     expect(b.store.snapshot()).toMatchObject({ total: 38, next: '' });
     expect(b.store.snapshot().messages).toHaveLength(38);
+    const older = rows(8, 30).map(row => ({ ...row, unread: false }));
+    b.messages.mockResolvedValueOnce({ messages: older, total: 38, next: '' });
+    b.store.setVisibleRange(28, 38);
+    await vi.waitFor(() => expect(b.store.snapshot().busy).toBe(false));
+    expect(b.messages).toHaveBeenCalledTimes(2);
+    expect(b.store.snapshot().messages.at(-1)?.unread).toBe(false);
+    expect(b.store.snapshot().next).toBe('');
   });
 
   it('discards a previous mailbox body when rebinding the same account ID and provider UID', async () => {
@@ -300,7 +313,9 @@ describe('device mailbox cache', () => {
       await waiting;
       return { messages: rows(7, 31), next: '', total: 37 };
     });
-    const refreshing = b.store.refresh();
+    await b.store.refresh();
+    expect(b.messages).toHaveBeenCalledOnce();
+    const refreshing = b.store.more();
     await vi.waitFor(() => expect(b.messages).toHaveBeenCalledTimes(2));
     const row = b.store.snapshot().messages[1];
     b.detail.mockResolvedValue({ ...row, body: 'first open', replyTo: '', unread: false });

@@ -548,6 +548,7 @@ pub fn run() {
             cloud::cloud_note_directory,
             cloud::cloud_board_directory,
             cloud::cloud_cancel_mail_attachment,
+            cloud::cloud_cancel_mail_read,
             cloud::cloud_provider_market,
             cloud::cloud_install_market_provider,
             cloud::cloud_lounge_ticket,

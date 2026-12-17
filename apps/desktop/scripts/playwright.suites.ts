@@ -47,6 +47,7 @@ import loungeHistoryRemovalSuite from './playwright.lounge-history-removal.confi
 import loungeReceiptsSuite from './playwright.lounge-receipts.config';
 import loungeSuite from './playwright.lounge.config';
 import macPermissionsSuite from './playwright.mac-permissions.config';
+import mailboxSuite from './playwright.mailbox.config';
 import mermaidSuite from './playwright.mermaid.config';
 import mindMapSuite from './playwright.mind-map.config';
 import notesSuite from './playwright.notes.config';
@@ -136,6 +137,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.lounge-receipts.config.ts': loungeReceiptsSuite,
   'playwright.lounge.config.ts': loungeSuite,
   'playwright.mac-permissions.config.ts': macPermissionsSuite,
+  'playwright.mailbox.config.ts': mailboxSuite,
   'playwright.mermaid.config.ts': mermaidSuite,
   'playwright.mind-map.config.ts': mindMapSuite,
   'playwright.notes.config.ts': notesSuite,

@@ -38,14 +38,17 @@ describe('mail search and paging', () => {
     const pending = new Promise<void>(done => { finish = done; });
     vi.mocked(client.folders).mockImplementationOnce(async () => {
       await pending;
-      return [{ id: 'INBOX', name: 'Inbox' }];
+      return [{ id: 'INBOX', name: 'Inbox', total: 103 }, { id: 'Sent', name: 'Sent' }];
     });
     const opening = store.refresh();
     await vi.waitFor(() => expect(client.folders).toHaveBeenCalledOnce());
-    expect(await store.search('early')).toBe(false);
-    finish();
     expect(await opening).toBe(true);
-    expect(store.snapshot()).toMatchObject({ folderId: 'INBOX', query: '', total: 55 });
+    expect(await store.search('early')).toBe(true);
+    expect(store.snapshot()).toMatchObject({ folderId: 'INBOX', query: 'early', total: 55, busy: false });
+    finish();
+    await vi.waitFor(() => expect(store.snapshot().folders.map(row => row.id)).toEqual(['INBOX', 'Sent']));
+    expect(store.snapshot().folders[0].total).toBe(103);
+    expect(store.snapshot()).toMatchObject({ folderId: 'INBOX', query: 'early', total: 55 });
   });
 
   it('searches the entire folder, sends optional HTML, and detects legacy capabilities', async () => {
