@@ -188,20 +188,18 @@ where
     async fn handle_punch_result(
         &self,
         ret: (Result<Option<UdpPunchSocket>, Error>, PunchAttempt),
-        backoff: Option<&mut BackOff>,
         round: Option<&mut u32>,
     ) -> bool {
         let (ret, attempt) = ret;
-        let op = |rollback: bool| {
-            if rollback {
-                if let Some(backoff) = backoff {
-                    backoff.rollback();
-                }
-                if let Some(round) = round {
-                    *round = round.saturating_sub(1);
-                }
-            } else if let Some(round) = round {
-                *round += 1;
+        // Preserve the symmetric NAT prediction round independently of the
+        // wait between attempts. Failed signaling still consumes a retry.
+        let update_round = |completed: bool| {
+            if let Some(round) = round {
+                *round = if completed {
+                    round.saturating_add(1)
+                } else {
+                    round.saturating_sub(1)
+                };
             }
         };
 
@@ -214,7 +212,7 @@ where
                     .await
                 {
                     tracing::warn!(?err, "upgrade or add UDP hole-punch transport failed");
-                    op(true);
+                    update_round(false);
                     false
                 } else {
                     tracing::info!(
@@ -225,12 +223,12 @@ where
             }
             Ok(None) => {
                 tracing::info!("hole punching failed, no punched socket");
-                op(false);
+                update_round(true);
                 false
             }
             Err(err) => {
                 tracing::info!(?err, "hole punching failed");
-                op(true);
+                update_round(false);
                 false
             }
         };

@@ -595,7 +595,7 @@ where
     P: TcpHolePunchPeerSource,
 {
     async fn punch_as_initiator(self: Arc<Self>, dst_peer_id: PeerId) -> anyhow::Result<()> {
-        let mut backoff = BackOff::new(vec![1000, 1000, 4000, 8000]);
+        let mut backoff = BackOff::tcp_punch();
 
         loop {
             backoff.sleep_for_next_backoff().await;

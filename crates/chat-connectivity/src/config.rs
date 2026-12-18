@@ -114,15 +114,12 @@ fn configure_stun(config: &TomlConfig, servers: &[String]) {
 }
 
 fn listeners() -> Result<Vec<Url>> {
-    [
-        "udp://0.0.0.0:0",
-        "tcp://0.0.0.0:0",
-        "udp://[::]:0",
-        "tcp://[::]:0",
-    ]
-    .iter()
-    .map(|value| value.parse().map_err(|_| Error::Invalid))
-    .collect()
+    // With enable_ipv6, EasyTier adds an [::] listener for each IPv4 wildcard.
+    // Explicit IPv6 URLs would allocate a second pair of ephemeral ports.
+    ["udp://0.0.0.0:0", "tcp://0.0.0.0:0"]
+        .iter()
+        .map(|value| value.parse().map_err(|_| Error::Invalid))
+        .collect()
 }
 
 fn configure_flags(config: &TomlConfig) {

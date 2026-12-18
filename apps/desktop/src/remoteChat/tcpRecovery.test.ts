@@ -71,6 +71,60 @@ it('retries a socket that connected but timed out during authentication', async 
   test.peer.close(); expect(vi.getTimerCount()).toBe(0);
 });
 
+it('does not let another candidate update or retry timer bypass the per-address delay', async () => {
+  vi.useFakeTimers();
+  const test = harness();
+  const first = { host: '192.168.1.8', port: 45000 }, second = { host: '192.168.1.9', port: 45000 };
+  const update = (addresses: TcpSignal['addresses']) =>
+    test.peer.accept({ kind: 'tcp', publicKey: '11'.repeat(32), addresses });
+  const calls = (host: string) => vi.mocked(test.network.connect).mock.calls.filter(([a]) => a.host === host);
+  update([first]); await vi.advanceTimersByTimeAsync(100);
+  update([first, second]); await vi.advanceTimersByTimeAsync(100);
+  update([first, second]); await vi.advanceTimersByTimeAsync(100);
+  expect(calls(first.host)).toHaveLength(2);
+  expect(calls(second.host)).toHaveLength(1);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(calls(second.host)).toHaveLength(2);
+  test.peer.close(); expect(vi.getTimerCount()).toBe(0);
+});
+
+it('releases discovery listeners on authentication without closing the active connection', async () => {
+  vi.useFakeTimers();
+  const unlisten = vi.fn(), exhausted = vi.fn();
+  const opened = new Set<() => void>(), closed = new Set<() => void>();
+  const stream = { readyState: 'connecting', bufferedAmount: 0, close: vi.fn(), send: vi.fn(),
+    onOpen: (fn: () => void) => opened.add(fn), onClose: (fn: () => void) => closed.add(fn), onMessage: vi.fn() };
+  const socket: TcpSocket = { localAddress: '192.168.1.7', localPort: 45000, bufferedAmount: 0,
+    close: vi.fn(), onData: vi.fn(), onClose: vi.fn(), write: vi.fn() };
+  const network: TcpNetwork = {
+    crypto: { keyPair: async () => ({ secret: random(32), publicKey: '22'.repeat(32) }), channel: () => stream },
+    listen: async () => ({ port: 45000, close: unlisten }),
+    connect: vi.fn<TcpNetwork['connect']>(async address => {
+      if (address.host === '192.168.1.9') throw new Error('no path');
+      return socket;
+    }),
+    close: vi.fn(),
+  };
+  const peer = new TcpPeer({ config: { servers: [] }, sessionId: 'tcp', desktop: false,
+    random, signal: vi.fn(), channel: vi.fn(), exhausted }, network);
+  peer.accept({ kind: 'tcp', publicKey: '11'.repeat(32), addresses: [
+    { host: '192.168.1.8', port: 45001 }, { host: '192.168.1.9', port: 45002 },
+  ] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(unlisten).not.toHaveBeenCalled();
+  stream.readyState = 'open'; opened.forEach(fn => fn());
+  expect(unlisten).toHaveBeenCalledTimes(2);
+  expect(vi.getTimerCount()).toBe(0);
+  await vi.advanceTimersByTimeAsync(16_000);
+  expect(network.connect).toHaveBeenCalledTimes(2);
+  expect(network.close).not.toHaveBeenCalled(); expect(socket.close).not.toHaveBeenCalled();
+  expect(stream.close).not.toHaveBeenCalled(); expect(exhausted).not.toHaveBeenCalled();
+  stream.readyState = 'closed'; closed.forEach(fn => fn());
+  expect(exhausted).toHaveBeenCalledOnce();
+  peer.close();
+  expect(network.close).toHaveBeenCalledOnce(); expect(unlisten).toHaveBeenCalledTimes(2);
+});
+
 it('reserves public IPv4 and IPv6 candidates when many local adapters are enumerated first', () => {
   const candidates = new TcpCandidates();
   for (let index = 1; index <= 20; index++) candidates.add({ host: `10.0.0.${index}`, port: 45000 }, 'local');

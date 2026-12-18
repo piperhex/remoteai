@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
+use tokio_util::sync::CancellationToken;
 
 struct Entry {
     owner: String,
@@ -48,6 +49,7 @@ impl State {
             .try_acquire_owned()
             .map_err(|_| Error::Capacity)?;
         let peer = Peer::new(config).await?;
+        let stopped = peer.stopped.clone();
         let id = uuid::Uuid::new_v4().to_string();
         self.0.entries.lock().await.insert(
             id.clone(),
@@ -61,7 +63,7 @@ impl State {
         let state = self.clone();
         let handle = id.clone();
         tauri::async_runtime::spawn(async move {
-            state.reap(handle).await;
+            state.reap(handle, stopped).await;
         });
         Ok(id)
     }
@@ -86,14 +88,22 @@ impl State {
         let entry = entries.remove(id);
         drop(entries);
         if let Some(entry) = entry {
-            entry.peer.close().await;
+            // After removal there is no reaper to retry cleanup. Keep the
+            // permit and close task alive if the IPC or Web caller goes away.
+            entry.peer.stop();
+            tokio::spawn(async move { entry.peer.close().await })
+                .await
+                .map_err(|_| Error::Transport)?;
         }
         Ok(())
     }
 
-    async fn reap(&self, id: String) {
+    async fn reap(&self, id: String, stopped: CancellationToken) {
         loop {
-            tokio::time::sleep(Duration::from_secs(30)).await;
+            tokio::select! {
+                _ = stopped.cancelled() => {}
+                _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+            }
             let mut entries = self.0.entries.lock().await;
             let Some(entry) = entries.get(&id) else {
                 return;

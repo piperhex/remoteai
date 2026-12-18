@@ -41,6 +41,15 @@ The peer and coordinator protocols are unchanged. Updating the hard-side native 
 this fallback with a compatible old easy-side client. Desktop, its unattended service, Android and iOS use the same
 crate; ordinary browsers cannot open these raw UDP sockets and retain WebRTC plus WebSocket relay.
 
+## Retry pacing
+
+TCP initiators back off to 60 seconds after their initial 1, 1, 4 and 8 second waits.
+Standard UDP attempts back off to 64 seconds after two one-second waits. The
+per-peer timer advances even on signaling errors, failed transport admission or
+a busy peer. Only the symmetric NAT prediction round can roll back. The mixed
+strategy keeps its separate schedule and packet budget. Paused-clock tests in
+`connectivity/hole_punch/policy.rs` cover the initial cadence and both limits.
+
 ## Structured diagnostics
 
 `udp/diagnostics` adds an instance-owned bounded broadcast stream exposed through

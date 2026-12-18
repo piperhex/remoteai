@@ -87,7 +87,7 @@ pub(super) async fn create_with_policy(
             relay_only,
             codec,
         },
-        SettingEngine::default(),
+        crate::native_rtc::udp::settings(),
     )
     .await
 }

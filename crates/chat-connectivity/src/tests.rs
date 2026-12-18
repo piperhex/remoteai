@@ -16,6 +16,46 @@ fn config(desktop: bool) -> Config {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn native_transport_opens_one_listener_per_available_family_and_protocol() {
+    let core = config(true).core().unwrap();
+    core.set_peers(Vec::new());
+    let mut flags = core.get_flags();
+    flags.disable_upnp = true;
+    core.set_flags(flags);
+    let instance = engine(core);
+    let ipv6 = std::net::TcpListener::bind("[::]:0").is_ok()
+        && std::net::UdpSocket::bind("[::]:0").is_ok();
+    instance.start().await.unwrap();
+    // Optional IPv6 listeners start in the background.
+    let mut listeners = Vec::new();
+    for _ in 0..100 {
+        listeners = instance.running_listeners();
+        if !ipv6
+            || listeners
+                .iter()
+                .filter(|url| url.host_str() == Some("[::]"))
+                .count()
+                >= 2
+        {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    instance.stop().await;
+    for scheme in ["tcp", "udp"] {
+        for host in ["0.0.0.0", "[::]"] {
+            let count = listeners
+                .iter()
+                .filter(|url| url.scheme() == scheme && url.host_str() == Some(host))
+                .count();
+            if host == "0.0.0.0" || ipv6 {
+                assert_eq!(count, 1, "{scheme} {host}: {listeners:?}");
+            }
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn connection_frames_survive_health_ticks_and_close_on_revocation() {
     let host = engine(local_core(true, "frames"));
     host.start().await.unwrap();

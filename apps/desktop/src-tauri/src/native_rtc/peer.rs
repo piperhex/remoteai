@@ -2,15 +2,9 @@ use super::{channel::Channel, model::*};
 #[path = "binary_queue.rs"]
 mod binary_queue;
 use binary_queue::{BinaryQueue, PushResult};
-use std::{
-    collections::HashMap,
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc,
-    },
-    time::Duration,
-};
-use tokio::sync::{mpsc, Mutex, Notify};
+use std::{collections::HashMap, sync::Arc, time::Duration};
+use tokio::sync::{mpsc, Mutex};
+use tokio_util::sync::CancellationToken;
 use webrtc::{
     api::{
         interceptor_registry::register_default_interceptors, media_engine::MediaEngine,
@@ -32,8 +26,7 @@ pub(crate) struct Peer {
     incoming: Mutex<mpsc::Receiver<Event>>,
     binary: Mutex<BinaryQueue>,
     signaling: Mutex<()>,
-    closed: AtomicBool,
-    pub(super) stopped: Notify,
+    pub(super) stopped: CancellationToken,
     transports: super::turn_transport::Transports,
     pub(super) media: super::media::Media,
     receive_media: bool,
@@ -46,7 +39,7 @@ impl Peer {
         if std::env::var("NATIVE_RTC_TEST_LOOPBACK").as_deref() == Ok("1") {
             return Self::loopback(config, Registry::new()).await;
         }
-        Self::configured(config, SettingEngine::default()).await
+        Self::configured(config, super::udp::settings()).await
     }
 
     #[cfg(test)]
@@ -131,8 +124,7 @@ impl Peer {
             incoming: Mutex::new(incoming),
             binary: Mutex::new(BinaryQueue::default()),
             signaling: Mutex::new(()),
-            closed: AtomicBool::new(false),
-            stopped: Notify::new(),
+            stopped: CancellationToken::new(),
             transports,
             media: super::media::Media::default(),
             receive_media: config.receive_media,
@@ -144,22 +136,24 @@ impl Peer {
     }
 
     pub(super) fn emit(&self, event: Event) {
-        if !self.closed.load(Ordering::Acquire) && self.events.try_send(event).is_err() {
+        if !self.is_closed() && self.events.try_send(event).is_err() {
             self.stop();
         }
     }
 
     pub(crate) fn stop(&self) {
-        self.closed.store(true, Ordering::Release);
-        self.stopped.notify_waiters();
+        self.stopped.cancel();
     }
 
     pub(crate) fn is_closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        self.stopped.is_cancelled()
     }
 
     pub(crate) async fn close(&self) {
         self.stop();
+        // Let an in-flight offer finish before closing its gatherer. Queued
+        // operations recheck cancellation under the same lock.
+        let _serial = self.signaling.lock().await;
         if let Err(error) = self.rtc.close().await {
             eprintln!("Native RTC close failed: {error}");
         }
@@ -176,7 +170,7 @@ impl Peer {
         }
         let first = tokio::select! {
             value = incoming.recv() => value,
-            _ = self.stopped.notified() => Some(Event::Closed),
+            _ = self.stopped.cancelled() => Some(Event::Closed),
             _ = tokio::time::sleep(Duration::from_secs(1)) => None,
         };
         let mut events: Vec<_> = first.into_iter().collect();
@@ -253,10 +247,10 @@ impl Peer {
         self: &Arc<Self>,
         operation: Operation,
     ) -> Result<serde_json::Value> {
+        let _serial = self.signaling.lock().await;
         if self.is_closed() {
             return Err(Error::Closed);
         }
-        let _serial = self.signaling.lock().await;
         match operation {
             Operation::Offer => description(self.rtc.create_offer(None).await),
             Operation::Answer => description(self.rtc.create_answer(None).await),

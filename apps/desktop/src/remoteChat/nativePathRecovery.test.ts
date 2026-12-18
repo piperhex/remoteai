@@ -59,6 +59,25 @@ it('does not attach already closed channels and releases channels when attachmen
   recovery.stop();
 });
 
+it('backs off repeated engine failures and recovers quickly after an open path goes away', () => {
+  const test = harness();
+  const recovery = new NativePathRecovery(test.options, test.create, test.attach);
+  const restart = (ms: number) => {
+    test.channels.at(-1)!.close();
+    vi.advanceTimersByTime(ms);
+    recovery.recover(true);
+  };
+  restart(5000); restart(5000); restart(5000);
+  expect(test.create).toHaveBeenCalledTimes(3);
+  restart(5000);
+  expect(test.create).toHaveBeenCalledTimes(4);
+  const healthy = test.channels.at(-1)!;
+  vi.mocked(healthy.onOpen).mock.calls.at(-1)![0]();
+  restart(5000);
+  expect(test.create).toHaveBeenCalledTimes(5);
+  recovery.stop();
+});
+
 it.each([true, false])('recovers native paths for desktop=%s while retaining the RTC peer', desktop => {
   const test = harness(); const createPeer = vi.fn(() => ({ offer: vi.fn(), accept: vi.fn(), close: vi.fn() }));
   const peer = new HotPeer({ desktop, sessionId: 'session', iceServers: [], nativeTraversal: test.options.config,

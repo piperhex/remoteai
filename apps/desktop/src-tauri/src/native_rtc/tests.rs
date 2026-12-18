@@ -1,6 +1,9 @@
 use super::{model::*, peer::Peer};
 use std::time::Duration;
 
+#[path = "socket_tests.rs"]
+mod sockets;
+
 async fn local_peer() -> std::sync::Arc<Peer> {
     let mut settings = webrtc::api::setting_engine::SettingEngine::default();
     settings.set_include_loopback_candidate(true);

@@ -219,9 +219,19 @@ async fn tcp_roundtrip(hosted: bool) {
         .unwrap();
     let group = state.group(&id).await.unwrap();
     let local_port = super::network::listen(group.clone(), false).await.unwrap();
-    let socket_id = state.connect(&id, address, false).await.unwrap();
+    let socket_id = state.connect(&id, address.clone(), false).await.unwrap();
     let (mut stream, remote) = server.accept().await.unwrap();
     assert_eq!(remote.port(), local_port);
+    // Park another dial between obtaining the listener and reserving a slot.
+    // Stopping discovery must cancel that dial without closing the open stream.
+    let slots = group.sockets.lock().await;
+    let pending = super::network::connect(group.clone(), address, false);
+    tokio::pin!(pending);
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    super::network::unlisten(&group, false).await;
+    drop(slots);
+    assert!(matches!(pending.await, Err(super::Error::Closed)));
+    assert_eq!(group.sockets.lock().await.len(), 1);
     let payload = vec![73; 4096];
     group.write(&socket_id, payload.clone()).await.unwrap();
     let mut received = vec![0; payload.len()];

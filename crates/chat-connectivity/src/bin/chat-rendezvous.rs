@@ -15,16 +15,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     config.set_inst_name("chat-rendezvous".into());
     config.set_hostname(Some("chat-rendezvous".into()));
     config.set_network_identity(NetworkIdentity::new("csw-coordinator".into(), secret));
+    // enable_ipv6 also binds each wildcard on [::] at the same coordinator port.
     config.set_listeners(
-        [
-            "udp://0.0.0.0:11010",
-            "tcp://0.0.0.0:11010",
-            "udp://[::]:11010",
-            "tcp://[::]:11010",
-        ]
-        .iter()
-        .map(|value| value.parse())
-        .collect::<Result<_, _>>()?,
+        ["udp://0.0.0.0:11010", "tcp://0.0.0.0:11010"]
+            .iter()
+            .map(|value| value.parse())
+            .collect::<Result<_, _>>()?,
     );
     let mut flags = config.get_flags();
     flags.no_tun = true;

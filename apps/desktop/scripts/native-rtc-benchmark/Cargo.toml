@@ -11,9 +11,11 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 socket2 = "0.6"
+quinn-udp = { version = "0.5.14", default-features = false }
 tauri = { version = "2", default-features = false }
 thiserror = "2"
 tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["rt"] }
 tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
 uuid = { version = "1", features = ["v4"] }
 webrtc = "=0.17.2"
@@ -21,3 +23,6 @@ webpki-roots = "1"
 
 [dev-dependencies]
 base64 = "0.22"
+
+[patch.crates-io]
+webrtc-ice = { path = "../../src-tauri/vendor/webrtc-ice" }

@@ -19,8 +19,12 @@ mod model;
 mod peer;
 #[path = "../../../src-tauri/src/native_rtc/state.rs"]
 mod state;
+#[path = "../../../src-tauri/src/native_rtc/tests.rs"]
+mod tests;
 #[path = "../../../src-tauri/src/native_rtc/turn_transport.rs"]
 mod turn_transport;
+#[path = "../../../src-tauri/src/native_rtc/udp.rs"]
+mod udp;
 pub(crate) use state::State;
 #[path = "../../../src-tauri/src/native_rtc/bulk.rs"]
 #[expect(

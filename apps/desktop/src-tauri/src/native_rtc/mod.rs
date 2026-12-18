@@ -25,6 +25,7 @@ pub(crate) mod stream;
 #[cfg(test)]
 mod tests;
 pub(crate) mod turn_transport;
+pub(crate) mod udp;
 
 pub(crate) use model::Error;
 use model::{Configuration, Event, Operation};

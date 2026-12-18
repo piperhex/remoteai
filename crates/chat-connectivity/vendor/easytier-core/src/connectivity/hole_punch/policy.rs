@@ -7,6 +7,18 @@ pub struct BackOff {
 }
 
 impl BackOff {
+    // Only starting a new peer task gets a fresh schedule. A busy peer or an
+    // RPC failure must not put long-lived sessions back on a one-second loop.
+    pub(super) fn udp_punch() -> Self {
+        Self::new(vec![
+            1_000, 1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 64_000,
+        ])
+    }
+
+    pub(super) fn tcp_punch() -> Self {
+        Self::new(vec![1_000, 1_000, 4_000, 8_000, 16_000, 32_000, 60_000])
+    }
+
     pub fn new(backoffs_ms: Vec<u64>) -> Self {
         Self {
             backoffs_ms,
@@ -18,10 +30,6 @@ impl BackOff {
         let backoff = self.backoffs_ms[self.current_idx];
         self.current_idx = (self.current_idx + 1).min(self.backoffs_ms.len() - 1);
         backoff
-    }
-
-    pub fn rollback(&mut self) {
-        self.current_idx = self.current_idx.saturating_sub(1);
     }
 
     pub async fn sleep_for_next_backoff(&mut self) {
@@ -68,14 +76,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn backoff_saturates_and_can_rollback() {
+    fn backoff_saturates() {
         let mut backoff = BackOff::new(vec![10, 20]);
 
         assert_eq!(backoff.next_backoff(), 10);
         assert_eq!(backoff.next_backoff(), 20);
         assert_eq!(backoff.next_backoff(), 20);
-        backoff.rollback();
-        assert_eq!(backoff.next_backoff(), 10);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repeated_punch_attempts_start_fast_then_stay_at_their_limit() {
+        for (mut retry, seconds) in [
+            (BackOff::udp_punch(), vec![1, 1, 2, 4, 8, 16, 32, 64, 64]),
+            (BackOff::tcp_punch(), vec![1, 1, 4, 8, 16, 32, 60, 60]),
+        ] {
+            for delay in seconds {
+                let start = tokio::time::Instant::now();
+                retry.sleep_for_next_backoff().await;
+                assert_eq!(start.elapsed().as_secs(), delay);
+            }
+        }
+        assert_eq!(BackOff::udp_punch().next_backoff(), 1_000);
+        assert_eq!(BackOff::tcp_punch().next_backoff(), 1_000);
     }
 
     #[test]

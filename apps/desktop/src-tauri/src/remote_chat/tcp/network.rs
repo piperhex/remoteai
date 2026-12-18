@@ -63,16 +63,26 @@ pub(super) async fn listen(group: Arc<Group>, ipv6: bool) -> Result<u16> {
     Ok(port)
 }
 
+pub(super) async fn unlisten(group: &Group, ipv6: bool) {
+    if let Some((_, cancel)) = group.listeners.lock().await.remove(&ipv6) {
+        cancel.send_replace(true);
+    }
+}
+
 pub(super) async fn connect(group: Arc<Group>, address: Address, ipv6: bool) -> Result<String> {
-    let port = group
+    // Subscribe while the listener is still in the map. Discovery can end while
+    // we wait for a slot, resolve the address or attempt the TCP handshake.
+    let (port, mut unlistened) = group
         .listeners
         .lock()
         .await
         .get(&ipv6)
-        .map(|entry| entry.0)
+        .map(|(port, stop)| (*port, stop.subscribe()))
         .ok_or(Error::Closed)?;
     let (id, receiver) = reserve(&group).await?;
     let connected = tokio::select! {
+        biased;
+        _ = unlistened.changed() => Err(Error::Closed),
         _ = group.stopped() => Err(Error::Closed),
         result = tokio::time::timeout(CONNECT_TIMEOUT, dial(address, ipv6, port)) =>
             result.map_err(|_| Error::Closed).and_then(|result| result),

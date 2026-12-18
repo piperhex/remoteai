@@ -163,6 +163,35 @@ it('applies live timeout and retry updates to an already running attempt', () =>
   peer.close();
 });
 
+it('spaces out repeated failed generations, respects longer policies and resets after a healthy probe', () => {
+  const { peer, current, createPeer } = harness();
+  const fail = () => current().options.stateChanged?.('failed');
+  const recover = (ms: number) => { at(ms); peer.recover(false, true); };
+  fail(); recover(10_000);
+  fail(); recover(20_000);
+  fail(); recover(30_000);
+  expect(createPeer).toHaveBeenCalledTimes(3);
+  recover(40_000);
+  fail(); recover(60_000);
+  expect(createPeer).toHaveBeenCalledTimes(4);
+  recover(80_000);
+  fail(); recover(120_000);
+  expect(createPeer).toHaveBeenCalledTimes(5);
+  recover(140_000);
+  expect(createPeer).toHaveBeenCalledTimes(6);
+  fail();
+  setChatPolicy({ ...DEFAULT_CHAT_POLICY, p2pRetryIntervalSeconds: 180 });
+  recover(200_000);
+  expect(createPeer).toHaveBeenCalledTimes(6);
+  setChatPolicy(DEFAULT_CHAT_POLICY);
+  recover(200_000);
+  expect(createPeer).toHaveBeenCalledTimes(7);
+  peer.recover(true, true);
+  fail(); recover(210_000);
+  expect(createPeer).toHaveBeenCalledTimes(8);
+  peer.close();
+});
+
 it('accepts very large durations without timer overflow and applies a shorter recovery grace immediately', () => {
   const { peer, createPeer } = harness();
   const large = { ...DEFAULT_CHAT_POLICY, p2pNegotiationTimeoutSeconds: Number.MAX_SAFE_INTEGER,

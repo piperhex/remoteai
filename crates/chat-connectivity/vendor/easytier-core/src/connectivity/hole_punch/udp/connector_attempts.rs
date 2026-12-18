@@ -21,7 +21,7 @@ where
         )
         .await;
         let result = self.map_client_result(task.dst_peer_id, result, attempt);
-        self.handle_punch_result(result, None, None).await
+        self.handle_punch_result(result, None).await
             || self.should_skip_blacklisted(task.dst_peer_id)
     }
 
@@ -30,7 +30,7 @@ where
         self: Arc<Self>,
         task_info: UdpPunchTaskInfo,
     ) -> Result<(), Error> {
-        let mut backoff = BackOff::new(vec![1000, 1000, 2000, 4000, 4000, 8000, 8000, 16000]);
+        let mut backoff = BackOff::udp_punch();
 
         loop {
             backoff.sleep_for_next_backoff().await;
@@ -50,10 +50,7 @@ where
             .await;
             let ret = self.map_client_result(task_info.dst_peer_id, ret, attempt);
 
-            if self
-                .handle_punch_result(ret, Some(&mut backoff), None)
-                .await
-            {
+            if self.handle_punch_result(ret, None).await {
                 break;
             }
         }
@@ -66,8 +63,7 @@ where
         self: Arc<Self>,
         task_info: UdpPunchTaskInfo,
     ) -> Result<(), Error> {
-        let mut backoff =
-            BackOff::new(vec![1000, 1000, 2000, 4000, 4000, 8000, 8000, 16000, 64000]);
+        let mut backoff = BackOff::udp_punch();
         let mut round = 0;
         let mut port_idx = rand::random();
 
@@ -100,10 +96,7 @@ where
             };
             let ret = self.map_client_result(task_info.dst_peer_id, ret, attempt);
 
-            if self
-                .handle_punch_result(ret, Some(&mut backoff), Some(&mut round))
-                .await
-            {
+            if self.handle_punch_result(ret, Some(&mut round)).await {
                 break;
             }
         }
@@ -116,8 +109,7 @@ where
         self: Arc<Self>,
         task_info: UdpPunchTaskInfo,
     ) -> Result<(), Error> {
-        let mut backoff =
-            BackOff::new(vec![1000, 1000, 2000, 4000, 4000, 8000, 8000, 16000, 64000]);
+        let mut backoff = BackOff::udp_punch();
 
         loop {
             backoff.sleep_for_next_backoff().await;
@@ -150,13 +142,9 @@ where
             if is_busy {
                 attempt.progress.reason(PunchReason::Busy);
                 attempt.finish(false);
-                backoff.rollback();
             } else {
                 let ret = self.map_client_result(task_info.dst_peer_id, ret, attempt);
-                if self
-                    .handle_punch_result(ret, Some(&mut backoff), None)
-                    .await
-                {
+                if self.handle_punch_result(ret, None).await {
                     break;
                 }
             }
@@ -195,7 +183,7 @@ where
                 .await
             };
             let result = self.map_client_result(task_info.dst_peer_id, result, attempt);
-            if self.handle_punch_result(result, None, None).await {
+            if self.handle_punch_result(result, None).await {
                 return Ok(());
             }
             budget = budget.next();

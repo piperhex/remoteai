@@ -89,7 +89,7 @@ impl Port {
         }
         tokio::select! {
             record = self.incoming.recv() => record.ok_or(Error::Closed),
-            _ = self.peer.stopped.notified() => Err(Error::Closed),
+            _ = self.peer.stopped.cancelled() => Err(Error::Closed),
             _ = tokio::time::sleep(DEADLINE) => Err(Error::Transport),
         }
     }

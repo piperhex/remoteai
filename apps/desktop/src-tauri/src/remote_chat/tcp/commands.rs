@@ -102,9 +102,7 @@ pub(super) async fn unlisten(app: &AppHandle, request: PathRequest) -> Result<()
         .group(&request.group_id)
         .await
         .map_err(|_| UNAVAILABLE)?;
-    if let Some((_, cancel)) = group.listeners.lock().await.remove(&request.ipv6) {
-        cancel.send_replace(true);
-    }
+    network::unlisten(&group, request.ipv6).await;
     Ok(())
 }
 
