@@ -37,6 +37,31 @@ fn directory_requests_preserve_scope_and_applied_checkpoint() {
 }
 
 #[test]
+fn project_pages_are_bounded_and_negotiated() {
+    let value = json!({"engine":"gemini","action":"syncList","archived":false,"search":"",
+        "more":true,"projects":true,"compact":true,"projectPage":{"keys":["project:/a"],"limit":20},
+        "checkpoint":{"schema":1,"epoch":"worker","stream":"view","scope":"x","revision":1}});
+    let request: Request = serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(request.validate().unwrap()).unwrap(),
+        value
+    );
+    for page in [
+        json!({"keys":[],"limit":20}),
+        json!({"keys":["project:a"],"limit":31}),
+        json!({"keys":["project:a","project:b"],"limit":20}),
+        json!({"keys":["group:x"],"limit":5}),
+    ] {
+        let mut invalid = value.clone();
+        invalid["projectPage"] = page;
+        assert!(serde_json::from_value::<Request>(invalid)
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+}
+
+#[test]
 fn directory_requests_reject_unbounded_or_empty_identifiers() {
     let value = json!({"engine":"gemini", "action":"syncList", "archived":false,
         "checkpoint":{"schema":1, "epoch":"", "stream":"view", "scope":"query", "revision":0}});

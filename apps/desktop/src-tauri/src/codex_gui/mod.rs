@@ -250,6 +250,14 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
             client.wait_for_reviews(&target.thread_id).await;
             return turn_review::archive::read(client.home.clone(), target).await;
         }
+        GuiRequest::ProjectThreadIndex { archived } => {
+            return group_members::index::load(
+                client.home.clone(),
+                client.projectless_root.clone(),
+                archived,
+            )
+            .await;
+        }
         GuiRequest::GroupThreadSummaries(query) => {
             return group_members::summaries::load(
                 client.home.clone(),

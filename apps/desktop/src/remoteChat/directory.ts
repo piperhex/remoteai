@@ -10,9 +10,12 @@ import { directoryScope, readDirectoryQuery, sidebarEntries, sidebarMetadata, si
 import { memberGroup } from '../../../../shared/chat/groups/model';
 import { guiSidebar, type CatalogChange } from '../pages/codexGui/sidebarBridge';
 import { readRemoteThreadList } from './threadList';
+import { HostProjectDirectory } from './projectDirectory';
+import { DIRECTORY_BYTE_BUDGET, readProjectPage, type ProjectPage } from '../../../../shared/chat/directory/projects';
 
 const MAX_VIEWS = 64;
 interface View {
+  projects?: HostProjectDirectory;
   query: DirectoryQuery;
   journal: DirectoryJournal<ChatDirectoryEntry>;
   touched: Map<string, number>;
@@ -44,7 +47,7 @@ export class ChatDirectory {
       return { source: this.icons.get(body.reference) };
     }
     const query = readDirectoryQuery(body.query);
-    if (body.force === true && body.action === 'sync') return this.create(query, true);
+    if (body.force === true && body.action === 'sync') return this.create(query, true, body.compact === true);
     const checkpoint = body.checkpoint;
     if (checkpoint !== undefined) {
       if (!validCheckpoint(checkpoint) || checkpoint.scope !== directoryScope(query)) return { kind: 'resetRequired' };
@@ -53,33 +56,62 @@ export class ChatDirectory {
       const replay = view.journal.resume(checkpoint);
       if (replay.kind === 'resetRequired') return replay;
       view.lastUsed = Date.now();
-      if (body.action === 'page') return this.page(view, checkpoint);
+      if (body.action === 'page') {
+        if (body.projectPage !== undefined && !view.projects) throw new Error('Invalid request');
+        const page = body.projectPage === undefined ? undefined : readProjectPage(body.projectPage);
+        return this.page(view, checkpoint, page);
+      }
       return replay;
     }
     if (body.action !== 'sync') throw new Error('Invalid request');
-    return this.create(query);
+    return this.create(query, false, body.compact === true);
   }
 
-  private async create(query: DirectoryQuery, force = false): Promise<DirectoryReply<ChatDirectoryEntry>> {
+  private async create(query: DirectoryQuery, force = false, compact = false)
+    : Promise<DirectoryReply<ChatDirectoryEntry>> {
     this.prune();
     const stream = randomUUID();
     const view: View = { query, touched: new Map(), lastUsed: Date.now(),
       silent: true,
-      journal: new DirectoryJournal({ epoch: this.epoch, stream, scope: directoryScope(query) }) };
+      journal: new DirectoryJournal({ epoch: this.epoch, stream, scope: directoryScope(query),
+        maxReplyBytes: query.projects ? DIRECTORY_BYTE_BUDGET : undefined }) };
     this.views.set(stream, view);
     try {
-      await this.load(view, undefined, force);
+      if (query.projects) {
+        view.projects = new HostProjectDirectory({ archived: query.archived, compact,
+          entries: view.journal.entries, icon: this.icons.reference });
+        const initial = await view.projects.open();
+        if (initial) this.publish(view, initial, []);
+        else {
+          // A locked or temporarily unavailable SQLite index must not prevent a chat connection.
+          view.projects = undefined;
+          await this.load(view, undefined, force);
+        }
+      } else await this.load(view, undefined, force);
       view.silent = false;
       return view.journal.snapshot();
     } catch (error) { this.views.delete(stream); throw error; }
   }
 
-  private page(view: View, checkpoint: DirectoryCheckpoint): Promise<DirectoryReply<ChatDirectoryEntry>> {
-    if (view.pending) return view.pending.then(() => view.journal.resume(checkpoint));
+  private page(view: View, checkpoint: DirectoryCheckpoint, projectPage?: ProjectPage)
+    : Promise<DirectoryReply<ChatDirectoryEntry>> {
+    if (view.pending) return view.pending.then(() => view.projects
+      ? this.page(view, checkpoint, projectPage) : view.journal.resume(checkpoint));
+    if (view.projects?.history.repeated(projectPage, checkpoint.revision)) {
+      return Promise.resolve(view.journal.resume(checkpoint));
+    }
     const entry = view.journal.entries.get('@page');
-    if (entry?.kind !== 'page' || !entry.cursor) return Promise.resolve(view.journal.resume(checkpoint));
+    if (entry?.kind !== 'page' || (!entry.cursor && !projectPage)) {
+      return Promise.resolve(view.journal.resume(checkpoint));
+    }
     view.silent = true;
-    view.pending = this.load(view, entry.cursor).then(() => view.journal.resume(checkpoint))
+    const read = view.projects ? view.projects.page(projectPage)
+      .then(({ additions, removals }) => this.publish(view, additions, removals))
+      : this.load(view, entry.cursor!);
+    view.pending = read.then(() => {
+      view.projects?.history.record(projectPage, checkpoint.revision, view.journal.checkpoint().revision);
+      return view.journal.resume(checkpoint);
+    })
       .finally(() => { view.pending = undefined; view.silent = false; });
     return view.pending;
   }
@@ -99,7 +131,8 @@ export class ChatDirectory {
       this.previous.set(thread.id, presented);
       if (this.matches(view, presented)) entries.push(summaryEntry(presented.thread));
     }
-    entries.push({ key: '@page', kind: 'page', cursor: page.nextCursor, complete: page.nextCursor === null });
+    entries.push({ key: '@page', kind: 'page', cursor: page.nextCursor, complete: page.nextCursor === null,
+      ...(view.query.projects && { listFallback: true }) });
     view.touched.clear();
     if (cursor) this.commitThreads(view, new Set(page.data.map(thread => thread.id)), { upserts: entries, removals: [] });
     else this.commit(view, entries);
@@ -126,7 +159,7 @@ export class ChatDirectory {
       const raw = guiSidebar.catalogRow(id);
       const row = raw && { ...raw, thread: this.present(raw.thread) };
       const before = this.previous.get(id);
-      if (!row && !before) continue;
+      if (!row && !before && id !== change.deleted) continue;
       if (row && before && row.archived === before.archived && row.thread.name === before.thread.name
         && row.thread.cwd === before.thread.cwd && row.thread.preview === before.thread.preview
         && row.thread.updatedAt === before.thread.updatedAt && row.thread.status?.type === before.thread.status?.type) {
@@ -148,13 +181,14 @@ export class ChatDirectory {
       const upserts: ChatDirectoryEntry[] = [];
       const removals: DirectoryRemoval[] = [];
       for (const [threadId, row] of updates) {
-        if (view.silent && change.live) view.touched.set(threadId, clock);
+        if (!view.projects && view.silent && change.live) view.touched.set(threadId, clock);
         const key = `thread:${threadId}`;
         if (!row) removals.push({ key, reason: 'deleted' });
         else if (this.matches(view, row)) {
           if (change.live || view.journal.entries.has(key)) upserts.push(summaryEntry(row.thread));
         } else if (view.journal.entries.has(key)) removals.push({ key, reason: 'outOfScope' });
       }
+      view.projects?.update(change, updates, { upserts, removals });
       if (change.global) this.commit(view, upserts, removals);
       else this.commitThreads(view, change.ids, { upserts, removals });
     }
@@ -185,16 +219,24 @@ export class ChatDirectory {
     const removedKeys = new Set(removals.map(entry => entry.key));
     const ids = new Set([...view.journal.entries.values(), ...entries].flatMap(entry =>
       entry.kind === 'thread' && !removedKeys.has(entry.key) ? [entry.value.id] : []));
-    const metadata = sidebarEntries(guiSidebar.snapshot(), ids, this.icons.reference);
+    const cursor = view.journal.entries.get('@page');
+    const partial = view.projects && (cursor?.kind !== 'page' || !cursor.complete);
+    const metadata = sidebarEntries(guiSidebar.snapshot(), ids, this.icons.reference)
+      .filter(item => !partial || view.journal.entries.has(item.key) || item.kind === 'metadata'
+        || item.kind === 'presentation' || item.kind === 'read' || item.kind === 'groupThread');
     const keys = new Set(metadata.map(entry => entry.key));
     const stale = [...view.journal.entries.values()].filter(entry => entry.kind !== 'thread'
-      && entry.kind !== 'page' && !keys.has(entry.key)).map(entry => ({ key: entry.key, reason: 'outOfScope' as const }));
+      && entry.kind !== 'page' && entry.kind !== 'project' && !keys.has(entry.key))
+      .map(entry => ({ key: entry.key, reason: 'outOfScope' as const }));
     this.publish(view, [...entries, ...metadata], [...removals, ...stale]);
   }
 
   private publish(view: View, upserts: ChatDirectoryEntry[], removals: DirectoryRemoval[]) {
     const batch = view.journal.commit(upserts, removals);
-    if (batch && !view.silent) this.listeners.forEach(listener => listener({ method: DIRECTORY_EVENT, params: batch }));
+    if (!batch || view.silent) return;
+    const params: DirectoryEvent<ChatDirectoryEntry> = view.journal.needsSnapshot(batch.from)
+      ? { kind: 'resetRequired', checkpoint: batch.checkpoint } : batch;
+    this.listeners.forEach(listener => listener({ method: DIRECTORY_EVENT, params }));
   }
 
   /** Notifications without summaries fetch only the affected entity, sharing concurrent requests. */

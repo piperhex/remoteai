@@ -87,3 +87,49 @@ it('clients deduplicate coalesced events and page responses while retaining olde
   expect(apply.mock.lastCall![1].find((row: CliSession) => row.id === '0000')?.title).toBe('final');
   test.host.close();
 });
+
+it('shares the owned-agent scan, exposes cold projects and only loads the requested engine and project', async () => {
+  const test = fixture();
+  for (const [index, item] of test.rows.entries()) {
+    item.cwd = index < 1000 ? '/active' : '/past-' + Math.floor((index - 1000) / 20);
+    item.updatedAt = new Date(Date.UTC(2026, 0, 1) - index * 1000).toISOString();
+  }
+  test.rows[1199].backing = true;
+  const base = { archived: false, projects: true, search: '', action: 'syncList' as const };
+  const [claude, gemini] = await Promise.all((['claude', 'gemini'] as const).map(engine =>
+    test.host.request(test.client, { ...base, engine, compact: engine === 'gemini' })));
+  if (claude.kind !== 'snapshot' || gemini.kind !== 'snapshot') throw new Error('Expected initial snapshots');
+  expect(test.client.agents.list).toHaveBeenCalledTimes(12);
+  expect(claude.entries.filter(entry => entry.kind === 'project')).toHaveLength(11);
+  expect(claude.entries.filter(entry => entry.kind === 'session')).toHaveLength(25);
+  expect(gemini.entries.filter(entry => entry.kind === 'session')).toHaveLength(15);
+  expect(gemini.entries.find(entry => entry.key === 'project:/past-9')).toMatchObject({ loaded: 0, count: 9 });
+  const next = await test.host.request(test.client, { ...base, engine: 'claude', more: true,
+    projectPage: { keys: ['project:/past-9'], limit: 5 }, checkpoint: claude.checkpoint });
+  if (next.kind !== 'changes') throw new Error('Expected a page delta');
+  const sessions = next.upserts.flatMap(entry => entry.kind === 'session' ? [entry.value] : []);
+  expect(sessions).toHaveLength(5);
+  expect(sessions.every(item => item.engine === 'claude' && item.cwd === '/past-9')).toBe(true);
+  expect(test.client.agents.list).toHaveBeenCalledTimes(12);
+  const unchanged = await test.host.request(test.client, { ...base, engine: 'claude', checkpoint: next.checkpoint });
+  expect(unchanged).toMatchObject({ kind: 'changes', upserts: [], removals: [] });
+  const changed = { ...test.rows[0], cwd: '/new', status: 'running' };
+  test.host.observe(changed);
+  const update = test.changed.mock.lastCall![0].batch!;
+  expect(update.upserts.find(item => item.key === 'project:/new')).toMatchObject({ count: 1, running: 1 });
+  test.receive({ kind: 'remove', agentId: changed.id });
+  await vi.waitFor(() => expect(test.changed.mock.lastCall![0].batch?.removals)
+    .toContainEqual({ key: 'project:/new', reason: 'outOfScope' }));
+  test.host.close();
+});
+
+it('uses separate checkpoint scopes for legacy lists and project indexes', async () => {
+  const test = fixture();
+  const base = { archived: false, engine: 'gemini' as const, search: '', action: 'syncList' as const };
+  const legacy = await test.host.request(test.client, base);
+  if (legacy.kind !== 'snapshot') throw new Error('Expected legacy snapshot');
+  expect(await test.host.request(test.client, { ...base, projects: true,
+    checkpoint: legacy.checkpoint })).toEqual({ kind: 'resetRequired' });
+  await expect(test.host.request(test.client, { ...base, projects: true, search: 'invalid' })).rejects.toThrow();
+  test.host.close();
+});

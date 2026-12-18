@@ -25,6 +25,9 @@ pub(crate) enum GuiRequest {
     SavedTurnReview(super::turn_review::archive::Target),
     ProcessDetails(super::process_details::Target),
     GroupMembersPage(super::group_members::Query),
+    ProjectThreadIndex {
+        archived: bool,
+    },
     GroupThreadSummaries(super::group_members::summaries::Query),
     CozeCatalog,
     RemoteComputers,
@@ -257,9 +260,9 @@ impl GuiRequest {
             Self::RecoveryList | Self::RecoveryDecide(_) => Err(GuiError::InvalidRequest),
             Self::ToolDetails(_) | Self::SavedTurnReview(_) => Err(GuiError::InvalidRequest),
             Self::ProcessDetails(_) => Err(GuiError::InvalidRequest),
-            Self::GroupMembersPage(_) | Self::GroupThreadSummaries(_) => {
-                Err(GuiError::InvalidRequest)
-            }
+            Self::GroupMembersPage(_)
+            | Self::GroupThreadSummaries(_)
+            | Self::ProjectThreadIndex { .. } => Err(GuiError::InvalidRequest),
             Self::DownloadBrowse(_) | Self::DownloadOpen(_) | Self::PreviewOpen(_) => {
                 Err(GuiError::InvalidRequest)
             }

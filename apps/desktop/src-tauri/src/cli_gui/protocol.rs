@@ -85,6 +85,12 @@ enum Action {
         archived: bool,
         search: Option<String>,
         more: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        projects: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        compact: Option<bool>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        project_page: Option<ProjectPage>,
         checkpoint: Option<DirectoryCheckpoint>,
     },
     Create {
@@ -162,6 +168,30 @@ struct DetailChunk {
     token: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     offset: Option<u64>,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct ProjectPage {
+    keys: Vec<String>,
+    limit: u32,
+}
+
+impl ProjectPage {
+    fn validate(&self) -> Result<()> {
+        if !(1..=5).contains(&self.keys.len())
+            || !(1..=30).contains(&self.limit)
+            || (self.keys.len() > 1 && self.limit > 5)
+        {
+            return Err(Error::Invalid);
+        }
+        for key in &self.keys {
+            bounded(key, 16_400)?;
+            if !key.starts_with("project:") {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -248,8 +278,19 @@ impl Request {
                 }
             }
             Action::SyncList {
-                search, checkpoint, ..
+                search,
+                checkpoint,
+                projects,
+                project_page,
+                more,
+                ..
             } => {
+                if let Some(page) = project_page {
+                    if *projects != Some(true) || *more != Some(true) || checkpoint.is_none() {
+                        return Err(Error::Invalid);
+                    }
+                    page.validate()?;
+                }
                 if search
                     .as_ref()
                     .is_some_and(|value| value.len() > 4000 || value.contains('\0'))

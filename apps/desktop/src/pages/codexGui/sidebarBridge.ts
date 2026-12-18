@@ -8,7 +8,9 @@ import { threadSummary } from '../../../../../shared/chat/directory/summary';
 
 type Binding = Pick<GuiController, 'getSnapshot' | 'subscribe' | 'readState'>;
 
-export interface CatalogChange { ids: ReadonlySet<string>; live: boolean; global: boolean; grouping: boolean }
+export interface CatalogChange {
+  ids: ReadonlySet<string>; live: boolean; global: boolean; grouping: boolean; deleted?: string;
+}
 const sameValue = <T>(a: T, b: T) => a === b || JSON.stringify(a) === JSON.stringify(b);
 function samePresentation(a: SidebarThread | undefined, b: SidebarThread | undefined) {
   return a === b || !!a && !!b && a.cwd === b.cwd && a.projectName === b.projectName
@@ -27,6 +29,7 @@ export class SidebarBridge {
   private archived = new Map<string, boolean>();
   private readonly catalogListeners = new Set<(change: CatalogChange) => void>();
   private projects?: ReturnType<typeof readProjects>;
+  private paths?: string[];
   private overrides?: GuiState['projectOverrides'];
   catalogRow = (id: string) => {
     const thread = this.known.get(id);
@@ -40,6 +43,7 @@ export class SidebarBridge {
   private clock = 0;
   private readonly changed = new Map<string, number>();
   private readonly deleted = new Map<string, number>();
+  isDeleted = (id: string) => this.deleted.has(id);
   version = () => this.clock;
   snapshot = () => this.value;
   private readonly listeners = new Set<(snapshot: SidebarSnapshot) => void>();
@@ -71,7 +75,7 @@ export class SidebarBridge {
       const ids = new Set<string>();
       if (previous?.threads !== state.threads || previous.archived !== state.archived) {
         state.threads.forEach(thread => {
-          if (this.remember(thread, state.archived)) ids.add(thread.id);
+          if (!this.isDeleted(thread.id) && this.remember(thread, state.archived)) ids.add(thread.id);
         });
       }
       for (const id of [previous?.pendingRequest?.threadId, state.pendingRequest?.threadId]) if (id) ids.add(id);
@@ -88,12 +92,15 @@ export class SidebarBridge {
     return () => { unsubscribe(); if (this.binding === binding) this.binding = undefined; };
   }
 
-  private publish(state = this.binding?.getSnapshot() ?? initialState(), ids = new Set<string>(), live = false) {
+  private publish(state = this.binding?.getSnapshot() ?? initialState(), ids = new Set<string>(), live = false,
+    deleted?: string) {
     const projects = readProjects();
-    if (!sameValue(this.projects, projects) || !sameValue(this.overrides, state.projectOverrides)) {
+    const projectChange = !sameValue(this.projects, projects) || !sameValue(this.overrides, state.projectOverrides)
+      || !sameValue(this.paths, state.projects);
+    if (projectChange) {
       for (const id of this.known.keys()) ids.add(id);
     }
-    this.projects = projects; this.overrides = state.projectOverrides;
+    this.projects = projects; this.overrides = state.projectOverrides; this.paths = state.projects;
     const names = new Map(projects.map(project => [project.path, project.name]));
     const old = this.value;
     let threads = old.threads;
@@ -109,7 +116,8 @@ export class SidebarBridge {
       if (entry) threads[id] = entry; else delete threads[id];
     }
     const grouping = !sameValue(old.grouping, state.grouping);
-    const global = grouping || !sameValue(old.pins, state.pins) || !sameValue(old.pinnedProjects, state.pinnedProjects);
+    const global = projectChange || grouping || !sameValue(old.pins, state.pins)
+      || !sameValue(old.pinnedProjects, state.pinnedProjects);
     const reads = old.readState !== state.threadReadState && !sameValue(old.readState, state.threadReadState);
     if (reads) {
       for (const id of new Set([...Object.keys(old.readState), ...Object.keys(state.threadReadState)])) {
@@ -121,7 +129,8 @@ export class SidebarBridge {
         readState: state.threadReadState, revision: old.revision + 1 };
       this.listeners.forEach(listener => listener(this.value));
     }
-    if (ids.size || global) this.catalogListeners.forEach(listener => listener({ ids, live, global, grouping }));
+    if (ids.size || global) this.catalogListeners.forEach(listener =>
+      listener({ ids, live, global, grouping, ...(deleted ? { deleted } : {}) }));
     return this.value;
   }
 
@@ -130,7 +139,7 @@ export class SidebarBridge {
     const ids = new Set<string>();
     let readState = state.threadReadState;
     for (const incoming of threads) {
-      if ((this.deleted.get(incoming.id) ?? 0) > since) continue;
+      if (this.isDeleted(incoming.id)) continue;
       const known = this.known.get(incoming.id);
       const thread = known && (this.changed.get(incoming.id) ?? 0) > since
         ? { ...incoming, status: known.status, name: known.name ?? incoming.name } : incoming;
@@ -151,6 +160,7 @@ export class SidebarBridge {
   receive(event: GuiEvent) {
     const { threadId, thread, turn } = event.params;
     if (['thread/started', 'thread/resumed'].includes(event.method) && thread) {
+      this.deleted.delete(thread.id);
       this.known.set(thread.id, threadSummary(thread)); this.archived.set(thread.id, false);
     }
     else if (event.method === 'thread/deleted' && threadId) this.known.delete(threadId);
@@ -179,7 +189,7 @@ export class SidebarBridge {
     const id = threadId ?? thread?.id;
     if (id) this.changed.set(id, ++this.clock);
     if (id && event.method === 'thread/deleted') this.deleted.set(id, this.clock);
-    this.publish(undefined, new Set(id ? [id] : []), true);
+    this.publish(undefined, new Set(id ? [id] : []), true, event.method === 'thread/deleted' ? id : undefined);
   }
 
   markRead(input: Record<string, unknown>) {

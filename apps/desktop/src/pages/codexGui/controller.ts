@@ -86,6 +86,14 @@ export class GuiController {
   readThreadList = (query: ThreadListQuery, options: { pageSize: number; force?: boolean }) =>
     this.lists.readRemote(query, options);
   receiveThreadListEvent = (event: GuiEvent) => this.lists.receiveRemote(event);
+  appendProjectSummaries = (threads: Thread[], archived: boolean) => {
+    const state = this.state;
+    if (archived !== state.archived || state.search || state.connection !== 'ready') return;
+    const old = new Set(state.threads.map(thread => thread.id));
+    const additional = threads.filter(thread => !old.has(thread.id) && !this.deletedThreads.has(thread.id))
+      .map(thread => ({ ...thread, cwd: state.projectOverrides[thread.id] ?? thread.cwd }));
+    if (additional.length) this.patch({ threads: [...state.threads, ...additional] });
+  };
   loadGroup = async (groupId: string, more = false) => {
     if (this.state.groupLoading?.[groupId]) return;
     const { archived, search } = this.state;

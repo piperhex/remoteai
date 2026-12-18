@@ -77,6 +77,10 @@ it('negotiates directory mode per connection and omits accumulated sidebar data 
   await host.execute({ kind: 'request', id: 'old-connect', method: 'connect', body: { protocolVersion: 1 } }, 'relay', 'old');
   expect(host.directorySessions.has('new')).toBe(true);
   expect(host.directorySessions.has('old')).toBe(false);
+  const index = await host.execute({ kind: 'request', id: 'index', method: 'request',
+    body: { operation: 'projectThreadIndex', archived: false } }, 'relay', 'new');
+  expect(index.error).toBeTruthy();
+  expect(guiApi.request).not.toHaveBeenCalled();
   const page = await host.execute({ kind: 'request', id: 'new-list', method: 'request',
     body: { operation: 'list', archived: false } }, 'relay', 'new');
   expect(page.error).toBeUndefined();

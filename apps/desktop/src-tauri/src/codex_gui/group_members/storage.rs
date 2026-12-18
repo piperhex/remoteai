@@ -2,6 +2,7 @@ use super::Query;
 use crate::codex_gui::platform::comparable_path;
 use rusqlite::{functions::FunctionFlags, params, Connection, OpenFlags, Result};
 use std::{
+    collections::HashSet,
     fs::File,
     io::{BufRead, BufReader},
     path::Path,
@@ -71,6 +72,19 @@ pub(super) fn preferences(connection: &Connection, query: &Query) -> Result<()> 
 }
 
 pub(super) fn legacy_names(connection: &Connection, home: &Path) -> Result<()> {
+    insert_legacy_names(connection, home, None)
+}
+
+pub(super) fn legacy_names_for(connection: &Connection, home: &Path, ids: &[String]) -> Result<()> {
+    let requested = ids.iter().map(String::as_str).collect();
+    insert_legacy_names(connection, home, Some(&requested))
+}
+
+fn insert_legacy_names(
+    connection: &Connection,
+    home: &Path,
+    requested: Option<&HashSet<&str>>,
+) -> Result<()> {
     // Old manual names live in the small append-only name index. Stream that metadata into a
     // temporary lookup table; never read rollouts or materialize the conversation list in memory.
     let file = match File::open(home.join("session_index.jsonl")) {
@@ -88,6 +102,9 @@ pub(super) fn legacy_names(connection: &Connection, home: &Path) -> Result<()> {
         let Some(id) = value.get("id").and_then(serde_json::Value::as_str) else {
             continue;
         };
+        if requested.is_some_and(|ids| !ids.contains(id)) {
+            continue;
+        }
         let name = ["thread_name", "threadName", "title", "name"]
             .into_iter()
             .filter_map(|key| value.get(key).and_then(serde_json::Value::as_str))

@@ -4,6 +4,7 @@ import { isAbsolute, join, relative, sep } from 'node:path';
 /** Scratch directories persist with the CLI session, without becoming visible projects. */
 export class CliWorkspaces {
   private root: string;
+  private resolving?: Promise<string>;
   constructor(runtimeRoot: string) { this.root = join(runtimeRoot, 'workspaces'); }
 
   async directory(cwd?: string, separate = false): Promise<string> {
@@ -20,7 +21,9 @@ export class CliWorkspaces {
 
   async display(cwd: string): Promise<string> {
     // Canonicalize only the app-owned root, preserving explicit project paths and missing history paths.
-    const root = await realpath(this.root).catch(() => this.root);
+    // A page of SDK summaries resolves the same app-managed workspace root.
+    const root = await (this.resolving ??= realpath(this.root).catch(() => this.root)
+      .finally(() => { this.resolving = undefined; }));
     const child = relative(root, cwd);
     const managed = child === '' || child !== '..' && !child.startsWith(`..${sep}`) && !isAbsolute(child);
     return managed ? '' : cwd;

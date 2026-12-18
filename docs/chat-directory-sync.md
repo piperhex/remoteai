@@ -13,6 +13,80 @@ The reference was T3 Code's
 and [server shell stream](https://github.com/pingdotgg/t3code/blob/49c3ab86323444c3464f1404ace52017ccd7f83b/apps/server/src/orchestration-v2/ShellStream.ts).
 Remote AI uses its existing RPC and engine adapters rather than adding that project's runtime stack.
 
+## Project directory for AgentHub
+
+Peers advertising both `directorySyncV1` and `projectDirectoryV1` use the project directory for
+the recent and archived sidebars. Search, explicit legacy group queries and peers that advertise
+only the first capability keep the scoped list behavior described below. The new capability adds
+optional fields to the existing chat RPC. It does not add an HTTP route or change history transfer.
+
+* The desktop reads `projectThreadIndex` in a blocking worker. SQLite applies the existing interactive
+  source, archive, preview and projectless-workspace filters. Only IDs, paths and activity timestamps
+  enter the local membership index. Remote clients cannot request this host-only operation directly.
+  Modern paginated summaries skip the legacy title file. A temporary index failure leaves ordinary
+  gesture-driven paging available until refresh.
+* The main request includes `query.projects` and an optional `compact` hint. The host sends headings,
+  counts, pin and group metadata, receipts and a first set of summaries. The page cursor covers
+  outstanding headings and global metadata. Clients continue it automatically and never use it to
+  walk every chat. The target is 32 KiB of UTF-8 JSON per directory page with room for the envelope.
+* Each `projectPage` carries scoped keys and a limit. The host tracks delivered IDs per stream.
+  A preview fills up to five rows. Expanding or requesting more only reads the chosen section.
+  Replaying a request at the same checkpoint cannot advance it twice. Explicit group membership
+  uses `members:` keys so group definitions and their counters have independent journal entries.
+* Claude and Gemini share a host-side scan of the SDK's owned sessions. Each engine retains its
+  own scoped checkpoint. Clients merge matching paths and share the per-click limit across engines.
+  Backing sessions do not create additional project headings.
+* Cached snapshots and checkpoints are scoped to the signed-in account and computer. Clients paint
+  cached entries before the authoritative refresh and fetch hashed icons separately. A host restart
+  resets the stream and retries the requested project. A dropped preview can be retried in place.
+
+| Default for each directory | Desktop | Phone |
+| --- | ---: | ---: |
+| Initial nonempty sections | 5 | 3 |
+| Preview rows per section | 5 | 5 |
+| Additional rows per click, at most | 30 | 20 |
+| Prefetch distance in viewport heights | 1 | 0.5 |
+| Parallel engine reads, at most | 3 | 2 |
+
+During sends, on relay connections and after slow reads, clients halve the prefetch distance,
+limit preview batches to two sections and serialize engine requests. A collapsed group does not
+request further previews. A large offline delta that exceeds the byte budget causes a scoped reset
+and a fresh bounded snapshot. Clients retry interrupted index continuation once before pausing.
+The local desktop reuses already resident list rows and may show those on first expansion.
+
+### Reproducing the measurements
+
+Run `src/remoteChat/projectDirectory.test.ts` with the Desktop Vitest configuration. The fixture
+has 1,500 Codex summaries across 101 projects, with the newest 1,000 in the same project.
+The measurements include the initial checkpoint acknowledgement and count uncompressed JSON
+responses. They exclude request bytes, transport framing, encryption, actual network latency,
+optional provider directories, icons and subsequent user-initiated chat reads.
+
+| Directory | First reply with acknowledgement | First rows | Pages for all projects | Bytes for all projects |
+| --- | ---: | ---: | ---: | ---: |
+| Previous scoped list | 24,375 B | 50 | 30 | 723,479 |
+| Desktop project directory | 23,671 B | 25 | 1 | 23,671 |
+| Compact project directory | 18,921 B | 15 | 1 | 18,921 |
+
+An unchanged project resume used 239 bytes. Loading five summaries in the oldest project used
+2,791 bytes. A separate 501-project case continued the index without a gesture, and a long-path
+case checked the byte budget with Chinese titles, 150 project pins and 301 group assignments.
+Actual traffic depends on project names, providers, update frequency and network transport.
+
+The same test also delivers every reply through a pair of in-memory transport v2 peers with
+independent fragment compression, encryption and binary relay encoding. One run measured
+about 203 KiB for the previous list, 5.5 KiB for desktop and 4.2 KiB for compact mode. It verifies
+all replies arrive intact. The byte totals count outgoing response data frames on one relay hop,
+excluding requests, acknowledgements, heartbeats and WebSocket/TLS headers. UUIDs vary per run.
+The test uses Node's level-1 raw DEFLATE adapter. No live relay or paid model is involved.
+
+Run the bundled Chromium suite from `apps/desktop` with
+`node ../../scripts/test-playwright.mjs --config scripts/playwright.directory.config.ts`.
+It covers desktop local and remote, desktop Web and phone Web, plus the older group fixture.
+The project screenshots go to `.codex-tmp/hub/screenshots` under the parent checkout.
+For the isolated Android fixture described at the end of this document, pass `--projects` to
+`node scripts/test-directory-sync.mjs`. The script restores the original system font scale.
+
 ## Source paths and ownership
 
 | Path | Responsibility |

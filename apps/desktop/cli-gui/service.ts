@@ -52,7 +52,7 @@ export class CliService {
   async request(request: CliRequest): Promise<unknown> {
     if (!['claude', 'gemini'].includes(request.engine)) throw new Error('client.cliGui.invalidRequest');
     if (request.action === 'status') {
-      return { ...await this.runtime.status(request.engine), directorySyncV1: true,
+      return { ...await this.runtime.status(request.engine), directorySyncV1: true, projectDirectoryV1: true,
         threadSwitchV1: true, fileAttachmentsV1: true, conversationReferencesV1: true, queueV1: true };
     }
     if (request.action === 'threadLinks') return this.links.read();

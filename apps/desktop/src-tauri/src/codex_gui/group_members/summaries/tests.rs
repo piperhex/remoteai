@@ -61,3 +61,31 @@ fn validates_ids_and_binds_them_as_data() {
         .unwrap()
         .is_empty());
 }
+
+#[test]
+fn modern_previews_skip_legacy_names_and_mixed_pages_keep_manual_names() {
+    let home = fixture();
+    let index = home.path().join("session_index.jsonl");
+    std::fs::create_dir(&index).unwrap();
+    let query = Query {
+        thread_ids: vec!["thread-1".into(), "thread-5".into()],
+        archived: false,
+    };
+    let page = read(home.path(), Path::new("/scratch"), &query).unwrap();
+    assert_eq!(page[0].name, "Conversation 5");
+    std::fs::remove_dir(&index).unwrap();
+    std::fs::write(
+        index,
+        r#"{"id":"thread-5","thread_name":"Older title"}
+{"id":"thread-6","thread_name":"Other title"}
+{"id":"thread-5","thread_name":"Manual title"}"#,
+    )
+    .unwrap();
+    let connection = Connection::open(home.path().join("state_5.sqlite")).unwrap();
+    connection
+        .execute_batch("UPDATE threads SET history_mode = NULL, title = NULL WHERE id = 'thread-5'")
+        .unwrap();
+    let page = read(home.path(), Path::new("/scratch"), &query).unwrap();
+    assert_eq!(page[0].name, "Manual title");
+    assert_eq!(page[1].name, "Conversation 1");
+}

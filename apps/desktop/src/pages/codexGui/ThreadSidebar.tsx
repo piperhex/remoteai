@@ -4,6 +4,9 @@ import { CliThreadRow } from '../../../../../shared/cli-gui/CliThreadRow';
 import { useCliSidebar } from '../../../../../shared/cli-gui/useCliSidebar';
 import { CliListMore } from '../../../../../shared/cli-gui/CliListMore';
 import { GroupPageButton } from '../../../../../shared/chat/directory/GroupPageButton';
+import { ProjectPreview, ProjectMore, useProjectViewport } from '../../../../../shared/chat/directory/ProjectPreview';
+import { useLocalProjects } from './useLocalProjects';
+import { PROJECT_PREVIEW } from '../../../../../shared/chat/directory/projects';
 import directoryGroupStyles from './ThreadGroup.module.less';
 import { useGuiLanguage } from '../../../../../shared/localization/useGuiLanguage';
 import { useMemo, useState, type ReactNode } from "react";
@@ -61,7 +64,8 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
   const sidebar = useCliSidebar({ threads: state.threads, archived: state.archived, query: state.search });
   const grouping = useGrouping();
   const [searchOpen, setSearchOpen] = useState(false);
-  const pagination = useThreadPagination({ state, controller, enabled: !searchOpen });
+  const { pages, indexed } = useLocalProjects(state, controller);
+  const pagination = useThreadPagination({ state, controller, enabled: !searchOpen && !indexed });
   const [renaming, setRenaming] = useState<Thread | null>(null);
   const [deleting, setDeleting] = useState<Thread | null>(null);
   const { message } = App.useApp();
@@ -72,15 +76,22 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
     setSearchOpen(false);
     if (state.search) controller.filter("", state.archived);
   };
-  const sections = useMemo(() => groupingTree(threadGroups({ ...state, threads: sidebar.threads })
-    .map(group => ({ ...group, data: group.threads })),
-    state.grouping), [sidebar.threads, state.pins, state.projects, state.pinnedProjects, state.conversations,
-    state.pendingRequest, state.grouping, language]);
+  const sections = useMemo(() => {
+    const input = threadGroups({ ...state, threads: sidebar.threads })
+      .map(group => ({ ...group, data: group.threads }));
+    if (pages.entries.has('pinned') && !input.some(item => item.pinned)) {
+      input.unshift({ id: 'pinned', label: uiText('client.conversation.pin'),
+        pinned: true, cwd: '', data: [], threads: [] });
+    }
+    return groupingTree(input, state.grouping, pages.entries, state.pinnedProjects);
+  }, [sidebar.threads, state.pins, state.projects, state.pinnedProjects, state.conversations,
+    state.pendingRequest, state.grouping, language, pages.entries]);
   const scope = state.archived ? 'archived' : 'recent';
   const collapsed = new Set(views.collapsed.filter(key => key.startsWith(`${scope}:`))
     .map(key => key.slice(scope.length + 1)));
   const groups = flattenGroupingTree(sections, state.search.trim() ? new Set() : collapsed)
-    .map(group => ({ ...group, data: orderGuiThreads(group.data, state) }));
+    .map(group => ({ ...group, collapsed: collapsed.has(group.id), data: orderGuiThreads(group.data, state) }));
+  useProjectViewport(pagination.ref, pages, groups);
   const renderThread = (thread: Thread) => {
     const session = sidebar.session(thread);
     if (session) return <CliThreadRow key={thread.id} session={session} onSelect={() => onNavigate('conversation')} />;
@@ -154,18 +165,24 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
           {custom && <GroupHeading id={group.id.slice('group:'.length)} label={group.label} icon={group.icon}
             collapsed={!state.search.trim() && collapsed.has(group.id)}
             toggle={() => toggle('collapsed', key)} />}
-          <ThreadGroup label={group.label || uiText('client.groups.ungrouped')} pinned={Boolean(group.pinned)}
+          <ThreadGroup label={group.label || uiText(group.id === 'ungrouped'
+            ? 'client.groups.ungrouped' : 'client.chat.recent')}
+          pinned={Boolean(group.pinned)} preview={<ProjectPreview pages={pages} id={group.id} />}
           hideHeading={custom} threads={group.data}
           selected={view === "conversation" ? sidebar.selected?.id ?? state.selected : null}
           collapsed={views.collapsed.includes(key)} expanded={views.expanded.includes(key)}
           filtering={Boolean(state.search.trim())} onToggle={(field) => {
             toggle(field, key);
-            if (field === 'expanded' && !views.expanded.includes(key) && custom
+            if (field === 'expanded' && !views.expanded.includes(key)) pages.expand(group.id);
+            if (!indexed && field === 'expanded' && !views.expanded.includes(key) && custom
               && state.groupCursors?.[group.id.slice(6)] === undefined) void controller.loadGroup(group.id.slice(6));
           }}
-          hasMore={sidebar.hasMore(group.data) || (custom && state.groupCursors?.[group.id.slice(6)] !== null)}
+          hasMore={sidebar.hasMore(group.data)
+            || (!indexed && custom && state.groupCursors?.[group.id.slice(6)] !== null)
+            || (pages.canPage(group.id) && (pages.entries.get(group.id)?.count ?? 0) > PROJECT_PREVIEW)}
           pagination={<>
-            {custom && <GroupPageButton className={directoryGroupStyles.more}
+            <ProjectMore pages={pages} id={group.id} className={directoryGroupStyles.more} />
+            {!indexed && custom && <GroupPageButton className={directoryGroupStyles.more}
               cursor={state.groupCursors?.[group.id.slice(6)]} enabled={state.connection === 'ready'}
               busy={state.groupLoading?.[group.id.slice(6)]}
               load={more => controller.loadGroup(group.id.slice(6), more)} />}
@@ -182,9 +199,11 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
           } : undefined}
           renderThread={renderThread} /></div>;
       })}
-      {!sidebar.threads.length && <p className={styles.listEmpty}>{state.loading ? <Spin size="small" />
-        : uiText(state.search ? "client.workspaceActions.noMatchingConversations" : "client.workspaceActions.noConversationsYet")}</p>}
-      {state.cursor && <ThreadPagination loading={state.loading} />}
+      {!sidebar.threads.length && !pages.entries.size && <p className={styles.listEmpty}>
+        {state.loading ? <Spin size="small" /> : uiText(state.search
+          ? "client.workspaceActions.noMatchingConversations" : "client.workspaceActions.noConversationsYet")}
+      </p>}
+      {!indexed && state.cursor && <ThreadPagination loading={state.loading} />}
     </div>
     {accountPicker}
     {searchOpen && <ThreadSearch state={state} controller={controller} onClose={closeSearch} />}

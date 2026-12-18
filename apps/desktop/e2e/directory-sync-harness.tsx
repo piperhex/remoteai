@@ -10,6 +10,10 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { createDirectoryFixture, directoryFixtureGrouping } from '../../../shared/testing/directoryFixture';
+import { createProjectFixture } from '../../../shared/testing/projectFixture';
+import { chatDirectory } from '../src/remoteChat/directory';
+import { guiSidebar } from '../src/pages/codexGui/sidebarBridge';
+import { DESKTOP_QUERY } from '../../../shared/layout/useDesktopLayout';
 import { uiText } from '../../../shared/localization/uiText';
 import { applyThemeMode } from '../src/utils/themeMode';
 import { setThemeMode } from '../../web/src/theme/preference';
@@ -23,11 +27,19 @@ const dark = params.has('dark');
 await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styles.css'));
 setInterfaceLanguage('zh'); saveGlobalFontSize(params.has('large') ? 20 : 14);
 (mode === 'web' ? setThemeMode : applyThemeMode)(dark ? 'dark' : 'light');
-const fixture = createDirectoryFixture();
+const projects = params.has('projects');
+const fixture = projects ? createProjectFixture(body => chatDirectory.request(body)) : createDirectoryFixture();
 const controller = new ChatController(events => ({ request: fixture.request,
-  start: () => { fixture.listen(events.event); events.mode('direct'); events.ready(); }, stop() {} }));
+  start: () => {
+    fixture.listen(events.event);
+    if (projects) chatDirectory.subscribe(event =>
+      events.event(event as unknown as Parameters<typeof events.event>[0]));
+    events.mode('direct'); events.ready();
+  }, stop() {} }));
+controller.compactDirectory = mode === 'web' && !window.matchMedia(DESKTOP_QUERY).matches;
 const device = { deviceId: 'directory-fixture', name: '测试电脑', online: true, platform: 'windows' };
-getGuiController().patch({ grouping: directoryFixtureGrouping });
+if (!projects) getGuiController().patch({ grouping: directoryFixtureGrouping });
+else if (mode !== 'local') guiSidebar.attach(getGuiController());
 Object.assign(window, { directoryFixture: fixture, directoryController: controller });
 
 function Harness() {

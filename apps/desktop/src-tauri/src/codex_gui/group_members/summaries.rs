@@ -65,7 +65,10 @@ fn read(home: &Path, root: &Path, query: &Query) -> rusqlite::Result<Vec<Summary
             insert.execute([id])?;
         }
     }
-    storage::legacy_names(&transaction, home)?;
+    // Modern conversations have their own names. Most preview pages can skip the legacy file completely.
+    if needs_legacy_names(&transaction)? {
+        storage::legacy_names_for(&transaction, home, &query.thread_ids)?;
+    }
     let sql = format!(
         "{} SELECT c.id, c.title, c.cwd, c.updated / 1000 FROM group_thread_ids g
         CROSS JOIN conversations c WHERE c.id = g.id AND c.archived = ?1
@@ -86,6 +89,23 @@ fn read(home: &Path, root: &Path, query: &Query) -> rusqlite::Result<Vec<Summary
         .collect::<rusqlite::Result<Vec<_>>>()?;
     transaction.commit()?;
     Ok(result)
+}
+
+fn needs_legacy_names(connection: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    let has_mode: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('threads') WHERE name = 'history_mode')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_mode {
+        return Ok(true);
+    }
+    connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM group_thread_ids g CROSS JOIN threads t
+            WHERE t.id = g.id AND t.history_mode IS NOT 'paginated')",
+        [],
+        |row| row.get(0),
+    )
 }
 
 #[cfg(test)]
