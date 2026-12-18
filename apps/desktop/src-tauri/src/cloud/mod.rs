@@ -61,6 +61,7 @@ mod credential_session;
 #[cfg(test)]
 mod credential_tests;
 mod device_actions;
+mod discovery_clicks;
 mod gui_devices;
 mod lounge;
 mod mailbox;
@@ -103,6 +104,7 @@ pub(super) use content::*;
 use credential_refresh::*;
 use credential_session::*;
 pub(crate) use device_actions::*;
+pub(crate) use discovery_clicks::*;
 pub(crate) use gui_devices::*;
 pub(crate) use lounge::*;
 pub(crate) use mailbox::*;

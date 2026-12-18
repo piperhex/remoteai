@@ -7,7 +7,11 @@ import { discoveryEntries, discoveryEntriesFor, isDiscoveryPage, primaryNavigati
 import { translate } from '../../i18n';
 import { DiscoveryPage } from './DiscoveryPage';
 
-vi.mock('../../../../../shared/platform/localBackend', () => ({ hasLocalBackend: true }));
+const backend = vi.hoisted(() => ({
+  hasLocalBackend: true, isHostedWebApp: false, invoke: vi.fn().mockRejectedValue(new Error('offline')),
+}));
+vi.mock('../../../../../shared/platform/localBackend', () => backend);
+const { invoke } = backend;
 
 it('offers drawing boards only on hosts with a board entry and keeps their shared order', () => {
   const items = discoveryEntriesFor({ boards: true, notes: true, 'mind-map': true });
@@ -16,6 +20,36 @@ it('offers drawing boards only on hosts with a board entry and keeps their share
   expect(discoveryEntries.map(entry => entry.page)).not.toContain('boards');
   expect(isDiscoveryPage('boards')).toBe(true);
   expect(primaryNavigationPage('boards')).toBe('discover');
+});
+
+it('identifies hosted browser layouts at click time and keeps previews local', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  backend.isHostedWebApp = true;
+  invoke.mockClear();
+  const open = vi.fn();
+  try {
+    await act(async () => root.render(<DiscoveryPage onOpen={open} pins={{ pinned: [], toggle: vi.fn() }}
+      t={(key, values) => translate('en', key, values)} />));
+    const first = host.querySelector<HTMLElement>('button img')!;
+    for (const matches of [true, false]) {
+      vi.stubGlobal('matchMedia', () => ({ matches }));
+      await act(async () => first.click());
+    }
+    backend.hasLocalBackend = false;
+    await act(async () => first.click());
+    expect(open).toHaveBeenCalledTimes(3);
+    expect(invoke.mock.calls).toEqual([
+      ['report_discovery_click', { card: 'remoteDesktop', mobile: false }],
+      ['report_discovery_click', { card: 'remoteDesktop', mobile: true }],
+    ]);
+  } finally {
+    backend.isHostedWebApp = false;
+    backend.hasLocalBackend = true;
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  }
 });
 
 it('opens each tool from the card and toggles only its shortcut from the pin', async () => {
@@ -32,16 +66,20 @@ it('opens each tool from the card and toggles only its shortcut from the pin', a
       t={(key, values) => translate('en', key, values)} />));
     for (const target of ['img', 'strong']) {
       open.mockClear();
+      invoke.mockClear();
       const targets = host.querySelectorAll<HTMLElement>(`button ${target}`);
       await act(async () => targets.forEach(element => element.click()));
       expect(open.mock.calls.map(([page]) => page)).toEqual(pages);
+      expect(invoke.mock.calls).toEqual(pages.map(card => ['report_discovery_click', { card }]));
     }
     expect(toggle).not.toHaveBeenCalled();
     open.mockClear();
+    invoke.mockClear();
     const pins = host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]');
     await act(async () => pins.forEach(pin => pin.click()));
     expect(toggle.mock.calls.map(([page]) => page)).toEqual(pages);
     expect(open).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
   } finally {
     await act(async () => root.unmount());
     host.remove();

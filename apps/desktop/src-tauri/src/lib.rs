@@ -843,6 +843,7 @@ pub fn run() {
             cloud::fetch_cloud_faqs,
             cloud::fetch_cloud_notifications,
             cloud::report_announcement_click,
+            cloud::report_discovery_click,
             cloud::submit_feedback,
             cloud::report_first_installation,
             cloud::report_device_activity,

@@ -207,6 +207,9 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
             argument(&args, "password")?,
             argument(&args, "rememberPassword")?,
         ))),
+        "report_discovery_click" => serialize(block_on(crate::cloud::report_hosted_discovery_click(
+            app, argument(&args, "card")?, argument(&args, "mobile")?,
+        ))),
         "fetch_cloud_announcement" => {
             serialize(block_on(crate::cloud::fetch_cloud_announcement(app)))
         }
