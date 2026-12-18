@@ -1,9 +1,17 @@
 import { clickDownloadAction } from '../../web/e2e/download-test-actions';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Download, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import type {} from './download-manager-harness';
 
 test.setTimeout(60_000);
+
+async function verifySavedFile(download: Download, sizeMiB: number) {
+  const bytes = await readFile(await download.path());
+  const size = sizeMiB * 1024 * 1024;
+  expect(bytes.length).toBe(size);
+  // Compare every byte without constructing millions of indexed properties in the test runner.
+  expect(bytes.equals(Buffer.alloc(size, 'A'))).toBe(true);
+}
 
 async function enqueue(page: Page) {
   await page.getByRole('button', { name: '打开安装包' }).click();
@@ -15,8 +23,9 @@ async function enqueue(page: Page) {
 
 test('collapsed download icon counts active tasks and receives the download animation', async ({ page }) => {
   await page.goto('/e2e/download-manager-harness.html?collapsed&dark');
-  await page.evaluate(() => { window.desktopDownloads.delay = 1500; });
   const icon = page.locator('[data-download-target]');
+  await expect(icon).toBeVisible();
+  await page.evaluate(() => { window.desktopDownloads.delay = 1500; });
   const count = icon.getByRole('status');
   await expect(count).toHaveCount(0);
   await page.getByRole('button', { name: '文件操作：C:/project/office.msi', exact: true }).click();
@@ -83,11 +92,10 @@ test('failed additions do not animate and reduced motion still updates the downl
   await expect(page.locator('.download-flight')).toHaveCount(0);
 });
 
-test('desktop navigation exposes background downloads above diagnostics and saves complete files', async ({ page }) => {
+test('desktop navigation exposes background downloads above settings and saves complete files', async ({ page }) => {
   await page.goto('/e2e/download-manager-harness.html');
   const navigation = page.getByRole('navigation');
-  const labels = await navigation.getByRole('button').allTextContents();
-  expect(labels.indexOf('下载管理') + 1).toBe(labels.indexOf('日志诊断'));
+  await expect(navigation.locator('.sidebar-nav-tools').getByRole('button')).toHaveText(['下载管理', '设置']);
   await enqueue(page);
   await page.getByRole('button', { name: '切换电脑', exact: true }).click();
   await enqueue(page);
@@ -107,7 +115,7 @@ test('desktop navigation exposes background downloads above diagnostics and save
   await expect(office).toContainText('文件已就绪', { timeout: 30_000 });
   const saved = page.waitForEvent('download');
   await office.getByRole('button', { name: '保存到设备' }).click();
-  expect(await readFile((await (await saved).path())!)).toEqual(Buffer.alloc(8 * 1024 * 1024, 'A'));
+  await verifySavedFile(await saved, 8);
   await page.getByRole('button', { name: '切换账号' }).click();
   await expect(page.getByRole('article')).toHaveCount(0);
   await page.getByRole('button', { name: '切换账号' }).click();
@@ -226,7 +234,7 @@ test('PC relay downloads use raw binary IPC and stay responsive through pause, r
     expect(await page.evaluate(() => window.desktopDownloads.offsets)).toEqual([]);
     const saved = page.waitForEvent('download');
     await office.getByRole('button', { name: '保存到设备' }).click();
-    expect(await readFile((await (await saved).path())!)).toEqual(Buffer.alloc(8 * 1024 * 1024, 'A'));
+    await verifySavedFile(await saved, 8);
   });
 
 test('PC native P2P downloads receive 32 MiB through raw IPC and verify the saved file after pause and resume',
@@ -252,5 +260,5 @@ test('PC native P2P downloads receive 32 MiB through raw IPC and verify the save
     expect(await page.evaluate(() => window.desktopDownloads.offsets)).toEqual([]);
     const saved = page.waitForEvent('download');
     await office.getByRole('button', { name: '保存到设备' }).click();
-    expect(await readFile((await (await saved).path())!)).toEqual(Buffer.alloc(32 * 1024 * 1024, 'A'));
+    await verifySavedFile(await saved, 32);
   });

@@ -152,6 +152,9 @@ async fn only_video_waits_and_retransmissions_share_the_writer() {
     writer.write(&packet, &attrs).await.unwrap();
     writer.write(&packet, &attrs).await.unwrap();
     assert_eq!(counter.0.load(Ordering::Relaxed), 101);
+    let progress = pacer.progress(99).unwrap();
+    assert_eq!(progress.started, pacer.progress(0).unwrap().sent);
+    assert_eq!((progress.bytes, progress.pending), (100 * MTU as u64, 0));
     let sample = pacer.take_sample();
     assert_eq!(sample.new_requests, 1);
     assert_eq!(
