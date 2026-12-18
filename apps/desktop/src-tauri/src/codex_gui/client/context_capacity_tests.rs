@@ -1,5 +1,107 @@
 use super::*;
 
+fn with_capacity(capacity: u64) -> ThreadConfig {
+    ThreadConfig {
+        context: ContextSettings {
+            capacity: Some(capacity),
+        },
+        ..Default::default()
+    }
+}
+
+#[test]
+fn image_account_changes_reapply_only_the_affected_threads_configuration() {
+    let state = ThreadCapacity::default();
+    let allowed = with_capacity(400_000);
+    let mut free = allowed.clone();
+    free.image_tool = ImageTool::Disabled;
+    assert!(!state.is_applied(&allowed, &free));
+    assert!(!state.is_applied(&free, &allowed));
+    assert!(state.is_applied(&free, &free));
+    let mut params = json!({"config": {"model_reasoning_effort":"high"}});
+    free.apply(&mut params);
+    assert_eq!(params["config"]["features.image_generation"], false);
+    assert_eq!(params["config"]["model_context_window"], 400_000);
+    assert_eq!(params["config"]["model_reasoning_effort"], "high");
+    let mut reset = json!({});
+    allowed.apply(&mut reset);
+    assert!(reset["config"].get("features.image_generation").is_none());
+    let mut explicit =
+        json!({"config":{"features.image_generation":false,"model_context_window":220000}});
+    let original = explicit.clone();
+    allowed.apply(&mut explicit);
+    assert_eq!(explicit, original);
+}
+
+#[test]
+fn empty_rollout_is_distinct_from_unrelated_resume_errors() {
+    let no_rollout = json!({"code":-32600,"message":"no rollout found for thread id one"});
+    assert!(matches!(
+        GuiError::from_rpc(&no_rollout),
+        GuiError::ThreadNotReady
+    ));
+    assert!(matches!(
+        GuiError::from_rpc(&json!({"message":"cannot read rollout"})),
+        GuiError::Rpc
+    ));
+}
+
+#[tokio::test]
+async fn only_the_first_send_can_defer_a_missing_rollout() {
+    let thread = ThreadCapacity::default();
+    let missing = || Err(GuiError::ThreadNotReady);
+    assert!(thread.check_refresh("turn/start", missing()).await.is_ok());
+    assert!(thread
+        .check_refresh("thread/resume", missing())
+        .await
+        .is_err());
+    assert!(thread
+        .check_refresh("turn/start", Err(GuiError::Rpc))
+        .await
+        .is_err());
+    thread.invalidate();
+    assert!(thread.check_refresh("turn/start", missing()).await.is_err());
+    thread.confirm();
+    *thread.last_start.lock().await = Some(json!({}));
+    assert!(thread.check_refresh("turn/start", missing()).await.is_err());
+}
+
+#[test]
+#[ignore = "Set CODEX_IMAGE_TEST_CLI to a local Codex binary; uses synthetic accounts and loopback HTTP"]
+fn gui_image_tool_uses_the_selected_plan_in_a_real_cli() {
+    let executable =
+        std::env::var_os("CODEX_IMAGE_TEST_CLI").expect("CODEX_IMAGE_TEST_CLI is required");
+    let config = |image_tool| {
+        let mut params = json!({});
+        ThreadConfig {
+            image_tool,
+            ..Default::default()
+        }
+        .apply(&mut params);
+        params["config"].take()
+    };
+    let fixture = json!({
+        "overrides": [super::super::startup::GUI_AUTH_STORE, UNLOAD_CONFIG],
+        "plus": config(ImageTool::Inherit),
+        "free": config(ImageTool::Disabled),
+    });
+    let script = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../scripts/codex-gui-image-plan-smoke.mjs");
+    let output = std::process::Command::new("node")
+        .arg(script)
+        .arg(executable)
+        .arg(fixture.to_string())
+        .output()
+        .expect("run Codex image plan fixture");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    println!("{}", String::from_utf8_lossy(&output.stdout));
+}
+
 fn snapshot() -> Value {
     json!({"thread": {"id": "one", "status": {"type": "idle"}},
         "model": "selected-model", "modelProvider": "gui", "serviceTier": "fast",
@@ -87,9 +189,7 @@ async fn unloading_requires_reapplying_unchanged_capacity_without_blocking_the_r
     let state = ContextCapacity::default();
     let first = state.thread("one").await;
     let other = state.thread("two").await;
-    let settings = ContextSettings {
-        capacity: Some(400_000),
-    };
+    let settings = with_capacity(400_000);
     let mut applied = first.applied.lock().await;
     *applied = settings.clone();
     *other.applied.lock().await = settings.clone();
@@ -174,9 +274,7 @@ async fn early_and_stale_close_notifications_do_not_race_the_next_reload() {
 async fn engine_closure_invalidates_capacity_but_normal_turn_completion_does_not() {
     let state = ContextCapacity::default();
     let thread = state.thread("one").await;
-    let settings = ContextSettings {
-        capacity: Some(1_000_000),
-    };
+    let settings = with_capacity(1_000_000);
     let mut applied = thread.applied.lock().await;
     *applied = settings.clone();
     for method in [
@@ -215,7 +313,7 @@ async fn engine_closure_invalidates_capacity_but_normal_turn_completion_does_not
         )
         .await;
     assert!(thread.is_applied(&applied, &settings));
-    assert!(!thread.is_applied(&applied, &ContextSettings::default()));
+    assert!(!thread.is_applied(&applied, &ThreadConfig::default()));
 }
 
 #[tokio::test]
@@ -226,9 +324,7 @@ async fn real_cli_context_capacity_survives_system_errors_and_idle_unload() {
     let state = ContextCapacity::default();
     let thread = state.thread("one").await;
     let mut applied = thread.applied.lock().await;
-    let settings = ContextSettings {
-        capacity: Some(400_000),
-    };
+    let settings = with_capacity(400_000);
     *applied = settings.clone();
     state
         .response(

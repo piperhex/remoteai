@@ -4,11 +4,15 @@ use std::sync::atomic::Ordering;
 use serde_json::{json, Value};
 use tokio::time::{sleep, timeout, Duration};
 
-use super::{context_capacity::idle_snapshot, Client};
+use super::{
+    context_capacity::{idle_snapshot, ThreadConfig},
+    Client,
+};
 use crate::codex_gui::{
     context_settings::{self, ContextSettings, ContextUpdate},
     error::{GuiError, Result},
 };
+use crate::local_proxy::gui_images::ImageTool;
 
 const INTERRUPT_EVENT_TIMEOUT: Duration = Duration::from_secs(10);
 const INTERRUPT_EVENT_POLL: Duration = Duration::from_millis(20);
@@ -27,17 +31,23 @@ impl Client {
             .map_err(|_| GuiError::ContextSettings)?;
         let stops = state.stops.load(Ordering::Acquire);
         let snapshot = self.context_snapshot(id).await?;
-        let effective = self.effective_context(settings, &snapshot).await?;
+        let mut effective = ThreadConfig {
+            context: self.effective_context(settings, &snapshot).await?,
+            image_tool: applied.image_tool,
+        };
+        // An account change alone must never interrupt a running turn.
         if state.is_applied(&applied, &effective) && previous == *settings {
             return Ok(ContextUpdate::Applied);
         }
         let continuation =
             continuation_params(id, &snapshot, state.last_start.lock().await.as_ref());
         let interrupted = self.pause_for_context(id, &snapshot).await?;
+        effective.image_tool = ImageTool::for_thread(&self.app, Some(id)).await;
         if !self.reload_context(id, &effective, &applied).await? {
             return Err(GuiError::Busy);
         }
-        self.persist_context_change(id, settings, &applied).await?;
+        self.persist_context_change(id, settings, &applied, &effective)
+            .await?;
         *applied = effective;
         state.confirm();
         if !interrupted {
@@ -56,14 +66,15 @@ impl Client {
         &self,
         id: &str,
         settings: &ContextSettings,
-        previous: &ContextSettings,
+        previous: &ThreadConfig,
+        effective: &ThreadConfig,
     ) -> Result<()> {
         if context_settings::persist(self.app.clone(), id.to_owned(), settings.clone())
             .await
             .is_err()
         {
             // Keep the old saved choice authoritative when storage fails. Leave the task paused on failure.
-            if !matches!(self.reload_context(id, previous, settings).await, Ok(true)) {
+            if !matches!(self.reload_context(id, previous, effective).await, Ok(true)) {
                 eprintln!("Codex GUI could not restore capacity after a save failure");
             }
             return Err(GuiError::ContextSettings);

@@ -256,9 +256,15 @@ account and model, even when the provider normally uses a different default mode
 target is removed or runs out of quota, the request fails without switching to another account.
 Chat settings and the external proxy remain independent.
 
-If the image tool is missing, choose a chat model that accepts images or set an image input
-account. Check that image generation is enabled in Codex configuration on the connected
-computer. Reconnect if an existing conversation still uses the previous capabilities.
+The image tool follows the **Image generation** account. With **Use chat account**, it follows
+the conversation's assigned account when available, otherwise the current chat selection.
+A Free ChatGPT plan hides generation and editing while leaving image viewing available.
+You can select an eligible image account independently. Switching accounts takes effect on the
+next turn of an idle conversation and leaves running replies and pending approvals alone.
+If the tool is missing, check that the chat model accepts images or set an image input
+account. Check the image generation setting in Codex on the connected computer as well.
+The provider still decides whether to authorize each request and whether quota is available.
+
 A failed image can appear inside a successful reply. AgentHub shows the image error separately
 and keeps up to 128 recent failure reasons in memory. Older history, a host restart or a missing
 correlation ID can leave only a general failure notice.
@@ -271,6 +277,14 @@ with HTTP 403. It checks the turn ID and the failed image item. Run again with `
 `--routed-input` to start with a text-only catalog, refresh the connected CLI with the updated
 image capability, and check that the next turn includes both the attachment and the image tool.
 The same smoke test checks the CLI's saved catalog tag and restores the text-only capability.
+
+To exercise stale Free and Plus logins, set `CODEX_IMAGE_TEST_CLI` to a local Codex 0.179.0 binary
+and run `cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests
+gui_image_tool_uses_the_selected_plan_in_a_real_cli -- --ignored --nocapture` from the repository root.
+The test uses synthetic logins and a loopback service. It first reproduces the missing tool in a
+saved conversation and checks that the updated process restores it. It also checks both switch
+directions, an independent fork, a disabled tool, and preservation of the login and configuration files.
+The local service returns a one-pixel PNG and also simulates an HTTP 403 denial.
 
 ## Scheduled tasks and plugins
 
@@ -403,8 +417,10 @@ On Windows this normally resolves to `%APPDATA%/dev.codex.switch`. Initial Codex
 GUI account selection is stored separately in `codex-gui-account.json`. GUI requests use a dedicated local
 proxy route, and reconnecting does not import another application's authentication. The GUI home is excluded
 from shared account and Provider synchronization. Official conversation files, indexes, and databases are
-never imported or edited. SQLite and log locations are overridden on the private process command line, even
-if the imported configuration specifies other locations. Reconnect after editing Codex configuration.
+never imported or edited. The private chat process uses an ephemeral credential store so that an old
+`auth.json` cannot determine which image tools Codex offers. The login file stays in place for
+independent clients. SQLite and log locations are also overridden on the private process command line,
+even if the imported configuration specifies other locations. Reconnect after editing Codex configuration.
 Recent folders, pins, and per-conversation project choices are UI preferences stored in the Switch WebView;
 message content stays in `.codex`. Scratch folders are excluded from project labels and recent folder choices.
 

@@ -3,6 +3,11 @@ use crate::codex_gui::{identity, platform};
 use std::process::Stdio;
 use tauri::Manager;
 
+// The GUI proxy supplies all request credentials. A file login can belong to another account
+// and make Codex suppress tools before it ever contacts the proxy. Scope this to the chat process
+// so plugin sessions and standalone CLIs keep their own sign-in and credential store.
+pub(super) const GUI_AUTH_STORE: &str = r#"cli_auth_credentials_store="ephemeral""#;
+
 pub(super) struct ServerProcess {
     pub(super) process: Child,
     #[cfg(windows)]
@@ -38,6 +43,8 @@ impl Client {
         #[cfg(windows)]
         plugin_host.configure(&mut command);
         command
+            .arg("-c")
+            .arg(GUI_AUTH_STORE)
             .arg("-c")
             .arg("features.step_model_switching=true")
             .arg("-c")

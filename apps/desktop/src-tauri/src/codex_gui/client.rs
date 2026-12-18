@@ -147,8 +147,8 @@ impl Client {
         if method == "turn/start" {
             self.refresh_plugins().await?;
         }
-        if method == "thread/start" {
-            return self.start_with_context(params).await;
+        if matches!(method, "thread/start" | "thread/fork") {
+            return self.start_with_context(method, params).await;
         }
         if matches!(method, "thread/resume" | "turn/start") {
             return self.request_with_context(method, params).await;

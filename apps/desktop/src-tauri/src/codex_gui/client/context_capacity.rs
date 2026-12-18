@@ -1,4 +1,4 @@
-//! Rejoin only the stopped conversation whose capacity changed; keep the app server and phone connected.
+//! Rejoin only the stopped conversation whose configuration changed; keep other clients connected.
 use std::{
     collections::HashMap,
     sync::{
@@ -18,15 +18,35 @@ use crate::codex_gui::{
     context_settings::{self, ContextSettings},
     error::{GuiError, Result},
 };
+use crate::local_proxy::gui_images::ImageTool;
 
 // A systemError session cannot accept resume overrides while it remains loaded in Codex.
 // The GUI owns subscription lifetimes; release only the unsubscribed target before rejoining it.
 pub(super) const UNLOAD_CONFIG: &str = "thread_unload_delay_secs=0";
 const UNLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// One snapshot per loaded thread. The image restriction is derived from routing and
+/// must never be saved as a user preference or shared between concurrent assignments.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct ThreadConfig {
+    pub(super) context: ContextSettings,
+    pub(super) image_tool: ImageTool,
+}
+
+impl ThreadConfig {
+    pub(super) fn apply(&self, params: &mut Value) {
+        if params.pointer("/config/model_context_window").is_none() {
+            context_settings::apply_capacity(params, &self.context);
+        }
+        if self.image_tool == ImageTool::Disabled {
+            params["config"]["features.image_generation"] = false.into();
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ThreadCapacity {
-    pub(super) applied: Mutex<ContextSettings>,
+    pub(super) applied: Mutex<ThreadConfig>,
     invalidated: AtomicBool,
     pub(super) stops: AtomicU64,
     pub(super) last_start: Mutex<Option<Value>>,
@@ -35,7 +55,7 @@ pub(super) struct ThreadCapacity {
 }
 
 impl ThreadCapacity {
-    pub(super) fn is_applied(&self, applied: &ContextSettings, settings: &ContextSettings) -> bool {
+    pub(super) fn is_applied(&self, applied: &ThreadConfig, settings: &ThreadConfig) -> bool {
         !self.invalidated.load(Ordering::Acquire) && applied == settings
     }
 
@@ -45,6 +65,19 @@ impl ThreadCapacity {
 
     pub(super) fn confirm(&self) {
         self.invalidated.store(false, Ordering::Release);
+    }
+
+    // A new thread has no on-disk rollout until its first turn. Only this send may
+    // continue using the settings from thread/start when a resume cannot find it.
+    async fn check_refresh(&self, method: &str, refresh: Result<()>) -> Result<()> {
+        if matches!(refresh, Err(GuiError::ThreadNotReady))
+            && method == "turn/start"
+            && self.last_start.lock().await.is_none()
+            && !self.invalidated.load(Ordering::Acquire)
+        {
+            return Ok(());
+        }
+        refresh
     }
 
     async fn wait_for_unload(&self, generation: u64) {
@@ -116,19 +149,12 @@ impl Client {
         let state = self.context_capacity.thread(id).await;
         // Serialize resume/send for this conversation, including the full rejoin and its acknowledgement.
         let mut applied = state.applied.lock().await;
-        let settings = context_settings::for_thread(self.app.clone(), id.to_owned())
-            .await
-            .map_err(|_| GuiError::ContextSettings)?;
-        let model_params = self.context_model_params(id, &params).await?;
-        let settings = self.effective_context(&settings, &model_params).await?;
-        if !state.is_applied(&applied, &settings)
-            && self.reload_context(id, &settings, &applied).await?
-        {
-            *applied = settings;
-            state.confirm();
-        }
+        let refresh = self
+            .refresh_thread_config(&state, &mut applied, &params)
+            .await;
+        state.check_refresh(method, refresh).await?;
         if method == "thread/resume" {
-            context_settings::apply_capacity(&mut params, &applied);
+            applied.apply(&mut params);
         }
         // Check under the same per-thread guard used by all resume/send requests.
         if let Some(expected) = params
@@ -164,17 +190,37 @@ impl Client {
         Ok(result)
     }
 
+    pub(super) async fn refresh_thread_config(
+        &self,
+        state: &ThreadCapacity,
+        applied: &mut ThreadConfig,
+        params: &Value,
+    ) -> Result<()> {
+        let id = params["threadId"]
+            .as_str()
+            .ok_or(GuiError::InvalidRequest)?;
+        let settings = self.thread_config(id, params).await?;
+        if !state.is_applied(applied, &settings)
+            && self.reload_context(id, &settings, applied).await?
+        {
+            *applied = settings;
+            state.confirm();
+        }
+        Ok(())
+    }
+
     pub(super) async fn reload_context(
         &self,
         id: &str,
-        settings: &ContextSettings,
-        previous: &ContextSettings,
+        settings: &ThreadConfig,
+        previous: &ThreadConfig,
     ) -> Result<bool> {
         if self.active_turns.lock().await.contains_key(id) {
             return Ok(false);
         }
         let mut read_params = json!({"threadId": id, "excludeTurns": true});
         crate::codex_gui::home::scope_thread_request("thread/resume", &mut read_params);
+        settings.apply(&mut read_params);
         let snapshot = self.request_raw("thread/resume", read_params).await?;
         // The server can start autonomous turns; its status is authoritative even before our event arrives.
         if !idle_snapshot(id, &snapshot)? {
@@ -182,8 +228,8 @@ impl Client {
         }
         let mut params = resume_settings(id, &snapshot)?;
         let mut fallback = params.clone();
-        context_settings::apply_capacity(&mut fallback, previous);
-        context_settings::apply_capacity(&mut params, settings);
+        previous.apply(&mut fallback);
+        settings.apply(&mut params);
         if let Err(error) = self.unload_for_context(id).await {
             if self.request_raw("thread/resume", fallback).await.is_err() {
                 eprintln!("Codex GUI could not restore the conversation after an unload failure");

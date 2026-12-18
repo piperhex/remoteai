@@ -7,7 +7,8 @@ const SERVER: &str = r#"
 const lines = require('node:readline').createInterface({input: process.stdin});
 const send = value => console.log(JSON.stringify(value));
 const event = (method, params, id) => send({method, params: {threadId:'thread', ...params}, id});
-let decision, cwd, starts = 0;
+let decision, cwd, starts = 0, rejoining = false;
+const imageOverrides = [];
 lines.on('line', line => {
     const {id, method, params, result} = JSON.parse(line);
     if (!method) { decision = result.decision; return; }
@@ -23,6 +24,20 @@ lines.on('line', line => {
         event('error', {turnId:'busy', willRetry:true, error:{message:'Reconnecting...',retryAtMs:params.retryAtMs}});
     }
     if (method === 'thread/read' && cwd) return send({id,result:{thread:{id:'thread',cwd}}});
+    if (method === 'thread/resume' && cwd) {
+        if (rejoining) imageOverrides.push(params.config['features.image_generation'] ?? null);
+        rejoining = false;
+        return send({id, result: {
+            thread: {id:'thread', cwd, status:{type:'idle'}}, model: 'fixture', modelProvider: params.modelProvider,
+            cwd, sandbox: {type:'readOnly'}
+        }});
+    }
+    if (method === 'thread/unsubscribe') {
+        rejoining = true;
+        send({id, result:{status:'unsubscribed'}});
+        return event('thread/closed', {});
+    }
+    if (method === 'test/imageOverrides') return send({id, result:imageOverrides});
     if (method === 'turn/interrupt') {
         event('turn/completed', {turn:{id:params.turnId,status:'interrupted'}});
     }
@@ -217,18 +232,37 @@ async fn locked_journals_leave_the_same_app_server_reader_responsive() {
     client.stop().await;
 }
 
-#[tokio::test]
-async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_once() {
+fn retry_app(home: &Path) -> tauri::App {
     let mut context = tauri::test::mock_context(tauri::test::noop_assets());
     context.config_mut().app.windows.clear();
     let app = tauri::Builder::default()
         .any_thread()
+        .manage(tauri::path::AppDataDirectory(home.join("app-data")))
+        .manage(crate::codex_gui::context_settings::ContextSettingsState::default())
         .manage(GuiState::default())
         .manage(web::WebEventState::default())
         .build(context)
         .unwrap();
     crate::cloud::initialize_push_routing(app.handle(), &Default::default());
+    app
+}
+
+async fn select_image_account(app: &AppHandle, plan: &str) {
+    use crate::local_proxy::gui_images::{codex_gui_set_image_account, ImageSelection};
+    let auth = json!({"tokens":{"access_token":"fixture","user_id":plan,"plan_type":plan}});
+    let id = crate::auth::account_fields(&auth).unwrap().3;
+    let paths = crate::storage::resolve_paths(app).unwrap();
+    crate::storage::write_json_atomic(&crate::storage::managed_auth_path(&paths, &id), &auth)
+        .unwrap();
+    codex_gui_set_image_account(app.clone(), ImageSelection::Account { id })
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_once() {
     let home = tempfile::tempdir().unwrap();
+    let app = retry_app(home.path());
     let client = attach(app.handle(), home.path()).await;
     let at = 180_000;
     let params = json!({"threadId":"thread","turnId":"busy","retryAtMs":at});
@@ -243,6 +277,7 @@ async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_on
         client.retry_capacity(&params, |_| None).await.unwrap(),
         false
     );
+    select_image_account(app.handle(), "free").await;
     let (one, two) = tokio::join!(
         client.retry_capacity(&params, |_| Some(at)),
         client.retry_capacity(&params, |_| Some(at)),
@@ -266,6 +301,7 @@ async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_on
         turn.unwrap()["retryError"]["eventId"].clone()
     });
     let request = json!({"threadId":"thread","turnId":"busy","errorId":id});
+    select_image_account(app.handle(), "plus").await;
     assert_eq!(
         client
             .request(
@@ -288,6 +324,14 @@ async fn simultaneous_capacity_clicks_interrupt_the_waiting_turn_and_continue_on
             .await
             .unwrap(),
         2
+    );
+    // Each winning retry rejoins exactly once, first restricting generation and then restoring it.
+    assert_eq!(
+        client
+            .request_raw("test/imageOverrides", json!({}))
+            .await
+            .unwrap(),
+        json!([false, null])
     );
     client.stop().await;
 }

@@ -1,10 +1,11 @@
 //! Apply model defaults at conversation boundaries without interrupting active work.
-use super::Client;
+use super::{context_capacity::ThreadConfig, Client};
 use crate::codex_gui::{
     context_settings::{self, ContextSettings},
     error::{GuiError, Result},
     model_context,
 };
+use crate::local_proxy::gui_images::ImageTool;
 use serde_json::{json, Value};
 
 fn selected_model(params: &Value) -> Option<&str> {
@@ -32,24 +33,42 @@ impl Client {
         Ok(ContextSettings { capacity })
     }
 
-    pub(super) async fn context_model_params(&self, id: &str, params: &Value) -> Result<Value> {
-        if let Some(model) = selected_model(params) {
-            return Ok(json!({"model": model}));
-        }
-        let mut request = json!({"threadId": id, "excludeTurns": true});
-        crate::codex_gui::home::scope_thread_request("thread/resume", &mut request);
-        self.request_raw("thread/resume", request).await
+    pub(super) async fn thread_config(&self, id: &str, params: &Value) -> Result<ThreadConfig> {
+        let (context, image_tool) = tokio::join!(
+            context_settings::for_thread(self.app.clone(), id.to_owned()),
+            ImageTool::for_thread(&self.app, Some(id)),
+        );
+        let mut config = ThreadConfig {
+            context: context.map_err(|_| GuiError::ContextSettings)?,
+            image_tool,
+        };
+        let model = if let Some(model) = selected_model(params) {
+            json!({"model": model})
+        } else {
+            // This may be the first load from disk. Apply the restriction before any goal can run.
+            let mut request = json!({"threadId": id, "excludeTurns": true});
+            crate::codex_gui::home::scope_thread_request("thread/resume", &mut request);
+            config.apply(&mut request);
+            self.request_raw("thread/resume", request).await?
+        };
+        config.context = self.effective_context(&config.context, &model).await?;
+        Ok(config)
     }
 
-    pub(super) async fn start_with_context(&self, mut params: Value) -> Result<Value> {
-        let settings = self
-            .effective_context(&ContextSettings::default(), &params)
-            .await?;
-        // Explicit caller configuration remains a conversation override.
-        if params.pointer("/config/model_context_window").is_none() {
-            context_settings::apply_capacity(&mut params, &settings);
-        }
-        let result = self.request_raw("thread/start", params).await?;
+    pub(super) async fn start_with_context(
+        &self,
+        method: &str,
+        mut params: Value,
+    ) -> Result<Value> {
+        // A fork gets its own account assignment rather than inheriting its parent's binding.
+        let settings = ThreadConfig {
+            context: self
+                .effective_context(&ContextSettings::default(), &params)
+                .await?,
+            image_tool: ImageTool::for_thread(&self.app, None).await,
+        };
+        settings.apply(&mut params);
+        let result = self.request_raw(method, params).await?;
         if let Some(id) = result.pointer("/thread/id").and_then(Value::as_str) {
             *self.context_capacity.thread(id).await.applied.lock().await = settings;
         }

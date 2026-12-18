@@ -141,10 +141,12 @@ impl GuiError {
         {
             return Self::UnsupportedMethod;
         }
-        // A first turn can be acknowledged before the CLI flushes its rollout metadata.
-        if message.starts_with("failed to read thread:")
-            && message.contains("rollout at ")
-            && message.ends_with(" is empty")
+        // Before the first message there is no rollout. A first turn can also be
+        // acknowledged before the CLI flushes its rollout metadata.
+        if message.starts_with("no rollout found for thread id ")
+            || (message.starts_with("failed to read thread:")
+                && message.contains("rollout at ")
+                && message.ends_with(" is empty"))
         {
             Self::ThreadNotReady
         } else {

@@ -100,6 +100,17 @@ pub(crate) struct UsageSummary {
     pub(crate) error: Option<String>,
 }
 
+impl UsageSummary {
+    /// The latest usage response can reflect a plan change before the next sign-in.
+    pub(crate) fn account_plan(&self, auth_plan: String) -> String {
+        self.plan
+            .as_ref()
+            .filter(|plan| !plan.trim().is_empty())
+            .cloned()
+            .unwrap_or(auth_plan)
+    }
+}
+
 /// Purchased Codex credits, independent of the plan's usage windows.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]

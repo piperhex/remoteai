@@ -7,10 +7,13 @@ use serde::Deserialize;
 mod catalog;
 #[path = "gui_image_routing.rs"]
 mod routing;
+#[path = "gui_image_tool.rs"]
+mod tool;
 pub(super) use catalog::model_catalog;
 pub(crate) use catalog::restore_catalog;
 pub(super) use routing::forward;
 pub(crate) use routing::input_enabled;
+pub(crate) use tool::ImageTool;
 
 static SETTINGS_LOCK: Mutex<()> = Mutex::new(());
 

@@ -45,7 +45,7 @@ impl Client {
         let state = self.context_capacity.thread(id).await;
         let stops = state.stops.load(Ordering::Acquire);
         // Local clicks, remote clicks and normal sends all serialize on this conversation.
-        let _guard = state.applied.lock().await;
+        let mut applied = state.applied.lock().await;
         if !waiting()? {
             return Ok(json!(false));
         }
@@ -60,6 +60,13 @@ impl Client {
         {
             return Ok(json!(false));
         }
+        if self.active_turns.lock().await.contains_key(id)
+            || stops != state.stops.load(Ordering::Acquire)
+        {
+            return Ok(json!(false));
+        }
+        self.refresh_thread_config(&state, &mut applied, &continuation)
+            .await?;
         if self.active_turns.lock().await.contains_key(id)
             || stops != state.stops.load(Ordering::Acquire)
         {

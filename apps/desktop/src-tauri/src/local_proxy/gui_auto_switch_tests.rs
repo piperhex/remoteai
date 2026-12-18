@@ -506,3 +506,6 @@ fn stale_routing_work_cannot_erase_a_newer_conversation_assignment() {
 
 #[path = "gui_auto_switch_race_tests.rs"]
 mod races;
+
+#[path = "gui_image_tool_tests.rs"]
+mod image_tools;

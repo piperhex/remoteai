@@ -122,11 +122,7 @@ pub(crate) fn list_accounts_blocking<R: Runtime>(
         let mut usage = load_usage(&usage_path(&paths, &id));
         usage.api_expires_at = subscription_active_until(&auth);
         let (official, metadata_editable) = load_official_account_access(&paths, &id);
-        let plan = usage
-            .plan
-            .clone()
-            .filter(|value| !value.trim().is_empty())
-            .unwrap_or(auth_plan);
+        let plan = usage.account_plan(auth_plan);
         accounts.push(AccountSummary {
             account_source: "codex",
             active: active_id.as_deref() == Some(&id),
