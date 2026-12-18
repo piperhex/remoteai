@@ -227,12 +227,18 @@ fn validate_target(target: &CdpTarget, port: u16) -> Result<(), String> {
 }
 
 fn http_client() -> Result<Client, String> {
-    Client::builder()
+    static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
+    let mut cached = CLIENT.lock().unwrap_or_else(|error| error.into_inner());
+    if let Some(client) = cached.as_ref() {
+        return Ok(client.clone());
+    }
+    let client = Client::builder()
         .timeout(Duration::from_secs(2))
         .redirect(reqwest::redirect::Policy::none())
         .no_proxy()
         .build()
-        .map_err(|error| format!("Failed to create CDP client: {error}"))
+        .map_err(|error| format!("Failed to create CDP client: {error}"))?;
+    Ok(cached.insert(client).clone())
 }
 
 fn list_targets(port: u16) -> Result<Vec<CdpTarget>, String> {

@@ -124,27 +124,45 @@ pub(crate) enum ProxyResolutionError {
     Timeout,
 }
 
-/// Resolve the complete URL off the async runtime; callers must resolve each redirect separately.
+/// Keep direct and proxied connection pools distinct, including proxy credentials.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct ResolvedProxy(Option<Url>);
+
+impl ResolvedProxy {
+    pub(crate) fn apply(self, builder: reqwest::ClientBuilder) -> reqwest::ClientBuilder {
+        let builder = builder.no_proxy();
+        match self.0 {
+            Some(proxy) => builder.proxy(Proxy::custom(move |_| Some(proxy.clone()))),
+            None => builder,
+        }
+    }
+}
+
 pub(crate) async fn apply_async(
     builder: reqwest::ClientBuilder,
     target: &Url,
 ) -> Result<reqwest::ClientBuilder, ProxyResolutionError> {
-    resolve_async(builder, target.clone(), proxy_for_target).await
+    Ok(resolve_target(target).await?.apply(builder))
+}
+
+/// Resolve the complete URL off the async runtime; callers must resolve each redirect separately.
+pub(crate) async fn resolve_target(target: &Url) -> Result<ResolvedProxy, ProxyResolutionError> {
+    if !should_proxy_target(target) {
+        return Ok(ResolvedProxy(None));
+    }
+    resolve_async(target.clone(), proxy_for_target).await
 }
 
 async fn resolve_async(
-    builder: reqwest::ClientBuilder,
     target: Url,
     resolve: impl FnOnce(&Url) -> Option<Url> + Send + 'static,
-) -> Result<reqwest::ClientBuilder, ProxyResolutionError> {
+) -> Result<ResolvedProxy, ProxyResolutionError> {
     const LOOKUP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
     let lookup = tokio::task::spawn_blocking(move || resolve(&target));
     let proxy = tokio::time::timeout(LOOKUP_TIMEOUT, lookup)
         .await
         .map_err(|_| ProxyResolutionError::Timeout)??;
-    Ok(builder
-        .no_proxy()
-        .proxy(Proxy::custom(move |_| proxy.clone())))
+    Ok(ResolvedProxy(proxy))
 }
 
 pub(crate) fn configure(settings: &NetworkProxySettings) -> Result<(), String> {

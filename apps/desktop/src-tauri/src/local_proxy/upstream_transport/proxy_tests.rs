@@ -74,3 +74,64 @@ fn serve_redirect(proxy: Server, direct: Server) {
         .respond(Response::from_string("forwarded"))
         .unwrap();
 }
+
+#[test]
+fn same_destination_follows_live_proxy_changes_and_reuses_each_route() {
+    // Keep process-wide proxy changes isolated from all other requests in the suite.
+    if std::env::var_os(CHILD_MARKER).is_none() {
+        let name = concat!(
+            "local_proxy::upstream_transport::proxy_tests::",
+            "same_destination_follows_live_proxy_changes_and_reuses_each_route"
+        );
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name, "--nocapture"])
+            .env(CHILD_MARKER, "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}\n{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let first = Server::http("127.0.0.1:0").unwrap();
+    let second = Server::http("127.0.0.1:0").unwrap();
+    let port = |server: &Server| server.server_addr().to_ip().unwrap().port();
+    let ports = [port(&first), port(&second)];
+    let workers = [first, second].map(|server| thread::spawn(move || serve_pair(server)));
+    let client = crate::local_proxy::http_client().unwrap();
+    let request = Request::prepare(client.get("http://destination.invalid/v1/responses")).unwrap();
+    for port in ports.into_iter().cycle().take(4) {
+        crate::system_proxy::configure(&crate::models::NetworkProxySettings {
+            enabled: true,
+            proxy_url: "http://127.0.0.1".into(),
+            proxy_port: Some(port),
+        })
+        .unwrap();
+        assert_eq!(
+            request.send().unwrap().bytes().unwrap(),
+            port.to_string().as_bytes()
+        );
+    }
+    for worker in workers {
+        worker.join().unwrap();
+    }
+}
+
+fn serve_pair(server: Server) {
+    let port = server.server_addr().to_ip().unwrap().port();
+    let mut peers = Vec::new();
+    for _ in 0..2 {
+        let request = server
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap()
+            .unwrap();
+        peers.push(*request.remote_addr().unwrap());
+        request
+            .respond(Response::from_string(port.to_string()))
+            .unwrap();
+    }
+    assert_eq!(peers[0], peers[1]);
+}

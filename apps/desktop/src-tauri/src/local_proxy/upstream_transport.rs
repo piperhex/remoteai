@@ -182,11 +182,8 @@ impl Request {
     }
 
     async fn send_target(&self, target: &redirect::Target) -> Result<reqwest::Response, Error> {
-        let client = crate::system_proxy::apply_async(reqwest::Client::builder(), &target.url)
-            .await?
-            .connect_timeout(super::UPSTREAM_CONNECT_TIMEOUT)
-            .redirect(reqwest::redirect::Policy::none())
-            .build()?;
+        let route = crate::system_proxy::resolve_target(&target.url).await?;
+        let client = super::http_clients::upstream(route)?;
         let initial = Progress {
             sent_bytes: 0,
             updated_at: Instant::now(),

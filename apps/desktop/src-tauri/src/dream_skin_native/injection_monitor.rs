@@ -88,7 +88,9 @@ fn apply_skin_in_session(
             "window.__CODEX_DREAM_SKIN_EARLY_GENERATION__ = {fallback_generation}"
         ))?;
         session.evaluate(&payload.source)?;
-        session.evaluate(&format!("window.__CODEX_DREAM_SKIN_EARLY_APPLIED__ = {revision_json}"))?;
+        session.evaluate(&format!(
+            "window.__CODEX_DREAM_SKIN_EARLY_APPLIED__ = {revision_json}"
+        ))?;
     }
     let verification = session.evaluate(VERIFY_PAYLOAD)?;
     if verification.get("pass").and_then(Value::as_bool) != Some(true) {
@@ -99,26 +101,33 @@ fn apply_skin_in_session(
     Ok(true)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SkinRefresh {
+    Ready,
+    Pending,
+}
+
 fn refresh_skin_target(
     target: &CdpTarget,
     port: u16,
     payload: &LoadedPayload,
     injected: &mut HashMap<String, InjectedTarget>,
-) -> Result<(), String> {
+) -> Result<SkinRefresh, String> {
     if !is_skin_surface_url(&target.url) {
-        return Ok(());
+        return Ok(SkinRefresh::Ready);
     }
     let current = injected.get(&target.id);
     if current.is_some_and(|entry| entry.revision == payload.revision) {
-        return Ok(());
+        return Ok(SkinRefresh::Ready);
     }
     let previous_script = current.and_then(|entry| entry.early_script_id.as_deref());
     if let Some(next) = inject_target(target, port, payload, previous_script)? {
         injected.insert(target.id.clone(), next);
+        Ok(SkinRefresh::Ready)
     } else {
         injected.remove(&target.id);
+        Ok(SkinRefresh::Pending)
     }
-    Ok(())
 }
 
 fn remove_target(
@@ -135,64 +144,136 @@ fn remove_target(
     Ok(())
 }
 
+const MONITOR_IDLE_INTERVAL: Duration = Duration::from_secs(30);
+const MONITOR_START_INTERVAL: Duration = Duration::from_millis(400);
+const MONITOR_FIRST_RETRY: Duration = Duration::from_secs(1);
+const MONITOR_MAX_RETRY: Duration = Duration::from_secs(8);
+
 #[derive(Default)]
 struct RendererMonitorState {
     injected: HashMap<String, InjectedTarget>,
     last_port: Option<u16>,
+    launch_id: String,
     recovery: RendererRecovery,
     last_sync_check: Option<Instant>,
+    retry_delay: Duration,
 }
 
-fn monitor_iteration(
-    paths: &RuntimePaths,
-    monitor: &mut RendererMonitorState,
-) -> Result<(), String> {
-    let RendererMonitorState {
-        injected,
-        last_port,
-        recovery,
-        last_sync_check,
-    } = monitor;
-    let skin_enabled = marker_path()?.is_file();
-    let state = read_session();
-    let Some(port) = state.port else {
-        injected.clear();
-        *last_port = None;
-        recovery.reset();
-        *last_sync_check = None;
-        return Ok(());
-    };
-    if *last_port != Some(port) {
-        injected.clear();
-        *last_port = Some(port);
-        *last_sync_check = None;
+impl RendererMonitorState {
+    fn poll(
+        &mut self,
+        paths: &RuntimePaths,
+        state: Option<&NativeSessionState>,
+        woken: bool,
+    ) -> Duration {
+        if woken {
+            self.retry_delay = Duration::ZERO;
+        }
+        let launching = RUNTIME_LAUNCHING.load(Ordering::Acquire);
+        let Some(state) = state else {
+            // An unreadable snapshot neither ends the session nor authorizes probing the old port.
+            self.recovery.reset();
+            return self.retry(launching);
+        };
+        let Some(port) = state.port else {
+            *self = Self::default();
+            return MONITOR_IDLE_INTERVAL;
+        };
+        if self.last_port != state.port || self.launch_id != state.launch_id {
+            *self = Self {
+                last_port: state.port,
+                launch_id: state.launch_id.clone(),
+                ..Self::default()
+            };
+        }
+        let starting = launching || state.session == NativeRuntimeStatus::Starting;
+        let result = self.refresh(paths, state, port);
+        self.next_delay(result, starting)
     }
-    let paused = !runtime_enhancements_enabled() || !skin_enabled || pause_path()?.is_file();
-    let payload = if paused {
-        None
-    } else {
-        Some(load_payload(paths)?)
-    };
-    let targets = match list_targets(port) {
-        Ok(targets) => {
-            recovery.reset();
-            targets
-        }
-        Err(error) if error.contains("CDP is unavailable") => {
-            recover_after_outage(paths, &state, recovery)?;
-            return Ok(());
-        }
-        Err(error) => {
-            recovery.reset();
-            return Err(error);
-        }
-    };
-    maintain_renderer_sync(&targets, port, last_sync_check);
-    injected.retain(|id, _| targets.iter().any(|target| &target.id == id));
-    for target in targets {
-        refresh_monitored_skin(&target, port, payload.as_ref(), injected)?;
+
+    fn retry(&mut self, starting: bool) -> Duration {
+        let limit = if starting {
+            MONITOR_FIRST_RETRY * 2
+        } else {
+            MONITOR_MAX_RETRY
+        };
+        self.retry_delay = (self.retry_delay * 2).clamp(MONITOR_FIRST_RETRY, limit);
+        self.retry_delay
     }
-    Ok(())
+
+    fn next_delay(&mut self, result: Result<SkinRefresh, String>, starting: bool) -> Duration {
+        match result {
+            Ok(status) => {
+                self.retry_delay = Duration::ZERO;
+                if starting || status == SkinRefresh::Pending {
+                    MONITOR_START_INTERVAL
+                } else {
+                    RENDERER_SYNC_INTERVAL
+                }
+            }
+            Err(error) => {
+                if !error.contains("CDP is unavailable") {
+                    eprintln!("Codex renderer monitor: {error}");
+                }
+                self.retry(starting)
+            }
+        }
+    }
+
+    fn refresh(
+        &mut self,
+        paths: &RuntimePaths,
+        state: &NativeSessionState,
+        port: u16,
+    ) -> Result<SkinRefresh, String> {
+        let targets = match list_targets(port) {
+            Err(error) if error.contains("CDP is unavailable") => {
+                recover_after_outage(paths, state, &mut self.recovery)?;
+                return Err(error);
+            }
+            result => {
+                self.recovery.reset();
+                result?
+            }
+        };
+        maintain_renderer_sync(&targets, port, &mut self.last_sync_check);
+        self.injected
+            .retain(|id, _| targets.iter().any(|target| &target.id == id));
+        if targets.is_empty() {
+            return Ok(SkinRefresh::Ready);
+        }
+        let paused =
+            !runtime_enhancements_enabled() || !marker_path()?.is_file() || pause_path()?.is_file();
+        let payload = if paused {
+            None
+        } else {
+            Some(load_payload(paths)?)
+        };
+        self.refresh_targets(&targets, port, payload.as_ref())
+    }
+
+    fn refresh_targets(
+        &mut self,
+        targets: &[CdpTarget],
+        port: u16,
+        payload: Option<&LoadedPayload>,
+    ) -> Result<SkinRefresh, String> {
+        // Finish the other windows even when one target disappears or fails verification.
+        let mut status = SkinRefresh::Ready;
+        let mut failures = Vec::new();
+        for target in targets {
+            match refresh_monitored_skin(target, port, payload, &mut self.injected) {
+                Ok(SkinRefresh::Pending) => status = SkinRefresh::Pending,
+                Ok(SkinRefresh::Ready) => {}
+                Err(error) => failures.push(format!("Dream Skin target {}: {error}", target.id)),
+            }
+        }
+        if failures.is_empty() {
+            Ok(status)
+        } else {
+            Err(failures.join("\n"))
+        }
+    }
 }
 
 fn refresh_monitored_skin(
@@ -200,16 +281,13 @@ fn refresh_monitored_skin(
     port: u16,
     payload: Option<&LoadedPayload>,
     injected: &mut HashMap<String, InjectedTarget>,
-) -> Result<(), String> {
+) -> Result<SkinRefresh, String> {
     if let Some(payload) = payload {
-        if let Err(error) = refresh_skin_target(target, port, payload, injected) {
-            eprintln!("Dream Skin target {}: {error}", target.id);
-        }
-        return Ok(());
+        return refresh_skin_target(target, port, payload, injected);
     }
     let current = injected.get(&target.id);
     if current.is_some_and(|entry| entry.revision == "paused") {
-        return Ok(());
+        return Ok(SkinRefresh::Ready);
     }
     remove_target(
         target,
@@ -223,44 +301,54 @@ fn refresh_monitored_skin(
             early_script_id: None,
         },
     );
-    Ok(())
+    Ok(SkinRefresh::Ready)
 }
 
-fn monitor_loop(control: Arc<MonitorControl>) {
+impl MonitorControl {
+    fn channel() -> (Arc<Self>, mpsc::Receiver<()>) {
+        // A single pending wake survives an in-flight request and coalesces repeated changes.
+        let (wake, requests) = mpsc::sync_channel(1);
+        let control = Arc::new(Self {
+            paths: Mutex::new(None),
+            wake,
+        });
+        (control, requests)
+    }
+
+    fn notify(&self) {
+        if let Err(mpsc::TrySendError::Disconnected(())) = self.wake.try_send(()) {
+            eprintln!("Codex renderer monitor stopped");
+        }
+    }
+}
+
+fn monitor_loop(control: Arc<MonitorControl>, requests: mpsc::Receiver<()>) {
     let mut monitor = RendererMonitorState::default();
+    let mut delay = MONITOR_IDLE_INTERVAL;
     loop {
-        let paths = {
-            let guard = control
-                .paths
-                .lock()
-                .unwrap_or_else(|error| error.into_inner());
-            let (guard, _) = control
-                .wake
-                .wait_timeout(guard, Duration::from_millis(250))
-                .unwrap_or_else(|error| error.into_inner());
-            guard.clone()
+        let woken = match requests.recv_timeout(delay) {
+            Ok(()) => true,
+            Err(mpsc::RecvTimeoutError::Timeout) => false,
+            Err(mpsc::RecvTimeoutError::Disconnected) => return,
         };
-        let Some(paths) = paths else {
-            continue;
-        };
-        if let Err(error) = monitor_iteration(&paths, &mut monitor) {
-            if !error.contains("CDP is unavailable") {
-                eprintln!("Codex renderer monitor: {error}");
-            }
+        let paths = control
+            .paths
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .clone();
+        if let Some(paths) = paths {
+            delay = monitor.poll(&paths, try_read_session().as_ref(), woken);
         }
     }
 }
 
 fn ensure_monitor(paths: RuntimePaths) {
     let control = MONITOR.get_or_init(|| {
-        let control = Arc::new(MonitorControl {
-            paths: Mutex::new(None),
-            wake: Condvar::new(),
-        });
+        let (control, requests) = MonitorControl::channel();
         let background = Arc::clone(&control);
         thread::Builder::new()
             .name("codex-renderer-monitor".to_string())
-            .spawn(move || monitor_loop(background))
+            .spawn(move || monitor_loop(background, requests))
             .expect("failed to start Codex renderer monitor");
         control
     });
@@ -268,12 +356,12 @@ fn ensure_monitor(paths: RuntimePaths) {
         .paths
         .lock()
         .unwrap_or_else(|error| error.into_inner()) = Some(paths);
-    control.wake.notify_all();
+    control.notify();
 }
 
 fn wake_monitor() {
     if let Some(control) = MONITOR.get() {
-        control.wake.notify_all();
+        control.notify();
     }
 }
 
@@ -281,7 +369,8 @@ fn verification_succeeded(results: &[Value], expected_revision: Option<&str>) ->
     results.iter().any(|entry| {
         let result = &entry["result"];
         result["pass"].as_bool() == Some(true)
-            && expected_revision.is_none_or(|revision| result["revision"].as_str() == Some(revision))
+            && expected_revision
+                .is_none_or(|revision| result["revision"].as_str() == Some(revision))
     })
 }
 
@@ -295,7 +384,11 @@ fn verification_timeout_reason(last_error: &str, results: &[Value]) -> String {
     }
 }
 
-fn wait_for_verified(port: u16, timeout: Duration, expected_revision: Option<&str>) -> Result<Vec<Value>, String> {
+fn wait_for_verified(
+    port: u16,
+    timeout: Duration,
+    expected_revision: Option<&str>,
+) -> Result<Vec<Value>, String> {
     let deadline = Instant::now() + timeout;
     let mut last_results = Vec::new();
     let mut last_error = String::new();

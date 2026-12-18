@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicU64, Ordering},
-        Arc, Condvar, Mutex, OnceLock,
+        mpsc, Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, Instant},
@@ -229,7 +229,7 @@ struct RuntimePaths {
 
 struct MonitorControl {
     paths: Mutex<Option<RuntimePaths>>,
-    wake: Condvar,
+    wake: mpsc::SyncSender<()>,
 }
 
 struct RuntimeLaunchGuard;
