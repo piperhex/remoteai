@@ -62,7 +62,7 @@ test('the card pin stays visible and follows the theme color while pinned', asyn
 });
 
 for (const collapsed of [false, true]) {
-  test(`Discover shows four cards per row with 16px gutters and the sidebar ${collapsed ? 'collapsed' : 'expanded'}`,
+  test(`Discover adapts its columns with 16px gutters and the sidebar ${collapsed ? 'collapsed' : 'expanded'}`,
     async ({ page }) => {
       await page.addInitScript(value => {
         localStorage.setItem('codex-switch:language', 'en');
@@ -74,20 +74,23 @@ for (const collapsed of [false, true]) {
       const gallery = page.getByRole('region', { name: 'Discover', exact: true });
       const cards = gallery.getByRole('group');
       await expect(cards.first()).toBeVisible();
-      const sidebarRight = await sidebar.evaluate(el => el.getBoundingClientRect().right);
-      const header = (await gallery.locator('header').boundingBox())!;
-      expect(header.x).toBe(sidebarRight);
-      expect(header.x + header.width).toBe(page.viewportSize()!.width);
-      const layout = await cards.evaluateAll((buttons, sidebarRight) => {
-        const bounds = buttons.map(button => button.getBoundingClientRect());
-        return {
-          firstRowCount: bounds.filter(box => box.top === bounds[0].top).length,
-          left: Math.min(...bounds.map(box => box.left)) - sidebarRight,
-          right: window.innerWidth - Math.max(...bounds.map(box => box.right)),
-        };
-      }, sidebarRight);
-      expect(layout.firstRowCount).toBe(4);
-      expect(layout.left).toBeCloseTo(16, 1);
-      expect(layout.right).toBeCloseTo(16, 1);
+      for (const [width, columns] of [[1279, 4], [1280, 5], [1599, 5], [1600, 6], [1920, 6]]) {
+        await page.setViewportSize({ width, height: 1080 });
+        const sidebarRight = await sidebar.evaluate(el => el.getBoundingClientRect().right);
+        const header = (await gallery.locator('header').boundingBox())!;
+        expect(header.x).toBe(sidebarRight);
+        expect(header.x + header.width).toBe(width);
+        const layout = await cards.evaluateAll(buttons => {
+          const bounds = buttons.map(button => button.getBoundingClientRect());
+          return {
+            firstRowCount: bounds.filter(box => box.top === bounds[0].top).length,
+            left: Math.min(...bounds.map(box => box.left)),
+            right: Math.max(...bounds.map(box => box.right)),
+          };
+        });
+        expect(layout.firstRowCount, `viewport ${width}px`).toBe(columns);
+        expect(layout.left - sidebarRight).toBeCloseTo(16, 1);
+        expect(width - layout.right).toBeCloseTo(16, 1);
+      }
     });
 }

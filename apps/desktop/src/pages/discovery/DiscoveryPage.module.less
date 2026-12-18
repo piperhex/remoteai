@@ -42,6 +42,9 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: clamp(12px, 1.5vw, 20px);
   padding: 24px 16px clamp(24px, 3.4vw, 48px);
+
+  @media (min-width: 1280px) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  @media (min-width: 1600px) { grid-template-columns: repeat(6, minmax(0, 1fr)); }
 }
 
 .card {
