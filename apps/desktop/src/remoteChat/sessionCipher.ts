@@ -13,16 +13,17 @@ type Operation = { kind: 'encrypt'; text: string; compress: boolean } | { kind: 
 interface Pending {
   operation: Operation; resolve: (value: string | null) => void; reject: (reason: unknown) => void;
 }
+interface PacketQueue { items: Pending[]; running?: Promise<void> }
 
 /** Batch IPC without a timer; key derivation, nonce allocation, replay checks and AEAD stay in Rust. */
 class DesktopSessionCipher implements NativeSessionCipher {
   readonly native = true;
   readonly handle: Promise<string>;
-  private readonly queue: Pending[] = [];
-  private scheduled = false;
-  private running = false;
+  // Native send batches wait for SCTP capacity. Relay probes and incoming packets must not wait
+  // behind those writes. The Rust session lock still serializes nonce allocation across both queues.
+  private readonly direct: PacketQueue = { items: [] };
+  private readonly codec: PacketQueue = { items: [] };
   private closed = false;
-  private outgoing = Promise.resolve();
   private pending = 0;
 
   constructor(options: SessionOptions, private readonly batchObserved?: (packets: number) => void) {
@@ -47,33 +48,29 @@ class DesktopSessionCipher implements NativeSessionCipher {
   private run(operation: Operation) {
     if (this.closed || this.pending >= MAX_PENDING) return Promise.reject(new Error('CHAT_PACKET_CODEC'));
     this.pending++;
-    const result = new Promise<string | null>((resolve, reject) => { this.queue.push({ operation, resolve, reject }); });
-    this.schedule();
+    const queue = operation.kind === 'send' ? this.direct : this.codec;
+    const result = new Promise<string | null>((resolve, reject) => {
+      queue.items.push({ operation, resolve, reject });
+    });
+    this.schedule(queue);
     return result.finally(() => { this.pending--; });
   }
 
-  private flush() {
-    this.scheduled = false;
-    if (this.running || !this.queue.length) return;
-    this.running = true;
-    this.outgoing = this.drain().catch(error => {
-      this.queue.splice(0).forEach(item => item.reject(error));
+  private schedule(queue: PacketQueue) {
+    if (this.closed || queue.running) return;
+    queue.running = this.drain(queue).catch(error => {
+      queue.items.splice(0).forEach(item => item.reject(error));
     }).finally(() => {
-      this.running = false;
-      if (this.queue.length) this.schedule();
+      queue.running = undefined;
+      if (queue.items.length) this.schedule(queue);
     });
   }
 
-  private schedule() {
-    if (this.closed || this.scheduled || this.running) return;
-    this.scheduled = true; queueMicrotask(() => this.flush());
-  }
-
-  private async drain() {
+  private async drain(queue: PacketQueue) {
     const id = await this.handle;
     // Take the next batch only after the previous IPC completes. Producers yield between fragments,
     // so freezing batches in each microtask otherwise creates a queue of one-packet IPC calls.
-    while (this.queue.length) await this.processBatch(id, this.queue.splice(0, MAX_BATCH));
+    while (queue.items.length) await this.processBatch(id, queue.items.splice(0, MAX_BATCH));
   }
 
   private async processBatch(id: string, batch: Pending[]) {
@@ -103,8 +100,11 @@ class DesktopSessionCipher implements NativeSessionCipher {
   destroy() {
     if (this.closed) return;
     this.closed = true;
-    this.queue.splice(0).forEach(item => item.reject(new Error('CHAT_PACKET_CODEC')));
-    void this.outgoing.then(() => this.handle).then(id => invoke('remote_chat_crypto_close', { id }))
+    for (const queue of [this.direct, this.codec]) {
+      queue.items.splice(0).forEach(item => item.reject(new Error('CHAT_PACKET_CODEC')));
+    }
+    void Promise.all([this.direct.running, this.codec.running])
+      .then(() => this.handle).then(id => invoke('remote_chat_crypto_close', { id }))
       .catch(() => { /* A closed application or failed open has no reachable native session. */ });
   }
 }

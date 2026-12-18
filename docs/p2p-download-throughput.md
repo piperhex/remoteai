@@ -173,8 +173,9 @@ view; Rust owns ICE, DTLS, SCTP, RTP reordering/depacketization and RTCP.
 Replacing WebView2 with webrtc-rs alone was insufficient: the initial native raw-channel runs were
 10.51, 10.29 and 10.55 MiB/s. Inspection of webrtc-sctp 0.17.2 confirmed that `buffered_amount`
 is released when bytes are acknowledged. Applying the browser's 256/64 KiB thresholds therefore
-restricted native in-flight bytes and repeatedly drained the sending window. Only the native file
-channel now uses 1 MiB high / 768 KiB low thresholds. Interactive channels retain 256/64 KiB.
+restricted native in-flight bytes and repeatedly drained the sending window. The independent file
+channel in these measurements uses 1 MiB high / 768 KiB low thresholds. On a shared peer the
+[file window adapts](file-connections.md) to leave space for [chat](chat-lan-window.md).
 Desktop receive IPC batches up to 32 packets / roughly 256 KiB per response, preserving boundaries.
 Native encrypted sends go directly from the file worker to SCTP, without ciphertext returning to JS.
 
@@ -244,6 +245,46 @@ The parent Rust suite passed 2,945 tests with no failures (40 manual/environment
 Local RTC state-machine tests use IPv4 loopback peers while retaining real DTLS/SCTP exchanges;
 this isolates them from machine-specific interface routing without changing production ICE settings.
 The previously intermittent standby-promotion test passed 30 consecutive runs with this fixture.
+
+## Shared P2P downloads on Android, 2026-12-19
+
+An isolated Android 15 test app ran the Native download manager, binary receiver and save path.
+The Windows sender used the optimized Tauri test target and the actual Rust file cipher and RTC
+channel. Each session carried chat and file data on one WebRTC peer. During downloads the phone
+requested a chat echo every 250 ms with at most one request in flight.
+
+For a controlled comparison, both versions transferred the same random 64 MiB file over USB and a
+local TURN server. The application relay carried no file bytes. The baseline used the shared
+desktop sender from `9574e2734` and `shared` at `807386f`, with a fixed 1 MiB send window. The
+updated sender finishes the first block before starting the second and adapts its
+[send window](file-connections.md) to the time spent sending records.
+All three groups used the same Android receiver. The last group used the local Go session and routing
+code with test identities and in-memory metering.
+
+| Sender | Runs | Median MB/s | Including save, MB/s | Gaps over 500 ms | Chat p95, ms |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Initial shared sender | 10 | 11.41 | 11.14 | 13 | 55 |
+| Updated shared sender | 10 | 17.77 | 17.10 | 1 | 32 |
+| Updated with Go routing | 4 | 17.87 | 17.19 | 0 | 28 |
+
+Rates use decimal MB/s from the start of downloading to whole-file verification or to save completion.
+Gaps count adjacent block requests received more than 500 ms apart across all runs. Every saved file
+passed an independent SHA-256 check. The USB results isolate the application path from Wi-Fi quality.
+
+Android's download card labels 1,048,576 bytes as MB and samples newly stored bytes over the last
+two seconds. In those units, the whole-download medians were 10.88 and 16.95 MiB/s, or 17.04 MiB/s
+with Go routing and file relay standby enabled. Individual on-screen samples can vary. Median time
+to save the 64 MiB file fell from 6.03 to 3.93 seconds across the two ten-run groups.
+
+On the same phone over Wi-Fi, both versions used direct host candidates. Each version transferred
+two 8 MiB files at a median rate of 0.28 MB/s. A plain TCP transfer measured
+0.30 MB/s in the same direction. Chat p95 during the Wi-Fi transfers fell from 935 ms to 368 ms.
+This link cannot establish throughput on a faster LAN.
+
+For recovery tests, trigger fallback on one side after two verified blocks, allow the file relay
+to advance the checkpoint, then let the original direct connection stabilize. Check the
+saved file hash and chat replies. In a separate run, drop only the coordinator connection while
+transferring a file. The direct transfer should keep one epoch through session recovery.
 
 ## Repeating the comparison
 

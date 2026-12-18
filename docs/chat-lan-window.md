@@ -9,8 +9,9 @@ hex-encodes ciphertext: a 16,000-byte plaintext packet occupies roughly 32,000 w
 eight such packets fit within the old high watermark.
 
 The selected production policy is **512 KiB high / 384 KiB low for `codex-chat-v1`**. It gives the
-sender more room and replenishes before most of the in-flight data drains. File and binary archive
-channels retain 1024/768 KiB; remote-desktop controls/clipboard retain 256/64 KiB. Encryption,
+sender more room and replenishes before most of the in-flight data drains. Independent file and binary
+archive channels retain 1024/768 KiB. [Shared file transfers](file-connections.md) adapt their window
+to leave room for chat. Remote-desktop controls and clipboard retain 256/64 KiB. Encryption,
 authentication, ordering, close handling, packet limits and the public wire format are unchanged.
 The memory budget remains bounded; a larger 1 MiB chat window was tested and rejected for unstable results.
 

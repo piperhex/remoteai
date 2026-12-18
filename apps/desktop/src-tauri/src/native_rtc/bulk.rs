@@ -66,6 +66,7 @@ impl State {
         owner: &str,
         transfer: (&Target, Bytes),
         cancelled: &AtomicBool,
+        shared: bool,
     ) -> Result<Sent> {
         let (target, batch) = transfer;
         let peer = self.get(owner, &target.peer).await?;
@@ -80,7 +81,7 @@ impl State {
             if cancelled.load(Ordering::Acquire) {
                 return Err(Error::Closed);
             }
-            channel.send_file(record, cancelled).await?;
+            channel.send_file(record, cancelled, shared).await?;
         }
         Ok(Sent {
             useful_bytes,

@@ -7,6 +7,7 @@ import { keyPair, SessionCipher } from '../../../../shared/remote-chat/cipher';
 import { directPackets } from '../../../../shared/remote-chat/directPackets';
 import type { Channel, PeerOptions, RpcMessage } from '../../../../shared/remote-chat/protocol';
 import type { ConnectionEndpoints } from '../../../../shared/remote-chat/connectionEndpoints';
+import type { BulkRelay } from '../../../../shared/remote-chat/bulkTransport';
 
 type Side = 'phone' | 'pc';
 type Path = 'direct' | 'relay';
@@ -14,6 +15,7 @@ interface Packet { side: Side; path: Path; payload: string; frame: Record<string
 
 export function hotLinkHarness(options: {
   startOnRelay?: boolean;
+  bulkRelay?: Partial<Record<Side, BulkRelay>>;
   relayDelay?: number; endpoints?: Partial<Record<Side, ConnectionEndpoints>>;
   wrapDirectChannel?: (channel: Channel) => Channel;
   onMessage?: (side: Side, message: RpcMessage) => void;
@@ -30,6 +32,7 @@ export function hotLinkHarness(options: {
   const endpoints = { ...options.endpoints };
   const receive = {} as Record<Side, (payload: string) => void>;
   const paths = { direct: true, relay: true };
+  const rejectRelay = { phone: false, pc: false };
   const packets: Packet[] = [];
   let filter = (_packet: Packet) => true;
   const opposite = (side: Side): Side => side === 'phone' ? 'pc' : 'phone';
@@ -61,6 +64,7 @@ export function hotLinkHarness(options: {
       secret: keys[other].secret, publicKey: keys[side].publicKey });
     links[side] = new HotLink({ sessionId: 'session', desktop: side === 'pc',
       startOnRelay: options.startOnRelay,
+      bulkRelay: options.bulkRelay?.[side],
       createPacketCompression: options.compression?.[side],
       createSessionCipher: options.nativeCipher?.[side],
       secret: keys[side].secret, publicKey: keys[other].publicKey, iceServers: [],
@@ -70,7 +74,9 @@ export function hotLinkHarness(options: {
       },
       signal: (value) => {
         const frame = value as { type: string; payload: string };
-        if (frame.type === 'relay') send(side, 'relay', frame.payload);
+        if (frame.type !== 'relay') return;
+        if (rejectRelay[side]) throw new Error('Failed to write to relay');
+        send(side, 'relay', frame.payload);
       },
       relayBuffered: () => 0, reconnectRelay: () => reconnect(side),
       message: (message) => { messages[side].push(message); options.onMessage?.(side, message); },
@@ -84,7 +90,7 @@ export function hotLinkHarness(options: {
   for (const side of ['phone', 'pc'] as const) {
     peers[side].channel(options.wrapDirectChannel?.(channels[side]) ?? channels[side]);
   }
-  return { links, messages, modes, paths, packets, error, reconnect, deliver, endpoints,
+  return { links, messages, modes, paths, channels, rejectRelay, packets, error, reconnect, deliver, endpoints,
     filter: (callback: typeof filter) => { filter = callback; },
     restoreRelay: () => { paths.relay = true; links.phone.enableRelay(); links.pc.enableRelay(); },
     close: () => { links.phone.close(); links.pc.close(); } };

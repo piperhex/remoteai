@@ -21,6 +21,7 @@ vi.mock('./nativeTransport', () => ({ NativeChatTransport: class {
 } }));
 vi.mock('../../../../shared/remote-chat/link', () => ({ ChatLink: class {
   constructor(options: LinkOptions) { state.options = options; }
+  enableRelay = vi.fn();
   setRelayAvailable = state.relay;
   renew = state.renew;
   send = vi.fn(async () => {});

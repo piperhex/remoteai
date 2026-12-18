@@ -42,6 +42,37 @@ it('submits direct plaintext batches without returning encrypted payloads throug
   cipher.destroy();
 });
 
+it('keeps relay heartbeats and decryption live while a native direct write is blocked', async () => {
+  let finish!: () => void;
+  const blocked = new Promise<void>(resolve => { finish = resolve; });
+  const direct: string[] = [];
+  mocks.invoke.mockImplementation(async (command: string, args: { operations?: { kind: string; text: string }[] }) => {
+    if (command === 'remote_chat_crypto_open') return 'native';
+    if (command !== 'remote_chat_crypto_batch') return;
+    const operations = args.operations!;
+    if (operations.some(item => item.kind === 'send')) {
+      direct.push(...operations.map(operation => operation.text));
+      await blocked;
+    }
+    return operations.map(operation => operation.kind);
+  });
+  const cipher = create(), target = { peer: 'peer', channel: 'channel', envelopes: 0 };
+  const send = cipher.sendDirect!(target, 'first');
+  const relay = vi.fn();
+  await vi.waitFor(() => expect(direct).toEqual(['first']));
+  const next = cipher.sendDirect!(target, 'second');
+  const heartbeat = Promise.all([cipher.encrypt('standby'), cipher.decrypt('reply')]).then(relay);
+  try {
+    await vi.waitFor(() => expect(relay).toHaveBeenCalledWith(['encrypt', 'decrypt']));
+    expect(direct).toEqual(['first']);
+  } finally {
+    finish();
+    await Promise.all([send, next, heartbeat]);
+    cipher.destroy();
+  }
+  expect(direct).toEqual(['first', 'second']);
+});
+
 it('coalesces packets arriving across microtasks while an IPC batch is in flight', async () => {
   let complete!: (result: string[]) => void;
   mocks.invoke.mockImplementation(async (command: string, args: { operations?: unknown[] }) => {
@@ -68,7 +99,10 @@ it('cleans up a session opened after cancellation and rejects queued plaintext',
   mocks.invoke.mockImplementationOnce(() => new Promise(resolve => { opened = resolve; }));
   const cipher = create();
   const packet = expect(cipher.encrypt('queued')).rejects.toThrow('CHAT_PACKET_CODEC');
-  cipher.destroy(); opened('late'); await packet;
+  const target = { peer: 'peer', channel: 'channel', envelopes: 0 };
+  const direct = expect(cipher.sendDirect!(target, 'queued')).rejects.toThrow('CHAT_PACKET_CODEC');
+  cipher.destroy(); opened('late');
+  await Promise.all([packet, direct]);
   await vi.waitFor(() => expect(mocks.invoke).toHaveBeenCalledWith('remote_chat_crypto_close', { id: 'late' }));
   expect(mocks.invoke.mock.calls.some(([command]) => command === 'remote_chat_crypto_batch')).toBe(false);
 });

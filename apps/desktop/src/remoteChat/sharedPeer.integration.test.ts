@@ -87,12 +87,14 @@ function fixture() {
   const pair = (publicKey: string) => {
     const keys = keyPair(randomBytes);
     host.link = new ChatLink({ ...common, sessionId, desktop: true, publicKey, secret: keys.secret,
-      transportVersion: 2, nativeTraversal, mode: vi.fn(), error, message: host.receive, relayBuffered: () => 0,
+      transportVersion: 2, startOnRelay: true, nativeTraversal, mode: vi.fn(), error,
+      message: host.receive, relayBuffered: () => 0,
       signal: receive, bulkRelay: { available: () => true,
         send: async bytes => { socket.onbulk?.(sessionId, bytes); } } });
     receive({ type: 'paired', sessionId, transportVersion: 2, resumeToken: 'proof',
       expiresAt: nativeTraversal.expiresAt, nativeTraversal, iceServers: [] });
     receive({ type: 'signal', sessionId, payload: { kind: 'key', key: keys.publicKey } });
+    host.link.enableRelay();
   };
   const socket: ChatSocket = { readyState: 1, bufferedAmount: 0, bulkAvailable: true, sendBulk,
     onopen: null, onmessage: null, onclose: null, onerror: null, close: vi.fn(),
@@ -110,6 +112,27 @@ function fixture() {
   return { host, network, chat, mapping, connect, mode, error, createPeer, createSocket, sendBulk, bulkFailure,
     close() { mapping.stop(); chat.stop(); host.link?.close(); } };
 }
+
+it('initializes chat and mapping together on relay before the first tick, then upgrades without resync', async () => {
+  const f = fixture();
+  const controller = new ChatController(f.connect);
+  try {
+    f.network.online(false);
+    f.mapping.start();
+    controller.start();
+    await advance(0);
+    expect(f.mapping.snapshot().ready).toBe(true);
+    expect(controller.snapshot()).toMatchObject({ mode: 'relay', ready: true, connectionStage: 'ready' });
+    f.network.online(true);
+    await advance(5_000);
+    expect(controller.snapshot()).toMatchObject({ mode: 'direct', ready: true });
+    expect(f.host.requests.filter(request => request.method === 'connect')).toHaveLength(1);
+    expect(f.host.requests.filter(request => (request.body as { operation: string }).operation === 'list'))
+      .toHaveLength(1);
+    expect(f.createSocket).toHaveBeenCalledOnce();
+    expect(f.network.open).toHaveBeenCalledTimes(2);
+  } finally { controller.stop(); f.close(); }
+});
 
 it('publishes the existing direct mapping route to chat state after synchronization and on recovery', async () => {
   const f = fixture();

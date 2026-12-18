@@ -81,7 +81,7 @@ impl Port {
         peer.close().await;
     }
     pub(crate) async fn send(&self, record: Bytes, cancelled: &AtomicBool) -> Result<()> {
-        self.channel.send_file(record, cancelled).await
+        self.channel.send_file(record, cancelled, false).await
     }
     pub(crate) async fn receive(&mut self) -> Result<Bytes> {
         if self.peer.is_closed() {

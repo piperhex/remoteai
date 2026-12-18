@@ -245,6 +245,7 @@ export class ChatHost {
     });
     const link = new ChatLink({
       ...desktopSessionCrypto,
+      startOnRelay: true,
       binaryBulk: true,
       createPacketCompression: createDesktopPacketCompression,
       bulkRelay: fileRelay,
@@ -292,6 +293,8 @@ export class ChatHost {
     connectionDetails.open(sessionId, message.clientInfo);
     if (this.quota.blocked) link.setRelayQuotaBlocked(true);
     this.send({ type: 'signal', sessionId, payload: { kind: 'key', key: keys.publicKey } });
+    // The viewer must receive the signed key before the first encrypted relay probe.
+    if (message.transportVersion === 2) link.enableRelay();
   }
 
   private updateConnection(sessionId: string, mode: ConnectionMode) {

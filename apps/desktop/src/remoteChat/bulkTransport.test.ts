@@ -2,6 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { BulkTransport, type BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import { BulkCipher } from '../../../../shared/remote-chat/bulkCipher';
 import { BULK_LIMITS } from '../../../../shared/remote-chat/bulkLimits';
+import { BULK_PAYLOAD_BYTES } from '../../../../shared/remote-chat/bulkProtocol';
 
 function channel() {
   let closed = () => {};
@@ -44,9 +45,9 @@ it('keeps a replacement receiver when the old download unsubscribes after a shar
   transport.close();
 });
 
-it('reserves queue space for chat on shared RTC and wakes a blocked file sender on fallback', async () => {
+it('bounds shared RTC writes and wakes a blocked file sender on fallback', async () => {
   const { transport, record } = fixture();
-  const rtc = { ...channel(), bufferedAmount: 128 * 1024 };
+  const rtc = { ...channel(), bufferedAmount: BULK_LIMITS.transportHighBytes };
   const remove = vi.fn();
   rtc.onLow = vi.fn(() => remove);
   transport.share();
@@ -60,6 +61,34 @@ it('reserves queue space for chat on shared RTC and wakes a blocked file sender 
   await expect(pending).rejects.toMatchObject({ code: 'PATH_UNAVAILABLE' });
   expect(remove).toHaveBeenCalledOnce();
   transport.close();
+});
+
+it('fills one shared RTC batch and lets a low-water callback replace an extra yield', async () => {
+  const { transport, cipher } = fixture();
+  const payload = new Uint8Array(BULK_PAYLOAD_BYTES);
+  const requestId = crypto.randomUUID();
+  const batch = Array.from({ length: BULK_LIMITS.sendBatchRecords }, (_, i) =>
+    cipher.encrypt({ requestId, block: 0, offset: i * payload.length }, payload));
+  let buffered = 0;
+  const yieldTask = vi.fn(async () => {});
+  const low = vi.fn((wake: () => void) => {
+    queueMicrotask(() => { buffered = BULK_LIMITS.transportLowBytes; wake(); });
+    return () => {};
+  });
+  const rtc = { ...channel(), get bufferedAmount() { return buffered; }, onLow: low,
+    send: (bytes: Uint8Array) => { buffered += bytes.length; } };
+  transport.share(); transport.attach(rtc); transport.setMode('direct');
+  vi.stubGlobal('scheduler', { yield: yieldTask });
+  try {
+    const signal = new AbortController().signal;
+    await transport.sendBatch(batch, 'direct', signal);
+    expect(buffered).toBe(BULK_LIMITS.transportHighBytes);
+    expect(low).not.toHaveBeenCalled();
+    await transport.send(batch[0], 'direct', signal);
+    expect(low).toHaveBeenCalledOnce();
+    expect(yieldTask).not.toHaveBeenCalled();
+    expect(buffered).toBe(BULK_LIMITS.transportLowBytes + batch[0].length);
+  } finally { vi.unstubAllGlobals(); transport.close(); }
 });
 
 it('yields during shared RTC bursts and fences queued bytes even when direct immediately recovers', async () => {
@@ -202,4 +231,21 @@ it('keeps a healthy native file channel across RTC replacement and switches only
   native.close(); expect(test.invalidated).toHaveBeenCalledOnce();
   expect(test.transport.path).toBe('direct');
   test.transport.close();
+});
+
+it('uses the desktop RTC sender for new files without moving port streams or invalidating mesh', async () => {
+  const { transport, record, invalidated } = fixture();
+  const mesh = channel(), rtc = { ...channel(), nativeRtcHandle: { peer: 'pc', channel: 'file' } };
+  transport.share(); transport.attach(mesh, 'native'); transport.setMode('direct');
+  invalidated.mockClear();
+  transport.attach(rtc);
+  expect(transport.fileSender().target).toEqual(rtc.nativeRtcHandle);
+  await transport.send(record, 'direct', new AbortController().signal);
+  expect(mesh.send).toHaveBeenCalledWith(record);
+  expect(rtc.send).not.toHaveBeenCalled();
+  rtc.close();
+  expect(transport.fileSender().target).toBeUndefined();
+  expect(transport.path).toBe('direct');
+  expect(invalidated).not.toHaveBeenCalled();
+  transport.close();
 });

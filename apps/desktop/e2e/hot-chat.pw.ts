@@ -154,6 +154,37 @@ test('keeps slow relay usable without reconnecting when P2P is unavailable', asy
   }
 });
 
+test('starts chat on relay while applying the RTC answer is paused, then hands off to the same peer',
+  async ({ context }) => {
+    const pc = await context.newPage();
+    const phone = await context.newPage();
+    await phone.addInitScript(() => {
+      const original = RTCPeerConnection.prototype.setRemoteDescription;
+      RTCPeerConnection.prototype.setRemoteDescription = async function (description) {
+        document.documentElement.dataset.negotiating = 'true';
+        await new Promise<void>(resolve => window.addEventListener('resume-rtc', () => resolve(), { once: true }));
+        return original.call(this, description);
+      };
+    });
+    await pc.goto(`/e2e/hot-chat-harness.html?role=desktop&socket=${encodeURIComponent(endpoint)}`);
+    await expect(pc.locator('#status')).toHaveText('registered');
+    await phone.goto(`/e2e/hot-chat-harness.html?role=mobile&socket=${encodeURIComponent(endpoint)}`);
+    await expect(phone.locator('html')).toHaveAttribute('data-negotiating', 'true');
+    await expect(phone.locator('#status')).toHaveText('relay');
+    await expect(pc.locator('#status')).toHaveText('relay');
+    const reply = phone.evaluate(() => window.hotChat.request('first request'));
+    await expect.poll(() => pc.evaluate(() => window.hotChat.stats().executions)).toBe(1);
+    await expect(reply).resolves.toEqual({ text: 'first request' });
+    await phone.evaluate(() => { window.dispatchEvent(new Event('resume-rtc')); });
+    for (const page of [pc, phone]) {
+      await expect(page.locator('#status')).toHaveText('direct', { timeout: 12_000 });
+      expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+      expect(await page.evaluate(() => window.hotChat.errors)).toEqual([]);
+    }
+    expect(await phone.evaluate(() => window.hotChat.stats().readyCount)).toBe(1);
+    expect(await pc.evaluate(() => window.hotChat.stats().executions)).toBe(1);
+  });
+
 test('keeps relay usable while a twelve-second negotiation completes with the original peer', async ({ context }) => {
   const pc = await context.newPage();
   const phone = await context.newPage();

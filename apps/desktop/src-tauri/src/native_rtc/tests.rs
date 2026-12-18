@@ -182,7 +182,35 @@ async fn negotiated_file_channel_delivers_binary_and_rejects_sends_after_close()
     .unwrap();
     let length = u32::from_be_bytes(received[..4].try_into().unwrap()) as usize;
     assert_eq!(&received[8 + length..], b"binary-payload");
+    check_shared_file_window(&left.channel(&spec.key).await.unwrap()).await;
     left.close().await;
     right.close().await;
     assert!(left.channel(&spec.key).await.is_err());
+}
+
+async fn check_shared_file_window(channel: &super::channel::Channel) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let threshold = || channel.rtc.buffered_amount_low_threshold();
+    assert_eq!(threshold().await, 768 * 1024);
+    let cancelled = AtomicBool::new(false);
+    let record = bytes::Bytes::from(vec![0; 16 * 1024]);
+    channel
+        .send_file(record.clone(), &cancelled, true)
+        .await
+        .unwrap();
+    assert_eq!(threshold().await, 64 * 1024);
+    for _ in 1..16 {
+        channel
+            .send_file(record.clone(), &cancelled, true)
+            .await
+            .unwrap();
+    }
+    // Even a slow test host must complete the first sample and apply a new threshold.
+    assert!([32 * 1024, 128 * 1024].contains(&threshold().await));
+    cancelled.store(true, Ordering::Release);
+    assert!(matches!(
+        channel.send_file(record, &cancelled, true).await,
+        Err(Error::Closed)
+    ));
 }

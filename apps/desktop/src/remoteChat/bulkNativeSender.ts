@@ -55,7 +55,8 @@ export class NativeBulkSender {
     const sent = this.outgoing.then(async () => {
       bulkAssert(!this.closed, 'CANCELLED'); beforeSend();
       const { open, manifestId, link } = this.options;
-      const result = await invoke<NativeSent>('codex_gui_file_bulk_sender_send', { request: { target, batch: {
+      const shared = link.bulk?.shared === true;
+      const result = await invoke<NativeSent>('codex_gui_file_bulk_sender_send', { request: { target, shared, batch: {
         source: { threadId: open.transferId, id: open.id, manifestId, block: request.block,
           maxBytes: fileDownloadByteLimit(link.connectionMode) },
         epoch: open.epoch, requestId: request.requestId, offset: request.offset,

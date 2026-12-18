@@ -1,11 +1,15 @@
+#[path = "file_window.rs"]
+mod file_window;
+
 use super::{model::*, peer::Peer};
 use bytes::Bytes;
+use file_window::SendWindow;
 use std::{
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc,
     },
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::{Mutex, Notify};
 use webrtc::data_channel::{data_channel_state::RTCDataChannelState, RTCDataChannel};
@@ -29,12 +33,16 @@ fn watermarks(label: &str) -> (usize, usize) {
     }
 }
 
+struct FileSend<'a> {
+    cancelled: &'a AtomicBool,
+    shared: bool,
+}
+
 pub(super) struct Channel {
     pub spec: ChannelSpec,
     pub rtc: Arc<RTCDataChannel>,
-    outgoing: Mutex<()>,
+    outgoing: Mutex<SendWindow>,
     writable: Notify,
-    high_water: AtomicUsize,
     #[cfg(all(test, windows))]
     pub(super) metrics: super::diagnostics::SendMetrics,
 }
@@ -45,9 +53,8 @@ impl Channel {
         let channel = Arc::new(Self {
             spec,
             rtc,
-            outgoing: Mutex::new(()),
+            outgoing: Mutex::new(SendWindow::new(high)),
             writable: Notify::new(),
-            high_water: AtomicUsize::new(high),
             #[cfg(all(test, windows))]
             metrics: super::diagnostics::SendMetrics::default(),
         });
@@ -139,53 +146,73 @@ impl Channel {
         self.send_checked(bytes, text, None).await
     }
 
-    pub(super) async fn send_file(&self, bytes: Bytes, cancelled: &AtomicBool) -> Result<()> {
-        self.send_checked(bytes, false, Some(cancelled)).await
+    pub(super) async fn send_file(
+        &self,
+        bytes: Bytes,
+        cancelled: &AtomicBool,
+        shared: bool,
+    ) -> Result<()> {
+        self.send_checked(bytes, false, Some(FileSend { cancelled, shared }))
+            .await
+    }
+
+    async fn wait_for_capacity(
+        &self,
+        size: usize,
+        high: usize,
+        cancelled: Option<&AtomicBool>,
+    ) -> Result<()> {
+        loop {
+            let available = self.writable.notified();
+            if self.rtc.ready_state() != RTCDataChannelState::Open
+                || cancelled.is_some_and(|flag| flag.load(Ordering::Acquire))
+            {
+                return Err(Error::Closed);
+            }
+            if self.rtc.buffered_amount().await + size <= high {
+                return Ok(());
+            }
+            #[cfg(all(test, windows))]
+            let waiting = Instant::now();
+            if cancelled.is_some() {
+                // Cancellation also releases a file send when the peer stops acknowledging bytes.
+                tokio::select! {
+                    _ = available => {},
+                    _ = tokio::time::sleep(Duration::from_millis(100)) => {},
+                }
+            } else {
+                available.await;
+            }
+            #[cfg(all(test, windows))]
+            self.metrics.wait(waiting.elapsed());
+        }
     }
 
     async fn send_checked(
         &self,
         bytes: Bytes,
         text: bool,
-        cancelled: Option<&AtomicBool>,
+        file: Option<FileSend<'_>>,
     ) -> Result<()> {
         if bytes.len() > MAX_MESSAGE_BYTES {
             return Err(Error::Capacity);
         }
         #[cfg(all(test, windows))]
-        let locking = std::time::Instant::now();
-        let _serial = self.outgoing.lock().await;
+        let locking = Instant::now();
+        let mut window = self.outgoing.lock().await;
         #[cfg(all(test, windows))]
         self.metrics.lock(locking.elapsed());
         let send = async {
-            loop {
-                let available = self.writable.notified();
-                if self.rtc.ready_state() != RTCDataChannelState::Open
-                    || cancelled.is_some_and(|flag| flag.load(Ordering::Acquire))
-                {
-                    return Err(Error::Closed);
-                }
-                if self.rtc.buffered_amount().await + bytes.len()
-                    <= self.high_water.load(Ordering::Relaxed)
-                {
-                    break;
-                }
-                #[cfg(all(test, windows))]
-                let waiting = std::time::Instant::now();
-                if cancelled.is_some() {
-                    // Cancellation also releases a file send when the peer stops acknowledging bytes.
-                    tokio::select! {
-                        _ = available => {},
-                        _ = tokio::time::sleep(Duration::from_millis(100)) => {},
-                    }
-                } else {
-                    available.await;
-                }
-                #[cfg(all(test, windows))]
-                self.metrics.wait(waiting.elapsed());
+            let shared = file.as_ref().is_some_and(|send| send.shared);
+            let cancelled = file.map(|send| send.cancelled);
+            if let Some(low) = shared.then(|| window.begin_shared()).flatten() {
+                self.rtc.set_buffered_amount_low_threshold(low).await;
             }
+            let started = shared.then(Instant::now);
+            self.wait_for_capacity(bytes.len(), window.high, cancelled)
+                .await?;
             #[cfg(all(test, windows))]
-            let sending = std::time::Instant::now();
+            let sending = Instant::now();
             if text {
                 let text = std::str::from_utf8(&bytes).map_err(|_| Error::Invalid)?;
                 self.rtc
@@ -197,6 +224,9 @@ impl Channel {
             }
             #[cfg(all(test, windows))]
             self.metrics.sent(bytes.len(), sending.elapsed());
+            if let Some(low) = started.and_then(|start| window.sent(bytes.len(), start.elapsed())) {
+                self.rtc.set_buffered_amount_low_threshold(low).await;
+            }
             Ok(())
         };
         tokio::time::timeout(Duration::from_secs(30), send)
@@ -207,7 +237,8 @@ impl Channel {
     #[cfg(test)]
     pub(super) async fn test_watermarks(&self, high: usize, low: usize) {
         assert!((MAX_MESSAGE_BYTES..=4 * 1024 * 1024).contains(&high) && low < high);
-        self.high_water.store(high, Ordering::Relaxed);
+        let mut window = self.outgoing.lock().await;
+        *window = SendWindow::new(high);
         self.rtc.set_buffered_amount_low_threshold(low).await;
     }
 }

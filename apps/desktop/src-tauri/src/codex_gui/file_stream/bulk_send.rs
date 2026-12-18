@@ -10,6 +10,8 @@ use tauri::Manager;
 pub(crate) struct SendBatch {
     batch: ReadBatch,
     target: Target,
+    #[serde(default)]
+    shared: bool,
 }
 
 #[tauri::command]
@@ -38,7 +40,12 @@ pub(crate) async fn codex_gui_file_bulk_sender_send(
         .await
         .map_err(super::bulk_encrypted::boundary_error)?;
     native
-        .send_file(window.label(), (&request.target, batch.into()), &cancelled)
+        .send_file(
+            window.label(),
+            (&request.target, batch.into()),
+            &cancelled,
+            request.shared,
+        )
         .await
         .map_err(crate::native_rtc::boundary)
 }

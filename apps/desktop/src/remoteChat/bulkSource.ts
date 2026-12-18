@@ -5,6 +5,7 @@ import type { ChatLink } from '../../../../shared/remote-chat/link';
 import { bulkCapability, BULK_ERROR_EVENT, type BulkOpen, type BulkOpened, type BulkRequest }
   from '../../../../shared/remote-chat/bulkControl';
 import { BULK_LIMITS, bulkError, bulkAssert } from '../../../../shared/remote-chat/bulkLimits';
+import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import { BulkCredit, bulkScheduler } from '../../../../shared/remote-chat/bulkScheduler';
 import { BULK_HEADER_BYTES, BULK_TAG_BYTES, encodeBulkHeader, negotiateBulk }
   from '../../../../shared/remote-chat/bulkProtocol';
@@ -16,6 +17,7 @@ import { NativeBulkSender } from './bulkNativeSender';
 
 interface Transfer {
   open: BulkOpen; manifest: DownloadManifest; cipher: NativeBulkSender;
+  target: BinaryChannel['nativeRtcHandle']; sending?: Promise<void>;
   credit: BulkCredit; controller: AbortController;
   requests: Map<string, { block: number; number: number }>; active: Map<number, string>;
   reserved: number; requestNumber: number; payloadBytes: number; attempts: Uint8Array; metrics: DownloadMetrics;
@@ -86,7 +88,8 @@ export class BulkSource {
     bulkAssert(this.link.bulk?.path === open.path && ['direct', 'relay'].includes(open.path), 'PATH_UNAVAILABLE');
     bulkAssert(!this.transfers.has(open.transferId) && !this.preparing.has(open.transferId)
       && this.transfers.size + this.preparing.size < BULK_LIMITS.activeFiles, 'RESOURCE_LIMIT');
-    const capability = negotiateBulk(bulkCapability('synced-file', this.link.bulk.recordBytes), open.capability);
+    const { target, recordBytes } = this.link.bulk.fileSender();
+    const capability = negotiateBulk(bulkCapability('synced-file', recordBytes), open.capability);
     bulkAssert(!this.usedEpochs.has(open.epoch), 'REPLAY');
     bulkAssert(this.usedEpochs.size < MAX_TRANSFER_EPOCHS, 'RESOURCE_LIMIT');
     bulkAssert(sourceSlots.size < BULK_LIMITS.activeFiles, 'RESOURCE_LIMIT');
@@ -106,7 +109,7 @@ export class BulkSource {
       if (controller.signal.aborted || this.link.bulk?.path !== open.path) {
         cipher.destroy(); bulkAssert(false, 'PATH_UNAVAILABLE');
       }
-      const transfer: Transfer = { open, manifest, cipher, controller, credit: new BulkCredit(open.epoch),
+      const transfer: Transfer = { open, manifest, cipher, controller, target, credit: new BulkCredit(open.epoch),
         requests: new Map(), active: new Map(), reserved: 0, requestNumber: 0,
         payloadBytes: capability.recordBytes - BULK_HEADER_BYTES - BULK_TAG_BYTES,
         attempts: new Uint8Array(manifest.blockCount), metrics };
@@ -141,7 +144,17 @@ export class BulkSource {
     transfer.requests.set(request.requestId, { block: request.block, number: request.requestNumber });
     if (transfer.requests.size > REQUEST_HISTORY) transfer.requests.delete(transfer.requests.keys().next().value!);
     transfer.active.set(request.block, request.requestId);
-    void this.send(transfer, request).catch(error => {
+    this.schedule(transfer, request);
+  }
+
+  private schedule(transfer: Transfer, request: BulkRequest) {
+    // Keep both credits in flight. Completing one block first lets the receiver verify it and
+    // replenish its credit while the second is still on the wire. Other files have their own queue.
+    const ordered = transfer.target && this.link.bulk?.shared;
+    const start = () => transfer.controller.signal.aborted ? undefined : this.send(transfer, request);
+    const sent = ordered && transfer.sending ? transfer.sending.then(start) : this.send(transfer, request);
+    const finished = sent.catch(error => {
+      if (transfer.controller.signal.aborted) return;
       const code = bulkError(error).code;
       this.cancel(request.transferId, request.epoch);
       void this.link.send({ kind: 'event', event: { method: BULK_ERROR_EVENT,
@@ -150,6 +163,7 @@ export class BulkSource {
     }).finally(() => {
       if (transfer.active.get(request.block) === request.requestId) transfer.active.delete(request.block);
     });
+    if (ordered) transfer.sending = finished;
   }
 
   private async send(transfer: Transfer, request: BulkRequest) {
@@ -164,8 +178,7 @@ export class BulkSource {
         const end = Math.min(offset + batchBytes, length);
         await this.sendBatch(transfer, request, { offset, end, length });
         // Native IPC and shared RTC already yield. Avoid a second, potentially throttled WebView timer.
-        const bulk = this.link.bulk;
-        if (transfer.open.path !== 'direct' || !(bulk?.nativeRtcHandle || bulk?.shared)) {
+        if (transfer.open.path !== 'direct' || !(transfer.target || this.link.bulk?.shared)) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
       }
@@ -182,8 +195,10 @@ export class BulkSource {
       if (end === length) transfer.active.delete(request.block);
     };
     const batch = { block: request.block, offset, requestId: request.requestId };
-    const target = this.link.bulk?.nativeRtcHandle;
-    if (target && transfer.open.path === 'direct') {
+    const { target } = transfer;
+    if (target) {
+      const current = this.link.bulk?.nativeRtcHandle;
+      bulkAssert(current?.peer === target.peer && current.channel === target.channel, 'PATH_UNAVAILABLE');
       const result = await transfer.cipher.sendDirect(batch, target, commit);
       bulkAssert(result.usefulBytes === end - offset, 'INVALID_RECORD');
       transfer.metrics.add('usefulBytes', result.usefulBytes); transfer.metrics.add('wireBytes', result.wireBytes);

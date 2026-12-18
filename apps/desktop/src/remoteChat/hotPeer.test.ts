@@ -39,6 +39,46 @@ it('keeps a slow negotiation alive past the old ten-second restart deadline', as
   peer.close();
 });
 
+it('orders candidates within one attempt and lets a newer offer bypass a stuck peer', async () => {
+  const { peer, current, disconnected } = harness(true);
+  const original = current();
+  let reject!: () => void;
+  original.accept.mockReturnValueOnce(new Promise<void>((_, fail) => { reject = () => fail(new Error('closed')); }));
+  const ice = { kind: 'ice' as const, candidate: 'test', sdpMid: null, sdpMLineIndex: 0 };
+  peer.accept(offer);
+  peer.accept(ice);
+  expect(original.accept).toHaveBeenCalledExactlyOnceWith(offer);
+
+  const next = { ...offer, generation: 1 };
+  const candidate = { ...ice, generation: 1 };
+  peer.accept(next);
+  const replacement = current();
+  peer.accept(candidate);
+  expect(replacement.accept).toHaveBeenCalledExactlyOnceWith(next);
+  reject();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(original.accept).toHaveBeenCalledOnce();
+  expect(original.close).toHaveBeenCalledOnce();
+  expect(replacement.accept.mock.calls).toEqual([[next], [candidate]]);
+  expect(disconnected).not.toHaveBeenCalled();
+  peer.close();
+});
+
+it('bounds queued candidates per peer and drops pending work on close', async () => {
+  const { peer, current } = harness();
+  const adapter = current();
+  const ice = { kind: 'ice' as const, candidate: 'test', sdpMid: null, sdpMLineIndex: 0 };
+  for (let i = 0; i < 300; i++) peer.accept(ice);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(adapter.accept).toHaveBeenCalledTimes(256);
+  peer.accept(answer);
+  peer.accept(ice);
+  peer.close();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(adapter.accept).toHaveBeenCalledTimes(257);
+  expect(adapter.accept).toHaveBeenLastCalledWith(answer);
+});
+
 it('bounds a stalled negotiation and discards late signals from the replaced attempt', async () => {
   const { peer, current, createPeer, signal } = harness();
   const original = current();

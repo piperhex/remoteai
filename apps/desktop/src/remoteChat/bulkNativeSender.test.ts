@@ -58,6 +58,7 @@ it('sends directly from the native cipher to native RTC without returning record
   mocks.invoke.mockImplementationOnce(async (command, options) => {
     expect(command).toBe('codex_gui_file_bulk_sender_send');
     expect(commit).toHaveBeenCalledOnce();
+    expect(options.request.shared).toBe(false);
     expect(options.request.target).toEqual({ peer: 'native-peer', channel: 'file-channel' });
     return { usefulBytes: 100, wireBytes: 188 };
   });

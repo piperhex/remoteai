@@ -5,6 +5,8 @@ import { BulkSource } from './bulkSource';
 import { BulkCipher } from '../../../../shared/remote-chat/bulkCipher';
 import { BulkTransport } from '../../../../shared/remote-chat/bulkTransport';
 import { bulkCapability } from '../../../../shared/remote-chat/bulkControl';
+import { BULK_LIMITS } from '../../../../shared/remote-chat/bulkLimits';
+import { BULK_HEADER_BYTES, BULK_TAG_BYTES } from '../../../../shared/remote-chat/bulkProtocol';
 import { manifestHasher } from '../../../../shared/remote-chat/downloadManifest';
 import type { ChatLink } from '../../../../shared/remote-chat/link';
 import { bulkScheduler } from '../../../../shared/remote-chat/bulkScheduler';
@@ -22,7 +24,7 @@ vi.mock('../../../../shared/remote-chat/policy', () => ({
 const sources: BulkSource[] = [];
 afterEach(() => { sources.splice(0).forEach(source => source.close()); vi.clearAllMocks(); });
 
-function fixture() {
+function fixture(route: 'rtc' | 'native' = 'rtc') {
   const bytes = new Uint8Array(50_000).fill(59);
   const dimensions = { size: bytes.length, blockSize: 1024 * 1024, blockCount: 1 };
   const hash = sha256(bytes);
@@ -40,7 +42,7 @@ function fixture() {
   const transport = new BulkTransport();
   transport.attach({ readyState: 'open', bufferedAmount: 0, maxRecordBytes: 1024,
     send: record => { records.push(receiver.decrypt(record).bytes); }, close() {}, onMessage() {},
-    onLow: () => () => undefined, onClose() {} });
+    onLow: () => () => undefined, onClose() {} }, route);
   transport.setMode('direct');
   const link = { bulk: transport, connectionMode: 'direct', send: vi.fn(async () => undefined),
     createBulkCipher: () => new BulkCipher(root, { ...context, desktop: true }) };
@@ -49,6 +51,96 @@ function fixture() {
   return { source, link, transport, records, bytes, manifest, control, epoch, transferId,
     open: { action: 'open', transferId, epoch, id, path: 'direct', capability: bulkCapability('idb-atomic', 1024) } };
 }
+
+it.each(['before', 'after'])('pins the sender when RTC opens %s file negotiation on mesh', async when => {
+  const test = fixture('native');
+  const target = { peer: 'native-rtc', channel: 'file' };
+  const rtc = { readyState: 'open', bufferedAmount: 0, maxRecordBytes: 8192, nativeRtcHandle: target,
+    send: vi.fn(), close() {}, onMessage() {}, onLow: () => () => undefined, onClose() {} };
+  const ipc = nativeSenderFixture(() => test.bytes);
+  const overhead = BULK_HEADER_BYTES + BULK_TAG_BYTES;
+  const count = Math.ceil(test.bytes.length / (rtc.maxRecordBytes - overhead));
+  const direct = vi.fn((_target: typeof target) => ({
+    usefulBytes: test.bytes.length, wireBytes: test.bytes.length + count * overhead,
+  }));
+  mocks.invoke.mockImplementation((command, args) => command === 'codex_gui_file_bulk_sender_send'
+    ? direct(args.request.target) : ipc(command, args));
+  test.transport.share();
+  if (when === 'before') test.transport.attach(rtc);
+  const opened = await test.control({ ...test.open, capability: bulkCapability('synced-file') });
+  expect(opened.error).toBeUndefined();
+  if (when === 'after') test.transport.attach(rtc);
+  const request = { action: 'request', transferId: test.transferId, epoch: test.epoch,
+    manifestId: test.manifest.manifestId, requestId: crypto.randomUUID(), requestNumber: 1,
+    block: 0, granted: test.bytes.length };
+  expect((await test.control(request)).error).toBeUndefined();
+  if (when === 'before') {
+    await vi.waitFor(() => expect(direct).toHaveBeenCalledExactlyOnceWith(target));
+    expect(test.records).toHaveLength(0);
+  } else {
+    await vi.waitFor(() => expect(test.records.reduce((sum, bytes) => sum + bytes.length, 0)).toBe(test.bytes.length));
+    expect(direct).not.toHaveBeenCalled();
+  }
+  expect(opened.data).toMatchObject({ capability: { recordBytes: when === 'before' ? 8192 : 1024 } });
+  expect(rtc.send).not.toHaveBeenCalled();
+  expect(test.link.send).not.toHaveBeenCalled();
+});
+
+it.each(['complete', 'cancel'] as const)('finishes a native block before starting the next on %s', async action => {
+  const test = fixture('native');
+  test.transport.share();
+  test.transport.attach({ readyState: 'open', bufferedAmount: 0,
+    nativeRtcHandle: { peer: 'rtc', channel: 'file' }, send: vi.fn(), close() {}, onMessage() {},
+    onLow: () => () => undefined, onClose() {} });
+  const { blockBytes, recordBytes, sendBatchRecords } = BULK_LIMITS;
+  const payload = recordBytes - BULK_HEADER_BYTES - BULK_TAG_BYTES;
+  mocks.request.mockResolvedValue({ ...test.manifest, blockCount: 2, size: 2 * blockBytes });
+  let resume!: () => void;
+  const blocked = new Promise<void>(resolve => { resume = resolve; });
+  const batches: number[] = [];
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command !== 'codex_gui_file_bulk_sender_send') return;
+    expect(args.request.shared).toBe(true);
+    const { source, offset } = args.request.batch;
+    batches.push(source.block);
+    if (batches.length === 1) await blocked;
+    const usefulBytes = Math.min(blockBytes - offset, payload * sendBatchRecords);
+    return { usefulBytes, wireBytes: usefulBytes + Math.ceil(usefulBytes / payload) * (recordBytes - payload) };
+  });
+  const opened = await test.control({ ...test.open, capability: bulkCapability('synced-file') });
+  expect(opened.error).toBeUndefined();
+  for (const block of [0, 1]) {
+    const response = await test.control({ action: 'request', transferId: test.transferId, epoch: test.epoch,
+      manifestId: test.manifest.manifestId, requestId: crypto.randomUUID(), requestNumber: block + 1,
+      block, granted: (block + 1) * blockBytes });
+    expect(response.error).toBeUndefined();
+  }
+  await vi.waitFor(() => expect(batches).toEqual([0]));
+  if (action === 'cancel') await test.control({ action: 'cancel', transferId: test.transferId, epoch: test.epoch });
+  resume();
+  await vi.waitFor(() => expect(bulkScheduler.usage.memoryBytes).toBe(0));
+  expect(batches).toEqual(action === 'cancel' ? [0] : [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]);
+});
+
+it('fences a retired Rust RTC sender even when the shared mesh remains available', async () => {
+  const test = fixture('native');
+  test.transport.share();
+  const attach = (peer: string) => test.transport.attach({ readyState: 'open', bufferedAmount: 0,
+    nativeRtcHandle: { peer, channel: 'file' }, send: vi.fn(), close() {}, onMessage() {},
+    onLow: () => () => undefined, onClose() {} });
+  attach('original');
+  expect((await test.control(test.open)).error).toBeUndefined();
+  attach('replacement');
+  await test.control({ action: 'request', transferId: test.transferId, epoch: test.epoch,
+    manifestId: test.manifest.manifestId, requestId: crypto.randomUUID(), requestNumber: 1,
+    block: 0, granted: test.bytes.length });
+  await vi.waitFor(() => expect(test.link.send).toHaveBeenCalledWith(expect.objectContaining({
+    kind: 'event', event: expect.objectContaining({ params: expect.objectContaining({ code: 'PATH_UNAVAILABLE' }) }),
+  })));
+  expect(test.transport.path).toBe('direct');
+  expect(test.records).toHaveLength(0);
+  expect(mocks.invoke.mock.calls.map(([command]) => command)).toEqual(['codex_gui_file_bulk_sender_open']);
+});
 
 it.each(['shared', 'legacy'])('reads verified IPC blocks once at the negotiated %s record size', async mode => {
   const test = fixture();

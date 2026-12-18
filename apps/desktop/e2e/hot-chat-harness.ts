@@ -106,13 +106,14 @@ async function receive(frame: Record<string, unknown>) {
   if (frame.type === 'peer-open') {
     resume = { sessionId: String(frame.sessionId), resumeToken: String(frame.resumeToken) };
     link = new ChatLink({ ...resume, desktop: true, secret: keys.secret, publicKey: String(frame.publicKey),
-      binaryBulk: query.has('mapping'),
+      startOnRelay: true, binaryBulk: query.has('mapping'),
       createPacketCompression: createBrowserPacketCompression,
       transportVersion: 2, iceServers: [], createPeer, signal: send, relayBuffered: () => socket?.bufferedAmount ?? 0,
       reconnectRelay: reconnect, mode, error: (message) => errors.push(message), message: respond,
     });
     if (mapping) mappedRequest = (await mapping).mappingHost(link);
     send({ type: 'signal', sessionId: resume.sessionId, payload: { kind: 'key', key: keys.publicKey } });
+    link.enableRelay();
   }
   if (frame.type === 'signal') await link?.acceptSignal(frame.payload as Signal);
   if (frame.type === 'relay') link?.receive(String(frame.payload));
