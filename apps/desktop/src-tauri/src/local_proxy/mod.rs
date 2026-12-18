@@ -40,6 +40,7 @@ pub(crate) mod gui_speed;
 pub(crate) mod gui_system_prompts;
 pub(crate) mod history_persistence;
 mod history_writer;
+mod http_clients;
 mod inline_reasoning;
 pub(crate) mod lan_keys;
 mod lan_usage_capture;

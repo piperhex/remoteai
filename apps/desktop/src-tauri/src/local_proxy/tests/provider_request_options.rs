@@ -1,4 +1,30 @@
 #[test]
+fn consecutive_provider_posts_share_a_socket_but_keep_credentials_and_bodies_separate() {
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let mut provider = openai_provider(format!("http://{}", server.server_addr()));
+    let worker = thread::spawn(move || {
+        let mut peers = Vec::new();
+        for (index, expected) in [Some("Bearer first"), None, Some("Bearer last")].into_iter().enumerate() {
+            let mut request = server.recv_timeout(Duration::from_secs(5)).unwrap().unwrap();
+            peers.push(*request.remote_addr().unwrap());
+            let captured = capture_chat_headers(&mut request);
+            assert_eq!(captured.authorization.as_deref(), expected);
+            assert_eq!(captured.body["input"], index.to_string());
+            request.respond(Response::from_string(index.to_string())).unwrap();
+        }
+        peers
+    });
+    for (index, key) in ["first", "", "last"].into_iter().enumerate() {
+        provider.api_key = key.to_string();
+        let body = serde_json::to_vec(&json!({"input": index.to_string()})).unwrap();
+        let payload = forward_provider_request(&Method::Post, "/v1/responses", &[], body, &provider).unwrap();
+        assert_eq!(read_upstream_payload(payload), index.to_string().as_bytes());
+    }
+    let peers = worker.join().unwrap();
+    assert_eq!(peers, [peers[0]; 3]);
+}
+
+#[test]
 fn full_endpoint_and_native_messages_never_attempt_other_protocols() {
     for format in [ProviderApiFormat::OpenaiChat, ProviderApiFormat::AnthropicMessages] {
         let mut provider = fallback_test_provider();

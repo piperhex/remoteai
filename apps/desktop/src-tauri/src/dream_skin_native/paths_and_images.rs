@@ -145,31 +145,54 @@ fn ensure_directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+// Windows can deny replacement while a reader still has the destination open.
+// Keep serialization, parsing and image I/O outside this short critical section.
+#[cfg(windows)]
+static JSON_PUBLISH_LOCK: std::sync::RwLock<()> = std::sync::RwLock::new(());
+
+fn read_json_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    #[cfg(windows)]
+    let _reader = JSON_PUBLISH_LOCK
+        .read()
+        .unwrap_or_else(|error| error.into_inner());
+    fs::read(path)
+}
+
 fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+    use std::io::Write;
+
     let parent = path
         .parent()
         .ok_or_else(|| format!("Path has no parent: {}", path.display()))?;
     ensure_directory(parent)?;
     ensure_no_reparse_points(path)?;
-    let temporary = parent.join(format!(".dream-tmp-{}.json", Uuid::new_v4().simple()));
     let bytes = serde_json::to_vec_pretty(value)
         .map_err(|error| format!("Failed to serialize {}: {error}", path.display()))?;
-    fs::write(&temporary, bytes)
-        .map_err(|error| format!("Failed to write {}: {error}", temporary.display()))?;
-    if path.exists() {
-        fs::remove_file(path)
-            .map_err(|error| format!("Failed to replace {}: {error}", path.display()))?;
-    }
-    fs::rename(&temporary, path)
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)
+        .map_err(|error| format!("Failed to stage {}: {error}", path.display()))?;
+    temporary
+        .write_all(&bytes)
+        .map_err(|error| format!("Failed to write {}: {error}", path.display()))?;
+    let temporary = temporary.into_temp_path();
+    // Readers must see either complete snapshot, including while a launch changes state.
+    #[cfg(windows)]
+    let _writer = JSON_PUBLISH_LOCK
+        .write()
+        .unwrap_or_else(|error| error.into_inner());
+    crate::storage::replace_file(&temporary, path)
         .map_err(|error| format!("Failed to publish {}: {error}", path.display()))
 }
 
+fn read_session_file(path: &Path) -> Option<NativeSessionState> {
+    serde_json::from_slice(&read_json_bytes(path).ok()?).ok()
+}
+
+fn try_read_session() -> Option<NativeSessionState> {
+    read_session_file(&session_path().ok()?)
+}
+
 fn read_session() -> NativeSessionState {
-    session_path()
-        .ok()
-        .and_then(|path| fs::read(path).ok())
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    try_read_session().unwrap_or_default()
 }
 
 fn write_session(state: &NativeSessionState) -> Result<(), String> {
