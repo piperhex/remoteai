@@ -1,4 +1,5 @@
 import React from 'react';
+import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { Excalidraw, MainMenu, hashElementsVersion, serializeAsJSON } from '../upstream/packages/excalidraw/index.tsx';
 
@@ -45,9 +46,11 @@ function observeViewport(api) {
     const offset = width ? (next - width) / 2 : 0;
     width = next;
     if (!offset) return api.refresh();
-    // Keep the same scene point centered while the file list opens or closes.
-    const { scrollX, zoom } = api.getAppState();
-    api.updateScene({ appState: { scrollX: scrollX + offset / zoom.value } });
+    // Commit the centered viewport before the next resize. Keep the visibility flag until
+    // Excalidraw checks this viewport, discarding stale results measured at the old scroll offset.
+    const { scrollX, zoom, scrolledOutside } = api.getAppState();
+    const appState = { width, scrollX: scrollX + offset / zoom.value, scrolledOutside };
+    flushSync(() => api.updateScene({ appState }));
   }).observe(host);
 }
 

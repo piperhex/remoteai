@@ -55,6 +55,35 @@ async function start(page: Page, kind: Kind, options: Options) {
   }
 }
 
+// Compare both edges of the drawn rectangle relative to the viewport center, including after a rapid resize.
+function drawingEdges(page: Page) {
+  return boards.editor(page).locator('canvas.static').evaluate((canvas: HTMLCanvasElement) => {
+    const { width, height, clientWidth } = canvas;
+    const pixels = canvas.getContext('2d')!.getImageData(0, 0, width, height).data;
+    let left = width;
+    let right = -1;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (Math.abs(pixels[i] - pixels[0]) < 32 && Math.abs(pixels[i + 3] - pixels[3]) < 32) continue;
+      const x = i / 4 % width;
+      left = Math.min(x, left);
+      right = Math.max(x, right);
+    }
+    return [left, right].map(x => (x / width - 0.5) * clientWidth);
+  });
+}
+
+async function trackDrawing(page: Page) {
+  const edges = await drawingEdges(page);
+  expect(edges[1] - edges[0]).toBeGreaterThan(60);
+  return async () => {
+    await expect.poll(async () => {
+      const current = await drawingEdges(page);
+      return Math.max(...current.map((x, i) => Math.abs(x - edges[i])));
+    }).toBeLessThan(3);
+    await expect(boards.editor(page).locator('.scroll-back-to-content')).toBeHidden();
+  };
+}
+
 async function prepareDraft(page: Page, kind: Kind) {
   if (kind === 'workbooks') {
     const formula = books.formula(page);
@@ -91,7 +120,9 @@ async function prepareDraft(page: Page, kind: Kind) {
       expect(await body.evaluate(() => window.getSelection()?.toString())).toBe('确');
     };
   }
+  const verifyDrawing = await trackDrawing(page);
   return async () => {
+    await verifyDrawing();
     await expect(boards.title(page)).toHaveValue(files.boards.name);
     await expect.poll(() => boards.elements(page, files.boards.name)).toEqual(['rectangle']);
   };
@@ -233,6 +264,7 @@ for (const kind of ['notes', 'workbooks', 'mind-map', 'boards'] as const) {
 
   test(kind + ' restores phone Back and desktop navigation across resizes', async ({ page }) => {
     await start(page, kind, { mode: 'web', dark: false });
+    const verifyDrawing = kind === 'boards' ? await trackDrawing(page) : undefined;
     const button = await navigationButton(page);
     await checkState(page, button, true);
     await button.click();
@@ -243,11 +275,13 @@ for (const kind of ['notes', 'workbooks', 'mind-map', 'boards'] as const) {
     await expect(panel(page)).toBeHidden();
     if (kind === 'notes') await expect(notes.body(page)).toContainText('确认展台');
     if (kind === 'boards') await checkBoardSize(page);
+    await verifyDrawing?.();
     await capture(page, kind + '-phone-light-14-resize');
     await page.setViewportSize({ width: 861, height: 820 });
     await checkState(page, button, true);
     await expect(node(page, files[kind].name)).toHaveAttribute('aria-selected', 'true');
     if (kind === 'notes') await expect(notes.body(page)).toContainText('确认展台');
+    await verifyDrawing?.();
     await capture(page, kind + '-web-light-14-narrow');
     await button.click();
     await checkState(page, button, false);
@@ -274,6 +308,63 @@ for (const kind of ['workbooks', 'mind-map'] as const) {
     await expect(menu).toHaveCount(0);
   });
 }
+
+async function panDrawing(page: Page, distance: number) {
+  const canvas = boards.editor(page).locator('canvas.interactive');
+  const before = await drawingEdges(page);
+  const box = (await canvas.boundingBox())!;
+  const x = box.x + box.width * 0.35;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(x + distance, y, { steps: 8 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(async () => (await drawingEdges(page))[0] - before[0]).toBeGreaterThan(distance - 4);
+}
+
+test('a board only offers to recenter when the sidebar puts the drawing out of view', async ({ page }) => {
+  await start(page, 'boards', { mode: 'web', dark: false });
+  const button = await navigationButton(page);
+  const recenter = boards.editor(page).locator('.scroll-back-to-content');
+  await button.click();
+  const wide = await checkState(page, button, false);
+  const [left] = await drawingEdges(page);
+  // Leave a strip in view that only fits while the list is hidden.
+  await panDrawing(page, Math.round(wide.width / 2 - left - 70));
+  await expect(recenter).toBeHidden();
+  await button.click();
+  await checkState(page, button, true);
+  await expect(recenter).toBeVisible();
+  await recenter.click();
+  await expect(recenter).toBeHidden();
+  await expect.poll(async () => {
+    const [left, right] = await drawingEdges(page);
+    return left < 0 && right > 0 && Math.abs(left + right) < 5;
+  }).toBe(true);
+});
+
+test('rapid toggles keep a zoomed and panned drawing in place', async ({ page }) => {
+  await start(page, 'boards', { mode: 'web', dark: false });
+  const button = await navigationButton(page);
+  const board = boards.editor(page);
+  await board.locator('.zoom-in-button').click();
+  await expect(board.locator('.reset-zoom-button')).toHaveText('110%');
+  await panDrawing(page, 64);
+  const verifyDrawing = await trackDrawing(page);
+  // Resize on consecutive frames, without waiting for the embedded editor between clicks.
+  await button.evaluate(async element => {
+    for (let i = 0; i < 15; i++) {
+      await new Promise(requestAnimationFrame);
+      (element as HTMLButtonElement).click();
+    }
+  });
+  await checkState(page, button, false);
+  await verifyDrawing();
+  await button.click();
+  await checkState(page, button, true);
+  await verifyDrawing();
+  await expect(board.locator('.reset-zoom-button')).toHaveText('110%');
+});
 
 test('toggling a board preserves the drawing and its undo history', async ({ page }) => {
   await start(page, 'boards', { mode: 'web', dark: false });
