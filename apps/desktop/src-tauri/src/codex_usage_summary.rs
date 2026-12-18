@@ -4,7 +4,9 @@ use chrono::{Local, TimeZone};
 use serde::Serialize;
 
 use crate::{
+    codex_gui::account_selection::{self, GuiAccountSelection},
     codex_usage_cost_rates as rates,
+    local_proxy::ConcurrentUsage,
     models::{ManagerStateFile, ProviderProfile, TokenUsageEntry, UsageSummary},
     storage::Paths,
 };
@@ -23,6 +25,8 @@ struct CostContext<'a> {
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CodexUsageSummary {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    concurrent: Option<ConcurrentUsage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     language: Option<String>,
     enabled: bool,
@@ -44,6 +48,7 @@ pub(crate) fn load(
 ) -> Result<CodexUsageSummary, String> {
     if !settings.codex_usage_summary_enabled || !crate::local_proxy::is_running() {
         return Ok(CodexUsageSummary {
+            concurrent: None,
             language: settings.language.clone(),
             enabled: false,
             total_tokens: 0,
@@ -58,30 +63,43 @@ pub(crate) fn load(
     }
     let paths = crate::storage::resolve_paths(app)?;
     let state = crate::storage::read_state(&paths);
-    let mut summary = load_for_selection(app, &paths, &state)?;
+    let mut summary = load_for_selection(app, &paths, &state, None)?;
     summary.language = settings.language.clone();
     Ok(summary)
 }
 
 /// Shares the desktop summary's accounting with the GUI without depending on the official app's overlay setting.
-pub(crate) fn load_for_gui(app: &tauri::AppHandle) -> Result<CodexUsageSummary, String> {
+pub(crate) fn load_for_gui(
+    app: &tauri::AppHandle,
+    thread_id: Option<&str>,
+) -> Result<CodexUsageSummary, String> {
     let paths = crate::storage::resolve_paths(app)?;
     let mut state = crate::storage::read_state(&paths);
-    crate::codex_gui::account_selection::read(app)
-        .map_err(|error| error.to_string())?
+    let seed = account_selection::snapshot(app).map_err(|error| error.to_string())?;
+    let concurrent = crate::local_proxy::concurrent_usage(app, &seed, thread_id)?;
+    let selection = concurrent.as_ref().map(|value| &value.selection);
+    selection
+        .unwrap_or(&seed.selection)
         .apply_to_summary(&mut state);
-    load_for_selection(app, &paths, &state)
+    // Clients without a conversation still receive their existing daily totals.
+    let mut summary = load_for_selection(app, &paths, &state, thread_id.and(selection))?;
+    summary.concurrent = concurrent;
+    Ok(summary)
 }
 
 fn load_for_selection(
     app: &tauri::AppHandle,
     paths: &Paths,
     state: &ManagerStateFile,
+    scope: Option<&GuiAccountSelection>,
 ) -> Result<CodexUsageSummary, String> {
     quota_refresh::schedule(app, paths, state);
     let primary_remaining = displayed_primary_remaining(paths, state);
-    let entries =
+    let mut entries =
         crate::local_proxy::load_token_usage_summary_entries(app, local_day_start_timestamp()?)?;
+    if let Some(selection) = scope {
+        entries.retain(|entry| matches_selection(entry, selection));
+    }
     let profiles = crate::providers::list_provider_profiles(paths)?;
     let rates = rates::load(paths)?;
     let costs = CostContext {
@@ -100,6 +118,14 @@ fn load_for_selection(
         summary.estimated_quota = crate::cloud::cached_official_quota(app, &ids);
     }
     Ok(summary)
+}
+
+fn matches_selection(entry: &TokenUsageEntry, selection: &GuiAccountSelection) -> bool {
+    match selection {
+        GuiAccountSelection::Account(id) => entry.account_id.as_ref() == Some(id),
+        GuiAccountSelection::Provider(id) => entry.provider_id.as_ref() == Some(id),
+        _ => false,
+    }
 }
 
 fn displayed_primary_remaining(paths: &Paths, state: &ManagerStateFile) -> Option<(f64, bool)> {
@@ -157,6 +183,7 @@ fn summarize(
     costs: &CostContext<'_>,
 ) -> CodexUsageSummary {
     CodexUsageSummary {
+        concurrent: None,
         language: None,
         enabled: true,
         total_tokens: entries
@@ -244,6 +271,23 @@ mod tests {
             total_tokens: Some(1_100_000),
             model_context_window: None,
         }
+    }
+
+    #[test]
+    fn concurrent_usage_scopes_daily_totals_by_kind_and_id() {
+        let mut first = usage_entry("gpt-5");
+        first.account_id = Some("one".into());
+        let mut second = usage_entry("gpt-5");
+        second.account_id = Some("two".into());
+        let mut fallback = usage_entry("gpt-5");
+        fallback.provider_id = Some("one".into());
+        let account = GuiAccountSelection::Account("one".into());
+        let provider = GuiAccountSelection::Provider("one".into());
+        assert!(matches_selection(&first, &account));
+        assert!(!matches_selection(&second, &account));
+        assert!(!matches_selection(&first, &provider));
+        assert!(!matches_selection(&fallback, &account));
+        assert!(matches_selection(&fallback, &provider));
     }
 
     #[test]

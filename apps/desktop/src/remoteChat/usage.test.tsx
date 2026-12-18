@@ -14,8 +14,8 @@ const usage = { totalTokens: 50290000, estimatedCostUsd: 74.32, primaryRemaining
   primaryRemainingAggregated: false, providerEstimatedCost: null };
 let root: Root;
 let result: ReturnType<typeof useChatUsage>;
-function Probe({ read, active = true }: { read: ReadUsage; active?: boolean }) {
-  result = useChatUsage(read, active); return <button>聊天设置</button>;
+function Probe({ read, active = true, threadId }: { read: ReadUsage; active?: boolean; threadId?: string }) {
+  result = useChatUsage(read, active, threadId); return <button>聊天设置</button>;
 }
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -52,8 +52,9 @@ it('reads the same desktop summary through the mobile controller and host', asyn
   const snapshot = { ...usage, accountCredits: { hasCredits: true, unlimited: false, balance: '62500.125' } };
   vi.mocked(invoke).mockResolvedValue(snapshot);
   const host = new ChatOperations();
+  let sequence = 0;
   const request = vi.fn(async (method: 'request' | 'connect' | 'respond', body?: unknown) => {
-    const response = await host.execute({ kind: 'request', id: 'usage:1', method, body });
+    const response = await host.execute({ kind: 'request', id: `usage:${++sequence}`, method, body });
     if (response.error) throw new Error(response.error);
     return response.data;
   });
@@ -64,6 +65,31 @@ it('reads the same desktop summary through the mobile controller and host', asyn
   expect(await controller.readUsage()).toEqual(snapshot);
   expect(request).toHaveBeenCalledWith('request', { operation: 'usageSummary' });
   expect(invoke).toHaveBeenCalledWith('codex_gui_usage_summary');
+  expect(await controller.readUsage('selected-chat')).toEqual(snapshot);
+  expect(request).toHaveBeenLastCalledWith('request', { operation: 'usageSummary', threadId: 'selected-chat' });
+  expect(invoke).toHaveBeenLastCalledWith('codex_gui_usage_summary', { threadId: 'selected-chat' });
+});
+
+it('keeps the pool while switching, drops stale usage and coalesces rapid conversation changes', async () => {
+  const routed = (id: string) => ({ ...usage, concurrent: { selection: { kind: 'account', id },
+    disabledAccountIds: ['off'], fallbackProviderId: 'backup' } });
+  const previous = deferred<unknown>();
+  const read = vi.fn<ReadUsage>().mockResolvedValueOnce(routed('first'))
+    .mockReturnValueOnce(previous.promise).mockResolvedValue(routed('last'));
+  const select = (threadId: string) => act(async () => root.render(<Probe read={read} threadId={threadId} />));
+  await select('one');
+  expect(result.concurrent?.selection).toEqual({ kind: 'account', id: 'first' });
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await select('two'); await select('three');
+  expect(result.usage).toBeNull();
+  expect(result.concurrent).toEqual({ ...routed('first').concurrent, selection: { kind: 'none' } });
+  await act(async () => previous.resolve(routed('old')));
+  expect(read.mock.calls).toEqual([['one'], ['one'], ['three']]);
+  expect(result.concurrent?.selection).toEqual({ kind: 'account', id: 'last' });
+  read.mockResolvedValue(usage);
+  await act(async () => result.refresh());
+  expect(result.concurrent).toBeUndefined();
+  expect(result.usage).toEqual(usage);
 });
 
 it('skips overlapping refreshes and keeps the UI interactive while usage is pending', async () => {

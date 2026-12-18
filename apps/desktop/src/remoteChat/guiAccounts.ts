@@ -43,7 +43,7 @@ export async function readGuiAccounts(): Promise<GuiAccountsSnapshot> {
         kind: 'account' as const, id: account.id, name: account.email,
         detail: accountDetail(account), searchDetail: account.note,
         available: accountSource(account) === 'claudeCode' || account.localProxyCompatible,
-        ...(accountSource(account) === 'claudeCode' ? { accountSource: 'claudeCode', active: account.active } : {}),
+        ...(accountSource(account) !== 'codex' ? { accountSource: accountSource(account), active: account.active } : {}),
         plan: accountPlan(account), primaryRemainingPercent: account.usage?.primary?.remainingPercent ?? null,
         secondaryRemainingPercent: account.usage?.secondary?.remainingPercent ?? null,
       })),

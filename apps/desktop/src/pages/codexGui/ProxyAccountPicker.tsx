@@ -1,5 +1,6 @@
 import { uiText } from "../../../../../shared/localization/uiText";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { DesktopUsageContext } from '../../../../../shared/chat/DesktopUsageContext';
 import { Settings } from "lucide-react";
 import { message } from 'antd';
 import { accountSource, accountSourceLabel } from '../../../../../shared/accounts/source';
@@ -42,7 +43,8 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
   const [error, setError] = useState("");
   const switching = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const selection = guiAccountSelectionForEngine(proxySelection(props), props.accounts, cli?.state.engine);
+  const { concurrent, refresh } = useContext(DesktopUsageContext);
+  const selection = concurrent?.selection ?? guiAccountSelectionForEngine(proxySelection(props), props.accounts, cli?.state.engine);
   const selected = (kind: 'account' | 'provider' | 'aggregate', id: string) =>
     isGuiAccountSelected({ kind, id }, selection);
   const provider = props.providers.find(entry => selected('provider', entry.id));
@@ -51,11 +53,12 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
   const thirdParty = Boolean(provider || aggregate);
   const email = account?.email && (props.privacyMode ? maskAccountEmail(account.email) : account.email);
   const providerName = provider && antigravityDisplayName(provider.id, provider.name, props.privacyMode);
-  const name = aggregate?.name || providerName || email || uiText("client.conversation.chooseGuiAccount");
+  const name = aggregate?.name || providerName || email || uiText(concurrent
+    ? "client.workspaceSettings.concurrentAssignment" : "client.conversation.chooseGuiAccount");
   const disabled = props.busy || props.loading || saving;
   // `official` describes account-pool provenance, not whether the account can use the official API.
   const accounts = props.accounts.map((entry) => ({
-    kind: "account" as const, id: entry.id, name: entry.email,
+    kind: "account" as const, id: entry.id, name: entry.email, accountSource: accountSource(entry),
     detail: accountSource(entry) === 'claudeCode' ? `${accountSourceLabel(entry)} · ${entry.plan}` : entry.plan,
     accountDetails: accountSource(entry) === 'claudeCode' ? undefined : { plan: entry.plan,
       primaryRemainingPercent: entry.usage?.primary?.remainingPercent,
@@ -116,7 +119,7 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
     {noticeContext}
     {settingsOpen && props.active && <GuiAutoSwitchSettingsDialog
       accounts={props.accounts.filter(account => accountSource(account) === 'codex')} providers={props.providers}
-      privacyMode={props.privacyMode} onClose={() => { setSettingsOpen(false); trigger.current?.focus(); }} />}
+      privacyMode={props.privacyMode} onClose={() => { setSettingsOpen(false); refresh?.(); trigger.current?.focus(); }} />}
   </>;
 }
 

@@ -95,7 +95,7 @@ export function CodexGuiPage(props: CodexGuiPageProps) {
 }
 
 function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowControls, plugins, hostPicker, notificationTarget, syncComputers,
-  focused, onToggleFocus, accountRequired = false }: CodexGuiPageProps & GuiFocusMode) {
+  focused, onToggleFocus, accountRequired: missingAccount = false }: CodexGuiPageProps & GuiFocusMode) {
   const language = useGuiLanguage();
   const cli = useCliGui()!;
   const diffText = useCallback((source: string, values?: Record<string, string | number>) =>
@@ -107,7 +107,8 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
   const hub = useLocalAgentHub(state, controller);
   const external = hub.external && view === "conversation";
   const conversationActive = visible && view === "conversation";
-  const { usage } = useUsageStatus(visible);
+  const { usage, concurrent, refresh } = useUsageStatus(visible, hub.external ? undefined : hub.codexId);
+  const accountRequired = missingAccount && !concurrent;
   useConversationReadState(conversationActive && !!hub.codexId, controller);
   const openTaskConversation = (threadId: string) => {
     cli?.controller.showCodex();
@@ -152,7 +153,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
   return <ImageLoaderContext.Provider value={hub.image}>
     <ToolDetailsContext.Provider value={{ load: hub.toolDetails,
       active: conversationActive && hub.view.connection === 'ready' }}>
-    <DesktopUsageContext.Provider value={{ usage, visible }}>
+    <DesktopUsageContext.Provider value={{ usage, visible, refresh, concurrent: hub.external ? undefined : concurrent }}>
     <ImageAiContext.Provider value={{ enabled: conversationActive && canQuote && !state.workspaceBusy,
     send: async (text, source) => {
       const image = await prepareImageEdit(source);

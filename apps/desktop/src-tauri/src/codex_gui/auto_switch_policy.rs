@@ -5,7 +5,7 @@ use std::{
 
 use crate::models::AccountSummary;
 
-use super::auto_switch_settings::GuiAutoSwitchSettings;
+use super::{account_selection::GuiAccountSelection, auto_switch_settings::GuiAutoSwitchSettings};
 
 const BINDING_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 const MAX_BINDINGS: usize = 2_048;
@@ -101,7 +101,7 @@ pub(crate) fn current_requires_switch(
 
 #[derive(Debug)]
 struct SessionBinding {
-    account_id: String,
+    selection: GuiAccountSelection,
     last_used: Instant,
 }
 
@@ -112,6 +112,27 @@ pub(crate) struct GuiAccountScheduler {
 }
 
 impl GuiAccountScheduler {
+    /// A status read must never reserve an account or prolong an idle assignment.
+    pub(crate) fn selection(&self, session: &str, now: Instant) -> Option<&GuiAccountSelection> {
+        self.bindings
+            .get(session)
+            .filter(|binding| {
+                now.saturating_duration_since(binding.last_used) < BINDING_IDLE_TIMEOUT
+            })
+            .map(|binding| &binding.selection)
+    }
+
+    pub(crate) fn bind(&mut self, session: &str, selection: GuiAccountSelection, now: Instant) {
+        self.make_room();
+        self.bindings.insert(
+            session.to_owned(),
+            SessionBinding {
+                selection,
+                last_used: now,
+            },
+        );
+    }
+
     pub(crate) fn assign(
         &mut self,
         session: Option<&str>,
@@ -122,31 +143,30 @@ impl GuiAccountScheduler {
         let Some(session) = session.filter(|session| !session.trim().is_empty()) else {
             return candidates.first().map(|candidate| candidate.id.clone());
         };
-        if let Some(binding) = self.bindings.get_mut(session).filter(|binding| {
-            candidates
-                .iter()
-                .any(|candidate| candidate.id == binding.account_id)
-        }) {
-            binding.last_used = now;
-            return Some(binding.account_id.clone());
+        if let Some(SessionBinding {
+            selection: GuiAccountSelection::Account(id),
+            last_used,
+        }) = self.bindings.get_mut(session)
+        {
+            if candidates.iter().any(|candidate| candidate.id == *id) {
+                *last_used = now;
+                return Some(id.clone());
+            }
         }
         // Request-local exclusions cannot invalidate another conversation's binding.
         self.bindings.remove(session);
         let account_id = self.least_assigned(candidates)?;
-        self.make_room();
-        self.bindings.insert(
-            session.to_owned(),
-            SessionBinding {
-                account_id: account_id.clone(),
-                last_used: now,
-            },
+        self.bind(
+            session,
+            GuiAccountSelection::Account(account_id.clone()),
+            now,
         );
         Some(account_id)
     }
 
     pub(crate) fn invalidate_account(&mut self, account_id: &str) {
         self.bindings
-            .retain(|_, binding| binding.account_id != account_id);
+            .retain(|_, binding| !matches!(&binding.selection, GuiAccountSelection::Account(id) if id == account_id));
     }
 
     fn expire_idle_bindings(&mut self, now: Instant) {
@@ -162,7 +182,9 @@ impl GuiAccountScheduler {
             .min()?;
         let mut counts = HashMap::<&str, usize>::new();
         for binding in self.bindings.values() {
-            *counts.entry(binding.account_id.as_str()).or_default() += 1;
+            if let GuiAccountSelection::Account(id) = &binding.selection {
+                *counts.entry(id.as_str()).or_default() += 1;
+            }
         }
         candidates
             .iter()

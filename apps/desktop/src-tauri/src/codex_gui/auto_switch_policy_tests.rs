@@ -324,7 +324,10 @@ fn scheduler_request_exclusions_preserve_other_conversations() {
         Some("b")
     );
     assert_eq!(scheduler.bindings.len(), 2);
-    assert_eq!(scheduler.bindings["healthy"].account_id, "a");
+    assert_eq!(
+        scheduler.bindings["healthy"].selection,
+        GuiAccountSelection::Account("a".into())
+    );
     assert_eq!(
         scheduler
             .assign(Some("healthy"), &pool(&["b", "a"]), now)
@@ -337,8 +340,14 @@ fn scheduler_request_exclusions_preserve_other_conversations() {
             .as_deref(),
         Some("a")
     );
-    assert_eq!(scheduler.bindings["healthy"].account_id, "a");
-    assert_eq!(scheduler.bindings["retrying"].account_id, "a");
+    assert_eq!(
+        scheduler.bindings["healthy"].selection,
+        GuiAccountSelection::Account("a".into())
+    );
+    assert_eq!(
+        scheduler.bindings["retrying"].selection,
+        GuiAccountSelection::Account("a".into())
+    );
 }
 
 #[test]
@@ -350,7 +359,10 @@ fn scheduler_empty_candidate_request_removes_only_its_own_binding() {
     assert!(scheduler.assign(Some("retrying"), &[], now).is_none());
     assert!(!scheduler.bindings.contains_key("retrying"));
     assert_eq!(scheduler.bindings.len(), 1);
-    assert_eq!(scheduler.bindings["healthy"].account_id, "a");
+    assert_eq!(
+        scheduler.bindings["healthy"].selection,
+        GuiAccountSelection::Account("a".into())
+    );
     assert!(scheduler.assign(None, &[], now).is_none());
     assert_eq!(scheduler.bindings.len(), 1);
     assert_eq!(
@@ -396,7 +408,7 @@ fn scheduler_caps_bindings_and_evicts_the_oldest_conversation() {
         scheduler.bindings.insert(
             format!("session-{index:04}"),
             SessionBinding {
-                account_id: "a".into(),
+                selection: GuiAccountSelection::Account("a".into()),
                 last_used: now + Duration::from_millis(index as u64),
             },
         );

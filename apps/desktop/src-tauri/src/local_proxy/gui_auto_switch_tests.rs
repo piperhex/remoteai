@@ -279,10 +279,57 @@ fn concurrent_sessions_use_gui_candidates_and_keep_selection_seed_and_shared_sta
     assert_eq!(first.selection, account("gui-pool-one"));
     assert_eq!(second.selection, account("gui-pool-two"));
     assert_eq!(sticky.selection, first.selection);
+    let read = |session| {
+        concurrent_usage(fixture.app.handle(), &route.seed, session)
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(read(Some("first")).selection, first.selection);
+    assert_eq!(read(Some("second")).selection, second.selection);
+    assert_eq!(read(None).selection, route.seed.selection);
+    assert_eq!(read(Some("unassigned")).selection, route.seed.selection);
     assert_eq!(first.seed.selection, route.seed.selection);
     assert_eq!(second.seed.revision, route.seed.revision);
     assert_eq!(fixture.route().seed.revision, route.seed.revision);
     fixture.assert_selection("gui-a");
+    fixture.assert_shared_unchanged();
+}
+
+#[test]
+fn concurrent_usage_tracks_provider_recovery_and_does_not_reuse_stale_assignments() {
+    let fixture = Fixture::new(GuiAutoSwitchMode::Concurrent);
+    fixture.add_backup();
+    let app = fixture.app.handle();
+    let read = || {
+        concurrent_usage(app, &fixture.route().seed, Some("chat"))
+            .unwrap()
+            .unwrap()
+    };
+    let fallback = prepare(app, Some("chat")).unwrap();
+    assert_eq!(read().selection, fallback.selection);
+    assert_eq!(read().fallback_provider_id.as_deref(), Some("gui-backup"));
+    let recovered = fixture
+        .commit(fixture.route(), &[candidate("gui-b")], Some("chat"))
+        .unwrap();
+    assert_eq!(read().selection, recovered.selection);
+    fixture.configure(GuiAutoSwitchSettings {
+        mode: GuiAutoSwitchMode::Concurrent,
+        enabled: true,
+        accounts: vec![settings::GuiAutoSwitchAccount {
+            account_id: "gui-b".into(),
+            enabled: false,
+            ..Default::default()
+        }],
+        ..Default::default()
+    });
+    assert_eq!(read().disabled_account_ids, ["gui-b"]);
+    assert_eq!(read().selection, account("gui-a"));
+    fixture.select("manual");
+    assert_eq!(read().selection, account("manual"));
+    fixture.configure(GuiAutoSwitchSettings::default());
+    assert!(concurrent_usage(app, &fixture.route().seed, Some("chat"))
+        .unwrap()
+        .is_none());
     fixture.assert_shared_unchanged();
 }
 

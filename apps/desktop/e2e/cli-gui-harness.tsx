@@ -2,6 +2,9 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, ConfigProvider, theme } from 'antd';
 import { CodexGuiPage } from '../src/pages/CodexGuiPage';
+import { ProxyAccountPicker } from '../src/pages/codexGui/ProxyAccountPicker';
+import { accountThreads, poolAccounts, poolProviders, poolSettings, poolSnapshot, poolUsage } from './concurrent-accounts-fixture';
+import { RemoteGuiSettingsDialog } from '../src/pages/codexGui/remote/RemoteGuiSettingsDialog';
 import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
 import { RemoteGuiSidebar } from '../src/pages/codexGui/remote/RemoteGuiSidebar';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
@@ -43,6 +46,12 @@ await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styl
 setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
+const concurrent = params.has('concurrent');
+let accountSettings = poolSettings;
+if (concurrent) {
+  fixture.accounts.read = poolSnapshot;
+  fixture.codexThreads.splice(0, fixture.codexThreads.length, ...accountThreads);
+}
 const modelRequests: unknown[] = [];
 const runningThreads = params.has('running') ? runningFixtureThreads() : null;
 let runningEvent: (event: GuiEvent) => void = () => {};
@@ -62,6 +71,7 @@ const controller = new ChatController(events => ({ start() {
       if (!thread) throw new Error('Unknown Codex thread');
       return { capacity: thread.id === sidebarCodexThread.id ? 64000 : 128000 } as T;
     }
+    if (concurrent && body?.operation === 'usageSummary') return poolUsage(body.threadId, accountSettings) as T;
     if (body?.operation === 'usageSummary') return { totalTokens: 125000, estimatedCostUsd: 4.5,
       primaryRemainingPercent: 80, primaryRemainingAggregated: false, providerEstimatedCost: null } as T;
     if (runningThreads && body?.operation === 'conversationMetrics') return runningFixtureMetrics(body.threadId) as T;
@@ -97,6 +107,12 @@ controller.cliGui.request = fixture.transport.request;
 controller.cliGui.subscribe = fixture.transport.subscribe;
 controller.cliGui.subscribeAccountChange = fixture.transport.subscribeAccountChange;
 Object.assign(controller.guiAccounts, fixture.accounts);
+if (concurrent) {
+  controller.guiTools.settings.accounts = async () => ({ accounts: poolAccounts, providers: poolProviders });
+  controller.guiTools.settings.autoSwitch = {
+    read: async () => accountSettings, write: async settings => (accountSettings = settings),
+  };
+}
 controller.guiTools.projects.list = async () => [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }];
 controller.guiTools.projects.select = async ({ cwd }) => ({ cwd, label: 'Remote AI' });
 controller.guiTools.status = async () => ({ version: '0.150.0', installing: params.has('codex-progress'),
@@ -119,7 +135,14 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const installer = useRemoteCliInstaller(controller.guiTools, mode !== 'local');
   const algorithm = dark ? theme.darkAlgorithm : theme.defaultAlgorithm;
-  const accounts = <RemoteAccountPicker client={fixture.accounts} ready active privacyMode={false}
+  const accounts = concurrent && mode === 'local'
+    ? <ProxyAccountPicker active accounts={poolAccounts} providers={poolProviders} aggregateApis={[]}
+      privacyMode={false} busy={false} loading={false} onSwitchAccount={async () => false}
+      onSwitchProvider={async () => false} computers={{ current: null, devices: [device], allowLocal: true,
+        authenticated: true, loading: false, error: '', refresh() {}, login() {}, choose() {} }} />
+    : <RemoteAccountPicker client={fixture.accounts} ready active privacyMode={false}
+    renderSettings={concurrent && mode === 'remote' ? onClose => <RemoteGuiSettingsDialog
+      client={controller.guiTools.settings} privacyMode={false} onClose={onClose} /> : undefined}
     computers={{ current: mode === 'local' ? null : device, devices: [device], allowLocal: true,
       authenticated: true, loading: false, error: '', refresh() {}, login() {}, choose() {} }} />;
   return <ApplicationTypography><ConfigProvider theme={{ algorithm: mode === 'web' ? algorithm
@@ -136,7 +159,7 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
         plugins={{ authenticated: false, onLogin() {}, notify() {}, t }} />
         : <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
           active={active} scope={`cli-test-${mode}`} email="test@example.test" chooseDevice={() => {}} cliVersion="0.150.0"
-          accountPicker={accounts}
+          accountPicker={concurrent && mode === 'web' ? undefined : accounts}
           scrollableComposer={mode === 'remote'}
           headerActions={mode === 'web' && !desktop
             ? <WebChatTools client={controller.guiTools} active connected={state.ready}

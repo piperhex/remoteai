@@ -6,6 +6,7 @@ import { invoke, queryProviderBalance, subscribeToProviderBalance } from "../../
 import type { Account, Provider, ProviderBalance } from "../../types";
 import { ProxyAccountPicker, type ProxyAccountPickerProps } from "./ProxyAccountPicker";
 import { useUsageStatus } from "./useUsageStatus";
+import { DesktopUsageContext } from "../../../../../shared/chat/DesktopUsageContext";
 import detailsStyles from "../../../../../shared/conversation/ProxyAccountDetails.module.less";
 import type { GuiAutoSwitchSettings } from "../../../../../shared/conversation/autoSwitchSettings";
 import type { GuiEngine } from '../../../../../shared/cli-gui/types';
@@ -35,14 +36,43 @@ let container: HTMLDivElement;
 let props: ProxyAccountPickerProps;
 
 function Fixture() {
-  useUsageStatus(props.active);
-  return <ProxyAccountPicker {...props} />;
+  const status = useUsageStatus(props.active);
+  return <DesktopUsageContext.Provider value={{ ...status, visible: true }}>
+    <ProxyAccountPicker {...props} />
+  </DesktopUsageContext.Provider>;
 }
 const render = () => act(async () => root.render(<Fixture />));
 const trigger = () => container.querySelector<HTMLButtonElement>("button")!;
 const option = (text: string) => Array.from(document.querySelectorAll<HTMLButtonElement>("section button"))
   .find((button) => button.textContent?.includes(text))!;
 const click = (button: HTMLButtonElement) => act(async () => button.click());
+
+it('shows the entire participating pool as selected while only the assigned account supplies the quota', async () => {
+  props.accounts.push(
+    { ...account, id: 'second', email: 'second@example.test', plan: 'pro', active: false },
+    { ...account, id: 'disabled', email: 'off@example.test', active: false },
+    { ...account, id: 'incompatible', email: 'invalid@example.test', localProxyCompatible: false, active: false },
+    { ...account, id: 'claude', email: 'claude@example.test', accountSource: 'claudeCode', active: false });
+  props.providers.push({ ...provider, id: 'other', name: 'Other API' });
+  const concurrent = { selection: { kind: 'account', id: 'second' },
+    disabledAccountIds: ['disabled'], fallbackProviderId: provider.id };
+  const summary = { totalTokens: 10, estimatedCostUsd: 1, primaryRemainingPercent: 43,
+    estimatedQuota: { remainingUsd: 43, capacityUsd: 100 }, concurrent };
+  vi.mocked(invoke).mockResolvedValue(summary);
+  await render();
+  expect(trigger().textContent).toContain('second@example.testproauto43%43.00/100.00USD');
+  await click(trigger());
+  expect(document.querySelectorAll('section button[aria-pressed=true]')).toHaveLength(3);
+  expect(document.querySelectorAll('section button[aria-pressed=false]')).toHaveLength(0);
+  for (const row of [option(account.email), option('second@example.test'), option(provider.name)]) await click(row);
+  expect(props.onSwitchProvider).not.toHaveBeenCalled();
+  expect(props.onSwitchAccount).not.toHaveBeenCalled();
+  vi.mocked(invoke).mockResolvedValue({ ...summary, primaryRemainingPercent: null,
+    concurrent: { ...concurrent, selection: { kind: 'provider', id: provider.id } } });
+  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  expect(trigger().textContent).toContain(provider.name + 'auto');
+  expect(trigger().textContent).not.toContain('USD');
+});
 
 it('lets Claude defaults switch from the account list without proxy compatibility or empty Codex quotas', async () => {
   props.accounts.push({ ...account, id: `claude_${'a'.repeat(32)}`, accountSource: 'claudeCode',

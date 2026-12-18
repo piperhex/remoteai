@@ -154,6 +154,14 @@ accounts. With no eligible account, the configured fallback Provider is used; a 
 stays selected. A normal temporary rate limit retries without rotating accounts. Once a reply has streamed,
 it is never replayed on another account. Settings are saved in `codex-gui-auto-switch.json` and survive restart.
 
+While concurrent assignment is active, the Agent Hub account menu shows the enabled, proxy-compatible
+Codex accounts and the configured fallback Provider. Each check marks participation. Use Settings to
+change membership. The sidebar shows an orange `auto` badge and follows the selected Codex conversation's
+assignment, including Provider fallback. Reading the summary never assigns a conversation or extends its
+idle timeout. Without a live assignment the sidebar uses the enabled GUI default, if available.
+Desktop and Web pass the optional `threadId` to `usageSummary` to read that account's daily totals,
+remaining quota and estimate together. Older hosts continue to show the default selection and usage.
+
 **Codex GUI 设置 → 系统提示词** manages GUI-only filtering and injection rules. Changes are saved immediately
 in `codex-gui-system-prompts.json` and apply to the next request, including requests in existing conversations.
 Filtering runs before injection; an active request keeps the rules it started with. GUI rules start disabled

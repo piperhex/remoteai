@@ -127,7 +127,9 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
         "cloud_device_action" => serialize(block_on(crate::cloud::cloud_device_action(
             app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "action")?,
         ))),
-        "codex_gui_usage_summary" => serialize(block_on(codex_gui::usage::codex_gui_usage_summary(app))),
+        "codex_gui_usage_summary" => serialize(block_on(codex_gui::usage::codex_gui_usage_summary(
+            app, argument(&args, "threadId")?,
+        ))),
         _ => dispatch_extended_command(app, command, args),
     }
 }

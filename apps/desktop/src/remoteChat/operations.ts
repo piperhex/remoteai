@@ -352,7 +352,9 @@ export class ChatOperations {
       return body.quotaHistoryFormat === QUOTA_HISTORY_FORMAT ? encodeTokenSummary(summary) : summary;
     }
     if (request.method === 'request' && body.operation === 'usageSummary') {
-      return invoke<UsageSummary>('codex_gui_usage_summary');
+      const threadId = composerThreadId(body.threadId);
+      return threadId ? invoke<UsageSummary>('codex_gui_usage_summary', { threadId })
+        : invoke<UsageSummary>('codex_gui_usage_summary');
     }
     if (request.method === 'request' && (body.operation === 'petReplyRead' || body.operation === 'petReplySend')) {
       if (typeof body.threadId !== 'string' || !body.threadId || body.threadId.length > 256
