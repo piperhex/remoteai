@@ -94,12 +94,12 @@ function loadActivityFilter(): ActivityFilter[] {
   return [];
 }
 
-export function useSessionColumns(t: Translate, openRequestDetails: (session: ProxySession) => void) {
+export function useSessionColumns(t: Translate, openRequestDetails: (session: ProxySession) => void, compact: boolean) {
   const [activityFilter, setActivityFilter] = useState<ActivityFilter[]>(loadActivityFilter);
   const [hiddenColumns, setHiddenColumns] = useState<ProxySessionColumnKey[]>(loadHiddenColumns);
   const [columnOrder, setColumnOrder] = useState<ReorderableColumnKey[]>(loadColumnOrder);
-  const columns = useMemo(() => sessionColumns({ activityFilter, openRequestDetails, t }),
-    [activityFilter, openRequestDetails, t]);
+  const columns = useMemo(() => sessionColumns({ activityFilter, compact, openRequestDetails, t }),
+    [activityFilter, compact, openRequestDetails, t]);
   const hiddenColumnSet = useMemo(() => new Set(hiddenColumns), [hiddenColumns]);
   const columnLabels = useMemo<Record<ProxySessionColumnKey, string>>(() => ({
     conversation: t("providers.proxy.sessionsConversation"),
@@ -119,12 +119,13 @@ export function useSessionColumns(t: Translate, openRequestDetails: (session: Pr
       .map((key) => columnsByKey.get(key))
       .filter((column): column is NonNullable<typeof column> => column != null);
   }, [columnOrder, columns]);
-  const visibleColumns = useMemo(
-    () => orderedColumns.filter(
+  const visibleColumns = useMemo(() => {
+    // A split view must never overwrite the user's full table preferences.
+    if (compact) return columns.filter(({ key }) => key === "conversation" || key === "activity");
+    return orderedColumns.filter(
       (column) => !isProxySessionColumnKey(column.key) || !hiddenColumnSet.has(column.key),
-    ),
-    [hiddenColumnSet, orderedColumns],
-  );
+    );
+  }, [columns, compact, hiddenColumnSet, orderedColumns]);
   const columnSettings = useMemo<{ key: ProxySessionColumnKey; label: string }[]>(
     () => [...columnOrder, "activity" as const].map((key) => ({
       key,

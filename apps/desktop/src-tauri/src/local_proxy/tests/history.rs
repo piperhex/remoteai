@@ -30,6 +30,8 @@ fn history_test_request(id: u64) -> ProxySessionRequestState {
         id,
         capacity_retry_at_ms: None,
         started_at: 100,
+        status_code: None,
+        http: None,
         model: Some("image-model".to_string()),
         reasoning_effort: None,
         service_tier: Some(ProxyServiceTier::Priority),
@@ -87,6 +89,18 @@ fn gui_capacity_survives_metadata_snapshots_and_old_history_remains_readable() {
     let mut old = value;
     old.as_object_mut().unwrap().remove("gui_context");
     assert!(serde_json::from_value::<ProxySessionState>(old).unwrap().gui_context.is_none());
+}
+
+#[test]
+fn legacy_history_does_not_infer_success_from_a_completed_response() {
+    let mut old = serde_json::to_value(history_test_request(1)).unwrap();
+    let fields = old.as_object_mut().unwrap();
+    fields.remove("status_code");
+    fields.remove("http");
+    let restored: ProxySessionRequestState = serde_json::from_value(old).unwrap();
+    assert_eq!(restored.response_time_ms, Some(50));
+    assert_eq!(restored.status_code, None);
+    assert!(restored.http.is_none());
 }
 
 #[test]

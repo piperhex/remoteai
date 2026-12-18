@@ -9,6 +9,7 @@ export type ActivityFilter = "active" | "idle";
 interface SessionCellProps { session: ProxySession; t: Translate }
 interface SessionColumnsOptions {
   activityFilter: ActivityFilter[];
+  compact: boolean;
   openRequestDetails: (session: ProxySession) => void;
   t: Translate;
 }
@@ -46,19 +47,24 @@ function SessionContext({ session, t }: SessionCellProps) {
     <span>{total
       ? t("providers.proxy.sessionsContextValue", { used: formatTokens(used), total: formatTokens(total) })
       : formatTokens(used)}</span>
-    {total ? <Progress percent={percent} showInfo={false} size="small" /> : null}
+    {total ? <Progress percent={percent} showInfo={false} strokeColor="var(--green)" size="small" /> : null}
   </div>;
 }
 
-function SessionActivity({ session, t, onOpen }: SessionCellProps & { onOpen: () => void }) {
+function SessionActivity({ session, t, onOpen, compact }: SessionCellProps & { onOpen: () => void; compact: boolean }) {
+  const count = t("providers.proxy.sessionsRequests", { count: session.requestCount });
+  const details = t("providers.proxy.sessionsRequestDetails");
   return <div className={styles.activity}>
     <div>
       <Tag color={session.activeRequests > 0 ? "processing" : "default"}>
         {t(session.activeRequests > 0 ? "providers.proxy.sessionsActive" : "providers.proxy.sessionsIdle")}
       </Tag>
-      <span>{t("providers.proxy.sessionsRequests", { count: session.requestCount })}</span>
-      <Button className={styles.requestDetailsButton} type="link" size="small"
-        icon={<Eye size={12} />} onClick={onOpen}>{t("providers.proxy.sessionsRequestDetails")}</Button>
+      {!compact && <span>{count}</span>}
+      <Button className={styles.requestDetailsButton} type="link" size="small" data-session-id={session.id}
+        aria-label={details} title={details} icon={compact ? undefined : <Eye size="1.2em" />}
+        onClick={(event) => { event.stopPropagation(); onOpen(); }}>
+        {compact ? count : details}
+      </Button>
     </div>
     <span title={new Date(session.lastSeenAt * 1000).toLocaleString()}>
       {t("providers.proxy.sessionsLastSeen", { time: new Date(session.lastSeenAt * 1000).toLocaleTimeString() })}
@@ -66,11 +72,11 @@ function SessionActivity({ session, t, onOpen }: SessionCellProps & { onOpen: ()
   </div>;
 }
 
-export function sessionColumns({ activityFilter, openRequestDetails, t }: SessionColumnsOptions)
+export function sessionColumns({ activityFilter, compact, openRequestDetails, t }: SessionColumnsOptions)
   : TableColumnsType<ProxySession> {
   return [
     {
-      title: t("providers.proxy.sessionsConversation"), key: "conversation", width: 140,
+      title: t("providers.proxy.sessionsConversation"), key: "conversation", width: compact ? "46%" : 140,
       render: (_, session) => <SessionConversation session={session} t={t} />,
     },
     {
@@ -90,14 +96,16 @@ export function sessionColumns({ activityFilter, openRequestDetails, t }: Sessio
       render: (_, session) => <div className={styles.tokenChart}><SessionTokenChart session={session} t={t} /></div>,
     },
     {
-      title: t("providers.proxy.sessionsActivity"), dataIndex: "activity", key: "activity", width: 220,
+      title: t("providers.proxy.sessionsActivity"), dataIndex: "activity", key: "activity",
+      width: compact ? "54%" : 220, fixed: compact ? undefined : "right",
       filters: [
         { text: t("providers.proxy.sessionsActive"), value: "active" },
         { text: t("providers.proxy.sessionsIdle"), value: "idle" },
       ],
       filteredValue: activityFilter, filterMultiple: false,
       onFilter: (value, session) => value === "active" ? session.activeRequests > 0 : session.activeRequests === 0,
-      render: (_, session) => <SessionActivity session={session} t={t} onOpen={() => openRequestDetails(session)} />,
+      render: (_, session) => <SessionActivity session={session} t={t} compact={compact}
+        onOpen={() => openRequestDetails(session)} />,
     },
   ];
 }

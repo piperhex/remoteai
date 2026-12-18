@@ -382,9 +382,11 @@ fn attach_first_response_capture(
     mut payload: UpstreamPayload,
     session: Option<&ProxySessionRequestGuard>,
 ) -> UpstreamPayload {
-    let Some(context) = session.map(ProxySessionRequestGuard::first_response_context) else {
+    let Some(guard) = session else {
         return payload;
     };
+    session_http::record_response(guard, &payload);
+    let context = guard.first_response_context();
     payload.body = match payload.body {
         UpstreamBody::Buffered(body) => {
             context.record();
@@ -401,7 +403,16 @@ fn attach_first_response_capture(
 }
 
 fn respond_payload(request: Request, payload: UpstreamPayload) {
+    respond_session_payload(request, payload, None);
+}
+
+fn respond_session_payload(
+    request: Request,
+    payload: UpstreamPayload,
+    session: Option<&ProxySessionRequestGuard>,
+) {
     let payload = restore_stream_content_type(&request, payload);
+    let payload = attach_first_response_capture(payload, session);
     let payload = attach_proxy_error_capture(
         attach_diagnostic_response(payload, request.url()),
         request.url(),

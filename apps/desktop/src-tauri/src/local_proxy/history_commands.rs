@@ -21,6 +21,11 @@ fn list_proxy_session_requests_blocking(
         .map(|request| ProxySessionRequestSummary {
             id: request.id,
             started_at: request.started_at,
+            status_code: request.status_code,
+            status_text: request.status_code
+                .and_then(|code| reqwest::StatusCode::from_u16(code).ok())
+                .and_then(|status| status.canonical_reason()),
+            http: request.http.clone(),
             model: request.model.clone(),
             reasoning_effort: request.reasoning_effort.clone(),
             service_tier: request.service_tier.map(|tier| tier.as_str().to_string()),

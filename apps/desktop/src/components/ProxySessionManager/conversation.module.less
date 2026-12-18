@@ -1,4 +1,25 @@
-.content { max-height: 60vh; overflow: auto; }
+@import (reference) "../../../../../shared/chat/threadScrollbar.less";
+
+.viewer {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.search { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+.search svg { color: var(--muted); }
+:global(:root) .viewer .scroll {
+  .thread-scrollbar(var(--muted));
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  > strong { display: block; padding: 12px 12px 0; color: var(--green-dark); }
+  > strong:not(:first-child) { border-top: 1px solid var(--line); }
+}
+.content { padding: 12px; }
+.scroll[data-preview="true"] .text { font-family: inherit; }
 .attachments { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
 .attachment {
   width: 130px;
@@ -25,12 +46,8 @@
 .searchMatch { padding: 0 1px; background: var(--green-selection); color: var(--ink); }
 .text {
   margin: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel);
   color: var(--ink);
-  font: 12px/1.6 ui-monospace, SFMono-Regular, Consolas, monospace;
+  font: 1em/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }

@@ -431,7 +431,7 @@ fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, ori
     } else {
         payload
     };
-    respond_payload(request, attach_first_response_capture(payload, session.as_ref()));
+    respond_session_payload(request, payload, session.as_ref());
 }
 
 fn request_origin_allowed(

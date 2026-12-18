@@ -116,12 +116,7 @@ pub(super) fn begin(request: ProxySessionRequest<'_>) -> Result<ProxySessionRequ
     let id = proxy_session_id(request.headers)
         .unwrap_or_else(|| unidentified_proxy_session_id(request.remote_address.as_deref()));
     prepare_eviction(&id).map_err(history_error_message)?;
-    Ok(begin_proxy_session_request(
-        request.headers,
-        request.remote_address,
-        request.body,
-        request.service_tier,
-    ))
+    Ok(start_session_request(request))
 }
 
 fn prepare_eviction(id: &str) -> ProxyHistoryResult<()> {

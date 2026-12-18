@@ -515,10 +515,10 @@ fn proxy_session_records_the_first_streamed_response_chunk() {
         Some(&guard),
     );
 
-    assert_eq!(
-        list_proxy_session_requests_blocking(&session_id).unwrap()[0].first_response_time_ms,
-        None
-    );
+    let details = list_proxy_session_requests_blocking(&session_id).unwrap();
+    assert_eq!(details[0].status_code, Some(200));
+    assert_eq!(details[0].first_response_time_ms, None);
+    assert_eq!(details[0].response_time_ms, None);
     let UpstreamBody::Streaming(mut reader) = payload.body else {
         panic!("expected a streaming response");
     };

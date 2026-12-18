@@ -1,4 +1,8 @@
+@import (reference) "../../../../../shared/chat/threadScrollbar.less";
+
 .page {
+  min-width: 0;
+  container-type: inline-size;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -94,7 +98,7 @@
 
 .description {
   margin: 0 0 14px;
-  color: #68756d;
+  color: var(--muted);
   font-size: 12px;
   line-height: 1.6;
 }
@@ -113,33 +117,40 @@
   cursor: pointer;
 }
 
-.requestModal :global(.ant-modal-content) {
-  height: 80vh;
-  display: flex;
-  flex-direction: column;
-}
+.page > :global(.ant-alert) { margin-bottom: 12px; }
 
-.requestModal :global(.ant-modal-body) {
-  min-height: 0;
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   flex: 1;
-  display: flex;
-  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
 }
 
-.requestModal :global(.ant-modal-header) {
-  padding-inline-end: 28px;
+.workspace[data-split="true"] {
+  grid-template-columns: clamp(300px, 25%, 404px) minmax(0, 1fr);
+  gap: 10px;
+
+  .sessionTable :global(.ant-table-row) { cursor: pointer; }
+  .sessionTable :global(.ant-table-cell:first-child) { padding-inline-start: 9px; }
+  .sessionTable :global(.ant-table-tbody) .selectedSession > td { background: var(--green-selection); }
+  .selectedSession > td:first-child { box-shadow: inset 3px 0 var(--green); }
+  .sessionTable :global(.ant-table-pagination) { justify-content: center; margin-inline: 0; }
+  .requestDetailsButton { padding-inline: 0; white-space: normal; }
 }
 
-.requestModal :global(.ant-modal-title) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@container (max-width: 860px) {
+  .workspace[data-split="true"] { grid-template-columns: minmax(0, 35%) minmax(0, 1fr); gap: 6px; }
 }
 
-.page > :global(.ant-alert),
-.requestModal :global(.ant-alert) { margin-bottom: 12px; }
+@container (max-width: 520px) {
+  .workspace[data-split="true"] { grid-template-columns: minmax(0, 1fr); }
+  .workspace[data-split="true"] .sessionTable { display: none; }
+}
 
 .sessionTable {
+  min-width: 0;
   min-height: 0;
   flex: 1;
   overflow: hidden;
@@ -163,9 +174,9 @@
   flex: 1;
 }
 
-.sessionTable :global(.ant-table-pagination) {
+.workspace .sessionTable :global(.ant-table-pagination) {
   flex-shrink: 0;
-  margin: 8px 12px;
+  margin: 8px 48px 8px 12px;
 }
 
 .sessionTable :global(.ant-table-container) {
@@ -174,7 +185,9 @@
   flex-direction: column;
 }
 
-.sessionTable :global(.ant-table-body) {
+:global(:root) .page .sessionTable :global(.ant-table-body) {
+  .thread-scrollbar(var(--muted));
+  overflow-y: auto !important;
   min-height: 0;
   max-height: none !important;
   flex: 1;
@@ -182,11 +195,10 @@
 
 .sessionTable :global(.ant-table) { font-size: 12px; }
 
-.sessionTable :global(.ant-table-thead > tr > th),
-.requestTable :global(.ant-table-thead > tr > th) {
-  color: #5d6a62;
-  background: #f6f8f5;
-  font-size: 11px;
+.sessionTable :global(.ant-table-thead > tr > th) {
+  color: var(--ink);
+  background: var(--panel);
+  font-size: inherit;
 }
 
 .sessionCell { min-width: 0; display: grid; gap: 3px; }
@@ -202,7 +214,7 @@
 .sessionCell span,
 .muted {
   overflow: hidden;
-  color: #718078;
+  color: var(--muted);
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -213,7 +225,7 @@
 .sessionContext {
   display: grid;
   gap: 4px;
-  color: #46534b;
+  color: var(--ink);
   font-size: 11px;
   font-weight: 700;
 }
@@ -229,7 +241,7 @@
   display: grid;
   justify-items: center;
   align-content: center;
-  color: #75837a;
+  color: var(--muted);
   cursor: help;
 
   > span { color: var(--green-dark); font: 800 7px/1 Manrope, sans-serif; letter-spacing: .08em; }
@@ -237,7 +249,7 @@
   small {
     max-width: 48px;
     overflow: hidden;
-    color: #718078;
+    color: var(--muted);
     font: 700 8px/1 Manrope, sans-serif;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -252,74 +264,33 @@
 .activity {
   display: grid;
   gap: 5px;
-  color: #718078;
+  color: var(--muted);
   font-size: 10px;
   white-space: nowrap;
 }
 
-.activity > div { display: flex; align-items: center; gap: 3px; }
+.activity > div { display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.activity > span { white-space: normal; overflow-wrap: anywhere; }
 
 .activity :global(.ant-tag) {
   margin-inline-end: 3px;
   font-size: 10px;
-  line-height: 18px;
+  line-height: 1.7;
+}
+
+.activity :global(.ant-tag-processing) {
+  color: var(--green-dark);
+  background: var(--green-soft);
+  border-color: color-mix(in srgb, var(--green) 40%, transparent);
 }
 
 .requestDetailsButton:global(.ant-btn) {
-  height: 20px;
+  height: auto;
+  min-height: 2em;
+  gap: 3px;
+  color: var(--green-dark);
   padding: 0 3px;
   font-size: 10px;
 }
 
-.requestConversationButton:global(.ant-btn) {
-  height: 24px;
-  padding: 0 4px;
-  font-size: 11px;
-}
-
-
-
-.requestTable {
-  min-height: 0;
-  flex: 1;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  overflow: hidden;
-}
-
-.requestTable > :global(.ant-spin-nested-loading),
-.requestTable > :global(.ant-spin-nested-loading) > :global(.ant-spin-container) { height: 100%; }
-
-.requestTable > :global(.ant-spin-nested-loading) > :global(.ant-spin-container) {
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.requestTable :global(.ant-table) {
-  min-height: 0;
-  flex: 1;
-  font-size: 12px;
-}
-
-.requestTable :global(.ant-table-container) {
-  height: 100%;
-  display: flex;
-  min-height: 0;
-  flex-direction: column;
-}
-
-.requestTable :global(.ant-table-body) {
-  min-height: 0;
-  max-height: none !important;
-  flex: 1;
-}
-
-.requestTable :global(.ant-pagination) { flex: 0 0 auto; }
 .requestTokens { color: var(--green-dark); cursor: help; }
-
-:global(:root[data-theme="dark"]) .sessionTable :global(.ant-table-thead > tr > th),
-:global(:root[data-theme="dark"]) .requestTable :global(.ant-table-thead > tr > th) {
-  color: #b7c2bb;
-  background: #1e2125;
-}

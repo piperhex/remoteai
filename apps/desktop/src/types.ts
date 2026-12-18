@@ -360,6 +360,15 @@ export interface ProxyConversationAttachment {
 export interface ProxySessionRequest {
     id: number;
     startedAt: number;
+    statusCode?: number | null;
+    statusText?: string | null;
+    http?: {
+      method: string;
+      path: string;
+      clientAddress?: string | null;
+      requestHeaders: [string, string][];
+      responseHeaders: [string, string][];
+    } | null;
     model?: string | null;
     reasoningEffort?: string | null;
     serviceTier?: "default" | "priority" | "ultrafast" | null;

@@ -133,6 +133,8 @@ fn history_queue_first_chunk_and_durability_are_measured_separately_under_sqlite
             release.join().unwrap();
             let saved = fixture.store.requests(&fixture.id).unwrap().remove(0);
             assert_eq!(saved.response.as_deref(), Some("hello"));
+            assert_eq!(saved.status_code, Some(200));
+            assert_eq!(saved.http.unwrap().path, "/v1/responses");
             assert!(saved.first_response_time_ms.is_some() && saved.first_token_time_ms.is_some());
             assert!(saved.response_time_ms.is_some());
             assert!(baseline >= Duration::from_millis(200));

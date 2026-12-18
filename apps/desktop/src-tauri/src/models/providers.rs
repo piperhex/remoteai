@@ -168,11 +168,25 @@ pub(crate) struct ProxySessionSummary {
     pub(crate) reasoning_tokens: u64,
     pub(crate) cached_tokens: u64,
 }
+/// Only the proxy route and explicitly selected, non-credential HTTP metadata are retained.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct ProxySessionHttpInfo {
+    pub(crate) method: String,
+    pub(crate) path: String,
+    pub(crate) client_address: Option<String>,
+    pub(crate) request_headers: Vec<(String, String)>,
+    pub(crate) response_headers: Vec<(String, String)>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProxySessionRequestSummary {
     pub(crate) id: u64,
     pub(crate) started_at: u64,
+    pub(crate) status_code: Option<u16>,
+    pub(crate) status_text: Option<&'static str>,
+    pub(crate) http: Option<ProxySessionHttpInfo>,
     pub(crate) model: Option<String>,
     pub(crate) reasoning_effort: Option<String>,
     pub(crate) service_tier: Option<String>,

@@ -39,6 +39,10 @@ struct ProxySessionRequestState {
     #[serde(skip)]
     capacity_retry_at_ms: Option<u64>,
     started_at: u64,
+    #[serde(default)]
+    status_code: Option<u16>,
+    #[serde(default)]
+    http: Option<crate::models::ProxySessionHttpInfo>,
     model: Option<String>,
     reasoning_effort: Option<String>,
     service_tier: Option<ProxyServiceTier>,

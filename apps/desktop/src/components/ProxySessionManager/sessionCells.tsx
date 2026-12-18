@@ -1,4 +1,5 @@
-import { Tag, Tooltip } from "antd";
+import { useState } from "react";
+import { Tooltip } from "antd";
 import type { Translate } from "../../i18n";
 import type { ProxySession, ProxySessionRequest } from "../../types";
 import styles from "./index.module.less";
@@ -27,7 +28,7 @@ export function maskEmail(value?: string | null) {
 }
 
 export function formatResponseTime(value: number) {
-  return `${(value / 1_000).toFixed(1)}s`;
+  return value < 1_000 ? `${value} ms` : `${(value / 1_000).toFixed(1)} s`;
 }
 
 export function SessionTokenChart({ session, t }: { session: ProxySession; t: Translate }) {
@@ -77,6 +78,7 @@ export function SessionTokenChart({ session, t }: { session: ProxySession; t: Tr
 }
 
 export function RequestTokenUsage({ request, t }: { request: ProxySessionRequest; t: Translate }) {
+  const [showBreakdown, setShowBreakdown] = useState(false);
   if (request.totalTokens == null) {
     return (
       <span className={styles.muted}>
@@ -86,6 +88,21 @@ export function RequestTokenUsage({ request, t }: { request: ProxySessionRequest
       </span>
     );
   }
+  // A session holds up to 500 rows. Mount the breakdown only for the hovered number.
+  const total = <strong className={styles.requestTokens}>{formatTokens(request.totalTokens)}</strong>;
+  return (
+    <span onMouseEnter={() => setShowBreakdown(true)} onMouseLeave={() => setShowBreakdown(false)}>
+      {showBreakdown ? (
+        <Tooltip open placement="top" styles={{ root: { maxWidth: 400 } }}
+          title={<RequestTokenBreakdown request={request} t={t} />}>
+          {total}
+        </Tooltip>
+      ) : total}
+    </span>
+  );
+}
+
+function RequestTokenBreakdown({ request, t }: { request: ProxySessionRequest; t: Translate }) {
   const values = [
     request.inputTokens,
     request.outputTokens,
@@ -98,7 +115,7 @@ export function RequestTokenUsage({ request, t }: { request: ProxySessionRequest
     t("tokenUsage.reasoning"),
     t("tokenUsage.cached"),
   ];
-  const tooltip = (
+  return (
     <div className="compact-token-tooltip">
       <strong>{t("providers.proxy.sessionsRequestTokensTooltip")}</strong>
       {values.map((value, index) => (
@@ -110,25 +127,14 @@ export function RequestTokenUsage({ request, t }: { request: ProxySessionRequest
       ))}
     </div>
   );
-  return (
-    <Tooltip title={tooltip} placement="top" styles={{ root: { maxWidth: 400 } }}>
-      <strong className={styles.requestTokens}>{formatTokens(request.totalTokens)}</strong>
-    </Tooltip>
-  );
 }
 
 export function RequestSpeed({ serviceTier, t }: {
   serviceTier?: ProxySessionRequest["serviceTier"];
   t: Translate;
 }) {
-  if (serviceTier === "ultrafast") {
-    return <Tag color="purple">{t("providers.proxy.sessionsRequestSpeedUltrafast")}</Tag>;
-  }
-  if (serviceTier === "priority") {
-    return <Tag color="orange">{t("providers.proxy.sessionsRequestSpeedFast")}</Tag>;
-  }
-  if (serviceTier === "default") {
-    return <Tag>{t("providers.proxy.sessionsRequestSpeedStandard")}</Tag>;
-  }
+  if (serviceTier === "ultrafast") return t("providers.proxy.sessionsRequestSpeedUltrafast");
+  if (serviceTier === "priority") return t("providers.proxy.sessionsRequestSpeedFast");
+  if (serviceTier === "default") return t("providers.proxy.sessionsRequestSpeedStandard");
   return <span className={styles.muted}>{t("providers.proxy.sessionsRequestUnknown")}</span>;
 }

@@ -1345,11 +1345,21 @@ export async function loadProxyConversationAttachment(id: string): Promise<strin
 export async function loadProxySessionRequests(sessionId: string): Promise<ProxySessionRequest[]> {
   if (!hasLocalBackend) {
     const now = Math.floor(Date.now() / 1000);
+    const http: ProxySessionRequest["http"] = {
+      method: "POST",
+      path: "/v1/responses",
+      requestHeaders: [["Content-Type", "application/json"], ["Accept", "text/event-stream"]],
+      responseHeaders: [["Content-Type", "text/event-stream"]],
+    };
     const preview: Record<string, ProxySessionRequest[]> = {
       "019fa2da-d120-7e20-8e5a-079639b2d3ae": [
         {
           id: 18,
           startedAt: now - 3,
+          statusCode: 200,
+          statusText: "OK",
+          serviceTier: "priority",
+          http,
           model: "gpt-5.6-sol",
           reasoningEffort: "high",
           conversation: '[\n  {\n    "role": "user",\n    "content": "Review the latest changes"\n  }\n]',
@@ -1364,6 +1374,10 @@ export async function loadProxySessionRequests(sessionId: string): Promise<Proxy
         {
           id: 17,
           startedAt: now - 92,
+          statusCode: 200,
+          statusText: "OK",
+          serviceTier: "default",
+          http,
           model: "gpt-5.6-sol",
           reasoningEffort: "xhigh",
           conversation: '[\n  {\n    "role": "user",\n    "content": "Summarize this conversation"\n  }\n]',
@@ -1380,6 +1394,10 @@ export async function loadProxySessionRequests(sessionId: string): Promise<Proxy
         {
           id: 7,
           startedAt: now - 27,
+          statusCode: 200,
+          statusText: "OK",
+          serviceTier: "default",
+          http,
           model: "gpt-5.6-terra",
           reasoningEffort: "medium",
           conversation: '[\n  {\n    "role": "user",\n    "content": "Check the provider status"\n  }\n]',

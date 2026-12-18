@@ -106,7 +106,7 @@ fn serve_anthropic_wire_test(
     };
     let payload =
         convert_responses_payload(transport_test_payload(reader), true, "claude-test").unwrap();
-    respond_payload(request, payload);
+    respond_session_payload(request, payload, Some(&guard));
     drop(guard);
     server
         .recv_timeout(Duration::from_secs(5))
@@ -154,12 +154,11 @@ fn anthropic_http_stream_flushes_text_before_completion_and_keeps_polling_and_co
     assert!(!first.contains("message_stop"));
     for _ in 0..3 {
         assert!(active_proxy_session_ids().unwrap().contains(&session_id));
-        assert_eq!(
-            list_proxy_session_requests_blocking(&session_id)
-                .unwrap()
-                .len(),
-            1
-        );
+        let requests = list_proxy_session_requests_blocking(&session_id).unwrap();
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].status_code, Some(201));
+        assert_eq!(requests[0].response_time_ms, None);
+        assert_eq!(requests[0].http.as_ref().unwrap().path, "/v1/messages");
     }
     sender
         .send(transport_response_frame(json!({

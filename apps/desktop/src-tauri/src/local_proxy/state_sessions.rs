@@ -71,12 +71,26 @@ fn proxy_session_id(headers: &[(String, String)]) -> Option<String> {
         })
 }
 
+#[cfg(test)]
 fn begin_proxy_session_request(
     headers: &[(String, String)],
     remote_address: Option<String>,
     body: &[u8],
     service_tier: Option<ProxyServiceTier>,
 ) -> ProxySessionRequestGuard {
+    start_session_request(ProxySessionRequest {
+        method: &Method::Post,
+        path: "/v1/responses",
+        headers,
+        remote_address,
+        body,
+        service_tier,
+    })
+}
+
+fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionRequestGuard {
+    let http = session_http::request_info(&request);
+    let ProxySessionRequest { headers, remote_address, body, service_tier, .. } = request;
     let id = proxy_session_id(headers)
         .unwrap_or_else(|| unidentified_proxy_session_id(remote_address.as_deref()));
     let client = header_value(headers, "user-agent")
@@ -123,6 +137,8 @@ fn begin_proxy_session_request(
             id: request_id,
             capacity_retry_at_ms: None,
             started_at: now,
+            status_code: None,
+            http: Some(http),
             model,
             reasoning_effort,
             service_tier,

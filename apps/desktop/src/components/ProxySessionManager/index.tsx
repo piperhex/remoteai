@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Switch, Table, Tooltip } from "antd";
 import { RefreshCw } from "lucide-react";
 import { remoteErrorText } from "../../../../../shared/localization/errors";
@@ -6,7 +6,7 @@ import { loadProxySessions, loadProxySessionUnlimitedConversation,
   setProxySessionUnlimitedConversation } from "../../api/backend";
 import type { Translate } from "../../i18n";
 import type { ProxySession } from "../../types";
-import { RequestDetailsModal } from "./RequestDetailsModal";
+import { RequestPanel } from "./RequestPanel";
 import { SessionColumnSettings } from "./SessionColumnSettings";
 import { useSessionColumns } from "./useSessionColumns";
 import styles from "./index.module.less";
@@ -73,8 +73,21 @@ function useProxySessions(t: Translate) {
 export function ProxySessionManager({ t }: { t: Translate }) {
   const { sortedSessions, loading, error, refresh, unlimitedConversation, unlimitedConversationLoading,
     handleUnlimitedConversationChange } = useProxySessions(t);
-  const [detailsSession, setDetailsSession] = useState<ProxySession | null>(null);
-  const columns = useSessionColumns(t, setDetailsSession);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const workspace = useRef<HTMLDivElement>(null);
+  const previousSession = useRef<string | null>(null);
+  const selected = sortedSessions.find((session) => session.id === sessionId);
+  const openDetails = useCallback((session: ProxySession) => setSessionId(session.id), []);
+  const closeDetails = useCallback(() => setSessionId(null), []);
+  useLayoutEffect(() => {
+    const lastId = previousSession.current;
+    previousSession.current = sessionId;
+    if (sessionId || !lastId || !workspace.current) return;
+    // The table replaces its activity buttons when the user's columns are restored.
+    const buttons = workspace.current.querySelectorAll<HTMLButtonElement>("button[data-session-id]");
+    Array.from(buttons).find((button) => button.dataset.sessionId === lastId)?.focus({ preventScroll: true });
+  }, [sessionId]);
+  const columns = useSessionColumns(t, openDetails, !!selected);
   return (
     <section className={styles.page} aria-label={t("providers.proxy.sessionsTitle")}>
       <div className={styles.tableHeading}>
@@ -88,21 +101,24 @@ export function ProxySessionManager({ t }: { t: Translate }) {
                 onChange={(enabled) => void handleUnlimitedConversationChange(enabled)} />
             </label>
           </Tooltip>
-          <SessionColumnSettings settings={columns} t={t} />
+          {!selected && <SessionColumnSettings settings={columns} t={t} />}
           <Button size="small" icon={<RefreshCw size={14} />} loading={loading}
             onClick={() => void refresh(true)}>{t("providers.proxy.sessionsRefresh")}</Button>
         </div>
       </div>
       {error ? <Alert type="error" showIcon message={error} /> : null}
-      <Table<ProxySession> className={styles.sessionTable} rowKey="id" size="small"
-        loading={loading} columns={columns.visibleColumns} dataSource={sortedSessions}
-        pagination={{ defaultPageSize: SESSION_DEFAULT_PAGE_SIZE, pageSizeOptions: SESSION_PAGE_SIZE_OPTIONS,
-          showSizeChanger: true, size: "small" }}
-        onChange={columns.handleTableChange} locale={{ emptyText: t("providers.proxy.sessionsEmpty") }}
-        scroll={{ x: SESSION_TABLE_SCROLL_X, y: "100%" }} />
-      {detailsSession && <RequestDetailsModal key={detailsSession.id}
-        session={sortedSessions.find((session) => session.id === detailsSession.id) ?? detailsSession}
-        onClose={() => setDetailsSession(null)} t={t} />}
+      <div className={styles.workspace} data-split={!!selected} ref={workspace}>
+        <Table<ProxySession> className={styles.sessionTable} rowKey="id" size="small"
+          loading={loading} columns={columns.visibleColumns}
+          dataSource={sortedSessions} tableLayout={selected ? "fixed" : undefined}
+          rowClassName={(session) => session.id === selected?.id ? styles.selectedSession : ""}
+          onRow={selected ? (session) => ({ onClick: () => openDetails(session) }) : undefined}
+          pagination={{ defaultPageSize: SESSION_DEFAULT_PAGE_SIZE, pageSizeOptions: SESSION_PAGE_SIZE_OPTIONS,
+            simple: !!selected, showSizeChanger: !selected, size: "small" }}
+          onChange={columns.handleTableChange} locale={{ emptyText: t("providers.proxy.sessionsEmpty") }}
+          scroll={{ x: selected ? undefined : SESSION_TABLE_SCROLL_X, y: "100%" }} />
+        {selected && <RequestPanel key={selected.id} session={selected} onClose={closeDetails} t={t} />}
+      </div>
     </section>
   );
 }
