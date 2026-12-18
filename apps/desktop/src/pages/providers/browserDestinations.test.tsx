@@ -38,6 +38,22 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
+it('keeps the first link active when a browser mount and a link arrive in the same update', async () => {
+  await render();
+  const url = 'https://example.org/notes';
+  await act(async () => {
+    navigation.openWebsite(url, { resolved: true });
+    navigation.browser.ensureInitialTab();
+  });
+  expect(navigation.browser.tabs).toMatchObject([{ url, id: navigation.browser.activeId }]);
+  await act(async () => {
+    navigation.browser.reset();
+    navigation.browser.ensureInitialTab();
+    navigation.browser.ensureInitialTab();
+  });
+  expect(navigation.browser.tabs).toMatchObject([{ url: '', id: navigation.browser.activeId }]);
+});
+
 it('opens background tab links in the mode of their opener', async () => {
   await render();
   await act(async () => { navigation.browser.onNewTab(true); });

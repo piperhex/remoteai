@@ -33,6 +33,20 @@ In **Instant rendering**, type three backticks followed by part of a language na
 start typing code. **Esc** closes the suggestions. Pressing **Enter** without using the arrow keys
 keeps the language as typed, including an empty one.
 
+In **Instant rendering** and **WYSIWYG**, editing a code block shows just the editable code.
+Move to another paragraph to see the highlighted result. **Split view** keeps the preview open.
+
+In a code block or the Markdown pane, **Tab** inserts a tab character with four-column stops.
+At the start of a paragraph in Instant rendering or WYSIWYG, it inserts four en spaces
+so Markdown keeps the text in a paragraph. Select several lines and press **Tab** to indent them
+together. Press **Shift+Tab** to remove one level. In a table, these keys move between cells.
+
+## Opening links
+
+Click or tap a link label or a web address to open it in a new tab in the built-in browser.
+Use **Back** to return to the same note. In Split view, follow links in the preview and edit
+them in the Markdown pane. Addresses in code stay editable. Only HTTP and HTTPS links open.
+
 ## Highlighting text
 
 Select text and click the **Highlight** pen in the formatting toolbar. Click it again to remove the

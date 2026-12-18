@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { message } from 'antd';
 import { BrowserNavigationContext } from '../../../../shared/browser/BrowserNavigationProvider';
+import { useStandaloneLink } from '../../../../shared/browser/useStandaloneLink';
 import type { BrowserClient, BrowserReply } from '../../../../shared/browser/automation';
 import { BrowserClientContext } from '../../../../shared/file-preview/workspace/browserClient';
 import { useWebsiteTabs } from '../../../../shared/file-preview/workspace/useWebsiteTabs';
@@ -21,10 +22,17 @@ const client: BrowserClient = { native: false, subscribe: vi.fn(), request };
 const openManaged = vi.fn(), openWebsite = vi.fn();
 let root: Root, host: HTMLDivElement, link: HTMLAnchorElement;
 
+let openNote: ReturnType<typeof useStandaloneLink>;
+function NoteLink() {
+  openNote = useStandaloneLink('notes');
+  return null;
+}
+
 function Fixture() {
   const browser = useWebsiteTabs();
   return <BrowserNavigationContext.Provider value={{ browser, openManaged, openWebsite, openResource: vi.fn() }}>
     <LoungeMessageText text={'[项目说明](' + url + ')'} />
+    <NoteLink />
   </BrowserNavigationContext.Provider>;
 }
 
@@ -49,6 +57,22 @@ it('requests exactly one managed standalone tab after activation and keeps the q
   expect(request).toHaveBeenCalledExactlyOnceWith({ threadId: expect.stringMatching(/^lounge-/),
     command: { action: 'open', destination: 'standalone', url, requestId: expect.any(String) } });
   expect(openManaged).toHaveBeenCalledExactlyOnceWith(tab, client, true);
+  expect(openWebsite).not.toHaveBeenCalled();
+});
+
+it('opens a separate Notes tab once and keeps it in the background if the note was closed', async () => {
+  const noteTab = { ...tab, threadId: 'notes-test' };
+  request.mockResolvedValueOnce({ tab: noteTab });
+  let active = true;
+  await act(async () => {
+    const first = openNote!(url, () => active);
+    const duplicate = openNote!(url, () => active);
+    active = false;
+    await Promise.all([first, duplicate]);
+  });
+  expect(request).toHaveBeenCalledExactlyOnceWith({ threadId: expect.stringMatching(/^notes-/),
+    command: { action: 'open', destination: 'standalone', url, requestId: expect.any(String) } });
+  expect(openManaged).toHaveBeenCalledExactlyOnceWith(noteTab, client, false);
   expect(openWebsite).not.toHaveBeenCalled();
 });
 

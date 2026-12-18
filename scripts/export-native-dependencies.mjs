@@ -22,6 +22,7 @@ const pending = new Set([
   'shared/remote-desktop/ime.ts', 'shared/chat/touchTextSelection.ts',
   'shared/notes/editor.js', 'shared/notes/editor.css',
   'shared/notes/editorShortcuts.js', 'shared/notes/editorFormatting.js',
+  'shared/notes/editorIndent.js', 'shared/notes/editorLinks.js',
   'shared/notes/tableMarkdown.js', 'shared/notes/editorTables.js',
   'shared/notes/tableToolbar.js', 'shared/notes/tableToolbar.css',
   'shared/notes/tablePopup.js', 'shared/notes/tablePopup.css',

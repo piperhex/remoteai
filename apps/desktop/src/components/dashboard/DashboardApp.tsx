@@ -331,7 +331,7 @@ export function DashboardApp() {
   const [page, setPage] = useState<DashboardPage>("codexGui");
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
-  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge'>();
+  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | 'notes'>();
   useEffect(() => { if (page !== 'browser') setBrowserReturnPage(undefined); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
@@ -1403,7 +1403,7 @@ export function DashboardApp() {
     }}>
       <HostedNotificationCenter />
       <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
-        if (page === 'lounge') setBrowserReturnPage('lounge');
+        if (page === 'lounge' || page === 'notes') setBrowserReturnPage(page);
         setPage('browser');
       }}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>

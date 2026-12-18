@@ -134,6 +134,22 @@ it('rejects unknown modes and keeps usable preferences if storage is blocked', (
   expect(editorMessage({ type: 'mode', mode: 'sv', markdown: 'unrelated' })).toEqual({ type: 'mode', mode: 'sv' });
 });
 
+it('accepts web links only and preserves their query and fragment', () => {
+  const url = 'https://example.org/path?x=1&x=2#part';
+  expect(editorMessage({ type: 'openLink', url, markdown: 'unrelated' })).toEqual({ type: 'openLink', url });
+  for (const unsafe of ['file:///secret', 'javascript:void(0)', '//example.org', '#local', 'data:text/plain,x',
+    'https://a:b@example.org', 'http://x y', 'http:///redirect', 'https://x/\n', 'https://x/' + 'a'.repeat(4096),
+    null, {}]) {
+    expect(editorMessage({ type: 'openLink', url: unsafe })).toBeUndefined();
+  }
+  const text = '文档：' + url + '。';
+  expect(editorMessage({ type: 'textLink', text, offset: 6 })).toEqual({ type: 'openLink', url });
+  expect(editorMessage({ type: 'textLink', text: text.padEnd(8193), offset: 6 })).toBeUndefined();
+  for (const offset of [-1, null, 1, text.length - 1, NaN, 6.5]) {
+    expect(editorMessage({ type: 'textLink', text, offset })).toBeUndefined();
+  }
+});
+
 it('keeps split proportions local, separate by orientation and bounded', () => {
   const { saved, options: { preferences } } = fixture();
   expect(preferences.splitRatio(false)).toBe(0.5);

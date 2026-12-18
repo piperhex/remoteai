@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { desktopVisits } from './browser-visits';
 import { openLoungeAction } from './lounge-mobile-actions';
 import { setupLounge } from './lounge-support';
 import { cloudStorage, enterDiscovery, preferences, startDesktop } from './mind-map-support';
@@ -6,25 +7,6 @@ import { cloudStorage, enterDiscovery, preferences, startDesktop } from './mind-
 const github = 'https://github.com/ChristopherVR/ooxml?utm_source=chatgpt.com';
 const docs = 'https://github.com/ChristopherVR/ooxml?a=1&a=2#readme';
 const message = '参考：' + github + '，或查看[项目说明](' + docs + ')。';
-
-// Exercise the actual dashboard and native navigation commands as well as the browser-rendered fixtures.
-async function desktopVisits(page: Page) {
-  const visits: string[] = [];
-  await page.exposeFunction('recordLoungeVisit', (url: string) => visits.push(url));
-  await page.evaluate(() => {
-    const invoke = Reflect.get(window, 'mapInvoke');
-    type BrowserArgs = { request?: { navigate?: boolean; visible?: boolean; url?: string } };
-    Reflect.set(window, 'mapInvoke', async (command: string, args?: BrowserArgs) => {
-      if (command === 'browser_inspector') return { open: false, mobile: false };
-      if (command === 'browser_downloads') return [];
-      if (command === 'provider_browser_sync' && args?.request?.navigate && args.request.visible) {
-        await Reflect.get(window, 'recordLoungeVisit')(args.request.url);
-      }
-      return invoke(command, args);
-    });
-  });
-  return visits;
-}
 
 for (const mode of ['local', 'remote'] as const) {
   test(`${mode}: the dashboard shares sidebar browser tabs and retains the selected host`, async ({ page }) => {
