@@ -25,7 +25,8 @@ import { CompanionPetSettingsCard } from '../settings/CompanionPetSettingsCard';
 import { CleanupSettingsCard } from '../settings/CleanupSettingsCard';
 import { CleanupPage } from '../../../../../shared/storage-cleanup/CleanupPage';
 import { PreviousHomesCleanup } from '../settings/PreviousHomesCleanup';
-import { isDesktopApp } from '../../../../../shared/platform/localBackend';
+import { ProxyHistoryCleanup } from '../settings/ProxyHistoryCleanup';
+import { hasLocalBackend, isDesktopApp } from '../../../../../shared/platform/localBackend';
 import { localCleanup } from '../../../../../shared/storage-cleanup/local';
 import { uiText } from '../../../../../shared/localization/uiText';
 
@@ -75,6 +76,7 @@ export function SettingsPage(settings: SettingsPageProps) {
   const [bubbleStyleModalOpen, setBubbleStyleModalOpen] = useState(false);
   if (settings.cleanupOpen) return <><CleanupPage service={localCleanup} t={uiText}
     onBack={() => settings.onCleanupOpenChange(false)} />
+    {hasLocalBackend && <ProxyHistoryCleanup t={settings.t} onBackToProxy={settings.onBackToProxy} />}
     {isDesktopApp && <PreviousHomesCleanup t={settings.t} />}</>;
 
   return (

@@ -1,23 +1,52 @@
+/// Older callers omit the view and still receive full requests. Polling callers
+/// only need the table fields, headers and timing until a body tab is opened.
+#[derive(Clone, Copy, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum ProxyHistoryView {
+    #[default]
+    Full,
+    Summary,
+    Request(u64),
+}
+
+impl ProxyHistoryView {
+    fn request_id(self) -> Option<u64> {
+        match self {
+            Self::Request(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 #[tauri::command]
 pub(crate) async fn list_proxy_session_requests<R: Runtime + 'static>(
     app: tauri::AppHandle<R>,
     session_id: String,
+    view: Option<ProxyHistoryView>,
 ) -> Result<Vec<ProxySessionRequestSummary>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         ensure_proxy_history(&app)?;
-        list_proxy_session_requests_blocking(&session_id)
+        proxy_session_request_view(&session_id, view.unwrap_or_default())
     })
     .await
     .map_err(|error| format!("Proxy session request list task failed: {error}"))?
 }
 
+#[cfg(test)]
 fn list_proxy_session_requests_blocking(
     session_id: &str,
 ) -> Result<Vec<ProxySessionRequestSummary>, String> {
+    proxy_session_request_view(session_id, ProxyHistoryView::Full)
+}
+
+fn proxy_session_request_view(
+    session_id: &str,
+    view: ProxyHistoryView,
+) -> Result<Vec<ProxySessionRequestSummary>, String> {
     check_proxy_history_save()?;
-    let requests = proxy_history_requests(session_id)?;
+    let requests = proxy_history_requests(session_id, false, view)?;
     Ok(requests
-        .iter()
+        .into_iter()
         .map(|request| ProxySessionRequestSummary {
             id: request.id,
             started_at: request.started_at,
@@ -25,14 +54,14 @@ fn list_proxy_session_requests_blocking(
             status_text: request.status_code
                 .and_then(|code| reqwest::StatusCode::from_u16(code).ok())
                 .and_then(|status| status.canonical_reason()),
-            http: request.http.clone(),
-            model: request.model.clone(),
-            reasoning_effort: request.reasoning_effort.clone(),
+            http: request.http,
+            model: request.model,
+            reasoning_effort: request.reasoning_effort,
             service_tier: request.service_tier.map(|tier| tier.as_str().to_string()),
-            conversation: request.conversation.clone(),
-            response: request.response.clone(),
-            input_attachments: request.input_attachments.clone(),
-            output_attachments: request.output_attachments.clone(),
+            conversation: request.conversation,
+            response: request.response,
+            input_attachments: request.input_attachments,
+            output_attachments: request.output_attachments,
             response_truncated: request.response_truncated,
             interrupted: request.interrupted,
             first_response_time_ms: request.first_response_time_ms,

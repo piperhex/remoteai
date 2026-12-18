@@ -43,7 +43,6 @@ async function mockBackend(page: Page, options: {
       sequence += events.length;
       result = { cursor: { streamId: 'test', sequence }, reset: false, events: events.splice(0) };
     }
-    if (command === 'get_proxy_session_unlimited_conversation') result = false;
     if (command === 'list_proxy_sessions') { stats.polls++; result = []; }
     if (command === 'remote_ai_help_ask') {
       requestId = route.request().postDataJSON().args.request.requestId as string;

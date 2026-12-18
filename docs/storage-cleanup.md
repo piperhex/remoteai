@@ -6,6 +6,41 @@ Desktop local and remote workspaces clean **this computer**, not the connected r
 The authenticated hosted desktop UI cleans its serving computer. The independent Web app cleans only
 its own browser cache; a browser cannot inspect a computer's application directories.
 
+## Proxy session history
+
+Settings → Storage → Cleanup has a separate action for proxy history. Log diagnostics → Proxy sessions
+opens the same section. Selecting all ordinary file categories never selects proxy history.
+
+The proxy saves request and response text by default in `proxy-history/history.sqlite3` under the
+serving application's data directory. On Windows the usual location is
+`%APPDATA%\dev.codex.switch\proxy-history`. Image files live in its `attachments` directory.
+The latest 500 requests per session are retained. Existing capture limits for oversized events and
+attachments still apply. Previously truncated content cannot be recovered.
+
+In the proxy request inspector, Payload and Response open valid JSON with syntax highlighting and
+foldable objects and arrays. Switch to Plain text to see the saved representation, including its
+original whitespace. This is the captured content, with images handled separately. The proxy also
+keeps UTF-8 text explicitly served as `text/plain`. Partial or non-JSON content opens as text.
+Search works in both modes and Preview. Press Ctrl+F or Command+F to focus the search field,
+Enter for the next match, and Shift+Enter for the previous one. Search reveals folded matches.
+
+| Confirmation | Effect on eligible proxy sessions |
+| --- | --- |
+| Clear and hide (default) | Clear request and response bodies, mark the requests as deleted and hide them from diagnostics. Keep session metadata, status codes, timings, usage, cost estimates and attachment references. A new request makes the session visible again with only its new requests. |
+| Delete permanently | Delete the matching sessions, including earlier hidden requests, proxy statistics and attachment references. Remove images only when no other request references them. An active writer delays removal until its writes finish. |
+
+Both actions are irreversible. They leave the original conversations and the separate global token
+usage database intact. The size shown is the database plus its write-ahead log. The result reports
+the measured decrease in that size after compaction. Active sessions, retained metadata, concurrent
+writes and free disk space can affect the amount reclaimed.
+
+The read-only scan collects session identifiers and counters without opening a proxy writer. The
+server keeps a single-use scan for 15 minutes and rechecks each target before committing its transaction.
+Active sessions, sessions that received a request after the scan, and newly created sessions are protected.
+The `list_proxy_session_requests` command still accepts older calls with only a session ID. The inspector
+requests `view: "summary"` for polling and `view: { request: id }` for the selected body. Both views and
+the original command omit deleted requests.
+
 ## Storage audit
 
 A read-only inspection on 2026-12-01 checked the `dev.codex.switch` directories below Windows Roaming
@@ -16,7 +51,7 @@ and Local AppData against their readers and writers. Sizes are logical file size
 | `codex-cli` | 12.30 GiB, 26 versions | Clean eligible old versions; retain current, pending, running and most recent previous versions. |
 | `.codex` | 9.85 GiB | Keep conversations, configuration, plugins and related resources. |
 | `codex-gui-workspaces` | 10.42 GiB, with inaccessible entries | Keep user workspaces and files. |
-| `proxy-history` | 7.07 GiB | Keep persisted request and conversation content, including attachment references. |
+| `proxy-history` | 7.07 GiB | Exclude from file cleanup. Offer separate, confirmed proxy history cleanup. |
 | `cli-gui` / `coze` | 1.46 / 0.98 GiB | Keep installed runtimes; ownership and active-version rules differ. |
 | `update-peers` | 1.02 GiB | Keep active package-sharing snapshots and resumable updates; its service already owns eviction. |
 | `browser-profile` / `EBWebView` | 0.78 / 0.83 GiB | Keep browser profiles, sessions, cookies, downloads and offline site data. |
@@ -25,8 +60,8 @@ and Local AppData against their readers and writers. Sizes are logical file size
 | root `*.tmp-*` | Small save remnants | Only recognized settings/language/auth save remnants older than seven days, with no live creating process. |
 | `browser-home` / `conversation-sync` | Empty on the inspected computer | Keep sync state. Web home packages can be downloaded again and have their own browser-only category. |
 
-Accounts, databases, configuration and recovery backups, screenshots, attachments and download records
-are not garbage. Development test directories elsewhere in AppData are outside the product cleanup
+The file scanner excludes accounts, databases, configuration and recovery backups, screenshots,
+attachments and download records. Development test directories elsewhere in AppData are outside the product cleanup
 allowlist. No live user data was deleted during this audit or feature validation.
 
 The final read-only scan using the implemented policy found **11,948,958,903 bytes (11.13 GiB)**:
@@ -55,7 +90,7 @@ and most recent previous versions remained outside the candidate set.
 
 ## Verification
 
-Run Rust tests filtered by `storage_cleanup` and the CLI release tests. Run the desktop production build,
+Run Rust tests filtered by `storage_cleanup`, `local_proxy` and the CLI release tests. Run the desktop production build,
 Web checks/build, shared boundary and i18n checks. The browser suite is
 `node scripts/test-playwright.mjs --config apps/desktop/scripts/playwright.storage-cleanup.config.ts`
 from the repository root (or use the equivalent paths from `apps/desktop`). It exercises the application

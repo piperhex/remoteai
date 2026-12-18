@@ -17,7 +17,7 @@ vi.mock("../api/backend", async (importOriginal) => ({
   activateAccount: vi.fn(), deactivateAccount: vi.fn(), activateProvider: vi.fn(),
   switchProviderModel: vi.fn(), queryProviderBalance: vi.fn(), loadDashboard: vi.fn(),
   loadProviders: vi.fn(), loadAggregateApis: vi.fn(), loadLocalProxyStatus: vi.fn(),
-  loadProxySessions: vi.fn(), loadProxySessionUnlimitedConversation: vi.fn(),
+  loadProxySessions: vi.fn(),
   subscribeToBackendEvents: vi.fn(() => () => undefined),
   subscribeToProviderEvents: vi.fn(() => () => undefined),
 }));
@@ -165,7 +165,6 @@ it("keeps the session page polling and allows leaving while switch follow-ups re
   vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: false, addListener() {}, removeListener() {} })));
   const getComputedStyle = window.getComputedStyle.bind(window);
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => getComputedStyle(element));
-  vi.mocked(backend.loadProxySessionUnlimitedConversation).mockResolvedValue(false);
   vi.mocked(backend.loadProxySessions).mockResolvedValue([{
     id: "active", client: "codex_switch_gui", connectedAt: 1, lastSeenAt: 1,
     activeRequests: 1, requestCount: 1, totalTokens: 0, inputTokens: 0,

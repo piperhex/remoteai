@@ -5,6 +5,7 @@ import type { Translate } from "../../i18n";
 import type { ProxySession } from "../../types";
 import { RequestInspector } from "./RequestInspector";
 import { RequestTable } from "./RequestTable";
+import { canUseRequestShortcut } from "./requestShortcuts";
 import { formatTokens, shortSessionId } from "./sessionCells";
 import { useRequestDetails } from "./useRequestDetails";
 import styles from "./requests.module.less";
@@ -15,15 +16,9 @@ interface Props {
   t: Translate;
 }
 
-function hasOpenOverlay() {
-  const overlays = document.querySelectorAll('[role="dialog"], .ant-image-preview-wrap, .ant-dropdown');
-  return Array.from(overlays).some((node) =>
-    node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden");
-}
-
 export function RequestPanel({ session, onClose, t }: Props) {
   const { token } = theme.useToken();
-  const { requestDetails, detailsLoading, detailsError, refresh } = useRequestDetails(session.id, t);
+  const { requestDetails, detailsLoading, detailsError, refresh } = useRequestDetails(session, t);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = requestDetails.find(({ id }) => id === selectedId);
   const inspecting = !!selected;
@@ -38,8 +33,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
-      if (hasOpenOverlay()) return;
+      if (event.key !== "Escape" || !canUseRequestShortcut(event)) return;
       if (inspecting) closeRequest();
       else onClose();
     };
@@ -54,6 +48,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
       "--request-success": token.colorSuccess,
       "--request-error": token.colorErrorText,
       "--request-warning": token.colorWarningText,
+      "--request-info": token.colorInfoText,
     } as CSSProperties}>
       <header className={styles.toolbar}>
         <Network size="1.25em" aria-hidden />
@@ -72,7 +67,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
             {detailsLoading ? <Spin size="small" /> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={t("providers.proxy.sessionsRequestDetailsEmpty")} />}
           </div>}
-        {selected && <RequestInspector request={selected} onClose={closeRequest} t={t} />}
+        {selected && <RequestInspector sessionId={session.id} request={selected} onClose={closeRequest} t={t} />}
       </div>
       <footer className={styles.footer}>
         <Tooltip title={t("providers.proxy.sessionsRequestDetailsDescription", { count: session.requestCount })}

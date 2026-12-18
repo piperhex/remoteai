@@ -150,6 +150,9 @@ OS application data/
   config-before-provider.toml
   token-usage.sqlite3
   account-quota-history.sqlite3
+  proxy-history/
+    history.sqlite3
+    attachments/
   accounts/
     <stable account ID>/
       auth.json

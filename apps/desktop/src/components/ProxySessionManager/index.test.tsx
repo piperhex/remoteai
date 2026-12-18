@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
 import { act, useState } from "react";
 import { ConfigProvider } from "antd";
+import { EditorView } from "@codemirror/view";
+import { foldEffect, foldedRanges } from "@codemirror/language";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadProxySessionRequests, loadProxySessions } from "../../api/backend";
+import { uiText } from "../../../../../shared/localization/uiText";
 import { listErrorLogs } from "../../api/errorLogs";
 import type { ProxySession, ProxySessionRequest } from "../../types";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
@@ -16,9 +19,7 @@ const SESSION_FLOW_TIMEOUT_MS = 10_000;
 vi.mock("../../api/backend", () => ({
   isDesktopApp: true, hasLocalBackend: true, isHostedWebApp: false,
   loadProxySessions: vi.fn(),
-  loadProxySessionUnlimitedConversation: vi.fn().mockResolvedValue(false),
   loadProxySessionRequests: vi.fn().mockResolvedValue([]),
-  setProxySessionUnlimitedConversation: vi.fn(),
 }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 
@@ -38,6 +39,7 @@ const button = (label: string) => [...document.querySelectorAll<HTMLButtonElemen
   .find((entry) => entry.textContent === label)!;
 const translate = (key: string) => key;
 const exportLogs = vi.fn();
+const openCleanup = vi.fn();
 const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
   .find((entry) => entry.textContent === label)!;
 
@@ -54,7 +56,7 @@ function Fixture() {
       variant="sidebar" pinned={["logDiagnostics"]} />
     {page === "logDiagnostics" && <LogDiagnosticsPage activeTab={activeTab}
       onTabChange={setActiveTab} language="zh" t={translate}
-      onExportLogs={exportLogs} exportingLogs={false} />}
+      onExportLogs={exportLogs} exportingLogs={false} onOpenCleanup={openCleanup} />}
   </ConfigProvider>;
 }
 
@@ -89,6 +91,9 @@ it("opens the session tab inline and allows navigation while a single poll remai
   expect(button("logDiagnostics.title").getAttribute("aria-current")).toBe("page");
   expect(tab("nav.proxySessions").getAttribute("aria-selected")).toBe("true");
   expect(container.querySelector("table")).not.toBeNull();
+  expect(container.querySelector('[role="switch"]')).toBeNull();
+  await act(async () => button(uiText("client.cleanup.title")).click());
+  expect(openCleanup).toHaveBeenCalledOnce();
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(document.querySelector(".ant-modal-mask")).toBeNull();
   expect(document.body.textContent).toContain("providers.proxy.sessionsConversationUnknown");
@@ -124,7 +129,7 @@ it("stops request detail polling when switching diagnostics tabs", async () => {
   await act(async () => root.render(<Fixture />));
   await openProxySessions();
   await act(async () => button("providers.proxy.sessionsRequestDetails").click());
-  expect(loadDetails).toHaveBeenCalledExactlyOnceWith(session.id);
+  expect(loadDetails).toHaveBeenCalledExactlyOnceWith(session.id, "summary");
   let completePoll: (requests: []) => void = () => {};
   loadDetails.mockImplementationOnce(() => new Promise((resolve) => { completePoll = resolve; }));
   await act(async () => vi.advanceTimersByTime(2_000));
@@ -199,7 +204,7 @@ it("discards late results when switching sessions with the same request number",
   await openProxySessions();
   await act(async () => button("providers.proxy.sessionsRequestDetails").click());
   await act(async () => container.querySelector<HTMLElement>(".ant-table-row:last-child td")!.click());
-  expect(details).toHaveBeenLastCalledWith(other.id);
+  expect(details).toHaveBeenLastCalledWith(other.id, "summary");
   await act(async () => release([request]));
   expect(container.querySelector("aside")?.textContent).toContain("second-model");
   expect(container.querySelector("aside")?.textContent).not.toContain("test-model");
@@ -236,9 +241,37 @@ it("keeps keyboard navigation in the active panel and lets visible overlays hand
   expect(document.activeElement).toBe(button("providers.proxy.sessionsRequestDetails"));
 }, SESSION_FLOW_TIMEOUT_MS);
 
+it("only loads the current body on demand and ignores late bodies and unchanged idle sessions", async () => {
+  vi.mocked(loadProxySessions).mockResolvedValue([{ ...session, activeRequests: 0 }]);
+  const first = { ...request, responseTimeMs: 100 };
+  const second = { ...first, id: 41 };
+  let finish!: (rows: ProxySessionRequest[]) => void;
+  const details = vi.mocked(loadProxySessionRequests).mockImplementation(async (_id, view) => {
+    if (view === "summary") return [first, second];
+    if (view?.request === first.id) return new Promise<ProxySessionRequest[]>(resolve => { finish = resolve; });
+    return [{ ...second, response: "second body" }];
+  });
+  await act(async () => root.render(<Fixture />));
+  await openProxySessions();
+  await act(async () => button("providers.proxy.sessionsRequestDetails").click());
+  await act(async () => button("#42").click());
+  await act(async () => vi.advanceTimersByTime(6_000));
+  expect(details).toHaveBeenCalledExactlyOnceWith(session.id, "summary");
+  await act(async () => tab("providers.proxy.sessionsRequestResponse").click());
+  expect(details).toHaveBeenLastCalledWith(session.id, { request: 42 });
+  await act(async () => button("#41").click());
+  expect(details).toHaveBeenLastCalledWith(session.id, { request: 41 });
+  await act(async () => finish([{ ...first, response: "late first body" }]));
+  expect(container.querySelector("aside pre")?.textContent).toBe("second body");
+  await act(async () => vi.advanceTimersByTime(4_000));
+  expect(details).toHaveBeenCalledTimes(3);
+}, SESSION_FLOW_TIMEOUT_MS);
+
 it("previews message text while keeping captured input and output available separately", async () => {
-  const conversation = JSON.stringify([{ role: "user", content: [{ type: "input_text", text: "A question" }] }]);
-  const response = JSON.stringify({ output: [{ content: [{ type: "output_text", text: "The answer" }] }] });
+  const input = "A long question ".repeat(1_000) + "🌞";
+  const output = "A long answer ".repeat(1_000) + "🌙";
+  const conversation = JSON.stringify([{ role: "user", content: [{ type: "input_text", text: input }] }]);
+  const response = JSON.stringify({ output: [{ content: [{ type: "output_text", text: output }] }] });
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
   vi.mocked(loadProxySessionRequests).mockResolvedValue([{ ...request, conversation, response,
     firstResponseTimeMs: 202, firstTokenTimeMs: 410, responseTimeMs: 1320, totalTokens: 185 }]);
@@ -247,15 +280,77 @@ it("previews message text while keeping captured input and output available sepa
   await act(async () => button("providers.proxy.sessionsRequestDetails").click());
   await act(async () => button("#42").click());
   const content = () => [...container.querySelectorAll("aside pre")].map((element) => element.textContent);
+  const showRaw = async () => {
+    const editor = container.querySelector("aside .cm-content")!;
+    expect(editor.getAttribute("aria-readonly")).toBe("true");
+    expect(container.querySelector("aside .cm-foldGutter")).not.toBeNull();
+    const plain = [...container.querySelectorAll<HTMLLabelElement>("aside label")]
+      .find(item => item.textContent === "providers.proxy.sessionsRequestPlainMode");
+    await act(async () => plain!.click());
+  };
   await act(async () => tab("providers.proxy.sessionsRequestPayload").click());
+  await showRaw();
   expect(content()).toEqual([conversation]);
   await act(async () => tab("providers.proxy.sessionsRequestPreview").click());
-  expect(content()).toEqual(["A question", "The answer"]);
+  expect(content()).toEqual([input, output]);
   await act(async () => tab("providers.proxy.sessionsRequestResponse").click());
+  await showRaw();
   expect(content()).toEqual([response]);
   await act(async () => tab("providers.proxy.sessionsRequestTiming").click());
   const timing = container.querySelector("aside")!.textContent;
   for (const value of ["202 ms", "410 ms", "1.3 s", "185"]) expect(timing).toContain(value);
+}, SESSION_FLOW_TIMEOUT_MS);
+
+function enterQuery(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+it("reveals folded JSON matches and keeps the search position when switching to captured text", async () => {
+  const response = '{"first":{"tag":"Alpha"},"second":["ALPHA","<script>"]}';
+  vi.mocked(loadProxySessions).mockResolvedValue([session]);
+  const load = vi.mocked(loadProxySessionRequests).mockResolvedValue([{ ...request, response, responseTimeMs: 22 }]);
+  await act(async () => root.render(<Fixture />));
+  await openProxySessions();
+  await act(async () => button("providers.proxy.sessionsRequestDetails").click());
+  await act(async () => button("#42").click());
+  await act(async () => tab("providers.proxy.sessionsRequestResponse").click());
+  const panel = container.querySelector("aside")!;
+  const input = panel.querySelector<HTMLInputElement>("input[type=text]")!;
+  const editor = EditorView.findFromDOM(panel.querySelector(".cm-content")!)!;
+  const end = editor.state.doc.length - 1;
+  await act(async () => editor.dispatch({ effects: foldEffect.of({ from: 1, to: end }) }));
+  expect(foldedRanges(editor.state).size).toBe(1);
+  const hidden = document.createElement("aside");
+  hidden.setAttribute("role", "dialog");
+  hidden.hidden = true;
+  container.append(hidden);
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "f", ctrlKey: true }));
+  });
+  expect(document.activeElement).toBe(input);
+  await act(async () => enterQuery(input, "alpha"));
+  expect(foldedRanges(editor.state).size).toBe(0);
+  const active = () => panel.querySelector('mark[aria-current="true"]')?.textContent;
+  expect(active()).toBe("Alpha");
+  await act(async () => {
+    input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, shiftKey: true }));
+  });
+  expect(active()).toBe("ALPHA");
+  const plain = [...panel.querySelectorAll("label")].find(item =>
+    item.textContent === "providers.proxy.sessionsRequestPlainMode")!;
+  await act(async () => plain.click());
+  expect(active()).toBe("ALPHA");
+  expect(panel.querySelector("pre")!.textContent).toBe(response);
+  expect(panel.querySelector("script")).toBeNull();
+  await act(async () => enterQuery(input, "[?"));
+  expect(panel.querySelector('[role="status"]')?.textContent).toBe("0 / 0");
+  expect(panel.querySelector<HTMLButtonElement>('[aria-label="providers.proxy.sessionsRequestNextMatch"]')
+    ?.disabled).toBe(true);
+  await act(async () => { input.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+  expect(input.value).toBe("");
+  expect(panel.querySelector("pre")?.textContent).toBe(response);
+  expect(load).toHaveBeenCalledTimes(2);
 }, SESSION_FLOW_TIMEOUT_MS);
 
 it("opens error logs by default and stops their polling when switching tabs during a request", async () => {

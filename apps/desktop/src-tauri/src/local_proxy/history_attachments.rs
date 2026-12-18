@@ -124,6 +124,13 @@ impl ProxyHistoryStore {
             .connection
             .lock()
             .map_err(|_| ProxyHistoryError::Lock)?;
+        self.prune_attachments_locked(&connection)
+    }
+
+    fn prune_attachments_locked(&self, connection: &Connection) -> ProxyHistoryResult<()> {
+        let root = self.attachments.parent().ok_or(ProxyHistoryError::Attachment)?;
+        crate::storage_cleanup::checked_metadata(root, &self.attachments)
+            .map_err(|_| ProxyHistoryError::Attachment)?;
         let mut statement = connection.prepare(
             "SELECT id, media_type FROM attachments WHERE NOT EXISTS
              (SELECT 1 FROM request_attachments WHERE attachment_id=attachments.id)",
@@ -138,6 +145,13 @@ impl ProxyHistoryStore {
                     Ok(()) => {}
                     Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error.into()),
+                }
+            }
+            if let Ok(mut cache) = conversation_attachment_cache().lock() {
+                if let Some(index) = cache.entries.iter().position(|entry| entry.0 == id) {
+                    if let Some((_, removed)) = cache.entries.remove(index) {
+                        cache.bytes = cache.bytes.saturating_sub(removed.len());
+                    }
                 }
             }
         }

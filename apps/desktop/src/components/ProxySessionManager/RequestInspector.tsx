@@ -67,9 +67,11 @@ function Timing({ request, t }: RequestProps) {
   </div>;
 }
 
-export function RequestInspector({ request, onClose, t }: RequestProps & { onClose: () => void }) {
+export function RequestInspector({ sessionId, request, onClose, t }: RequestProps & {
+  sessionId: string; onClose: () => void;
+}) {
   const content = (view: "payload" | "preview" | "response") => (
-    <RequestContent key={request.id} request={request} t={t} view={view} />
+    <RequestContent key={request.id} sessionId={sessionId} request={request} t={t} view={view} />
   );
   return (
     <Tabs className={styles.inspector} size="small" destroyOnHidden animated={false} tabBarGutter={18}

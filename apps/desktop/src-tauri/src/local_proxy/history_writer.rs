@@ -21,6 +21,7 @@ pub(super) struct Key {
 pub(super) enum Work {
     Save(Key),
     Rescan,
+    PruneAttachments,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +37,7 @@ struct State {
     pending: VecDeque<Key>,
     key_bytes: usize,
     rescan: bool,
+    prune_attachments: bool,
     busy: bool,
     closing: bool,
     stopped: bool,
@@ -116,6 +118,29 @@ impl Writer {
         Ok(RequestLease(Arc::clone(&self.shared)))
     }
 
+    /// Called with the store locked. A live response may have saved an image but not
+    /// its reference yet. Wait for the last lease and its queued writes before pruning.
+    pub fn defer_pruning_if_busy(&self, from_worker: bool) -> Result<bool, WriterError> {
+        let mut state = self
+            .shared
+            .state
+            .lock()
+            .map_err(|_| WriterError::Unavailable)?;
+        if state.stopped {
+            return Err(WriterError::Unavailable);
+        }
+        if state.active == 0
+            && state.pending.is_empty()
+            && !state.rescan
+            && (!state.busy || from_worker)
+        {
+            return Ok(false);
+        }
+        state.prune_attachments = true;
+        self.shared.changed.notify_all();
+        Ok(true)
+    }
+
     /// A pre-upstream retention barrier, never called by a stream reader.
     pub fn flush(&self, timeout: Duration) -> Result<(), WriterError> {
         let deadline = Instant::now() + timeout;
@@ -193,7 +218,12 @@ impl Writer {
                     Ok(())
                 };
             }
-            if state.active == 0 && !state.busy && state.pending.is_empty() && !state.rescan {
+            if state.active == 0
+                && !state.busy
+                && state.pending.is_empty()
+                && !state.rescan
+                && !state.prune_attachments
+            {
                 state.stopped = true;
                 self.shared.changed.notify_all();
                 break;
@@ -236,6 +266,10 @@ fn next_work(shared: &Shared) -> Option<Work> {
                 Work::Save(key)
             })
         };
+        let work = work.or_else(|| {
+            (state.active == 0 && std::mem::take(&mut state.prune_attachments))
+                .then_some(Work::PruneAttachments)
+        });
         if let Some(work) = work {
             state.busy = true;
             return Some(work);

@@ -62,6 +62,7 @@ fn history_test_snapshot(request: ProxySessionRequestState) -> ProxyHistorySnaps
             last_seen_at: 110,
             active_requests: 1,
             request_count: request.id,
+            deleted_through: 0,
             provider: Some("Official Codex".to_string()),
             concurrent_routed: false,
             account_id: Some("account".to_string()),
@@ -101,6 +102,30 @@ fn legacy_history_does_not_infer_success_from_a_completed_response() {
     assert_eq!(restored.response_time_ms, Some(50));
     assert_eq!(restored.status_code, None);
     assert!(restored.http.is_none());
+}
+
+#[test]
+fn history_reopens_full_request_and_response_text_without_a_retention_setting() {
+    let directory = HistoryTestDirectory::new();
+    let input = json!([{ "role": "user", "content": "问题".repeat(10_000) + "输入末尾" }]);
+    let output = json!({ "output_text": "回答".repeat(10_000) + "输出末尾🌞" });
+    let mut request = history_test_request(1);
+    let body = serde_json::to_vec(&json!({ "messages": input })).unwrap();
+    request.conversation = capture_request_conversation(&body).text;
+    let mut capture = ConversationResponseCapture::default();
+    capture.observe(&serde_json::to_vec(&output).unwrap());
+    request.response = capture.finish().text;
+    assert!(!capture.truncated);
+    let store = ProxyHistoryStore::open(&directory.0).unwrap();
+    store
+        .save_with(|| Ok(Some(history_test_snapshot(request))))
+        .unwrap();
+    drop(store);
+
+    let reopened = ProxyHistoryStore::open(&directory.0).unwrap();
+    let saved = reopened.requests("history-session").unwrap().remove(0);
+    assert_eq!(saved.conversation, Some(serde_json::to_string_pretty(&input).unwrap()));
+    assert_eq!(saved.response, Some(serde_json::to_string_pretty(&output).unwrap()));
 }
 
 #[test]

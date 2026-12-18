@@ -165,13 +165,30 @@ struct CapturedConversation {
     attachments: Vec<ProxyConversationAttachment>,
 }
 
+fn is_conversation_plain_text(content_type: &str) -> bool {
+    content_type
+        .split(';')
+        .next()
+        .is_some_and(|mime| mime.trim().eq_ignore_ascii_case("text/plain"))
+}
+
+/// Only fall back to UTF-8 text when the sender explicitly declared text/plain.
+fn capture_plain_text(body: &[u8]) -> CapturedConversation {
+    let text = std::str::from_utf8(body)
+        .ok()
+        .filter(|text| !text.is_empty() && !text.contains('\0'))
+        .map(str::to_owned);
+    CapturedConversation {
+        text,
+        attachments: Vec::new(),
+    }
+}
+
 fn capture_conversation_value(mut value: Value) -> CapturedConversation {
     let mut attachments = Vec::new();
     extract_conversation_attachments(&mut value, &mut attachments);
     CapturedConversation {
-        text: serde_json::to_string_pretty(&value)
-            .ok()
-            .map(limit_conversation_text),
+        text: serde_json::to_string_pretty(&value).ok(),
         attachments,
     }
 }
@@ -197,19 +214,4 @@ fn capture_request_conversation(body: &[u8]) -> CapturedConversation {
     conversation
         .map(capture_conversation_value)
         .unwrap_or_default()
-}
-
-fn limit_conversation_text(text: String) -> String {
-    if proxy_session_unlimited_conversation().load(Ordering::Relaxed) {
-        return text;
-    }
-    let mut chars = text.chars();
-    let mut truncated: String = chars
-        .by_ref()
-        .take(MAX_PROXY_SESSION_CONVERSATION_CHARS)
-        .collect();
-    if chars.next().is_some() {
-        truncated.push_str("\n…");
-    }
-    truncated
 }

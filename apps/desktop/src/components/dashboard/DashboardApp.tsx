@@ -335,7 +335,10 @@ export function DashboardApp() {
   useEffect(() => { if (page !== 'browser') setBrowserReturnPage(undefined); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
-  const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [cleanupOpen, setCleanupOpen] = useState<boolean | "proxyHistory">(false);
+  useEffect(() => {
+    if (page !== "settings" && cleanupOpen === "proxyHistory") setCleanupOpen(false);
+  }, [page, cleanupOpen]);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
   const petRequestNumber = useRef(0);
   const [petRequest, setPetRequest] = useState<ThreadNavigation>();
@@ -1620,6 +1623,7 @@ export function DashboardApp() {
             onAssistance={isDesktopApp ? assistanceStore.request : undefined} />}
           {page === "logDiagnostics" && <LogDiagnosticsPage activeTab={diagnosticsTab}
             onTabChange={setDiagnosticsTab} language={language} t={t}
+            onOpenCleanup={hasLocalBackend ? () => { setCleanupOpen("proxyHistory"); setPage("settings"); } : undefined}
             onExportLogs={() => void exportLogs()} exportingLogs={exportingLogs} />}
           <section className="page-panel" hidden={page !== "dreamSkin"}>
             {page === "dreamSkin" && <MemoDreamSkinPage t={t} notify={notify} />}
@@ -1657,7 +1661,8 @@ export function DashboardApp() {
           <section className="page-panel" hidden={page !== "settings"}>
             <RetainedView active={page === "settings"}>
             <MemoSettingsPage providers={providerManager.providers}
-              cleanupOpen={cleanupOpen} onCleanupOpenChange={setCleanupOpen}
+              cleanupOpen={!!cleanupOpen} onCleanupOpenChange={setCleanupOpen}
+              onBackToProxy={cleanupOpen === "proxyHistory" ? openProxySessions : undefined}
               cloudIdentity={cloud.state.authenticated && <CloudAccountIdentity controller={lounge.controller}
                 email={cloud.state.userEmail ?? ''} onDetails={openCloudAccount} />}
               info={manager.info} autoRefreshEnabled={autoRefresh.enabled}

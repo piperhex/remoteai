@@ -1,11 +1,32 @@
 import { expect, test, type Page } from '@playwright/test';
 import { setupLounge } from './lounge-support';
 
-async function desktopBackend(page: Page, options: { scanError?: string; cleanError?: string; scanDelay?: number } = {}) {
+async function desktopBackend(page: Page, options: {
+  scanError?: string; cleanError?: string; scanDelay?: number; historyError?: string;
+  pendingPartialCleanup?: Promise<void>;
+} = {}) {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let cleaned = false;
+  let visible = 3, hidden = 2, generation = 0;
   await page.exposeFunction('cleanupInvoke', async (command: string, args: Record<string, unknown>) => {
     calls.push({ command, args });
+    if (command === 'scan_proxy_history_cleanup') {
+      return { scanId: String(++generation), bytes: 6_800_000_000, visible, hidden, active: 1 };
+    }
+    if (command === 'clean_proxy_history') {
+      if (options.historyError) throw new Error(options.historyError);
+      const { permanent } = args.request as { permanent: boolean };
+      if (options.pendingPartialCleanup) {
+        await options.pendingPartialCleanup;
+        visible = 1;
+        hidden = 1;
+        return { cleaned: 3, skipped: 1, failed: 1, freedBytes: 0, maintenanceFailed: true, attachmentsPending: true };
+      }
+      const count = visible + (permanent ? hidden : 0);
+      hidden = permanent ? 0 : visible + hidden;
+      visible = 0;
+      return { cleaned: count, freedBytes: 1_048_576, skipped: 0, failed: 0 };
+    }
     if (command === 'scan_storage_cleanup') {
       if (options.scanDelay) await new Promise(resolve => setTimeout(resolve, options.scanDelay));
       if (options.scanError) throw new Error(options.scanError);
@@ -125,6 +146,87 @@ for (const enlarged of [false, true]) test(`web ${enlarged ? 'enlarged narrow da
   await page.screenshot({ path: `../../.codex-tmp/cleanup-web-${enlarged ? '20px-dark-narrow' : '14px-light'}-result.png`, fullPage: true });
 });
 
+test('proxy history is separate from ordinary cleanup and only deletes permanently by explicit choice', async ({ page }) => {
+  const calls = await desktopBackend(page);
+  await page.goto('/e2e/storage-cleanup-harness.html?mode=local&proxy');
+  await page.getByRole('button', { name: '前往清理' }).click();
+  const panel = page.getByRole('region', { name: '代理会话记录' });
+  const clean = panel.getByRole('button', { name: '清理代理记录' });
+  const dialog = page.getByRole('dialog');
+  const permanent = dialog.getByRole('checkbox', { name: '完全删除' });
+  const clear = dialog.getByRole('button', { name: '清除正文并隐藏' });
+  const requests = () => calls.filter(item => item.command === 'clean_proxy_history').map(item => item.args);
+  await expect(clean).toBeEnabled();
+  await page.getByRole('button', { name: '清理所选', exact: true }).click();
+  await dialog.getByRole('button', { name: '清理所选', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  expect(requests()).toEqual([]);
+  await clean.click();
+  await expect(permanent).not.toBeChecked();
+  await expect(dialog).toContainText('清除 3 个会话的请求和响应正文');
+  await expect(dialog).toContainText('原始聊天和全局 Token 汇总不受影响');
+  await permanent.check();
+  await expect(dialog).toContainText('永久删除 5 个代理会话');
+  await dialog.getByRole('button', { name: /^取\s*消$/ }).click();
+  expect(requests()).toEqual([]);
+  await clean.click();
+  await expect(permanent).not.toBeChecked();
+  await clear.click();
+  await expect(panel).toContainText('已清除并隐藏 3 个会话');
+  expect(requests()).toEqual([{ request: { scanId: '1', permanent: false } }]);
+  await clean.click();
+  await expect(clear).toBeDisabled();
+  await permanent.check();
+  await dialog.getByRole('button', { name: '完全删除', exact: true }).click();
+  await expect(panel).toContainText('已完全删除 5 个代理会话');
+  await expect(clean).toBeDisabled();
+  expect(requests()[1]).toEqual({ request: { scanId: '2', permanent: true } });
+});
+
+test('locks a pending deletion and reports skipped sessions and deferred cleanup', async ({ page }) => {
+  let finish!: () => void;
+  const pendingPartialCleanup = new Promise<void>(resolve => { finish = resolve; });
+  const calls = await desktopBackend(page, { pendingPartialCleanup });
+  await page.goto('/e2e/storage-cleanup-harness.html?mode=local&proxy&dark');
+  await page.getByRole('button', { name: '前往清理' }).click();
+  const panel = page.getByRole('region', { name: '代理会话记录' });
+  await panel.getByRole('button', { name: '清理代理记录' }).click();
+  const dialog = page.getByRole('dialog');
+  const permanent = dialog.getByRole('checkbox', { name: '完全删除' });
+  await permanent.check();
+  await dialog.getByRole('button', { name: '完全删除', exact: true }).click();
+  try {
+    await expect(permanent).toBeDisabled();
+    await expect(dialog.getByRole('button', { name: /^取\s*消$/ })).toBeDisabled();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeVisible();
+  } finally {
+    finish();
+  }
+  await expect(dialog).toHaveCount(0);
+  expect(calls.filter(item => item.command === 'clean_proxy_history')).toHaveLength(1);
+  await expect(panel.getByRole('alert')).toContainText('跳过 1 个已更新的会话，1 个清理失败');
+  await expect(panel).toContainText('未引用的附件将在空闲时清理');
+  await expect(panel).toContainText('部分空间未能回收');
+  await expect(panel.locator('dd').nth(1)).toHaveText('1');
+});
+
+test('an uncertain proxy history result never causes a second delete or exposes paths', async ({ page }) => {
+  const calls = await desktopBackend(page, { historyError: '/private/path' });
+  await page.goto('/e2e/storage-cleanup-harness.html?mode=remote&proxy&dark');
+  await page.getByRole('button', { name: '前往清理' }).click();
+  const panel = page.getByRole('region', { name: '代理会话记录' });
+  const action = panel.getByRole('button', { name: '清理代理记录' });
+  await action.click();
+  await page.getByRole('dialog').getByRole('button', { name: '清除正文并隐藏' }).click();
+  await expect(panel.getByRole('alert')).toContainText('暂时无法完成操作');
+  await expect(panel).not.toContainText('/private/path');
+  await expect(action).toBeDisabled();
+  await panel.getByRole('button', { name: '重新扫描' }).click();
+  await expect(action).toBeEnabled();
+  expect(calls.filter(item => item.command === 'clean_proxy_history')).toHaveLength(1);
+});
+
 test('scan is single-flight and expired cleanup requires a new scan', async ({ page }) => {
   const calls = await desktopBackend(page, { scanDelay: 800, cleanError: 'client.cleanup.expired' });
   await page.goto('/e2e/storage-cleanup-harness.html?mode=local');
@@ -151,13 +253,27 @@ test('scan failure does not expose backend paths or enable deletion', async ({ p
 });
 
 test('cleanup translations remain available offline in every released language', async ({ page }) => {
-  await desktopBackend(page);
-  await page.goto('/e2e/storage-cleanup-harness.html?mode=local');
+  const calls = await desktopBackend(page);
+  await page.goto('/e2e/storage-cleanup-harness.html?mode=local&proxy');
   await page.getByRole('button', { name: '前往清理' }).click();
   await expect(page.locator('.cleanup-groups')).toBeVisible();
+  await page.getByRole('button', { name: '清理代理记录' }).click();
+  const dialog = page.getByRole('dialog');
+  const checkbox = dialog.getByRole('checkbox');
+  await expect(checkbox).not.toBeChecked();
+  const descriptions = new Set<string>();
   await page.context().setOffline(true);
   for (const language of ['en', 'ja', 'ru', 'zh']) {
-    await page.evaluate(value => (window as unknown as { cleanupLanguage: (value: string) => void }).cleanupLanguage(value), language);
-    await expect(page.locator('.storage-cleanup')).not.toContainText('client.cleanup.');
+    const previous = await dialog.innerText();
+    await page.evaluate(value => {
+      (window as unknown as { cleanupLanguage: (value: string) => void }).cleanupLanguage(value);
+    }, language);
+    await expect.poll(() => dialog.innerText()).not.toBe(previous);
+    await expect(page.locator('body')).not.toContainText(/client\.cleanup\.|providers\.proxy\.historyCleanup/);
+    await expect(checkbox).not.toBeChecked();
+    descriptions.add(await dialog.getByRole('alert').innerText());
   }
+  expect(descriptions.size).toBe(4);
+  expect(calls.filter(item => item.command === 'scan_proxy_history_cleanup')).toHaveLength(1);
+  expect(calls.filter(item => item.command === 'clean_proxy_history')).toHaveLength(0);
 });

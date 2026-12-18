@@ -81,18 +81,32 @@ impl ProxyHistoryStore {
         rows.map(|row| Ok(serde_json::from_str(&row?)?)).collect()
     }
 
+    #[cfg(test)]
     fn requests(&self, session_id: &str) -> ProxyHistoryResult<Vec<ProxySessionRequestState>> {
+        self.read_requests(session_id, false, ProxyHistoryView::Full)
+    }
+
+    fn read_requests(
+        &self,
+        session_id: &str,
+        include_deleted: bool,
+        view: ProxyHistoryView,
+    ) -> ProxyHistoryResult<Vec<ProxySessionRequestState>> {
         let rows = {
             let connection = self
                 .connection
                 .lock()
                 .map_err(|_| ProxyHistoryError::Lock)?;
             let mut statement = connection.prepare(
-                "SELECT content, interrupted FROM requests WHERE session_id = ?1
+                "SELECT CASE WHEN ?4 THEN json_remove(content,'$.conversation','$.response')
+                         ELSE content END, interrupted
+                 FROM requests WHERE session_id = ?1 AND (?3 OR deleted = 0)
+                   AND (?5 IS NULL OR request_id = ?5)
                  ORDER BY request_id DESC LIMIT ?2",
             )?;
             let rows = statement.query_map(
-                params![session_id, PROXY_SESSION_REQUEST_KEEP_ROWS as u64],
+                params![session_id, PROXY_SESSION_REQUEST_KEEP_ROWS as u64, include_deleted,
+                    matches!(view, ProxyHistoryView::Summary), view.request_id()],
                 |row| Ok((row.get::<_, String>(0)?, row.get::<_, bool>(1)?)),
             )?;
             rows.collect::<Result<Vec<_>, _>>()?
@@ -139,6 +153,7 @@ fn initialize_proxy_history_schema(connection: &Connection) -> ProxyHistoryResul
              session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
              request_id INTEGER NOT NULL, content TEXT NOT NULL,
              finished INTEGER NOT NULL, interrupted INTEGER NOT NULL DEFAULT 0,
+             deleted INTEGER NOT NULL DEFAULT 0,
              PRIMARY KEY(session_id, request_id)
          );
          CREATE TABLE IF NOT EXISTS attachments (
@@ -152,6 +167,15 @@ fn initialize_proxy_history_schema(connection: &Connection) -> ProxyHistoryResul
          CREATE INDEX IF NOT EXISTS attachment_references ON request_attachments(attachment_id);
          PRAGMA user_version=1;"
     )?;
+    // Older v1 databases have no deletion marker. Adding a constant default avoids a table rewrite.
+    let has_marker: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests') WHERE name='deleted')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_marker {
+        connection.execute_batch("ALTER TABLE requests ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")?;
+    }
     Ok(())
 }
 
@@ -187,13 +211,16 @@ fn write_proxy_history_request(
     session_id: &str,
     request: &ProxySessionRequestState,
 ) -> ProxyHistoryResult<()> {
-    connection.execute(
+    let written = connection.execute(
         "INSERT INTO requests(session_id, request_id, content, finished, interrupted) VALUES(?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(session_id, request_id) DO UPDATE SET content=excluded.content,
-         finished=excluded.finished, interrupted=excluded.interrupted",
+         finished=excluded.finished, interrupted=excluded.interrupted WHERE requests.deleted=0",
         params![session_id, request.id, serde_json::to_string(request)?,
             request.response_time_ms.is_some() || request.interrupted, request.interrupted],
     )?;
+    if written == 0 {
+        return Ok(());
+    }
     connection.execute(
         "DELETE FROM request_attachments WHERE session_id=?1 AND request_id=?2",
         params![session_id, request.id],

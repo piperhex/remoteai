@@ -26,10 +26,24 @@ fn history_queue_polling_command_yields_while_first_chunk_is_forwarded_with_data
     ready_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     let mut reader = history_queue_stream(&guard);
     assert!(reader.read(&mut [0; 256]).unwrap() > 0);
+    // Both views used by the inspector should resolve from the live request
+    // while the older full-list command still waits for the database below.
+    let summaries = proxy_session_request_view(&id, ProxyHistoryView::Summary).unwrap();
+    assert_eq!(summaries.len(), 1);
+    assert!(summaries[0].first_token_time_ms.is_some());
+    assert!(summaries[0].response.is_none());
+    let body = proxy_session_request_view(&id, ProxyHistoryView::Request(summaries[0].id)).unwrap();
+    assert_eq!(body.len(), 1);
+    assert!(body[0].first_token_time_ms.is_some());
+    assert!(
+        !blocker.is_finished(),
+        "reading an active request waited for SQLite"
+    );
     let (yielded, requests) = tauri::async_runtime::block_on(async {
         let mut command = std::pin::pin!(list_proxy_session_requests(
             app.handle().clone(),
-            id.clone()
+            id.clone(),
+            None,
         ));
         let initial =
             std::future::poll_fn(|context| Poll::Ready(command.as_mut().poll(context))).await;

@@ -35,7 +35,6 @@ test.beforeEach(async ({ page }, info) => {
     let result: unknown = [];
     if (command === 'remote_ai_help_status') result = { status: 'ready', accountRevision: 1 };
     if (command === 'remote_ai_help_questions') result = null;
-    if (command === 'get_proxy_session_unlimited_conversation') result = false;
     if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: 0 }, events: [] };
     await route.fulfill({ json: { ok: true, result } });
   });
@@ -149,7 +148,7 @@ test('moves an open panel and restores the launcher after leaving the Codex work
   await expect(page.getByRole('dialog')).toBeVisible();
   await expect(page.getByRole('textbox')).toHaveValue('Keep this draft');
   await expectWithinViewport(page, page.getByRole('dialog'));
-  await page.getByRole('button', { name: 'Codex', exact: true }).click();
+  await page.getByRole('button', { name: 'Agent Hub', exact: true }).click();
   await expect(launcher).toHaveCount(0);
   await page.getByRole('button', { name: '账户管理', exact: true }).click();
   await expectPosition(launcher, { x: 280, y: 250 });

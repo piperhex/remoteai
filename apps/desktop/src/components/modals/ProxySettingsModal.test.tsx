@@ -25,9 +25,7 @@ vi.mock("../../api/localProxyLanKeys", () => ({
 }));
 vi.mock("../../api/backend", () => ({
   loadProxySessions: vi.fn(),
-  loadProxySessionUnlimitedConversation: vi.fn().mockResolvedValue(false),
   loadProxySessionRequests: vi.fn().mockResolvedValue([]),
-  setProxySessionUnlimitedConversation: vi.fn(),
 }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 

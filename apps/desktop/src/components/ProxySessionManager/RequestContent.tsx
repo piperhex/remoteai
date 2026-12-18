@@ -1,15 +1,18 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { Alert, Image, Input } from "antd";
-import { Search } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Alert, Button, Image, Spin } from "antd";
+import { BodyTools, useBodySearch } from "./BodyTools";
+import { formatRequestJson } from "./requestDocument";
+import { useRequestJson, type BodySearch } from "./useRequestJson";
 import type { Translate } from "../../i18n";
-import type { ProxyConversationAttachment } from "../../types";
+import type { ProxyConversationAttachment, ProxySessionRequest } from "../../types";
 import { ConversationAttachment } from "./ConversationAttachment";
 import type { RequestProps } from "./requestValues";
+import { useRequestBody } from "./useRequestDetails";
 import styles from "./conversation.module.less";
 
 type View = "payload" | "response" | "preview";
 const MAX_PREVIEW_CHARS = 256_000;
-const MAX_HIGHLIGHT_PARTS = 2_000;
+const MARKS_PER_PAGE = 1_000;
 
 function messageText(value: unknown, depth = 0): string {
   if (typeof value === "string") return value;
@@ -33,86 +36,113 @@ function previewText(text: string) {
   }
 }
 
-function highlightConversation(value: string, query: string): ReactNode {
-  const normalizedQuery = query.trim();
-  if (!normalizedQuery) return value;
-  const lowerValue = value.toLocaleLowerCase();
-  const lowerQuery = normalizedQuery.toLocaleLowerCase();
-  const parts: ReactNode[] = [];
+function highlightedText(text: string, search: BodySearch, start: number) {
+  const { index, matches } = search;
+  if (!matches.count) return text;
+  const first = Math.floor(index / MARKS_PER_PAGE) * MARKS_PER_PAGE;
+  const items: ReactNode[] = [];
   let cursor = 0;
-  let matchIndex = lowerValue.indexOf(lowerQuery, cursor);
-  while (matchIndex !== -1 && parts.length < MAX_HIGHLIGHT_PARTS) {
-    if (matchIndex > cursor) parts.push(value.slice(cursor, matchIndex));
-    parts.push(
-      <mark key={matchIndex} className={styles.searchMatch}>
-        {value.slice(matchIndex, matchIndex + normalizedQuery.length)}
-      </mark>,
-    );
-    cursor = matchIndex + normalizedQuery.length;
-    matchIndex = lowerValue.indexOf(lowerQuery, cursor);
+  let position = first;
+  for (const offset of matches.positions(first, MARKS_PER_PAGE)) {
+    const local = offset - start;
+    const active = position++ === index;
+    if (local < 0) continue;
+    if (local >= text.length) break;
+    if (local > cursor) items.push(text.slice(cursor, local));
+    cursor = local + matches.query.length;
+    items.push(<mark className={styles.searchMatch} key={offset} aria-current={active || undefined}>
+      {text.slice(local, cursor)}
+    </mark>);
   }
-  if (cursor < value.length) parts.push(value.slice(cursor));
-  return parts.length ? parts : value;
+  if (cursor < text.length) items.push(text.slice(cursor));
+  return items;
 }
 
-interface ContentProps {
-  text: string;
-  attachments?: ProxyConversationAttachment[];
-  query: string;
-  preview: boolean;
-  t: Translate;
-}
-
-function ConversationContent({ text, attachments = [], query, preview, t }: ContentProps) {
-  const highlighted = useMemo(() => highlightConversation(preview ? previewText(text) : text, query),
-    [preview, text, query]);
-  return (
-    <div className={styles.content}>
-      {attachments.length > 0 && (
-        <Image.PreviewGroup>
-          <div className={styles.attachments}>
-            {attachments.map((attachment, index) => (
-              <ConversationAttachment key={`${attachment.id}-${index}`}
-                attachment={attachment} index={index} t={t} />
-            ))}
-          </div>
-        </Image.PreviewGroup>
-      )}
-      <pre className={styles.text}>{highlighted}</pre>
+function Attachments({ items, t }: { items?: ProxyConversationAttachment[]; t: Translate }) {
+  if (!items?.length) return null;
+  return <Image.PreviewGroup>
+    <div className={styles.attachments}>
+      {items.map((attachment, index) => (
+        <ConversationAttachment key={attachment.id + "-" + index} attachment={attachment} index={index} t={t} />
+      ))}
     </div>
-  );
+  </Image.PreviewGroup>;
 }
 
-export function RequestContent({ request, t, view }: RequestProps & { view: View }) {
-  const [query, setQuery] = useState("");
-  const preview = view === "preview";
+type BodyProps = { request: ProxySessionRequest; t: Translate; view: View };
+
+function ResponseNotes({ request, t }: Omit<BodyProps, "view">) {
+  return <>
+    {request.interrupted && <Alert type="info" showIcon message={t("providers.proxy.conversationResponseInterrupted")} />}
+    {request.responseTruncated && <Alert type="info" showIcon
+      message={t("providers.proxy.conversationResponseTruncated")} />}
+  </>;
+}
+
+function useBodyParts({ request, t, view }: BodyProps) {
   const responseEmpty = request.responseTimeMs == null && !request.interrupted
     ? t("providers.proxy.conversationResponsePending")
     : t("providers.proxy.conversationResponseEmpty");
-  return (
-    <div className={styles.viewer}>
-      <div className={styles.search}>
-        <Input allowClear size="small" prefix={<Search size="1.1em" />} value={query}
-          aria-label={t("providers.proxy.sessionsRequestConversationSearch")}
-          placeholder={t("providers.proxy.sessionsRequestConversationSearch")}
-          onChange={(event) => setQuery(event.target.value)} />
+  const input = request.conversation || t("providers.proxy.sessionsRequestConversationEmpty");
+  const output = request.response || responseEmpty;
+  // A live poll replaces the request object even when its selected text is unchanged.
+  const firstText = view === "response" ? output : input;
+  const secondText = view === "preview" ? output : null;
+  return useMemo(() => {
+    if (secondText == null) {
+      return { first: firstText, second: null, raw: firstText, formatted: formatRequestJson(firstText) };
+    }
+    const first = previewText(firstText);
+    const second = previewText(secondText);
+    return { first, second, raw: first + "\n" + second, formatted: null };
+  }, [firstText, secondText]);
+}
+
+function BodyViewer({ request, t, view }: BodyProps) {
+  const [format, setFormat] = useState<"json" | "text">("json");
+  const parts = useBodyParts({ request, t, view });
+  const json = format === "json" ? parts.formatted : null;
+  const search = useBodySearch(json ?? parts.raw);
+  const label = t(view === "payload"
+    ? "providers.proxy.sessionsRequestPayload" : "providers.proxy.sessionsRequestResponse");
+  const folding = useRequestJson(json, label, search);
+  const scroll = useRef<HTMLDivElement>(null);
+  const response = view === "response";
+  const preview = view === "preview";
+  useLayoutEffect(() => {
+    const active = scroll.current?.querySelector('mark[aria-current="true"]');
+    active?.scrollIntoView?.({ block: "center" });
+  }, [search.matches, search.index, search.revision, format]);
+
+  return <div className={styles.viewer}>
+    <BodyTools t={t} search={search} mode={parts.formatted ? format : null} onMode={setFormat}
+      folding={folding} foldable={!!json?.includes("\n")} />
+    <div ref={scroll} className={styles.scroll} data-preview={preview} data-json={!!json}>
+      {preview && <strong>{t("providers.proxy.conversationInput")}</strong>}
+      <div className={styles.content}>
+        {response && <ResponseNotes request={request} t={t} />}
+        <Attachments items={response ? request.outputAttachments : request.inputAttachments} t={t} />
+        {!json && <pre className={styles.text}>{highlightedText(parts.first, search, 0)}</pre>}
       </div>
-      <div className={styles.scroll} data-preview={preview}>
-        {view !== "response" && <>
-          {preview && <strong>{t("providers.proxy.conversationInput")}</strong>}
-          <ConversationContent text={request.conversation || t("providers.proxy.sessionsRequestConversationEmpty")}
-            attachments={request.inputAttachments} query={query} preview={preview} t={t} />
-        </>}
-        {view !== "payload" && <>
-          {preview && <strong>{t("providers.proxy.conversationOutput")}</strong>}
-          {request.interrupted && <Alert type="info" showIcon
-            message={t("providers.proxy.conversationResponseInterrupted")} />}
-          {request.responseTruncated && <Alert type="info" showIcon
-            message={t("providers.proxy.conversationResponseTruncated")} />}
-          <ConversationContent text={request.response || responseEmpty}
-            attachments={request.outputAttachments} query={query} preview={preview} t={t} />
-        </>}
-      </div>
+      {parts.second != null && <>
+        <strong>{t("providers.proxy.conversationOutput")}</strong>
+        <div className={styles.content}>
+          <ResponseNotes request={request} t={t} />
+          <Attachments items={request.outputAttachments} t={t} />
+          <pre className={styles.text}>{highlightedText(parts.second, search, parts.first.length + 1)}</pre>
+        </div>
+      </>}
     </div>
-  );
+    {json && <div className={styles.json} ref={folding.host} />}
+  </div>;
+}
+
+export function RequestContent({ sessionId, request: summary, t, view }: RequestProps & {
+  sessionId: string; view: View;
+}) {
+  const { body: request, error, retry } = useRequestBody(sessionId, summary, t);
+  if (error) return <Alert type="error" showIcon message={error}
+    action={<Button size="small" onClick={retry}>{t("providers.proxy.sessionsRefresh")}</Button>} />;
+  if (!request) return <div className={styles.loading}><Spin /></div>;
+  return <BodyViewer request={request} t={t} view={view} />;
 }

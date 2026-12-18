@@ -5,6 +5,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use files::metadata as checked_metadata;
 use models::Snapshot;
 pub(crate) use models::{Error, Outcome, Request, Scan};
 use std::{

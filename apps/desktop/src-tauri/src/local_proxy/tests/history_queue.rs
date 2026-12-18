@@ -1,5 +1,6 @@
 struct HistoryQueueFixture {
     store: Arc<ProxyHistoryStore>,
+    cleanup: history_cleanup::State,
     writer: Arc<history_writer::Writer>,
     directory: HistoryTestDirectory,
     id: String,
@@ -22,6 +23,7 @@ impl HistoryQueueFixture {
         Self {
             directory,
             store,
+            cleanup: history_cleanup::State::default(),
             writer,
             id: uuid::Uuid::new_v4().to_string(),
         }

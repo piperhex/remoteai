@@ -282,6 +282,7 @@ fn list_proxy_sessions_blocking<R: Runtime>(
         .lock()
         .map_err(|_| "Proxy session registry lock is poisoned".to_string())?
         .values()
+        .filter(|session| session.visible_requests() > 0)
         .map(ProxySessionState::metadata_snapshot)
         .collect::<Vec<_>>();
     let paths = resolve_paths(app).ok();
@@ -335,7 +336,7 @@ fn list_proxy_sessions_blocking<R: Runtime>(
                 connected_at: session.connected_at,
                 last_seen_at: session.last_seen_at,
                 active_requests: session.active_requests,
-                request_count: session.request_count,
+                request_count: session.visible_requests(),
                 provider: session.provider.clone(),
                 concurrent_routed: session.concurrent_routed,
                 account_id: session.account_id.clone(),
@@ -394,19 +395,6 @@ pub(crate) async fn list_token_usage_entries<R: Runtime + 'static>(
     tauri::async_runtime::spawn_blocking(move || list_token_usage_entries_blocking(&app))
         .await
         .map_err(|error| format!("Token usage list task failed: {error}"))?
-}
-
-#[tauri::command]
-pub(crate) async fn get_proxy_session_unlimited_conversation() -> Result<bool, String> {
-    Ok(proxy_session_unlimited_conversation().load(Ordering::Relaxed))
-}
-
-#[tauri::command]
-pub(crate) async fn set_proxy_session_unlimited_conversation(
-    enabled: bool,
-) -> Result<bool, String> {
-    proxy_session_unlimited_conversation().store(enabled, Ordering::Relaxed);
-    Ok(enabled)
 }
 
 #[tauri::command]

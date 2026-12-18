@@ -13,7 +13,6 @@ for (const mode of ['desktop-local', 'hosted-web'] as const) {
       if (command === 'get_cloud_auth_state') return { enabled: true, authenticated: true, userId: 'fixture' };
       if (command === 'list_accounts') return [];
       if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
-      if (command === 'get_proxy_session_unlimited_conversation') return false;
       if (command === 'list_proxy_sessions') {
         polls++;
         return [{ id: 'active', client: 'codex_switch_gui', connectedAt: 1, lastSeenAt: 1,
@@ -23,6 +22,12 @@ for (const mode of ['desktop-local', 'hosted-web'] as const) {
       return 1;
     };
     if (mode === 'desktop-local') {
+      // The hosted marker takes precedence over the injected desktop bridge.
+      await page.route('**/e2e/responsiveness-harness.html', async route => {
+        const response = await route.fetch();
+        const body = (await response.text()).replace('<meta name="codex-switch-runtime" content="hosted">', '');
+        await route.fulfill({ response, body });
+      });
       await page.exposeFunction('credentialFixtureInvoke', invoke);
       await page.addInitScript(() => {
         Object.defineProperty(window, '__TAURI_INTERNALS__', { value: {

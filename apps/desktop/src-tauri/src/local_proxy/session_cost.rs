@@ -50,7 +50,8 @@ pub(super) fn initialize<R: tauri::Runtime>(
     let Some(mut snapshot) = snapshot else {
         return Ok(());
     };
-    snapshot.requests = super::proxy_history_requests(id)?.into();
+    snapshot.requests =
+        super::proxy_history_requests(id, true, super::ProxyHistoryView::Summary)?.into();
     let costs = Costs::load(app)?;
     let amount = historical_cost(&snapshot, &costs);
     let mut sessions = super::proxy_sessions()

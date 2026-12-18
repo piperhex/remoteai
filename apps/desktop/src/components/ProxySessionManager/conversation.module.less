@@ -7,17 +7,64 @@
   min-height: 0;
   min-width: 0;
 }
-.search { flex: none; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-.search svg { color: var(--muted); }
+.tools {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+
+  :global(.ant-btn-text:not(:disabled)) { color: var(--muted); }
+  :global(.ant-btn-text:not(:disabled):hover) { color: var(--green-dark); background: var(--green-soft); }
+}
+
+.format, .find {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  :global(.ant-btn) { flex: none; }
+}
+
+.format {
+  gap: 4px;
+  flex-wrap: wrap;
+  :global(.ant-segmented) { font-size: inherit; background: var(--panel); border: 1px solid var(--line); }
+  :global(.ant-segmented-item-selected) { color: var(--green-dark); font-weight: 600; }
+}
+
+.find {
+  flex: 1 1 16em;
+  :global(.ant-input-affix-wrapper) { min-width: 5em; flex: 1; }
+  :global(.ant-input-prefix) { color: var(--muted); }
+}
+.count {
+  flex: none;
+  margin-inline: .35em;
+  font-variant-numeric: tabular-nums;
+  font-size: .95em;
+  white-space: nowrap;
+}
+
 :global(:root) .viewer .scroll {
   .thread-scrollbar(var(--muted));
   flex: 1;
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  &[data-json="true"] {
+    flex: none;
+    max-height: 34%;
+    .content:empty { display: none; }
+    .attachments { margin-bottom: 0; }
+  }
   > strong { display: block; padding: 12px 12px 0; color: var(--green-dark); }
   > strong:not(:first-child) { border-top: 1px solid var(--line); }
 }
+.loading { display: grid; place-items: center; height: 100%; }
 .content { padding: 12px; }
 .scroll[data-preview="true"] .text { font-family: inherit; }
 .attachments { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; }
@@ -43,11 +90,75 @@
   text-align: center;
   font-size: 11px;
 }
-.searchMatch { padding: 0 1px; background: var(--green-selection); color: var(--ink); }
+.viewer .searchMatch {
+  padding: 0;
+  background: color-mix(in srgb, var(--request-warning) 32%, transparent);
+  color: var(--ink);
+  box-shadow: inset 0 -1px var(--request-warning);
+  :global(span) { color: inherit; }
+  &[aria-current="true"] {
+    color: var(--ink);
+    background: color-mix(in srgb, var(--request-warning) 54%, var(--request-bg));
+    outline: 1px solid var(--request-warning);
+    border-radius: 2px;
+  }
+}
 .text {
   margin: 0;
   color: var(--ink);
   font: 1em/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.json {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  :global(.cm-editor) {
+    height: 100%;
+    font-size: inherit;
+    color: var(--ink);
+  }
+  :global(.cm-editor.cm-focused) { outline: none; box-shadow: inset 0 0 0 1px var(--green); }
+  :global(.cm-content) { padding: 8px 0; }
+  :global(.cm-gutters) {
+    color: var(--muted);
+    background: var(--panel);
+    border-inline-end: 1px solid var(--line);
+  }
+  :global(.cm-lineNumbers .cm-gutterElement) { padding-inline: 8px 4px; cursor: pointer; }
+  :global(.cm-foldGutter .cm-gutterElement) { padding: 0; cursor: pointer; }
+  :global(.cm-foldGutter span) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 1.65em;
+    width: 1.65em;
+    vertical-align: top;
+    &:hover { color: var(--green-dark); background: var(--green-selection); }
+    svg { width: 1.1em; height: 1.1em; }
+  }
+  :global(.cm-foldPlaceholder) {
+    background: var(--green-soft);
+    border: 1px solid var(--line);
+    color: var(--green-dark);
+    border-radius: 4px;
+    padding-inline: .45em;
+  }
+  :global(.cm-activeLine), :global(.cm-activeLineGutter) { background: var(--green-soft); }
+  :global(.cm-line) { padding-inline: 10px; }
+  // Mix the syntax colors with the current theme's ink to keep small tokens legible on both surfaces.
+  :global(.json-token-property) { color: color-mix(in srgb, var(--green-dark) 80%, var(--ink)); font-weight: 600; }
+  :global(.json-token-string) { color: var(--ink); }
+  :global(.json-token-number) { color: color-mix(in srgb, var(--request-warning) 55%, var(--ink)); }
+  :global(.json-token-literal) { color: color-mix(in srgb, var(--request-info) 65%, var(--ink)); }
+}
+
+:global(:root) .json :global(.cm-scroller) {
+  .thread-scrollbar(var(--muted));
+  overflow: auto;
+  overscroll-behavior: contain;
+  font: 1em/1.65 ui-monospace, SFMono-Regular, Consolas, monospace;
 }

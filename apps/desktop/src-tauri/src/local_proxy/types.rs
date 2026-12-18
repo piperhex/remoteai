@@ -15,6 +15,9 @@ struct ProxySessionState {
     #[serde(skip)]
     active_requests: u64,
     request_count: u64,
+    /// Cleared requests still contribute to the lifetime cost and keep their original IDs.
+    #[serde(default)]
+    deleted_through: u64,
     provider: Option<String>,
     concurrent_routed: bool,
     account_id: Option<String>,

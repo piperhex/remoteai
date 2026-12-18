@@ -1342,7 +1342,9 @@ export async function loadProxyConversationAttachment(id: string): Promise<strin
   return invoke<string | null>("get_proxy_conversation_attachment", { id });
 }
 
-export async function loadProxySessionRequests(sessionId: string): Promise<ProxySessionRequest[]> {
+export async function loadProxySessionRequests(
+  sessionId: string, view?: "summary" | { request: number },
+): Promise<ProxySessionRequest[]> {
   if (!hasLocalBackend) {
     const now = Math.floor(Date.now() / 1000);
     const http: ProxySessionRequest["http"] = {
@@ -1411,28 +1413,11 @@ export async function loadProxySessionRequests(sessionId: string): Promise<Proxy
         },
       ],
     };
-    return preview[sessionId] || [];
+    const requests = preview[sessionId] || [];
+    if (view === "summary") return requests.map(item => ({ ...item, conversation: null, response: null }));
+    return view ? requests.filter(item => item.id === view.request) : requests;
   }
-  return invoke<ProxySessionRequest[]>("list_proxy_session_requests", { sessionId });
-}
-
-const PROXY_SESSION_UNLIMITED_CONVERSATION_PREVIEW_KEY =
-  "codex-switch.proxy-session-unlimited-conversation";
-
-export async function loadProxySessionUnlimitedConversation(): Promise<boolean> {
-  if (hasLocalBackend) return invoke<boolean>("get_proxy_session_unlimited_conversation");
-  return window.localStorage.getItem(PROXY_SESSION_UNLIMITED_CONVERSATION_PREVIEW_KEY) === "true";
-}
-
-export async function setProxySessionUnlimitedConversation(enabled: boolean): Promise<boolean> {
-  if (hasLocalBackend) {
-    return invoke<boolean>("set_proxy_session_unlimited_conversation", { enabled });
-  }
-  window.localStorage.setItem(
-    PROXY_SESSION_UNLIMITED_CONVERSATION_PREVIEW_KEY,
-    String(enabled),
-  );
-  return enabled;
+  return invoke<ProxySessionRequest[]>("list_proxy_session_requests", { sessionId, view });
 }
 
 export async function loadRecentProxySessionLatency(): Promise<ProxySessionLatencySummary> {

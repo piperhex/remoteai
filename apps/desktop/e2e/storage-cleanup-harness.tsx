@@ -6,7 +6,8 @@ import { setGuiLanguage, uiText } from '../../../shared/localization/uiText';
 import { useGuiLanguage } from '../../../shared/localization/useGuiLanguage';
 import { CleanupPage } from '../../../shared/storage-cleanup/CleanupPage';
 import { localCleanup } from '../../../shared/storage-cleanup/local';
-import { translate, type TranslationKey } from '../src/i18n';
+import { translate, type Translate } from '../src/i18n';
+import { ProxyHistoryCleanup } from '../src/pages/settings/ProxyHistoryCleanup';
 import { RemoteAiHomeCard } from '../src/pages/settings/RemoteAiHomeCard';
 import { PreviousHomesCleanup } from '../src/pages/settings/PreviousHomesCleanup';
 import { CleanupSettingsCard } from '../src/pages/settings/CleanupSettingsCard';
@@ -24,7 +25,7 @@ Object.assign(window, { cleanupLanguage: setGuiLanguage });
 function Harness() {
   const [open, setOpen] = useState(false);
   const language = useGuiLanguage();
-  const t = (key: TranslationKey) => translate(language, key);
+  const t: Translate = (key, values) => translate(language, key, values);
   return <ConfigProvider theme={{ algorithm: [dark ? theme.darkAlgorithm : theme.defaultAlgorithm,
     theme.compactAlgorithm], token: {
       motion: false, fontFamily: '"DM Sans", "Microsoft YaHei UI", sans-serif',
@@ -34,6 +35,7 @@ function Harness() {
         Remote AI · {params.get('mode')}
       </header>
       {open ? <><CleanupPage service={localCleanup} t={uiText} onBack={() => setOpen(false)} />
+          {params.has('proxy') && <ProxyHistoryCleanup t={t} />}
           {params.has('home') && <PreviousHomesCleanup t={t} />}</>
         : <div className={`${settingsStyles.styleScope} settings-page`} style={{ padding: 24 }}>
           {params.has('home') && <RemoteAiHomeCard t={t} />}

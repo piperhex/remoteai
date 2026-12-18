@@ -12,11 +12,12 @@ interface LogDiagnosticsPageProps {
   language: Language;
   onTabChange: (tab: LogDiagnosticsTab) => void;
   t: Translate;
+  onOpenCleanup?: () => void;
   onExportLogs: () => void;
   exportingLogs: boolean;
 }
 
-export function LogDiagnosticsPage({ activeTab, language, onTabChange, t,
+export function LogDiagnosticsPage({ activeTab, language, onTabChange, t, onOpenCleanup,
   onExportLogs, exportingLogs }: LogDiagnosticsPageProps) {
   return (
     <Tabs className={styles.tabs} activeKey={activeTab} destroyOnHidden animated={false}
@@ -38,7 +39,7 @@ export function LogDiagnosticsPage({ activeTab, language, onTabChange, t,
         },
         {
           key: "proxySessions", label: t("nav.proxySessions"),
-          children: <ProxySessionManager t={t} />,
+          children: <ProxySessionManager t={t} onOpenCleanup={onOpenCleanup} />,
         },
       ]} />
   );

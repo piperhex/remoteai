@@ -95,6 +95,10 @@
 }
 
 .tableActions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.tableActions :global(.ant-btn-link) {
+  color: var(--green-dark);
+  &:hover { color: var(--green); }
+}
 
 .description {
   margin: 0 0 14px;
@@ -104,18 +108,6 @@
 }
 
 .tableHeading .description { flex: 1; min-width: 200px; margin: 0; }
-
-.sessionRetentionControl {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  flex: 0 0 auto;
-  color: var(--ink);
-  font-size: 11px;
-  line-height: 24px;
-  white-space: nowrap;
-  cursor: pointer;
-}
 
 .page > :global(.ant-alert) { margin-bottom: 12px; }
 

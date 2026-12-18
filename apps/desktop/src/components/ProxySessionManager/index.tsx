@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Alert, Button, Switch, Table, Tooltip } from "antd";
-import { RefreshCw } from "lucide-react";
+import { Alert, Button, Table } from "antd";
+import { RefreshCw, Trash2 } from "lucide-react";
+import { uiText } from "../../../../../shared/localization/uiText";
 import { remoteErrorText } from "../../../../../shared/localization/errors";
-import { loadProxySessions, loadProxySessionUnlimitedConversation,
-  setProxySessionUnlimitedConversation } from "../../api/backend";
+import { loadProxySessions } from "../../api/backend";
 import type { Translate } from "../../i18n";
 import type { ProxySession } from "../../types";
 import { RequestPanel } from "./RequestPanel";
@@ -23,8 +23,6 @@ function useProxySessions(t: Translate) {
   ), [sessions]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [unlimitedConversation, setUnlimitedConversation] = useState(false);
-  const [unlimitedConversationLoading, setUnlimitedConversationLoading] = useState(false);
   const refreshingRef = useRef(false);
   const refresh = useCallback(async (showLoading = false) => {
     if (refreshingRef.current) return;
@@ -48,31 +46,11 @@ function useProxySessions(t: Translate) {
     return () => window.clearInterval(timer);
   }, [refresh]);
 
-  useEffect(() => {
-    void loadProxySessionUnlimitedConversation()
-      .then(setUnlimitedConversation)
-      .catch(() => setUnlimitedConversation(false));
-  }, []);
-
-  const handleUnlimitedConversationChange = async (enabled: boolean) => {
-    setUnlimitedConversationLoading(true);
-    try {
-      setUnlimitedConversation(await setProxySessionUnlimitedConversation(enabled));
-    } catch (cause) {
-      const detail = remoteErrorText(cause instanceof Error ? cause.message : String(cause));
-      setError(`${t("providers.proxy.sessionsRetentionSettingError")}: ${detail}`);
-    } finally {
-      setUnlimitedConversationLoading(false);
-    }
-  };
-
-  return { sortedSessions, loading, error, refresh, unlimitedConversation, unlimitedConversationLoading,
-    handleUnlimitedConversationChange };
+  return { sortedSessions, loading, error, refresh };
 }
 
-export function ProxySessionManager({ t }: { t: Translate }) {
-  const { sortedSessions, loading, error, refresh, unlimitedConversation, unlimitedConversationLoading,
-    handleUnlimitedConversationChange } = useProxySessions(t);
+export function ProxySessionManager({ t, onOpenCleanup }: { t: Translate; onOpenCleanup?: () => void }) {
+  const { sortedSessions, loading, error, refresh } = useProxySessions(t);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const previousSession = useRef<string | null>(null);
@@ -93,14 +71,8 @@ export function ProxySessionManager({ t }: { t: Translate }) {
       <div className={styles.tableHeading}>
         <p className={styles.description}>{t("providers.proxy.sessionsDescription")}</p>
         <div className={styles.tableActions}>
-          <Tooltip title={t("providers.proxy.sessionsUnlimitedConversationTooltip")}
-            styles={{ root: { maxWidth: 400 } }}>
-            <label className={styles.sessionRetentionControl}>
-              <span>{t("providers.proxy.sessionsUnlimitedConversation")}</span>
-              <Switch size="small" checked={unlimitedConversation} loading={unlimitedConversationLoading}
-                onChange={(enabled) => void handleUnlimitedConversationChange(enabled)} />
-            </label>
-          </Tooltip>
+          {onOpenCleanup && <Button type="link" size="small" icon={<Trash2 size="1.1em" />}
+            onClick={onOpenCleanup}>{uiText("client.cleanup.title")}</Button>}
           {!selected && <SessionColumnSettings settings={columns} t={t} />}
           <Button size="small" icon={<RefreshCw size={14} />} loading={loading}
             onClick={() => void refresh(true)}>{t("providers.proxy.sessionsRefresh")}</Button>

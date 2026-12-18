@@ -454,18 +454,15 @@ fn proxy_request_metadata_supports_legacy_reasoning_effort() {
 }
 
 #[test]
-fn proxy_request_conversation_extracts_messages_and_limits_size() {
+fn proxy_request_conversation_extracts_messages_and_keeps_full_input() {
     let body = br#"{"messages":[{"role":"user","content":"Hello"}]}"#;
     let conversation = proxy_request_conversation(body).expect("conversation");
     assert!(conversation.contains("Hello"));
 
-    let long_body = format!(
-        "{{\"input\":\"{}\"}}",
-        "x".repeat(MAX_PROXY_SESSION_CONVERSATION_CHARS + 10)
-    );
-    let truncated = proxy_request_conversation(long_body.as_bytes()).expect("conversation");
-    assert!(truncated.chars().count() <= MAX_PROXY_SESSION_CONVERSATION_CHARS + 2);
-    assert!(truncated.ends_with("\n…"));
+    let input = format!("{}\n输入末尾🌞", "长消息".repeat(6_000));
+    let long_body = serde_json::to_vec(&json!({ "input": input })).unwrap();
+    let captured = proxy_request_conversation(&long_body).expect("conversation");
+    assert_eq!(serde_json::from_str::<String>(&captured).unwrap(), input);
 }
 
 #[test]

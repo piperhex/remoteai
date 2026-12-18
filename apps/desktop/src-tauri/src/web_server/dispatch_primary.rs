@@ -77,6 +77,12 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
         "clean_storage_cleanup" => serialize(block_on(crate::storage_cleanup::clean_storage_cleanup(
             app, argument(&args, "request")?,
         ))),
+        "scan_proxy_history_cleanup" => serialize(block_on(
+            crate::local_proxy::history_cleanup::scan_proxy_history_cleanup(app),
+        )),
+        "clean_proxy_history" => serialize(block_on(
+            crate::local_proxy::history_cleanup::clean_proxy_history(app, argument(&args, "request")?),
+        )),
         "list_accounts" => serialize(block_on(crate::commands::list_accounts(app))),
         "get_app_settings" => serialize(block_on(crate::floating_bubble::get_app_settings(app))),
         "get_chatgpt_launch_path" => serialize(block_on(crate::chatgpt_launch::get_chatgpt_launch_path(app))),
@@ -286,7 +292,9 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
         )),
         "list_proxy_sessions" => serialize(block_on(crate::local_proxy::list_proxy_sessions(app))),
         "list_proxy_session_requests" => serialize(block_on(
-            crate::local_proxy::list_proxy_session_requests(app, argument(&args, "sessionId")?),
+            crate::local_proxy::list_proxy_session_requests(
+                app, argument(&args, "sessionId")?, argument(&args, "view")?,
+            ),
         )),
         "get_proxy_conversation_attachment" => serialize(block_on(
             crate::local_proxy::get_proxy_conversation_attachment(app, argument(&args, "id")?),

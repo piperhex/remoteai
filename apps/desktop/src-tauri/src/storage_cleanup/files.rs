@@ -22,7 +22,7 @@ fn linked(metadata: &fs::Metadata) -> bool {
 }
 
 /// Check every ancestor again before deletion; junctions must never expand the scope.
-pub(super) fn metadata(root: &Path, path: &Path) -> Result<fs::Metadata, Error> {
+pub(crate) fn metadata(root: &Path, path: &Path) -> Result<fs::Metadata, Error> {
     let relative = path.strip_prefix(root).map_err(|_| Error::Unavailable)?;
     if !root.is_absolute() {
         return Err(Error::Unavailable);

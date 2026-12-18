@@ -206,6 +206,7 @@ pub fn run() {
         .plugin(tauri_plugin_deep_link::init())
         .manage(AppState::default())
         .manage(storage_cleanup::State::default())
+        .manage(local_proxy::history_cleanup::State::default())
         .manage(native_rtc::State::default())
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
@@ -627,6 +628,8 @@ pub fn run() {
             remoteai_home::clean_previous_remoteai_home,
             storage_cleanup::scan_storage_cleanup,
             storage_cleanup::clean_storage_cleanup,
+            local_proxy::history_cleanup::scan_proxy_history_cleanup,
+            local_proxy::history_cleanup::clean_proxy_history,
             ccs_import::take_ccswitch_import_request,
             ccs_import::cancel_ccswitch_provider_import,
             ccs_import::confirm_ccswitch_provider_import,
@@ -767,8 +770,6 @@ pub fn run() {
             local_proxy::list_proxy_sessions,
             local_proxy::list_proxy_session_requests,
             local_proxy::get_proxy_conversation_attachment,
-            local_proxy::get_proxy_session_unlimited_conversation,
-            local_proxy::set_proxy_session_unlimited_conversation,
             local_proxy::get_recent_proxy_session_latency,
             local_proxy::session_metrics::get_proxy_session_metrics,
             local_proxy::export_diagnostic_logs,

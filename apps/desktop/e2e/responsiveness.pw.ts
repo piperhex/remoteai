@@ -18,7 +18,6 @@ test("keeps interaction and session polling responsive during a long reply and s
       result = [];
     }
     if (command === "get_app_info") result = { version: "test", codexHome: "C:/test/.codex" };
-    if (command === "get_proxy_session_unlimited_conversation") result = false;
     if (command === "list_proxy_sessions") {
       sessionPolls++;
       result = [{ id: "active", client: "codex_switch_gui", connectedAt: 1, lastSeenAt: 1,

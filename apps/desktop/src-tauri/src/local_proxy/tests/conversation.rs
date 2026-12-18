@@ -1,4 +1,82 @@
 #[test]
+fn conversation_plain_text_is_searchable_without_logging_unknown_binary_bodies() {
+    let session_id = format!("text-{}", uuid::Uuid::new_v4());
+    let content_type = "Text/Plain; charset=utf-8".to_string();
+    let headers = vec![
+        ("thread-id".to_string(), session_id.clone()),
+        ("content-type".to_string(), content_type.clone()),
+    ];
+    let input = "first line\r\n第二行 🌞";
+    let output = "status: 502\ntry again";
+    let guard = begin_proxy_session_request(&headers, None, input.as_bytes(), None);
+    let payload = attach_conversation_response_capture(
+        UpstreamPayload {
+            status: 502,
+            content_type: Some(content_type),
+            response_headers: Vec::new(),
+            body: UpstreamBody::Buffered(output.as_bytes().to_vec()),
+            token_usage_service_tier: None,
+            token_usage_account: None,
+        },
+        Some(&guard),
+    );
+    assert!(matches!(payload.body, UpstreamBody::Buffered(bytes) if bytes == output.as_bytes()));
+    let saved = list_proxy_session_requests_blocking(&session_id).unwrap();
+    assert_eq!(saved[0].conversation.as_deref(), Some(input));
+    assert_eq!(saved[0].response.as_deref(), Some(output));
+    assert!(capture_session_request_conversation(b"not json", &[])
+        .text
+        .is_none());
+    for bytes in [b"a\0b".as_slice(), b"\xff\xfe"] {
+        assert!(capture_session_request_conversation(bytes, &headers)
+            .text
+            .is_none());
+    }
+    drop(guard);
+    proxy_sessions().lock().unwrap().remove(&session_id);
+}
+
+#[test]
+fn conversation_stream_request_accepts_json_text_and_mislabeled_events_byte_by_byte() {
+    for (content_type, reply, expected) in [
+        ("application/json", "\u{feff} {\"value\":\"回答\"}", "{\n  \"value\": \"回答\"\n}"),
+        ("text/plain", "  第一句\r\nsecond line", "  第一句\r\nsecond line"),
+        ("text/plain", "ok", "ok"),
+        ("text/plain", "\u{feff}: hello\n\ndata: {\"type\":\"response.output_text.delta\",\"delta\":\"done\"}\n\n", "done"),
+    ] {
+        let session_id = format!("stream-fallback-{}", uuid::Uuid::new_v4());
+        let headers = vec![("thread-id".to_string(), session_id.clone())];
+        let guard = begin_proxy_session_request(
+            &headers, None, br#"{"input":"ping","stream":true}"#, None,
+        );
+        let payload = attach_conversation_response_capture(
+            UpstreamPayload {
+                status: 200,
+                content_type: Some(content_type.into()),
+                response_headers: vec![],
+                body: UpstreamBody::Streaming(Box::new(Cursor::new(reply.as_bytes()))),
+                token_usage_service_tier: None,
+                token_usage_account: None,
+            },
+            Some(&guard),
+        );
+        let UpstreamBody::Streaming(mut reader) = payload.body else {
+            panic!("stream expected");
+        };
+        let mut byte = [0u8];
+        for value in reply.bytes() {
+            reader.read_exact(&mut byte).unwrap();
+            assert_eq!(byte[0], value);
+        }
+        assert_eq!(reader.read(&mut byte).unwrap(), 0);
+        let saved = list_proxy_session_requests_blocking(&session_id).unwrap();
+        assert_eq!(saved[0].response.as_deref(), Some(expected));
+        drop(guard);
+        proxy_sessions().lock().unwrap().remove(&session_id);
+    }
+}
+
+#[test]
 fn conversation_images_do_not_truncate_following_text() {
     let source = format!("data:image/png;base64,{}", "A".repeat(20_000));
     let body = serde_json::to_vec(&json!({ "input": [{ "role": "user", "content": [
@@ -71,6 +149,25 @@ fn conversation_stream_preserves_utf8_and_deduplicates_completed_images() {
             .unwrap();
         assert_eq!(source, "data:image/webp;base64,AA==");
     }
+}
+
+#[test]
+fn conversation_stream_keeps_all_deltas_beyond_the_former_character_limit() {
+    let first = "流式回复🌞".repeat(4_000);
+    let last = "\n最后一段";
+    let events = conversation_test_stream(&[
+        json!({ "type": "response.output_text.delta", "delta": first }),
+        json!({ "type": "response.output_text.delta", "delta": last }),
+    ]);
+    let mut capture = ConversationResponseCapture {
+        event_stream: true,
+        ..Default::default()
+    };
+    for chunk in events.chunks(257) {
+        capture.observe(chunk);
+    }
+    assert_eq!(capture.finish().text, Some(first + last));
+    assert!(!capture.truncated);
 }
 
 #[test]

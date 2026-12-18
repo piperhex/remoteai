@@ -3,6 +3,11 @@ fn capture_session_request_conversation(
     headers: &[(String, String)],
 ) -> CapturedConversation {
     let content_type = header_value(headers, "content-type").unwrap_or_default();
+    if is_conversation_plain_text(content_type)
+        && !matches!(serde_json::from_slice::<Value>(body), Ok(Value::Object(_)))
+    {
+        return capture_plain_text(body);
+    }
     if !content_type.starts_with("multipart/form-data") {
         return capture_request_conversation(body);
     }

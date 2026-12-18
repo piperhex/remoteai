@@ -44,6 +44,13 @@ pub(super) fn save(store: &ProxyHistoryStore, work: &Work) -> ProxyHistoryResult
             store.save_with(|| capture_proxy_history_snapshot(&key.session, key.request))
         }
         Work::Rescan => rescan(store),
+        Work::PruneAttachments => {
+            // An inaccessible image must not poison unrelated conversation writes.
+            if let Err(error) = history_cleanup::prune_attachments(store, true) {
+                eprintln!("proxy attachment cleanup: {error:?}");
+            }
+            Ok(())
+        }
     }
 }
 

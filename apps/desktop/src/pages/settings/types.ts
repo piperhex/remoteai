@@ -15,6 +15,7 @@ import type {
 export interface SettingsPageProps {
   cleanupOpen: boolean;
   onCleanupOpenChange: (open: boolean) => void;
+  onBackToProxy?: () => void;
   cloudIdentity?: import('react').ReactNode;
   providers: Provider[];
   sseIdleTimeout: ReturnType<typeof import("../../hooks/useSseIdleTimeout").useSseIdleTimeout>;

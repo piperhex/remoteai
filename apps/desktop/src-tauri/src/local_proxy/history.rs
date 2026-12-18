@@ -80,12 +80,42 @@ fn capture_proxy_history_snapshot(
         .map(|session| ProxyHistorySnapshot {
             session: session.metadata_snapshot(),
             request: request_id
+                .filter(|id| *id > session.deleted_through)
                 .and_then(|id| session.requests.iter().find(|request| request.id == id))
                 .cloned(),
         }))
 }
 
 impl ProxySessionState {
+    fn visible_requests(&self) -> u64 {
+        self.request_count.saturating_sub(self.deleted_through)
+    }
+
+    // The deque contains a consecutive suffix of the session. Avoid opening
+    // SQLite and decoding every saved body on each poll when it covers the view.
+    fn live_view(&self, view: ProxyHistoryView) -> Option<Vec<ProxySessionRequestState>> {
+        let expected = self
+            .visible_requests()
+            .min(PROXY_SESSION_REQUEST_KEEP_ROWS as u64);
+        match view {
+            ProxyHistoryView::Summary if self.requests.len() as u64 >= expected => Some(
+                self.requests
+                    .iter()
+                    .rev()
+                    .filter(|request| request.id > self.deleted_through)
+                    .map(ProxySessionRequestState::summary_snapshot)
+                    .collect(),
+            ),
+            ProxyHistoryView::Request(id) if id <= self.deleted_through => Some(Vec::new()),
+            ProxyHistoryView::Request(id) => self
+                .requests
+                .iter()
+                .find(|request| request.id == id)
+                .map(|request| vec![request.clone()]),
+            _ => None,
+        }
+    }
+
     fn metadata_snapshot(&self) -> Self {
         Self {
             id: self.id.clone(),
@@ -96,6 +126,7 @@ impl ProxySessionState {
             last_seen_at: self.last_seen_at,
             active_requests: self.active_requests,
             request_count: self.request_count,
+            deleted_through: self.deleted_through,
             provider: self.provider.clone(),
             concurrent_routed: self.concurrent_routed,
             account_id: self.account_id.clone(),
@@ -109,10 +140,50 @@ impl ProxySessionState {
     }
 }
 
-fn proxy_history_requests(session_id: &str) -> Result<Vec<ProxySessionRequestState>, String> {
+impl ProxySessionRequestState {
+    fn summary_snapshot(&self) -> Self {
+        Self {
+            id: self.id,
+            capacity_retry_at_ms: self.capacity_retry_at_ms,
+            started_at: self.started_at,
+            status_code: self.status_code,
+            http: self.http.clone(),
+            model: self.model.clone(),
+            reasoning_effort: self.reasoning_effort.clone(),
+            service_tier: self.service_tier,
+            conversation: None,
+            response: None,
+            input_attachments: self.input_attachments.clone(),
+            output_attachments: self.output_attachments.clone(),
+            response_truncated: self.response_truncated,
+            interrupted: self.interrupted,
+            first_response_time_ms: self.first_response_time_ms,
+            first_token_time_ms: self.first_token_time_ms,
+            response_time_ms: self.response_time_ms,
+            usage: self.usage.clone(),
+        }
+    }
+}
+
+fn proxy_history_requests(
+    session_id: &str,
+    include_deleted: bool,
+    view: ProxyHistoryView,
+) -> Result<Vec<ProxySessionRequestState>, String> {
+    if !include_deleted && !matches!(view, ProxyHistoryView::Full) {
+        let sessions = proxy_sessions()
+            .lock()
+            .map_err(|_| history_error_message(ProxyHistoryError::Lock))?;
+        if let Some(requests) = sessions
+            .get(session_id)
+            .and_then(|session| session.live_view(view))
+        {
+            return Ok(requests);
+        }
+    }
     let stored = PROXY_HISTORY
         .get()
-        .map(|store| store.requests(session_id))
+        .map(|store| store.read_requests(session_id, include_deleted, view))
         .transpose()
         .map_err(history_error_message)?
         .unwrap_or_default();
@@ -123,9 +194,24 @@ fn proxy_history_requests(session_id: &str) -> Result<Vec<ProxySessionRequestSta
     let sessions = proxy_sessions()
         .lock()
         .map_err(|_| history_error_message(ProxyHistoryError::Lock))?;
-    if let Some(session) = sessions.get(session_id) {
-        for request in &session.requests {
-            requests.insert(request.id, request.clone());
+    // A cleanup may have committed while the stored rows were being decoded.
+    let Some(session) = sessions.get(session_id) else {
+        return Ok(Vec::new());
+    };
+    requests.retain(|id, _| {
+        *id <= session.request_count && (include_deleted || *id > session.deleted_through)
+    });
+    for request in &session.requests {
+        if view.request_id().is_some_and(|id| id != request.id) {
+            continue;
+        }
+        if include_deleted || request.id > session.deleted_through {
+            let snapshot = if matches!(view, ProxyHistoryView::Summary) {
+                request.summary_snapshot()
+            } else {
+                request.clone()
+            };
+            requests.insert(request.id, snapshot);
         }
     }
     Ok(requests

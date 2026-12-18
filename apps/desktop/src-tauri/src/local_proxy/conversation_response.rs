@@ -4,6 +4,8 @@ const MAX_CONVERSATION_OUTPUT_ITEMS: usize = 128;
 #[derive(Default)]
 struct ConversationResponseCapture {
     event_stream: bool,
+    probe_stream: bool,
+    plain_text: bool,
     buffer: Vec<u8>,
     event: Vec<u8>,
     dropping_event: bool,
@@ -15,7 +17,32 @@ struct ConversationResponseCapture {
 }
 
 impl ConversationResponseCapture {
-    fn observe(&mut self, bytes: &[u8]) {
+    fn observe(&mut self, mut bytes: &[u8]) {
+        // Some providers ignore stream=true, others send SSE without the matching
+        // header. Inspect only bytes already read, even if a field spans chunks.
+        if self.probe_stream {
+            const PROBE_BYTES: usize = 64;
+            let take = bytes.len().min(PROBE_BYTES - self.buffer.len());
+            self.buffer.extend_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            let start = self
+                .buffer
+                .strip_prefix(b"\xef\xbb\xbf")
+                .unwrap_or(&self.buffer)
+                .trim_ascii_start();
+            if start.len() < b"event:".len() && self.buffer.len() < PROBE_BYTES {
+                return;
+            }
+            self.probe_stream = false;
+            self.event_stream = [b"data:".as_slice(), b"event:", b"id:", b"retry:", b":"]
+                .iter()
+                .any(|field| start.starts_with(field));
+            if self.event_stream {
+                let prefix = start.to_vec();
+                self.buffer.clear();
+                self.observe_events(&prefix);
+            }
+        }
         if !self.event_stream {
             let remaining = MAX_CONVERSATION_EVENT_BYTES.saturating_sub(self.buffer.len());
             self.buffer
@@ -23,6 +50,10 @@ impl ConversationResponseCapture {
             self.truncated |= bytes.len() > remaining;
             return;
         }
+        self.observe_events(bytes);
+    }
+
+    fn observe_events(&mut self, bytes: &[u8]) {
         for part in bytes.split_inclusive(|byte| *byte == b'\n') {
             if self.buffer.len() + self.event.len() + part.len() > MAX_CONVERSATION_EVENT_BYTES {
                 self.dropping_event = true;
@@ -136,10 +167,15 @@ impl ConversationResponseCapture {
 
     fn finish(&mut self) -> CapturedConversation {
         if !self.event_stream {
-            return serde_json::from_slice(&self.buffer)
-                .ok()
-                .map(capture_response_value)
-                .unwrap_or_default();
+            let body = self
+                .buffer
+                .strip_prefix(b"\xef\xbb\xbf")
+                .unwrap_or(&self.buffer);
+            return match serde_json::from_slice(body) {
+                Ok(value) => capture_response_value(value),
+                Err(_) if self.plain_text => capture_plain_text(&self.buffer),
+                Err(_) => CapturedConversation::default(),
+            };
         }
         if !self.buffer.is_empty() {
             self.finish_line(b"");
@@ -166,9 +202,10 @@ impl ConversationResponseCapture {
             }
             result.attachments.extend(completed.attachments);
         }
-        if !text.is_empty() {
-            result.text = Some(limit_conversation_text(text.join("\n")));
-        }
+        result.text = match text.len() {
+            0 | 1 => text.pop(),
+            _ => Some(text.join("\n")),
+        };
         result.attachments.truncate(MAX_CONVERSATION_ATTACHMENTS);
         result
     }
@@ -193,14 +230,20 @@ fn attach_conversation_response_capture(
     let Some(session) = session else {
         return payload;
     };
+    let plain_text = payload
+        .content_type
+        .as_deref()
+        .is_some_and(is_conversation_plain_text);
+    let event_stream = is_event_stream(payload.content_type.as_deref());
     let mut capture = ConversationResponseCapture {
-        event_stream: is_event_stream(payload.content_type.as_deref())
-            || session.expects_event_stream,
+        plain_text,
+        event_stream,
+        probe_stream: session.expects_event_stream && !event_stream,
         ..Default::default()
     };
     payload.body = match payload.body {
         UpstreamBody::Buffered(body) => {
-            if serde_json::from_slice::<Value>(&body).is_ok() {
+            if capture.event_stream && serde_json::from_slice::<Value>(&body).is_ok() {
                 capture.event_stream = false;
             }
             capture.observe(&body);

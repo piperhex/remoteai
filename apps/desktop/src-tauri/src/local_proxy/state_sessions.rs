@@ -23,12 +23,6 @@ fn proxy_sessions() -> &'static Mutex<HashMap<String, ProxySessionState>> {
     PROXY_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-static PROXY_SESSION_UNLIMITED_CONVERSATION: OnceLock<AtomicBool> = OnceLock::new();
-
-fn proxy_session_unlimited_conversation() -> &'static AtomicBool {
-    PROXY_SESSION_UNLIMITED_CONVERSATION.get_or_init(|| AtomicBool::new(false))
-}
-
 pub(crate) fn active_proxy_session_ids() -> Result<HashSet<String>, String> {
     let sessions = proxy_sessions()
         .lock()
@@ -103,6 +97,7 @@ fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionReques
     let conversation = capture_session_request_conversation(body, headers);
     let started_at = Instant::now();
     let mut request_id = 1;
+    let admission = history_cleanup::admit_request();
     if let Ok(mut sessions) = proxy_sessions().lock() {
         let session = sessions
             .entry(id.clone())
@@ -115,6 +110,7 @@ fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionReques
                 last_seen_at: now,
                 active_requests: 0,
                 request_count: 0,
+                deleted_through: 0,
                 provider: None,
                 concurrent_routed: false,
                 account_id: None,
@@ -157,6 +153,7 @@ fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionReques
             session.requests.pop_front();
         }
     }
+    drop(admission);
     persist_proxy_session(&id, Some(request_id));
     ProxySessionRequestGuard {
         expects_event_stream: serde_json::from_slice::<Value>(body)
@@ -168,8 +165,6 @@ fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionReques
         started_at,
     }
 }
-
-const MAX_PROXY_SESSION_CONVERSATION_CHARS: usize = 12_000;
 
 #[cfg(test)]
 fn proxy_request_conversation(body: &[u8]) -> Option<String> {
