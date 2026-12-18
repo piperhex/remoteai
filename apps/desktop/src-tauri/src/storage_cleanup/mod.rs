@@ -1,14 +1,18 @@
-//! User-requested cleanup owns a short-lived scan. No frontend paths are accepted.
+//! Manual cleanup owns a short-lived scan. Background cleanup only targets old CLI packages.
+mod automatic;
 mod files;
 mod models;
 mod scan;
 #[cfg(test)]
 mod tests;
 
-use models::Snapshot;
+use crate::codex_gui::releases::CliUpdateState;
+pub(crate) use automatic::clean_old_cli;
+use models::{Candidate, Snapshot};
 pub(crate) use models::{Error, Outcome, Request, Scan};
 use std::{
     collections::HashSet,
+    path::Path,
     sync::Mutex,
     time::{Duration, SystemTime},
 };
@@ -23,10 +27,9 @@ fn scan(app: &AppHandle) -> Result<Scan, Error> {
     let state = app.state::<State>();
     let mut current = state.0.try_lock().map_err(|_| Error::Busy)?;
     let root = app.path().app_data_dir().map_err(|_| Error::Unavailable)?;
-    let (candidates, groups) =
-        crate::codex_gui::releases::updates::with_cleanup_guard(app, || {
-            scan::collect(&root, &scan::Processes::read())
-        })?;
+    let (candidates, groups) = app
+        .state::<CliUpdateState>()
+        .with_cleanup_guard(|| scan::collect(&root, &scan::Processes::read()))?;
     let scan_id = uuid::Uuid::new_v4().to_string();
     *current = Some(Snapshot {
         id: scan_id.clone(),
@@ -42,7 +45,7 @@ fn execute(snapshot: Snapshot, request: &Request) -> Result<Outcome, Error> {
 }
 
 fn execute_with_processes(
-    snapshot: Snapshot,
+    mut snapshot: Snapshot,
     request: &Request,
     processes: &scan::Processes,
 ) -> Result<Outcome, Error> {
@@ -51,45 +54,49 @@ fn execute_with_processes(
         return Err(Error::InvalidSelection);
     }
     let (fresh, _) = scan::collect(&snapshot.root, processes)?;
-    let allowed: HashSet<_> = fresh.iter().map(|item| &item.path).collect();
-    let mut outcome = Outcome::default();
-    let candidates: Vec<_> = snapshot
+    snapshot
         .candidates
-        .iter()
-        .filter(|item| selected.contains(&item.category))
-        .collect();
-    for item in candidates.iter().filter(|item| !item.directory) {
-        if !allowed.contains(&item.path) {
-            outcome.skipped_files += 1;
-            continue;
-        }
-        files::remove(&snapshot.root, item, &mut outcome);
+        .retain(|item| selected.contains(&item.category));
+    Ok(remove_candidates(
+        &snapshot.root,
+        &snapshot.candidates,
+        &fresh,
+    ))
+}
+
+fn remove_candidates(root: &Path, candidates: &[Candidate], fresh: &[Candidate]) -> Outcome {
+    let allowed: HashSet<_> = fresh.iter().map(|item| item.path.as_path()).collect();
+    let mut outcome = Outcome::default();
+    let cli = root.join("codex-cli");
+    // The scan lists standalone files first, then each version tree starting with its directory.
+    for group in candidates.chunk_by(|_, next| next.path.parent() != Some(&cli)) {
+        files::remove_group(root, group, &allowed, &mut outcome);
     }
     for item in candidates
         .iter()
         .rev()
-        .filter(|item| item.directory && allowed.contains(&item.path))
+        .filter(|item| item.directory && allowed.contains(item.path.as_path()))
     {
-        files::remove_empty(&snapshot.root, item);
+        files::remove_empty(root, item);
     }
-    Ok(outcome)
+    outcome
 }
 
 fn clean(app: &AppHandle, request: Request) -> Result<Outcome, Error> {
     let state = app.state::<State>();
     let mut current = state.0.try_lock().map_err(|_| Error::Busy)?;
-    crate::codex_gui::releases::updates::with_cleanup_guard(app, || {
-        execute(take_snapshot(&mut current, &request)?, &request)
-    })
+    app.state::<CliUpdateState>()
+        .with_cleanup_guard(|| execute(take_snapshot(&mut current, &request)?, &request))
+}
+
+fn valid_snapshot(scan: &Snapshot) -> bool {
+    scan.created.elapsed().is_ok_and(|age| age <= SCAN_LIFETIME)
 }
 
 fn take_snapshot(current: &mut Option<Snapshot>, request: &Request) -> Result<Snapshot, Error> {
     current
         .as_ref()
-        .filter(|scan| {
-            scan.id == request.scan_id
-                && scan.created.elapsed().is_ok_and(|age| age <= SCAN_LIFETIME)
-        })
+        .filter(|scan| scan.id == request.scan_id && valid_snapshot(scan))
         .ok_or(Error::Expired)?;
     let selected: HashSet<_> = request.categories.iter().copied().collect();
     if selected.is_empty() || selected.len() != request.categories.len() {

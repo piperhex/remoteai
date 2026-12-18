@@ -1,6 +1,8 @@
 //! Only allowlisted paths below the application's own data root are traversed.
-use super::models::{Candidate, Category, Error, Outcome};
+use super::models::{Candidate, Category, Error, Outcome, VersionPolicy};
+use crate::codex_gui::releases::entrypoint;
 use std::{
+    collections::HashSet,
     fs,
     path::Path,
     time::{Duration, SystemTime},
@@ -67,17 +69,19 @@ pub(super) fn candidate(root: &Path, path: &Path, category: Category) -> Result<
     })
 }
 
-/// A version is eligible only if its entire tree is old, readable and contains no links.
+/// Both policies require a readable, link-free tree. Manual scans also promise a seven-day grace period.
 pub(super) fn version_tree(
     root: &Path,
     path: &Path,
-    now: SystemTime,
+    policy: VersionPolicy,
 ) -> Result<Vec<Candidate>, Error> {
     let mut pending = vec![path.to_path_buf()];
     let mut found = Vec::new();
     while let Some(path) = pending.pop() {
         let meta = metadata(root, &path)?;
-        if !old(&meta, now) || found.len() >= MAX_ENTRIES {
+        if found.len() >= MAX_ENTRIES
+            || matches!(policy, VersionPolicy::Manual(now) if !old(&meta, now))
+        {
             return Err(Error::Unavailable);
         }
         let item = candidate(root, &path, Category::OldCli)?;
@@ -100,17 +104,50 @@ pub(super) fn unchanged(root: &Path, item: &Candidate) -> bool {
     })
 }
 
-pub(super) fn remove(root: &Path, item: &Candidate, outcome: &mut Outcome) {
+pub(super) fn remove_group(
+    root: &Path,
+    group: &[Candidate],
+    allowed: &HashSet<&Path>,
+    outcome: &mut Outcome,
+) {
+    let binary = group[0].path.join(entrypoint());
+    let mut executable = None;
+    let mut complete = true;
+    for item in group.iter().filter(|item| !item.directory) {
+        if !allowed.contains(item.path.as_path()) {
+            outcome.skipped_files += 1;
+            complete = false;
+        } else if item.path == binary {
+            executable = Some(item);
+        } else {
+            complete &= remove(root, item, outcome);
+        }
+    }
+    // An interrupted or partial cleanup must leave the package recognizable on the next scan.
+    if let Some(item) = executable {
+        if complete {
+            remove(root, item, outcome);
+        } else {
+            outcome.skipped_files += 1;
+        }
+    }
+}
+
+fn remove(root: &Path, item: &Candidate, outcome: &mut Outcome) -> bool {
     if !unchanged(root, item) {
         outcome.skipped_files += 1;
-        return;
+        return false;
     }
     match fs::remove_file(&item.path) {
         Ok(()) => {
             outcome.freed_bytes += item.bytes;
             outcome.removed_files += 1;
+            true
         }
-        Err(_) => outcome.failed_files += 1,
+        Err(_) => {
+            outcome.failed_files += 1;
+            false
+        }
     }
 }
 

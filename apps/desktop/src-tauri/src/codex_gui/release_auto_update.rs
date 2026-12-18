@@ -25,8 +25,28 @@ pub(super) fn start(app: AppHandle) {
             if let Err(error) = cycle(&app).await {
                 eprintln!("Codex GUI automatic update deferred: {error}");
             }
+            cleanup(&app).await;
         }
     });
+}
+
+async fn cleanup(app: &AppHandle) {
+    // A caller may have resolved an old path but not spawned the process yet.
+    let state = app.state::<GuiState>();
+    let Ok(_idle) = state.activity.try_write() else {
+        return;
+    };
+    match crate::storage_cleanup::clean_old_cli(app).await {
+        Err(crate::storage_cleanup::Error::Busy) => {}
+        Err(error) => eprintln!("Codex GUI old version cleanup deferred: {error}"),
+        Ok(outcome) if outcome.failed_files > 0 => {
+            eprintln!(
+                "Codex GUI old version cleanup failed for {} files",
+                outcome.failed_files
+            );
+        }
+        Ok(_) => {}
+    }
 }
 
 async fn snapshot(app: &AppHandle) -> Result<CliStatus> {

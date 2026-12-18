@@ -9,6 +9,7 @@ mod publish_package;
 mod shared_download;
 #[path = "release_store.rs"]
 mod store;
+pub(crate) use store::ready as package_ready;
 #[cfg(test)]
 #[path = "release_tests.rs"]
 mod tests;
@@ -106,7 +107,7 @@ pub(super) fn executable(app: &AppHandle) -> Result<Executable> {
     })
 }
 
-fn entrypoint() -> &'static str {
+pub(crate) fn entrypoint() -> &'static str {
     if cfg!(windows) {
         "bin/codex.exe"
     } else {

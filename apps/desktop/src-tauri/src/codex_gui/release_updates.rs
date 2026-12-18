@@ -22,17 +22,18 @@ pub(crate) struct CliUpdateState {
     download: tokio::sync::Mutex<()>,
 }
 
-/// Cleanup runs only on a blocking worker and cannot overlap publication or activation.
-pub(crate) fn with_cleanup_guard<T>(
-    app: &AppHandle,
-    action: impl FnOnce() -> std::result::Result<T, crate::storage_cleanup::Error>,
-) -> std::result::Result<T, crate::storage_cleanup::Error> {
-    let state = app.state::<CliUpdateState>();
-    let busy = || crate::storage_cleanup::Error::Busy;
-    let _download = state.download.try_lock().map_err(|_| busy())?;
-    let _publication = state.publication.try_lock().map_err(|_| busy())?;
-    let _metadata = state.metadata.try_lock().map_err(|_| busy())?;
-    action()
+impl CliUpdateState {
+    /// Cleanup runs only on a blocking worker and cannot overlap publication or activation.
+    pub(crate) fn with_cleanup_guard<T>(
+        &self,
+        action: impl FnOnce() -> std::result::Result<T, crate::storage_cleanup::Error>,
+    ) -> std::result::Result<T, crate::storage_cleanup::Error> {
+        let busy = || crate::storage_cleanup::Error::Busy;
+        let _download = self.download.try_lock().map_err(|_| busy())?;
+        let _publication = self.publication.try_lock().map_err(|_| busy())?;
+        let _metadata = self.metadata.try_lock().map_err(|_| busy())?;
+        action()
+    }
 }
 
 /// Every reader shares this barrier, including plugins and scheduled conversations.

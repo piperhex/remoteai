@@ -1,7 +1,8 @@
 use super::{
     files,
-    models::{Candidate, Category, Error, Group, CATEGORIES},
+    models::{Candidate, Category, Error, Group, VersionPolicy, CATEGORIES},
 };
+use crate::codex_gui::releases;
 use std::{
     collections::HashSet,
     fs,
@@ -27,12 +28,19 @@ impl Processes {
             true,
             ProcessRefreshKind::nothing().with_exe(UpdateKind::OnlyIfNotSet),
         );
-        let unknown_names: HashSet<_> = system
-            .processes()
-            .values()
-            .filter(|p| p.exe().is_none_or(|exe| fs::canonicalize(exe).is_err()))
-            .map(|p| p.name().to_string_lossy().to_ascii_lowercase())
-            .collect();
+        let mut unknown_names = HashSet::new();
+        let mut executables = Vec::new();
+        for process in system.processes().values() {
+            match process.exe().and_then(|exe| fs::canonicalize(exe).ok()) {
+                Some(path) => executables.push(path),
+                None => {
+                    unknown_names.insert(process.name().to_string_lossy().to_ascii_lowercase());
+                    if let Some(path) = process.exe() {
+                        executables.push(path.to_path_buf());
+                    }
+                }
+            }
+        }
         // Windows exposes the executable name even for protected processes. Protect every
         // version containing that name; an unrelated service must not block all versions.
         // Unix process names may be truncated or changed, so retain the conservative guard.
@@ -41,11 +49,7 @@ impl Processes {
             || (!cfg!(windows) && unknown_names.iter().any(|name| name.contains("codex")));
         Self {
             pids: system.processes().keys().map(|pid| pid.as_u32()).collect(),
-            executables: system
-                .processes()
-                .values()
-                .filter_map(|p| p.exe().map(Path::to_path_buf))
-                .collect(),
+            executables,
             unknown_codex,
             unknown_names,
         }
@@ -72,16 +76,23 @@ fn record_version(root: &Path, name: &str) -> Result<Option<semver::Version>, Er
         .map_err(|_| Error::Unavailable)
 }
 
-fn old_versions(root: &Path, processes: &Processes) -> Result<Vec<PathBuf>, Error> {
+fn installed_package(cli: &Path, version: &semver::Version) -> bool {
+    let version = version.to_string();
+    let binary = cli.join(&version).join(releases::entrypoint());
+    files::metadata(cli, &binary).is_ok_and(|meta| meta.is_file() && meta.len() > 0)
+        && releases::package_ready(cli, &version)
+}
+
+pub(super) fn old_versions(root: &Path, policy: VersionPolicy) -> Result<Vec<PathBuf>, Error> {
     let cli = root.join("codex-cli");
     if !cli.try_exists().map_err(|_| Error::Unavailable)? {
         return Ok(Vec::new());
     }
     files::metadata(root, &cli)?;
-    if processes.unknown_codex {
+    let current = record_version(&cli, "installed.json")?.ok_or(Error::Unavailable)?;
+    if !installed_package(&cli, &current) {
         return Err(Error::Unavailable);
     }
-    let current = record_version(&cli, "installed.json")?.ok_or(Error::Unavailable)?;
     let pending = record_version(&cli, "pending.json")?;
     let mut versions = Vec::new();
     for entry in fs::read_dir(&cli).map_err(|_| Error::Unavailable)? {
@@ -89,33 +100,29 @@ fn old_versions(root: &Path, processes: &Processes) -> Result<Vec<PathBuf>, Erro
         let Ok(version) = semver::Version::parse(&entry.file_name().to_string_lossy()) else {
             continue;
         };
-        if version < current && Some(&version) != pending.as_ref() {
+        if version.cmp_precedence(&current).is_lt()
+            && Some(&version) != pending.as_ref()
+            && installed_package(&cli, &version)
+        {
             versions.push((version, entry.path()));
         }
     }
-    versions.sort_by(|left, right| right.0.cmp(&left.0));
-    // Keep the most recent previous version as a fallback, even when it is not running.
-    Ok(versions
-        .into_iter()
-        .skip(1)
-        .map(|(_, path)| path)
-        .filter(|path| {
-            !processes
-                .executables
-                .iter()
-                .any(|exe| running_in(exe, path))
-        })
-        .collect())
+    if matches!(policy, VersionPolicy::Manual(_)) {
+        // Preserve the manual cleanup page's promise to exclude the last previous package.
+        versions.sort_by(|left, right| left.0.cmp(&right.0));
+        versions.pop();
+    }
+    Ok(versions.into_iter().map(|(_, path)| path).collect())
 }
 
-fn running_in(executable: &Path, directory: &Path) -> bool {
+fn running_in(processes: &Processes, directory: &Path) -> bool {
     let Ok(directory) = fs::canonicalize(directory) else {
         return true;
     };
-    fs::canonicalize(executable).map_or_else(
-        |_| executable.starts_with(&directory),
-        |executable| executable.starts_with(&directory),
-    )
+    processes
+        .executables
+        .iter()
+        .any(|exe| exe.starts_with(&directory))
 }
 
 fn temporary(name: &str, processes: &Processes) -> bool {
@@ -161,6 +168,29 @@ fn simple_files(
     Ok(found)
 }
 
+pub(super) fn collect_versions(
+    root: &Path,
+    versions: Vec<PathBuf>,
+    processes: &Processes,
+    policy: VersionPolicy,
+) -> Result<(Vec<Candidate>, u64), Error> {
+    if processes.unknown_codex {
+        return Err(Error::Unavailable);
+    }
+    let mut found = Vec::new();
+    let mut skipped = 0;
+    for path in versions {
+        if running_in(processes, &path) {
+            continue;
+        }
+        match files::version_tree(root, &path, policy) {
+            Ok(items) if !contains_unknown_process(&items, processes) => found.extend(items),
+            _ => skipped += 1,
+        }
+    }
+    Ok((found, skipped))
+}
+
 pub(super) fn collect(
     root: &Path,
     processes: &Processes,
@@ -168,20 +198,11 @@ pub(super) fn collect(
     files::metadata(root, root)?;
     let now = SystemTime::now();
     let mut found = simple_files(root, processes, now)?;
-    let mut skipped = 0;
-    match old_versions(root, processes) {
-        Ok(versions) => {
-            for path in versions {
-                match files::version_tree(root, &path, now) {
-                    Ok(items) if !contains_unknown_process(&items, processes) => {
-                        found.extend(items)
-                    }
-                    _ => skipped += 1,
-                }
-            }
-        }
-        Err(_) => skipped += 1,
-    }
+    let policy = VersionPolicy::Manual(now);
+    let (versions, skipped) = old_versions(root, policy)
+        .and_then(|paths| collect_versions(root, paths, processes, policy))
+        .unwrap_or_else(|_| (Vec::new(), 1));
+    found.extend(versions);
     let groups = CATEGORIES
         .into_iter()
         .map(|id| Group {

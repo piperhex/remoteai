@@ -6,6 +6,12 @@ Desktop local and remote workspaces clean **this computer**, not the connected r
 The authenticated hosted desktop UI cleans its serving computer. The independent Web app cleans only
 its own browser cache; a browser cannot inspect a computer's application directories.
 
+After the first update check at startup and every 30 minutes thereafter, the desktop and headless
+updater removes unused Codex CLI packages older than the active version, even if the online check fails.
+Normally only the active package remains. Pending updates and packages used by running processes are
+protected. In-flight activity, installation or a valid manual scan defers cleanup to the next cycle.
+Temporary files, logs and browser caches remain manual.
+
 ## Storage audit
 
 A read-only inspection on 2026-12-01 checked the `dev.codex.switch` directories below Windows Roaming
@@ -13,7 +19,7 @@ and Local AppData against their readers and writers. Sizes are logical file size
 
 | Directory | Observed size | Decision |
 | --- | ---: | --- |
-| `codex-cli` | 12.30 GiB, 26 versions | Clean eligible old versions; retain current, pending, running and most recent previous versions. |
+| `codex-cli` | 12.30 GiB, 26 versions | Automatically remove unused older packages. Manual scans also exclude the latest previous package and files less than seven days old. |
 | `.codex` | 9.85 GiB | Keep conversations, configuration, plugins and related resources. |
 | `codex-gui-workspaces` | 10.42 GiB, with inaccessible entries | Keep user workspaces and files. |
 | `proxy-history` | 7.07 GiB | Keep persisted request and conversation content, including attachment references. |
@@ -42,11 +48,13 @@ and most recent previous versions remained outside the candidate set.
   never paths. Consuming the scan prevents replay after a lost cleanup response.
 - Cleanup rebuilds eligibility under the CLI download/publication/metadata guards. It checks current process
   executable paths, installation records, file ages, modification times and sizes again before deletion.
-- A version is eligible only when its entire tree is readable, older than seven days, and contains no links.
+- Both paths require a complete current package and readable, link-free candidate trees with a valid
+  executable. Only the manual scan applies a seven-day grace period and reserves the previous version.
   Invalid installation records prevent version cleanup. On Windows, an inaccessible process protects every
   version containing its executable name. Unrelated protected services do not block other versions. On Unix,
   where process names can be changed or truncated, unknown Codex process locations prevent version cleanup.
-- Files are removed individually; directories are removed only when empty. Every operation checks the app root
+- Cleanup removes the executable last so a failed resource deletion can be retried on a later scan.
+  Files are removed individually and directories only when empty. Every operation checks the app root
   and intervening components for symlinks and Windows reparse points. No recursive deletion API is used.
 - Web uses an explicit CacheStorage name, snapshots individual responses, and checks their hashes again.
   It does not clear localStorage, IndexedDB, sign-in credentials or arbitrary site caches.
@@ -55,8 +63,10 @@ and most recent previous versions remained outside the candidate set.
 
 ## Verification
 
-Run Rust tests filtered by `storage_cleanup` and the CLI release tests. Run the desktop production build,
-Web checks/build, shared boundary and i18n checks. The browser suite is
+Run Rust tests filtered by `storage_cleanup` and the CLI release tests. On Windows, run
+`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml startup_activates_the_cached_package -- --ignored`
+separately to check activation and cleanup in a real Tauri worker with an isolated data directory.
+Run the desktop production build, Web checks/build, shared boundary and i18n checks. The browser suite is
 `node scripts/test-playwright.mjs --config apps/desktop/scripts/playwright.storage-cleanup.config.ts`
 from the repository root (or use the equivalent paths from `apps/desktop`). It exercises the application
 components with isolated desktop IPC fixtures and the running Web app's real CacheStorage. Evidence is
