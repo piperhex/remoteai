@@ -69,7 +69,7 @@ test.describe('phone', () => {
     await preferences(page, 18, true);
     await startWeb(page, cloudStorage(new MapCatalog()));
     let blocked = true;
-    await page.route('**/runtime.js*', route =>
+    await page.route(/\/runtime(?:-[\w-]+)?\.js(?:\?.*)?$/, route =>
       blocked && route.request().frame().parentFrame() ? route.abort() : route.continue());
     await enterDiscovery(page, 'phone');
     await mapEntry(page).click();

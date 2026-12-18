@@ -16,7 +16,8 @@ function directory() {
 
 async function checkPanel(list: Locator, overflow: boolean) {
   const metrics = await list.evaluate(panel => ({
-    gap: panel.closest('.notes-library, .ant-modal')!.getBoundingClientRect().right - panel.getBoundingClientRect().right,
+    gap: panel.closest('.notes-library, .ant-modal')!.getBoundingClientRect().right
+      - panel.getBoundingClientRect().right,
     track: getComputedStyle(panel, '::-webkit-scrollbar-track').backgroundColor,
     width: getComputedStyle(panel, '::-webkit-scrollbar').width,
     minimum: getComputedStyle(panel, '::-webkit-scrollbar-thumb').minHeight,

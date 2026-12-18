@@ -78,9 +78,10 @@ async function beginTouch(page: Page, handle: Locator, target: Locator) {
 
 async function beginMouse(page: Page, source: Locator, target: Locator) {
   await source.hover();
-  await page.mouse.down();
   const { x, y } = await center(target);
-  await page.mouse.move(x, y, { steps: 10 });
+  // Measure before pressing so a slow layout cannot turn a short drag into a long press.
+  await page.mouse.down();
+  await page.mouse.move(x, y, { steps: 2 });
   return () => page.mouse.up();
 }
 
@@ -98,6 +99,7 @@ export async function drag(page: Page, title: string, to: string, options: {
     if (options.blocked) await expect(target).not.toHaveAttribute('data-chat-drop-active', 'true');
     else await expect(target).toHaveAttribute('data-chat-drop-active', 'true');
     if (options.expand) await expect(target).toHaveAttribute('aria-expanded', 'true');
+    await expect(menu(page)).toBeHidden();
     if (options.capture) await capture(page, options.capture);
   } finally { await end(); }
   const level = to ? Number(await target.getAttribute('aria-level')) + 1 : 1;

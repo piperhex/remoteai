@@ -14,7 +14,9 @@ export const tools = {
 export type Kind = keyof typeof tools;
 export const top = '项目资料', child = '春季发布会', other = '归档';
 
-export const createAccount = () => ({ boards: new Directory(), workbooks: new Directory(), 'mind-map': new MapCatalog() });
+export const createAccount = () => ({
+  boards: new Directory(), workbooks: new Directory(), 'mind-map': new MapCatalog(),
+});
 export type LibraryAccount = ReturnType<typeof createAccount>;
 interface Options { mode: Mode; dark: boolean; size?: number; tree?: LibraryTree; account?: LibraryAccount }
 
