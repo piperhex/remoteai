@@ -29,7 +29,7 @@ it('attaches a main-renderer channel, claims before sending, then reports the ta
   await vi.waitFor(() => expect(native.invoke).toHaveBeenCalledWith('gui_remote_conversation_result', {
     id: 'call', reply: { Ok: receipt },
   }));
-  expect(native.dial).toHaveBeenCalledWith(identity, 'remote', expect.anything());
+  expect(native.dial).toHaveBeenCalledWith(identity, 'remote', expect.anything(), 'tools');
   expect(native.invoke.mock.calls[1]).toEqual(['gui_remote_conversation_dispatch', { id: 'call' }]);
   expect(native.invoke.mock.invocationCallOrder[1]).toBeLessThan(request.mock.invocationCallOrder[1]);
   expect(native.stop).toHaveBeenCalledOnce();

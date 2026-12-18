@@ -50,8 +50,9 @@ function fixture() {
     open: { action: 'open', transferId, epoch, id, path: 'direct', capability: bulkCapability('idb-atomic', 1024) } };
 }
 
-it('reads verified binary IPC blocks, respects negotiated complete record size and deduplicates requests', async () => {
+it.each(['shared', 'legacy'])('reads verified IPC blocks once at the negotiated %s record size', async mode => {
   const test = fixture();
+  if (mode === 'shared') test.transport.share();
   expect((await test.control(test.open)).error).toBeUndefined();
   const request = { action: 'request', transferId: test.transferId, epoch: test.epoch,
     manifestId: test.manifest.manifestId, requestId: crypto.randomUUID(), requestNumber: 1, block: 0,

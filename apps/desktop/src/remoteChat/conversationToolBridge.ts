@@ -5,7 +5,8 @@ import { ConversationToolClient, type ConversationToolCall } from './conversatio
 
 export async function startConversationToolBridge() {
   const id = randomUUID();
-  const client = new ConversationToolClient(desktopChatConnection,
+  const client = new ConversationToolClient((identity, deviceId, events) =>
+    desktopChatConnection(identity, deviceId, events, 'tools'),
     callId => invoke<boolean>('gui_remote_conversation_dispatch', { id: callId }));
   const events = new Channel<ConversationToolCall>();
   events.onmessage = call => {

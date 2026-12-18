@@ -163,9 +163,9 @@ export class BulkSource {
         bulkAssert(!signal.aborted, 'CANCELLED');
         const end = Math.min(offset + batchBytes, length);
         await this.sendBatch(transfer, request, { offset, end, length });
-        // Native sends already yield through asynchronous IPC/backpressure. An extra WebView timer
-        // adds scheduling latency (and is throttled in background windows) without freeing more work.
-        if (!this.link.bulk?.nativeRtcHandle || transfer.open.path !== 'direct') {
+        // Native IPC and shared RTC already yield. Avoid a second, potentially throttled WebView timer.
+        const bulk = this.link.bulk;
+        if (transfer.open.path !== 'direct' || !(bulk?.nativeRtcHandle || bulk?.shared)) {
           await new Promise<void>(resolve => setTimeout(resolve, 0));
         }
       }

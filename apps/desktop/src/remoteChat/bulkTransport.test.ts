@@ -1,6 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { BulkTransport, type BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import { BulkCipher } from '../../../../shared/remote-chat/bulkCipher';
+import { BULK_LIMITS } from '../../../../shared/remote-chat/bulkLimits';
 
 function channel() {
   let closed = () => {};
@@ -18,10 +19,83 @@ function fixture() {
   const transport = new BulkTransport(relay);
   transport.setMode('relay');
   const receive = vi.fn(), failed = vi.fn(), invalidated = vi.fn();
-  transport.listen(context.transferId, { epoch: context.epoch, path: 'relay', record: receive, failed });
+  const unlisten = transport.listen(context.transferId, {
+    epoch: context.epoch, path: 'relay', record: receive, failed,
+  });
   transport.onInvalidated(invalidated);
-  return { transport, record, relay, receive, failed, invalidated };
+  return { transport, record, relay, receive, failed, invalidated, unlisten, cipher, context };
 }
+
+it('keeps a replacement receiver when the old download unsubscribes after a shared path switch', () => {
+  const { transport, record, unlisten, context, failed } = fixture();
+  transport.share();
+  transport.attach(channel());
+  transport.setMode('direct');
+  expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'PATH_UNAVAILABLE' }));
+  const epoch = crypto.randomUUID();
+  const resumed = new BulkCipher(new Uint8Array(32).fill(8), { ...context, epoch });
+  const next = resumed.encrypt({ requestId: crypto.randomUUID(), block: 1, offset: 0 }, Uint8Array.of(8));
+  const received = vi.fn();
+  transport.listen(context.transferId, { epoch, path: 'direct', record: received, failed: vi.fn() });
+  unlisten();
+  transport.receive(record, 'relay');
+  transport.receive(next, 'direct');
+  expect(received).toHaveBeenCalledExactlyOnceWith(next);
+  transport.close();
+});
+
+it('reserves queue space for chat on shared RTC and wakes a blocked file sender on fallback', async () => {
+  const { transport, record } = fixture();
+  const rtc = { ...channel(), bufferedAmount: 128 * 1024 };
+  const remove = vi.fn();
+  rtc.onLow = vi.fn(() => remove);
+  transport.share();
+  transport.attach(rtc);
+  transport.setMode('direct');
+  const pending = transport.send(record, 'direct', new AbortController().signal);
+  await Promise.resolve();
+  expect(rtc.onLow).toHaveBeenCalledOnce();
+  expect(rtc.send).not.toHaveBeenCalled();
+  transport.setMode('relay');
+  await expect(pending).rejects.toMatchObject({ code: 'PATH_UNAVAILABLE' });
+  expect(remove).toHaveBeenCalledOnce();
+  transport.close();
+});
+
+it('yields during shared RTC bursts and fences queued bytes even when direct immediately recovers', async () => {
+  const { transport, cipher } = fixture();
+  const rtc = channel();
+  transport.share(); transport.attach(rtc); transport.setMode('direct');
+  const signal = new AbortController().signal;
+  const requestId = crypto.randomUUID();
+  const payload = new Uint8Array(16_000);
+  const next = (index: number) => cipher.encrypt({ requestId, block: 0, offset: index * payload.length }, payload);
+  const batch = Array.from({ length: BULK_LIMITS.sendBatchRecords }, (_, i) => next(i));
+  await transport.sendBatch(batch, 'direct', signal);
+  const changeRoute = vi.fn(async () => {
+    transport.setMode('relay');
+    transport.setMode('direct');
+  });
+  vi.stubGlobal('scheduler', { yield: changeRoute });
+  try {
+    await expect(transport.send(next(batch.length), 'direct', signal)).rejects.toMatchObject({
+      code: 'PATH_UNAVAILABLE',
+    });
+    expect(changeRoute).toHaveBeenCalledOnce();
+    expect(rtc.send).toHaveBeenCalledTimes(batch.length);
+  } finally { vi.unstubAllGlobals(); transport.close(); }
+});
+
+it.each(['native', 'legacy'])('preserves the %s file queue budget outside shared RTC', async route => {
+  const { transport, record } = fixture();
+  const target = { ...channel(), bufferedAmount: 128 * 1024 };
+  if (route === 'native') { transport.share(); transport.attach(target, 'native'); }
+  else { transport.isolate(); transport.attach(target); }
+  transport.setMode('direct');
+  await transport.send(record, 'direct', new AbortController().signal);
+  expect(target.send).toHaveBeenCalledWith(record);
+  transport.close();
+});
 
 it('keeps independent direct file traffic through chat mode changes and relay failure', async () => {
   const test = fixture(); test.transport.isolate(); const file = channel(); test.transport.attach(file);
@@ -33,6 +107,42 @@ it('keeps independent direct file traffic through chat mode changes and relay fa
   file.close(); expect(test.transport.path).toBeUndefined();
   test.transport.setRelayBlocked(false); expect(test.transport.path).toBe('relay');
   test.transport.close(); expect(test.transport.path).toBeUndefined();
+});
+
+it('uses an allowed relay for shared TCP-only direct chat and prioritizes an available binary lane', async () => {
+  const { transport, record, relay } = fixture();
+  transport.setMode('direct');
+  expect(transport.path).toBeUndefined();
+  transport.share();
+  expect(transport.path).toBe('relay');
+  const signal = new AbortController().signal;
+  await transport.send(record, 'relay', signal);
+  transport.setRelayBlocked(true);
+  expect(transport.path).toBeUndefined();
+  await expect(transport.send(record, 'relay', signal)).rejects.toMatchObject({ code: 'PATH_UNAVAILABLE' });
+  const native = channel();
+  transport.attach(native, 'native');
+  expect(transport.path).toBe('direct');
+  await transport.send(record, 'direct', signal);
+  expect(native.send).toHaveBeenCalledWith(record);
+  expect(relay.send).toHaveBeenCalledOnce();
+  native.close();
+  expect(transport.path).toBeUndefined();
+  transport.setRelayBlocked(false);
+  expect(transport.path).toBe('relay');
+  transport.close();
+});
+
+it('retains active binary relay transfers through a TCP-only chat upgrade', () => {
+  const { transport, record, failed, receive, invalidated } = fixture();
+  transport.share();
+  transport.setMode('direct');
+  transport.receive(record, 'relay');
+  transport.setMode('relay');
+  expect(receive).toHaveBeenCalledWith(record);
+  expect(failed).not.toHaveBeenCalled();
+  expect(invalidated).not.toHaveBeenCalled();
+  transport.close();
 });
 
 it('keeps a live relay transfer when background direct attempts attach, replace and close', async () => {

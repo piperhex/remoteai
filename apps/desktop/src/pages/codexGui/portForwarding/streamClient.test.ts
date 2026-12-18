@@ -38,6 +38,30 @@ it('binds the native receiver before sending open and releases it when the socke
   } finally { peer.close(); }
 });
 
+it('waits for a shared binary lane without opening a second peer or reviving a detached client', async () => {
+  vi.useFakeTimers();
+  const peer = fixture();
+  const detached = new AbortController();
+  try {
+    peer.transport.share();
+    peer.transport.setRelayBlocked(true);
+    peer.transport.setMode('direct');
+    const cancelled = expect(peer.client.open('one', 'http://127.0.0.1', undefined, detached.signal))
+      .rejects.toThrow(MAPPING_RECONNECT_REQUIRED);
+    const current = peer.client.open('two', 'http://127.0.0.1');
+    detached.abort();
+    await vi.advanceTimersByTimeAsync(100);
+    await cancelled;
+    expect(peer.request).not.toHaveBeenCalled();
+    peer.transport.attach({ readyState: 'open', bufferedAmount: 0, send() {}, close() {},
+      onMessage() {}, onClose() {}, onLow: () => () => {} }, 'native');
+    await vi.advanceTimersByTimeAsync(100);
+    const stream = await current;
+    expect(peer.request).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ resource: 'two' }));
+    stream.close();
+  } finally { peer.close(); vi.useRealTimers(); }
+});
+
 it('fails native binding without opening a remote socket or falling back to the script receiver', async () => {
   const native = receiver();
   native.bind.mockRejectedValueOnce(new Error('Socket unavailable'));

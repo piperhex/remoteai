@@ -1,24 +1,21 @@
 import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
+import { createServer } from 'node:net';
 import { test, expect } from '@playwright/test';
-import type { WebSocketServer as Server } from 'ws';
+import { WebSocketServer, type WebSocketServer as Server } from 'ws';
 import type { AddressInfo } from 'node:net';
-import type { ChatSessions as Sessions } from '../../admin/src/modules/devices/chat/chat-sessions';
+import { HotChatSessions } from './hot-chat-sessions';
 import type {} from './hot-chat-harness';
+import type { TerminalLinkRequest } from '../../../shared/terminal/links';
 
-const require = createRequire(import.meta.url);
 const MAX_HEARTBEAT_GAP_MS = 500;
-const { DEFAULT_CHAT_POLICY } = require('../../../shared/chat/chatPolicy') as
+const { DEFAULT_CHAT_POLICY } = createRequire(import.meta.url)('../../../shared/chat/chatPolicy') as
   typeof import('../../../shared/chat/chatPolicy');
-const { WebSocketServer } = createRequire(new URL('../../admin/package.json', import.meta.url))('ws') as {
-  WebSocketServer: typeof Server;
-};
-const { ChatSessions } = require('../../admin/dist/modules/devices/chat/chat-sessions.js') as {
-  ChatSessions: typeof Sessions;
-};
+const { LinkSocketFixture } = createRequire(import.meta.url)('../../../shared/terminal/testing/linkSocketFixture') as
+  typeof import('../../../shared/terminal/testing/linkSocketFixture');
 let server: Server;
-let sessions: Sessions;
+let sessions: HotChatSessions;
 let endpoint: string;
 let available: boolean;
 let relayDelay: number;
@@ -26,7 +23,7 @@ const delayedFrames = new Set<ReturnType<typeof setTimeout>>();
 test.beforeEach(async () => {
   available = true;
   relayDelay = 0;
-  sessions = new ChatSessions();
+  sessions = new HotChatSessions();
   server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await once(server, 'listening');
   endpoint = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -45,8 +42,7 @@ test.beforeEach(async () => {
         } else if (joined) sessions.route(socket, frame);
         else {
           joined = true;
-          sessions.join(socket, { role: frame.role, ownerId: 'owner', deviceId: 'computer',
-            expiresAt: Date.now() + 300_000 }, frame, []);
+          sessions.join(socket, frame);
         }
       } catch { socket.close(4001); }
     });
@@ -58,6 +54,81 @@ test.afterEach(async () => {
   delayedFrames.clear();
   for (const client of server.clients) client.terminate();
   await new Promise<void>((resolve) => server.close(() => resolve()));
+});
+
+test('joins chat to a mapped TCP echo stream on the same WebRTC peer', async ({ context }) => {
+  const echo = createServer(socket => socket.pipe(socket));
+  echo.listen(0, '127.0.0.1');
+  await once(echo, 'listening');
+  const origin = `http://127.0.0.1:${(echo.address() as AddressInfo).port}`;
+  const backend = new LinkSocketFixture();
+  let connections = 0;
+  echo.on('connection', () => { connections++; });
+  try {
+    const pc = await context.newPage();
+    const phone = await context.newPage();
+    await pc.exposeFunction('mappedInvoke', (cmd: string, { request }: { request: TerminalLinkRequest }) => {
+      if (cmd !== 'codex_gui_resource_link' || (request.type === 'connect' && request.url !== origin)) {
+        throw new Error('Unexpected mapping target');
+      }
+      return backend.request(request);
+    });
+    await pc.addInitScript(() => Object.assign(window, {
+      __TAURI_INTERNALS__: { invoke: Reflect.get(window, 'mappedInvoke') },
+    }));
+    const url = `/e2e/hot-chat-harness.html?mapping&socket=${encodeURIComponent(endpoint)}`;
+    await pc.goto(url + '&role=desktop');
+    await expect(pc.locator('#status')).toHaveText('registered');
+    await phone.goto(url + '&role=mobile');
+    await expect(pc.locator('#status')).toHaveText('direct', { timeout: 12_000 });
+    await expect.poll(() => phone.evaluate(() => window.hotMapping.ready())).toBe(true);
+    await phone.evaluate(target => window.hotMapping.open(target), origin);
+    expect(await phone.evaluate(() => window.hotMapping.echo('before chat'))).toBe('before chat');
+    await phone.evaluate(() => window.hotMapping.startChat());
+    await expect(phone.locator('#status')).toHaveText('direct');
+    const text = 'TCP 数据 😀'.repeat(10_000);
+    const [echoed, message] = await phone.evaluate(value => Promise.all([
+      window.hotMapping.echo(value), window.hotChat.request('chat'),
+    ]), text);
+    expect(echoed).toBe(text);
+    expect(message).toEqual({ text: 'chat' });
+    expect(connections).toBe(1);
+    expect(server.clients.size).toBe(2);
+    for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+    await phone.evaluate(() => window.hotMapping.stop());
+    await expect.poll(() => new Promise(resolve => echo.getConnections((_, count) => resolve(count)))).toBe(0);
+    expect(await phone.evaluate(() => window.hotChat.request('still direct'))).toEqual({ text: 'still direct' });
+    await expect(phone.locator('#status')).toHaveText('direct');
+  } finally {
+    await backend.close();
+    await new Promise<void>(resolve => echo.close(() => resolve()));
+  }
+});
+
+test('shares a live peer through fallback and releases it on last stop', async ({ context }) => {
+  const pc = await context.newPage();
+  const phone = await context.newPage();
+  await pc.goto(`/e2e/hot-chat-harness.html?role=desktop&socket=${encodeURIComponent(endpoint)}`);
+  await expect(pc.locator('#status')).toHaveText('registered');
+  await phone.goto(`/e2e/hot-chat-harness.html?role=mobile&socket=${encodeURIComponent(endpoint)}`);
+  await expect(phone.locator('#status')).toHaveText('direct', { timeout: 12_000 });
+  expect(await phone.evaluate(() => Promise.all([
+    window.hotChat.secondaryRequest('port'), window.hotChat.request('chat'),
+  ]))).toEqual([{ text: 'port' }, { text: 'chat' }]);
+  expect(await phone.evaluate(() => window.hotChat.secondaryModes)).toEqual(['direct']);
+  for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.stats().peerCreations)).toBe(1);
+  expect(server.clients.size).toBe(2);
+  await phone.evaluate(() => window.hotChat.blockDirect(true));
+  await expect(phone.locator('#status')).toHaveText('relay', { timeout: 5000 });
+  expect(await phone.evaluate(() => window.hotChat.secondaryModes.at(-1))).toBe('relay');
+  await phone.evaluate(() => window.hotChat.disconnect());
+  expect(await phone.evaluate(() => window.hotChat.secondaryRequest('still running')))
+    .toEqual({ text: 'still running' });
+  expect(server.clients.size).toBe(2);
+  await phone.evaluate(() => window.hotChat.stopSecondary());
+  await expect(pc.locator('#status')).toHaveText('offline');
+  await expect.poll(() => server.clients.size).toBe(1);
+  for (const page of [phone, pc]) expect(await page.evaluate(() => window.hotChat.errors)).toEqual([]);
 });
 
 test('keeps slow relay usable without reconnecting when P2P is unavailable', async ({ context }) => {
@@ -230,7 +301,7 @@ test('keeps a real conversation alive through relay loss, coordinator restart an
     available = false;
     for (const client of server.clients) client.terminate();
     // Reset the in-memory registry as a real backend restart would.
-    sessions = new ChatSessions();
+    sessions = new HotChatSessions();
     await phone.waitForTimeout(3500);
     expect(await phone.evaluate(() => window.hotChat.request('cloud unavailable')))
       .toEqual({ text: 'cloud unavailable' });

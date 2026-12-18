@@ -12,7 +12,11 @@ import { registerDesktopMappingStream } from '../portForwarding/streamBridge';
 import { browserTrustStore, trustedHost, trustScope } from '../../../../../../shared/remote-chat/trustedHost';
 import type { GuiCloudIdentity } from '../../../../../../shared/conversation/remote/types';
 
-export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: string, events: ConnectionEvents) {
+const desktopScope = {};
+const hostedScope = {};
+
+export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: string, events: ConnectionEvents,
+  purpose: 'interactive' | 'tools' = 'interactive') {
   let socket: HostedGuiSocket | undefined;
   const parent = () => {
     if (!socket) throw new Error('PATH_UNAVAILABLE');
@@ -20,6 +24,10 @@ export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: stri
   };
   return new ChatConnection({
     ...events, ...desktopSessionCrypto, deviceId, tcpPunch: true, managePolicyMode: false,
+    // A tools-only handshake disables host event delivery for the whole session.
+    reuse: purpose === 'tools' ? undefined : {
+      scope: isHostedWebApp ? hostedScope : desktopScope, baseUrl: identity.baseUrl, account: identity.userId,
+    },
     verifyHostKey: trustedHost(browserTrustStore, trustScope(identity.baseUrl, deviceId)),
     randomBytes: (length) => crypto.getRandomValues(new Uint8Array(length)),
     authorize: async () => ({ baseUrl: identity.baseUrl, accessToken: '' }),

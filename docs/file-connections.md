@@ -1,17 +1,27 @@
-# Independent file connections
+# File connections and P2P reuse
 
-Current desktop, Web and Native clients negotiate file connections independently of chat.
-Small file control requests (open, manifest, block credit and cancel) remain authenticated chat RPCs;
-encrypted file records use the binary transport. Local desktop downloads retain their local backend.
+Desktop, Web and Native clients send file control requests (open, manifest, block credit and cancel)
+as authenticated chat RPCs. Encrypted file records use the binary transport with separate keys,
+backpressure and transfer epochs. Local desktop downloads retain their local backend.
 
 ## P2P
 
-Authenticated ping/pong frames advertise `fileConnectionV1`. When both peers support it, they open a
-separate WebRTC peer with its own ICE generations, keepalive and file DataChannel. SDP and ICE messages
-carry `lane: "file"`; they are never applied to the chat peer. Closing/retrying the file peer does not
-change chat's selected path. The file transport selects its own available P2P or Relay path, so its path
-can differ from chat. A direct-file path change fences transfer epochs; verified download checkpoints
-remain available for resume. Older peers retain their existing binary channels.
+Transport v2 peers advertise `fileConnectionV1` and `sharedBulkV1` in authenticated ping/pong frames.
+When both support reuse, files and mapped TCP streams keep the native binary channel or the negotiated
+WebRTC file DataChannel on the existing peer. This avoids a second file ICE negotiation. Chat RPCs
+have their own delivery queues. On a shared WebRTC peer, binary writes use a smaller send queue
+and yield between bursts so heartbeats and chat messages can run during large transfers. Closing the
+file DataChannel leaves the chat channel running.
+
+The binary transport follows chat's direct or relay mode. If a direct path only carries RPCs, for
+example over TCP, file records can use an available relay subject to the account quota. A path change
+fences queued file writes. Cleanup for an old transfer epoch cannot remove a resumed receiver.
+Verified checkpoints remain available for resume. Mapped TCP streams
+retain their authenticated byte offsets and retry pending frames on the available path.
+
+When both peers advertise `fileConnectionV1` and one lacks `sharedBulkV1`, the existing independent
+file peer still handles its own ICE generations, keepalive and DataChannel. Its SDP and ICE messages
+carry `lane: "file"`. Older peers without `fileConnectionV1` retain their original binary behavior.
 
 ## Relay
 
@@ -35,6 +45,8 @@ changes require a rebuilt application. Updating only Web cannot update installed
 
 `apps/admin/internal/devices/file_relay_test.go` exercises capabilities, revocation, legacy compatibility,
 queue limits, successful-byte billing and an 8 MiB slow transfer while chat continues. Desktop's
-`e2e/file-connection.pw.ts` transfers encrypted records through real Chromium WebRTC peers and a separate
-WebSocket, and verifies chat survives closing the file peers. Rust tests cover capability-only
+`e2e/file-connection.pw.ts` exercises shared and mixed-version WebRTC peers in Chromium, checks peer
+counts and verifies chat survives closing the file channel. It also exercises a separate file relay.
+`src/remoteChat/sharedPeer.integration.test.ts` runs both encrypted endpoints over a simulated native
+route and switches mapped traffic between direct and relay. Rust tests cover capability-only
 authentication and raw IPC. Native tests cover separate socket negotiation and failure isolation.

@@ -62,6 +62,27 @@ async function fixture(server: net.Server) {
     } };
 }
 
+it('keeps concurrent TCP streams independent when one consumer leaves a shared link', async () => {
+  const service = await fixture(net.createServer(socket => socket.pipe(socket)));
+  const first = new AbortController();
+  const second = new AbortController();
+  try {
+    const [one, two] = await Promise.all([
+      service.streams.open('first', service.origin, undefined, first.signal),
+      service.streams.open('second', service.origin, undefined, second.signal),
+    ]);
+    await Promise.all([one.write(Buffer.from('one')), two.write(Buffer.from('two'))]);
+    expect(Buffer.from((await one.read()).data).toString()).toBe('one');
+    expect(Buffer.from((await two.read()).data).toString()).toBe('two');
+    first.abort();
+    await expect(one.read()).rejects.toThrow('closed');
+    await two.write(Buffer.from('remaining'));
+    expect(Buffer.from((await two.read()).data).toString()).toBe('remaining');
+    second.abort();
+    await expect(two.read()).rejects.toThrow('closed');
+  } finally { await service.close(); }
+});
+
 it('stops real TCP forwarding after receiver failure without silently downgrading', async () => {
   const service = await fixture(net.createServer(socket => socket.pipe(socket)));
   try {

@@ -1,0 +1,253 @@
+import { randomBytes } from 'node:crypto';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ChatConnection, type ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
+import { ChatController } from '../../../../shared/remote-chat/client/controller';
+import type { ChatSocket } from '../../../../shared/remote-chat/client/socket';
+import { ChatLink } from '../../../../shared/remote-chat/link';
+import { keyPair, SessionCipher } from '../../../../shared/remote-chat/cipher';
+import { chatHandshake } from '../../../../shared/remote-chat/handshake';
+import type { NativeChannel, NativePathOptions } from '../../../../shared/remote-chat/nativePath';
+import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
+import type { RpcMessage, RpcRequest } from '../../../../shared/remote-chat/protocol';
+import { createMappingConnection } from '../../../../shared/port-mapping/connection';
+import { MappingStreamMux, STREAM_MANIFEST, STREAM_OPERATION } from '../../../../shared/port-mapping/streamMux';
+import type { MappingSocket } from '../../../../shared/port-mapping/socket';
+
+const sessionId = 'test-session';
+const capabilities = { protocolVersion: chatHandshake.protocolVersion, fileBulkV1: true, portStreamsV1: true,
+  approvals: [] };
+const peer = () => ({ offer: async () => {}, accept: async () => {}, close() {} });
+const advance = (ms = 100) => vi.advanceTimersByTimeAsync(ms);
+beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(100_000); vi.stubGlobal('WebSocket', { OPEN: 1 }); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+/** Only the network is simulated. Both endpoints run the real transport, key exchange and stream ciphers. */
+function mesh() {
+  let online = true;
+  const text = new Map<boolean, (frame: string) => void>();
+  const bytes = new Map<boolean, (frame: Uint8Array) => void>();
+  const direct = vi.fn((host: boolean, frame: Uint8Array) => {
+    if (online) queueMicrotask(() => bytes.get(!host)?.(frame));
+  });
+  const open = vi.fn(({ desktop, bulkChannel }: NativePathOptions): NativeChannel => {
+    const binary: BinaryChannel = { readyState: 'open', bufferedAmount: 0,
+      send: frame => direct(desktop, frame), onMessage: receive => { bytes.set(desktop, receive); },
+      onLow: () => () => {}, onClose() {}, close: () => { bytes.delete(desktop); } };
+    bulkChannel?.(binary, 'native');
+    return { readyState: 'open', bufferedAmount: 0, onOpen() {}, onClose() {}, renew() {},
+      onMessage: receive => { text.set(desktop, receive); }, close: () => { text.delete(desktop); },
+      send: frame => { if (online) queueMicrotask(() => text.get(!desktop)?.(frame)); } };
+  });
+  return { open, direct, online: (value: boolean) => { online = value; } };
+}
+
+class Computer {
+  readonly requests: RpcRequest[] = [];
+  readonly streams = new Map<string, MappingSocket>();
+  private mux?: Promise<MappingStreamMux>;
+  link!: ChatLink;
+
+  receive = (message: RpcMessage) => {
+    if (message.kind !== 'request') return;
+    this.requests.push(message);
+    void this.execute(message).then(
+      data => this.link.send({ kind: 'response', id: message.id, data }),
+      error => this.link.send({ kind: 'response', id: message.id, error: String(error) }),
+    );
+  };
+
+  private async execute(request: RpcRequest) {
+    if (request.method === 'connect') return capabilities;
+    const input = request.body as { operation: string; id: string; action: string; transferId: string; epoch: string };
+    if (input.operation === 'guiResourceOpen') return 'resource';
+    if (input.operation === 'list') return { data: [], nextCursor: null };
+    if (input.operation === 'queueRead') return { revision: 0, threads: {} };
+    if (input.operation !== STREAM_OPERATION) return input.operation;
+    if (input.action === 'close') { this.streams.get(input.id)?.close(); return; }
+    const identity = { transferId: input.transferId, epoch: input.epoch };
+    this.mux ??= Promise.resolve(this.link.createBulkCipher({ ...identity, manifestId: STREAM_MANIFEST }))
+      .then(cipher => new MappingStreamMux({ transport: this.link.bulk!, identity, cipher }));
+    const mux = await this.mux;
+    this.streams.set(input.id, mux.open(input.id, () => this.streams.delete(input.id)));
+    return { id: input.id };
+  }
+}
+
+function fixture() {
+  const network = mesh(), host = new Computer();
+  const bulkFailure = vi.fn();
+  const nativeTraversal = { secret: 'ab'.repeat(32), servers: [], stunServers: [], expiresAt: 500_000 };
+  const createPeer = vi.fn(peer), error = vi.fn(), mode = vi.fn();
+  const reuse = { scope: {}, baseUrl: 'https://test.invalid', account: 'user' };
+  const common = { iceServers: [], createPeer, binaryBulk: true, createNativePath: network.open };
+  const receive = (frame: object) => socket.onmessage?.({ data: JSON.stringify(frame) });
+  const sendBulk = vi.fn(async (_session: string, records: readonly Uint8Array[]) => {
+    for (const record of records) host.link.bulk!.receive(record, 'relay');
+  });
+  const pair = (publicKey: string) => {
+    const keys = keyPair(randomBytes);
+    host.link = new ChatLink({ ...common, sessionId, desktop: true, publicKey, secret: keys.secret,
+      transportVersion: 2, nativeTraversal, mode: vi.fn(), error, message: host.receive, relayBuffered: () => 0,
+      signal: receive, bulkRelay: { available: () => true,
+        send: async bytes => { socket.onbulk?.(sessionId, bytes); } } });
+    receive({ type: 'paired', sessionId, transportVersion: 2, resumeToken: 'proof',
+      expiresAt: nativeTraversal.expiresAt, nativeTraversal, iceServers: [] });
+    receive({ type: 'signal', sessionId, payload: { kind: 'key', key: keys.publicKey } });
+  };
+  const socket: ChatSocket = { readyState: 1, bufferedAmount: 0, bulkAvailable: true, sendBulk,
+    onopen: null, onmessage: null, onclose: null, onerror: null, close: vi.fn(),
+    send: text => {
+      const frame = JSON.parse(text);
+      if (frame.type === 'authenticate') pair(frame.publicKey);
+      if (frame.type === 'relay') host.link.receive(frame.payload);
+    } };
+  const createSocket = vi.fn(() => { queueMicrotask(() => socket.onopen?.()); return socket; });
+  const connect = (events: ConnectionEvents) => new ChatConnection({ ...common, ...events,
+    deviceId: 'computer', reuse, randomBytes, createSocket, bulkFailure, managePolicyMode: false,
+    authorize: async () => ({ baseUrl: reuse.baseUrl, accessToken: 'fixture' }) });
+  const chat = connect({ event: vi.fn(), mode, error, ready: () => { void chat.request('connect', chatHandshake); } });
+  const mapping = createMappingConnection(connect);
+  return { host, network, chat, mapping, connect, mode, error, createPeer, createSocket, sendBulk, bulkFailure,
+    close() { mapping.stop(); chat.stop(); host.link?.close(); } };
+}
+
+it('publishes the existing direct mapping route to chat state after synchronization and on recovery', async () => {
+  const f = fixture();
+  const controller = new ChatController(f.connect);
+  try {
+    f.mapping.start();
+    await advance(6_000);
+    expect(f.mapping.snapshot().ready).toBe(true);
+    controller.start();
+    expect(controller.snapshot().mode).toBe('direct');
+    await advance(1_000);
+    expect(controller.snapshot()).toMatchObject({ mode: 'direct', ready: true, connectionStage: 'ready' });
+    f.network.online(false);
+    await advance(5_000);
+    expect(controller.snapshot()).toMatchObject({ mode: 'relay', ready: true });
+    f.network.online(true);
+    await advance(6_000);
+    expect(controller.snapshot()).toMatchObject({ mode: 'direct', ready: true });
+    expect(f.host.requests.filter(request => request.method === 'connect')).toHaveLength(2);
+    expect(f.host.requests.filter(request => (request.body as { operation: string }).operation === 'list'))
+      .toHaveLength(1);
+    expect(f.createSocket).toHaveBeenCalledOnce();
+    expect(f.network.open).toHaveBeenCalledTimes(2);
+    f.mapping.stop();
+    expect(controller.snapshot()).toMatchObject({ mode: 'direct', ready: true });
+  } finally { controller.stop(); f.close(); }
+});
+
+it('multiplexes encrypted chat and mapped bytes over one mesh, falls back together and resumes on the same stream',
+  async () => {
+    const f = fixture();
+    try {
+      f.mapping.start(); f.chat.start(); await advance(6_000);
+      expect(f.error).not.toHaveBeenCalled();
+      expect(f.mode).toHaveBeenLastCalledWith('direct');
+      expect(f.mapping.snapshot().ready).toBe(true);
+      expect(f.chat.downloadsBulk.path()).toBe('direct');
+      expect(f.host.requests.filter(request => request.method === 'connect')).toHaveLength(1);
+      const target = 'http://127.0.0.1:8011';
+      const pending = f.mapping.files.openResource(target).then(id => f.mapping.files.stream!(id, target));
+      await advance();
+      const stream = await pending;
+      const remote = [...f.host.streams.values()][0];
+      const data = randomBytes(1024);
+      const chatReply = f.chat.request('request', { operation: 'list' });
+      const sent = stream.write(data);
+      await advance(); await sent;
+      expect(Buffer.from((await remote.read()).data)).toEqual(data);
+      await expect(chatReply).resolves.toEqual({ data: [], nextCursor: null });
+      expect(f.network.direct).toHaveBeenCalled();
+      expect(Buffer.from(f.network.direct.mock.calls[0][1]).includes(data)).toBe(false);
+      expect(f.sendBulk).not.toHaveBeenCalled();
+      f.network.online(false); await advance(5_000);
+      expect(f.mode).toHaveBeenLastCalledWith('relay');
+      expect(f.chat.downloadsBulk.path()).toBe('relay');
+      const relayed = stream.write(Uint8Array.of(7)); await advance(); await relayed;
+      expect((await remote.read()).data).toEqual(Uint8Array.of(7));
+      expect(f.sendBulk).toHaveBeenCalled();
+      f.network.online(true); await advance(6_000);
+      expect(f.mode).toHaveBeenLastCalledWith('direct');
+      f.chat.stop();
+      const returned = remote.write(Uint8Array.of(8)); await advance(); await returned;
+      expect((await stream.read()).data).toEqual(Uint8Array.of(8));
+      expect(f.createSocket).toHaveBeenCalledOnce();
+      expect(f.network.open).toHaveBeenCalledTimes(2); // One engine on each endpoint.
+      expect(f.createPeer).toHaveBeenCalledTimes(2); // No additional file ICE pair.
+      expect(f.error).not.toHaveBeenCalled();
+    } finally { f.close(); }
+  });
+
+it('shares one stream cipher across mapping clients and closes only the departing client’s streams', async () => {
+  const f = fixture();
+  const second = createMappingConnection(f.connect);
+  try {
+    f.chat.start(); f.mapping.start(); second.start();
+    await advance(6_000);
+    const target = 'http://127.0.0.1:8011';
+    const firstOpen = f.mapping.files.stream!('first', target);
+    const secondOpen = second.files.stream!('second', target);
+    await advance();
+    const [first, remaining] = await Promise.all([firstOpen, secondOpen]);
+    const requests = f.host.requests.map(request => request.body as {
+      operation: string; id: string; resource: string; transferId: string; epoch: string;
+    }).filter(input => input.operation === STREAM_OPERATION);
+    expect(requests).toHaveLength(2);
+    expect(requests[0].id).not.toBe(requests[1].id);
+    expect(requests[0].transferId).toBe(requests[1].transferId);
+    expect(requests[0].epoch).toBe(requests[1].epoch);
+    f.mapping.stop(); await advance();
+    await expect(first.read()).rejects.toThrow('closed');
+    expect(f.host.streams.size).toBe(1);
+    const sent = remaining.write(Uint8Array.of(3, 4)); await advance(); await sent;
+    expect((await [...f.host.streams.values()][0].read()).data).toEqual(Uint8Array.of(3, 4));
+    second.stop(); await advance();
+    expect(f.host.streams.size).toBe(0);
+    const reply = f.chat.request('request', { operation: 'list' });
+    await advance(); await expect(reply).resolves.toEqual({ data: [], nextCursor: null });
+    expect(f.createSocket).toHaveBeenCalledOnce();
+  } finally { second.stop(); f.close(); }
+});
+
+it('frees only the departing client’s waiting download while a mapping keeps the direct link open', async () => {
+  const f = fixture();
+  try {
+    f.mapping.start(); f.chat.start(); await advance(6_000);
+    const transport = f.chat.downloadsBulk.transport()!;
+    const transferId = crypto.randomUUID(), epoch = crypto.randomUUID();
+    const opened = f.chat.request('request', { operation: 'fileBulk', action: 'open', transferId, epoch });
+    await advance(); await opened;
+    const failed = vi.fn(), other = vi.fn();
+    const unlisten = transport.listen(transferId, { epoch, path: 'direct', record: vi.fn(), failed });
+    const keep = transport.listen(crypto.randomUUID(), { epoch: crypto.randomUUID(), path: 'direct',
+      record: vi.fn(), failed: other });
+    f.chat.stop();
+    expect(failed).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: 'PATH_UNAVAILABLE' }));
+    expect(f.bulkFailure).toHaveBeenCalledExactlyOnceWith(transferId, epoch, 'PATH_UNAVAILABLE');
+    expect(other).not.toHaveBeenCalled();
+    const resume = transport.listen(transferId, { epoch: crypto.randomUUID(), path: 'direct',
+      record: vi.fn(), failed: vi.fn() });
+    unlisten(); resume(); keep();
+    await advance();
+    expect(f.host.requests.at(-1)?.body).toEqual({ operation: 'fileBulk', action: 'cancel', transferId, epoch });
+    expect(f.mapping.snapshot().ready).toBe(true);
+    expect(transport.path).toBe('direct');
+    expect(f.createSocket).toHaveBeenCalledOnce();
+  } finally { f.close(); }
+});
+
+it('retains the separate file peer for an older authenticated endpoint without sharedBulkV1', async () => {
+  const keys = keyPair(randomBytes), old = keyPair(randomBytes);
+  const cipher = new SessionCipher({ sessionId, desktop: false, publicKey: keys.publicKey, secret: old.secret });
+  const createPeer = vi.fn(peer);
+  const host = new ChatLink({ sessionId, desktop: true, secret: keys.secret, publicKey: old.publicKey,
+    binaryBulk: true, transportVersion: 2, iceServers: [], createPeer, mode: vi.fn(), message: vi.fn(),
+    error: vi.fn(), signal: vi.fn(), relayBuffered: () => 0 });
+  try {
+    expect(createPeer).toHaveBeenCalledOnce();
+    for (const id of [1, 2]) host.receive(cipher.encrypt(JSON.stringify({ kind: 'ping', id, fileConnectionV1: true })));
+    expect(createPeer).toHaveBeenCalledTimes(2);
+  } finally { host.close(); cipher.destroy(); }
+});

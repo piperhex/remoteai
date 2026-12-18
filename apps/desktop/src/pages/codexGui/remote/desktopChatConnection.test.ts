@@ -25,6 +25,22 @@ vi.mock('../../../remoteChat/fileSocket', () => ({ NativeFileSocket: class {} })
 
 beforeEach(() => { vi.clearAllMocks(); setup.tcp.mockReturnValue('hosted-tcp'); });
 
+it('shares interactive connections within the same host and keeps tools and hosted sessions separate', () => {
+  const identity = { baseUrl: 'https://cloud.test', userId: 'owner' };
+  const events = { mode: vi.fn(), ready: vi.fn(), event: vi.fn(), error: vi.fn() };
+  const scope = (hosted: boolean, purpose?: 'tools') => {
+    setup.hosted = hosted;
+    desktopChatConnection(identity, 'peer', events, purpose);
+    return (setup.options as ConstructorParameters<typeof ChatConnection>[0]).reuse;
+  };
+  const first = scope(false);
+  expect(first).toMatchObject({ baseUrl: identity.baseUrl, account: identity.userId });
+  expect(scope(false)?.scope).toBe(first?.scope);
+  expect(scope(true)?.scope).not.toBe(first?.scope);
+  expect(scope(false, 'tools')).toBeUndefined();
+  expect(scope(true, 'tools')).toBeUndefined();
+});
+
 it.each([true, false])('retains all negotiated traversal paths with hosted=%s', async hosted => {
   setup.hosted = hosted;
   const identity = { baseUrl: 'https://cloud.test', userId: 'owner' };

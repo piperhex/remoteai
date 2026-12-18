@@ -7,6 +7,7 @@ import type { PeerOptions, RpcMessage, Signal } from '../../../shared/remote-cha
 import { downloadFixture, fileDownloadResponse } from './file-download-fixture';
 
 const query = new URLSearchParams(location.search);
+const mapping = query.has('mapping') ? import('./hot-chat-mapping') : undefined;
 const desktop = query.get('role') === 'desktop';
 const endpoint = query.get('socket')!;
 const signalDelay = Number(query.get('signalDelay') ?? 0);
@@ -27,6 +28,7 @@ let executions = 0;
 let packets = 0;
 let batches = 0;
 let link: ChatLink | undefined;
+let mappedRequest: ReturnType<typeof import('./hot-chat-mapping').mappingHost> | undefined;
 let resume: { sessionId: string; resumeToken: string } | undefined;
 let socket: WebSocket | undefined;
 let pcReconnect: ReturnType<typeof setTimeout> | undefined;
@@ -61,13 +63,18 @@ function createPeer(options: PeerOptions) {
   });
 }
 
-const phone = new ChatConnection({ deviceId: 'computer',
+const clientOptions = { deviceId: 'computer', reuse: { scope: {}, baseUrl: endpoint, account: 'test' },
   createPacketCompression: createBrowserPacketCompression,
   authorize: async () => ({ baseUrl: endpoint.replace(/^ws/, 'http'), accessToken: 'test' }),
-  randomBytes: (size) => crypto.getRandomValues(new Uint8Array(size)), createPeer,
-  mode, error: (message) => errors.push(message), event: (event) => events.push(event),
+  randomBytes: (size: number) => crypto.getRandomValues(new Uint8Array(size)), createPeer,
+  error: (message: string) => errors.push(message),
+};
+const phone = new ChatConnection({ ...clientOptions, mode, event: (event) => events.push(event),
   ready: () => { readyCount += 1; },
 });
+const secondaryModes: string[] = [];
+const secondary = new ChatConnection({ ...clientOptions, mode: value => secondaryModes.push(value),
+  ready() {}, event() {} });
 
 function send(frame: object) {
   if (socket?.readyState !== WebSocket.OPEN) throw new Error('Unavailable');
@@ -99,10 +106,12 @@ async function receive(frame: Record<string, unknown>) {
   if (frame.type === 'peer-open') {
     resume = { sessionId: String(frame.sessionId), resumeToken: String(frame.resumeToken) };
     link = new ChatLink({ ...resume, desktop: true, secret: keys.secret, publicKey: String(frame.publicKey),
+      binaryBulk: query.has('mapping'),
       createPacketCompression: createBrowserPacketCompression,
       transportVersion: 2, iceServers: [], createPeer, signal: send, relayBuffered: () => socket?.bufferedAmount ?? 0,
       reconnectRelay: reconnect, mode, error: (message) => errors.push(message), message: respond,
     });
+    if (mapping) mappedRequest = (await mapping).mappingHost(link);
     send({ type: 'signal', sessionId: resume.sessionId, payload: { kind: 'key', key: keys.publicKey } });
   }
   if (frame.type === 'signal') await link?.acceptSignal(frame.payload as Signal);
@@ -115,16 +124,30 @@ async function receive(frame: Record<string, unknown>) {
 function respond(message: RpcMessage) {
   if (message.kind !== 'request') return;
   executions += 1;
+  if (mappedRequest) {
+    void mappedRequest(message).then(
+      data => link?.send({ kind: 'response', id: message.id, data }),
+      error => link?.send({ kind: 'response', id: message.id, error: String(error) }),
+    );
+    return;
+  }
   void link?.send({ kind: 'response', id: message.id,
     data: query.has('download') ? fileDownloadResponse(message.body) : message.body });
 }
 
 if (desktop) connectPc();
-else phone.start();
+else if (mapping) {
+  void mapping.then(({ mappingViewer }) => {
+    window.hotMapping = mappingViewer(
+      events => new ChatConnection({ ...clientOptions, ...events }), () => phone.start());
+    window.hotMapping.start();
+  });
+} else phone.start();
 
 declare global {
   interface Window {
     hotChat: { events: unknown[]; modes: string[]; errors: string[];
+      secondaryModes: string[]; secondaryRequest: (text: string) => Promise<unknown>; stopSecondary: () => void;
       request: (text: string) => Promise<unknown>; stream: (text: string) => Promise<void>;
       blockDirect: (value: boolean) => void;
       dropDirect: (value: boolean) => void;
@@ -136,6 +159,8 @@ declare global {
   }
 }
 window.hotChat = { events, modes, errors, request: (text) => phone.request('request', { text }),
+  secondaryModes, secondaryRequest: text => { secondary.start(); return secondary.request('request', { text }); },
+  stopSecondary: () => secondary.stop(),
   stream: async (text) => { await link?.send({ kind: 'event', event: { text } }); },
   blockDirect: (value) => { blocked = value; if (value) { for (const peer of rtc) peer.close(); rtc.clear(); } },
   dropDirect: (value) => { dropDirect = value; },

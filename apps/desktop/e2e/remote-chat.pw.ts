@@ -1,25 +1,18 @@
-import { createRequire } from 'node:module';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
 import { test, expect } from '@playwright/test';
-import type { WebSocketServer as Server } from 'ws';
+import { WebSocketServer, type WebSocketServer as Server } from 'ws';
 import type { AddressInfo } from 'node:net';
-import type { ChatSessions as Sessions } from '../../admin/src/modules/devices/chat/chat-sessions';
-import type { ChatIdentity } from '../../admin/src/modules/devices/chat/protocol';
+import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
 import './chat-harness-types';
 
-const require = createRequire(import.meta.url);
-const { WebSocketServer } = createRequire(new URL('../../admin/package.json', import.meta.url))('ws') as {
-  WebSocketServer: typeof Server;
-};
-const { ChatSessions } = require('../../admin/dist/modules/devices/chat/chat-sessions.js') as { ChatSessions: typeof Sessions };
 let server: Server;
 let endpoint: string;
 let relayPackets: number;
 
 test.beforeEach(async () => {
   relayPackets = 0;
-  const sessions = new ChatSessions();
+  const sessions = new ChatSessionsFixture();
   server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
   await once(server, 'listening');
   endpoint = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -29,7 +22,7 @@ test.beforeEach(async () => {
       const frame = JSON.parse(raw.toString());
       if (!joined) {
         joined = true;
-        const identity: ChatIdentity = { role: frame.role, deviceId: 'computer', ownerId: 'test-owner',
+        const identity = { role: frame.role, deviceId: 'computer', ownerId: 'test-owner',
           expiresAt: Date.now() + 60_000 };
         sessions.join(socket, identity, frame, []);
       } else {

@@ -27,6 +27,7 @@ vi.mock('react', () => ({
   },
 }));
 vi.mock('../../../web/src/api', () => ({
+  getSessionEpoch: () => 1,
   apiJson: async () => ({}), getActiveSession: () => runtime.session, refreshSession: async () => undefined,
 }));
 vi.mock('../../../web/src/downloads/previews', () => ({ createPreviewDownloads: () => undefined }));

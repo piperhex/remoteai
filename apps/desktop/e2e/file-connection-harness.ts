@@ -1,8 +1,11 @@
 import { HotLink } from '../../../shared/remote-chat/hotLink';
+import { BULK_LIMITS } from '../../../shared/remote-chat/bulkLimits';
+import { BulkCredit } from '../../../shared/remote-chat/bulkScheduler';
 import { RtcPeer } from '../../../shared/remote-chat/rtcPeer';
 import { FileRelay } from '../../../shared/remote-chat/fileRelay';
 import { keyPair } from '../../../shared/remote-chat/cipher';
 import type { RpcMessage, Signal } from '../../../shared/remote-chat/protocol';
+import type { BinaryChannel } from '../../../shared/remote-chat/bulkTransport';
 
 type Side = 'host' | 'viewer';
 const opposite = (side: Side): Side => side === 'host' ? 'viewer' : 'host';
@@ -13,12 +16,67 @@ const wait = async (condition: () => boolean) => {
     await new Promise(resolve => setTimeout(resolve, 20));
   }
 };
-async function exercise(url: string, direct: boolean) {
+
+async function transfer(links: Record<Side, HotLink>, messages: Record<Side, RpcMessage[]>,
+  path: 'direct' | 'relay', blocks: number) {
+  const context = { transferId: crypto.randomUUID(), epoch: crypto.randomUUID(), manifestId: 'f'.repeat(64) };
+  const source = await links.host.createBulkCipher(context);
+  const receiver = await links.viewer.createBulkCipher(context);
+  const payload = new Uint8Array(16_000).fill(73);
+  const parts = 64;
+  const blockBytes = parts * payload.length;
+  const total = blocks * blockBytes;
+  const failed: string[] = [];
+  let bytes = 0;
+  let chatBeforeFinish = 0;
+  // Mirror the download receiver's two-block window. Return cumulative credit over the encrypted chat path.
+  const credit = new BulkCredit(context.epoch);
+  const windowBytes = 2 * blockBytes;
+  credit.update(context.epoch, windowBytes);
+  const unlisten = links.viewer.bulk.listen(context.transferId, {
+    epoch: context.epoch, path,
+    record: record => {
+      const decoded = receiver.decrypt(record);
+      bytes += decoded.bytes.length;
+      if (bytes === total) chatBeforeFinish = messages.viewer.length;
+      if (bytes % blockBytes === 0 && bytes + windowBytes <= total) {
+        void links.viewer.send({ kind: 'event', event: bytes + windowBytes }).catch(() => failed.push('CREDIT'));
+      }
+    },
+    failed: error => failed.push(error.code),
+  });
+  try {
+    const signal = new AbortController().signal;
+    for (let block = 0; block < blocks; block++) {
+      if (credit.available < blockBytes) {
+        await wait(() => messages.host.length > 0 || failed.length > 0);
+        if (failed.length) break;
+        const grant = messages.host.shift();
+        if (grant?.kind !== 'event' || typeof grant.event !== 'number') throw new Error('Missing block credit');
+        credit.update(context.epoch, grant.event);
+      }
+      const requestId = crypto.randomUUID();
+      const batch = BULK_LIMITS.sendBatchRecords;
+      for (let part = 0; part < parts; part += batch) {
+        const frames = Array.from({ length: batch }, (_, index) =>
+          source.encrypt({ requestId, block, offset: (part + index) * payload.length }, payload));
+        credit.consume(batch * payload.length);
+        await links.host.bulk.sendBatch(frames, path, signal);
+        await links.host.send({ kind: 'event', event: 'chat-during-download' });
+      }
+    }
+    await wait(() => bytes === total || failed.length > 0);
+    return { bytes, failed, chatBeforeFinish };
+  } finally { unlisten(); source.destroy(); receiver.destroy(); }
+}
+
+async function exercise(url: string, direct: boolean, legacy?: Side) {
   const sessionId = crypto.randomUUID();
   const random = (length: number) => crypto.getRandomValues(new Uint8Array(length));
   const keys = { host: keyPair(random), viewer: keyPair(random) };
   const links = {} as Record<Side, HotLink>;
   const peers: Record<Side, RtcPeer[]> = { host: [], viewer: [] };
+  const binary: Partial<Record<Side, BinaryChannel>> = {};
   const messages: Record<Side, RpcMessage[]> = { host: [], viewer: [] };
   const errors: string[] = [];
   for (const side of ['host', 'viewer'] as const) {
@@ -29,10 +87,14 @@ async function exercise(url: string, direct: boolean) {
       quota: () => { throw new Error('Unexpected quota'); },
     });
     links[side] = new HotLink({ sessionId, desktop: side === 'host', secret: keys[side].secret,
-      publicKey: keys[target].publicKey, iceServers: [], binaryBulk: true, bulkRelay: relay,
+      publicKey: keys[target].publicKey, iceServers: [], binaryBulk: true,
+      bulkRelay: relay, sharedBulk: side !== legacy,
       createPeer: options => {
         if (!direct) throw new Error('Relay-only fixture');
-        const peer = new RtcPeer(options, () => new RTCPeerConnection({ iceServers: [] }));
+        const peer = new RtcPeer({ ...options, bulkChannel: channel => {
+          binary[side] = channel;
+          options.bulkChannel?.(channel);
+        } }, () => new RTCPeerConnection({ iceServers: [] }));
         peers[side].push(peer); return peer;
       },
       signal: value => {
@@ -51,32 +113,20 @@ async function exercise(url: string, direct: boolean) {
     await wait(() => links.host.connectionMode !== 'connecting' && links.viewer.connectionMode !== 'connecting');
     await wait(() => links.host.bulk.path === (direct ? 'direct' : 'relay')
       && links.viewer.bulk.path === (direct ? 'direct' : 'relay'));
-    const context = { transferId: crypto.randomUUID(), epoch: crypto.randomUUID(), manifestId: 'f'.repeat(64) };
-    const source = links.host.createBulkCipher(context), receiver = links.viewer.createBulkCipher(context);
-    const requestId = crypto.randomUUID();
-    let bytes = 0;
-    const failed: string[] = [];
-    const path = direct ? 'direct' : 'relay';
-    const unlisten = links.viewer.bulk.listen(context.transferId, { epoch: context.epoch, path,
-      record: record => { const decoded = receiver.decrypt(record); bytes += decoded.bytes.length; },
-      failed: error => failed.push(error.code) });
-    const payload = new Uint8Array(16_000).fill(73);
-    const signal = new AbortController().signal;
-    for (let block = 0; block < 4; block++) {
-      for (let part = 0; part < 64; part++) {
-        await links.host.bulk.send(source.encrypt({ requestId, block, offset: part * payload.length }, payload), path, signal);
-        if (part % 16 === 0) await links.host.send({ kind: 'event', event: 'chat-during-download' });
-      }
-    }
-    await wait(() => bytes === 4 * 64 * payload.length);
-    unlisten(); source.destroy(); receiver.destroy();
+    const blocks = direct && !legacy ? 16 : 4;
+    const result = await transfer(links, messages, direct ? 'direct' : 'relay', blocks);
     if (direct) {
-      if (peers.host.length !== 2 || peers.viewer.length !== 2) throw new Error('Files shared the chat peer');
-      peers.host[1].close(); peers.viewer[1].close();
+      const expectedPeers = legacy ? 2 : 1;
+      if (peers.host.length !== expectedPeers || peers.viewer.length !== expectedPeers) {
+        throw new Error('Unexpected number of negotiated peers');
+      }
+      if (legacy) { peers.host[1].close(); peers.viewer[1].close(); }
+      else { binary.host!.close(); binary.viewer!.close(); }
+      await wait(() => links.host.bulk.path === 'relay' && links.viewer.bulk.path === 'relay');
       await links.host.send({ kind: 'event', event: 'chat-after-file-close' });
       await wait(() => messages.viewer.some(message => message.kind === 'event' && message.event === 'chat-after-file-close'));
     }
-    return { bytes, errors, failed, chat: messages.viewer.length, peers: peers.viewer.length,
+    return { ...result, errors, chat: messages.viewer.length, peers: peers.viewer.length,
       mode: links.viewer.connectionMode };
   } finally { links.host.close(); links.viewer.close(); }
 }
