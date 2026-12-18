@@ -103,7 +103,7 @@ fn label(owner: &Webview, id: &str) -> Result<String> {
     Ok(format!("{LABEL_PREFIX}{id}"))
 }
 
-fn allowed_url(url: &url::Url, dev_origin: Option<&url::Origin>) -> bool {
+pub(crate) fn allowed_url(url: &url::Url, dev_origin: Option<&url::Origin>) -> bool {
     matches!(url.scheme(), "http" | "https")
         && url
             .host_str()

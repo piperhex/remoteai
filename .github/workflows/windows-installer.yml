@@ -9,6 +9,7 @@ on:
       - "apps/desktop/src-tauri/src/installer_lifecycle/protocol.rs"
       - "apps/desktop/src-tauri/tauri.conf.json"
       - "scripts/installer-fixture/**"
+      - "scripts/installer-associations.test.mjs"
       - "scripts/check-installer-fixture.mjs"
       - "scripts/build-installer-helper*.mjs"
       - "scripts/test-windows-*.ps1"
@@ -22,6 +23,7 @@ on:
       - "apps/desktop/src-tauri/src/installer_lifecycle/protocol.rs"
       - "apps/desktop/src-tauri/tauri.conf.json"
       - "scripts/installer-fixture/**"
+      - "scripts/installer-associations.test.mjs"
       - "scripts/check-installer-fixture.mjs"
       - "scripts/build-installer-helper*.mjs"
       - "scripts/test-windows-*.ps1"
@@ -59,12 +61,16 @@ jobs:
         run: |
           choco install nsis --no-progress -y
           choco install wixtoolset --version=3.14.1.20250415 --no-progress -y
-      - name: Test native MSI and NSIS shutdown
+      - name: Test native MSI and NSIS associations and shutdown
         shell: pwsh
         run: |
           $programs = ${env:ProgramFiles(x86)}
           $wix = Get-ChildItem -LiteralPath $programs -Directory -Filter 'WiX Toolset v3*' |
             Sort-Object Name -Descending | Select-Object -First 1
           if (-not $wix) { throw 'WiX 3 installation was not found.' }
+          $env:REMOTEAI_TEST_NSIS = Join-Path $programs 'NSIS/makensis.exe'
+          $env:REMOTEAI_TEST_WIX = Join-Path $wix.FullName 'bin'
+          node --test scripts/installer-associations.test.mjs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/test-windows-installer.ps1 -NoBuild -WixRoot (Join-Path $wix.FullName 'bin') `
             -NsisCompiler (Join-Path $programs 'NSIS/makensis.exe')

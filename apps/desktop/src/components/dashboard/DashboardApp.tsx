@@ -19,6 +19,7 @@ import { NotesPage } from '../../../../../shared/notes/NotesPage';
 import { WorkbooksPage } from '../../../../../shared/workbooks/WorkbooksPage';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopLibraries } from '../../pages/discovery/useDesktopLibraries';
+import { DesktopOpenProvider } from '../../desktopOpen/DesktopOpenProvider';
 import { readDroppedFiles, subscribeFileDrop } from '../../pages/codexGui/fileDrop';
 import { desktopMapDrop, useDesktopMap } from '../../pages/discovery/useDesktopMap';
 import { browserDocument } from '@remoteai/mind-elixir/browser.js';
@@ -1409,6 +1410,7 @@ export function DashboardApp() {
         if (page === 'lounge' || page === 'notes') setBrowserReturnPage(page);
         setPage('browser');
       }}>
+      <DesktopOpenProvider page={page} select={setPage} ready={!cloud.loading} t={t}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
       {browserDownloadMessages}
       <BrowserPdfPreviews />
@@ -1977,6 +1979,7 @@ export function DashboardApp() {
       </div>
       {isDesktopApp && <RemoteAssistance auth={cloud.state} onLogin={openCloudLogin} />}
       </MappingSessions>
+      </DesktopOpenProvider>
       </BrowserNavigationProvider>
     </ConfigProvider>
     </BookmarkProvider></ExtensionMarketContext.Provider>

@@ -74,6 +74,7 @@ Var CswRmSessionActive
 
 !include "${__FILEDIR__}\installer-backup.nsh"
 !include "${__FILEDIR__}\installer-branding.nsh"
+!include "${__FILEDIR__}\installer-associations.nsh"
 !ifdef MUI_INCLUDED
   !include "${__FILEDIR__}\installer-display.nsh"
 !endif
@@ -101,6 +102,9 @@ Var CswRmSessionActive
   !ifdef MANUKEY
     !insertmacro CswFinishBrandMigration
   !endif
+  !ifdef MAINBINARYNAME
+    !insertmacro CswRegisterAssociations
+  !endif
   !ifdef MUI_INCLUDED
     Call CswInstallDisplay
   !endif
@@ -111,6 +115,9 @@ Var CswRmSessionActive
   ${If} $R0 != 0
     Abort "Please close this installer to finish."
   ${EndIf}
+  !ifdef MAINBINARYNAME
+    !insertmacro CswUnregisterAssociations
+  !endif
   RMDir "$INSTDIR"
 !macroend
 

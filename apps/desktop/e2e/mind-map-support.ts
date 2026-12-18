@@ -110,14 +110,14 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
     const metadata = { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } };
     const callbacks = new Map<number, (event: { payload: unknown }) => void>();
     let nextId = 1;
-    const invoke = (command: string, args?: { event?: string; handler?: number }) => {
+    const invoke = (command: string, args?: { event?: string; handler?: number }, options?: unknown) => {
       if (command === 'plugin:event|listen' && args?.event) {
         const handler = callbacks.get(args.handler ?? 0);
         if (handler) window.addEventListener('fixture-' + args.event, event => {
           handler({ payload: (event as CustomEvent).detail });
         });
       }
-      return Reflect.get(window, 'invokeMapHost')(command, args);
+      return Reflect.get(window, 'invokeMapHost')(command, args, options);
     };
     Object.assign(window, { isTauri: true, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
       __TAURI_INTERNALS__: { invoke: accountEvents ? invoke

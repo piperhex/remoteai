@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?if $(sys.BUILDARCH)="x86"?>
+    <?define Win64="no"?>
+  <?else?>
+    <?define Win64="yes"?>
+  <?endif?>
+  <?define Client="Software\Clients\StartMenuInternet\RemoteAI"?>
+  <!-- Tauri puts this component and the executable in separate features. Use the install
+       directory as in installer-lifecycle.wxs so custom installs also resolve the right path. -->
+  <?define BrowserExe="[INSTALLDIR]csw.exe"?>
+  <Fragment>
+    <DirectoryRef Id="INSTALLDIR">
+      <!-- MSI tracks individual values so repair and uninstall leave other viewers and defaults intact. -->
+      <Component Id="RemoteAIAssociations" Guid="*" Win64="$(var.Win64)">
+        <RegistryKey Root="HKLM" Key="Software\RegisteredApplications">
+          <RegistryValue Name="Remote AI" Type="string" KeyPath="yes" Value="$(var.Client)\Capabilities"/>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="$(var.Client)">
+          <RegistryValue Type="string" Value="Remote AI"/>
+          <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;$(var.BrowserExe)&quot;,0"/>
+          <RegistryValue Key="shell\open\command" Type="string" Value="&quot;$(var.BrowserExe)&quot;"/>
+          <RegistryKey Key="Capabilities">
+            <RegistryValue Name="ApplicationName" Type="string" Value="Remote AI"/>
+            <RegistryValue Name="ApplicationDescription" Type="string" Value="Remote AI"/>
+            <RegistryValue Name="ApplicationIcon" Type="string" Value="&quot;$(var.BrowserExe)&quot;,0"/>
+            <RegistryValue Key="Startmenu" Name="StartMenuInternet" Type="string" Value="RemoteAI"/>
+            <RegistryKey Key="URLAssociations">
+              <RegistryValue Name="http" Type="string" Value="RemoteAI.URL"/>
+              <RegistryValue Name="https" Type="string" Value="RemoteAI.URL"/>
+            </RegistryKey>
+            <RegistryKey Key="FileAssociations">
+              <RegistryValue Name=".md" Type="string" Value="RemoteAI.Markdown"/>
+              <RegistryValue Name=".rmind" Type="string" Value="RemoteAI.MindMap"/>
+              <RegistryValue Name=".xmind" Type="string" Value="RemoteAI.Xmind"/>
+              <RegistryValue Name=".xlsx" Type="string" Value="RemoteAI.Workbook"/>
+              <RegistryValue Name=".htm" Type="string" Value="RemoteAI.HTML"/>
+              <RegistryValue Name=".html" Type="string" Value="RemoteAI.HTML"/>
+            </RegistryKey>
+          </RegistryKey>
+        </RegistryKey>
+        <RegistryKey Root="HKLM" Key="Software\Classes">
+          <RegistryValue Key=".md\OpenWithProgids" Name="RemoteAI.Markdown" Type="string" Value=""/>
+          <RegistryValue Key=".rmind\OpenWithProgids" Name="RemoteAI.MindMap" Type="string" Value=""/>
+          <RegistryValue Key=".xmind\OpenWithProgids" Name="RemoteAI.Xmind" Type="string" Value=""/>
+          <RegistryValue Key=".xlsx\OpenWithProgids" Name="RemoteAI.Workbook" Type="string" Value=""/>
+          <RegistryValue Key=".htm\OpenWithProgids" Name="RemoteAI.HTML" Type="string" Value=""/>
+          <RegistryValue Key=".html\OpenWithProgids" Name="RemoteAI.HTML" Type="string" Value=""/>
+          <?foreach Type in Markdown;MindMap;Xmind;Workbook;HTML;URL?>
+            <RegistryKey Key="RemoteAI.$(var.Type)">
+              <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;$(var.BrowserExe)&quot;,0"/>
+              <?if $(var.Type)="URL"?>
+                <RegistryValue Type="string" Value="URL:Remote AI"/>
+                <RegistryValue Type="string" Name="URL Protocol" Value=""/>
+                <RegistryValue Key="shell\open\command" Type="string" Value="&quot;$(var.BrowserExe)&quot; --open-url &quot;%1&quot;"/>
+              <?else?>
+                <RegistryValue Type="string" Value="Remote AI ($(var.Type))"/>
+                <RegistryValue Key="shell\open\command" Type="string" Value="&quot;$(var.BrowserExe)&quot; --open-file &quot;%1&quot;"/>
+              <?endif?>
+            </RegistryKey>
+          <?endforeach?>
+        </RegistryKey>
+      </Component>
+    </DirectoryRef>
+  </Fragment>
+</Wix>

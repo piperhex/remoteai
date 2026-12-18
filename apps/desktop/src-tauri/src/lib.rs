@@ -38,6 +38,8 @@ mod commands;
 mod computer_use;
 mod conversation_hub;
 mod coze;
+mod default_browser;
+mod desktop_open;
 #[cfg(windows)]
 mod desktop_service;
 mod download_files;
@@ -113,6 +115,9 @@ use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if desktop_open::invalid_shell_launch(std::env::args_os()) {
+        return;
+    }
     #[cfg(windows)]
     if desktop_service::run_helper() {
         return;
@@ -188,10 +193,15 @@ pub fn run() {
         }
     }
     builder
+        .manage(desktop_open::OpenQueue::startup(launch_options.headless))
         .manage(download_files::DownloadFileState::default())
         .append_invoke_initialization_script(platform::interface_locale::initialization_script())
-        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
-            match launch_options::LaunchOptions::parse(args) {
+        .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+            // Validate again after the platform's single-instance argument transport.
+            if desktop_open::invalid_shell_launch(&args) {
+                return;
+            }
+            match launch_options::LaunchOptions::parse(args.iter().cloned()) {
                 Ok(options) if options.headless => {
                     if let Some(port) = options.port {
                         if let Err(error) = web_server::restart_at_port(app, port) {
@@ -199,7 +209,7 @@ pub fn run() {
                         }
                     }
                 }
-                Ok(_) => system_tray::show_dashboard(app),
+                Ok(_) => desktop_open::second_launch(app, &args, &cwd),
                 Err(error) => eprintln!("invalid launch request: {error}"),
             }
         }))
@@ -590,6 +600,10 @@ pub fn run() {
             codex_gui::file_preview::codex_gui_close_file_preview,
             codex_gui::file_preview::codex_gui_file_preview_host,
             codex_gui::file_preview::website::codex_gui_sync_website_preview,
+            desktop_open::take_desktop_open,
+            desktop_open::read_desktop_open_file,
+            default_browser::is_default_browser,
+            default_browser::request_default_browser,
             provider_browser::provider_browser_sync,
             provider_browser::tab_windows::browser_move_tab,
             provider_browser::tab_windows::browser_position_tab_window,
@@ -903,6 +917,10 @@ pub fn run() {
         })
         .run(|app, event| {
             codex_gui::dropped_files::handle_run_event(app, &event);
+            #[cfg(target_os = "macos")]
+            if let tauri::RunEvent::Opened { urls } = &event {
+                desktop_open::opened(app, urls);
+            }
             #[cfg(target_os = "macos")]
             if matches!(event, tauri::RunEvent::Reopen { .. }) {
                 system_tray::show_dashboard(app);

@@ -24,6 +24,7 @@ import commandDetailsNavigationSuite from './playwright.command-details-navigati
 import computerUseAdminSuite from './playwright.computer-use-admin.config';
 import conversationSyncSuite from './playwright.conversation-sync.config';
 import deferredToolDetailsSuite from './playwright.deferred-tool-details.config';
+import desktopOpenSuite from './playwright.desktop-open.config';
 import diffCacheSuite from './playwright.diff-cache.config';
 import directorySuite from './playwright.directory.config';
 import downloadsSuite from './playwright.downloads.config';
@@ -116,6 +117,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.computer-use-admin.config.ts': computerUseAdminSuite,
   'playwright.conversation-sync.config.ts': conversationSyncSuite,
   'playwright.deferred-tool-details.config.ts': deferredToolDetailsSuite,
+  'playwright.desktop-open.config.ts': desktopOpenSuite,
   'playwright.diff-cache.config.ts': diffCacheSuite,
   'playwright.directory.config.ts': directorySuite,
   'playwright.downloads.config.ts': downloadsSuite,

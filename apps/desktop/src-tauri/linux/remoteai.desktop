@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name={{name}}
+Exec={{exec}} %U
+Icon={{icon}}
+StartupWMClass={{exec}}
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/markdown;text/x-markdown;application/vnd.remoteai.rmind;application/x-xmind;application/vnd.xmind.workbook;application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;text/html;x-scheme-handler/cswitch;x-scheme-handler/http;x-scheme-handler/https;

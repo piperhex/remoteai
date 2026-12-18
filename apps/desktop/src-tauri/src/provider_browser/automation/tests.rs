@@ -85,21 +85,49 @@ fn opens_conversation_browser() {
             &format!("--remote-debugging-port={child_port}"),
             &format!("--remote-debugging-port={debug_port}"),
         );
-    context.config_mut().build.dev_url = Some("http://127.0.0.1:1552".parse().unwrap());
-    tauri::Builder::default().any_thread()
+    let mut builder = tauri::Builder::default().any_thread();
+    let port = if let Ok(port) = std::env::var("DESKTOP_OPEN_TEST_PORT") {
+        // Keep file grants and second-instance messages confined to the isolated test profile.
+        assert!(context
+            .config()
+            .identifier
+            .starts_with("dev.codex.switch.open-test."));
+        builder = builder
+            .manage(crate::desktop_open::OpenQueue::startup(false))
+            .manage(crate::ccs_import::ImportState::default())
+            .manage(crate::codex_gui::notification_navigation::NavigationState::default())
+            .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
+                crate::desktop_open::second_launch(app, &args, &cwd);
+            }));
+        port.parse::<u16>().unwrap()
+    } else {
+        1552
+    };
+    let origin = format!("http://127.0.0.1:{port}");
+    context.config_mut().build.dev_url = Some(origin.parse().unwrap());
+    builder
         .manage(super::State::default())
         .manage(super::super::mappings::State::default())
         .manage(crate::codex_gui::web::WebEventState::default())
         .plugin(tauri_plugin_opener::init())
         .on_page_load(super::super::handle_page_load)
         .invoke_handler(tauri::generate_handler![
+            crate::desktop_open::take_desktop_open,
+            crate::desktop_open::read_desktop_open_file,
+            crate::ccs_import::take_ccswitch_import_request,
+            crate::codex_gui::notification_navigation::codex_gui_take_notification_navigation,
+            crate::default_browser::is_default_browser,
             crate::codex_gui::browser_capture_smoke::browser_capture_tool,
             manual_tab_visible,
-            super::codex_gui_browser, super::codex_gui_browser_place,
+            super::codex_gui_browser,
+            super::codex_gui_browser_place,
             super::manual::provider_browser_interact,
-            fixture_hit_target, fixture_set_minimized, fixture_tab_cloaked,
+            fixture_hit_target,
+            fixture_set_minimized,
+            fixture_tab_cloaked,
             super::super::mappings::configure_browser_mappings,
-            super::super::provider_browser_sync, super::super::provider_browser_action,
+            super::super::provider_browser_sync,
+            super::super::provider_browser_action,
             super::super::provider_browser_close,
             super::super::tab_windows::browser_move_tab,
             super::super::tab_windows::browser_position_tab_window,
@@ -119,15 +147,24 @@ fn opens_conversation_browser() {
             super::super::inspector::windows::fixture::annotation_menu_fixture,
         ])
         .setup(move |app| {
-            let url = "http://127.0.0.1:1552/e2e/website-tabs-harness.html?mode=local&native=1&origin=http://127.0.0.1:1553";
-            let main = crate::webview_windows::builder(app.handle(), "main", WebviewUrl::External(url.parse()?))
-                .additional_browser_args(&main_arguments)
-                // Match the production Windows host, including its fullscreen client-area calculation.
-                .decorations(false)
-                .title("Conversation browser verification").inner_size(1440.0, 900.0).focused(false);
+            let query = "mode=local&native=1&origin=http://127.0.0.1:1553";
+            let url = format!("{origin}/e2e/website-tabs-harness.html?{query}");
+            let main = crate::webview_windows::builder(
+                app.handle(),
+                "main",
+                WebviewUrl::External(url.parse()?),
+            )
+            .additional_browser_args(&main_arguments)
+            // Match the production Windows host, including its fullscreen client-area calculation.
+            .decorations(false)
+            .title("Conversation browser verification")
+            .inner_size(1440.0, 900.0)
+            .focused(false);
             super::super::tab_windows::with_tab_windows(app.handle(), main).build()?;
             Ok(())
-        }).run(context).unwrap();
+        })
+        .run(context)
+        .unwrap();
 }
 
 #[cfg(windows)]

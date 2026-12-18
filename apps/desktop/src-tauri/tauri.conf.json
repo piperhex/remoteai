@@ -90,8 +90,10 @@
         "version": "2.5.5",
         "fragmentPaths": [
           "windows/installer-lifecycle.wxs",
-          "windows/installer-display.wxs"
+          "windows/installer-display.wxs",
+          "windows/installer-associations.wxs"
         ],
+        "componentRefs": ["RemoteAIAssociations"],
         "featureRefs": [
           "CswInstallerLifecycle",
           "CswDisplayDriverOption"

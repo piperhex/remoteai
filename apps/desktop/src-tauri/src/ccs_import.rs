@@ -100,6 +100,10 @@ pub(crate) struct ImportState {
 /// Invalid or unsupported links are ignored after logging a short diagnostic so
 /// a malformed link cannot interrupt application startup or the tray process.
 pub(crate) fn handle_url<R: Runtime>(app: &AppHandle<R>, url: &Url) {
+    // On macOS the deep-link plugin also forwards native file and web browser activations.
+    if !CCS_SCHEMES.contains(&url.scheme()) {
+        return;
+    }
     let app = app.clone();
     let url = url.clone();
     tauri::async_runtime::spawn_blocking(move || {

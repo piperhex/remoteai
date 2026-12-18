@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Association fixture" Language="1033" Version="1.0.0" Manufacturer="Remote AI"
+           UpgradeCode="a8b92990-8ec5-4998-b0cc-cdcb88dc9d73">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MediaTemplate EmbedCab="yes" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="Remote AI">
+          <Component Id="Path" Guid="*" Win64="yes">
+            <File Id="Path" Source="csw.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <!-- Match Tauri's separate application and external features so ICE69 catches invalid references. -->
+    <Feature Id="MainProgram" Level="1">
+      <ComponentRef Id="Path" />
+    </Feature>
+    <Feature Id="External" AllowAdvertise="no" Absent="disallow">
+      <ComponentRef Id="RemoteAIAssociations" />
+    </Feature>
+  </Product>
+</Wix>

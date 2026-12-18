@@ -4,7 +4,14 @@
     "useLocalToolsDir": true,
     "targets": ["deb", "appimage"],
     "linux": {
-      "deb": { "depends": ["gnome-keyring"] }
+      "deb": {
+        "depends": ["gnome-keyring", "shared-mime-info", "desktop-file-utils"],
+        "desktopTemplate": "linux/remoteai.desktop",
+        "files": { "/usr/share/mime/packages/dev.codex.switch.xml": "linux/dev.codex.switch.xml" }
+      },
+      "appimage": {
+        "files": { "/usr/share/mime/packages/dev.codex.switch.xml": "linux/dev.codex.switch.xml" }
+      }
     }
   }
 }
