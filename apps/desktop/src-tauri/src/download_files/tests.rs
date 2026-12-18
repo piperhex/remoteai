@@ -92,6 +92,97 @@ fn map_exports_read_only_the_owners_finished_archive_in_bounded_chunks() {
 }
 
 #[test]
+fn cold_listing_rejects_records_filed_under_a_different_task_id() {
+    let root = tempfile::tempdir().unwrap();
+    let wrong = disk::directory(root.path(), "other").unwrap();
+    disk::reset(&wrong, task(4), false).unwrap();
+    let state = DownloadFileState::default();
+    assert!(matches!(
+        state.list(root.path()),
+        Err(DownloadError::Invalid)
+    ));
+    assert!(matches!(
+        state.get(root.path(), "other"),
+        Err(DownloadError::Invalid)
+    ));
+}
+
+#[cfg(windows)]
+#[test]
+fn snapshots_read_live_progress_without_reopening_the_checkpoint() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let state = DownloadFileState::default();
+    let item = task(6);
+    let entry = state.get(root.path(), &item.id).unwrap();
+    let path = {
+        let mut download = entry.lock().unwrap();
+        download.reset(item, false).unwrap();
+        download.write(0, b"abc").unwrap();
+        download.directory.join("record.json")
+    };
+    let exclusive = std::fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(path)
+        .unwrap();
+    assert_eq!(state.list(root.path()).unwrap()[0].received, 3);
+    drop(exclusive);
+    entry.lock().unwrap().write(3, b"def").unwrap();
+    assert_eq!(state.list(root.path()).unwrap()[0].received, 6);
+    assert_eq!(
+        DownloadFileState::default().list(root.path()).unwrap()[0].received,
+        6
+    );
+}
+
+#[cfg(windows)]
+#[test]
+fn checkpoint_replacement_recovers_when_a_windows_reader_closes() {
+    let root = tempfile::tempdir().unwrap();
+    let item = task(6);
+    let path = disk::directory(root.path(), &item.id).unwrap();
+    let mut record = disk::reset(&path, item, false).unwrap();
+    let reader = std::fs::File::open(path.join("record.json")).unwrap();
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        drop(reader);
+    });
+    let result = disk::write(&path, &mut record, 0, b"abc");
+    release.join().unwrap();
+    result.unwrap();
+    assert_eq!(disk::load(&path).unwrap().task.received, 3);
+    assert_eq!(disk::read_range(&path, 0, 3).unwrap(), b"abc");
+}
+
+#[cfg(windows)]
+#[test]
+fn persistent_windows_lock_keeps_the_last_durable_offset_resumable() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let item = task(6);
+    let path = disk::directory(root.path(), &item.id).unwrap();
+    let mut record = disk::reset(&path, item, false).unwrap();
+    disk::write(&path, &mut record, 0, b"abc").unwrap();
+    let lock = std::fs::File::options()
+        .read(true)
+        .share_mode(0)
+        .open(path.join("record.json"))
+        .unwrap();
+    assert!(matches!(
+        disk::write(&path, &mut record, 3, b"def"),
+        Err(DownloadError::Storage)
+    ));
+    drop(lock);
+    assert_eq!(record.task.received, 3);
+    let mut resumed = disk::load(&path).unwrap();
+    assert_eq!(resumed.task.received, 3);
+    disk::write(&path, &mut resumed, 3, b"def").unwrap();
+    assert_eq!(resumed.ranges, vec![(0, 6)]);
+    assert_eq!(disk::read_range(&path, 0, 6).unwrap(), b"abcdef");
+}
+
+#[test]
 fn completed_file_survives_restart_and_open_never_rehashes_or_copies() {
     let root = tempfile::tempdir().unwrap();
     let state = DownloadFileState::default();

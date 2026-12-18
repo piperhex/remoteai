@@ -12,7 +12,7 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct DownloadFileState(Mutex<HashMap<String, Arc<Mutex<Download>>>>);
+pub(crate) struct DownloadFileState(Mutex<HashMap<PathBuf, Arc<Mutex<Download>>>>);
 pub(super) struct Download {
     pub lease: Option<super::sessions::Lease>,
     pub directory: PathBuf,
@@ -23,31 +23,48 @@ pub(super) struct Download {
 }
 impl DownloadFileState {
     pub(super) fn get(&self, root: &Path, id: &str) -> Result<Arc<Mutex<Download>>> {
+        self.entry(root, disk::directory(root, id)?, Some(id))
+    }
+    // Polling knows only the hashed directory. Resolve it under the same lock as a writer so
+    // snapshots never open a live record.json while it is being replaced on Windows.
+    fn entry(
+        &self,
+        root: &Path,
+        directory: PathBuf,
+        requested_id: Option<&str>,
+    ) -> Result<Arc<Mutex<Download>>> {
         let mut entries = self.0.lock().map_err(|_| DownloadError::Storage)?;
-        if let Some(entry) = entries.get(id) {
+        if let Some(entry) = entries.get(&directory) {
             return Ok(Arc::clone(entry));
         }
         if entries.len() >= 500 {
             return Err(DownloadError::Limit);
         }
-        let directory = disk::directory(root, id)?;
-        let record = if directory.join("record.json").exists() {
-            Some(disk::load(&directory)?)
+        std::fs::create_dir_all(root)?;
+        disk::reject_link(root)?;
+        if directory.try_exists()? {
+            disk::reject_link(&directory)?;
+        }
+        let record = if requested_id.is_none() || directory.join("record.json").try_exists()? {
+            let record = disk::load(&directory)?;
+            if requested_id.is_some_and(|id| id != record.task.id)
+                || disk::directory(root, &record.task.id)? != directory
+            {
+                return Err(DownloadError::Invalid);
+            }
+            Some(record)
         } else {
             None
         };
-        if record.as_ref().is_some_and(|r| r.task.id != id) {
-            return Err(DownloadError::Invalid);
-        }
         let entry = Arc::new(Mutex::new(Download {
             lease: None,
-            directory,
+            directory: directory.clone(),
             record,
             manifest: None,
             receiver: None,
             prepared: None,
         }));
-        entries.insert(id.into(), Arc::clone(&entry));
+        entries.insert(directory, Arc::clone(&entry));
         Ok(entry)
     }
     pub(super) fn list(&self, root: &Path) -> Result<Vec<Task>> {
@@ -58,10 +75,11 @@ impl DownloadFileState {
             if !entry.file_type()?.is_dir() {
                 continue;
             }
-            let record = disk::load(&entry.path())?;
-            let download = self.get(root, &record.task.id)?;
+            let download = self.entry(root, entry.path(), None)?;
             let download = download.lock().map_err(|_| DownloadError::Storage)?;
-            let record = download.record.as_ref().ok_or(DownloadError::Missing)?;
+            let Some(record) = &download.record else {
+                continue;
+            };
             let mut task = record.task.clone();
             if record.importing {
                 task.extra.insert("nativeImportPending".into(), true.into());
@@ -96,7 +114,7 @@ impl DownloadFileState {
         self.0
             .lock()
             .map_err(|_| DownloadError::Storage)?
-            .remove(id);
+            .remove(&download.directory);
         Ok(())
     }
 }

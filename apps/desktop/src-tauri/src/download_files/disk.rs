@@ -4,7 +4,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
-    io::{Read, Seek, SeekFrom, Write},
+    io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
 };
 
@@ -12,13 +12,7 @@ pub(super) fn directory(root: &Path, id: &str) -> Result<PathBuf> {
     if id.is_empty() || id.len() > 256 {
         return Err(DownloadError::Invalid);
     }
-    fs::create_dir_all(root)?;
-    reject_link(root)?;
-    let path = root.join(hex::encode(Sha256::digest(id.as_bytes())));
-    if path.exists() {
-        reject_link(&path)?;
-    }
-    Ok(path)
+    Ok(root.join(hex::encode(Sha256::digest(id.as_bytes()))))
 }
 pub(super) fn reject_link(path: &Path) -> Result<()> {
     if fs::symlink_metadata(path)?.file_type().is_symlink() {
@@ -33,17 +27,44 @@ pub(super) fn load(directory: &Path) -> Result<Record> {
     if file.metadata()?.len() > 8 * 1024 * 1024 {
         return Err(DownloadError::Limit);
     }
-    let record: Record = serde_json::from_reader(file).map_err(|_| DownloadError::Storage)?;
+    let record: Record =
+        serde_json::from_reader(BufReader::new(file)).map_err(|_| DownloadError::Storage)?;
     record.task.validate()?;
     Ok(record)
 }
 pub(super) fn persist(directory: &Path, record: &Record) -> Result<()> {
     fs::create_dir_all(directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer(&mut temporary, record).map_err(|_| DownloadError::Storage)?;
+    {
+        let mut writer = BufWriter::new(&mut temporary);
+        serde_json::to_writer(&mut writer, record).map_err(|_| DownloadError::Storage)?;
+        writer.flush()?;
+    }
     temporary.as_file().sync_all()?;
+    let target = directory.join("record.json");
+    // Windows can deny replacement while another process briefly has the old checkpoint open.
+    // Reuse the synced file and bound the wait on the download worker, even for a permanent denial.
+    #[cfg(windows)]
+    for delay in [5, 10, 20, 40, 80, 160] {
+        use windows_sys::Win32::Foundation::{
+            ERROR_ACCESS_DENIED, ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION,
+        };
+        match temporary.persist(&target) {
+            Ok(_) => return Ok(()),
+            Err(error) => {
+                if !matches!(
+                    error.error.raw_os_error().map(|code| code as u32),
+                    Some(ERROR_ACCESS_DENIED | ERROR_LOCK_VIOLATION | ERROR_SHARING_VIOLATION)
+                ) {
+                    return Err(DownloadError::Storage);
+                }
+                temporary = error.file;
+                std::thread::sleep(std::time::Duration::from_millis(delay));
+            }
+        }
+    }
     temporary
-        .persist(directory.join("record.json"))
+        .persist(target)
         .map_err(|_| DownloadError::Storage)?;
     Ok(())
 }
