@@ -3,19 +3,22 @@
 ## Files and navigation
 
 Open **Discover → Mind Map** to see all your files. Choose **New map**, give the file a name and pick
-a structure on the blank canvas. Select an existing preview to continue working on that file. Your
+a structure on the blank canvas. Select an existing file to continue working on it. Your
 previous mind map appears as one file with its existing sheets, topics, folded branches and attachments.
 
-- The back arrow in the editor returns to **All maps**. From there, the arrow returns to Discover.
+- On desktop, use the list on the left to switch files without leaving the canvas. On phones, the file
+  list and editor each use the full screen. [Create folders and drag files](discover-folders.md) to
+  organize maps. A duplicate starts in the same folder as its original.
+- The back arrow in the editor returns to the list. From there, the arrow returns to Discover.
   Android's Back gesture follows the same path after closing any open menu or dialog.
 - Switching to another tool and coming back during the same app session resumes the current file.
   After quitting and reopening the app, or reloading the Web client, Mind Map starts at the file list.
-- Right-click or long-press a card, or use its **…** menu, to rename, duplicate or delete a file.
+- Right-click or long-press a file, or use its **…** menu, to rename, duplicate or delete a file.
   A duplicate starts with the same sheets and attachments and can be edited independently.
-  You can also focus a card and press **F2** to rename it. Confirm deletion only if the file can be removed
+  You can also focus a file and press **F2** to rename it. Confirm deletion only if the file can be removed
   from all your synced devices.
-- The file list shows recent changes first. It loads previews as you scroll. A device that has yet to
-  render a sheet can show a simplified outline. Opening a list does not download the original pictures.
+- Folders appear above files, with recently modified files first in each folder. The list loads previews
+  as you scroll. Opening the list does not download original pictures.
 - Use **+** beside the tabs to add a sheet inside the open file. All sheets in that file share a history.
   Opening another file starts a separate editing session.
 

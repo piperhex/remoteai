@@ -9,11 +9,12 @@ import com.android.uiautomator.testrunner.UiAutomatorTestCase;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 
-/** Android's shell tap only sends the primary button. Verify secondary clicks on the isolated notes fixture. */
+/** Android's shell tap only sends the primary button. Verify secondary clicks on isolated library fixtures. */
 public final class NoteGestureTest extends UiAutomatorTestCase {
     public void testRightClick() throws Exception {
         UiAutomation automation = automation();
-        assertEquals("com.codexswitch.mobile.notestest",
+        String fixture = "library".equals(getParams().getString("fixture")) ? "library" : "notes";
+        assertEquals("com.codexswitch.mobile." + fixture + "test",
             automation.getRootInActiveWindow().getPackageName().toString());
         MotionEvent.PointerProperties properties = new MotionEvent.PointerProperties();
         properties.id = 0;

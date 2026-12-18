@@ -7,41 +7,16 @@ import { displayText } from '../../../../../shared/localization/messages';
 import type { ReplicaChange, ReplicaEntry, ReplicaSource } from '../../../../../shared/replicas/model';
 import { createWorkbookLibrary } from '../../../../../shared/workbooks/library';
 import { maxWorkbookBytes, type WorkbookInfo } from '../../../../../shared/workbooks/model';
-import { localStore, type WorkbookDatabase } from '../../../../../shared/workbooks/store';
+import { localStore } from '../../../../../shared/workbooks/store';
 import { workbooksPath } from '../../../../../shared/workbooks/sync';
 import { InvalidWorkbook, receiveWorkbook, workbookKey, type WorkbookPeers }
   from '../../../../../shared/workbooks/transfer';
+import { workbookTestStore as storage } from './workbookTestStore';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => cleanups.splice(0).forEach(close => close()));
 const book = (n = 1) => Uint8Array.from([80, 75, 3, 4, 0, n, 254, 255]);
 const info = (): WorkbookInfo => ({ id: randomUUID(), name: 'Budget', sheet: 2, version: 1, updated: 1500 });
-
-function storage() {
-  const rows = new Map<string, WorkbookInfo>(), packages = new Map<string, Uint8Array>();
-  const db: WorkbookDatabase = {
-    list: async () => structuredClone([...rows.values()]),
-    read: vi.fn(async (id: string) => {
-      const bytes = packages.get(id);
-      return bytes && structuredClone({ info: rows.get(id)!, bytes });
-    }),
-    mutate: async (id, update) => {
-      const change = update(structuredClone(rows.get(id)));
-      if (!change) return false;
-      const { info, bytes, fork } = change;
-      if (fork) {
-        rows.set(fork.id, structuredClone(fork));
-        packages.set(fork.id, packages.get(id)!);
-      }
-      if (info) rows.set(id, structuredClone(info));
-      else rows.delete(id);
-      if (bytes) packages.set(id, bytes.slice());
-      else if (bytes === null || fork || !info) packages.delete(id);
-      return true;
-    },
-  };
-  return { db, rows, packages, store: localStore(db, randomUUID) };
-}
 
 function account() {
   const entries = new Map<string, ReplicaEntry>(), sources = new Set<ReplicaSource>();
@@ -487,4 +462,28 @@ it('switches locally bundled sync prompts without changing the published name or
     expect(labels.size).toBe(4);
     expect(directory.put).toHaveBeenCalledOnce();
   } finally { setInterfaceLanguage(original); }
+});
+
+it('leaves an entire workbook branch intact if a second window saved after confirmation', async () => {
+  const { library, store } = account().device(storage(), false);
+  const first = info(), second = { ...info(), name: 'Review' };
+  await store.write(first, book(1));
+  await store.write(second, book(2));
+  await library.refresh();
+  const parent = library.folders.create('Reports')!;
+  const child = library.folders.create('Revised', parent)!;
+  library.move({ kind: 'file', id: first.id }, parent);
+  library.move({ kind: 'file', id: second.id }, child);
+  const snapshot = library.folderRemoval(parent)!;
+  await store.write({ ...second, version: 2 }, book(3));
+  await snapshot.remove();
+  expect(library.issue).toBe('folderChanged');
+  expect((await store.read(first.id))?.bytes).toEqual(book(1));
+  expect((await store.read(second.id))?.bytes).toEqual(book(3));
+  expect(library.folders.index.tree.folders).toHaveLength(2);
+  expect(library.folders.index.tree.placements).toHaveLength(2);
+  await library.folderRemoval(parent)!.remove();
+  expect(await store.list()).toEqual([]);
+  expect(library.folders.index.tree.folders).toEqual([]);
+  expect(library.folders.index.tree.placements).toEqual([]);
 });

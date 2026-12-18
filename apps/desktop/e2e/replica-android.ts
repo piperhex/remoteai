@@ -36,7 +36,7 @@ function api(kind: Library, cloud: Directory, page: Page) {
       const chunks: Buffer[] = [];
       for await (const chunk of req) chunks.push(chunk);
       const change = JSON.parse(Buffer.concat(chunks).toString());
-      if (kind === 'notes' && url.pathname === '/api/v1/notes/tree') return cloud.putTree(change);
+      if (url.pathname === '/api/v1/' + kind + '/tree') return cloud.putTree(change);
       return cloud.put(url.pathname.split('/').pop()!, change);
     }
     switch (url.pathname) {

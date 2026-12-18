@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest';
+import type { LibraryTree } from '../../../../../shared/library/tree';
 import { MapLibrary, validMapName } from '../../../../../shared/mind-map/library';
 import { legacyFile, workbookKey } from '../../../../../shared/mind-map/controller';
 import { librarySession } from '../../../../../shared/mind-map/librarySession';
@@ -156,15 +157,18 @@ it('rejects malformed actions, reports failed storage and does not expose unsave
   const { create, write } = setup();
   const library = create();
   const send = vi.fn();
-  const session = librarySession(library, { send, back: vi.fn(),
+  const session = librarySession({
+    files: { library, send, download: vi.fn(), pick: vi.fn(), text: key => key },
     appearance: () => ({ dark: false, size: 14, text: key => key }) });
   const close = session.open();
   for (const name of ['', '   ', 'line\nbreak', 'a'.repeat(129), null]) expect(validMapName(name)).toBe(false);
   session.receive({ type: 'openFile', id: 'bad' });
   session.receive({ type: 'newFile', name: ' ' });
+  expect(() => library.create(' ')).toThrow();
   write.mockImplementationOnce(() => { throw new Error('storage'); });
   session.receive({ type: 'newFile', name: 'new' });
-  expect(send).toHaveBeenLastCalledWith({ type: 'hint', key: 'fileError' });
+  expect(write).not.toHaveBeenCalled();
+  expect(() => library.create('new')).toThrow('storage');
   expect(library.current()).toBeUndefined();
   expect(library.entries).toHaveLength(0);
   close();
@@ -261,4 +265,146 @@ it('publishes an existing primary file name once when the service gains file sup
   expect(exchange).toHaveBeenCalledOnce();
   expect(exchange.mock.calls[0][0]).toMatchObject({ fileId: legacyFile, revision: 1, name: 'First' });
   expect(library.entries[0].file.revision).toBe(2);
+});
+
+it('restores a nested legacy map and its copies without leaking folder state to other accounts', async () => {
+  const { data, create } = setup();
+  data.set(workbookKey('alice'), saved(node('Existing')));
+  const library = create();
+  await library.refresh();
+  const top = library.folders.create('Plans')!;
+  const child = library.folders.create('Launch', top)!;
+  expect(library.move({ kind: 'folder', id: top }, child)).toBe(false);
+  expect(library.move({ kind: 'file', id: legacyFile }, child)).toBe(true);
+  library.open(legacyFile);
+  library.create('Copy', legacyFile);
+  const copy = library.current()!.file.id!;
+  const restored = create();
+  await restored.refresh();
+  const { folders } = restored;
+  expect(folders.index.parents).toEqual(new Map([[legacyFile, child], [copy, child]]));
+  expect(folders.expanded).toEqual(new Set([top, child]));
+  expect(create('bob').folders.index.folders.size).toBe(0);
+  restored.change(copy);
+  expect(folders.index.parents.has(copy)).toBe(false);
+  restored.open(legacyFile);
+  expect(restored.current()?.tree).toEqual(node('Existing'));
+  restored.folderRemoval(top)!.remove();
+  expect(restored.current()).toBeUndefined();
+  expect(restored.entries).toEqual([]);
+  expect(create().folders.index.tree.placements).toEqual([]);
+  expect(data.has(workbookKey('alice'))).toBe(false);
+});
+
+it('preserves an unsaved topic on sidebar navigation and revalidates a pending branch deletion', async () => {
+  const { create } = setup();
+  const library = create();
+  await library.refresh();
+  const folder = library.folders.create('Drafts')!;
+  library.create('First');
+  const other = library.current()!.file.id!;
+  library.create('Second', undefined, folder);
+  const file = library.current()!;
+  const pending = library.folderRemoval(folder)!;
+  file.report(new Error(), true);
+  expect(() => library.open(other)).toThrow('client.mindMap.unsavedMap');
+  expect(() => library.create('Third')).toThrow('client.mindMap.unsavedMap');
+  pending.remove();
+  expect(library.notice).toBe('folderUnavailable');
+  file.edit(node('Recovered'));
+  pending.remove();
+  expect(library.notice).toBe('folderChanged');
+  expect(library.current()).toBe(file);
+  expect(library.entries).toHaveLength(2);
+  file.close();
+});
+
+it('does not delete any map in a folder when another tab saved an offline edit', async () => {
+  const { create } = setup();
+  const first = create();
+  await first.refresh();
+  const folder = first.folders.create('Drafts')!;
+  first.create('One', undefined, folder);
+  first.create('Two', undefined, folder);
+  const id = first.current()!.file.id!;
+  const pending = first.folderRemoval(folder)!;
+  const second = create();
+  await second.refresh();
+  second.open(id);
+  second.current()!.edit(node('Edited in another window'));
+  second.current()!.close();
+  pending.remove();
+  expect(first.notice).toBe('folderChanged');
+  const restored = create();
+  await restored.refresh();
+  expect(restored.folders.index.parents.size).toBe(2);
+  expect(restored.entries).toHaveLength(2);
+  restored.open(id);
+  expect(restored.current()!.tree).toEqual(node('Edited in another window'));
+});
+
+it('rolls back earlier tombstones when storing the next map in a branch fails', async () => {
+  const { write, create } = setup();
+  const library = create();
+  await library.refresh();
+  const folder = library.folders.create('Archive')!;
+  library.create('One', undefined, folder);
+  library.create('Two', undefined, folder);
+  const current = library.current();
+  const oldWrite = write.getMockImplementation()!;
+  write.mockImplementationOnce(oldWrite).mockImplementationOnce(() => { throw new Error('full'); });
+  library.folderRemoval(folder)!.remove();
+  expect(library.status).toBe('storage');
+  expect(library.current()).toBe(current);
+  const restored = create();
+  await restored.refresh();
+  expect(restored.entries).toHaveLength(2);
+  expect(restored.folders.index.parents.size).toBe(2);
+});
+
+it('keeps folder-only edits on old servers, then publishes them separately and protects uncached files', async () => {
+  let updated = false;
+  const files = [{ id: fileId, name: 'Draft', revision: 1 }];
+  let tree: LibraryTree = { revision: 0, folders: [], placements: [] };
+  const putTree = vi.fn<NonNullable<MapSync['putTree']>>(async draft => {
+    tree = { ...draft, revision: draft.revision + 1 };
+    return { tree, conflict: false };
+  });
+  const sync = { exchange: vi.fn(async () => empty()), putTree,
+    listFiles: async () => updated ? { files, tree } : { files } };
+  const library = setup(sync).create();
+  await library.refresh();
+  const folder = library.folders.create('Archive')!;
+  library.move({ kind: 'file', id: fileId }, folder);
+  await library.refresh();
+  expect(library.notice).toBe('folderLocal');
+  expect(putTree).not.toHaveBeenCalled();
+  updated = true;
+  await library.refresh();
+  expect(putTree).toHaveBeenCalledOnce();
+  expect(library.folders.dirty).toBe(false);
+  expect(library.notice).toBeUndefined();
+  const phone = setup(sync).create();
+  await phone.refresh();
+  expect(phone.folders.index.parents.get(fileId)).toBe(folder);
+  expect(phone.folders.expanded.size).toBe(0);
+  phone.folderRemoval(folder)!.remove();
+  expect(phone.notice).toBe('folderUnavailable');
+  expect(phone.entries).toHaveLength(1);
+  expect(sync.exchange).not.toHaveBeenCalled();
+});
+
+it('does not publish a pending folder move after the account was detached during a refresh', async () => {
+  let finish!: (value: unknown) => void;
+  const putTree = vi.fn();
+  const library = setup({ exchange: async () => empty(), putTree,
+    listFiles: () => new Promise(resolve => { finish = resolve; }) }).create();
+  const disconnect = library.connect();
+  library.folders.create('Local plan');
+  const refresh = library.refresh();
+  disconnect();
+  finish({ files: [], tree: { revision: 0, folders: [], placements: [] } });
+  await refresh;
+  expect(putTree).not.toHaveBeenCalled();
+  expect(library.folders.dirty).toBe(true);
 });

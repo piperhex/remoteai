@@ -66,7 +66,7 @@ async function append(page: Page, file: Archive, label: string) {
 async function exercise(page: Page, mode: Mode, dark: boolean, prefix = '') {
   const label = prefix + [mode, dark ? 'dark' : 'light'].join('-');
   const map = await setup(page, mode, dark);
-  await expect(map.locator('#import-map')).toBeInViewport();
+  await expect(page.locator('.mind-map-heading button').nth(2)).toBeInViewport();
   await screenshot(page, label + '-library');
   const source = await xmindFixture();
   await pickMap(page, source);
@@ -84,12 +84,12 @@ async function exercise(page: Page, mode: Mode, dark: boolean, prefix = '') {
   await append(page, file, label);
   await map.locator('#back').click();
   await waitForFiles(page);
-  await expect(map.locator('[data-file]')).toHaveCount(2);
-  await map.locator('.map-options').first().click();
-  await expect(map.locator('#menu [data-action=saveRmind]')).toBeVisible();
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
+  await page.locator('.map-options').first().click();
+  await expect(page.getByRole('menuitem', { name: '导出为 .rmind', exact: true })).toBeVisible();
   await screenshot(page, label + '-options');
   const [download] = await Promise.all([page.waitForEvent('download'),
-    map.locator('#menu [data-action=saveRmind]').click()]);
+    page.getByRole('menuitem', { name: '导出为 .rmind', exact: true }).click()]);
   expect(download.suggestedFilename()).toBe(archiveName + ' 2.rmind');
   expect((await readFile(await download.path())).includes(imageFile.buffer)).toBe(true);
 }
@@ -143,8 +143,8 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     await verifyMap(page, archiveName + ' 4');
     await map.locator('#back').click();
     await waitForFiles(page);
-    await expect(map.locator('[data-file]')).toHaveCount(4);
-    await map.getByRole('button', { name: archiveName, exact: true }).click();
+    await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(4);
+    await page.locator('.mind-map-rows').getByRole('button', { name: archiveName, exact: true }).click();
     await expect(map.locator('.me-root .text')).toHaveText('已保存的修改');
   });
 }
@@ -188,7 +188,7 @@ test('an offline phone can open the desktop archive with a fresh profile and no 
       const storage = cloudStorage(new MapCatalog());
       await startWeb(phone, storage);
       const map = await enterLibrary(phone, 'phone');
-      await expect(map.locator('[data-file]')).toHaveCount(0);
+      await expect(phone.locator('.mind-map-rows [data-file]')).toHaveCount(0);
       storage.offline = true;
       await browserDrop(phone, file, '#files', 'phone-drag-library');
       await verifyMap(phone, archiveName);
@@ -201,7 +201,7 @@ test('an offline phone can open the desktop archive with a fresh profile and no 
       await expect(map.locator('.me-root .text')).toHaveText('版本发布');
       await map.locator('#back').click();
       await waitForFiles(phone);
-      await expect(map.locator('[data-file]')).toHaveCount(2);
+      await expect(phone.locator('.mind-map-rows [data-file]')).toHaveCount(2);
     } finally { await phone.close(); }
   });
 
@@ -228,7 +228,7 @@ test('opens legacy XML Xmind and rejects damaged and unsupported files without l
     await writeFile(captures + 'legacy.xmind', legacy.buffer);
     await map.locator('#back').click();
     await waitForFiles(page);
-    await expect(map.locator('[data-file]')).toHaveCount(2);
+    await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
   });
 
 test.describe('narrow phone', () => {
@@ -236,7 +236,6 @@ test.describe('narrow phone', () => {
   test('updates the file picker and drop instructions offline and falls back to the device language',
     async ({ page }) => {
       await setup(page, 'phone', true);
-      const map = page.frameLocator('iframe[srcdoc][sandbox="allow-scripts"]');
       await page.context().setOffline(true);
       for (const [language, label] of [
         ['en', 'Import file'], ['ja', 'ファイルを読み込む'], ['ru', 'Импорт файла'], ['unavailable', '导入文件'],
@@ -246,12 +245,13 @@ test.describe('narrow phone', () => {
           localStorage.setItem(key, value);
           window.dispatchEvent(new StorageEvent('storage', { key, newValue: value }));
         }, language);
-        const button = map.locator('#import-map');
-        await expect(button).toHaveText(label);
+        const button = page.locator('.mind-map-heading button').nth(2);
+        await expect(button).toBeInViewport({ ratio: 1 });
         await expect(button).toHaveAccessibleName(label);
         await expect(button).toHaveAttribute('title', /\.rmind.*\.xmind/);
-        await expect(map.locator('#refresh-files')).toBeInViewport({ ratio: 1 });
-        expect(await map.locator('header').evaluate(header => header.scrollWidth <= header.clientWidth)).toBe(true);
+        await expect(page.locator('.mind-map-heading button').nth(1)).toBeInViewport({ ratio: 1 });
+        const heading = page.locator('.mind-map-heading');
+        expect(await heading.evaluate(header => header.scrollWidth <= header.clientWidth)).toBe(true);
         await screenshot(page, 'phone-language-' + language);
       }
     });

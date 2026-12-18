@@ -4,6 +4,7 @@ import { boardDocument, boardMessage, boardSettings } from '../../../../../share
 import { boardFormat, BoardLibrary, boardsPath, type BoardOptions,
   type BoardRecord } from '../../../../../shared/boards/library';
 import { emptyScene, isBoardScene } from '../../../../../shared/boards/scene';
+import { folderPreferences } from '../../../../../shared/library/preferences';
 import { currentCopy, maxReplicaBytes, type ReplicaChange, type ReplicaEntry,
   type ReplicaSource } from '../../../../../shared/replicas/model';
 import { directoryChange, fitsTransfer } from '../../../../../shared/replicas/transfer';
@@ -30,7 +31,7 @@ function account() {
     }),
   };
   const sources = new Set<ReplicaSource>();
-  function device(disk = new Map<string, BoardRecord>(), signedIn = true) {
+  function device(disk = new Map<string, BoardRecord>(), signedIn = true, preferences?: BoardOptions['preferences']) {
     const store = {
       list: async () => [...disk.values()].map(row => structuredClone(row)),
       read: async (id: string) => disk.get(id),
@@ -51,7 +52,7 @@ function account() {
       }),
     };
     const library = new BoardLibrary({ scope: signedIn ? 'alice' : 'local', store, peers, newId: randomUUID,
-      directory: signedIn ? directory : undefined });
+      preferences, directory: signedIn ? directory : undefined });
     const detach = library.connect();
     stop.push(detach);
     return { library, disk, store, peers, close, detach };
@@ -68,6 +69,58 @@ function account() {
   }
   return { device, directory, entries, published, sources };
 }
+
+it('rechecks nested board placements before deleting a folder from an older window', async () => {
+  const { device } = account();
+  const preferences = folderPreferences('boards');
+  const { library, disk } = device(undefined, false, preferences);
+  await library.load();
+  const parent = library.folders.create('Planning')!;
+  const child = library.folders.create('Sketches', parent)!;
+  library.createIn(child, [{ title: 'Layout', scene: first }]);
+  const id = library.active!;
+  await library.refresh();
+  const stale = library.folderRemoval(parent)!;
+  const other = device(disk, false, preferences).library;
+  await other.load();
+  expect(other.move({ kind: 'file', id }, '')).toBe(true);
+  stale.remove();
+  expect(library.notice).toBe('folderChanged');
+  expect(library.folders.index.folders.has(child)).toBe(true);
+  expect(library.active).toBe(id);
+  expect(library.folders.index.parents.has(id)).toBe(false);
+  library.folderRemoval(parent)!.remove();
+  await library.refresh();
+  expect(library.folders.index.folders.size).toBe(0);
+  expect(fromDisk(disk, id)?.scene).toBe(first);
+});
+
+it('keeps a folder when a new board placement arrives before the local listing', async () => {
+  const { device } = account();
+  const preferences = folderPreferences('boards');
+  const { library, disk } = device(undefined, false, preferences);
+  await library.load();
+  const parent = library.folders.create('Shared')!;
+  const stale = library.folderRemoval(parent)!;
+  const other = device(disk, false, preferences).library;
+  await other.load();
+  other.createIn(parent, [{ title: 'Layout', scene: first }]);
+  await other.refresh();
+  stale.remove();
+  expect(library.notice).toBe('folderChanged');
+  expect(library.folders.index.parents.get(other.active!)).toBe(parent);
+});
+
+it('preserves the board in an open removal dialog after its drawing changes', async () => {
+  const { library, id } = await account().published();
+  const parent = library.folders.create('Planning')!;
+  library.move({ kind: 'file', id }, parent);
+  const stale = library.folderRemoval(parent)!;
+  library.changeScene(next);
+  stale.remove();
+  expect(library.notice).toBe('folderChanged');
+  expect(library.contents(parent)?.files.get(id)?.draft?.scene).toBe(next);
+});
 
 it('keeps Excalidraw scenes and private salts out of the directory and only requests bytes on open', async () => {
   const { device, directory, entries, published, sources } = account();

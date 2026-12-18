@@ -7,7 +7,10 @@ import { captures, cloudStorage, editor, enterLibrary, preferences, screenshot, 
 
 // Let Chromium supply actual disk-backed Files across the sandbox boundary.
 async function dropFiles(page: Page, paths: string[], capture?: string) {
-  const rect = await page.locator('iframe[title="思维导图"]').boundingBox();
+  const list = await page.locator('.map-decoder').count() > 0;
+  const area = list ? page.locator('.mind-map-rows') : page.locator('.map-frame iframe');
+  const overlay = list ? page.locator('.notes-drop') : editor(page).locator('#map-drop');
+  const rect = await area.boundingBox();
   if (!rect) throw new Error('Missing map frame');
   const session = await page.context().newCDPSession(page);
   const params = { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2,
@@ -15,10 +18,10 @@ async function dropFiles(page: Page, paths: string[], capture?: string) {
   try {
     await session.send('Input.dispatchDragEvent', { ...params, type: 'dragEnter' });
     await session.send('Input.dispatchDragEvent', { ...params, type: 'dragOver' });
-    await expect(editor(page).locator('#map-drop')).toBeVisible();
+    await expect(overlay).toBeVisible();
     if (capture) await screenshot(page, capture);
     await session.send('Input.dispatchDragEvent', { ...params, type: 'drop' });
-    await expect(editor(page).locator('#map-drop')).toBeHidden();
+    await expect(overlay).toBeHidden();
   } finally { await session.detach(); }
 }
 

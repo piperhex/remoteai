@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { type ReplicaEntry, type ReplicaChange } from '../../../shared/replicas/model';
-import type { NoteTree } from '../../../shared/notes/tree';
+import type { LibraryTree } from '../../../shared/library/tree';
 import { cloudStorage, preferences, startDesktop, startWeb } from './mind-map-support';
 import type { AttachmentBroker } from './lounge-attachments-support';
 
@@ -9,11 +9,11 @@ export type Mode = 'local' | 'remote' | 'web' | 'phone';
 export class Directory {
   readonly entries = new Map<string, ReplicaEntry>();
   readonly puts: ReplicaChange[] = [];
-  tree?: NoteTree;
+  tree?: LibraryTree;
   list() { return { entries: [...this.entries.values()], ...(this.tree ? { tree: this.tree } : {}) }; }
   putTree(input: unknown) {
     if (!this.tree) throw new Error('Unexpected tree write to a legacy directory');
-    const tree = input as NoteTree;
+    const tree = input as LibraryTree;
     expect(Object.keys(tree).sort()).toEqual(['folders', 'placements', 'revision']);
     for (const folder of tree.folders) expect(Object.keys(folder).sort()).toEqual(['id', 'parentId', 'title']);
     for (const note of tree.placements) expect(Object.keys(note).sort()).toEqual(['id', 'parentId']);
@@ -54,7 +54,7 @@ export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page:
       const request = route.request();
       if (request.method() === 'GET') return route.fulfill({ json: cloud.list() });
       expect(request.method()).toBe('PUT');
-      if (kind === 'notes' && request.url().endsWith('/tree')) {
+      if (request.url().endsWith('/tree')) {
         return route.fulfill({ json: cloud.putTree(request.postDataJSON()) });
       }
       return route.fulfill({ json: cloud.put(request.url().split('/').pop()!, request.postDataJSON()) });
@@ -68,7 +68,7 @@ export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page:
       if (storage.offline) throw new Error('offline');
       const input = raw as { operation: string; id: string; change: ReplicaChange; tree?: unknown };
       if (input.operation === 'list') return cloud.list();
-      if (kind === 'notes' && input.operation === 'putTree') {
+      if (input.operation === 'putTree') {
         expect(Object.keys(input).sort()).toEqual(['operation', 'tree']);
         return cloud.putTree(input.tree);
       }

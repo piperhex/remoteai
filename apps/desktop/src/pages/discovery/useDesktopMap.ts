@@ -20,6 +20,7 @@ export function useDesktopMap(auth: CloudAuthState, peers: LoungeAttachmentManag
     return {
       loadLimits: () => invoke<unknown>('cloud_mind_map_limits', { identity }),
       listFiles: () => invoke<unknown>('cloud_mind_map_files', { identity }),
+      putTree: tree => invoke<unknown>('cloud_mind_map_tree', { identity, tree }),
       exchange: request => invoke<MapReply>('cloud_mind_map', { identity, request }),
     };
   }, [baseUrl, userId, authenticated]);

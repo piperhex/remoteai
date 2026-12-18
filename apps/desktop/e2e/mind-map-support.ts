@@ -66,7 +66,7 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
   limits: () => unknown, peers = false) {
   await attachmentSession(page, peers);
   const downloads = await installMapDownloadHost(page);
-  await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate }) => {
+  await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate; tree?: unknown }) => {
     const accountResult = storage.accountHost?.(command, args);
     if (accountResult !== undefined) return accountResult;
     if (storage.packetHost && command.startsWith('remote_chat_crypto_')) return storage.packetHost(command, args);
@@ -83,6 +83,7 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
     if (command === 'cloud_workbook_directory') return storage.workbookDirectory?.(args.request);
     if (command === 'cloud_note_directory') return storage.noteDirectory?.(args.request);
     if (command === 'cloud_mind_map_limits') return limits();
+    if (command === 'cloud_mind_map_tree') return storage.catalog?.putTree(args.tree);
     if (command === 'cloud_mind_map_files') return storage.catalog?.list() ?? null;
     if (command === 'cloud_mind_map') {
       if (args.request?.fileId && storage.catalog) return storage.catalog.exchange(args.request);
@@ -145,6 +146,9 @@ export async function startWeb(page: Page, storage = cloudStorage(), peers = fal
         return route.fulfill({ json: storage.catalog.list() });
       }
       expect(route.request().method()).toBe('PUT');
+      if (path.endsWith('/tree')) {
+        return route.fulfill({ json: storage.catalog.putTree(route.request().postDataJSON()) });
+      }
       const input: MapUpdate = route.request().postDataJSON();
       expect(input.fileId).toBeUndefined();
       return route.fulfill({ json: storage.catalog.exchange({ ...input, fileId: path.split('/').pop() }) });
@@ -205,21 +209,22 @@ export async function enterLibrary(page: Page, mode: MapMode) {
 }
 
 export async function waitForFiles(page: Page) {
-  await expect(editor(page).locator('#files:not([aria-busy=true]) #new-file')).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('.mind-map-page[data-list-ready=true] .mind-map-add')).toBeVisible({ timeout: 20_000 });
 }
 
 export async function newFile(page: Page, name?: string) {
   const map = editor(page);
-  await map.locator('#new-file').click();
-  await expect(map.locator('#modal input')).toBeVisible();
-  if (name) await map.locator('#modal input').fill(name);
-  await map.locator('#modal .primary').click();
+  await page.locator('.mind-map-add').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('input')).toBeFocused();
+  if (name) await dialog.locator('input').fill(name);
+  await dialog.locator('.ant-btn-primary').click();
   await expect(map.locator('#sheets button').first()).toBeAttached({ timeout: 20_000 });
 }
 
 export async function openFirstMap(page: Page) {
   await waitForFiles(page);
-  const first = editor(page).locator('[data-action=openFile]').first();
+  const first = page.locator('.mind-map-row').first();
   if (await first.count()) await first.click();
   else await newFile(page);
   await expect(editor(page).locator('#sheets button').first()).toBeAttached({ timeout: 20_000 });
@@ -252,12 +257,12 @@ export async function importLaunchPlan(page: Page) {
   await expect(map.locator('.rhs .me-tpc')).toHaveCount(12);
 }
 
-export async function pressAndHold(page: Page, target: Locator) {
+export async function pressAndHold(page: Page, target: Locator, menu = editor(page).locator('#menu')) {
   const bounds = (await target.boundingBox())!;
   const session = await page.context().newCDPSession(page);
   const point = { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 };
   await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-  try { await expect(editor(page).locator('#menu')).toBeVisible(); }
+  try { await expect(menu).toBeVisible(); }
   finally {
     await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     await session.detach();

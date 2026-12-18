@@ -39,10 +39,10 @@ async function verifyRemoteFiles(page: Page, label: string) {
   await map.locator('#templates [data-layout=down]').click();
   await map.locator('#back').click();
   await waitForFiles(page);
-  await expect(map.locator('[data-file]')).toHaveCount(2);
-  await expect(map.locator('.map-cover img')).toHaveCount(2);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
+  await expect(page.locator('.mind-map-rows .map-cover img')).toHaveCount(2);
   await screenshot(page, label + '-library');
-  await map.getByRole('button', { name: '未命名导图', exact: true }).click();
+  await page.locator('.mind-map-rows').getByRole('button', { name: '未命名导图', exact: true }).click();
   await expect(map.locator('#sheets button')).toHaveCount(2);
   await expect(topics.nth(1).locator('.text')).toHaveText('远程新增的同级');
   await expect(map.locator('.me-root .text')).toHaveText('远程协作');
@@ -76,6 +76,8 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await pressAndHold(page, map.locator('.rhs .me-tpc').first());
   await expect(items).toHaveText(commands);
   await page.keyboard.press('Escape');
+  const inspector = map.locator('#inspector-panel');
+  if (!await inspector.isVisible()) await map.locator('#inspector').click();
   await map.locator('#tabs [data-action=canvas]').click();
   await map.locator('[name=direction]').selectOption('left');
   await expect(map.locator('#status')).toHaveText('已同步');
@@ -86,13 +88,14 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await page.mouse.wheel(0, 3000);
   await expect(panel.locator('[data-action=reset]')).toBeInViewport();
   await screenshot(page, label + '-scrolled');
+  await map.locator('#tabs [data-action=close]').click();
   await verifyRemoteSheetActions(page, label);
   await verifyImage(page, label, false);
   expect(await reads()).toBe(1);
   await map.locator('#back').click();
-  await expect(map.locator('#files')).toBeVisible();
+  await expect(page.locator('.mind-map-rows')).toBeVisible();
   await screenshot(page, label + '-files');
-  await map.locator('#back').click();
+  await page.locator('.mind-map-heading button').first().click();
   await discover.click();
   await expect(chat).toContainText('Relay', { timeout: 20_000 });
   await discover.click();
@@ -113,7 +116,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await verifyRemoteFiles(page, label);
   await map.locator('#back').click();
   await waitForFiles(page);
-  await map.locator('#back').click();
+  await page.locator('.mind-map-heading button').first().click();
   await discover.click();
   await expect(chat).toContainText('Relay', { timeout: 20_000 });
 }

@@ -232,7 +232,7 @@ it('reopens a library session without reviving its cancelled picker', async () =
   let resolve!: (value: ExportFile) => void;
   const pending = new Promise<ExportFile>(done => { resolve = done; });
   const pick = vi.fn().mockResolvedValueOnce(pending).mockResolvedValueOnce(file);
-  const view = librarySession(library, { send, back: vi.fn(),
+  const view = librarySession({
     appearance: () => ({ dark: false, size: 14, text: displayText }),
     files: { library, send, download, pick, text: displayText } });
   const close = view.open();

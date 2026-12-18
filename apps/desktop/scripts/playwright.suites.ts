@@ -41,6 +41,7 @@ import imageBrowserLayerSuite from './playwright.image-browser-layer.config';
 import imagePlaceholderSuite from './playwright.image-placeholder.config';
 import jsonPreviewSuite from './playwright.json-preview.config';
 import languageSuite from './playwright.language.config';
+import librarySuite from './playwright.library.config';
 import loungeAttachmentsSuite from './playwright.lounge-attachments.config';
 import loungeCompatSuite from './playwright.lounge-compat.config';
 import loungeHistoryRemovalSuite from './playwright.lounge-history-removal.config';
@@ -132,6 +133,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.image-placeholder.config.ts': imagePlaceholderSuite,
   'playwright.json-preview.config.ts': jsonPreviewSuite,
   'playwright.language.config.ts': languageSuite,
+  'playwright.library.config.ts': librarySuite,
   'playwright.lounge-attachments.config.ts': loungeAttachmentsSuite,
   'playwright.lounge-compat.config.ts': loungeCompatSuite,
   'playwright.lounge-history-removal.config.ts': loungeHistoryRemovalSuite,

@@ -5,10 +5,13 @@ a name, then draw, add text or insert images on the infinite canvas. Edits save 
 The back arrow returns to the list, where you can search by name. On desktop, right-click
 or long-press the Discover entry to pin it to the sidebar.
 
+[Organize boards in folders](discover-folders.md) from the list beside the canvas. Moving a board
+keeps its drawing and revision intact.
+
 ## Where your drawings live
 
-The account directory contains board names, IDs, revisions, modification times, version keys
-and deletion markers. Choose a name you are comfortable storing on the server. The drawing,
+The account directory contains board and folder names, file locations, IDs, revisions, modification
+times, version keys and deletion markers. Choose a name you are comfortable storing on the server. The drawing,
 embedded images and private salt stay on devices. Keep at least one copy. Clearing a browser
 profile or removing the only app with a copy can permanently lose the drawing.
 

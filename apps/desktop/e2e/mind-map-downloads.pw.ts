@@ -26,7 +26,7 @@ async function downloads(page: Page, mode: Mode) {
   if (mode === 'phone') {
     await map.locator('#back').click();
     await waitForFiles(page);
-    await map.locator('#back').click();
+    await page.locator('.mind-map-heading button').first().click();
     await page.locator('.discovery-downloads').click();
   } else {
     await page.locator(mode === 'web' ? '.desktop-sidebar' : '.app-sidebar')
@@ -136,7 +136,7 @@ async function reopen(page: Page, mode: Mode, label: string, { rmind, xmind }: E
   // Open a new host session to ensure the editor cannot use an in-memory copy of its last export.
   await enterLibrary(page, mode === 'remote' ? 'local' : mode);
   if (phone) {
-    await map.locator('#back').click();
+    await page.locator('.mind-map-heading button').first().click();
     await page.locator('.discovery-downloads').click();
   } else await downloads(page, mode);
   await expect(rows).toHaveCount(4);
@@ -267,9 +267,9 @@ test('a failed write leaves no download and retry stores independent library and
   await editTitle(page, '独立副本');
   await map.locator('#back').click();
   await waitForFiles(page);
-  await map.locator('[data-file] .map-open').first().click({ button: 'right' });
+  await page.locator('.mind-map-rows [data-file] .mind-map-row').first().click({ button: 'right' });
   const [second] = await Promise.all([page.waitForEvent('download'),
-    map.locator('#menu [data-action=saveRmind]').click()]);
+    page.getByRole('menuitem', { name: '导出为 .rmind', exact: true }).click()]);
   expect(second.suggestedFilename()).toBe(first.name);
   expect((await readFile(await second.path())).equals(first.bytes)).toBe(false);
   await downloads(page, 'web');

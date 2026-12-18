@@ -98,8 +98,8 @@ for (const [mode, width, height, size, dark] of [
         expect(serverDocument()?.id).toBe('remoteai_workbook_v2');
       }
       await map.locator('#back').click();
-      await expect(map.locator('#files')).toBeVisible();
-      await map.locator('#back').click();
+      await expect(page.locator('.mind-map-rows')).toBeVisible();
+      await page.locator('.mind-map-heading button').first().click();
       await expect(mapEntry(page)).toBeVisible();
       await enter(page, mode);
       await expect(map.locator('#sheets [aria-selected=true]')).toHaveText('产品规划');

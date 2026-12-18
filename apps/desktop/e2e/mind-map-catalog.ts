@@ -1,9 +1,11 @@
+import type { LibraryTree } from '../../../shared/library/tree';
 import type { MapReply, MapTopic, MapUpdate } from '../../../shared/mind-map/model';
 
 interface Entry extends MapReply { name: string; modified: number }
 
 /** Account service fixture for independent revisions, with exactly the same metadata-only listing as v1. */
 export class MapCatalog {
+  tree: LibraryTree = { folders: [], placements: [], revision: 0 };
   files = new Map<string, Entry>();
   reads = 0;
   requests: MapUpdate[] = [];
@@ -12,7 +14,14 @@ export class MapCatalog {
     this.reads++;
     const files = Array.from(this.files.entries()).filter(([, file]) => !file.deleted)
       .map(([id, { revision, name, modified }]) => ({ id, revision, name, modified }));
-    return { files };
+    return { files, tree: this.tree };
+  }
+
+  putTree(input: unknown) {
+    const tree = input as LibraryTree;
+    const conflict = tree.revision !== this.tree.revision;
+    if (!conflict) this.tree = { ...tree, revision: tree.revision + 1 };
+    return { tree: this.tree, conflict };
   }
 
   exchange(input: MapUpdate): MapReply {

@@ -18,7 +18,7 @@ function useDirectory(auth: CloudAuthState, command: DirectoryCommand) {
     return {
       list: () => request({ operation: 'list' }),
       put: (id, change) => request({ operation: 'put', id, change }),
-      putTree: command === 'cloud_note_directory' ? tree => request({ operation: 'putTree', tree }) : undefined,
+      putTree: tree => request({ operation: 'putTree', tree }),
     };
   }, [baseUrl, userId, authenticated, command]);
 }

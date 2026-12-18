@@ -35,14 +35,16 @@ export async function xmindFixture(legacy = false) {
     await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
 }
 
-export async function pickMap(page: Page, file: Archive, source = '#import-map') {
-  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), editor(page).locator(source).click()]);
+export async function pickMap(page: Page, file: Archive, source?: string) {
+  const button = source ? editor(page).locator(source) : page.locator('.mind-map-heading [aria-label="导入文件"]');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), button.click()]);
   expect(await chooser.element().getAttribute('accept')).toBe('.rmind,.xmind');
   await chooser.setFiles(file);
 }
 
 export async function browserDrop(page: Page, file: Archive, target: string, capture?: string) {
-  const node = editor(page).locator(target);
+  const list = target === '#files';
+  const node = list ? page.locator('.mind-map-rows') : editor(page).locator(target);
   const transfer = await node.evaluateHandle((_, { name, data }) => {
     const files = new DataTransfer();
     const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
@@ -50,7 +52,7 @@ export async function browserDrop(page: Page, file: Archive, target: string, cap
     return files;
   }, { name: file.name, data: file.buffer.toString('base64') });
   await node.dispatchEvent('dragover', { dataTransfer: transfer });
-  await expect(editor(page).locator('#map-drop')).toBeVisible();
+  await expect(list ? page.locator('.notes-drop') : editor(page).locator('#map-drop')).toBeVisible();
   if (capture) await screenshot(page, capture);
   await node.dispatchEvent('drop', { dataTransfer: transfer });
   await transfer.dispose();
@@ -80,7 +82,7 @@ export async function installDesktopDrop(page: Page) {
       return result;
     };
     Reflect.set(window, 'dispatchMapDrop', (type: string, name: string, data: string) => {
-      const frame = document.querySelector('iframe[title="思维导图"]')!.getBoundingClientRect();
+      const frame = document.querySelector('.mind-map-page')!.getBoundingClientRect();
       const position = { x: (frame.x + 20) * devicePixelRatio, y: (frame.y + 20) * devicePixelRatio };
       file = { name, data };
       for (const [id, event] of events) {
@@ -96,7 +98,7 @@ export async function desktopDrop(page: Page, file: Archive, capture: string) {
     Reflect.get(window, 'dispatchMapDrop')(type, name, data);
   }, { type, name: file.name, data: file.buffer.toString('base64') });
   await emit('enter');
-  await expect(editor(page).locator('#map-drop')).toBeVisible();
+  await expect(page.locator('.notes-drop')).toBeVisible();
   await screenshot(page, capture);
   await emit('drop');
 }

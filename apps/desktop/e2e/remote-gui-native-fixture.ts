@@ -50,7 +50,7 @@ const pendingDirectories: (() => void)[] = [];
 setInterval(() => { beats++; }, 20);
 
 type Batch = { sequence: number; events: ({ type: 'message'; data: string } | { type: 'closed'; code: number })[] };
-type NativeArgs = { request: { clientId: string; deviceId: string; publicKey: string; message: object };
+type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: string; publicKey: string; message: object };
   events: Channel<Batch> };
 
 async function invoke(command: string, args: NativeArgs) {
@@ -72,6 +72,7 @@ async function invoke(command: string, args: NativeArgs) {
     return { mindMapRequestMaxKiB: 1024, mindMapNodeLimit: 6000,
       mindMapAttachmentLimit: 512, mindMapAttachmentMaxMiB: 32 };
   }
+  if (command === 'cloud_mind_map_tree' && parameters.has('mindMap')) return maps.putTree(args.tree);
   if (command === 'cloud_mind_map_files' && parameters.has('mindMap')) return maps.list();
   if (command === 'cloud_mind_map' && parameters.has('mindMap')) {
     return maps.exchange(args.request as unknown as MapUpdate);

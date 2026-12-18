@@ -9,6 +9,8 @@ the app restores the last note for that account if a local copy is still availab
 to start at the list next time. The editor mode applies to all notes on this device. These preferences
 stay local and switching modes does not create a new revision.
 
+See [Organizing files in Discover](discover-folders.md) for nested folders, dragging and search.
+
 ## Editor shortcuts
 
 Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instant rendering**,

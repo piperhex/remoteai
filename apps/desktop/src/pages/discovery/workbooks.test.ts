@@ -15,7 +15,7 @@ const files = (name: string) => ({
 
 function storage(write: WorkbookStore['write']): WorkbookStore {
   return { write, list: async () => [info()], read: async () => ({ info: info(), bytes: original }),
-    remove: async () => true };
+    remove: async () => true, removeBatch: async () => true };
 }
 
 function setup(write: WorkbookStore['write']) {

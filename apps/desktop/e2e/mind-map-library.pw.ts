@@ -8,7 +8,7 @@ const topic = (name: string) => ({ id: 'root', topic: name });
 
 async function open(page: Page, name: string) {
   const map = editor(page);
-  await map.getByRole('button', { name, exact: true }).click();
+  await page.locator('.mind-map-rows').getByRole('button', { name, exact: true }).click();
   await expect(map.locator('#sheets button').first()).toBeAttached();
   return map;
 }
@@ -27,8 +27,8 @@ test('opening Discover again in the same session resumes the file until Back is 
   await mapEntry(page).click();
   await expect(map.locator('.me-root .text')).toHaveText('Still editing');
   await back(page);
-  await expect(map.locator('[data-file]')).toHaveCount(1);
-  await map.locator('#back').click();
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
+  await page.locator('.mind-map-heading button').first().click();
   await mapEntry(page).click();
   await waitForFiles(page);
   await expect(map.locator('.me-root')).toHaveCount(0);
@@ -43,15 +43,15 @@ test('existing local sheets remain one file and can be renamed without changing 
   }, tree);
   await preferences(page, 14, false);
   const map = await enterLibrary(page, 'local');
-  await expect(map.locator('[data-file]')).toHaveCount(1);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
   await screenshot(page, 'legacy');
   await open(page, '迁移前的导图');
   await expect(map.locator('.me-root .text')).toHaveText('迁移前的导图');
   await expect(map.locator('.me-tpc .text')).toHaveCount(2);
   await back(page);
-  await map.locator('[data-action=openFile]').press('F2');
-  await map.locator('#modal input').fill('历史导图');
-  await map.locator('#modal input').press('Enter');
+  await page.locator('.mind-map-row').press('F2');
+  await page.getByRole('dialog').locator('input').fill('历史导图');
+  await page.getByRole('dialog').locator('input').press('Enter');
   await open(page, '历史导图');
   await map.locator('.me-epd:not(.minus)').click();
   await expect(map.locator('.me-tpc .text').filter({ hasText: '原有子节点' })).toBeVisible();
@@ -77,7 +77,7 @@ test('separate files can change concurrently on desktop and phone and recover fr
       }
       await open(page, '甲');
       const mobile = await enterLibrary(phone, 'phone');
-      await expect(mobile.locator('[data-file]')).toHaveCount(2);
+      await expect(phone.locator('.mind-map-rows [data-file]')).toHaveCount(2);
       await open(phone, '乙');
       await expect(mobile.locator('.me-root .text')).toHaveText('乙的初稿');
       mobileStorage.offline = true;
@@ -87,7 +87,7 @@ test('separate files can change concurrently on desktop and phone and recover fr
       await editTitle(phone, '离线修改');
       await expect(mobile.locator('#status')).toContainText('等待同步');
       await enterLibrary(phone, 'phone');
-      await expect(mobile.locator('#status')).toContainText('暂时无法同步');
+      await expect(phone.locator('.map-notice')).toContainText('暂时无法同步');
       await screenshot(phone, 'phone-offline');
       await open(phone, '乙');
       await expect(mobile.locator('.me-root .text')).toHaveText('离线修改');
@@ -107,7 +107,7 @@ test('separate files can change concurrently on desktop and phone and recover fr
   });
 
 async function moveList(page: Page, touch: boolean) {
-  const root = editor(page).locator('#files');
+  const root = page.locator('.mind-map-rows');
   if (!touch) {
     await root.hover();
     await page.mouse.wheel(0, 50000);
@@ -145,27 +145,29 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
     if (mobile || mode === 'web') await startWeb(page, cloudStorage(cloud));
     else await startDesktop(page, cloudStorage(cloud), () => ({}));
     const map = await enterLibrary(page, mode);
-    const list = map.locator('#files');
+    const list = page.locator('.mind-map-rows');
     await expect(list.locator('[data-file]')).toHaveCount(26);
     await expect.poll(() => cloud.requests.length).toBeGreaterThan(0);
     expect(cloud.requests.length).toBeLessThan(26);
     const metrics = await list.evaluate(node => ({
-      right: node.getBoundingClientRect().right, width: innerWidth, overflow: node.scrollHeight - node.clientHeight,
+      right: node.getBoundingClientRect().right, width: node.parentElement!.getBoundingClientRect().right,
+      overflow: node.scrollHeight - node.clientHeight,
       horizontal: node.scrollWidth - node.clientWidth,
     }));
     expect(metrics.right).toBeCloseTo(metrics.width, 0);
     expect(metrics.horizontal).toBe(0);
     expect(metrics.overflow).toBeGreaterThan(0);
     await moveList(page, mobile);
-    const last = map.getByRole('button', { name: 'Release 26', exact: true });
+    const last = page.locator('.mind-map-rows').getByRole('button', { name: 'Release 26', exact: true });
     await expect(last).toBeInViewport({ ratio: .98 });
-    await expect(last.locator('canvas')).toHaveCount(1);
+    await expect(last.locator('.map-cover svg')).toHaveCount(1);
     await expect.poll(() => list.evaluate(root => {
       const area = root.getBoundingClientRect();
       return [...root.querySelectorAll('[data-file]')].every(card => {
         const rect = card.getBoundingClientRect();
         if (rect.bottom <= area.top || rect.top >= area.bottom) return true;
-        return !!card.querySelector('.map-cover canvas') && !!card.querySelector('.map-options:not([hidden])');
+        return !!card.querySelector('.map-cover svg,.map-cover img')
+          && !!card.querySelector('.map-options:not([hidden])');
       });
     })).toBe(true);
     await screenshot(page, label + '-last');

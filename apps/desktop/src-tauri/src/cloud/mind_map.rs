@@ -9,6 +9,7 @@ const PENDING: &str = "client.mindMap.pending";
 enum MapRequest {
     Limits,
     List,
+    Tree(LibraryTree),
     File(MindMapUpdate),
 }
 
@@ -34,6 +35,13 @@ impl MapRequest {
         let update = match self {
             Self::Limits => return Ok((Method::GET, "/sync/mind-map/limits".into(), None)),
             Self::List => return Ok((Method::GET, FILES.into(), None)),
+            Self::Tree(tree) => {
+                if !tree.valid(true) {
+                    return Err(INVALID.into());
+                }
+                let payload = serde_json::to_value(tree).map_err(|_| INVALID)?;
+                return Ok((Method::PUT, format!("{FILES}/tree"), Some(payload)));
+            }
             Self::File(update) => update,
         };
         let path = match update.file_id.as_deref() {
@@ -72,6 +80,16 @@ pub(crate) async fn cloud_mind_map_files(
     identity: GuiCloudIdentity,
 ) -> Result<Value, String> {
     request_map(app, identity, MapRequest::List).await
+}
+
+/// Update folder metadata without rewriting any map or its attachment inventory.
+#[tauri::command]
+pub(crate) async fn cloud_mind_map_tree(
+    app: tauri::AppHandle,
+    identity: GuiCloudIdentity,
+    tree: LibraryTree,
+) -> Result<Value, String> {
+    request_map(app, identity, MapRequest::Tree(tree)).await
 }
 
 /// Restrict edits to a workbook belonging to the active signed-in account.
@@ -152,6 +170,30 @@ mod tests {
             .unwrap();
         assert_eq!(main.1, format!("{FILES}/main"));
         assert_eq!(main.2.unwrap()["deleted"], true);
+    }
+
+    #[test]
+    fn only_map_placements_can_refer_to_the_original_file() {
+        let folder = Uuid::new_v4();
+        let mut tree = json!({
+            "revision": 0,
+            "folders": [{"id": folder, "title": "Plan", "parentId": ""}],
+            "placements": [{"id": "main", "parentId": folder}]
+        });
+        let request = |value| MapRequest::Tree(serde_json::from_value(value).unwrap());
+        assert_eq!(
+            request(tree.clone()).parts().unwrap(),
+            (
+                Method::PUT,
+                "/api/v1/mind-maps/tree".into(),
+                Some(tree.clone())
+            )
+        );
+        tree["placements"][0]["id"] = json!("../main");
+        assert!(request(tree.clone()).parts().is_err());
+        tree["folders"][0]["id"] = json!("main");
+        tree["placements"] = json!([]);
+        assert!(request(tree).parts().is_err());
     }
 
     #[test]

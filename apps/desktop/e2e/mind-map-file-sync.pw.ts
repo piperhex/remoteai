@@ -22,24 +22,24 @@ test('a deleted file cannot overwrite local edits until the user chooses which v
   await preferences(page, 14, false);
   await startWeb(page, cloudStorage(cloud));
   const map = await enterLibrary(page, 'web');
-  await map.getByRole('button', { name, exact: true }).click();
+  await page.locator('.mind-map-rows').getByRole('button', { name, exact: true }).click();
   await expect(map.locator('#status')).toHaveText('已同步');
   await editAfterDeletion(page, cloud, '保留的内容');
   await screenshot(page, 'web-file-conflict');
   await map.locator('#back').click();
   await waitForFiles(page);
-  await expect(map.locator('.map-issue')).toContainText('其他设备修改');
+  await expect(page.locator('.mind-map-row small')).toContainText('其他设备修改');
   await screenshot(page, 'web-conflict-list');
-  await map.getByRole('button', { name, exact: true }).click();
+  await page.locator('.mind-map-rows').getByRole('button', { name, exact: true }).click();
   await map.locator('#keep').click();
   await expect.poll(() => cloud.files.get(id)?.document?.topic).toBe('保留的内容');
   await expect(map.locator('#status')).toHaveText('已同步');
   await editAfterDeletion(page, cloud, '决定删除');
   await map.locator('#accept').click();
   await waitForFiles(page);
-  await expect(map.locator('[data-file]')).toHaveCount(0);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(0);
   await enterLibrary(page, 'web');
-  await expect(map.locator('[data-file]')).toHaveCount(0);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(0);
   expect(cloud.list().files).toEqual([]);
 });
 
@@ -56,18 +56,18 @@ test('a deliberately long file name wraps without covering the menu or creating 
     await screenshot(page, 'phone-long-editor');
     await map.locator('#back').click();
     await waitForFiles(page);
-    await expect(map.getByRole('button', { name: file, exact: true })).toBeVisible();
-    const fits = await map.locator('#files').evaluate(grid => grid.scrollWidth === grid.clientWidth);
+    await expect(page.locator('.mind-map-rows').getByRole('button', { name: file, exact: true })).toBeVisible();
+    const fits = await page.locator('.mind-map-rows').evaluate(grid => grid.scrollWidth === grid.clientWidth);
     expect(fits).toBe(true);
-    const target = map.locator('.map-options');
+    const target = page.locator('.map-options');
     await target.focus();
     await screenshot(page, 'phone-long-name');
     await target.press('Enter');
-    await map.locator('#menu [data-action=deleteFile]').click();
-    await expect(map.locator('#modal strong')).toHaveText(file);
+    await page.getByRole('menuitem', { name: '删除导图', exact: true }).click();
+    await expect(page.getByRole('dialog').locator('strong')).toHaveText(file);
     await screenshot(page, 'phone-long-confirm');
     await page.keyboard.press('Escape');
-    await expect(map.locator('[data-file]')).toHaveCount(1);
+    await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
   });
 
 test('Back protects an edit that fails to save as its input loses focus', async ({ page }) => {
@@ -95,19 +95,19 @@ test('Back protects an edit that fails to save as its input loses focus', async 
   await map.locator('#back').click();
   await map.locator('#modal .destructive').click();
   await waitForFiles(page);
-  await map.getByRole('button', { name: '草稿', exact: true }).click();
+  await page.locator('.mind-map-rows').getByRole('button', { name: '草稿', exact: true }).click();
   await expect(map.locator('.me-root .text')).toHaveText('原有内容');
   await expect(map.locator('#status')).toHaveText('已保存到本机');
   await editTitle(page, '恢复后保存');
   await map.locator('#back').click();
   await waitForFiles(page);
   await enterLibrary(page, 'local');
-  await map.getByRole('button', { name: '草稿', exact: true }).click();
+  await page.locator('.mind-map-rows').getByRole('button', { name: '草稿', exact: true }).click();
   await expect(map.locator('.me-root .text')).toHaveText('恢复后保存');
 });
 
 async function verifyPreview(page: Page) {
-  const cover = editor(page).getByRole('button', { name, exact: true }).locator('img');
+  const cover = page.locator('.mind-map-rows').getByRole('button', { name, exact: true }).locator('img');
   await expect(cover).toBeVisible();
   // The five dark branches should form distinct rows with an unclipped margin on each side.
   const bounds = await cover.evaluate(async (image: HTMLImageElement) => {
@@ -159,15 +159,15 @@ if (process.env.MIND_MAP_WEBKIT) test('mobile WebKit adds a sibling and opens bo
     await newFile(phone, '进度');
     await editTitle(phone, '进度表');
     await enterLibrary(phone, 'phone');
-    await expect(map.locator('[data-file]')).toHaveCount(2);
+    await expect(phone.locator('.mind-map-rows [data-file]')).toHaveCount(2);
     await verifyPreview(phone);
     await screenshot(phone, 'webkit-files');
-    await map.getByRole('button', { name, exact: true }).tap();
+    await phone.locator('.mind-map-rows').getByRole('button', { name, exact: true }).tap();
     await expect(branches).toHaveCount(5);
     await expect(branches.nth(1).locator('.text')).toHaveText('手机新增的同级');
     await map.locator('#back').tap();
     await waitForFiles(phone);
-    await map.getByRole('button', { name: '进度', exact: true }).tap();
+    await phone.locator('.mind-map-rows').getByRole('button', { name: '进度', exact: true }).tap();
     await expect(map.locator('.me-root .text')).toHaveText('进度表');
   } finally { await browser.close(); }
 });

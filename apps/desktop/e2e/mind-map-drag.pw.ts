@@ -129,7 +129,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
         await map.locator('#redo').click();
         await expect(map.locator(main).nth(1)).toHaveText('上线复盘');
         await map.locator('#back').click();
-        await map.locator('[data-action=openFile]').first().click();
+        await page.locator('.mind-map-row').first().click();
         await expect(map.locator(main).nth(1)).toHaveText('上线复盘');
         await expect(map.locator(free)).toHaveCount(0);
         expect(errors).toEqual([]);
@@ -296,7 +296,7 @@ test.describe('touch cancellation', () => {
     await drag.end();
     await expect(map.locator(free)).toBeVisible();
     await map.locator('#back').click();
-    await map.locator('[data-action=openFile]').first().click();
+    await page.locator('.mind-map-row').first().click();
     await expect(map.locator('.floating .text')).toHaveText(['上线复盘', '发布说明', '收集反馈']);
     const before = await center(map.locator(free));
     const cancel = await begin(page, map.locator(free), true);

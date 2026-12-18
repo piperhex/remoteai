@@ -9,6 +9,9 @@ On a phone, opening a workbook fills the screen. Tap a ribbon tab to expand its 
 combine related commands into menus. The arrow at the top returns to the workbook list. On Android,
 the first Back gesture may dismiss the keyboard.
 
+Use [nested folders](discover-folders.md) to organize workbooks. The folder menu lets you create
+a workbook or import an .xlsx file into the chosen folder. Moving a workbook keeps its sheets together.
+
 ## Editing and formulas
 
 - Select a cell and type, double-click the cell, or use the formula bar. Enter a cell address in the name box

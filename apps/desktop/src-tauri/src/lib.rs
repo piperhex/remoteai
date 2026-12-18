@@ -544,6 +544,7 @@ pub fn run() {
             cloud::cloud_mailbox,
             cloud::cloud_mind_map,
             cloud::cloud_mind_map_files,
+            cloud::cloud_mind_map_tree,
             cloud::cloud_mind_map_limits,
             cloud::cloud_note_directory,
             cloud::cloud_board_directory,

@@ -16,7 +16,7 @@ async function setup(page: Page, mode: Mode, dark: boolean, catalog: MapCatalog)
 }
 
 function card(page: Page, name: string) {
-  return editor(page).locator('[data-file]').filter({ hasText: name })
+  return page.locator('.mind-map-rows [data-file]').filter({ hasText: name })
     .getByRole('button', { name, exact: true });
 }
 
@@ -25,7 +25,7 @@ async function back(page: Page) {
   await expect(map.locator('#back')).toHaveAccessibleName('返回导图列表');
   await map.locator('#back').click();
   await waitForFiles(page);
-  await expect(map.locator('#back')).toHaveAccessibleName('返回发现');
+  await expect(page.locator('.mind-map-heading button').first()).toHaveAccessibleName('返回发现');
 }
 
 async function siblingBelow(page: Page, label: string, phone: boolean) {
@@ -60,37 +60,36 @@ async function siblingBelow(page: Page, label: string, phone: boolean) {
 }
 
 async function fileMenu(page: Page, label: string, target: Locator) {
-  const map = editor(page);
-  const menu = map.locator('#menu button');
+  const menu = page.locator('.mind-map-menu:visible').getByRole('menuitem');
   await target.click({ button: 'right' });
   await expect(menu).toHaveText(['重命名', '创建副本', '导出为 .rmind', '删除导图']);
   await screenshot(page, label + '-menu');
   await page.keyboard.press('Escape');
-  await pressAndHold(page, target);
+  await expect(menu).toHaveCount(0);
+  await pressAndHold(page, target, menu.first());
   await expect(menu).toHaveText(['重命名', '创建副本', '导出为 .rmind', '删除导图']);
 }
 
 async function rename(page: Page, label: string) {
-  const map = editor(page);
   await fileMenu(page, label, card(page, 'RemoteAI-Progress'));
-  await map.locator('#menu [data-action=rename]').click();
-  await map.locator('#modal input').fill('RemoteAI-Launch');
-  await map.locator('#modal .primary').click();
-  await expect(map.locator('#modal [role=alert]')).toContainText('已有同名导图');
-  await map.locator('#modal input').fill('迭代进度');
-  await map.locator('#modal .primary').click();
+  await page.getByRole('menuitem', { name: '重命名', exact: true }).click();
+  await page.getByRole('dialog').locator('input').fill('RemoteAI-Launch');
+  await expect(page.getByRole('dialog').locator('.ant-btn-primary')).toBeDisabled();
+  await expect(page.getByRole('dialog').locator('[role=alert]')).toContainText('已有同名导图');
+  await page.getByRole('dialog').locator('input').fill('迭代进度');
+  await page.getByRole('dialog').locator('.ant-btn-primary').click();
   await expect(card(page, '迭代进度')).toBeVisible();
-  await expect(map.locator('[data-file]')).toHaveCount(2);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
 }
 
 async function createPair(page: Page, label: string, mode: Mode) {
   const map = editor(page);
-  await expect(map.locator('[data-file]')).toHaveCount(0);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(0);
   await screenshot(page, label + '-empty');
-  await map.locator('#new-file').click();
-  await map.locator('#modal input').fill('RemoteAI-Launch');
+  await page.locator('.mind-map-add').click();
+  await page.getByRole('dialog').locator('input').fill('RemoteAI-Launch');
   await screenshot(page, label + '-create');
-  await map.locator('#modal .primary').click();
+  await page.getByRole('dialog').locator('.ant-btn-primary').click();
   await logicSheet(page);
   await expect(map.locator('#map-name')).toHaveText('RemoteAI-Launch');
   await expect(map.locator('#map-name')).toBeVisible();
@@ -107,7 +106,7 @@ async function createPair(page: Page, label: string, mode: Mode) {
   await map.locator('#templates [data-layout=both]').click();
   await editTitle(page, '进度跟踪');
   await back(page);
-  await expect(map.locator('#files .map-cover img')).toHaveCount(2);
+  await expect(page.locator('.mind-map-rows .map-cover img')).toHaveCount(2);
   await screenshot(page, label + '-files');
 }
 
@@ -121,8 +120,8 @@ async function relaunch(page: Page, label: string, mode: Mode) {
   await expect(map.locator('#undo')).toBeDisabled();
   // End the app session directly from an open editor, without using its Back button.
   await enterLibrary(page, mode);
-  await expect(map.locator('[data-file]')).toHaveCount(2);
-  await expect(map.locator('#files .map-cover img')).toHaveCount(2);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
+  await expect(page.locator('.mind-map-rows .map-cover img')).toHaveCount(2);
   await screenshot(page, label + '-restarted');
   await card(page, '迭代进度').click();
   await expect(map.locator('#sheets button')).toHaveCount(1);
@@ -161,26 +160,26 @@ test('an independent duplicate can be renamed, edited and deleted without touchi
   await editTitle(page, '原始内容');
   await back(page);
   await card(page, '计划').hover();
-  await expect(map.locator('.map-options')).toHaveCSS('pointer-events', 'auto');
-  await map.locator('.map-options').click();
-  await map.locator('#menu [data-action=duplicate]').click();
-  await expect(map.locator('#modal input')).toHaveValue('计划 2');
-  await map.locator('#modal .primary').click();
+  await expect(page.locator('.map-options')).toHaveCSS('pointer-events', 'auto');
+  await page.locator('.map-options').click();
+  await page.getByRole('menuitem', { name: '创建副本', exact: true }).click();
+  await expect(page.getByRole('dialog').locator('input')).toHaveValue('计划 2');
+  await page.getByRole('dialog').locator('.ant-btn-primary').click();
   await expect(map.locator('.me-root .text')).toHaveText('原始内容');
   await editTitle(page, '修改副本');
   await back(page);
   await card(page, '计划 2').click({ button: 'right' });
-  await map.locator('#menu [data-action=deleteFile]').click();
+  await page.getByRole('menuitem', { name: '删除导图', exact: true }).click();
   await screenshot(page, 'web-delete');
-  await map.locator('#modal [data-action=cancel]').click();
-  await expect(map.locator('[data-file]')).toHaveCount(2);
+  await page.getByRole('dialog').locator('.ant-modal-footer button:not(.ant-btn-primary)').click();
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
   await card(page, '计划 2').click({ button: 'right' });
-  await map.locator('#menu [data-action=deleteFile]').click();
-  await map.locator('#modal .destructive').click();
-  await expect(map.locator('[data-file]')).toHaveCount(1);
+  await page.getByRole('menuitem', { name: '删除导图', exact: true }).click();
+  await page.getByRole('dialog').locator('.ant-btn-dangerous').click();
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
   await expect.poll(() => cloud.list().files.length).toBe(1);
   await enterLibrary(page, 'web');
-  await expect(map.locator('[data-file]')).toHaveCount(1);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
   await card(page, '计划').click();
   await expect(map.locator('.me-root .text')).toHaveText('原始内容');
 });

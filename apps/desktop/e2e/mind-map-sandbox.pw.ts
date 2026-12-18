@@ -31,7 +31,7 @@ test('a blocked library or editor can retry without losing an offline map', asyn
   await retry('library');
   await waitForFiles(page);
   const map = editor(page);
-  await expect(map.locator('[data-file]')).toHaveCount(0);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(0);
   await newFile(page, '离线导图');
   await page.context().setOffline(true);
   await editTitle(page, '离线保存的主题');
@@ -40,10 +40,10 @@ test('a blocked library or editor can retry without losing an offline map', asyn
   await open();
   await waitForFiles(page);
   blocked = true;
-  await map.locator('[data-action=openFile]').click();
+  await page.locator('.mind-map-row').click();
   await retry('editor');
   await expect(map.locator('.me-root .text')).toHaveText('离线保存的主题');
   await map.locator('#back').click();
   await waitForFiles(page);
-  await expect(map.locator('[data-file]')).toHaveCount(1);
+  await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
 });
