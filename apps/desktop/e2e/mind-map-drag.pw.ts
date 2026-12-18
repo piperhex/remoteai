@@ -1,4 +1,5 @@
 import { expect, test, webkit, type Locator, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { cloudStorage, editor, enter, importLaunchPlan, preferences, pressAndHold, screenshot, startDesktop,
   startWeb } from './mind-map-support';
 
@@ -128,7 +129,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
         await expect(map.locator(free)).toHaveCount(1);
         await map.locator('#redo').click();
         await expect(map.locator(main).nth(1)).toHaveText('上线复盘');
-        await map.locator('#back').click();
+        await closeLibraryFile(page);
         await page.locator('.mind-map-row').first().click();
         await expect(map.locator(main).nth(1)).toHaveText('上线复盘');
         await expect(map.locator(free)).toHaveCount(0);

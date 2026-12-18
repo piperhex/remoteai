@@ -1,6 +1,8 @@
 import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { type ReplicaEntry, type ReplicaChange } from '../../../shared/replicas/model';
+import type { BoardRecord } from '../../../shared/boards/library';
+import type { NoteRecord } from '../../../shared/notes/model';
 import type { LibraryTree } from '../../../shared/library/tree';
 import { cloudStorage, preferences, startDesktop, startWeb } from './mind-map-support';
 import type { AttachmentBroker } from './lounge-attachments-support';
@@ -41,6 +43,20 @@ export class Directory {
   }
 }
 
+type LocalRecords = { boards: BoardRecord; notes: NoteRecord };
+export function replicaRecords<K extends keyof LocalRecords>(page: Page, kind: K) {
+  return page.evaluate(name => new Promise<LocalRecords[K][]>((resolve, reject) => {
+    const open = indexedDB.open('remoteai-' + name);
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const query = db.transaction('replicas').objectStore('replicas').getAll();
+      query.onerror = () => reject(query.error);
+      query.onsuccess = () => { db.close(); resolve(query.result); };
+    };
+  }), kind);
+}
+
 export interface Options { mode: Mode; cloud: Directory; dark?: boolean; size?: number; peers?: AttachmentBroker }
 export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page: Page, options: Options) {
   const { mode, cloud, dark = false, size = 14, peers } = options;
@@ -60,9 +76,6 @@ export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page:
       return route.fulfill({ json: cloud.put(request.url().split('/').pop()!, request.postDataJSON()) });
     });
   } else {
-    if (peers && kind === 'workbooks' && process.env.WORKBOOK_PRODUCTION === '1') {
-      storage.packetHost = (await import('./replica-crypto')).replicaCrypto();
-    }
     const field = { boards: 'boardDirectory', notes: 'noteDirectory', workbooks: 'workbookDirectory' } as const;
     storage[field[kind]] = raw => {
       if (storage.offline) throw new Error('offline');

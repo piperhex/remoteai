@@ -4,6 +4,7 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 const desktop = 'http://127.0.0.1:1492';
 const web = 'http://127.0.0.1:1493/web/';
 export default defineConfig({
+  tsconfig: '../tsconfig.tests.json',
   testDir: '../e2e',
   testMatch: ['mind-map-*.pw.ts'],
   timeout: 90_000, workers: 1, outputDir: '../../../.codex-tmp/mind-map-tests',

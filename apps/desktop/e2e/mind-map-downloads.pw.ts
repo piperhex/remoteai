@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { expect, test, webkit, type Locator, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { MapCatalog } from './mind-map-catalog';
 import { archiveName, pickMap, topicName, xmindFixture } from './mind-map-archive';
 import { cloudStorage, editor, editTitle, enterLibrary, preferences, screenshot, startDesktop, startWeb,
@@ -265,7 +266,7 @@ test('a failed write leaves no download and retry stores independent library and
   await map.locator('#menu [data-action=saveSheetAs]').click();
   const [sheet] = await Promise.all([page.waitForEvent('download'), map.locator('#modal .primary').click()]);
   await editTitle(page, '独立副本');
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await page.locator('.mind-map-rows [data-file] .mind-map-row').first().click({ button: 'right' });
   const [second] = await Promise.all([page.waitForEvent('download'),

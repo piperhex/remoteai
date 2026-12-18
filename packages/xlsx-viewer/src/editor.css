@@ -12,7 +12,7 @@ main.opening { visibility: hidden; pointer-events: none; }
 .title button { font: inherit; color: inherit; cursor: pointer; border: none; background: transparent;
   min-height: 31px; min-width: 31px; display: flex; gap: 8px; padding: 0 6px; align-items: center;
   justify-content: center; border-radius: 3px; }
-.title button:hover:enabled, .title button[aria-expanded="true"] { background: #ffffff25; }
+.title button:hover:enabled, .title .more[aria-expanded="true"] { background: #ffffff25; }
 .title button:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
 .title button:disabled { opacity: .42; cursor: default; }
 .title svg { width: 16px; height: 16px; flex: none; stroke-width: 1.8; pointer-events: none; }

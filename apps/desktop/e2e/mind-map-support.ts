@@ -39,7 +39,6 @@ interface TestStorage { document: MapTopic | null; revision: number; catalog?: M
   signedOut?: boolean;
   boardDirectory?: (request: unknown) => unknown;
   workbookDirectory?: (request: unknown) => unknown;
-  packetHost?: (command: string, input: unknown) => unknown;
   accountHost?: (command: string, args: unknown) => unknown;
   noteDirectory?: (request: unknown) => unknown;
 }
@@ -66,11 +65,13 @@ export async function startDesktop(page: Page, storage: ReturnType<typeof cloudS
   limits: () => unknown, peers = false) {
   await attachmentSession(page, peers);
   const downloads = await installMapDownloadHost(page);
+  // Packaged desktop builds use Tauri packet commands for every type of peer attachment.
+  const packetHost = peers ? (await import('./replica-crypto')).replicaCrypto() : undefined;
   await page.exposeFunction('mapInvoke', (command: string, args: { request?: MapUpdate; tree?: unknown }) => {
     const accountResult = storage.accountHost?.(command, args);
     if (accountResult !== undefined) return accountResult;
-    if (storage.packetHost && command.startsWith('remote_chat_crypto_')) return storage.packetHost(command, args);
-    if (storage.packetHost && command === 'native_rtc_open') throw new Error('Fixture uses encrypted relay');
+    if (packetHost && command.startsWith('remote_chat_crypto_')) return packetHost(command, args);
+    if (packetHost && command === 'native_rtc_open') throw new Error('Fixture uses encrypted relay');
     if (command === 'get_cloud_auth_state') {
       if (storage.signedOut) return { enabled: true, authenticated: false };
       return { enabled: true, authenticated: true, userId: 'fixture', baseUrl: 'https://map.test' };

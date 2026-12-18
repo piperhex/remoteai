@@ -1,4 +1,5 @@
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import type { LibraryTree } from '../../../shared/library/tree';
 import { editTitle, editor, waitForFiles } from './mind-map-support';
 import { child, createAccount, other, setup, tools, top, visit, type Kind, type LibraryAccount }
@@ -41,9 +42,8 @@ async function checkContent(page: Page, kind: Kind) {
 }
 
 async function back(page: Page, kind: Kind) {
-  if (kind === 'boards') await boards.back(page);
-  if (kind === 'workbooks') await books.back(page);
-  if (kind === 'mind-map') { await editor(page).locator('#back').click(); await waitForFiles(page); }
+  await closeLibraryFile(page);
+  if (kind === 'mind-map') await waitForFiles(page);
   await expect(page.locator('.notes-library')).toBeVisible();
 }
 

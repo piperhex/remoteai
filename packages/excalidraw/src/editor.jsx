@@ -10,6 +10,7 @@ const options = {
 let initialData;
 let previous;
 let lastScene;
+let editor;
 
 function send(message) {
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify(message));
@@ -28,8 +29,26 @@ function change(elements, state, files) {
   if (visible.some(element => element.type === 'image' && !files[element.fileId])) return;
   const scene = serializeAsJSON(visible, state, files, 'local');
   if (!first && lastScene !== scene) send({ type: 'input', scene });
-  if (first) send({ type: 'loaded' });
+  if (first) {
+    if (window.parent !== window) observeViewport(editor);
+    send({ type: 'loaded' });
+  }
   lastScene = scene;
+}
+
+// Observe after Excalidraw has measured its toolbar breakpoints. A window resize fires too early.
+function observeViewport(api) {
+  let width = host.clientWidth;
+  new ResizeObserver(() => {
+    const next = host.clientWidth;
+    if (!next) return;
+    const offset = width ? (next - width) / 2 : 0;
+    width = next;
+    if (!offset) return api.refresh();
+    // Keep the same scene point centered while the file list opens or closes.
+    const { scrollX, zoom } = api.getAppState();
+    api.updateScene({ appState: { scrollX: scrollX + offset / zoom.value } });
+  }).observe(host);
 }
 
 function render(settings) {
@@ -43,6 +62,7 @@ function render(settings) {
   host.setAttribute('aria-label', settings.label);
   document.documentElement.lang = settings.locale;
   root.render(<Excalidraw langCode={settings.locale} theme={settings.dark ? 'dark' : 'light'}
+    excalidrawAPI={api => { editor = api; }}
     initialData={initialData} onChange={change} UIOptions={options} aiEnabled={false}
     validateEmbeddable={false} onLinkOpen={(_, event) => event.preventDefault()}>
     <MainMenu>

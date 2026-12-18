@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { buildSync } from 'esbuild';
@@ -65,7 +66,11 @@ export async function fixture({ width = 1370, height = 754, phone = false, sourc
 }
 
 // Use the production message mapper and public catalogs, including the offline fallback policy.
+// Ask Node for the public entry points. esbuild cannot traverse some Windows workspace junctions.
+const languagePackage = createRequire(file('../../i18n/package.json'));
+const entries = ['@remoteai/i18n', '@remoteai/i18n/client'];
 const hostModule = buildSync({
+  alias: Object.fromEntries(entries.map(name => [name, languagePackage.resolve(name)])),
   stdin: { contents: 'export * from "./document"; export * from "./editorMessages";',
     resolveDir: fileURLToPath(file('../../../shared/workbooks/')) },
   write: false, bundle: true, format: 'esm', minify: true,

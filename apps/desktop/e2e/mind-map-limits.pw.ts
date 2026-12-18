@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { cloudStorage, enter, limitCaptures as output, logicSheet, openFirstMap,
   preferences, startDesktop, startWeb } from './mind-map-support';
 
@@ -64,7 +65,7 @@ for (const mode of ['local', 'web', 'phone'] as const) {
         const shot = (state: string) => page.screenshot({ path: output + label + '-' + state + '.png',
           animations: 'disabled' });
         await shot('limited');
-        await map.locator('#back').click();
+        await closeLibraryFile(page);
         await openFirstMap(page);
         await expect(map.locator('#status')).toHaveText('已同步');
         await expect(map.locator('#sheets button')).toHaveCount(2);

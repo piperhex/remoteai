@@ -5,6 +5,7 @@ const desktop = 'http://127.0.0.1:15482';
 const web = 'http://127.0.0.1:15483/web/';
 export default defineConfig({
   testDir: '../e2e',
+  tsconfig: '../tsconfig.tests.json',
   testMatch: ['boards-*.pw.ts'],
   timeout: 120_000, workers: 1, outputDir: '../../../.codex-tmp/boards-tests',
   use: { baseURL: desktop, launchOptions: testBrowserLaunchOptions(), locale: 'zh-CN',

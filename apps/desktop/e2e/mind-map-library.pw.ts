@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { MapCatalog } from './mind-map-catalog';
 import { cloudStorage, editor, editTitle, enterLibrary, mapEntry, newFile, preferences, screenshot,
   startDesktop, startWeb, waitForFiles } from './mind-map-support';
@@ -14,11 +15,11 @@ async function open(page: Page, name: string) {
 }
 
 async function back(page: Page) {
-  await editor(page).locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
 }
 
-test('opening Discover again in the same session resumes the file until Back is used', async ({ page }) => {
+test('opening Discover again in the same session resumes the file until the file is closed', async ({ page }) => {
   await preferences(page, 14, false);
   const map = await enterLibrary(page, 'local');
   await newFile(page, 'Work');

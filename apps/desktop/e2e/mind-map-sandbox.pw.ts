@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { editor, editTitle, mapEntry, newFile, preferences, waitForFiles } from './mind-map-support';
 
 test('a blocked library or editor can retry without losing an offline map', async ({ page }, info) => {
   await preferences(page, 18, true);
   let blocked = true;
-  await page.route('**/runtime.js*', route => {
+  await page.route(/\/runtime(?:-[\w-]+)?\.js(?:\?.*)?$/, route => {
     if (blocked && route.request().frame().parentFrame()) return route.abort();
     return route.continue();
   });
@@ -43,7 +44,12 @@ test('a blocked library or editor can retry without losing an offline map', asyn
   await page.locator('.mind-map-row').click();
   await retry('editor');
   await expect(map.locator('.me-root .text')).toHaveText('离线保存的主题');
-  await map.locator('#back').click();
+  await expect(map.getByRole('button', { name: '收起文件列表' })).toBeVisible();
+  await page.evaluate(() => window.dispatchEvent(new MessageEvent('message', {
+    data: { type: 'toggleFileSidebar' }, source: window, origin: 'null',
+  })));
+  await expect(page.locator('.mind-map-library')).toBeVisible();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(1);
 });

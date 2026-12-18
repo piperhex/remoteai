@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
+import { back, capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
 
 for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
   test.describe(mode, () => {
@@ -43,7 +43,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       } else await page.locator('.workbook-add').click();
       await ready(page, '工作簿1');
       await expect(formula(page)).toHaveValue('');
-      await editor.getByRole('button', { name: '返回工作簿列表' }).click();
+      await back(page);
       await expect(row(page)).toHaveCount(2);
       await capture(page, label + '-list');
       await page.getByRole('searchbox').fill('预算');

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
+import { back, capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
 
 test('creates a first file offline after the list loads and reopens it while still offline', async ({ page }) => {
   await start(page, 'web');
@@ -9,7 +9,7 @@ test('creates a first file offline after the list loads and reopens it while sti
   await page.locator('.workbook-add').click();
   await ready(page, '工作簿1');
   await formula(page).fill('=AVERAGE(20,40)');
-  await frame(page).locator('.title button').first().click();
+  await back(page);
   await row(page).first().click();
   await ready(page, '工作簿1');
   await select(page, 'A1');
@@ -53,7 +53,7 @@ test('simultaneous windows save separate copies without losing either edit', asy
   await page.locator('.workbook-add').click();
   await ready(page, '工作簿1');
   await edit(page, 'A1', '12');
-  await frame(page).locator('.title button').first().click();
+  await back(page);
   await row(page).first().click();
   await ready(page, '工作簿1');
   const second = await context.newPage();
@@ -62,7 +62,7 @@ test('simultaneous windows save separate copies without losing either edit', asy
   await row(second).first().click();
   await ready(second, '工作簿1');
   await edit(page, 'A1', '100');
-  await frame(page).locator('.title button').first().click();
+  await back(page);
   await expect(page.locator('.workbook-editor')).toBeHidden();
   await edit(second, 'A1', '200');
   await ready(second, '工作簿1（副本）');

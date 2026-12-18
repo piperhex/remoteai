@@ -1,17 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
-import { book, capture, edit, formula, frame, ready, row, select, start, visit, type Mode } from './workbooks-support';
-
-type Sheet = { rows: Map<number, Map<number, { value: unknown; formula?: string; styleId?: number }>> };
-type Editor = HTMLElement & { workbook: { sheets: Sheet[] }; activeSheet: number };
-
-async function cells(page: Page, refs: string[]) {
-  return book(page).evaluate((element, refs) => {
-    const editor = element as Editor;
-    const sheet = editor.workbook.sheets[editor.activeSheet];
-    return refs.map(address => sheet.rows.get(Number(address.slice(1)) - 1)?.get(address.charCodeAt(0) - 65)?.value);
-  }, refs);
-}
+import { back, capture, cells, edit, formula, frame, ready, row, select, start, visit, type Mode }
+  from './workbooks-support';
 
 async function exportFile(page: Page) {
   const saved = page.waitForEvent('download', { timeout: 15000 });
@@ -73,14 +63,13 @@ async function prepareWorkbook(page: Page, mode: Mode) {
 
 async function roundTrip(page: Page, mode: Mode) {
   await prepareWorkbook(page, mode);
-  const editor = frame(page);
   const label = mode === 'phone' ? mode : mode + '-wide';
   await page.context().setOffline(true);
   await edit(page, 'A1', '65');
   await verifyFunctions(page, 65);
   await select(page, 'D4');
   await capture(page, label + '-formulas');
-  await editor.locator('.title button').first().click();
+  await back(page);
   await row(page).first().click();
   await ready(page, '工作簿1');
   await verifyFunctions(page, 65);
@@ -89,7 +78,7 @@ async function roundTrip(page: Page, mode: Mode) {
   expect(file.suggestedFilename()).toEqual('工作簿1.xlsx');
   const filename = test.info().outputPath('导出.xlsx');
   await file.saveAs(filename);
-  await editor.locator('.title button').first().click();
+  await back(page);
   await row(page).first().click();
   await ready(page, '工作簿1');
   await verifyFunctions(page, 65);
@@ -103,7 +92,7 @@ async function roundTrip(page: Page, mode: Mode) {
   await select(page, 'D10');
   await expect(formula(page)).toHaveValue(/汇总.*\$A\$1/);
   await capture(page, label + '-reopened');
-  await editor.locator('.title button').first().click();
+  await back(page);
   await expect(row(page)).toHaveCount(2);
 }
 

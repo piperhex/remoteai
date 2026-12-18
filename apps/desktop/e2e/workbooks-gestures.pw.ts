@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { book, capture, captureDialog, edit, formula, frame, ready, row, select, start, visit }
+import { back, book, capture, captureDialog, edit, formula, frame, ready, row, select, start, visit }
   from './workbooks-support';
 
 type Point = { x: number; y: number };
@@ -146,7 +146,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await edit(page, 'A1', '=AVERAGE(10,20,30)');
       await select(page, 'A1');
       await capture(page, mode + '-dark-19-narrow');
-      await frame(page).locator('.title button').first().click();
+      await back(page);
       const file = row(page).first();
       await expect(file).toBeVisible();
       if (touch) await hold(page, file);

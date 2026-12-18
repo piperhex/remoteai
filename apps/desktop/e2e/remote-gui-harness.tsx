@@ -58,7 +58,7 @@ function Harness() {
       <div className={`${styles.page} local-workspace`}><aside className={styles.sidebar}>
         <h3>本机会话</h3><div style={{ flex: 1 }} />
         <ProxyAccountPicker active={!device} privacyMode={false} computers={computers}
-          accounts={[{ ...DEMO_ACCOUNTS[0], active: true }]} providers={[]} aggregateApis={[]} proxyRunning
+          accounts={[{ ...DEMO_ACCOUNTS[0], active: true }]} providers={[]} aggregateApis={[]}
           busy={false} loading={false} onSwitchAccount={async () => true} onSwitchProvider={async () => true} />
       </aside><div className={styles.workspace} style={{ flex: 1 }}>
         <div className={styles.composerWrap} style={{ marginTop: 'auto' }}>

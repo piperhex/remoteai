@@ -1,9 +1,10 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SpreadsheetEditor, type XlsxEditorElement, type FileCommandDetail } from '@christophervr/xlsx-react-viewer';
-import type { EditorCommand, EditorPreferences, WorkbookAction } from '../../../shared/workbooks/protocol';
+import type { FileSidebarState } from '../../../shared/library/FileSidebarButton';
+import type { EditorPreferences, WorkbookAction } from '../../../shared/workbooks/protocol';
 import { WorkbookSession } from './session';
-import { connect, send } from './channel';
+import { connect, send, type FrameCommand } from './channel';
 import { applyChrome, fitRibbon } from './frame';
 import { Title } from './title';
 import css from './editor.css?raw';
@@ -21,6 +22,7 @@ const actions: Partial<Record<FileCommandDetail['command'], WorkbookAction>> = {
 
 function Editor() {
   const [editor, setEditor] = useState<XlsxEditorElement>();
+  const [sidebar, setSidebar] = useState<FileSidebarState>();
   const [settings, configure] = useState<EditorPreferences>();
   const [name, rename] = useState('');
   const [menu, showMenu] = useState<false | 'file' | 'more'>(false);
@@ -34,7 +36,8 @@ function Editor() {
 
   useLayoutEffect(() => {
     if (!editor) return;
-    function receive(message: EditorCommand) {
+    function receive(message: FrameCommand) {
+      if (message.type === 'fileSidebar') return setSidebar(message.sidebar);
       if (message.type === 'settings') return configure(message.settings);
       if (message.type === 'close') {
         session.current?.destroy();
@@ -74,7 +77,7 @@ function Editor() {
   }, [editor, settings?.mobile]);
 
   return <>
-    {editor && settings && <Title {...{ editor, settings, menu, showMenu, run, name }} />}
+    {editor && settings && <Title {...{ editor, settings, menu, showMenu, run, name, sidebar }} />}
     <main className={loading ? 'opening' : ''}>
       <SpreadsheetEditor className="book" onReady={setEditor} locale={settings?.locale}
         theme={settings?.dark ? 'dark' : 'light'} themeColors={settings?.dark ? dark : light}

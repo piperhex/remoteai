@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { book, capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
+import { back, book, capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
 
 async function insertSum(page: Page, screenshot?: string) {
   const editor = frame(page);
@@ -41,7 +41,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await dialog.getByRole('button', { name: '取消' }).click();
       await expect(dialog).toHaveCount(0);
       await expect(field).toHaveValue('=SUM(2,8)');
-      await editor.locator('.title button').first().click();
+      await back(page);
       await row(page).first().click();
       await ready(page, '工作簿1');
       await select(page, 'A1');

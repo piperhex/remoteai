@@ -2,11 +2,14 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, Download, Ellipsis, FileSpreadsheet, FolderOpen, Pencil, Plus, Redo2, Save, Trash2, Undo2 }
   from 'lucide-react';
 import type { XlsxEditorElement } from '@christophervr/xlsx-react-viewer';
+import { FileSidebarButton, type FileSidebarState } from '../../../shared/library/FileSidebarButton';
+import { send } from './channel';
 import type { EditorPreferences, WorkbookAction } from '../../../shared/workbooks/protocol';
 
 interface TitleProps {
   editor: XlsxEditorElement;
   settings: EditorPreferences;
+  sidebar?: FileSidebarState;
   name: string;
   menu: false | 'file' | 'more';
   showMenu(open: false | 'file' | 'more'): void;
@@ -37,7 +40,7 @@ function useToolbar(editor: XlsxEditorElement) {
   return toolbar;
 }
 
-export function Title({ editor, settings, name, menu, showMenu, run }: TitleProps) {
+export function Title({ editor, settings, name, menu, showMenu, run, sidebar }: TitleProps) {
   const { canUndo, canRedo, dirty } = useToolbar(editor);
   const { labels } = settings;
   const popup = useRef<HTMLDivElement>(null);
@@ -59,7 +62,9 @@ export function Title({ editor, settings, name, menu, showMenu, run }: TitleProp
   }, [menu, showMenu, editor]);
   return <header className="title">
     <div>
-      <button title={labels.back} aria-label={labels.back} onClick={() => run('back')}><ArrowLeft /></button>
+      <FileSidebarButton backLabel={labels.back} onBack={() => run('back')}
+        sidebar={!settings.mobile && sidebar ? { ...sidebar, toggle: () => send({ type: 'toggleFileSidebar' }) }
+          : undefined} />
       <button title={labels.save} aria-label={labels.save} onClick={() => run('save')}><Save /></button>
       <button title={labels.undo} aria-label={labels.undo} disabled={!canUndo}
         onClick={() => { editor.undo(); editor.focusGrid(); }}><Undo2 /></button>

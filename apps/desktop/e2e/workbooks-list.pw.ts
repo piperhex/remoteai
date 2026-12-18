@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { capture, edit, formula, frame, ready, row, select, start, visit } from './workbooks-support';
+import { back, capture, edit, formula, ready, row, select, start, visit } from './workbooks-support';
 
 async function populate(page: Page) {
   await page.evaluate(async () => {
@@ -75,7 +75,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
         await page.locator('.workbook-add').click();
         await ready(page, '工作簿1');
         await edit(page, 'A1', '用于验证');
-        await frame(page).locator('.title button').first().click();
+        await back(page);
         const rows = page.locator('.workbook-rows');
         await expect(row(page)).toHaveCount(1);
         expect(await rows.evaluate(node => node.scrollHeight <= node.clientHeight)).toBe(true);

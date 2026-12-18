@@ -2,8 +2,9 @@
 
 Open **Discover → Drawing boards** (发现 → 画板) and choose **New board**. Give the board
 a name, then draw, add text or insert images on the infinite canvas. Edits save automatically.
-The back arrow returns to the list, where you can search by name. On desktop, right-click
-or long-press the Discover entry to pin it to the sidebar.
+In a wide window, the button at the top left of the canvas shows or hides the board list. On a
+phone, tap the back arrow to search the list by name. On desktop, right-click or long-press the
+Discover entry to pin it to the sidebar.
 
 [Organize boards in folders](discover-folders.md) from the list beside the canvas. Moving a board
 keeps its drawing and revision intact.

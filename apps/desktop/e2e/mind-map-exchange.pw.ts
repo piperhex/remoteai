@@ -1,5 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { expect, test, webkit, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { MapCatalog } from './mind-map-catalog';
 import { archive, archiveName, browserDrop, desktopDrop, installDesktopDrop, pickMap, topicName,
   xmindFixture, type Archive } from './mind-map-archive';
@@ -75,14 +76,14 @@ async function exercise(page: Page, mode: Mode, dark: boolean, prefix = '') {
   await map.locator('.me-main .me-tpc').first().click();
   await attachImage(page);
   const file = await exportMap(page, label);
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await pickMap(page, file);
   await verifyMap(page, archiveName + ' 2');
   await expect(map.locator('.me-tpc img')).toBeVisible();
   await screenshot(page, label + '-opened');
   await append(page, file, label);
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
   await page.locator('.map-options').first().click();
@@ -137,11 +138,11 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     await expect(map.locator('.me-tpc img')).toBeVisible();
     await drop(source, '#canvas', mode + '-drag-xmind');
     await verifyMap(page, archiveName + ' 3');
-    await map.locator('#back').click();
+    await closeLibraryFile(page);
     await waitForFiles(page);
     await drop(file, '#files', mode + '-drag-rmind');
     await verifyMap(page, archiveName + ' 4');
-    await map.locator('#back').click();
+    await closeLibraryFile(page);
     await waitForFiles(page);
     await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(4);
     await page.locator('.mind-map-rows').getByRole('button', { name: archiveName, exact: true }).click();
@@ -226,7 +227,7 @@ test('opens legacy XML Xmind and rejects damaged and unsupported files without l
     await expect(map.locator('.me-main .icons').first()).toContainText('✎');
     await screenshot(page, 'local-legacy-xmind');
     await writeFile(captures + 'legacy.xmind', legacy.buffer);
-    await map.locator('#back').click();
+    await closeLibraryFile(page);
     await waitForFiles(page);
     await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
   });

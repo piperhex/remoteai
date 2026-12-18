@@ -5,9 +5,11 @@ from the Markdown. The title is visible in the account directory, so avoid inclu
 in it. An empty title receives a localized placeholder. Search covers titles and locally available text.
 
 Switching tabs keeps the editor open with its selection and scroll position. When you reopen Notes,
-the app restores the last note for that account if a local copy is still available. Use **Back to notes**
-to start at the list next time. The editor mode applies to all notes on this device. These preferences
-stay local and switching modes does not create a new revision.
+the app restores the last note for that account if a local copy is still available. The button at
+the top left of the editor shows or hides the list in a wide window. To start at the list next time,
+choose **Close file** from the selected note's menu or use **Back to notes** on a phone. The editor
+mode applies to all notes on this device. These preferences stay local and switching modes does
+not create a new revision.
 
 See [Organizing files in Discover](discover-folders.md) for nested folders, dragging and search.
 

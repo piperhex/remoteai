@@ -1,12 +1,11 @@
 import { expect, type Page } from '@playwright/test';
 import { enterDiscovery } from './mind-map-support';
-import { startLibrary, type Mode, type Options } from './replica-support';
-import type { BoardRecord } from '../../../shared/boards/library';
+import { replicaRecords, startLibrary, type Mode, type Options } from './replica-support';
 
 export const title = (page: Page) => page.locator('.boards-name');
 export const rows = (page: Page) => page.locator('.boards-row');
 export const editor = (page: Page) => page.frameLocator('.boards-editor');
-export const back = (page: Page) => page.getByRole('button', { name: '返回画板列表' }).click();
+export { closeLibraryFile as back } from './library-navigation';
 export const sync = (page: Page) => page.getByRole('button', { name: '同步画板列表' }).click();
 export const entry = (page: Page) => page.getByRole('button', { name: '画板', exact: true });
 export const start = (page: Page, options: Options) => startLibrary('boards', page, options);
@@ -54,18 +53,7 @@ export async function draw(page: Page, tool = 'rectangle', offset = 0) {
   await page.mouse.up();
 }
 
-export async function records(page: Page): Promise<BoardRecord[]> {
-  return page.evaluate(() => new Promise<BoardRecord[]>((resolve, reject) => {
-    const open = indexedDB.open('remoteai-boards');
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const query = db.transaction('replicas').objectStore('replicas').getAll();
-      query.onerror = () => reject(query.error);
-      query.onsuccess = () => { db.close(); resolve(query.result); };
-    };
-  }));
-}
+export const records = (page: Page) => replicaRecords(page, 'boards');
 
 export async function elements(page: Page, name = canvasName) {
   for (const row of await records(page)) {

@@ -10,7 +10,7 @@ export const body = (page: Page) => frame(page).locator('.vditor-ir [contentedit
 export const rows = (page: Page) => page.locator('.notes-row');
 export const title = (page: Page) => page.locator('.notes-name');
 export const sync = (page: Page) => page.getByRole('button', { name: '同步笔记' }).last().click();
-export const back = (page: Page) => page.getByRole('button', { name: '返回笔记列表' }).click();
+export { closeLibraryFile as back } from './library-navigation';
 export const marker = '旅行手记';
 export const name = '周末出行计划';
 export const plan = '明早九点从南门出发，带上相机和雨伞。';

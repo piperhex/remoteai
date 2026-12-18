@@ -1,4 +1,5 @@
 import { expect, test, webkit, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { MapCatalog } from './mind-map-catalog';
 import { cloudStorage, editor, editTitle, enterLibrary, newFile, preferences, screenshot, startWeb,
   waitForFiles } from './mind-map-support';
@@ -26,7 +27,7 @@ test('a deleted file cannot overwrite local edits until the user chooses which v
   await expect(map.locator('#status')).toHaveText('已同步');
   await editAfterDeletion(page, cloud, '保留的内容');
   await screenshot(page, 'web-file-conflict');
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await expect(page.locator('.mind-map-row small')).toContainText('其他设备修改');
   await screenshot(page, 'web-conflict-list');
@@ -86,20 +87,29 @@ test('Back protects an edit that fails to save as its input loses focus', async 
   await editTitle(page, '原有内容');
   await map.locator('#edit').click();
   await map.locator('#input-box').fill('未写入的内容');
-  // An Android hardware Back action clicks the toolbar button while the input still has focus.
-  await map.locator('#back').evaluate((button: HTMLButtonElement) => button.click());
+  // Exercise hardware Back with the inline editor still focused, independently of the toolbar layout.
+  await map.locator('#input-box').evaluate(() => {
+    if (!('renderMindMap' in window) || typeof window.renderMindMap !== 'function') throw new Error('Missing host');
+    window.renderMindMap({ type: 'hardwareBack' });
+  });
   await expect(map.locator('#modal')).toContainText('还有修改未保存');
   await screenshot(page, 'local-unsaved');
   await map.locator('#modal [data-action=cancel]').click();
+  await map.getByRole('button', { name: '收起文件列表' }).click();
+  await expect(page.locator('.mind-map-library')).toBeHidden();
+  await expect(map.locator('#modal')).toBeHidden();
   await expect(map.locator('.me-root .text')).toHaveText('未写入的内容');
-  await map.locator('#back').click();
+  await map.getByRole('button', { name: '展开文件列表' }).click();
+  await expect(page.locator('.mind-map-library')).toBeVisible();
+  await expect(map.locator('.me-root .text')).toHaveText('未写入的内容');
+  await closeLibraryFile(page);
   await map.locator('#modal .destructive').click();
   await waitForFiles(page);
   await page.locator('.mind-map-rows').getByRole('button', { name: '草稿', exact: true }).click();
   await expect(map.locator('.me-root .text')).toHaveText('原有内容');
   await expect(map.locator('#status')).toHaveText('已保存到本机');
   await editTitle(page, '恢复后保存');
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await enterLibrary(page, 'local');
   await page.locator('.mind-map-rows').getByRole('button', { name: '草稿', exact: true }).click();

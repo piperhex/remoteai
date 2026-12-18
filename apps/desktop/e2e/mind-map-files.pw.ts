@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { MapCatalog } from './mind-map-catalog';
 import { attachImage } from './mind-map-images';
 import { cloudStorage, editor, editTitle, enterLibrary, logicSheet, newFile, preferences, pressAndHold,
@@ -21,9 +22,7 @@ function card(page: Page, name: string) {
 }
 
 async function back(page: Page) {
-  const map = editor(page);
-  await expect(map.locator('#back')).toHaveAccessibleName('返回导图列表');
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await expect(page.locator('.mind-map-heading button').first()).toHaveAccessibleName('返回发现');
 }

@@ -1,8 +1,22 @@
 import { expect, type Page } from '@playwright/test';
+import { closeLibraryFile } from './library-navigation';
 import { dragCenter } from './mind-map-pan';
 import { verifyImage } from './mind-map-images';
 import { captures, editTitle, editor, limitCaptures, logicSheet, mapEntry, newFile, openFirstMap, pressAndHold,
   screenshot, verifyDirection, waitForFiles } from './mind-map-support';
+
+async function verifyRemoteSidebar(page: Page, label: string) {
+  const map = editor(page);
+  const files = page.locator('.mind-map-library');
+  await map.getByRole('button', { name: '收起文件列表' }).click();
+  await expect(files).toBeHidden();
+  await expect(map.locator('.me-root .text')).toHaveText('远程协作');
+  await screenshot(page, label + '-collapsed');
+  await map.getByRole('button', { name: '展开文件列表' }).click();
+  await expect(files.locator('.mind-map-row[aria-current=true]')).toBeVisible();
+  await expect(map.locator('#status')).toHaveText('已同步');
+  await screenshot(page, label + '-sidebar-restored');
+}
 
 async function verifyRemoteSheetActions(page: Page, label: string) {
   const map = editor(page);
@@ -31,13 +45,13 @@ async function verifyRemoteFiles(page: Page, label: string) {
   await map.locator('#input-box').fill('远程新增的同级');
   await page.keyboard.press('Enter');
   await expect(topics.nth(1).locator('.text')).toHaveText('远程新增的同级');
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await newFile(page, '远程测试');
   await expect(map.locator('#undo')).toBeDisabled();
   await expect(map.locator('.me-tpc')).toHaveCount(1);
   await map.locator('#templates [data-layout=down]').click();
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await expect(page.locator('.mind-map-rows [data-file]')).toHaveCount(2);
   await expect(page.locator('.mind-map-rows .map-cover img')).toHaveCount(2);
@@ -67,6 +81,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await dragCenter(page, label);
   await map.locator('#fit').click();
   await editTitle(page, '远程协作');
+  await verifyRemoteSidebar(page, label);
   await map.locator('.rhs .me-tpc').first().click({ button: 'right' });
   await expect(map.locator('#menu [data-action=grouping]')).toBeVisible();
   const items = map.locator('#menu button');
@@ -92,7 +107,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await verifyRemoteSheetActions(page, label);
   await verifyImage(page, label, false);
   expect(await reads()).toBe(1);
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await expect(page.locator('.mind-map-rows')).toBeVisible();
   await screenshot(page, label + '-files');
   await page.locator('.mind-map-heading button').first().click();
@@ -114,7 +129,7 @@ export async function checkRemoteMindMap(page: Page, dark: boolean) {
   await screenshot(page, label + '-restored');
   await page.screenshot({ path: limitCaptures + label + '.png', animations: 'disabled' });
   await verifyRemoteFiles(page, label);
-  await map.locator('#back').click();
+  await closeLibraryFile(page);
   await waitForFiles(page);
   await page.locator('.mind-map-heading button').first().click();
   await discover.click();

@@ -8,6 +8,17 @@ export const formula = (page: Page) => frame(page).locator('.xfb .xg-field-input
 export const row = (page: Page) => page.locator('.workbook-row');
 export const book = (page: Page) => frame(page).locator('xlsx-editor');
 
+type Sheet = { rows: Map<number, Map<number, { value: unknown; formula?: string; styleId?: number }>> };
+type Editor = HTMLElement & { workbook: { sheets: Sheet[] }; activeSheet: number };
+
+export async function cells(page: Page, refs: string[]) {
+  return book(page).evaluate((element, refs) => {
+    const editor = element as Editor;
+    const sheet = editor.workbook.sheets[editor.activeSheet];
+    return refs.map(address => sheet.rows.get(Number(address.slice(1)) - 1)?.get(address.charCodeAt(0) - 65)?.value);
+  }, refs);
+}
+
 export async function capture(page: Page, name: string) {
   await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
   const folder = process.env.WORKBOOK_SCREENSHOTS || '../../.codex-tmp/workbooks/screenshots';
@@ -29,7 +40,7 @@ export async function start(page: Page, mode: Mode, options: Partial<Omit<Option
 }
 
 export const sync = (page: Page) => page.getByRole('button', { name: '同步工作簿列表' }).click();
-export const back = (page: Page) => frame(page).locator('.title button').first().click();
+export { closeLibraryFile as back } from './library-navigation';
 
 export async function visit(page: Page, mode: Mode, name?: string) {
   if (mode === 'phone' || mode === 'web') {

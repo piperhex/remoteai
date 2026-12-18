@@ -28,6 +28,30 @@ test('loads the local script under the desktop CSP and switches languages withou
   assert.deepEqual(errors, []);
 });
 
+test('the file list toggle keeps an uncommitted formula and restores Back in single-pane mode', async t => {
+  const { browser, page, frame, errors } = await fixture({ source, desktop: true });
+  t.after(() => browser.close());
+  const button = frame.locator('.title button').first();
+  const back = await button.getAttribute('aria-label');
+  const change = sidebar => page.evaluate(sidebar => window.send({ type: 'fileSidebar', sidebar }), sidebar);
+  await change({ expanded: true, label: 'Collapse file list' });
+  await frame.locator('.title button[aria-expanded=true]:first-child').waitFor({ timeout: 2000 });
+  const formula = frame.locator('.xfb .xg-field-input');
+  await formula.fill('=SUM(6,');
+  await button.click();
+  await page.waitForFunction(() => window.messages.some(event => event.type === 'toggleFileSidebar'));
+  await change({ expanded: false, label: 'Expand file list' });
+  await frame.locator('.title button[aria-label="Expand file list"]').waitFor({ timeout: 2000 });
+  assert.equal(await button.getAttribute('aria-expanded'), 'false');
+  assert.equal(await formula.inputValue(), '=SUM(6,');
+  assert.equal(await formula.evaluate(input => input.matches(':focus')), true);
+  assert.equal(await page.evaluate(() => window.messages.some(event => event.action === 'back')), false);
+  await change(undefined);
+  await frame.getByRole('button', { name: back, exact: true }).waitFor({ timeout: 2000 });
+  assert.equal(await button.getAttribute('aria-expanded'), null);
+  assert.deepEqual(errors, []);
+});
+
 for (const [width, height] of [[1550, 780], [850, 650], [390, 780]]) {
   test(`offline editor at ${width}px`, async t => {
     const { browser, page, frame, errors } = await fixture({ width, height, phone: width < 500, source });

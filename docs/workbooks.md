@@ -5,6 +5,7 @@ or **Import .xlsx** to start. Search matches workbook names. Click the workbook 
 to rename it. Right-click or touch and hold a list item to rename, import, export or delete a file.
 Deleting a workbook requires confirmation. An exported file is independent of the editable copy.
 
+In a wide window, use the button beside **Save** to hide or show the workbook list while editing.
 On a phone, opening a workbook fills the screen. Tap a ribbon tab to expand its tools. Narrow windows
 combine related commands into menus. The arrow at the top returns to the workbook list. On Android,
 the first Back gesture may dismiss the keyboard.

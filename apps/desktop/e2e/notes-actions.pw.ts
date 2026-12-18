@@ -1,4 +1,5 @@
 import { devices, expect, test, webkit, type Page } from '@playwright/test';
+import { replicaRecords } from './replica-support';
 import { cloudStorage, preferences, startDesktop } from './mind-map-support';
 import {
   back, body, capture, create, Directory, longPressNote, marker, name, rows, startNotes, sync, title, visit,
@@ -143,6 +144,7 @@ test('signed-out desktop can name an untitled note and remove it with a local wa
   await page.keyboard.insertText(renamed);
   await input(page).press('Enter');
   await expect(title(page)).toHaveValue(renamed);
+  await expect(page.locator('.notes-status')).toHaveText('已保存到本机');
   await visit(page, 'local');
   await expect(title(page)).toHaveValue(renamed);
   await expect(body(page)).toContainText(marker);
@@ -153,6 +155,8 @@ test('signed-out desktop can name an untitled note and remove it with a local wa
   await capture(page, 'local-offline-delete');
   await dialog(page).getByRole('button', { name: '删除笔记' }).click();
   await expect(rows(page)).toHaveCount(0);
+  // The row is removed optimistically. Wait for the local transaction before forcing a reload.
+  await expect.poll(() => replicaRecords(page, 'notes')).toMatchObject([{ draft: { deleted: true } }]);
   await visit(page, 'local');
   await expect(rows(page)).toHaveCount(0);
 });

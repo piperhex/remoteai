@@ -1,5 +1,7 @@
+import type { FileSidebarState } from '../../../shared/library/FileSidebarButton';
 import type { EditorCommand, EditorEvent } from '../../../shared/workbooks/protocol';
 
+export type FrameCommand = EditorCommand | { type: 'fileSidebar'; sidebar?: FileSidebarState };
 type Transport = { postMessage(message: string): void };
 type HostWindow = Window & { ReactNativeWebView?: Transport; receiveWorkbook?: (message: EditorCommand) => void };
 const host = window as HostWindow;
@@ -11,14 +13,14 @@ function encode(bytes: Uint8Array) {
   return btoa(raw);
 }
 
-export function send(event: EditorEvent) {
+export function send(event: EditorEvent | { type: 'toggleFileSidebar' }) {
   if (!host.ReactNativeWebView) return parent.postMessage(event, '*');
   const bytes = event.type === 'snapshot' && event.bytes;
   host.ReactNativeWebView.postMessage(JSON.stringify(bytes ? { ...event, bytes: encode(bytes) } : event));
 }
 
-export function connect(receive: (message: EditorCommand) => void) {
-  const browser = (event: MessageEvent<EditorCommand>) => {
+export function connect(receive: (message: FrameCommand) => void) {
+  const browser = (event: MessageEvent<FrameCommand>) => {
     if (event.source === parent && parent !== window) receive(event.data);
   };
   host.receiveWorkbook = message => {

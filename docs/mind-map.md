@@ -9,8 +9,9 @@ previous mind map appears as one file with its existing sheets, topics, folded b
 - On desktop, use the list on the left to switch files without leaving the canvas. On phones, the file
   list and editor each use the full screen. [Create folders and drag files](discover-folders.md) to
   organize maps. A duplicate starts in the same folder as its original.
-- The back arrow in the editor returns to the list. From there, the arrow returns to Discover.
-  Android's Back gesture follows the same path after closing any open menu or dialog.
+- In a wide window, the top-left button in the editor shows or hides the file list. Choose **Close file**
+  from the selected map's menu to leave the editor. On a phone, use the back arrow to return to the list.
+  The arrow above the list returns to Discover. Android's Back gesture closes open menus and dialogs first.
 - Switching to another tool and coming back during the same app session resumes the current file.
   After quitting and reopening the app, or reloading the Web client, Mind Map starts at the file list.
 - Right-click or long-press a file, or use its **…** menu, to rename, duplicate or delete a file.

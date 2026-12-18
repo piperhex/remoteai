@@ -1,8 +1,9 @@
 # Organizing files in Discover
 
-Notes, Drawing boards, Spreadsheets and Mind Map each have their own folders. On desktop, the list
-stays to the left of the editor. On a phone, open a file to edit it full screen and use Back to return
-to its list.
+Notes, Drawing boards, Spreadsheets and Mind Map each have their own folders. In a wide window, use
+the button at the top left of the editor to collapse or expand the file list. The file stays open and
+the list keeps its search and expanded folders. To close the file, right-click or touch and hold its
+selected row and choose **Close file**. On a phone, use **Back** to return to the list.
 
 ## Create and move
 

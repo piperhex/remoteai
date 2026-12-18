@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
+import { closeLibraryFile } from './library-navigation';
 import { captures, editTitle, editor, enter, logicSheet, mapEntry, preferences, pressAndHold,
   screenshot, startWeb, verifyDirection } from './mind-map-support';
 
@@ -97,7 +98,7 @@ for (const [mode, width, height, size, dark] of [
         await expect(map.locator('#status')).toHaveText('已同步');
         expect(serverDocument()?.id).toBe('remoteai_workbook_v2');
       }
-      await map.locator('#back').click();
+      await closeLibraryFile(page);
       await expect(page.locator('.mind-map-rows')).toBeVisible();
       await page.locator('.mind-map-heading button').first().click();
       await expect(mapEntry(page)).toBeVisible();
