@@ -101,26 +101,33 @@ fn apply_skin_in_session(
     Ok(true)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum SkinRefresh {
+    Ready,
+    Pending,
+}
+
 fn refresh_skin_target(
     target: &CdpTarget,
     port: u16,
     payload: &LoadedPayload,
     injected: &mut HashMap<String, InjectedTarget>,
-) -> Result<(), String> {
+) -> Result<SkinRefresh, String> {
     if !is_skin_surface_url(&target.url) {
-        return Ok(());
+        return Ok(SkinRefresh::Ready);
     }
     let current = injected.get(&target.id);
     if current.is_some_and(|entry| entry.revision == payload.revision) {
-        return Ok(());
+        return Ok(SkinRefresh::Ready);
     }
     let previous_script = current.and_then(|entry| entry.early_script_id.as_deref());
     if let Some(next) = inject_target(target, port, payload, previous_script)? {
         injected.insert(target.id.clone(), next);
+        Ok(SkinRefresh::Ready)
     } else {
         injected.remove(&target.id);
+        Ok(SkinRefresh::Pending)
     }
-    Ok(())
 }
 
 fn remove_target(
@@ -153,7 +160,21 @@ struct RendererMonitorState {
 }
 
 impl RendererMonitorState {
-    fn poll(&mut self, paths: &RuntimePaths, state: &NativeSessionState, woken: bool) -> Duration {
+    fn poll(
+        &mut self,
+        paths: &RuntimePaths,
+        state: Option<&NativeSessionState>,
+        woken: bool,
+    ) -> Duration {
+        if woken {
+            self.retry_delay = Duration::ZERO;
+        }
+        let launching = RUNTIME_LAUNCHING.load(Ordering::Acquire);
+        let Some(state) = state else {
+            // An unreadable snapshot neither ends the session nor authorizes probing the old port.
+            self.recovery.reset();
+            return self.retry(launching);
+        };
         let Some(port) = state.port else {
             *self = Self::default();
             return MONITOR_IDLE_INTERVAL;
@@ -165,28 +186,37 @@ impl RendererMonitorState {
                 ..Self::default()
             };
         }
-        if woken {
-            self.retry_delay = Duration::ZERO;
-        }
-        let starting = state.session == NativeRuntimeStatus::Starting
-            || RUNTIME_LAUNCHING.load(Ordering::Acquire);
-        if let Err(error) = self.refresh(paths, state, port) {
-            if !error.contains("CDP is unavailable") {
-                eprintln!("Codex renderer monitor: {error}");
-            }
-            let limit = if starting {
-                MONITOR_FIRST_RETRY * 2
-            } else {
-                MONITOR_MAX_RETRY
-            };
-            self.retry_delay = (self.retry_delay * 2).clamp(MONITOR_FIRST_RETRY, limit);
-            return self.retry_delay;
-        }
-        self.retry_delay = Duration::ZERO;
-        if starting {
-            MONITOR_START_INTERVAL
+        let starting = launching || state.session == NativeRuntimeStatus::Starting;
+        let result = self.refresh(paths, state, port);
+        self.next_delay(result, starting)
+    }
+
+    fn retry(&mut self, starting: bool) -> Duration {
+        let limit = if starting {
+            MONITOR_FIRST_RETRY * 2
         } else {
-            RENDERER_SYNC_INTERVAL
+            MONITOR_MAX_RETRY
+        };
+        self.retry_delay = (self.retry_delay * 2).clamp(MONITOR_FIRST_RETRY, limit);
+        self.retry_delay
+    }
+
+    fn next_delay(&mut self, result: Result<SkinRefresh, String>, starting: bool) -> Duration {
+        match result {
+            Ok(status) => {
+                self.retry_delay = Duration::ZERO;
+                if starting || status == SkinRefresh::Pending {
+                    MONITOR_START_INTERVAL
+                } else {
+                    RENDERER_SYNC_INTERVAL
+                }
+            }
+            Err(error) => {
+                if !error.contains("CDP is unavailable") {
+                    eprintln!("Codex renderer monitor: {error}");
+                }
+                self.retry(starting)
+            }
         }
     }
 
@@ -195,7 +225,7 @@ impl RendererMonitorState {
         paths: &RuntimePaths,
         state: &NativeSessionState,
         port: u16,
-    ) -> Result<(), String> {
+    ) -> Result<SkinRefresh, String> {
         let targets = match list_targets(port) {
             Err(error) if error.contains("CDP is unavailable") => {
                 recover_after_outage(paths, state, &mut self.recovery)?;
@@ -210,7 +240,7 @@ impl RendererMonitorState {
         self.injected
             .retain(|id, _| targets.iter().any(|target| &target.id == id));
         if targets.is_empty() {
-            return Ok(());
+            return Ok(SkinRefresh::Ready);
         }
         let paused =
             !runtime_enhancements_enabled() || !marker_path()?.is_file() || pause_path()?.is_file();
@@ -219,10 +249,30 @@ impl RendererMonitorState {
         } else {
             Some(load_payload(paths)?)
         };
+        self.refresh_targets(&targets, port, payload.as_ref())
+    }
+
+    fn refresh_targets(
+        &mut self,
+        targets: &[CdpTarget],
+        port: u16,
+        payload: Option<&LoadedPayload>,
+    ) -> Result<SkinRefresh, String> {
+        // Finish the other windows even when one target disappears or fails verification.
+        let mut status = SkinRefresh::Ready;
+        let mut failures = Vec::new();
         for target in targets {
-            refresh_monitored_skin(&target, port, payload.as_ref(), &mut self.injected)?;
+            match refresh_monitored_skin(target, port, payload, &mut self.injected) {
+                Ok(SkinRefresh::Pending) => status = SkinRefresh::Pending,
+                Ok(SkinRefresh::Ready) => {}
+                Err(error) => failures.push(format!("Dream Skin target {}: {error}", target.id)),
+            }
         }
-        Ok(())
+        if failures.is_empty() {
+            Ok(status)
+        } else {
+            Err(failures.join("\n"))
+        }
     }
 }
 
@@ -231,16 +281,13 @@ fn refresh_monitored_skin(
     port: u16,
     payload: Option<&LoadedPayload>,
     injected: &mut HashMap<String, InjectedTarget>,
-) -> Result<(), String> {
+) -> Result<SkinRefresh, String> {
     if let Some(payload) = payload {
-        if let Err(error) = refresh_skin_target(target, port, payload, injected) {
-            eprintln!("Dream Skin target {}: {error}", target.id);
-        }
-        return Ok(());
+        return refresh_skin_target(target, port, payload, injected);
     }
     let current = injected.get(&target.id);
     if current.is_some_and(|entry| entry.revision == "paused") {
-        return Ok(());
+        return Ok(SkinRefresh::Ready);
     }
     remove_target(
         target,
@@ -254,7 +301,7 @@ fn refresh_monitored_skin(
             early_script_id: None,
         },
     );
-    Ok(())
+    Ok(SkinRefresh::Ready)
 }
 
 impl MonitorControl {
@@ -290,7 +337,7 @@ fn monitor_loop(control: Arc<MonitorControl>, requests: mpsc::Receiver<()>) {
             .unwrap_or_else(|error| error.into_inner())
             .clone();
         if let Some(paths) = paths {
-            delay = monitor.poll(&paths, &read_session(), woken);
+            delay = monitor.poll(&paths, try_read_session().as_ref(), woken);
         }
     }
 }

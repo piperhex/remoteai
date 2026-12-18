@@ -69,18 +69,106 @@ fn polling_backs_off_until_a_wake_or_success_and_retains_in_flight_notifications
         bundled_root: PathBuf::new(),
     };
     for seconds in [1, 2, 4, 8, 8] {
-        let delay = monitor.poll(&paths, &state, false);
+        let delay = monitor.poll(&paths, Some(&state), false);
         assert_eq!(delay, Duration::from_secs(seconds));
     }
     requests.try_recv().unwrap();
     assert_eq!(requests.try_recv(), Err(mpsc::TryRecvError::Empty));
-    assert_eq!(monitor.poll(&paths, &state, true), MONITOR_FIRST_RETRY);
-    assert_eq!(monitor.poll(&paths, &state, false), Duration::from_secs(2));
-    assert_eq!(monitor.poll(&paths, &state, false), RENDERER_SYNC_INTERVAL);
-    assert_eq!(monitor.poll(&paths, &state, false), MONITOR_FIRST_RETRY);
+    assert_eq!(
+        monitor.poll(&paths, Some(&state), true),
+        MONITOR_FIRST_RETRY
+    );
+    assert_eq!(
+        monitor.poll(&paths, Some(&state), false),
+        Duration::from_secs(2)
+    );
+    assert_eq!(
+        monitor.poll(&paths, Some(&state), false),
+        RENDERER_SYNC_INTERVAL
+    );
+    assert_eq!(
+        monitor.poll(&paths, Some(&state), false),
+        MONITOR_FIRST_RETRY
+    );
     state.session = NativeRuntimeStatus::Starting;
-    assert_eq!(monitor.poll(&paths, &state, false), MONITOR_START_INTERVAL);
+    assert_eq!(
+        monitor.poll(&paths, Some(&state), false),
+        MONITOR_START_INTERVAL
+    );
     state.port = None;
-    assert_eq!(monitor.poll(&paths, &state, false), MONITOR_IDLE_INTERVAL);
+    assert_eq!(
+        monitor.poll(&paths, Some(&state), false),
+        MONITOR_IDLE_INTERVAL
+    );
     worker.join().unwrap();
+}
+
+#[test]
+fn unavailable_session_retries_without_forgetting_the_last_launch() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("session.json");
+    let paths = RuntimePaths {
+        bundled_root: PathBuf::new(),
+    };
+    let mut monitor = RendererMonitorState {
+        last_port: Some(DEFAULT_CDP_PORT),
+        launch_id: "current".into(),
+        ..Default::default()
+    };
+    let mut poll = |woken| monitor.poll(&paths, read_session_file(&file).as_ref(), woken);
+    assert_eq!(poll(false), MONITOR_FIRST_RETRY);
+    fs::write(&file, "{").unwrap();
+    assert_eq!(poll(false), Duration::from_secs(2));
+    assert_eq!(poll(true), MONITOR_FIRST_RETRY);
+    assert_eq!(monitor.last_port, Some(DEFAULT_CDP_PORT));
+    assert_eq!(monitor.launch_id, "current");
+
+    write_json(&file, &NativeSessionState::default()).unwrap();
+    assert_eq!(
+        monitor.poll(&paths, read_session_file(&file).as_ref(), false),
+        MONITOR_IDLE_INTERVAL
+    );
+    assert_eq!(monitor.last_port, None);
+}
+
+#[test]
+fn session_replacement_keeps_a_complete_snapshot_visible_to_readers() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory
+        .path()
+        .canonicalize()
+        .unwrap()
+        .join("session.json");
+    let mut state = NativeSessionState {
+        port: Some(DEFAULT_CDP_PORT),
+        session: NativeRuntimeStatus::Starting,
+        ..Default::default()
+    };
+    write_json(&file, &state).unwrap();
+    thread::scope(|scope| {
+        let writer = scope.spawn(|| {
+            for index in 0..32 {
+                state.session = if index % 2 == 0 {
+                    NativeRuntimeStatus::Starting
+                } else {
+                    NativeRuntimeStatus::Active
+                };
+                write_json(&file, &state).unwrap();
+            }
+        });
+        while !writer.is_finished() {
+            assert_eq!(
+                read_session_file(&file).unwrap().port,
+                Some(DEFAULT_CDP_PORT)
+            );
+        }
+    });
+    assert_eq!(
+        read_session_file(&file).unwrap().session,
+        NativeRuntimeStatus::Active
+    );
 }

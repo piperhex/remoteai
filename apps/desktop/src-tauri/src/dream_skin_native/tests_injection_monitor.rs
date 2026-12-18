@@ -89,37 +89,75 @@ fn a_slow_shell_is_retried_and_cached_only_after_verification() {
     let state = Arc::new(RendererSimulation::default());
     let (target, port, worker) = simulated_renderer(2, Arc::clone(&state));
     let payload = test_payload();
-    let mut injected = HashMap::new();
+    let mut monitor = RendererMonitorState::default();
+    let targets = std::slice::from_ref(&target);
 
-    refresh_skin_target(&target, port, &payload, &mut injected).unwrap();
-    assert!(injected.is_empty(), "a loading shell must remain pending");
+    let loading = monitor.refresh_targets(targets, port, Some(&payload));
+    assert_eq!(monitor.next_delay(loading, false), MONITOR_START_INTERVAL);
+    assert!(
+        monitor.injected.is_empty(),
+        "a loading shell must remain pending"
+    );
     assert_eq!(state.removals.load(Ordering::SeqCst), 1);
 
     state.ready.store(true, Ordering::SeqCst);
     state.verification_passes.store(true, Ordering::SeqCst);
-    refresh_skin_target(&target, port, &payload, &mut injected).unwrap();
-    assert_eq!(injected[&target.id].revision, payload.revision);
+    let ready = monitor.refresh_targets(targets, port, Some(&payload));
+    assert_eq!(monitor.next_delay(ready, false), RENDERER_SYNC_INTERVAL);
+    assert_eq!(monitor.injected[&target.id].revision, payload.revision);
     assert_eq!(
-        injected[&target.id].early_script_id.as_deref(),
+        monitor.injected[&target.id].early_script_id.as_deref(),
         Some("early-script")
     );
 
     // Verified targets must stay single-flight on later monitor ticks.
-    refresh_skin_target(&target, port, &payload, &mut injected).unwrap();
+    let cached = monitor.refresh_targets(targets, port, Some(&payload));
+    assert_eq!(monitor.next_delay(cached, false), RENDERER_SYNC_INTERVAL);
     assert_eq!(state.registrations.load(Ordering::SeqCst), 2);
     worker.join().unwrap();
 }
 
 #[test]
-fn failed_visual_verification_is_not_cached_as_applied() {
+fn failed_visual_verification_retries_until_the_skin_is_applied() {
     let state = Arc::new(RendererSimulation::default());
     state.ready.store(true, Ordering::SeqCst);
-    let (target, port, worker) = simulated_renderer(1, Arc::clone(&state));
-    let mut injected = HashMap::new();
+    let (target, port, worker) = simulated_renderer(4, Arc::clone(&state));
+    let mut monitor = RendererMonitorState::default();
+    let targets = std::slice::from_ref(&target);
 
-    assert!(refresh_skin_target(&target, port, &test_payload(), &mut injected).is_err());
-    assert!(injected.is_empty());
-    assert_eq!(state.removals.load(Ordering::SeqCst), 1);
+    for seconds in [1, 2, 4] {
+        let failed = monitor.refresh_targets(targets, port, Some(&test_payload()));
+        assert_eq!(
+            monitor.next_delay(failed, false),
+            Duration::from_secs(seconds)
+        );
+        assert!(monitor.injected.is_empty());
+    }
+    assert_eq!(state.removals.load(Ordering::SeqCst), 3);
+    state.verification_passes.store(true, Ordering::SeqCst);
+    let ready = monitor.refresh_targets(targets, port, Some(&test_payload()));
+    assert_eq!(monitor.next_delay(ready, false), RENDERER_SYNC_INTERVAL);
+    assert_eq!(monitor.retry_delay, Duration::ZERO);
+    assert!(monitor.injected.contains_key(&target.id));
+    worker.join().unwrap();
+}
+
+#[test]
+fn a_failed_target_does_not_block_the_remaining_windows() {
+    let state = Arc::new(RendererSimulation::default());
+    state.ready.store(true, Ordering::SeqCst);
+    state.verification_passes.store(true, Ordering::SeqCst);
+    let (target, port, worker) = simulated_renderer(1, state);
+    let invalid = CdpTarget {
+        id: "different-endpoint".into(),
+        ..target.clone()
+    };
+    let mut monitor = RendererMonitorState::default();
+    let targets = [invalid, target];
+    let result = monitor.refresh_targets(&targets, port, Some(&test_payload()));
+    assert_eq!(monitor.next_delay(result, false), MONITOR_FIRST_RETRY);
+    assert!(!monitor.injected.contains_key(&targets[0].id));
+    assert!(monitor.injected.contains_key(&targets[1].id));
     worker.join().unwrap();
 }
 

@@ -87,7 +87,7 @@ fn load_theme(directory: &Path) -> Result<LoadedTheme, String> {
         .map_err(|error| format!("Failed to resolve {}: {error}", directory.display()))?;
     let theme_path = canonical_directory.join("theme.json");
     ensure_no_reparse_points(&theme_path)?;
-    let bytes = fs::read(&theme_path)
+    let bytes = read_json_bytes(&theme_path)
         .map_err(|error| format!("Failed to read {}: {error}", theme_path.display()))?;
     let raw: Value = serde_json::from_slice(&bytes)
         .map_err(|error| format!("Invalid {}: {error}", theme_path.display()))?;
