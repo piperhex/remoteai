@@ -34,6 +34,8 @@ pub(crate) mod gui_capacity_retry;
 mod gui_cli;
 pub(crate) mod gui_context;
 mod gui_forwarding;
+pub(crate) mod gui_image_errors;
+pub(crate) mod gui_images;
 mod gui_routing;
 pub(crate) mod gui_runtime;
 pub(crate) mod gui_speed;
@@ -189,6 +191,8 @@ mod tests {
     include!("tests/http_streaming.rs");
     include!("tests/lan_http.rs");
     include!("tests/gui_routing.rs");
+    include!("tests/gui_images.rs");
+    include!("tests/gui_image_targets.rs");
     include!("tests/gui_cli_http.rs");
     include!("tests/gui_aggregate.rs");
     include!("tests/gui_runtime_isolation.rs");

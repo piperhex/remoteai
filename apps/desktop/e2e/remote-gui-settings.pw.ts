@@ -67,6 +67,31 @@ async function verifyBounds(page: Page) {
   expect(await dialog(page).evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 }
 
+async function selectImageModels(page: Page, host: Page, screenshot: string) {
+  const imageTab = dialog(page).getByRole('tab', { name: '图像设置', exact: true });
+  const input = dialog(page).getByRole('button', { name: '图片输入', exact: true });
+  const provider = dialog(page).getByRole('button', { name: /Creative API/ });
+  const model = (name: string) => dialog(page).getByRole('radio', { name, exact: true });
+  await imageTab.click();
+  await provider.click();
+  await model('image-v3').click();
+  await expect(model('image-v3')).toBeChecked();
+  await input.click();
+  await provider.click();
+  await expect(model('image-v3')).toHaveCount(0);
+  await model('vision-pro').click();
+  await expect(model('vision-pro')).toBeChecked();
+  await verifyBounds(page);
+  await page.screenshot({ path: screenshot, animations: 'disabled' });
+  await expect.poll(() => host.evaluate(() => window.chatTest.demoState().operations
+    .filter(op => String(op.operation).startsWith('guiImage') && String(op.operation).endsWith('Write'))
+    .map(op => [op.operation, op.selection]))).toEqual([
+    ['guiImageAccountWrite', { kind: 'provider', id: 'creative', model: 'image-v3' }],
+    ['guiImageInputAccountWrite', { kind: 'provider', id: 'creative', model: 'vision-pro' }],
+  ]);
+  return { imageTab, input, provider, model };
+}
+
 for (const scenario of [
   { width: 1440, font: 14, mode: 'light', blocked: false },
   { width: 960, font: 20, mode: 'dark', blocked: true },
@@ -114,7 +139,7 @@ for (const scenario of [
       await page.screenshot({ path: info.outputPath('desktop-remote-account-menu.png'), animations: 'disabled' });
       await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
       await expect(page.getByRole('tab')).toHaveText([
-        '自动切号', '数据目录', 'Codex 配置', '上下文', '消息发送', '界面', '系统提示词',
+        '自动切号', '图像设置', '数据目录', 'Codex 配置', '上下文', '消息发送', '界面', '系统提示词',
       ]);
       await expect(dialog(page).locator('.ant-modal-title')).toHaveCSS('font-size', localTitleSize);
       await expect(dialog(page).getByRole('tab', { name: '界面', exact: true }).locator('span').first())
@@ -128,6 +153,8 @@ for (const scenario of [
       await dialog(page).getByRole('button', { name: /^保\s*存$/ }).click();
       await openSettings(page);
       await expect(dialog(page).getByRole('spinbutton', { name: '默认剩余额度阈值', exact: true })).toHaveValue('12.0');
+      const { imageTab, input, provider, model } = await selectImageModels(page, hosts[0],
+        info.outputPath('desktop-remote-image-input.png'));
       await dialog(page).getByRole('tab', { name: '上下文', exact: true }).click();
       const capacity = dialog(page).getByRole('combobox', { name: 'remote-model 上下文容量', exact: true });
       await capacity.fill('256'); await capacity.blur();
@@ -153,6 +180,10 @@ for (const scenario of [
       await page.screenshot({ path: info.outputPath('desktop-remote-settings-prompts.png'), animations: 'disabled' });
       await closeSettings(page);
       await openSettings(page);
+      await imageTab.click();
+      await expect(provider).toContainText('image-v3');
+      await input.click();
+      await expect(provider).toContainText('vision-pro');
       await dialog(page).getByRole('tab', { name: '上下文', exact: true }).click();
       await expect(capacity).toHaveValue('256');
       await dialog(page).getByRole('tab', { name: '系统提示词', exact: true }).click();
@@ -161,10 +192,15 @@ for (const scenario of [
       await chooseHost(page, 'Home PC');
       await openSettings(page);
       await expect(dialog(page).getByRole('spinbutton', { name: '默认剩余额度阈值', exact: true })).toHaveValue('0.0');
+      await imageTab.click();
+      await expect(model('跟随聊天账户')).toBeChecked();
+      await input.click();
+      await expect(model('跟随聊天账户')).toBeChecked();
       expect(await hosts[1].evaluate(() => window.chatTest.demoState().operations
         .some(op => String(op.operation).endsWith('Write')))).toBe(false);
       const localWrites = await page.evaluate(() => {
-        const settingsWrite = /^codex_gui_set_(auto_switch_settings|model_context|system_prompt_settings)$/;
+        const settingsWrite =
+          /^codex_gui_set_(auto_switch_settings|model_context|system_prompt_settings|image_(input_)?account)$/;
         return window.remoteGuiFixture.commands.filter(command => settingsWrite.test(command));
       });
       expect(localWrites).toEqual([]);

@@ -8,6 +8,9 @@ use std::sync::atomic::AtomicU8;
 pub(crate) struct GuiProxyRuntime {
     listener: Mutex<Option<ProxyRuntime>>,
     speed: AtomicU8,
+    pub(super) image_errors: super::gui_image_errors::ImageErrors,
+    pub(super) image_input_models: Mutex<HashMap<String, Vec<String>>>,
+    pub(super) image_input_refresh: tokio::sync::Mutex<()>,
 }
 
 #[derive(Debug, thiserror::Error)]

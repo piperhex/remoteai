@@ -267,6 +267,14 @@ fn publish_selection<R: Runtime>(app: &AppHandle<R>, selection: &SelectionSnapsh
     super::web::publish(app, CHANGED_EVENT, selection);
 }
 
+/// Do not restore a previous account's cache while a switch or catalog write is in progress.
+/// This is best effort. A missing or locked CLI cache is safe to refresh on reconnect.
+pub(super) fn expire_image_capabilities(home: &Path) {
+    if let Ok(_guard) = SELECTION_LOCK.lock() {
+        let _ = super::model_catalog_cache::expire(home);
+    }
+}
+
 fn expire_model_cache<R: Runtime>(app: &AppHandle<R>) -> Result<(), SelectionError> {
     let home = crate::codex_home::gui_home(app).map_err(|_| SelectionError::Storage)?;
     super::home::clear_model_cache(&home).map_err(|_| SelectionError::Storage)

@@ -20,6 +20,24 @@ it("uses only the active third-party catalog and its configured reasoning levels
   expect(models[1].defaultReasoningEffort).toBe("high");
 });
 
+it("uses the advertised image input capabilities for each provider model", () => {
+  const relay = { ...provider, imageInputModels: ["kimi-k3"] };
+  const models = providerModels([relay], [])!;
+  expect(models.map(model => model.inputModalities)).toEqual([["text"], ["text", "image"]]);
+});
+
+it("requires image input for every routed model and keeps incomplete account catalogs unknown", () => {
+  const aggregate: AggregateApi = { id: "pool", name: "Pool", model: "public",
+    memberProviderIds: ["relay", "second"], memberModels: { relay: "kimi-k3", second: "other" },
+    enabled: true, active: true, memberConversationCounts: {} };
+  const first = { ...provider, imageInputModels: ["kimi-k3"] };
+  const second = { ...provider, id: "second", imageInputModels: ["other"] };
+  const inputs = (members: Provider[]) => providerModels(members, [aggregate])![0].inputModalities;
+  expect(inputs([first, second])).toEqual(["text", "image"]);
+  expect(inputs([provider, second])).toEqual(["text"]);
+  expect(inputs([first])).toBeUndefined();
+});
+
 it("shows only the model that a fixed Provider actually forwards to", () => {
   expect(providerModels([{ ...provider, modelSelectionControlledByCodex: false }], [])?.map((entry) => entry.model))
     .toEqual(["deepseek-v3"]);

@@ -11,7 +11,7 @@ struct Attempt {
 }
 
 pub(super) fn forward<R: Runtime>(
-    mut request: GuiProxyRequest<'_, R>,
+    request: GuiProxyRequest<'_, R>,
 ) -> Result<UpstreamPayload, String> {
     if matches!(
         header_value(
@@ -25,6 +25,15 @@ pub(super) fn forward<R: Runtime>(
     ) {
         return forward_help(request);
     }
+    if *request.method == Method::Post && is_responses_endpoint(request_path(request.url)) {
+        return super::gui_images::forward(request, ImageRouteKind::Input);
+    }
+    forward_chat(request)
+}
+
+pub(super) fn forward_chat<R: Runtime>(
+    mut request: GuiProxyRequest<'_, R>,
+) -> Result<UpstreamPayload, String> {
     let route = gui_auto_switch::prepare(request.app, request.session_id)
         .map_err(|error| error.to_string())?;
     let target = selected_target(request.app, &route.selection)?;
@@ -76,25 +85,55 @@ fn forward_help<R: Runtime>(request: GuiProxyRequest<'_, R>) -> Result<UpstreamP
         GuiAccountSelection::Account(id) => Some(id.as_str()),
         _ => None,
     };
+    forward_isolated(request, &target, account_id, false)
+}
+
+/// An explicit account must not join the conversation scheduler or trigger account switching.
+pub(super) fn forward_isolated<R: Runtime>(
+    request: GuiProxyRequest<'_, R>,
+    target: &ActiveTarget,
+    account_id: Option<&str>,
+    image_request: bool,
+) -> Result<UpstreamPayload, String> {
     let started_at = Instant::now();
+    let usage = context(&request, target, started_at);
+    let path = request_path(request.url);
+    let diagnostic = image_request.then(|| {
+        proxy_diagnostic_entry(
+            request.method,
+            request.url,
+            request.headers,
+            &request.body,
+            Some(target),
+            proxy_diagnostic_route(path, target),
+        )
+    });
     let result = forward_active_request(ActiveForwardRequest {
         app: request.app,
         method: request.method,
         url: request.url,
         headers: request.headers,
-        body: request.body.clone(),
-        target: &target,
+        body: request.body,
+        target,
         session_id: request.session_id,
         account_id_override: account_id,
     })
     .map(|mut payload| {
+        // A dedicated target is not the source of the chat model catalog.
+        payload
+            .response_headers
+            .retain(|(name, _)| !name.eq_ignore_ascii_case("x-models-etag"));
         if let Some(account) = payload.token_usage_account.as_mut() {
             account.auto_switch_eligible = false;
             account.concurrent_request_started_at = None;
         }
         payload
     });
-    attach_token_usage_capture(request.app, context(&request, &target, started_at), result)
+    let result = attach_token_usage_capture(request.app, usage, result);
+    if let Some(diagnostic) = diagnostic {
+        append_proxy_diagnostic_result(request.app, diagnostic, &result, started_at.elapsed());
+    }
+    result
 }
 
 fn help_target<R: Runtime>(
@@ -217,7 +256,10 @@ fn send<R: Runtime>(
                 .retain(|(name, _)| !name.eq_ignore_ascii_case("x-models-etag"));
             payload.response_headers.push((
                 "x-models-etag".into(),
-                provider_models_etag_with_image_route(provider, false),
+                provider_models_etag_with_image_route(
+                    provider,
+                    super::gui_images::input_enabled(request.app),
+                ),
             ));
         }
     }

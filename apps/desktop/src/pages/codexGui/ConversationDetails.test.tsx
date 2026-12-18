@@ -145,6 +145,17 @@ it("shows completed imagegen results below the final reply outside collapsed act
   expect(container.querySelector('[aria-label="生成的图片"] img')).not.toBeNull();
 });
 
+it("shows image errors even when Codex finishes the reply with no failure text", async () => {
+  await render([
+    { id: "img", type: "imageGeneration", status: "failed", imageFailure: "limit", failure: null },
+    { id: "done", type: "agentMessage", text: "完成" },
+  ]);
+  expect(container.textContent).toContain("生图请求已达上限");
+  expect(container.querySelector('[aria-label="生成的图片"] img')).toBeNull();
+  await openDetails();
+  expect(container.textContent).not.toContain("imageFailure");
+});
+
 it("keeps multiple generated images visible but excludes failed generations and viewed inputs", async () => {
   await render([
     { id: "one", type: "imageGeneration", status: "completed", result: "iVBORw0KGgo=" },

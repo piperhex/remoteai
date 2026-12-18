@@ -258,7 +258,7 @@ fn cache_path(paths: &Paths) -> PathBuf {
         .with_file_name(OFFICIAL_MODEL_CACHE_FILENAME)
 }
 
-fn catalog_from_value(value: &Value) -> OfficialModelCatalog {
+pub(crate) fn catalog_from_value(value: &Value) -> OfficialModelCatalog {
     let mut catalog = OfficialModelCatalog {
         models: Vec::new(),
         image_input_models: Vec::new(),

@@ -29,6 +29,7 @@ export interface ProxyAccountPickerProps {
   busy: boolean;
   loading: boolean;
   selectionError?: string;
+  isTextOnlyChat?: () => boolean;
   onSwitchAccount: (id: string) => Promise<boolean>;
   onSwitchProvider: (id: string) => Promise<boolean>;
   onSwitchAggregate?: (id: string) => Promise<boolean>;
@@ -117,7 +118,7 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
       thirdParty={thirdParty} active={props.active} />}
     onOpenChange={(next) => { setOpen(next); if (next) setError(""); }} />
     {noticeContext}
-    {settingsOpen && props.active && <GuiAutoSwitchSettingsDialog
+    {settingsOpen && props.active && <GuiAutoSwitchSettingsDialog textOnly={props.isTextOnlyChat?.()}
       accounts={props.accounts.filter(account => accountSource(account) === 'codex')} providers={props.providers}
       privacyMode={props.privacyMode} onClose={() => { setSettingsOpen(false); refresh?.(); trigger.current?.focus(); }} />}
   </>;

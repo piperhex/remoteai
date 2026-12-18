@@ -50,6 +50,10 @@ export function guiSettingsRequest(body: Record<string, unknown>): Promise<unkno
     case 'guiHomeRead': return invoke('agent_hub_home');
     case 'guiHomeChange': return invoke('change_agent_hub_home', { change: body.change });
     case 'guiSettingsAccounts': return readAccounts();
+    case 'guiImageSettingsRead': return invoke('codex_gui_image_settings');
+    case 'guiImageAccountWrite': return invoke('codex_gui_set_image_account', { selection: body.selection });
+    case 'guiImageInputAccountWrite': return invoke('codex_gui_set_image_input_account', { selection: body.selection });
+    case 'guiImageInputModelsRead': return invoke('codex_gui_image_input_models', { id: body.id });
     case 'guiAutoSwitchRead': return invoke('codex_gui_auto_switch_settings');
     case 'guiAutoSwitchWrite': return invoke('codex_gui_set_auto_switch_settings', { settings: body.settings });
     case 'guiModelContextRead': return invoke('codex_gui_model_context_settings');

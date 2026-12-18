@@ -82,6 +82,18 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
         "codex_gui_set_auto_switch_settings" => serialize(block_on(
             codex_gui::auto_switch_settings::codex_gui_set_auto_switch_settings(app, argument(&args, "settings")?),
         )),
+        "codex_gui_image_settings" => serialize(block_on(
+            crate::local_proxy::gui_images::codex_gui_image_settings(app),
+        )),
+        "codex_gui_set_image_account" => serialize(block_on(
+            crate::local_proxy::gui_images::codex_gui_set_image_account(app, argument(&args, "selection")?),
+        )),
+        "codex_gui_set_image_input_account" => serialize(block_on(
+            crate::local_proxy::gui_images::codex_gui_set_image_input_account(app, argument(&args, "selection")?),
+        )),
+        "codex_gui_image_input_models" => serialize(block_on(
+            crate::local_proxy::gui_images::codex_gui_image_input_models(app, argument(&args, "id")?),
+        )),
         "codex_gui_system_prompt_settings" => serialize(block_on(
             crate::local_proxy::gui_system_prompts::codex_gui_system_prompt_settings(app),
         )),

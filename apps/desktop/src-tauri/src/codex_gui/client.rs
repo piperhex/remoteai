@@ -252,6 +252,11 @@ impl Client {
             {
                 self.record_request_error(&mut event).await;
             }
+            crate::local_proxy::gui_image_errors::annotate_event(
+                &self.app,
+                method,
+                &mut event.params,
+            );
             let submit_review = self.prepare_review(&event).await;
             workspaces::hide_project_paths(&mut event.params, &self.projectless_root);
             super::push_notifications::identify(&mut event, &self.notification_session);
@@ -380,6 +385,7 @@ impl Client {
             Ok(history) => history.merge(data),
             Err(_) => eprintln!("Codex GUI live history is unavailable"),
         }
+        crate::local_proxy::gui_image_errors::annotate_history(&self.app, data);
     }
 
     pub(super) fn error_history_record<T>(

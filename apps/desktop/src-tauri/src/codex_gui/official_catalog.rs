@@ -185,6 +185,11 @@ fn save<R: Runtime>(app: &AppHandle<R>, home: &Path, mut catalog: Value) -> Resu
     crate::local_proxy::gui_context::allow_conversation_capacity(&mut catalog);
     // Upstream ETags describe the unmodified catalog, before GUI capacity overrides.
     catalog["etag"] = json!(null);
+    // Keep the original capability in the source cache. The CLI must load the proxy's
+    // effective capabilities even if this new catalog would otherwise satisfy its TTL.
+    if crate::local_proxy::gui_images::input_enabled(app) {
+        model_catalog_cache::mark_expired(&mut catalog);
+    }
     crate::storage::write_json_atomic(&home.join("models_cache.json"), &catalog)
         .map_err(|_| GuiError::ModelCatalog)
 }

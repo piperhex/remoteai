@@ -2,6 +2,10 @@ import { GUI_SETTINGS_OPERATIONS, type GuiSettingsAccounts, type GuiSystemPrompt
   type ModelContextSettings } from '../../../shared/remote-chat/guiSettings';
 import type { GuiAutoSwitchSettings } from '../../../shared/conversation/autoSwitchSettings';
 import { demoGuiConfig } from './gui-config-fixture';
+import { imageSettingsStore } from '../../../shared/remote-chat/testing/imageSettingsFixture';
+import type { ImageSelection } from '../../../shared/remote-chat/imageChoices';
+
+const images = imageSettingsStore();
 
 const accounts: GuiSettingsAccounts = {
   accounts: [{ id: 'first', email: 'remote@example.com', expiresAt: '2027-02-28', localProxyCompatible: true,
@@ -27,6 +31,10 @@ export function demoGuiSettings(input: Record<string, unknown>) {
     case 'guiHomeRead': return { value: home };
     case 'guiHomeChange': home.pending = input.change as HomeLocations['pending']; return { value: home };
     case 'guiSettingsAccounts': return { value: accounts };
+    case 'guiImageSettingsRead': return { value: images.read() };
+    case 'guiImageAccountWrite': return { value: images.write(input.selection as ImageSelection) };
+    case 'guiImageInputAccountWrite': return { value: images.writeInput(input.selection as ImageSelection) };
+    case 'guiImageInputModelsRead': return { value: images.inputModels(String(input.id)) };
     case 'guiAutoSwitchRead': return { value: autoSwitch };
     case 'guiAutoSwitchWrite': autoSwitch = input.settings as GuiAutoSwitchSettings; return { value: autoSwitch };
     case 'guiModelContextRead': return { value: { ...context, usingCachedDefaults: false } };

@@ -232,6 +232,46 @@ Selecting a project is optional. Hovering a selected folder reveals a removal bu
 the selection leaves the actual folder intact and applies to the next message. Project changes are disabled
 while a turn is running. Projectless conversations appear under the “无项目” group.
 
+## Image input and generation in AgentHub
+
+Open **Settings → Image settings**. Each connected computer saves **Image generation** and
+**Image input** separately. Changes apply to subsequent requests from clients using that
+computer. Choose **Use chat account** on either tab to reset just that choice. An older
+host can continue to serve its existing generation settings until it is updated.
+
+- **Image generation** covers creating and editing images. Select a ChatGPT sign-in to use
+  the image tool's built-in model. For a third-party account, expand its name and select
+  a configured model that supports the image endpoints. A listed model may lack access
+  to generation or edits. An endpoint configured for new responses only cannot handle these requests.
+- **Image input** sends the full request, including conversation context, to the selected
+  account whenever the request contains an image. This includes images in conversation history
+  and tool output. A text-only request stays on the chat route. Expand a ChatGPT sign-in to
+  choose automatic selection or load that account's visible models that accept images.
+  Automatic selection prefers the default if listed, otherwise the first image-capable model.
+  With no model data available it uses the official default. Third-party accounts list only
+  models marked for image input in their settings.
+
+Expanding a third-party account does not save anything. Selecting the model saves both the
+account and model, even when the provider normally uses a different default model. If a fixed
+target is removed or runs out of quota, the request fails without switching to another account.
+Chat settings and the external proxy remain independent.
+
+If the image tool is missing, choose a chat model that accepts images or set an image input
+account. Check that image generation is enabled in Codex configuration on the connected
+computer. Reconnect if an existing conversation still uses the previous capabilities.
+A failed image can appear inside a successful reply. AgentHub shows the image error separately
+and keeps up to 128 recent failure reasons in memory. Older history, a host restart or a missing
+correlation ID can leave only a general failure notice.
+
+To check tool availability without spending quota, run
+`node scripts/codex-gui-image-smoke.mjs <path-to-codex>` with a local Codex executable.
+The script starts a temporary workspace and a loopback provider that rejects the image request
+with HTTP 403. It checks the turn ID and the failed image item. Run again with `--text-only` or
+`--disabled` to verify that the respective chat model or configuration hides the tool. Use
+`--routed-input` to start with a text-only catalog, refresh the connected CLI with the updated
+image capability, and check that the next turn includes both the attachment and the image tool.
+The same smoke test checks the CLI's saved catalog tag and restores the text-only capability.
+
 ## Scheduled tasks and plugins
 
 The GUI sidebar includes **定时任务** and **插件**. Switching pages keeps the current conversation and unsent draft.

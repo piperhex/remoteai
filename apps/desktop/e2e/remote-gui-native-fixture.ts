@@ -27,6 +27,9 @@ const maps = new MapCatalog();
 const ports = portFixture();
 const localSettingsOperations: Record<string, string> = {
   agent_hub_home: 'guiHomeRead', change_agent_hub_home: 'guiHomeChange',
+  codex_gui_image_settings: 'guiImageSettingsRead', codex_gui_set_image_account: 'guiImageAccountWrite',
+  codex_gui_set_image_input_account: 'guiImageInputAccountWrite',
+  codex_gui_image_input_models: 'guiImageInputModelsRead',
   codex_gui_auto_switch_settings: 'guiAutoSwitchRead', codex_gui_set_auto_switch_settings: 'guiAutoSwitchWrite',
   codex_gui_model_context_settings: 'guiModelContextRead', codex_gui_set_model_context: 'guiModelContextWrite',
   codex_gui_system_prompt_settings: 'guiSystemPromptsRead',

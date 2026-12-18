@@ -133,7 +133,7 @@ fn save(
     Ok(snapshot)
 }
 
-pub(super) fn validate_model(model: &str) -> Result<()> {
+pub(crate) fn validate_model(model: &str) -> Result<()> {
     if model.trim() != model
         || model.is_empty()
         || model.len() > MAX_NAME_BYTES

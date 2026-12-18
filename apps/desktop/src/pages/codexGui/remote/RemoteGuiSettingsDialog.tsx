@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../../shared/remote-chat/guiSettings';
 import { GuiAutoSwitchSettingsDialog } from '../GuiAutoSwitchSettingsDialog';
 
-export function RemoteGuiSettingsDialog({ client, privacyMode, onClose }: {
-  client: GuiSettingsClient; privacyMode: boolean; onClose: () => void;
+export function RemoteGuiSettingsDialog({ client, privacyMode, onClose, textOnly }: {
+  client: GuiSettingsClient; privacyMode: boolean; onClose: () => void; textOnly?: boolean;
 }) {
   const [catalog, setCatalog] = useState<GuiSettingsAccounts | null>(null);
   const [error, setError] = useState(false);
@@ -18,5 +18,5 @@ export function RemoteGuiSettingsDialog({ client, privacyMode, onClose }: {
   }, [client, attempt]);
   return <GuiAutoSwitchSettingsDialog accounts={catalog?.accounts ?? []} providers={catalog?.providers ?? []}
     client={client} accountCatalog={{ loading: !catalog && !error, failed: error, retry }}
-    privacyMode={privacyMode} onClose={onClose} />;
+    privacyMode={privacyMode} onClose={onClose} textOnly={textOnly} />;
 }

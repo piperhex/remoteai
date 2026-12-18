@@ -4,6 +4,8 @@ import type { Account, Provider } from "../../types";
 import type { SkillsMarketPageProps } from "../skillsMarket/types";
 import { CodexGuiPage } from "../CodexGuiPage";
 import { ProxyAccountPicker } from "./ProxyAccountPicker";
+import { textOnlyChat } from "../../../../../shared/conversation/imageGeneration";
+import { getGuiController } from "./session";
 import { useGuiAccountSelection } from "./useGuiAccountSelection";
 import type { useGuiComputers } from "./remote/useGuiComputers";
 import { useGuiLayout } from "./useGuiLayout";
@@ -13,6 +15,11 @@ import type { ThreadNavigation } from "./useNotificationNavigation";
 import { accountScopeOf } from '../../taskPet/targets';
 import type { ReportSshHost } from '../../../../../shared/terminal/workspace/useSshHosts';
 import type { ReportPortHost } from '../discovery/DesktopPorts';
+
+function localChatIsTextOnly() {
+  const { models, settings } = getGuiController().getSnapshot();
+  return textOnlyChat(models, settings.model);
+}
 
 export function GuiWorkspace(props: {
   acceptBrowserAnnotation?: boolean;
@@ -48,7 +55,7 @@ export function GuiWorkspace(props: {
     hostPicker={hasLocalBackend && <GuiHostPicker navigation={computers} active={localActive} />}
     windowControls={props.windowControls} plugins={props.plugins} accountPicker={
       <ProxyAccountPicker active={localActive} computers={hasLocalBackend ? computers : undefined}
-        accounts={selection.accounts} providers={selection.providers}
+        accounts={selection.accounts} providers={selection.providers} isTextOnlyChat={localChatIsTextOnly}
         aggregateApis={selection.aggregateApis ?? []} privacyMode={props.privacyMode}
         busy={false} loading={props.loading || selection.loading} selectionError={selection.error}
         onSwitchAccount={selection.switchAccount} onSwitchProvider={selection.switchProvider}

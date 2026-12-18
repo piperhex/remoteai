@@ -80,14 +80,19 @@ pub(crate) fn cached_catalog(home: &Path) -> std::result::Result<serde_json::Val
 }
 
 fn load_catalog(home: &Path) -> Result<serde_json::Value> {
-    let bytes = match fs::read(catalog_path(home)?) {
+    let path = catalog_path(home)?;
+    let bytes = match fs::read(&path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             return Ok(json!({ "models": [] }));
         }
         Err(_) => return Err(GuiError::ModelCatalog),
     };
-    serde_json::from_slice(&bytes).map_err(|_| GuiError::ModelCatalog)
+    let mut catalog = serde_json::from_slice(&bytes).map_err(|_| GuiError::ModelCatalog)?;
+    if path == home.join("models_cache.json") {
+        crate::local_proxy::gui_images::restore_catalog(home, &mut catalog);
+    }
+    Ok(catalog)
 }
 
 fn catalog_path(home: &Path) -> Result<PathBuf> {
@@ -121,8 +126,13 @@ pub(super) fn expire(home: &Path) -> Result<()> {
     if !catalog.is_object() {
         return Ok(());
     }
-    catalog["fetched_at"] = json!("2000-01-01T00:00:00Z");
+    crate::local_proxy::gui_images::restore_catalog(home, &mut catalog);
+    mark_expired(&mut catalog);
     crate::storage::write_json_atomic(&path, &catalog).map_err(|_| GuiError::ModelCatalog)
+}
+
+pub(super) fn mark_expired(catalog: &mut serde_json::Value) {
+    catalog["fetched_at"] = json!("2000-01-01T00:00:00Z");
 }
 
 fn response(mut catalog: Catalog) -> Result<GuiResponse> {
@@ -159,6 +169,21 @@ fn response(mut catalog: Catalog) -> Result<GuiResponse> {
     Ok(GuiResponse {
         data: json!({ "data": models, "nextCursor": null }),
     })
+}
+
+impl super::GuiState {
+    /// Expire the CLI cache even when disconnected so startup observes the new input capability.
+    /// This passive refresh never opens an official discovery request. Both updates
+    /// are best effort because the routing choice is durable even if the CLI has exited.
+    pub(crate) async fn refresh_image_input(&self, home: PathBuf) {
+        let _ = tauri::async_runtime::spawn_blocking(move || {
+            super::account_selection::expire_image_capabilities(&home);
+        })
+        .await;
+        if let Ok(client) = super::connected(self).await {
+            let _ = client.request("model/list", json!({"limit": 1})).await;
+        }
+    }
 }
 
 #[cfg(test)]

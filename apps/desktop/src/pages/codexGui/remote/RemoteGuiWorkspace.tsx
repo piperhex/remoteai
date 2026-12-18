@@ -30,6 +30,7 @@ import { PortForwarding } from '../portForwarding/PortForwarding';
 import { RemoteUserMessage } from './RemoteUserMessage';
 import { RemoteConversationSync } from './RemoteConversationSync';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
+import { textOnlyChat } from '../../../../../../shared/conversation/imageGeneration';
 import { uiText } from '../../../../../../shared/localization/uiText';
 import { RemotePetGate } from '../../../taskPet/PetGate';
 import type { ThreadNavigation } from '../useNotificationNavigation';
@@ -76,6 +77,7 @@ export default function RemoteGuiWorkspace(props: {
     client={chat.controller.guiAccounts}
     computers={computers} privacyMode={props.privacyMode}
     renderSettings={onClose => <RemoteGuiSettingsDialog client={chat.controller.guiTools.settings}
+      textOnly={textOnlyChat(chat.state.models, chat.state.settings.model)}
       privacyMode={props.privacyMode} onClose={onClose} />} />;
   return <section ref={workspace} className={`${styles.page} chat-page gui-remote-workspace`}
     data-dream-skin={skinStyle ? 'true' : undefined} style={skinStyle}

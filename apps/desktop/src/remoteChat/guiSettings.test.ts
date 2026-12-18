@@ -34,11 +34,24 @@ it('routes every settings request through the selected authenticated connection 
   const prompts = { filterEnabled: false, filterRules: [], injectionEnabled: true,
     injectionPrompts: [{ name: 'Remote rule', text: 'Use remote settings', enabled: true }] };
   vi.mocked(invoke).mockResolvedValue({});
+  await client.images.read();
+  await client.images.write({ kind: 'account', id: 'art' });
+  await client.images.write({ kind: 'chat' });
+  await client.images.inputModels('vision');
+  const selection = { kind: 'provider' as const, id: 'studio', model: 'vision-model' };
+  await client.images.writeInput(selection);
+  await client.images.write({ ...selection, model: 'draw-model' });
   await client.autoSwitch.read(); await client.autoSwitch.write(autoSwitch);
   await client.context.read(); await client.context.write('remote-model', 256_000);
   await client.context.write('remote-model', null);
   await client.systemPrompts.read(); await client.systemPrompts.write(prompts);
   expect(vi.mocked(invoke).mock.calls).toEqual([
+    ['codex_gui_image_settings'],
+    ['codex_gui_set_image_account', { selection: { kind: 'account', id: 'art' } }],
+    ['codex_gui_set_image_account', { selection: { kind: 'chat' } }],
+    ['codex_gui_image_input_models', { id: 'vision' }],
+    ['codex_gui_set_image_input_account', { selection }],
+    ['codex_gui_set_image_account', { selection: { ...selection, model: 'draw-model' } }],
     ['codex_gui_auto_switch_settings'], ['codex_gui_set_auto_switch_settings', { settings: autoSwitch }],
     ['codex_gui_model_context_settings'], ['codex_gui_set_model_context', { model: 'remote-model', capacity: 256_000 }],
     ['codex_gui_set_model_context', { model: 'remote-model', capacity: null }],

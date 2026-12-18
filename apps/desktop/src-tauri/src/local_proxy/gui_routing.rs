@@ -91,6 +91,9 @@ fn handle_selected<R: Runtime>(request: GuiProxyRequest<'_, R>) -> Result<Upstre
             .map_err(|error| error.to_string())?
             .ok_or_else(|| "账户已切换，请重新刷新模型列表。".to_string());
     }
+    if *request.method == Method::Post && is_image_generation_endpoint(request_path(request.url)) {
+        return super::gui_images::forward(request, ImageRouteKind::Output);
+    }
     super::gui_forwarding::forward(request)
 }
 
@@ -102,7 +105,10 @@ fn models<R: Runtime>(
     if let ActiveTarget::Aggregate(aggregate) = target {
         let provider = aggregate_api::logical_profile(&aggregate.config, &aggregate.profiles)?;
         return super::gui_context::model_catalog(
-            provider_models_payload_with_image_route(&provider, false),
+            provider_models_payload_with_image_route(
+                &provider,
+                super::gui_images::input_enabled(request.app),
+            ),
             |catalog| {
                 crate::codex_gui::model_context::prepare_catalog(request.app, catalog, false)
                     .map_err(|error| error.to_string())
@@ -112,7 +118,10 @@ fn models<R: Runtime>(
     if let ActiveTarget::Provider(provider) = target {
         if !providers::uses_upstream_official_models(provider) {
             return super::gui_context::model_catalog(
-                provider_models_payload_with_image_route(provider, false),
+                provider_models_payload_with_image_route(
+                    provider,
+                    super::gui_images::input_enabled(request.app),
+                ),
                 |catalog| {
                     crate::codex_gui::model_context::prepare_catalog(request.app, catalog, false)
                         .map_err(|error| error.to_string())
@@ -130,7 +139,9 @@ fn models<R: Runtime>(
     {
         let home = crate::codex_home::gui_home(request.app)?;
         let catalog = crate::codex_gui::cached_catalog(&home).map_err(|error| error.to_string())?;
-        return super::gui_context::model_catalog(json_payload(200, catalog), |_| Ok(()));
+        return super::gui_images::model_catalog(request.app, json_payload(200, catalog), |_| {
+            Ok(())
+        });
     }
     let catalog_url = catalog_url(request.url, || {
         Ok(crate::official_models::model_client_version(
@@ -147,7 +158,7 @@ fn models<R: Runtime>(
         session_id: None,
         account_id_override: account_id,
     })?;
-    super::gui_context::model_catalog(payload, |catalog| {
+    super::gui_images::model_catalog(request.app, payload, |catalog| {
         crate::codex_gui::model_context::prepare_catalog(request.app, catalog, true)
             .map_err(|error| error.to_string())
     })

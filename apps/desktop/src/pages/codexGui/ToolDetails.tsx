@@ -2,6 +2,7 @@ import { uiText } from "../../../../../shared/localization/uiText";
 import type { Item } from "../../../../../shared/conversation/types";
 import { RichText } from "../../../../../shared/conversation/RichText";
 import { MessageImage } from "../../../../../shared/conversation/MessageImage";
+import { ImageFailureNotice } from "../../../../../shared/conversation/ImageFailureNotice";
 import { MessageLink } from "../../../../../shared/conversation/MessageLink";
 import { CopyButton } from "../../../../../shared/conversation/CopyButton";
 import { formatTurnDuration } from "../../../../../shared/conversation/turnTiming";
@@ -96,7 +97,8 @@ function ToolDetailsBody({ item, text }: { item: Item; text: string }) {
     {item.type === "imageView" && <MessageImage src={generatedImageSource(item)} alt={uiText("client.chat.viewedImage")} compact />}
     {(item.path || item.savedPath) && <MessageLink href={item.path || item.savedPath}>
       {item.path || item.savedPath}</MessageLink>}
-    {item.failure?.message && <p className={styles.failure}>{item.failure.message}</p>}
+    {item.type === "imageView" && item.failure?.message && <p className={styles.failure}>{item.failure.message}</p>}
+    <ImageFailureNotice item={item} />
     {item.revisedPrompt && <RichText text={item.revisedPrompt} />}
   </>;
   if (isCollaborationActivity(item)) return <CollaborationDetails item={item} />;

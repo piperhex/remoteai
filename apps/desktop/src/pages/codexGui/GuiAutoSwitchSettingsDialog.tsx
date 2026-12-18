@@ -6,9 +6,11 @@ import { agentHubCodexConfig } from "../../api/codexConfig";
 import { useState, type CSSProperties } from "react";
 import { Button, ConfigProvider, Grid, Modal, Spin, Tabs } from "antd";
 import {
-  ArrowLeftRight, Circle, FileSliders, FolderOpen, Image, MessageSquareText, Palette, Settings2, Type,
+  ArrowLeftRight, Circle, FileSliders, FolderOpen, Image, ImagePlus, MessageSquareText, Palette, Settings2, Type,
 } from "lucide-react";
 import type { Provider } from "../../types";
+import { ImageAccountSettings } from '../../../../../shared/conversation/ImageAccountSettings';
+import type { ImageSettingsApi } from '../../../../../shared/remote-chat/imageAccounts';
 import type { GuiSettingsAccount, GuiSettingsClient } from '../../../../../shared/remote-chat/guiSettings';
 import { DEFAULT_FONT_SIZE, useGlobalFontSize } from '../../../../../shared/appearance/fontSize';
 import { useGuiAutoSwitchSettings } from "./useGuiAutoSwitchSettings";
@@ -25,6 +27,13 @@ import { GuiSystemPromptSettings } from "./GuiSystemPromptSettings";
 import { GuiModelContextSettings } from "./GuiModelContextSettings";
 import styles from "./GuiAutoSwitchSettingsDialog.module.less";
 
+const localImages: ImageSettingsApi = {
+  read: () => invoke('codex_gui_image_settings'),
+  write: selection => invoke('codex_gui_set_image_account', { selection }),
+  writeInput: selection => invoke('codex_gui_set_image_input_account', { selection }),
+  inputModels: id => invoke('codex_gui_image_input_models', { id }),
+};
+
 const localHome: HomeClient = {
   read: () => invoke('agent_hub_home'),
   change: change => invoke('change_agent_hub_home', { change }),
@@ -33,6 +42,7 @@ const localHome: HomeClient = {
 
 const sections = [
   { key: "accounts", label: "client.workspaceSettings.automaticAccountSwitching", icon: ArrowLeftRight },
+  { key: "images", label: "client.imageGeneration.title", icon: ImagePlus },
   { key: "home", label: "client.agentHubHome.title", icon: FolderOpen },
   { key: "codexConfig", label: "nav.codexConfig", icon: FileSliders },
   { key: "context", label: "client.guiSettings.context", icon: MessageSquareText },
@@ -45,10 +55,11 @@ const sections = [
 
 type Props = { accounts: GuiSettingsAccount[]; providers: Pick<Provider, "id" | "name">[];
   privacyMode: boolean; onClose: () => void; client?: GuiSettingsClient;
+  textOnly?: boolean;
   accountCatalog?: { loading: boolean; failed: boolean; retry: () => void } };
 
 export function GuiAutoSwitchSettingsDialog({
-  accounts, providers, privacyMode, onClose, client, accountCatalog,
+  accounts, providers, privacyMode, onClose, client, accountCatalog, textOnly,
 }: Props) {
   const editor = useGuiAutoSwitchSettings(client?.autoSwitch);
   const language = useGuiLanguage();
@@ -72,6 +83,8 @@ export function GuiAutoSwitchSettingsDialog({
   };
   const panels = {
     accounts: accountPanel(),
+    images: tab === 'images' && <ImageAccountSettings api={client ? client.images : localImages}
+      privacyMode={privacyMode} textOnly={textOnly} />,
     home: tab === "home" && <AgentHubHomeSettings client={client ? client.home : localHome} />,
     codexConfig: tab === "codexConfig" &&
       <CodexConfigEditor client={client ? client.codexConfig : agentHubCodexConfig} />,
@@ -81,6 +94,10 @@ export function GuiAutoSwitchSettingsDialog({
     theme: <GuiThemeSettings />,
     skin: tab === "skin" && <GuiSkinSettings />,
     systemPrompts: <GuiSystemPromptSettings api={client?.systemPrompts} />,
+  };
+  const section = (key: keyof typeof panels) => {
+    if (key === 'images') return <div className={styles.imageSection}>{panels.images}</div>;
+    return <div className={styles.section}><div className={styles.sectionBody}>{panels[key]}</div></div>;
   };
   return <ConfigProvider theme={{ token: { fontSize } }}>
   <Modal open centered width="min(1240px, calc(100vw - 48px))" className={styles.dialog}
@@ -105,9 +122,7 @@ export function GuiAutoSwitchSettingsDialog({
         .map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
         label: <span className={styles.navLabel}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />
           {key === "codexConfig" ? desktopText[language][label] : displayText(label)}</span>,
-        children: key === "codexConfig" ? panels[key] : <div className={styles.section}>
-          <div className={styles.sectionBody}>{panels[key]}</div>
-        </div>,
+        children: key === "codexConfig" ? panels[key] : section(key),
       }))} />
   </Modal></ConfigProvider>;
 }

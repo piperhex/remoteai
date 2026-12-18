@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
+    images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
     codexConfig: { read: vi.fn(), models: vi.fn(), validate: vi.fn(), patch: vi.fn(), save: vi.fn() },
     context: { read: vi.fn(), write: vi.fn() }, systemPrompts: { read: vi.fn(), write: vi.fn() } };

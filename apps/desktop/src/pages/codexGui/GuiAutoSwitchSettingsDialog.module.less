@@ -47,6 +47,7 @@
 .section { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto;
   overscroll-behavior: contain; padding: 24px 32px; }
 .sectionBody { flex: 1; min-width: 0; }
+.imageSection { height: 100%; min-width: 0; --image-panel-padding: 24px 32px; }
 .footer { display: flex; justify-content: space-between; align-items: center; gap: 16px;
   > div { display: flex; gap: 8px; }
   :global(.ant-btn) { min-width: 76px; height: 36px; }
@@ -62,6 +63,7 @@
   .tabs > :global(.ant-tabs-nav) { width: clamp(160px, 11.25em, 220px); padding: 16px 8px; }
   .tabs :global(.ant-tabs-tab) { padding-inline: 10px !important; }
   .section { padding: 24px; }
+  .imageSection { --image-panel-padding: 24px; }
 }
 @media (max-width: 767px) {
   .dialog { max-width: calc(100vw - 24px); width: calc(100vw - 24px) !important;
@@ -78,5 +80,6 @@
   }
   .navLabel { gap: 6px; white-space: nowrap; }
   .section { padding: 20px 16px; }
+  .imageSection { --image-panel-padding: 20px 16px; }
   .footer { flex-wrap: wrap; > div { margin-left: auto; } }
 }
