@@ -52,17 +52,21 @@ async function openPanel(page: Page, mode: string, theme: string, size: number) 
 async function checkProjectTypography(list: Locator) {
   const result = await list.evaluate(element => {
     const project = element.querySelector('[data-running-project]')!;
-    const label = element.querySelector('[data-agent-toggle] > span')!;
+    const toggle = element.querySelector('[data-agent-toggle]')!;
+    const label = toggle.firstElementChild!;
     const group = element.querySelector('[data-agent-group]')!;
     const text = Array.from(group.querySelectorAll('button, span, strong'));
     const sizes = new Set(text.map(node => getComputedStyle(node).fontSize));
     const next = group.parentElement!.nextElementSibling!;
     return { project: getComputedStyle(project).fontSize, sizes: [...sizes],
+      label: label.textContent, icons: toggle.querySelectorAll(':scope > svg').length,
       offset: Math.abs(project.getBoundingClientRect().left - label.getBoundingClientRect().left),
       separator: getComputedStyle(next, '::before').content };
   });
   expect(result.sizes).toEqual([result.project]);
-  expect(result.offset).toBeLessThan(1);
+  expect(result.label).toBe('SubAgents');
+  expect(result.icons).toBe(1);
+  expect(result.offset).toBeLessThan(.1);
   expect(result.separator).toBe('none');
 }
 
@@ -102,11 +106,12 @@ for (const mode of ['local', 'remote', 'web']) {
     test(`${mode} ${theme} ${size}px: nested agent rows and left-hand details`, async ({ page }) => {
       const view = await openPanel(page, mode, theme, size);
       const { panel, list, toggle, rows, details, data, capture, errors } = view;
-      await expect(toggle).toContainText('子 Agent2');
+      await expect(toggle).toContainText('SubAgents2');
       await expect(toggle.locator('[data-agent-average]')).toHaveText('60.0 TPS');
       const mean = panel.locator('[data-running-average]');
       await expect(mean).toHaveText('60.0 TPS');
       await expect(rows).toHaveCount(0);
+      await checkProjectTypography(list);
       await capture('summary');
       const current = await list.locator('[aria-current]').allTextContents();
       await toggle.click();
@@ -162,11 +167,11 @@ test('switches languages while the panel is open and keeps independent groups fo
   await toggle.nth(1).click();
   await expect(rows).toHaveCount(2);
   await rows.last().hover();
-  for (const [language, title, update] of [['en', 'Subagents', 'Latest update'],
-    ['ja', 'サブエージェント', '最新の進捗'], ['ru', 'Подагенты', 'Последнее действие'], ['zh', '子 Agent', '最近动态']]) {
+  for (const [language, update] of [['en', 'Latest update'], ['ja', '最新の進捗'],
+    ['ru', 'Последнее действие'], ['zh', '最近动态']]) {
     await page.evaluate(lang => (window as unknown as { setRunningLanguage(value: string): void })
       .setRunningLanguage(lang), language);
-    await expect(toggle.first()).toContainText(title);
+    await expect(toggle.first()).toContainText('SubAgents');
     await expect(details).toContainText(update);
     expect(await details.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
     expect(await rows.last().evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);

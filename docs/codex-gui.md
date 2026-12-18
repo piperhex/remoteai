@@ -36,8 +36,10 @@ another conversation and attach its recent messages as context. See [conversatio
 for scope, limits and verification.
 
 On desktop and desktop Web, the **In progress** panel groups subagents under their conversation.
-Expand the count below the project to see each task's status, model, reasoning effort, elapsed time
-and latest progress. Hover over a task or tap it to see recent activity and edited filenames.
+The **SubAgents** row below the project shows the task count and average output speed.
+Expand it to see each task's status, model, reasoning effort, elapsed time, latest progress,
+tool calls, edited file count and token usage. Hover over a task or tap it to see recent activity
+and edited filenames.
 With a keyboard, focus the task and press **Left** to enter its details or **Esc** to close them.
 Expanding a group leaves the open conversation unchanged.
 
