@@ -4,6 +4,7 @@ import { saveGuiFontSize } from '../../../shared/conversation/guiAppearance';
 import { applyThemeMode } from '../src/utils/themeMode';
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { demoProjectDirectories } from './demo-project-directories';
+import { localGuiConfig } from './gui-config-fixture';
 import { demoGuiSettings } from './gui-settings-fixture';
 import { MapCatalog } from './mind-map-catalog';
 import type { MapUpdate } from '../../../shared/mind-map/model';
@@ -55,6 +56,8 @@ type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: strin
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  const config = localGuiConfig(command, args ?? {});
+  if (config) return config.value;
   if (parameters.has('ports')) {
     if (command === 'list_port_owners') return ports({ operation: 'guiPortList' });
     if (command === 'end_port_process') return ports({ ...args, operation: 'guiPortProcessEnd' });

@@ -1,6 +1,7 @@
 import { GUI_SETTINGS_OPERATIONS, type GuiSettingsAccounts, type GuiSystemPromptSettings, type HomeLocations,
   type ModelContextSettings } from '../../../shared/remote-chat/guiSettings';
 import type { GuiAutoSwitchSettings } from '../../../shared/conversation/autoSwitchSettings';
+import { demoGuiConfig } from './gui-config-fixture';
 
 const accounts: GuiSettingsAccounts = {
   accounts: [{ id: 'first', email: 'remote@example.com', expiresAt: '2027-02-28', localProxyCompatible: true,
@@ -21,6 +22,7 @@ const home: HomeLocations = { current: 'D:/AgentHub/.codex', history: [
 
 export function demoGuiSettings(input: Record<string, unknown>) {
   if (!GUI_SETTINGS_OPERATIONS.has(String(input.operation))) return undefined;
+  if (String(input.operation).startsWith('guiCodexConfig')) return { value: demoGuiConfig(input) };
   switch (input.operation) {
     case 'guiHomeRead': return { value: home };
     case 'guiHomeChange': home.pending = input.change as HomeLocations['pending']; return { value: home };

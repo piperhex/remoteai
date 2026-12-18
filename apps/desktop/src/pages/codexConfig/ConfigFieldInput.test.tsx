@@ -2,8 +2,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ConfigFieldInput } from "./ConfigFieldInput";
-import { ConfigModelsContext } from "./useConfigModels";
+import { ConfigFieldInput } from "../../../../../shared/codex-config/ConfigFieldInput";
+import { ConfigModelsContext } from "../../../../../shared/codex-config/useConfigModels";
 
 const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
 let container: HTMLDivElement;

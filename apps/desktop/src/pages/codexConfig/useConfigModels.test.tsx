@@ -2,18 +2,14 @@
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readCodexConfigModelNames } from "../../api/codexConfig";
-import { useConfigModels } from "./useConfigModels";
+import { useConfigModels } from "../../../../../shared/codex-config/useConfigModels";
 
-vi.mock("../../api/backend", () => ({ hasLocalBackend: true }));
-vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
-vi.mock("../../api/codexConfig", () => ({ readCodexConfigModelNames: vi.fn() }));
-
+const readCodexConfigModelNames = vi.fn<() => Promise<string[]>>();
 let root: Root;
 let container: HTMLDivElement;
 let state: ReturnType<typeof useConfigModels>;
 function Harness({ active }: { active: boolean }) {
-  state = useConfigModels(active);
+  state = useConfigModels(active, readCodexConfigModelNames);
   return null;
 }
 const render = (active = true) => act(async () => root.render(
@@ -27,7 +23,7 @@ function deferred() {
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.mocked(readCodexConfigModelNames).mockReset();
+  readCodexConfigModelNames.mockReset();
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -40,7 +36,7 @@ afterEach(async () => {
 
 it("loads on activation and shares a pending request across repeated reloads", async () => {
   const request = deferred();
-  vi.mocked(readCodexConfigModelNames).mockReturnValue(request.promise);
+  readCodexConfigModelNames.mockReturnValue(request.promise);
   await render(false);
   expect(readCodexConfigModelNames).not.toHaveBeenCalled();
   await render();
@@ -54,7 +50,7 @@ it("loads on activation and shares a pending request across repeated reloads", a
 });
 
 it("refreshes the list when returning to the page without polling while inactive", async () => {
-  vi.mocked(readCodexConfigModelNames).mockResolvedValueOnce(["old-model"])
+  readCodexConfigModelNames.mockResolvedValueOnce(["old-model"])
     .mockResolvedValueOnce(["new-model"]);
   await render();
   await render();
@@ -67,7 +63,7 @@ it("refreshes the list when returning to the page without polling while inactive
 });
 
 it("retains successful suggestions after a failed refresh and replaces them on retry", async () => {
-  vi.mocked(readCodexConfigModelNames).mockResolvedValueOnce(["cached-model"])
+  readCodexConfigModelNames.mockResolvedValueOnce(["cached-model"])
     .mockRejectedValueOnce(new Error("private server address"))
     .mockResolvedValueOnce(["replacement-model"]);
   await render();
@@ -81,7 +77,7 @@ it("retains successful suggestions after a failed refresh and replaces them on r
 });
 
 it("does not invent local suggestions when the initial request fails", async () => {
-  vi.mocked(readCodexConfigModelNames).mockRejectedValue(new Error("unavailable"));
+  readCodexConfigModelNames.mockRejectedValue(new Error("unavailable"));
   await render();
   expect(state.models).toEqual([]);
   expect(state.error).not.toBe("");
@@ -90,7 +86,7 @@ it("does not invent local suggestions when the initial request fails", async () 
 
 it("ignores a late response from an unmounted page", async () => {
   const previous = deferred();
-  vi.mocked(readCodexConfigModelNames).mockReturnValueOnce(previous.promise)
+  readCodexConfigModelNames.mockReturnValueOnce(previous.promise)
     .mockResolvedValueOnce(["current-model"]);
   await render();
   await act(async () => root.render(null));

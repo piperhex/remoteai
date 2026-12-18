@@ -335,6 +335,11 @@ dev.codex.switch/
     └── log/
 ```
 
+Open **Agent Hub settings → Codex Configuration** to edit the active `config.toml`. The configuration
+directory is fixed to **Built-in Codex GUI**. In the desktop app’s remote mode and on desktop Web, edits go
+to the connected computer. If it runs an older version without this feature, update it to enable editing.
+To select a different home, use **Tools → Codex Configuration** in the desktop app.
+
 In **Agent Hub settings → Data folder**, use the project file browser to select an empty folder.
 Choose to copy the current data or start fresh. Remote AI applies the change on its next startup on the
 selected computer. Previously used folders are available here for switching back. Conversation sync

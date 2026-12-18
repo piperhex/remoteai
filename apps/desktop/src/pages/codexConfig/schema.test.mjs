@@ -5,10 +5,11 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-const sourceSchema = JSON.parse(readFileSync(new URL("./schema.generated.json", import.meta.url), "utf8"));
+const root = new URL("../../../../../shared/codex-config/", import.meta.url);
+const sourceSchema = JSON.parse(readFileSync(new URL("./schema.generated.json", root), "utf8"));
 function loadSource(filename, dependencies = {}) {
   const exports = {};
-  const source = readFileSync(new URL(filename, import.meta.url), "utf8");
+  const source = readFileSync(new URL(filename, root), "utf8");
   const compiled = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
   }).outputText;
@@ -16,7 +17,7 @@ function loadSource(filename, dependencies = {}) {
   return exports;
 }
 const labels = loadSource("./labels.ts", {
-  "../../../../../shared/localization/uiText": { uiText: testText },
+  "../localization/uiText": { uiText: testText },
 });
 const schema = loadSource("./schema.ts", {
   "./schema.generated.json": { default: sourceSchema }, "./labels": labels,

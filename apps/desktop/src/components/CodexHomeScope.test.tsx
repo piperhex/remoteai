@@ -1,21 +1,25 @@
 // @vitest-environment jsdom
-import { act, useState } from "react";
+import { act, useMemo, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { CodexHomeScope, CodexHomeSelect, useCodexHomes, useSelectedCodexHome } from "./CodexHomeScope";
-import { useCodexConfig } from "../pages/codexConfig/useCodexConfig";
-import type { CodexConfigDocument } from "../api/codexConfig";
+import { useCodexConfig } from "../../../../shared/codex-config/useCodexConfig";
+import type { CodexConfigDocument } from "../../../../shared/codex-config/client";
+import { localCodexConfig } from "../api/codexConfig";
 
 const backend = vi.hoisted(() => ({
-  loadAppSettings: vi.fn(), read: vi.fn(), patch: vi.fn(), save: vi.fn(),
+  loadAppSettings: vi.fn(), read: vi.fn(), patch: vi.fn(),
 }));
-vi.mock("../api/backend", () => ({ loadAppSettings: backend.loadAppSettings, hasLocalBackend: true }));
+vi.mock("../api/backend", () => ({
+  loadAppSettings: backend.loadAppSettings,
+  hasLocalBackend: true,
+  invoke: (command: string, args: { request?: object; homeId: string }) => {
+    if (command === "read_codex_config_document") return backend.read(args.homeId);
+    if (command === "patch_codex_config_document") return backend.patch(args.request, args.homeId);
+    throw new Error(command);
+  },
+}));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
-vi.mock("../api/codexConfig", () => ({
-  readCodexConfigDocument: backend.read,
-  patchCodexConfigDocument: backend.patch,
-  saveCodexConfigDocument: backend.save,
-}));
 
 let container: HTMLDivElement;
 let root: Root;
@@ -29,7 +33,8 @@ const documentFor = (home: string): CodexConfigDocument => ({
 
 function Editor() {
   const homeId = useSelectedCodexHome();
-  const config = useCodexConfig(true, homeId);
+  const client = useMemo(() => localCodexConfig(homeId), [homeId]);
+  const config = useCodexConfig(true, client);
   const [selectedThread, selectThread] = useState(false);
   return <>
     <CodexHomeSelect />

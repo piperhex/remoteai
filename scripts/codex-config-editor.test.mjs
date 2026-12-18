@@ -65,13 +65,13 @@ function createEditorHarness(options = {}) {
   let timerId = 0;
   let closed = 0;
   let props = {
+    validate: options.validate ?? (async () => null),
     open: true, content: 'model = "first"', revision: "revision-1",
     onSave: async () => "revision-2", onClose: () => { closed += 1; }, ...options.props,
   };
-  const { useTomlEditor } = loadModule("../apps/desktop/src/pages/codexConfig/useTomlEditor.ts", {
+  const { useTomlEditor } = loadModule("../shared/codex-config/useTomlEditor.ts", {
     react: hooks.react,
-    "../../i18n/uiText": { uiText: testText },
-    "../../api/codexConfig": { validateCodexConfigDocument: options.validate ?? (async () => null) },
+    "../localization/uiText": { uiText: testText },
   }, { window: {
     setTimeout(callback) { timers.set(++timerId, callback); return timerId; },
     clearTimeout(id) { timers.delete(id); },
@@ -282,7 +282,7 @@ test("discard cannot race a pending write, even when further typing changes the 
   assert.equal(editor.closed, 1);
 });
 
-const { ConfigWriteQueue } = loadModule("../apps/desktop/src/pages/codexConfig/configWriteQueue.ts");
+const { ConfigWriteQueue } = loadModule("../shared/codex-config/configWriteQueue.ts");
 
 test("queued writes run one at a time and use the preceding successful revision", async () => {
   const queue = new ConfigWriteQueue();

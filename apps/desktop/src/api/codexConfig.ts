@@ -1,41 +1,20 @@
 import { invoke } from "./backend";
-import type { ConfigValue } from "../pages/codexConfig/schema";
+import { GUI_CODEX_HOME_ID } from "../types";
+import type {
+  CodexConfigClient, CodexConfigDiagnostic, CodexConfigDocument,
+} from "../../../../shared/codex-config/client";
 
-export interface CodexConfigDiagnostic {
-  message: string;
-  line: number | null;
-  column: number | null;
+export function localCodexConfig(homeId: string): CodexConfigClient {
+  return {
+    read: () => invoke<CodexConfigDocument>("read_codex_config_document", { homeId }),
+    models: () => invoke<string[]>("read_admin_model_names"),
+    validate: content => invoke<CodexConfigDiagnostic | null>("validate_codex_config_document", { content }),
+    save: (content, expectedRevision) => invoke<CodexConfigDocument>("save_codex_config_document", {
+      homeId, request: { content, expectedRevision },
+    }),
+    patch: request => invoke<CodexConfigDocument>("patch_codex_config_document", { homeId, request }),
+  };
 }
 
-export interface CodexConfigDocument {
-  content: string;
-  revision: string;
-  values: Record<string, ConfigValue> | null;
-  error: CodexConfigDiagnostic | null;
-}
-
-export function readCodexConfigDocument(homeId?: string) {
-  return invoke<CodexConfigDocument>("read_codex_config_document", { homeId });
-}
-
-export function readCodexConfigModelNames() {
-  return invoke<string[]>("read_admin_model_names");
-}
-
-export function validateCodexConfigDocument(content: string) {
-  return invoke<CodexConfigDiagnostic | null>("validate_codex_config_document", { content });
-}
-
-export function saveCodexConfigDocument(content: string, expectedRevision: string, homeId?: string) {
-  return invoke<CodexConfigDocument>("save_codex_config_document", {
-    homeId, request: { content, expectedRevision },
-  });
-}
-
-export function patchCodexConfigDocument(request: {
-  path: string[];
-  value: ConfigValue | null;
-  expectedRevision: string;
-}, homeId?: string) {
-  return invoke<CodexConfigDocument>("patch_codex_config_document", { request, homeId });
-}
+// The host owns this choice for both the local dialog and authenticated remote settings requests.
+export const agentHubCodexConfig = localCodexConfig(GUI_CODEX_HOME_ID);

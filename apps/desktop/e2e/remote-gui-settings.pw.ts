@@ -3,6 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { test, expect, type Page } from '@playwright/test';
 import { WebSocketServer } from 'ws';
 import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
+import { checkAgentHubConfig, configViews } from '../../../shared/testing/agentHubConfig.mts';
 import './chat-harness-types';
 import type {} from './remote-gui-native-fixture';
 
@@ -112,7 +113,9 @@ for (const scenario of [
       await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click({ trial: true });
       await page.screenshot({ path: info.outputPath('desktop-remote-account-menu.png'), animations: 'disabled' });
       await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
-      await expect(page.getByRole('tab')).toHaveText(['自动切号', '数据目录', '上下文', '消息发送', '界面', '系统提示词']);
+      await expect(page.getByRole('tab')).toHaveText([
+        '自动切号', '数据目录', 'Codex 配置', '上下文', '消息发送', '界面', '系统提示词',
+      ]);
       await expect(dialog(page).locator('.ant-modal-title')).toHaveCSS('font-size', localTitleSize);
       await expect(dialog(page).getByRole('tab', { name: '界面', exact: true }).locator('span').first())
         .toHaveCSS('font-size', localNavigationSize);
@@ -166,6 +169,36 @@ for (const scenario of [
       });
       expect(localWrites).toEqual([]);
       expect(errors).toEqual([]);
+    });
+}
+
+for (const view of configViews) {
+  test(`Agent Hub Codex config stays on the built-in home at ${view.width} ${view.mode}`,
+    async ({ context, page }, info) => {
+      test.setTimeout(120_000);
+      const host = await context.newPage();
+      const socket = encodeURIComponent(endpoint);
+      await host.goto(`/e2e/chat-harness.html?role=desktop&demo&device=computer-one&socket=${socket}`);
+      await expect(host.locator('#status')).toHaveText('registered');
+      await page.setViewportSize({ width: view.width, height: 900 });
+      await page.goto(`/e2e/remote-gui-harness.html?settings&font=${view.font}&socket=${socket}`
+        + (view.mode === 'dark' ? '&dark' : ''));
+      await openSettings(page);
+      await checkAgentHubConfig(page, info, 'desktop-local');
+      await verifyBounds(page);
+      await closeSettings(page);
+      const configCalls = () => page.evaluate(() => window.remoteGuiFixture.commands
+        .filter(command => command.endsWith('_codex_config_document')));
+      const localCalls = await configCalls();
+      expect(localCalls).toContain('patch_codex_config_document');
+      expect(localCalls).toContain('save_codex_config_document');
+      await chooseHost(page, 'Office PC');
+      await expect(page.locator('.gui-remote-workspace:visible .chat-connection-status'))
+        .toContainText(/P2P|Relay/, { timeout: 25_000 });
+      await openSettings(page);
+      await checkAgentHubConfig(page, info, 'desktop-remote');
+      await verifyBounds(page);
+      expect(await configCalls()).toEqual(localCalls);
     });
 }
 

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '../../../api/backend';
+import { setGuiLanguage, uiText } from '../../../../../../shared/localization/uiText';
 import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../../shared/remote-chat/guiSettings';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 
@@ -35,12 +36,14 @@ beforeEach(() => {
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
+    codexConfig: { read: vi.fn(), models: vi.fn(), validate: vi.fn(), patch: vi.fn(), save: vi.fn() },
     context: { read: vi.fn(), write: vi.fn() }, systemPrompts: { read: vi.fn(), write: vi.fn() } };
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
 
 afterEach(async () => {
   await act(async () => root.unmount()); container.remove();
+  setGuiLanguage('zh');
   vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear();
 });
 
@@ -79,4 +82,46 @@ it('retains client preferences after a remote account failure and retries withou
   expect(footerButton('保存').disabled).toBe(false);
   expect(client.autoSwitch.write).not.toHaveBeenCalled();
   expect(invoke).not.toHaveBeenCalled();
+});
+
+it('loads the selected host configuration on demand and never falls back to the local computer', async () => {
+  const config = client.codexConfig;
+  vi.mocked(config.models).mockResolvedValue([]);
+  vi.mocked(config.read).mockRejectedValueOnce(new Error('client.workspaceActions.couldNotLoadSettingsPleaseTryAgain'))
+    .mockResolvedValueOnce({ content: '', values: {}, revision: 'fresh', error: null });
+  await render();
+  expect(config.read).not.toHaveBeenCalled();
+  await click(tab('Codex 配置'));
+  expect(document.body.textContent).toContain('无法读取配置');
+  const directory = document.querySelector<HTMLInputElement>('input[aria-label="配置目录"]')!;
+  expect(directory.value).toBe('内置 Codex GUI');
+  expect(directory.readOnly).toBe(true);
+  const action = (name: string) => [...document.querySelectorAll('button')]
+    .find(element => element.textContent === name)!;
+  expect(action('编辑 config.toml').disabled).toBe(true);
+  await click(action('重新读取'));
+  expect(config.read).toHaveBeenCalledTimes(2);
+  expect(action('编辑 config.toml').disabled).toBe(false);
+  expect(invoke).not.toHaveBeenCalled();
+  expect(client.home.read).not.toHaveBeenCalled();
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
+});
+
+it('updates the Codex tab and locked home label without reloading the document on a language change', async () => {
+  const config = client.codexConfig;
+  vi.mocked(config.models).mockResolvedValue([]);
+  vi.mocked(config.read).mockResolvedValue({ content: '', values: {}, revision: 'first', error: null });
+  await render();
+  await click(tab('Codex 配置'));
+  const labels = { en: 'Codex Configuration', ru: 'Настройки Codex', ja: 'Codex 設定', zh: 'Codex 配置' };
+  for (const language of ['en', 'ru', 'ja', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    expect(tab(labels[language]).getAttribute('aria-selected')).toBe('true');
+    const label = uiText('client.configEditor.configurationDirectory', {}, language);
+    const directory = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+    expect(directory.value).toBe(uiText('client.desktopMisc.builtInCodexGui', {}, language));
+    expect(directory.readOnly).toBe(true);
+  }
+  expect(config.read).toHaveBeenCalledTimes(1);
+  expect(config.patch).not.toHaveBeenCalled();
 });

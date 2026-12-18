@@ -1,4 +1,6 @@
 import { invoke } from '../api/backend';
+import { agentHubCodexConfig } from '../api/codexConfig';
+import type { ConfigValue } from '../../../../shared/codex-config/client';
 import type { Account, Provider, UsageWindow } from '../types';
 import type { GuiSettingsAccounts, GuiSettingsUsage } from '../../../../shared/remote-chat/guiSettings';
 
@@ -21,6 +23,27 @@ async function readAccounts(): Promise<GuiSettingsAccounts> {
   };
 }
 
+function isConfigValue(value: unknown, depth = 0): value is ConfigValue {
+  if (typeof value === 'string' || typeof value === 'boolean') return true;
+  if (typeof value === 'number') return Number.isFinite(value);
+  // Match the maximum nesting accepted by the TOML document parser.
+  if (depth >= 64 || !value || typeof value !== 'object') return false;
+  return Object.values(value).every(child => isConfigValue(child, depth + 1));
+}
+
+function writeGuiConfig({ operation, content, expectedRevision, path, value }: Record<string, unknown>) {
+  if (typeof expectedRevision === 'string' && expectedRevision) {
+    if (operation === 'guiCodexConfigSave' && typeof content === 'string') {
+      return agentHubCodexConfig.save(content, expectedRevision);
+    }
+    if (operation === 'guiCodexConfigPatch' && Array.isArray(path) && path.length > 0
+      && path.every(key => typeof key === 'string') && (value === null || isConfigValue(value))) {
+      return agentHubCodexConfig.patch({ path, value, expectedRevision });
+    }
+  }
+  return Promise.reject(new Error('client.configEditor.couldNotSavePleaseTryAgain'));
+}
+
 /** The authenticated connection can access only these GUI settings, never arbitrary host commands. */
 export function guiSettingsRequest(body: Record<string, unknown>): Promise<unknown> {
   switch (body.operation) {
@@ -34,6 +57,13 @@ export function guiSettingsRequest(body: Record<string, unknown>): Promise<unkno
       return invoke('codex_gui_set_model_context', { model: body.model, capacity: body.capacity });
     case 'guiSystemPromptsRead': return invoke('codex_gui_system_prompt_settings');
     case 'guiSystemPromptsWrite': return invoke('codex_gui_set_system_prompt_settings', { settings: body.settings });
+    case 'guiCodexConfigRead': return agentHubCodexConfig.read();
+    case 'guiCodexConfigModels': return agentHubCodexConfig.models();
+    case 'guiCodexConfigValidate': return typeof body.content === 'string'
+      ? agentHubCodexConfig.validate(body.content)
+      : Promise.reject(new Error('client.configHelp.checkTheConfiguration'));
+    case 'guiCodexConfigPatch':
+    case 'guiCodexConfigSave': return writeGuiConfig(body);
     default: return Promise.reject(new Error('client.workspaceActions.couldNotLoadSettingsPleaseTryAgain'));
   }
 }

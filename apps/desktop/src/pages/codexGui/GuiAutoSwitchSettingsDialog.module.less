@@ -25,7 +25,9 @@
   border: 1px solid var(--line); border-radius: 12px; background: var(--settings-bg); color: var(--muted); }
 .tabs {
   flex: 1; min-height: 0;
-  > :global(.ant-tabs-nav) { flex-shrink: 0; width: 184px; padding: 20px 12px; background: var(--panel); }
+  > :global(.ant-tabs-nav) {
+    flex-shrink: 0; width: clamp(184px, 12em, 232px); padding: 20px 12px; background: var(--panel);
+  }
   :global(.ant-tabs-tab) { margin: 4px 0 !important; padding: 12px 16px !important; border-radius: 10px;
     text-align: left; color: var(--muted); transition: background .15s, color .15s; }
   :global(.ant-tabs-tab:hover) { background: var(--settings-bg); color: var(--ink); }
@@ -37,7 +39,11 @@
   :global(.ant-tabs-content), :global(.ant-tabs-tabpane-active) { height: 100%; }
   :global(.ant-tabs-tabpane) { padding: 0 !important; }
 }
-.navLabel { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.navLabel {
+  display: flex; align-items: center; gap: 10px; text-align: left; font-size: 13px;
+  white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
+  svg { flex-shrink: 0; }
+}
 .section { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto;
   overscroll-behavior: contain; padding: 24px 32px; }
 .sectionBody { flex: 1; min-width: 0; }
@@ -53,7 +59,8 @@
 .loading, .error { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 12px; }
 .error { max-width: 400px; color: var(--ant-color-error, #c43c3c); }
 @media (max-width: 1100px) {
-  .tabs > :global(.ant-tabs-nav) { width: 160px; padding: 16px 8px; }
+  .tabs > :global(.ant-tabs-nav) { width: clamp(160px, 11.25em, 220px); padding: 16px 8px; }
+  .tabs :global(.ant-tabs-tab) { padding-inline: 10px !important; }
   .section { padding: 24px; }
 }
 @media (max-width: 767px) {
@@ -69,7 +76,7 @@
     :global(.ant-tabs-tab) { padding: 10px 12px !important; margin: 0 !important; }
     > :global(.ant-tabs-content-holder) { border-left: 0; border-top: 1px solid var(--line); }
   }
-  .navLabel { gap: 6px; }
+  .navLabel { gap: 6px; white-space: nowrap; }
   .section { padding: 20px 16px; }
   .footer { flex-wrap: wrap; > div { margin-left: auto; } }
 }

@@ -1,8 +1,13 @@
-import { displayText } from '../../../../../shared/localization/uiText';
-import { uiText } from "../../../../../shared/localization/uiText";
+import { resources as desktopText } from "@remoteai/i18n/desktop";
+import { displayText, uiText } from "../../../../../shared/localization/uiText";
+import { useGuiLanguage } from "../../../../../shared/localization/useGuiLanguage";
+import { CodexConfigEditor } from "../../../../../shared/codex-config/CodexConfigEditor";
+import { agentHubCodexConfig } from "../../api/codexConfig";
 import { useState, type CSSProperties } from "react";
 import { Button, ConfigProvider, Grid, Modal, Spin, Tabs } from "antd";
-import { ArrowLeftRight, Circle, FolderOpen, Image, MessageSquareText, Palette, Settings2, Type } from "lucide-react";
+import {
+  ArrowLeftRight, Circle, FileSliders, FolderOpen, Image, MessageSquareText, Palette, Settings2, Type,
+} from "lucide-react";
 import type { Provider } from "../../types";
 import type { GuiSettingsAccount, GuiSettingsClient } from '../../../../../shared/remote-chat/guiSettings';
 import { DEFAULT_FONT_SIZE, useGlobalFontSize } from '../../../../../shared/appearance/fontSize';
@@ -29,6 +34,7 @@ const localHome: HomeClient = {
 const sections = [
   { key: "accounts", label: "client.workspaceSettings.automaticAccountSwitching", icon: ArrowLeftRight },
   { key: "home", label: "client.agentHubHome.title", icon: FolderOpen },
+  { key: "codexConfig", label: "nav.codexConfig", icon: FileSliders },
   { key: "context", label: "client.guiSettings.context", icon: MessageSquareText },
   { key: "messages", label: "client.messageQueue.settings", icon: MessageSquareText },
   { key: "appearance", label: "client.workspaceSettings.appearance.785d65", icon: Type },
@@ -45,6 +51,7 @@ export function GuiAutoSwitchSettingsDialog({
   accounts, providers, privacyMode, onClose, client, accountCatalog,
 }: Props) {
   const editor = useGuiAutoSwitchSettings(client?.autoSwitch);
+  const language = useGuiLanguage();
   const fontSize = useGlobalFontSize();
   const screens = Grid.useBreakpoint();
   const [tab, setTab] = useState("accounts");
@@ -66,6 +73,8 @@ export function GuiAutoSwitchSettingsDialog({
   const panels = {
     accounts: accountPanel(),
     home: tab === "home" && <AgentHubHomeSettings client={client ? client.home : localHome} />,
+    codexConfig: tab === "codexConfig" &&
+      <CodexConfigEditor client={client ? client.codexConfig : agentHubCodexConfig} />,
     context: tab === "context" && <GuiModelContextSettings api={client?.context} />,
     messages: <GuiMessageSettings />,
     appearance: <GuiAppearanceSettings />,
@@ -95,8 +104,8 @@ export function GuiAutoSwitchSettingsDialog({
       items={sections.filter(({ key }) => !client || (key !== 'theme' && key !== 'skin'))
         .map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
         label: <span className={styles.navLabel}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />
-          {displayText(label)}</span>,
-        children: <div className={styles.section}>
+          {key === "codexConfig" ? desktopText[language][label] : displayText(label)}</span>,
+        children: key === "codexConfig" ? panels[key] : <div className={styles.section}>
           <div className={styles.sectionBody}>{panels[key]}</div>
         </div>,
       }))} />
