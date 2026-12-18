@@ -24,6 +24,9 @@ pub(crate) enum GuiRequest {
     ToolDetails(super::tool_details::Target),
     SavedTurnReview(super::turn_review::archive::Target),
     ProcessDetails(super::process_details::Target),
+    RunningAgents {
+        thread_ids: Vec<String>,
+    },
     GroupMembersPage(super::group_members::Query),
     ProjectThreadIndex {
         archived: bool,
@@ -259,7 +262,7 @@ impl GuiRequest {
         match self {
             Self::RecoveryList | Self::RecoveryDecide(_) => Err(GuiError::InvalidRequest),
             Self::ToolDetails(_) | Self::SavedTurnReview(_) => Err(GuiError::InvalidRequest),
-            Self::ProcessDetails(_) => Err(GuiError::InvalidRequest),
+            Self::ProcessDetails(_) | Self::RunningAgents { .. } => Err(GuiError::InvalidRequest),
             Self::GroupMembersPage(_)
             | Self::GroupThreadSummaries(_)
             | Self::ProjectThreadIndex { .. } => Err(GuiError::InvalidRequest),

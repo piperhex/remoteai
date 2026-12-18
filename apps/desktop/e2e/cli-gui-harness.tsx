@@ -44,7 +44,7 @@ if (params.has('skin')) saveGuiSkin({ mode: 'custom', themeId: 'layout-fixture',
 await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styles.css'));
 (mode === 'web' ? setThemeMode : applyThemeMode)(dark ? 'dark' : 'light');
 setInterfaceLanguage('zh');
-saveGlobalFontSize(params.has('large') ? 20 : 14);
+saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
 const concurrent = params.has('concurrent');
 let accountSettings = poolSettings;
@@ -53,7 +53,8 @@ if (concurrent) {
   fixture.codexThreads.splice(0, fixture.codexThreads.length, ...accountThreads);
 }
 const modelRequests: unknown[] = [];
-const runningThreads = params.has('running') ? runningFixtureThreads() : null;
+const runningThreads = params.has('running')
+  ? runningFixtureThreads().slice(0, params.has('agents') ? 2 : undefined) : null;
 let runningEvent: (event: GuiEvent) => void = () => {};
 saveProject({ path: 'F:/projects/remoteai', name: 'Remote AI' });
 const controller = new ChatController(events => ({ start() {
@@ -61,7 +62,11 @@ const controller = new ChatController(events => ({ start() {
 }, stop() {},
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as { operation?: string; threadId?: string; known?: HistoryVersion; archived?: boolean } | undefined;
-    if (method === 'connect') return [] as T;
+    if (method === 'connect') return (params.has('agents')
+      ? { protocolVersion: 1, approvals: [], runningAgentsV1: true } : []) as T;
+    if (body?.operation === 'runningAgents') {
+      return fetch('/__running_agents__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+    }
     if (params.has('historyFixture') && ['list', 'read', 'resume', 'syncHistory'].includes(body?.operation ?? '')) {
       const data = await fetch('/__thread_history__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
       return body?.operation === 'syncHistory' ? { ...historyDelta(data.thread, body.known), page: data.page } as T : data;
@@ -186,6 +191,7 @@ if (mode !== 'local') controller.start();
 if (mode !== 'local') Object.assign(window, { emitRemoteGuiEvent: runningEvent });
 Object.assign(window, { cliFixture: fixture, cliModelRequests: modelRequests, setCliLanguage: setInterfaceLanguage });
 if (runningThreads) Object.assign(window, {
+  setRunningLanguage: setInterfaceLanguage,
   archiveRunningConversations: () => mode === 'local'
     ? getGuiController().filter('', true) : controller.list({ archived: true }),
   runningConversationArchived: () => mode === 'local'

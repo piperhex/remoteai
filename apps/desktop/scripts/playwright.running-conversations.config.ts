@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 
 export default defineConfig({
-  testDir: '../e2e', testMatch: 'running-conversations.pw.ts', workers: 1, timeout: 60_000,
+  testDir: '../e2e', testMatch: 'running-conversations*.pw.ts', workers: 1, timeout: 60_000,
   outputDir: '../../../.codex-tmp/running-conversations-results',
   use: { launchOptions: testBrowserLaunchOptions({ ignoreDefaultArgs: ['--hide-scrollbars'] }),
     baseURL: 'http://127.0.0.1:1599',

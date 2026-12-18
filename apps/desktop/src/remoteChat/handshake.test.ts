@@ -19,7 +19,7 @@ it.each([undefined, chatHandshake])('connects compatible phones and preserves pe
   expect(guiApi.connect).toHaveBeenCalledWith({ reuseExisting: true });
   if (body) expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
     htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
-    conversationToolsV1: true, approvals });
+    runningAgentsV1: true, conversationToolsV1: true, approvals });
   else expect(result.data).toEqual(approvals);
 });
 

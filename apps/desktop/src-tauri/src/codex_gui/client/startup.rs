@@ -121,6 +121,7 @@ impl Client {
             pending: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
             active_turns: Mutex::new(HashMap::new()),
+            agent_cache: std::sync::Mutex::default(),
             live_history: std::sync::Mutex::default(),
             review_starts: Mutex::default(),
             completion_notifications: Mutex::default(),

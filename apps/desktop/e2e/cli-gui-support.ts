@@ -1,13 +1,14 @@
 import type { Locator, Page } from '@playwright/test';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import type { Thread } from '../../../shared/conversation/types';
+import type { ReadRunningAgents } from '../../../shared/conversation/runningAgents/model';
 import { runningFixtureMetrics } from './running-conversations-fixture';
 
 export const draftText = (input: Locator) => input.evaluate(node =>
   node instanceof HTMLTextAreaElement ? node.value : node.textContent ?? '');
 
 export async function localBackend(page: Page, ready = true,
-  options: { codexReady?: boolean; manualInstall?: boolean; threads?: Thread[] } = {}) {
+  options: { codexReady?: boolean; manualInstall?: boolean; threads?: Thread[]; readAgents?: ReadRunningAgents } = {}) {
   const fixture = createCliGuiFixture(ready, options);
   const modelRequests: { cacheOnly?: boolean }[] = [];
   const commands: string[] = [];
@@ -47,6 +48,7 @@ export async function localBackend(page: Page, ready = true,
         data = { data: fixture.models(), nextCursor: null };
       }
       if (args.request.operation === 'plugins') data = { marketplaces: [], marketplaceLoadErrors: [] };
+      if (args.request.operation === 'runningAgents') data = await options.readAgents?.(args.request.threadIds) ?? [];
       if (args.request.operation === 'recoveryList') data = { batchId: 'fixture-empty', candidates: [] };
       result = { data };
     }

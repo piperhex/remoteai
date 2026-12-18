@@ -16,6 +16,7 @@ mod predictions;
 #[cfg(all(test, windows))]
 mod reader_tests;
 mod retry_schedule;
+mod running_agents;
 mod startup;
 #[path = "title_service.rs"]
 mod title_service;
@@ -65,6 +66,7 @@ pub(super) struct Client {
     pending: Mutex<Pending>,
     approvals: Mutex<HashMap<String, GuiEvent>>,
     active_turns: Mutex<HashMap<String, String>>,
+    agent_cache: std::sync::Mutex<running_agents::Cache>,
     live_history: std::sync::Mutex<super::live_history::LiveHistory>,
     review_starts: Mutex<turn_review::PendingStarts>,
     reviews: turn_review::ReviewQueue,

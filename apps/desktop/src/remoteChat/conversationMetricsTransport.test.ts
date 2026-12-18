@@ -10,8 +10,32 @@ import { CONVERSATION_METRICS_OPERATION } from '../../../../shared/remote-chat/c
 
 vi.mock('../api/backend', () => ({ isHostedWebApp: false, invoke: vi.fn(), hasLocalBackend: false, isDesktopApp: false }));
 vi.mock('../../../../shared/platform/localBackend', async () => await import('../api/backend'));
-vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn() } }));
+vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn(), connect: vi.fn() } }));
 beforeEach(() => vi.clearAllMocks());
+
+it.each(['direct', 'relay'] as const)('negotiates and batches child activity over %s', async mode => {
+  const host = new ChatOperations();
+  vi.mocked(guiApi.connect).mockResolvedValue([]);
+  const hello = await host.execute({ kind: 'request', id: 'hello',
+    method: 'connect', body: { protocolVersion: 1 } }, mode);
+  expect(hello.data).toMatchObject({ runningAgentsV1: true, approvals: [] });
+  let sequence = 0;
+  const controller = new ChatController(() => ({
+    request: async <T,>(method: 'request' | 'connect' | 'respond', body?: unknown) => {
+      const response = await host.execute({ kind: 'request', id: 'agents:' + ++sequence, method, body }, mode);
+      if (response.error) throw new Error(response.error);
+      return response.data as T;
+    },
+    start: vi.fn(), stop: vi.fn(),
+  }));
+  const ids = ['parent-a', 'parent-b'];
+  const sample = [{ parentId: 'parent-b', id: 'agent', status: 'running' }];
+  vi.mocked(guiApi.request).mockResolvedValueOnce(sample).mockResolvedValueOnce([]);
+  expect(await controller.readRunningAgents(ids)).toEqual(sample);
+  expect(guiApi.request).toHaveBeenCalledWith({ operation: 'runningAgents', threadIds: ids });
+  expect(await controller.readRunningAgents(ids)).toEqual([]);
+  expect(guiApi.request).toHaveBeenCalledTimes(2);
+});
 
 it.each(['direct', 'relay'] as const)('reads TPS and TTFT from the exact host and thread over %s', async mode => {
   const expected = { totalOutputTokens: 200, totalOutputTimeMs: 4_000, outputRequestCount: 1,

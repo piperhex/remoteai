@@ -4,13 +4,17 @@ import { localRunningConversations } from '../../../../../shared/conversation/ru
 import type { GuiState } from '../../../../../shared/conversation/types';
 import { guiSidebar } from './sidebarBridge';
 import { loadConversationMetrics } from '../../api/conversationMetrics';
+import { guiApi } from '../../../../../shared/conversation/api';
+import type { ReadRunningAgents } from '../../../../../shared/conversation/runningAgents/model';
+
+const readAgents: ReadRunningAgents = threadIds => guiApi.request({ operation: 'runningAgents', threadIds });
 
 export function LocalRunningConversations({ state, visible, onSelect, onOpen }: {
   state: GuiState; visible: boolean; onSelect: (id: string) => void; onOpen: () => void;
 }) {
   const sidebar = useSyncExternalStore(guiSidebar.subscribe, guiSidebar.snapshot);
   return <RunningConversations threads={state.threads} entries={localRunningConversations(state, sidebar)}
-    selected={state.selected}
+    selected={state.selected} readAgents={readAgents}
     readMetrics={visible && state.connection === 'ready' ? loadConversationMetrics : undefined}
     disabled={state.sending} onSelect={onSelect} onOpen={onOpen} />;
 }

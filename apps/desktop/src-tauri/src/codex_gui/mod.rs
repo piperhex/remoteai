@@ -246,6 +246,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
         GuiRequest::RecoveryDecide(decision) => return client.recovery_decide(decision).await,
         GuiRequest::ToolDetails(target) => return tool_details::read(client, target).await,
         GuiRequest::ProcessDetails(target) => return process_details::read(client, target).await,
+        GuiRequest::RunningAgents { thread_ids } => return client.running_agents(thread_ids).await,
         GuiRequest::SavedTurnReview(target) => {
             client.wait_for_reviews(&target.thread_id).await;
             return turn_review::archive::read(client.home.clone(), target).await;

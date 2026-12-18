@@ -16,6 +16,16 @@ impl Deref for Connection {
     }
 }
 
+impl Connection {
+    /// Retain the connection guard until the agent snapshot worker has finished.
+    pub(super) async fn running_agents(
+        &self,
+        thread_ids: Vec<String>,
+    ) -> Result<super::GuiResponse> {
+        self.client.running_agents(thread_ids).await
+    }
+}
+
 pub(super) async fn connected(state: &GuiState) -> Result<Connection> {
     let activity = state.activity.clone().read_owned().await;
     let client = state

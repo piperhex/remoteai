@@ -35,6 +35,18 @@ Each submitted message includes a snapshot of other running GUI conversations. T
 another conversation and attach its recent messages as context. See [conversation awareness](codex-gui-conversation-awareness.md)
 for scope, limits and verification.
 
+On desktop and desktop Web, the **In progress** panel groups subagents under their conversation.
+Expand the count below the project to see each task's status, model, reasoning effort, elapsed time
+and latest progress. Hover over a task or tap it to see recent activity and edited filenames.
+With a keyboard, focus the task and press **Left** to enter its details or **Esc** to close them.
+Expanding a group leaves the open conversation unchanged.
+
+Groups include tasks that participated in the current parent turn, including finished tasks.
+Elapsed time, tool calls and distinct edited files cover that turn. Tokens and output speed come
+from the subagent's session, which can span several turns. The group average gives equal weight to
+each measured speed, including zero. A dash indicates a missing sample. The main average counts
+conversations once. Older remote hosts that lack subagent support keep the conversation list.
+
 The GUI account picker includes official accounts, custom Providers, and upstream Remote AI Providers.
 Codex GUI remembers its own account independently of the account manager and other applications. The first
 visit starts with the current supported account; later switches and restarts preserve the GUI's choice.

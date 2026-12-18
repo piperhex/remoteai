@@ -71,7 +71,7 @@ import { GUI_CONVERSATION_TOOL_OPERATION, isConversationToolsHandshake, type Con
 const OPERATIONS = new Set([
   'recoveryList', 'recoveryDecide',
   'toolDetails', 'savedTurnReview',
-  'processDetails',
+  'processDetails', 'runningAgents',
   'projectFileRead', 'projectFileBlame', 'projectFileWrite', 'projectEntryAction',
   'suggestNextPrompt',
   'guiGitGenerateMessage',
@@ -110,7 +110,7 @@ const READ_OPERATIONS = new Set([
   DIRECTORY_OPERATION,
   'recoveryList',
   'toolDetails', 'savedTurnReview',
-  'processDetails',
+  'processDetails', 'runningAgents',
   'viewThread',
   CODEX_STATUS_OPERATION,
   'projectFileRead',
@@ -225,7 +225,7 @@ export class ChatOperations {
         || operation === 'videoRead' || operation === 'fileRead' || operation === 'projectFileRead'
         || operation === 'toolDetails' || operation === 'historyItem' || operation === 'savedTurnReview'
         || (operation === 'cliGui' && object(object(request.body).request).detailId !== undefined)
-        || operation === 'processDetails' || operation === LIST_PORTS
+        || operation === 'processDetails' || operation === 'runningAgents' || operation === LIST_PORTS
         || operation === 'projectFileBlame'
         || operation === 'guiFilePreviewText'
         || (operation === 'projectFileWrite' && typeof object(request.body).upload === 'object'
@@ -439,6 +439,9 @@ export class ChatOperations {
     if (request.method !== 'request' || !OPERATIONS.has(String(body.operation))) {
       throw new Error('当前手机端暂不支持此操作。');
     }
+    if (body.operation === 'runningAgents') {
+      return guiApi.request({ operation: 'runningAgents', threadIds: body.threadIds as string[] });
+    }
     if (body.operation === 'suggestNextPrompt') {
       const { completedTurnSuggestion } = await import('../pages/codexGui/completedTurnSuggestion');
       return completedTurnSuggestion(body as Extract<Request, { operation: 'suggestNextPrompt' }>);
@@ -506,7 +509,7 @@ export class ChatOperations {
       return body === undefined ? approvals
         : { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
           portStreamsV1: true, portManagerV1: true,
-          conversationViewsV1: true, taskRecoveryV1: true, conversationToolsV1: true };
+          conversationViewsV1: true, taskRecoveryV1: true, runningAgentsV1: true, conversationToolsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 
