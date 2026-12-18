@@ -49,6 +49,7 @@ it('keeps an existing native session on its original account and model after sel
   await writeFile(join(data.root, 'claude-selection.json'), '{"id":null}');
   const catalog = await service.request({ action: 'catalog', engine: 'claude', id: snapshot.id });
   expect(catalog).toMatchObject({ models: [{ id: 'sonnet' }] });
+  expect(catalog).not.toHaveProperty('usesGuiModels');
   await service.request({ action: 'send', engine: 'claude', id: snapshot.id,
     text: 'mock prompt', messageId: 'message-1', model: 'sonnet' });
   expect(agent.send).toHaveBeenCalledWith('mock prompt', { messageId: 'message-1' });

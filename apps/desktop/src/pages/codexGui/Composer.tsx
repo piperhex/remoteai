@@ -204,7 +204,8 @@ export const Composer = forwardRef<ComposerHandle, {
           <ModelPicker models={state.models} model={state.settings.model} effort={state.settings.effort}
             speed={requestSpeed}
             error={state.modelCatalogError}
-            onRetry={() => hub?.external ? hub.controller.loadCatalog()
+            canRestart={state.connection === "ready" && (!hub?.external || hub.state.catalog?.usesGuiModels)}
+            onRetry={() => hub?.external && !hub.state.catalog?.usesGuiModels ? hub.controller.loadCatalog()
               : controller.refreshModels().catch(controller.report)}
             disabled={state.connection !== "ready" || Boolean(state.modelCatalogLoading)}
             onChange={hub?.external ? hub.controller.patch : controller.settings} />}

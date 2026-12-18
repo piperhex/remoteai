@@ -308,7 +308,7 @@ export class CliService {
     const models = native ? (provider?.models ?? []).map(model => ({
       id: model.id, label: model.label, isDefault: model.isDefault,
     })) : await (await this.runtime.accountBridge()).models();
-    return { status: provider?.status ?? 'unavailable', models,
+    return { status: provider?.status ?? 'unavailable', models, ...(!native && { usesGuiModels: true }),
       modes: provider?.modes?.map(mode => ({ id: mode.id, label: mode.label })) ?? [],
     defaultMode: provider?.defaultModeId ?? undefined };
   }

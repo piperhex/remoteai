@@ -16,6 +16,7 @@ export function useLocalAgentHub(state: GuiState, controller: GuiController) {
     else controller.newConversation();
   }, [controller]);
   const hub = useAgentHub({ id, cwd, thread: codex, hasOlder: current?.historyPage?.hasMore,
+    accountModels: state.modelCatalogLoading ? undefined : state.models,
     locked: Boolean(state.sending || state.archived || state.workspaceBusy || state.deleting || state.forking
       || state.compacting || current?.activeTurn || state.goalBusy || id && (!current || state.queued[id]?.length
         || state.approvals.some(event => event.params.threadId === id))),
@@ -47,7 +48,8 @@ export function useLocalAgentHub(state: GuiState, controller: GuiController) {
     archived: cli.origin?.archived ?? state.archived,
     conversations: hub.id && visible ? { ...state.conversations, [hub.id]: visible } : state.conversations,
     ...(hub.external && { connection: 'ready', models: hub.models, modelSettingsLoading: false,
-      modelCatalogLoading: !hub.ready, modelCatalogError: undefined }),
+      modelCatalogLoading: !hub.ready || Boolean(cli.catalog?.usesGuiModels && state.modelCatalogLoading),
+      modelCatalogError: cli.catalog?.usesGuiModels ? state.modelCatalogError : undefined }),
   };
   return { ...hub, image, view, visible, project: cwd };
 }

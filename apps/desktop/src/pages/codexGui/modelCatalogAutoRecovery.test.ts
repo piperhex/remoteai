@@ -86,14 +86,16 @@ it('backs off repeated failures and cancels recovery when the session is suspend
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it('coalesces concurrent remote recovery with manual refresh', async () => {
+it('shares passive recovery but lets manual refresh supersede it immediately', async () => {
   const { catalog: value } = catalog();
   await expect(value.invalidate()).rejects.toThrow();
   let finish!: (value: typeof page) => void;
   vi.mocked(guiApi.request).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  const reads = [value.recover(), value.recover(), value.refresh()];
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+  const reads = [value.recover(), value.recover()];
   expect(guiApi.request).toHaveBeenCalledTimes(2);
+  reads.push(value.refresh());
+  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
+  expect(guiApi.request).toHaveBeenCalledTimes(3);
   finish(page);
   await Promise.all(reads);
   expect(vi.getTimerCount()).toBe(0);
@@ -151,23 +153,23 @@ it.each([false, true])('clears only the recovered model error, preserving a newe
   expect(pc.getSnapshot().modelCatalogError).toBe('');
 });
 
-it('discards old Provider capability results and refreshes the new source without overlapping requests', async () => {
+it('starts a new Provider capability check without waiting for the previous source', async () => {
   const { catalog: value, accept } = catalog();
   let models = [model];
   value.setProviderSource(async () => models);
   let finish!: (value: typeof page) => void;
-  vi.mocked(guiApi.request).mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  vi.mocked(guiApi.request).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   const old = value.invalidate();
   await vi.advanceTimersByTimeAsync(0);
   const next = { ...model, id: 'new-provider', model: 'new-provider' };
   models = [next];
+  vi.mocked(guiApi.request).mockResolvedValue({ data: [next], nextCursor: null });
   const switched = value.invalidate();
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS * 2);
+  await vi.advanceTimersByTimeAsync(0);
   await Promise.all([old, switched]);
   expect(accept).toHaveBeenCalledExactlyOnceWith([next]);
-  expect(guiApi.request).toHaveBeenCalledOnce();
+  expect(guiApi.request).toHaveBeenCalledTimes(2);
   finish(page);
-  vi.mocked(guiApi.request).mockResolvedValue({ data: [next], nextCursor: null });
   await vi.advanceTimersByTimeAsync(MODEL_CATALOG_RETRY_MS);
   expect(guiApi.request).toHaveBeenCalledTimes(2);
   expect(accept).toHaveBeenCalledOnce();

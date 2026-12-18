@@ -68,6 +68,10 @@ export class GuiController {
   readonly modelCatalog = new GuiModelCatalog({ ready: () => this.state.connection === "ready",
     accept: (models) => this.setModels(models),
     failed: (modelCatalogError) => this.patch({ modelCatalogError }),
+    timedOut: message => {
+      this.reportedModelError = message;
+      this.report(message);
+    },
     recovered: () => {
       if (this.state.error === this.reportedModelError) this.clearError();
       this.reportedModelError = undefined;

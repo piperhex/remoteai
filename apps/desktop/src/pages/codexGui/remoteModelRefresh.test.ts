@@ -5,6 +5,7 @@ import { GuiController } from './controller';
 import { ComposerBridge } from './composerBridge';
 import { ChatController } from '../../../../../shared/remote-chat/client/controller';
 import { chatHandshake } from '../../../../../shared/remote-chat/handshake';
+import { COMPOSER_EVENT } from '../../../../../shared/remote-chat/composer';
 import type { Model } from '../../../../../shared/conversation/types';
 
 vi.mock('../../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), subscribe: vi.fn() } }));
@@ -18,6 +19,52 @@ beforeEach(() => {
   vi.mocked(guiApi.subscribe).mockResolvedValue(() => {});
 });
 afterEach(() => { cleanup.splice(0).forEach(stop => stop()); vi.clearAllTimers(); vi.useRealTimers(); });
+
+it('publishes a usable Admin catalog and a non-blocking timeout warning to connected clients', async () => {
+  const pc = new GuiController();
+  const bridge = new ComposerBridge();
+  cleanup.push(() => pc.dispose(), bridge.attach(pc));
+  const sources: string[] = [];
+  vi.mocked(guiApi.request).mockImplementation(async request => {
+    if (request.operation !== 'models') return { data: [], nextCursor: null };
+    if (request.cacheOnly) return page;
+    const source = request.discovery!.source;
+    sources.push(source);
+    if (source === 'official') return new Promise(() => {});
+    return { data: [{ ...model, displayName: 'Backup' }], nextCursor: null };
+  });
+  pc.modelCatalog.setProviderSource(async () => ({ accountId: 'a' }));
+  await pc.connect();
+  const phone = new ChatController(events => {
+    cleanup.push(bridge.subscribe(params => events.event({ method: COMPOSER_EVENT, params })));
+    return {
+      start() { events.mode('relay'); events.ready(); }, stop() {},
+      async request<T>(method: string, body?: Record<string, unknown>) {
+        if (method === 'connect') return { ...chatHandshake, directorySyncV1: false, approvals: [] } as T;
+        if (body?.operation === 'models' || body?.operation === 'modelsRefresh') {
+          const composer = body.operation === 'modelsRefresh'
+            ? await bridge.refreshModels(null) : await bridge.read(null);
+          return { data: composer.models, nextCursor: null, composer } as T;
+        }
+        return { data: [], nextCursor: null } as T;
+      },
+    };
+  });
+  cleanup.push(() => phone.stop());
+  phone.start();
+  await vi.advanceTimersByTimeAsync(0);
+  const refresh = phone.refreshModels();
+  await vi.advanceTimersByTimeAsync(30_000);
+  await refresh;
+  expect(phone.snapshot()).toMatchObject({ settingsBusy: false, settingsError: '',
+    models: [{ displayName: 'Backup' }] });
+  await vi.advanceTimersByTimeAsync(110_000);
+  expect(pc.getSnapshot()).toMatchObject({ error: expect.stringContaining('模型加载超时'), modelCatalogLoading: false });
+  expect(phone.snapshot()).toMatchObject({ settingsBusy: false, models: [{ displayName: 'Backup' }],
+    settingsError: 'client.chat.loadingModelsTimedOutPleaseTryAgain' });
+  await expect(bridge.validateSend({ model: model.model })).resolves.toMatchObject({ model: model.model });
+  expect(sources).toEqual(['official', 'admin', 'cancel']);
+});
 
 it('preserves the selected model when an older host refreshes only the catalog', async () => {
   let models = [model];
@@ -72,20 +119,23 @@ it.each(['empty', 'corrupt'])('recovers %s cache through a phone/Web action whil
   expect(phone.snapshot().settingsBusy).toBe(true);
   expect(discover).not.toHaveBeenCalled();
   let finish!: (value: typeof page) => void;
-  discover.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
-  const refreshing = [phone.refreshModels(), phone.refreshModels()];
+  discover.mockImplementationOnce(() => new Promise(() => {}))
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const first = phone.refreshModels();
+  await vi.advanceTimersByTimeAsync(0);
+  const refreshing = [first, phone.refreshModels()];
   const responsive = vi.fn();
   const timer = setInterval(responsive, 2000);
   await vi.advanceTimersByTimeAsync(6000);
   clearInterval(timer);
   expect(responsive).toHaveBeenCalledTimes(3);
-  expect(discover).toHaveBeenCalledOnce();
+  expect(discover).toHaveBeenCalledTimes(2);
   expect(phone.snapshot().settingsBusy).toBe(true);
   finish(page);
   await Promise.all(refreshing);
   expect(phone.snapshot()).toMatchObject({ ready: true, settingsBusy: false, settingsError: '', models: [model] });
   await expect(bridge.validateSend({ model: model.model })).resolves.toMatchObject({ model: model.model });
   await vi.advanceTimersByTimeAsync(30_000);
-  expect(discover).toHaveBeenCalledOnce();
+  expect(discover).toHaveBeenCalledTimes(2);
   expect(guiApi.connect).toHaveBeenCalledOnce();
 });

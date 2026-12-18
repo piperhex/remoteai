@@ -7,18 +7,14 @@ import { subscribeToProviderEvents } from "../../api/backend";
 export function watchModelCatalog(catalog: GuiModelCatalog, report: (error: unknown) => void) {
   let stopped = false;
   let unsubscribe: (() => void) | undefined;
-  let observed: Promise<void> | undefined;
   const failed = () => { if (!stopped) report(uiText("client.conversation.couldNotUpdateTheModelListPleaseTryAgainShortly")); };
-  const refresh = () => {
-    if (stopped) return;
-    const pending = catalog.invalidate();
-    if (observed === pending) return;
-    observed = pending;
-    void pending.catch(() => { /* The picker displays failures until recovery or an explicit retry. */ })
-      .finally(() => { if (observed === pending) observed = undefined; });
-  };
-  const stopProviders = subscribeToProviderEvents(refresh);
-  void subscribeGuiEvent("codex-gui-account-changed", refresh).then((stop) => {
+  const handleFailure = () => { /* The picker displays failures until recovery or an explicit retry. */ };
+  const stopProviders = subscribeToProviderEvents(() => {
+    if (!stopped) void catalog.invalidate().catch(handleFailure);
+  });
+  void subscribeGuiEvent<{ revision?: number }>("codex-gui-account-changed", event => {
+    if (!stopped) void catalog.accountChanged(event?.revision)?.catch(handleFailure);
+  }).then((stop) => {
     if (stopped) stop();
     else unsubscribe = stop;
   }).catch(failed);

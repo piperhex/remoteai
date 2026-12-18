@@ -41,7 +41,8 @@ for (const width of [1280, 390]) {
       const refresh = page.getByRole("button", { name: "刷新", exact: true });
       await refresh.click();
       await expect.poll(backend.discoveryRequests).toBe(1);
-      await expect(refresh).toBeDisabled();
+      await expect(refresh).toBeEnabled();
+      await expect(refresh).toHaveAttribute("aria-busy", "true");
       const beats = Number(await page.getByLabel("刷新次数").textContent());
       await expect.poll(async () => Number(await page.getByLabel("刷新次数").textContent())).toBeGreaterThan(beats);
       await expect(page.getByText("正在刷新用量")).toBeVisible();
@@ -109,7 +110,9 @@ test("switches during generation with an inline marker while usage polling waits
   await backend.attach(page.context());
   try {
     await page.goto(url, { waitUntil: "domcontentloaded" });
+    await expect(trigger(page)).toContainText("模型一");
     await page.getByRole("button", { name: "对话 a" }).click();
+    await expect(page.getByLabel("当前对话", { exact: true })).toHaveText("a");
     await expect(page.getByRole("status", { name: "模型同步" })).toHaveText("模型设置已同步");
     backend.startTurn("a");
     await expect(page.getByRole("button", { name: "停止生成", exact: true })).toBeVisible();

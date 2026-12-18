@@ -56,6 +56,8 @@ pub(super) enum Error {
     },
     #[error("request timed out during {phase} ({sent_bytes} body bytes handed to transport)")]
     Timeout { phase: Phase, sent_bytes: usize },
+    #[error("Model list refresh cancelled")]
+    CatalogCancelled,
     #[error("upstream request requires a buffered body")]
     UnbufferedBody,
     #[error("upstream redirect limit exceeded ({0})")]
@@ -74,7 +76,8 @@ impl Error {
             Self::Timeout { .. } => true,
             Self::Http { source, .. } => source.is_timeout(),
             Self::AfterRedirect(source) => source.is_timeout(),
-            Self::UnbufferedBody
+            Self::CatalogCancelled
+            | Self::UnbufferedBody
             | Self::RedirectLimit(_)
             | Self::RedirectScheme
             | Self::Proxy(_) => false,
@@ -115,12 +118,23 @@ pub(super) struct Request {
     body: Bytes,
     timeouts: Timeouts,
     deadline: Option<Instant>,
+    cancellation: Option<watch::Receiver<()>>,
     max_redirects: u32,
 }
 
 impl Request {
     pub(super) fn prepare(builder: reqwest::blocking::RequestBuilder) -> Result<Self, Error> {
         let request = builder.build()?;
+        let cancellation = super::model_catalog_deadline::cancellation();
+        let mut timeouts = Timeouts::default();
+        if cancellation.is_some() {
+            // The shared GUI deadline also covers the response body. Do not let chat's
+            // shorter idle timeout discard an official list that is still in budget.
+            if let Some(deadline) = super::model_catalog_deadline::current() {
+                timeouts.response_idle = deadline.saturating_duration_since(Instant::now());
+                timeouts.response_headers = timeouts.response_idle;
+            }
+        }
         let body = match request.body() {
             None => Bytes::new(),
             Some(body) => Bytes::copy_from_slice(body.as_bytes().ok_or(Error::UnbufferedBody)?),
@@ -130,9 +144,10 @@ impl Request {
             url: request.url().clone(),
             headers: request.headers().clone(),
             body,
-            timeouts: Timeouts::default(),
+            timeouts,
             max_redirects: super::transport_settings::current().max_redirects,
             deadline: super::model_catalog_deadline::current(),
+            cancellation,
         })
     }
 
@@ -148,8 +163,10 @@ impl Request {
                     sent_bytes: 0,
                 });
             }
-            tokio::time::timeout_at(deadline, self.send_async())
+            let request = tokio::time::timeout_at(deadline, self.send_async());
+            super::model_catalog_deadline::cancellable(self.cancellation.clone(), request)
                 .await
+                .ok_or(Error::CatalogCancelled)?
                 .map_err(|_| Error::Timeout {
                     phase: Phase::ResponseHeaders,
                     sent_bytes: 0,
@@ -176,7 +193,7 @@ impl Request {
             sent_before_redirect |= !target.body.is_empty();
             if !target.follow(&response)? {
                 return Ok(Response::new(response, self.timeouts, &target.headers)
-                    .with_deadline(self.deadline));
+                    .with_deadline(self.deadline, self.cancellation.clone()));
             }
         }
     }

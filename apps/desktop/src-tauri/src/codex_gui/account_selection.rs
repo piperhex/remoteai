@@ -150,7 +150,7 @@ pub(crate) fn compare_and_switch<R: Runtime>(
             .map_err(|_| SelectionError::Storage)?;
         expire_model_cache(app)?;
         let updated = save(&root.join(FILE_NAME), selection)?;
-        super::web::publish(app, CHANGED_EVENT, selection);
+        publish_selection(app, &updated);
         Ok(updated)
     })?
     .transpose()
@@ -229,8 +229,8 @@ pub(crate) async fn codex_gui_account_selection(
 pub(crate) async fn codex_gui_switch_account(
     app: AppHandle,
     selection: GuiAccountSelection,
-) -> Result<GuiAccountSelection, String> {
-    tauri::async_runtime::spawn_blocking(move || switch_account(&app, selection))
+) -> Result<SelectionSnapshot, String> {
+    tauri::async_runtime::spawn_blocking(move || switch_and_snapshot(&app, selection))
         .await
         .map_err(|_| SelectionError::Storage.to_string())?
         .map_err(|error| error.to_string())
@@ -241,6 +241,13 @@ pub(crate) fn switch_account<R: Runtime>(
     app: &AppHandle<R>,
     selection: GuiAccountSelection,
 ) -> Result<GuiAccountSelection, SelectionError> {
+    switch_and_snapshot(app, selection).map(|snapshot| snapshot.selection)
+}
+
+fn switch_and_snapshot<R: Runtime>(
+    app: &AppHandle<R>,
+    selection: GuiAccountSelection,
+) -> Result<SelectionSnapshot, SelectionError> {
     validate(app, &selection)?;
     let _guard = SELECTION_LOCK.lock().map_err(|_| SelectionError::Storage)?;
     let root = app
@@ -248,9 +255,16 @@ pub(crate) fn switch_account<R: Runtime>(
         .app_data_dir()
         .map_err(|_| SelectionError::Storage)?;
     expire_model_cache(app)?;
-    save(&root.join(FILE_NAME), &selection)?;
-    super::web::publish(app, CHANGED_EVENT, &selection);
-    Ok(selection)
+    let updated = save(&root.join(FILE_NAME), &selection)?;
+    publish_selection(app, &updated);
+    Ok(updated)
+}
+
+fn publish_selection<R: Runtime>(app: &AppHandle<R>, selection: &SelectionSnapshot) {
+    if let Some(state) = app.try_state::<super::GuiState>() {
+        state.official_catalog.cancel_all();
+    }
+    super::web::publish(app, CHANGED_EVENT, selection);
 }
 
 fn expire_model_cache<R: Runtime>(app: &AppHandle<R>) -> Result<(), SelectionError> {

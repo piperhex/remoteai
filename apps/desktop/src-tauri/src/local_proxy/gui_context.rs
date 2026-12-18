@@ -37,7 +37,7 @@ pub(super) fn model_catalog(
     Ok(payload)
 }
 
-fn allow_conversation_capacity(catalog: &mut Value) {
+pub(crate) fn allow_conversation_capacity(catalog: &mut Value) {
     let Some(models) = catalog.get_mut("models").and_then(Value::as_array_mut) else {
         return;
     };

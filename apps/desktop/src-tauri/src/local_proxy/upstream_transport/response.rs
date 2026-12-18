@@ -14,6 +14,7 @@ pub(in crate::local_proxy) struct Response {
     sse_response_idle: Option<Duration>,
     finished: bool,
     deadline: Option<tokio::time::Instant>,
+    cancellation: Option<tokio::sync::watch::Receiver<()>>,
 }
 
 impl Response {
@@ -40,6 +41,7 @@ impl Response {
             sse_response_idle: timeouts.sse_response_idle,
             finished: false,
             deadline: None,
+            cancellation: None,
         }
     }
 
@@ -52,8 +54,13 @@ impl Response {
         };
     }
 
-    pub(super) fn with_deadline(mut self, deadline: Option<tokio::time::Instant>) -> Self {
+    pub(super) fn with_deadline(
+        mut self,
+        deadline: Option<tokio::time::Instant>,
+        cancellation: Option<tokio::sync::watch::Receiver<()>>,
+    ) -> Self {
         self.deadline = deadline;
+        self.cancellation = cancellation;
         self
     }
 
@@ -89,8 +96,10 @@ impl Response {
                     "model catalog deadline exceeded",
                 ));
             }
-            tokio::time::timeout(timeout, self.response.chunk())
+            let read = tokio::time::timeout(timeout, self.response.chunk());
+            super::super::model_catalog_deadline::cancellable(self.cancellation.clone(), read)
                 .await
+                .ok_or_else(|| io::Error::other(super::Error::CatalogCancelled))?
                 .map_err(|_| {
                     io::Error::new(io::ErrorKind::TimedOut, "upstream response idle timeout")
                 })?

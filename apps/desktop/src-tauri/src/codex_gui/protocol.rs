@@ -73,6 +73,7 @@ pub(crate) enum GuiRequest {
     Models {
         cursor: Option<String>,
         cache_only: Option<bool>,
+        discovery: Option<super::official_catalog::Query>,
     },
     Skills {
         cwd: Option<String>,
@@ -314,8 +315,12 @@ impl GuiRequest {
                     json!({"cwds": cwd.into_iter().collect::<Vec<_>>(), "forceReload": true}),
                 ))
             }
-            Self::Models { cursor, cache_only } => {
-                if cache_only.unwrap_or(false) {
+            Self::Models {
+                cursor,
+                cache_only,
+                discovery,
+            } => {
+                if cache_only.unwrap_or(false) || discovery.is_some() {
                     return Err(GuiError::InvalidRequest);
                 }
                 Ok(("model/list", json!({"limit": PAGE_SIZE, "cursor": cursor})))

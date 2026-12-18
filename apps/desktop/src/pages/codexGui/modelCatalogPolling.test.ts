@@ -17,17 +17,38 @@ const model: Model = { id: "model", model: "model", displayName: "Model", isDefa
   defaultReasoningEffort: "high", supportedReasoningEfforts: [{ reasoningEffort: "high", description: "" }] };
 const DAY_MS = 24 * 60 * 60 * 1000;
 let stop: () => void;
-let accountChanged: () => void;
+let accountChanged: (revision?: number) => void;
 
 beforeEach(() => {
   vi.resetAllMocks(); vi.useFakeTimers(); backend.hosted = true;
   vi.mocked(subscribeGuiEvent).mockImplementation(async (_name, callback) => {
-    accountChanged = () => callback(undefined); return () => {};
+    accountChanged = revision => callback({ revision }); return () => {};
   });
   vi.mocked(guiApi.request).mockResolvedValue({ data: [model], nextCursor: null });
   vi.mocked(subscribeToProviderEvents).mockReturnValue(() => {});
 });
 afterEach(() => { stop?.(); vi.clearAllTimers(); vi.useRealTimers(); });
+
+it('starts once per saved route, including early and delayed events and rapid re-selection', async () => {
+  const accept = vi.fn();
+  const catalog = new GuiModelCatalog({ ready: () => true, accept });
+  stop = watchModelCatalog(catalog, vi.fn());
+  vi.mocked(guiApi.request).mockReturnValueOnce(new Promise(() => {}));
+  await catalog.switchSource(async () => {
+    accountChanged(1);
+    return { kind: 'account', id: 'a', revision: 1 } as const;
+  });
+  accountChanged(1);
+  expect(guiApi.request).toHaveBeenCalledOnce();
+  await catalog.switchSource(async () => ({ kind: 'account', id: 'b', revision: 2 } as const));
+  accountChanged(2);
+  await catalog.ready();
+  expect(guiApi.request).toHaveBeenCalledTimes(2);
+  expect(accept).toHaveBeenCalledExactlyOnceWith([model]);
+  accountChanged(3);
+  await catalog.ready();
+  expect(guiApi.request).toHaveBeenCalledTimes(3);
+});
 
 it("subscribes to actual hosted Provider events without periodic model requests", async () => {
   const catalog = new GuiModelCatalog({ ready: () => true, accept: vi.fn() });

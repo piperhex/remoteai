@@ -58,6 +58,7 @@ mod message_edit;
 mod model_catalog_cache;
 mod model_discovery;
 mod native_history;
+mod official_catalog;
 mod process_details;
 mod request_error_history;
 mod ssh_reference;
@@ -121,6 +122,7 @@ use protocol::{ApprovalReply, GuiEvent, GuiRequest, GuiResponse};
 pub(crate) struct GuiState {
     dictation: dictation::Sessions,
     pub(crate) model_discovery: model_discovery::ModelDiscovery,
+    official_catalog: official_catalog::Refreshes,
     workspaces: Arc<workspace_activity::WorkspaceActivity>,
     recovery: tokio::sync::OnceCell<Arc<recovery::Writer>>,
     pub(crate) proxy: crate::local_proxy::gui_runtime::GuiProxyRuntime,
@@ -223,6 +225,16 @@ pub(crate) async fn codex_gui_request(
 async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiResponse> {
     // Filesystem browsing must not wait for chat startup, reconnects or CLI replacement.
     let request = match request {
+        GuiRequest::Models {
+            cursor,
+            cache_only,
+            discovery: Some(query),
+        } => {
+            if cursor.is_some() || cache_only.unwrap_or(false) {
+                return Err(GuiError::InvalidRequest);
+            }
+            return official_catalog::execute(state, query).await;
+        }
         GuiRequest::ProjectDirectories {
             directory,
             include_files,
@@ -278,6 +290,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
         GuiRequest::Models {
             cursor,
             cache_only: Some(true),
+            discovery: None,
         } => {
             let home = client.home.clone();
             return tauri::async_runtime::spawn_blocking(move || {

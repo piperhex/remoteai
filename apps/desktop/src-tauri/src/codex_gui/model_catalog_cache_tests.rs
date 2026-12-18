@@ -37,6 +37,22 @@ fn restores_visible_models_and_reasoning_without_changing_the_cache() {
 }
 
 #[test]
+fn discovered_models_keep_capabilities_and_support_catalog_ids() {
+    let response = from_value(&json!({"models": [
+        {"slug":"official", "id":"internal", "input_modalities":["text","image"]},
+        {"id":"backup", "input_modalities":["text"]},
+        {"slug":"hidden", "visibility":"hide"}
+    ]}))
+    .unwrap();
+    let models = response.data["data"].as_array().unwrap();
+    assert_eq!(models.len(), 2);
+    assert_eq!(models[0]["model"], "official");
+    assert_eq!(models[0]["inputModalities"], json!(["text", "image"]));
+    assert_eq!(models[1]["model"], "backup");
+    assert_eq!(models[1]["inputModalities"], json!(["text"]));
+}
+
+#[test]
 fn corrupt_cache_fails_without_overwriting_it() {
     let home = tempfile::tempdir().unwrap();
     let file = home.path().join("models_cache.json");

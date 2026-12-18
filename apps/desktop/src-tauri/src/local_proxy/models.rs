@@ -1,7 +1,51 @@
 
+pub(crate) use model_catalog_deadline::GUI_REFRESH_TIMEOUT;
+
 pub(crate) struct OfficialModelCatalogFetch {
     pub(crate) catalog: Value,
     pub(crate) etag: Option<String>,
+}
+
+/// Agent Hub requests each source separately so a slow official response can replace
+/// an already usable Admin catalog. Other proxy clients retain sequential fallback.
+pub(crate) fn fetch_gui_model_catalog<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    selection: Option<&crate::codex_gui::account_selection::GuiAccountSelection>,
+    cancel: tokio::sync::watch::Receiver<()>,
+    started: tokio::time::Instant,
+) -> Result<Value, String> {
+    use crate::codex_gui::account_selection::GuiAccountSelection;
+    let _deadline = model_catalog_deadline::Scope::gui(cancel, started);
+    let settings = read_app_settings(app)?;
+    let _transport = transport_settings::RequestScope::enter(settings.proxy_transport);
+    let version = official_client_headers::cli_version(app);
+    let url = format!("/v1/models?client_version={version}");
+    let headers = [("originator".into(), "codex-tui".into())];
+    let payload = match selection {
+        Some(GuiAccountSelection::Account(id)) => forward_official_upstream(OfficialForwardRequest {
+            app,
+            method: &Method::Get,
+            url: &url,
+            headers: &headers,
+            body: Vec::new(),
+            model: providers::DEFAULT_OFFICIAL_MODEL,
+            session_id: None,
+            account_id_override: Some(id),
+        })?,
+        Some(target @ GuiAccountSelection::Provider(_)) => {
+            let ActiveTarget::Provider(provider) = gui_routing::selected_target(app, target)? else {
+                return Err("Invalid model provider".into());
+            };
+            if !providers::uses_upstream_official_models(&provider) {
+                return Err("Provider uses local models".into());
+            }
+            forward_provider(&Method::Get, &url, &headers, Vec::new(), &provider)?
+        }
+        None => official_model_cache::gui_backup(&settings)?,
+        Some(_) => return Err("Invalid model source".into()),
+    };
+    let result = parse_official_model_catalog_payload(official_model_cache::validated_payload(payload)?)?;
+    crate::official_models::model_cache_value(result.catalog, result.etag, &version)
 }
 
 pub(crate) fn fetch_official_model_catalog<R: Runtime>(

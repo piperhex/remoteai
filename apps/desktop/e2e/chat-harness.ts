@@ -103,7 +103,8 @@ async function receive({ data }: MessageEvent<string>) {
           if ((message.body as { operation?: string })?.operation !== 'fileRead') requests.set(message.id, response);
         }
         const target = sessionLink;
-        const isSettings = (message.body as { operation?: string } | undefined)?.operation === 'composerSet';
+        const isSettings = ['composerSet', 'modelsRefresh'].includes(
+          String((message.body as { operation?: string })?.operation));
         const isSubmission = ['queueEnqueue', 'send', 'steer'].includes(
           String((message.body as { operation?: string })?.operation));
         const isHistory = (message.body as { operation?: string } | undefined)?.operation === 'syncHistory';

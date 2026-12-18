@@ -83,7 +83,7 @@ pub(super) struct Client {
     notification_session: String,
     #[cfg(windows)]
     plugin_host: crate::windows_plugin_host::Host,
-    app: AppHandle,
+    pub(super) app: AppHandle,
 }
 
 impl Client {

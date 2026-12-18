@@ -130,14 +130,15 @@ it("bounds the entire paginated read instead of restarting the deadline for each
   expect(guiApi.request).toHaveBeenCalledTimes(2);
 });
 
-it("recovers a new account after the old account request stalls", async () => {
+it("loads the new account before the stalled old request or its deadline", async () => {
   const accept = vi.fn();
   const catalog = new GuiModelCatalog({ ready: () => true, accept });
   vi.mocked(guiApi.request).mockReturnValueOnce(new Promise(() => {})).mockResolvedValue(page([current]));
   const pending = catalog.invalidate();
-  expect(catalog.invalidate()).toBe(pending);
-  await vi.advanceTimersByTimeAsync(MODEL_CATALOG_TIMEOUT_MS);
-  await pending;
+  const switched = catalog.invalidate();
+  expect(guiApi.request).toHaveBeenCalledTimes(2);
+  await Promise.all([pending, switched]);
+  expect(vi.getTimerCount()).toBe(0);
   expect(accept).toHaveBeenCalledExactlyOnceWith([current]);
   await expect(catalog.ready()).resolves.toBeUndefined();
 });

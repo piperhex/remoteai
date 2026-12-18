@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
-import { MODEL_CATALOG_TIMEOUT_MS } from "../src/pages/codexGui/modelCatalogTimeout";
 import { modelSettingsBackend } from "./model-settings-backend";
+
+const MODEL_CATALOG_TIMEOUT_MS = 140_000;
 
 for (const width of [1280, 390]) {
   test(`loads an empty cache only on explicit retry while polling remains responsive at ${width}px`, async ({ page }) => {
@@ -69,13 +70,14 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     try {
       await page.goto("/e2e/model-settings-harness.html", { waitUntil: "domcontentloaded" });
-      await expect(page.getByRole("button", { name: "正在加载模型…", exact: true })).toBeDisabled();
+      const loading = page.getByRole("button", { name: /^正在加载模型/ });
+      await expect(loading).toBeEnabled();
       await expect.poll(backend.modelRequests).toBe(1);
       const beats = Number(await page.getByLabel("刷新次数").textContent());
       await page.getByRole("textbox", { name: "聊天消息" }).fill("加载完成后继续");
       await expect.poll(async () => Number(await page.getByLabel("刷新次数").textContent())).toBeGreaterThan(beats);
       await page.clock.fastForward(120_000);
-      await expect(page.getByRole("button", { name: "正在加载模型…", exact: true })).toBeDisabled();
+      await expect(loading).toBeEnabled();
       expect(backend.modelRequests()).toBe(1);
       await page.clock.fastForward(MODEL_CATALOG_TIMEOUT_MS - 120_000 + 50);
       const retry = page.getByRole("button", { name: "模型加载失败，点击重试", exact: true });

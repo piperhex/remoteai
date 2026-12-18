@@ -7,7 +7,7 @@ use tiny_http::Method;
 const LEGACY_USER_AGENT: &str = "codex_cli_rs/0.1.0";
 const ORIGINATOR_HEADER: &str = "originator";
 
-fn cli_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
+pub(super) fn cli_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     crate::codex_gui::releases::installed_version(app)
         .or_else(|| {
             super::resolve_paths(app)

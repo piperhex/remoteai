@@ -71,9 +71,7 @@ fn prefer_official(
 ) -> Result<UpstreamPayload, String> {
     let official = {
         let _deadline = super::model_catalog_deadline::Scope::enter();
-        official().and_then(|payload| {
-            validate_official_payload(payload).map_err(|error| error.detail().wire())
-        })
+        official().and_then(validated_payload)
     };
     match official {
         Ok(payload) => Ok(payload),
@@ -114,6 +112,10 @@ fn fallback_to_admin(
     }
 }
 
+pub(super) fn validated_payload(payload: UpstreamPayload) -> Result<UpstreamPayload, String> {
+    validate_official_payload(payload).map_err(|error| error.detail().wire())
+}
+
 fn validate_official_payload(
     mut payload: UpstreamPayload,
 ) -> Result<UpstreamPayload, CatalogError> {
@@ -133,11 +135,6 @@ fn validate_official_payload(
 
 fn fetch<R: Runtime>(app: &AppHandle<R>) -> Result<UpstreamPayload, CatalogError> {
     let settings = crate::storage::read_app_settings(app).map_err(|_| CatalogError::Settings)?;
-    let base = settings
-        .cloud_base_url
-        .as_deref()
-        .filter(|value| !value.trim().is_empty())
-        .unwrap_or(crate::models::DEFAULT_CLOUD_BASE_URL);
     let client = crate::system_proxy::apply(Client::builder())
         .timeout(CACHE_TIMEOUT)
         .connect_timeout(super::UPSTREAM_CONNECT_TIMEOUT)
@@ -145,7 +142,32 @@ fn fetch<R: Runtime>(app: &AppHandle<R>) -> Result<UpstreamPayload, CatalogError
             settings.proxy_transport.max_redirects,
         ))
         .build()?;
-    request_catalog(&client, catalog_url(base)?)
+    request_catalog(&client, configured_url(&settings)?)
+}
+
+fn configured_url(settings: &crate::models::AppSettings) -> Result<Url, CatalogError> {
+    let base = settings
+        .cloud_base_url
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or(crate::models::DEFAULT_CLOUD_BASE_URL);
+    catalog_url(base)
+}
+
+/// GUI backups use the cancellable transport. Only public metadata headers go to Admin.
+pub(super) fn gui_backup(settings: &crate::models::AppSettings) -> Result<UpstreamPayload, String> {
+    let url = configured_url(settings).map_err(|error| error.detail().wire())?;
+    let client = super::http_client()?;
+    let response = super::send_with_timeout_retries(
+        || {
+            client
+                .get(url.clone())
+                .header("Accept", "application/json")
+                .header("Cache-Control", "no-cache")
+        },
+        "Admin model catalog request failed",
+    )?;
+    super::stream_response(response)
 }
 
 fn catalog_url(base: &str) -> Result<Url, CatalogError> {

@@ -46,6 +46,7 @@ function Harness() {
     <section><textarea aria-label="聊天消息" value={text} onChange={(event) => setText(event.target.value)} />
       <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
         <ModelPicker models={state.models} {...state.settings} speed={speed} error={state.modelCatalogError}
+          canRestart={state.connection === "ready"}
           disabled={state.connection !== "ready" || Boolean(state.modelCatalogLoading)} onChange={controller.settings}
           onRetry={() => controller.refreshModels().catch(controller.report)} />
         <ComposerSubmit state={state} controller={controller} hasDraft={Boolean(text.trim())}

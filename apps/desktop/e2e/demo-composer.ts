@@ -16,15 +16,16 @@ export const demoComposer = () => snapshot;
 const discoveredModels = snapshot.models;
 
 export function refreshDemoModels(link: Pick<ChatLink, 'send'>) {
-  return changeDemoComposer({ models: discoveredModels, syncing: false }, link);
+  return changeDemoComposer({ models: discoveredModels, syncing: false, catalogTimedOut: false }, link);
 }
 
 export function changeDemoComposer(input: unknown, link: Pick<ChatLink, 'send'>) {
-  const { syncing, models, ...settings } = object(input);
+  const { syncing, models, catalogTimedOut, ...settings } = object(input);
   const patch = composerPatch(settings);
   const selection = { ...snapshot.settings, ...patch };
   if (Array.isArray(models)) snapshot = { ...snapshot, models: models as ComposerSnapshot['models'] };
   if (typeof syncing === 'boolean') snapshot = { ...snapshot, syncing };
+  if (typeof catalogTimedOut === 'boolean') snapshot = { ...snapshot, catalogTimedOut };
   snapshot = { ...snapshot, revision: snapshot.revision + 1,
     settings: { ...resolveModelSelection(snapshot.models, selection),
       access: selection.access, speed: selection.speed } };

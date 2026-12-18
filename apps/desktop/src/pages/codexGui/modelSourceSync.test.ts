@@ -31,7 +31,7 @@ beforeEach(async () => {
   vi.mocked(invoke).mockImplementation(async command => {
     if (command === 'codex_gui_account_selection') return selection;
     if (command === 'list_providers') return ['a', 'b'].map(id => ({ id, kind: 'custom', active: id === 'a',
-      model: `model-${id}`, models: [`model-${id}`], modelSelectionControlledByCodex: true,
+      model: `model-${id}`, models: [`model-${id}`], imageInputModels: [], modelSelectionControlledByCodex: true,
       modelReasoningEfforts: { [`model-${id}`]: ['high'] } }));
     throw new Error(`Unexpected command: ${command}`);
   });
@@ -80,7 +80,7 @@ it('switches the phone catalog with no PC page mounted and ignores shared Provid
     .resolves.toMatchObject({ model: 'model-b' });
 });
 
-it('does not acknowledge a switch before both routing and the new CLI catalog are ready', async () => {
+it('acknowledges saved routing while keeping sends blocked until the new catalog is ready', async () => {
   let finishSwitch!: () => void;
   let finishModels!: (value: unknown) => void;
   let acknowledged = false;
@@ -96,9 +96,12 @@ it('does not acknowledge a switch before both routing and the new CLI catalog ar
   await expect(bridge.update({ model: 'model-a' }, null)).rejects.toThrow('模型正在同步');
   finishSwitch();
   await vi.waitFor(() => expect(finishModels).toBeTypeOf('function'));
-  expect(acknowledged).toBe(false);
-  finishModels({ data: [model('model-b')], nextCursor: null });
   await switching;
+  expect(acknowledged).toBe(true);
+  expect(pc.getSnapshot().modelCatalogLoading).toBe(true);
+  expect(pc.modelCatalog.guard()()).toBe(false);
+  finishModels({ data: [model('model-b')], nextCursor: null });
+  await pc.modelCatalog.ready();
   expect(pc.getSnapshot().modelCatalogLoading).toBe(false);
   expect((await bridge.read(null)).settings.model).toBe('model-a');
 });

@@ -20,7 +20,12 @@ struct Catalog {
 
 #[derive(Deserialize)]
 struct CachedModel {
+    #[serde(default)]
     slug: String,
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    input_modalities: Option<Vec<String>>,
     #[serde(default)]
     display_name: String,
     #[serde(default)]
@@ -47,6 +52,8 @@ struct Model {
     id: String,
     model: String,
     display_name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    input_modalities: Option<Vec<String>>,
     is_default: bool,
     default_reasoning_effort: String,
     supported_reasoning_efforts: Vec<ReasoningLevel>,
@@ -56,9 +63,15 @@ pub(super) fn read(home: &Path, cursor: Option<String>) -> Result<GuiResponse> {
     if cursor.is_some() {
         return Err(GuiError::InvalidRequest);
     }
-    let catalog: Catalog =
-        serde_json::from_value(load_catalog(home)?).map_err(|_| GuiError::ModelCatalog)?;
-    response(catalog)
+    from_value(&load_catalog(home)?)
+}
+
+pub(super) fn from_value(value: &serde_json::Value) -> Result<GuiResponse> {
+    response(Catalog::deserialize(value).map_err(|_| GuiError::ModelCatalog)?)
+}
+
+pub(super) fn has_custom_catalog(home: &Path) -> Result<bool> {
+    Ok(catalog_path(home)? != home.join("models_cache.json"))
 }
 
 /// Return only the GUI source cache; never fall back to a different account or network.
@@ -118,6 +131,12 @@ fn response(mut catalog: Catalog) -> Result<GuiResponse> {
     let models: Vec<Model> = catalog
         .models
         .into_iter()
+        .map(|mut entry| {
+            if entry.slug.is_empty() {
+                entry.slug = std::mem::take(&mut entry.id);
+            }
+            entry
+        })
         .filter(|entry| entry.visibility != "hide" && !entry.slug.trim().is_empty())
         .filter(|entry| seen.insert(entry.slug.clone()))
         .enumerate()
@@ -129,6 +148,7 @@ fn response(mut catalog: Catalog) -> Result<GuiResponse> {
                 entry.display_name
             },
             model: entry.slug,
+            input_modalities: entry.input_modalities,
             is_default: index == 0,
             default_reasoning_effort: entry
                 .default_reasoning_level

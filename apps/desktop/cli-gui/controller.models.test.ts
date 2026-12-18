@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { CliController } from '../../../shared/cli-gui/controller';
+import { cliPickerModels } from '../../../shared/cli-gui/modelSelection';
 import type { CliCatalog, CliRequest, CliSession, CliTransport } from '../../../shared/cli-gui/types';
 
 const host = { create: vi.fn(), send: vi.fn() };
@@ -23,6 +24,25 @@ function setup(catalog: (request: CliRequest) => Promise<CliCatalog> = async () 
     subscribeAccountChange: listener => { accountChanged = listener; return () => {}; } });
   return { controller, calls, changeAccount: () => accountChanged() };
 }
+
+it('follows the backup and official account lists only for proxy-backed CLI catalogs', async () => {
+  const { controller, calls } = setup(async () => ({ ...nativeCatalog, usesGuiModels: true, models: [] }));
+  await controller.refresh(); controller.chooseEngine('gemini');
+  await vi.waitFor(() => expect(controller.getSnapshot().catalog?.usesGuiModels).toBe(true));
+  const backup = cliPickerModels([{ id: 'first', label: 'Admin', defaultEffort: 'high',
+    efforts: [{ id: 'high', label: 'High' }], isDefault: true }]);
+  controller.syncGuiModels(backup);
+  expect(controller.getSnapshot()).toMatchObject({ model: 'first', effort: 'high' });
+  const previous = controller.getSnapshot();
+  controller.syncGuiModels(backup);
+  expect(controller.getSnapshot()).toBe(previous);
+  controller.syncGuiModels([{ ...backup[0], displayName: 'Official' }]);
+  expect(controller.getSnapshot().catalog?.models[0]).toMatchObject({ id: 'first', label: 'Official' });
+  expect(calls.filter(call => call.action === 'catalog')).toHaveLength(1);
+  controller.patch({ catalog: nativeCatalog });
+  controller.syncGuiModels(backup);
+  expect(controller.getSnapshot().catalog).toBe(nativeCatalog);
+});
 
 it('sends a native Claude draft with its own model and no invented reasoning parameter', async () => {
   const { controller, calls } = setup();

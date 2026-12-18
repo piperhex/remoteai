@@ -18,6 +18,8 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
   let cacheFailed = false;
   let modelRequests = 0;
   let discoveryRequests = 0;
+  let officialAccount: string | undefined;
+  const discovery: { source: string; refreshId: string; accountId: string }[] = [];
   let availableModels: string[] | undefined;
   let speed: RequestSpeed = 'normal';
   let queue: QueueSnapshot = { revision: 0, threads: {} };
@@ -37,6 +39,9 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
       let result: unknown = {};
       const threadId = args.threadId ?? null;
       if (command === "codex_gui_connect") result = [];
+      if (command === 'codex_gui_account_selection' && officialAccount) {
+        result = { kind: 'account', id: officialAccount };
+      }
       if (command === "codex_gui_auto_switch_settings") result = { enabled: false, switchOnQuotaExhaustion: true,
         minimumRemainingPercent: 0, mode: "sequential", fallbackProviderId: null, accounts: [] };
       if (command === "codex_gui_set_model_context") {
@@ -78,15 +83,26 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
         const request = args.request;
         let data: unknown = {};
         if (request.operation === "models") {
+          const query = request.discovery as typeof discovery[number] | undefined;
+          if (query) discovery.push(query);
+          if (query?.source === 'cancel') {
+            await route.fulfill({ json: { ok: true, result: { data: null } } });
+            return;
+          }
           modelRequests++;
           if (request.cacheOnly && cacheFailed) {
             await route.fulfill({ json: { ok: false, error: "Model cache unavailable" } });
             return;
           }
           if (!request.cacheOnly) discoveryRequests++;
-          if (modelsPaused) await new Promise<void>((resolve) => pendingModels.push(resolve));
+          if (modelsPaused && query?.source !== 'admin') {
+            await new Promise<void>(resolve => pendingModels.push(resolve));
+          }
           data = { data: modelsEmpty ? [] : models.filter(model =>
             !availableModels || availableModels.includes(model.model)), nextCursor: null };
+          if (query?.source === 'admin') data = { data: [models[0], {
+            ...models[1], id: 'backup', model: 'backup', displayName: '备用模型',
+          }], nextCursor: null };
         }
         if (request.operation === "list") data = { data: [thread("a"), thread("b")], nextCursor: null };
         if (["read", "resume", "start"].includes(String(request.operation))) {
@@ -114,6 +130,10 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
     contextUsage: (threadId: string, tokenUsage: ThreadTokenUsage) => events.push({ name: 'codex-gui-event',
       payload: { method: 'thread/tokenUsage/updated', params: { threadId, tokenUsage } } }),
     discoveryRequests: () => discoveryRequests,
+    discovery, changeAccount: (id: string) => {
+      officialAccount = id;
+      events.push({ name: 'codex-gui-account-changed', payload: { kind: 'account', id } });
+    },
     modelRequests: () => modelRequests, pauseModels: () => { modelsPaused = true; },
     emptyModels: (empty: boolean) => { modelsEmpty = empty; },
     failCache: () => { cacheFailed = true; },

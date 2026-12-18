@@ -58,7 +58,7 @@ it("publishes new upstream models to desktop and remote clients during an active
   stop(); detach(); controller.dispose();
 });
 
-it("coalesces explicit refreshes, paginates, and drops an old account response", async () => {
+it("restarts an explicit refresh, paginates, and ignores the old request and cursor", async () => {
   const accept = vi.fn();
   const catalog = new GuiModelCatalog({ ready: () => true, accept });
   let finish!: (value: unknown) => void;
@@ -66,10 +66,12 @@ it("coalesces explicit refreshes, paginates, and drops an old account response",
     .mockResolvedValueOnce({ data: [released], nextCursor: "page-2" })
     .mockResolvedValueOnce({ data: [existing], nextCursor: null });
   const pending = catalog.refresh();
-  expect(catalog.refresh()).toBe(pending);
-  expect(catalog.invalidate()).toBe(pending);
-  finish({ data: [model("old-account")], nextCursor: "stale-page" });
+  const latest = catalog.refresh();
+  expect(latest).not.toBe(pending);
   await pending;
+  await latest;
+  finish({ data: [model("old-account")], nextCursor: "stale-page" });
+  await Promise.resolve();
   expect(guiApi.request).toHaveBeenCalledTimes(3);
   expect(guiApi.request).toHaveBeenLastCalledWith({ operation: "models", cursor: "page-2" });
   expect(accept).toHaveBeenCalledExactlyOnceWith([released, existing]);
@@ -100,12 +102,13 @@ it("unsubscribes even when the subscription finishes after cleanup", async () =>
   let finish!: (value: unknown) => void;
   vi.mocked(guiApi.request).mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
   const stop = watchModelCatalog(catalog, vi.fn());
-  expect(catalog.refresh()).toBe(catalog.refresh());
+  const refresh = catalog.refresh();
   expect(guiApi.request).toHaveBeenCalledOnce();
   stop(); catalog.suspend();
   const unsubscribe = vi.fn();
   subscribe(unsubscribe);
   finish({ data: [existing], nextCursor: null });
+  await refresh;
   await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000);
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(guiApi.request).toHaveBeenCalledOnce();
@@ -172,7 +175,8 @@ it("preserves the old catalog for display but keeps a source switch blocked afte
   await catalog.refresh();
   const guard = catalog.guard();
   vi.mocked(guiApi.request).mockResolvedValue({ data: [], nextCursor: null });
-  await expect(catalog.switchSource(async () => {})).rejects.toThrow("模型列表");
+  await catalog.switchSource(async () => {});
+  await expect(catalog.ready()).rejects.toThrow("模型列表");
   expect(accept).toHaveBeenCalledExactlyOnceWith([existing]);
   expect(guard()).toBe(false);
   expect(syncing).toHaveBeenLastCalledWith(true);

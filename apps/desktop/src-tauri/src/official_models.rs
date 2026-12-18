@@ -195,7 +195,7 @@ fn refresh_for_account_blocking<R: Runtime>(
     Ok(catalog.models)
 }
 
-fn model_cache_value(
+pub(crate) fn model_cache_value(
     catalog: Value,
     etag: Option<String>,
     client_version: &str,

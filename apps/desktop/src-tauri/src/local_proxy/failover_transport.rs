@@ -67,6 +67,7 @@ fn classify(error: &Error) -> Option<NetworkFailure> {
             return classify(source).map(|_| NetworkFailure { replay_safe: false })
         }
         Error::Http { .. }
+        | Error::CatalogCancelled
         | Error::UnbufferedBody
         | Error::RedirectLimit(_)
         | Error::RedirectScheme

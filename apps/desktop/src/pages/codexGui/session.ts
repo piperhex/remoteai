@@ -23,7 +23,7 @@ export function switchGuiAccount(selection: GuiAccountSelection, engine?: GuiEng
       .then(() => selection);
   }
   return getGuiController().modelCatalog.switchSource(async () => {
-    const saved = await invoke<GuiAccountSelection>('codex_gui_switch_account', { selection });
+    const saved = await invoke<GuiAccountSelection & { revision?: number }>('codex_gui_switch_account', { selection });
     // Clear the native override only after the requested proxy route was accepted.
     if (engine === 'claude') await invoke('claude_account_request', { request: { action: 'deactivate' } });
     return saved;

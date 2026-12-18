@@ -1,7 +1,10 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 
-// Outlast the 130-second model/list RPC, including official and Admin discovery.
+// A backup must share the original deadline, including time spent waiting for the official list.
 export const MODEL_CATALOG_TIMEOUT_MS = 140_000;
+export class ModelCatalogTimeout extends Error {
+  constructor() { super(uiText("client.chat.loadingModelsTimedOutPleaseTryAgain")); }
+}
 
 /** Bound waits before the backend timeout starts; callers must still ignore late IPC replies. */
 export async function withModelCatalogTimeout<T>(
@@ -14,7 +17,7 @@ export async function withModelCatalogTimeout<T>(
       abort = () => reject(new Error(uiText("client.conversation.modelsAreSyncingPleaseTryAgainShortly")));
       if (signal.aborted) { abort(); return; }
       signal.addEventListener("abort", abort, { once: true });
-      timer = setTimeout(() => reject(new Error(uiText("client.chat.loadingModelsTimedOutPleaseTryAgain"))), timeoutMs);
+      timer = setTimeout(() => reject(new ModelCatalogTimeout()), timeoutMs);
     })]);
   } finally {
     clearTimeout(timer);

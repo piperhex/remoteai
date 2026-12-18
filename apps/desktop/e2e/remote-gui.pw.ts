@@ -13,6 +13,7 @@ import { checkRemoteTiming } from './remote-timing-checks';
 import { checkRemoteHistory } from './remote-history-checks';
 import { checkRemoteWindowLayout } from './remote-window-layout';
 import { checkModelAvailability } from './model-availability-checks';
+import { checkModelRefresh } from './model-refresh-checks';
 import { checkRemoteAccountPrompt } from './gui-account-prompt-check';
 import { checkRemoteBrowserRetention } from './remote-browser-retention-checks';
 import { checkRemoteMindMap } from './mind-map-remote-checks';
@@ -188,6 +189,27 @@ for (const width of [1280, 800]) {
       await checkRemoteAccountPrompt(page, info, 'remote', expect);
     });
 }
+
+test('remote desktop restarts model refresh during a pending relay request', async ({ context, page }) => {
+  const host = await context.newPage();
+  await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true'
+    + `&socket=${encodeURIComponent(endpoint)}`);
+  await expect(host.locator('#status')).toHaveText('registered');
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/e2e/remote-gui-harness.html?socket=${encodeURIComponent(endpoint)}`);
+  await chooseHost(page, 'Office PC');
+  await expect(page.locator('.gui-remote-workspace:visible .chat-connection-status'))
+    .toContainText('Relay', { timeout: 20_000 });
+  await checkModelRefresh(page, {
+    count: () => host.evaluate(() => window.chatTest.demoState().operations
+      .filter(operation => operation.operation === 'modelsRefresh').length),
+    delay: ms => host.evaluate(value => window.chatTest.setSettingsDelay(value), ms),
+    timeout: () => host.evaluate(() => window.chatTest.setComposer({ catalogTimedOut: true })),
+    screenshot: async state => {
+      await page.screenshot({ path: `../../.codex-tmp/models-remote-${state}.png`, animations: 'disabled' });
+    },
+  });
+});
 
 test('remote desktop preserves an unavailable model and restores sending after account recovery',
   async ({ context, page }) => {

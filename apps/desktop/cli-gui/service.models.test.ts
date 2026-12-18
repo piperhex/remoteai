@@ -35,6 +35,14 @@ async function fixture(model: CliModel, previousEffort?: string) {
   return { service, agent, update, route, create };
 }
 
+it('identifies proxy catalogs for host updates in both drafts and existing sessions', async () => {
+  const { service, agent } = await fixture({ id: 'first', label: 'First' });
+  for (const id of [undefined, agent.id]) {
+    expect(await service.request({ engine: 'gemini', action: 'catalog', id }))
+      .toMatchObject({ usesGuiModels: true, models: [{ id: 'first' }] });
+  }
+});
+
 it.each([undefined, '', 'none'])('creates and sends a model without reasoning with legacy effort %s', async effort => {
   const { service, agent, update, route } = await fixture({ id: 'plain', label: 'Plain', efforts: [],
     defaultEffort: 'none' }, 'none');
