@@ -28,6 +28,11 @@ to apply it to all notes on this device. You can also change the shortcuts for b
 strikethrough, inserting a table and saving a note. To undo your changes, choose **Reset to defaults**
 and **Save**.
 
+In **Instant rendering**, type three backticks followed by part of a language name, such as
+`javas`. Use **↑** or **↓** to select a suggestion, then press **Enter** to complete the name and
+start typing code. **Esc** closes the suggestions. Pressing **Enter** without using the arrow keys
+keeps the language as typed, including an empty one.
+
 ## Highlighting text
 
 Select text and click the **Highlight** pen in the formatting toolbar. Click it again to remove the
