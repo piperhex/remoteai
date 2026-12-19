@@ -31,6 +31,7 @@ use crate::foundation::time::{Duration, timeout};
 use super::{
     peer_conn_liveness::{FEATURE as LIVENESS_ECHO_FEATURE, PeerConnLiveness},
     peer_conn_ping::PeerConnPinger,
+    peer_latency::PeerLatency,
     peer_session::{PeerSession, PeerSessionAction},
 };
 use crate::peers::{
@@ -56,7 +57,7 @@ use crate::{
         Tunnel, TunnelError, ZCPacketStream,
         filter::{StatsRecorderTunnelFilter, TunnelFilter, TunnelFilterChain, TunnelWithFilter},
         mpsc::{MpscTunnel, MpscTunnelSender},
-        stats::{Throughput, WindowLatency},
+        stats::Throughput,
     },
 };
 
@@ -300,7 +301,7 @@ pub struct PeerConn {
 
     ctrl_resp_sender: broadcast::Sender<ZCPacket>,
 
-    latency_stats: Arc<WindowLatency>,
+    pub(super) latency_stats: Arc<PeerLatency>,
     throughput: Arc<Throughput>,
     loss_rate_stats: Arc<AtomicU32>,
     liveness: PeerConnLiveness,
@@ -402,7 +403,7 @@ impl PeerConn {
 
             ctrl_resp_sender: ctrl_sender,
 
-            latency_stats: Arc::new(WindowLatency::new(15)),
+            latency_stats: Arc::new(PeerLatency::new()),
             throughput,
             loss_rate_stats: Arc::new(AtomicU32::new(0)),
             liveness,
@@ -1454,7 +1455,7 @@ impl PeerConn {
 
     pub fn get_stats(&self) -> PeerConnStats {
         PeerConnStats {
-            latency_us: self.latency_stats.get_latency_us(),
+            latency_us: self.latency_stats.average_us(),
 
             tx_bytes: self.throughput.tx_bytes(),
             rx_bytes: self.throughput.rx_bytes(),

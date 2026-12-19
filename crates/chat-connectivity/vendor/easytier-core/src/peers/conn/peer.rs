@@ -25,9 +25,43 @@ use tokio_util::task::AbortOnDropHandle;
 
 type ArcPeerConn = Arc<PeerConn>;
 type ConnMap = Arc<DashMap<PeerConnId, ArcPeerConn>>;
+const REVIEW_INTERVAL: std::time::Duration = std::time::Duration::from_secs(5);
 
 fn conn_latency_sort_key(latency_us: u64) -> (bool, u64) {
     (latency_us == 0, latency_us)
+}
+
+// Allow initial traffic when all sockets are new, but prefer a measured connection.
+fn best_available(conns: &ConnMap) -> Option<ArcPeerConn> {
+    conns
+        .iter()
+        .filter(|conn| !conn.is_closed())
+        .min_by_key(|conn| conn_latency_sort_key(conn.latency_stats.average_us()))
+        .map(|conn| conn.value().clone())
+}
+
+// Called under the same update lock as removal and first selection. Keep the
+// cached connection available to packet writers until a replacement is proven.
+fn review_connections(conns: &ConnMap, cached: &ArcSwapOption<PeerConn>) {
+    let Some(current) = cached.load_full() else {
+        return;
+    };
+    if current.is_closed() || current.latency_stats.average_us() == 0 {
+        cached.store(best_available(conns));
+        return;
+    }
+    let Some(limit) = current.latency_stats.switch_limit_us() else {
+        return;
+    };
+    let faster = conns
+        .iter()
+        .filter(|conn| !conn.is_closed() && !Arc::ptr_eq(conn.value(), &current))
+        .filter_map(|conn| Some((conn.latency_stats.worst_recent_us()?, conn)))
+        .filter(|(worst, _)| *worst < limit)
+        .min_by_key(|(worst, _)| *worst);
+    if let Some((_, conn)) = faster {
+        cached.store(Some(conn.value().clone()));
+    }
 }
 
 pub struct Peer {
@@ -48,7 +82,7 @@ pub struct Peer {
     peer_identity_type: Arc<AtomicCell<Option<PeerIdentityType>>>,
     peer_public_key: Arc<RwLock<Option<Vec<u8>>>>,
     #[allow(dead_code)]
-    default_conn_clear_task: AbortOnDropHandle<()>,
+    connection_review_task: AbortOnDropHandle<()>,
 }
 
 impl Peer {
@@ -130,11 +164,13 @@ impl Peer {
 
         let conns_copy = conns.clone();
         let default_conn_copy = default_conn.clone();
-        let default_conn_clear_task = AbortOnDropHandle::new(tokio::spawn(async move {
+        let review_lock = default_conn_update_lock.clone();
+        let connection_review_task = AbortOnDropHandle::new(tokio::spawn(async move {
             loop {
-                crate::foundation::time::sleep(std::time::Duration::from_secs(5)).await;
+                crate::foundation::time::sleep(REVIEW_INTERVAL).await;
                 if conns_copy.len() > 1 {
-                    default_conn_copy.store(None);
+                    let _update_guard = review_lock.lock();
+                    review_connections(&conns_copy, &default_conn_copy);
                 }
             }
         }));
@@ -153,7 +189,7 @@ impl Peer {
             default_conn_update_lock,
             peer_identity_type,
             peer_public_key,
-            default_conn_clear_task,
+            connection_review_task,
         }
     }
 
@@ -215,23 +251,13 @@ impl Peer {
         if let Some(conn) = self
             .default_conn
             .load_full()
-            .filter(|conn| !conn.is_closed() && conn.get_stats().latency_us > 0)
+            .filter(|conn| !conn.is_closed() && conn.latency_stats.average_us() > 0)
         {
             return Some(conn);
         }
 
-        // Zero means no round trip has been measured, including ordinary discovery
-        // sockets. Prefer proven paths, but allow initial traffic when all are new.
-        let selected = self
-            .conns
-            .iter()
-            .filter(|conn| !conn.value().is_closed())
-            .min_by_key(|conn| conn_latency_sort_key(conn.value().get_stats().latency_us))
-            .map(|conn| conn.value().clone());
-
-        if let Some(conn) = selected.as_ref() {
-            self.default_conn.store(Some(conn.clone()));
-        }
+        let selected = best_available(&self.conns);
+        self.default_conn.store(selected.clone());
         selected
     }
 

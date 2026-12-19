@@ -85,11 +85,17 @@ Replace this patch when upstream provides an equivalent bounded mixed-NAT strate
 
 `peers/conn/peer.rs` treats zero RTT as unmeasured for both ordinary discovery and punched sockets.
 A newly admitted socket cannot displace a path with a completed round trip merely because its RTT is zero.
-Route snapshots use the same connection selection as packet sending, including after periodic cache invalidation;
-readiness no longer waits for an application packet that is itself waiting for readiness. A cached unmeasured
-socket is reconsidered when a proven alternative appears. One-hop routing, authentication and the consumer's
-positive-RTT requirement remain unchanged. `peer_selection_tests.rs` exercises handshaken memory tunnels,
-selection before application traffic, cache invalidation, and concurrent admission of an unmeasured socket.
+Route snapshots use the same connection selection as packet sending. Readiness no longer waits for an application
+packet that is itself waiting for readiness. A cached unmeasured socket is reconsidered when a proven alternative
+appears. One-hop routing, authentication and the consumer's positive-RTT requirement remain unchanged.
+
+The existing five-second multi-socket review now keeps a healthy default in place. `peer_latency.rs` tracks the
+last three measured pongs separately from the 15-sample average used by route reporting. A missed measurement
+or liveness-only echo resets this window. A replacement's worst recent RTT must beat the active socket's best
+by both more than 20 ms and more than 20%, with the active socket above 30 ms. This matches the chat multiplexer.
+The review shares the selection/removal lock and publishes a replacement atomically. Closure still evicts the
+socket immediately. `peer_selection_tests.rs` covers handshaken tunnels, initial selection, unmeasured sockets,
+repeated timer reviews, isolated spikes, both gain thresholds and failure recovery.
 
 ## STUN proxy isolation
 

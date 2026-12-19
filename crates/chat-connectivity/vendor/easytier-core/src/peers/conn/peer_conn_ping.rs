@@ -12,6 +12,7 @@ use tokio::{
     task::JoinSet,
 };
 
+use super::peer_latency::PeerLatency;
 use crate::{
     config::PeerId,
     foundation::time::{Interval, interval, timeout},
@@ -120,7 +121,7 @@ pub struct PeerConnPinger {
     peer_id: PeerId,
     sink: MpscTunnelSender,
     ctrl_sender: broadcast::Sender<ZCPacket>,
-    latency_stats: Arc<WindowLatency>,
+    latency_stats: Arc<PeerLatency>,
     loss_rate_stats: Arc<AtomicU32>,
     throughput_stats: Arc<Throughput>,
     context: ArcPeerContext,
@@ -144,7 +145,7 @@ impl PeerConnPinger {
         peer_id: PeerId,
         sink: MpscTunnelSender,
         ctrl_sender: broadcast::Sender<ZCPacket>,
-        latency_stats: Arc<WindowLatency>,
+        latency_stats: Arc<PeerLatency>,
         loss_rate_stats: Arc<AtomicU32>,
         throughput_stats: Arc<Throughput>,
         context: ArcPeerContext,
@@ -276,10 +277,11 @@ impl PeerConnPinger {
                 .await;
             req_seq = req_seq.wrapping_add(1);
 
-            if let Ok(response) = &ret {
-                if let PingResponse::Pong(lat) = response {
-                    self.latency_stats.record_latency(*lat as u32);
-                }
+            self.latency_stats.record(match &ret {
+                Ok(PingResponse::Pong(lat)) => Some(*lat as u32),
+                _ => None,
+            });
+            if ret.is_ok() {
                 if let Some(token) = liveness_token {
                     self.liveness.finish_probe(token);
                 }
@@ -348,7 +350,7 @@ mod tests {
             2,
             tunnel.get_sink(),
             ctrl_sender,
-            Arc::new(WindowLatency::new(15)),
+            Arc::new(PeerLatency::new()),
             Arc::new(AtomicU32::new(0)),
             throughput.clone(),
             Arc::new(NoopPeerContext::default()),
@@ -406,7 +408,7 @@ mod tests {
             2,
             local_tunnel.get_sink(),
             ctrl_sender,
-            Arc::new(WindowLatency::new(15)),
+            Arc::new(PeerLatency::new()),
             Arc::new(AtomicU32::new(0)),
             Arc::new(Throughput::new()),
             Arc::new(NoopPeerContext::default()),
