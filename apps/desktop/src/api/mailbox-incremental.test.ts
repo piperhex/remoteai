@@ -27,6 +27,25 @@ it('applies arrivals, removals and read flags to the same folder without fetchin
   ]);
 });
 
+it('fetches addresses once for old rows while keeping references for known empty recipient lists', async () => {
+  const to = [{ name: 'Jane', email: 'jane@example.test' }];
+  const old = { ...full, messages: [row('4.3'), { ...row('4.2'), to: [] }, { ...row('4.1'), to }] };
+  const upgraded = { ...full, messages: [{ ...row('4.3'), to }, { id: '4.2', unread: true }, { id: '4.1', unread: true }] };
+  const list = vi.fn().mockResolvedValueOnce(old).mockResolvedValue(upgraded);
+  const store = new MailboxStore(createMailboxClient(vi.fn(async (path: string) => {
+    if (path.endsWith('/providers')) return { providers: ['qq'], features: { incrementalList: true, messageRecipients: true } };
+    if (path.endsWith('/accounts')) return { accounts: [{ id: 'a', provider: 'qq', email: 'a@example.test' }] };
+    if (path.endsWith('/folders')) return { folders: [{ id: 'INBOX', name: 'Inbox' }] };
+    return list(path);
+  })), vi.fn());
+  await store.refresh();
+  await store.refreshMessages();
+  expect(list.mock.calls[1][0]).toContain('&known=4.2,1');
+  expect(store.snapshot().messages.map(item => item.to)).toEqual([to, [], to]);
+  await store.refreshMessages();
+  expect(list.mock.calls[2][0]).toContain('&known=4.3,2,1');
+});
+
 it('uses full rows from legacy or rebound mailboxes and rejects unmatched references', async () => {
   const request = vi.fn().mockResolvedValueOnce({ ...full, source: undefined })
     .mockResolvedValueOnce({ ...full, source: 'cd'.repeat(16), messages: [{ ...row('4.3'), subject: 'New source' }] })

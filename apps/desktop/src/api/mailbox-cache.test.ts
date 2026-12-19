@@ -45,6 +45,24 @@ function offlineSession(mail: ReturnType<typeof session>) {
   mail.messages.mockRejectedValue(error);
 }
 describe('device mailbox cache', () => {
+  it('combines refreshed recipients with a previously opened body without downloading it again', async () => {
+    const { storage } = disk();
+    const previous = session(storage);
+    await previous.store.refresh();
+    await previous.store.openMessage(previous.store.snapshot().messages[0]);
+    previous.store.dispose();
+    const mail = session(storage);
+    const to = [{ name: 'Jane', email: 'jane@example.test' }];
+    const cc = [{ name: '', email: 'team@example.test' }];
+    mail.providers.mockResolvedValue({ features: { search: true, richText: true, messageRecipients: true },
+      providers: ['qq'], providerMethods: { qq: ['appPassword'] } });
+    mail.messages.mockResolvedValue({ messages: [{ ...rows(1)[0], to, cc, unread: false }], next: '', total: 1 });
+    await mail.store.refresh();
+    expect(await mail.store.openMessage(mail.store.snapshot().messages[0])).toBe(true);
+    expect(mail.store.snapshot().message).toMatchObject({ to, cc, body: 'Private body' });
+    expect(mail.detail).not.toHaveBeenCalled();
+  });
+
   it('checks accounts on restart while keeping the original five-day provider expiry', async () => {
     const { storage } = disk();
     const start = Date.now();
