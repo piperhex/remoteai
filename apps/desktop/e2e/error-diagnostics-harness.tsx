@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
+import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from '../src/pages/LogDiagnosticsPage';
 import { translate } from '../src/i18n';
 import { Messages } from '../src/pages/codexGui/Messages';
@@ -33,7 +34,7 @@ function Harness() {
     window.setTimeout(() => setExporting(false), 500);
   };
   if (new URLSearchParams(location.search).has('logs')) return <ConfigProvider
-    theme={{ algorithm: theme.compactAlgorithm, token: { fontSize: 14 } }}>
+    theme={{ algorithm: theme.compactAlgorithm }}>
     <main className={logStyles.main} style={{ height: '100vh', padding: 16 }}>
       <LogDiagnosticsPage activeTab={tab} onTabChange={setTab} language="zh"
         t={(key, values) => translate('zh', key, values)} onExportLogs={exportLogs} exportingLogs={exporting} />
@@ -48,4 +49,4 @@ function Harness() {
   </TurnRetryProvider>;
 }
 
-createRoot(document.getElementById('root')!).render(<Harness />);
+createRoot(document.getElementById('root')!).render(<ApplicationTypography><Harness /></ApplicationTypography>);

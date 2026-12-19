@@ -176,6 +176,15 @@ Keep all instructions in this `AGENTS.md` file in English.
   spacing, and interaction patterns consistent. Use clear visual hierarchy, balanced layouts, and restrained
   effects or motion that improve usability without compromising readability, accessibility, or performance.
 
+## Text Carets
+
+- Hide the text insertion caret by default on non-editable UI, including headings, buttons, tabs, menus,
+  lists, table rows and read-only previews. This also applies when browser caret browsing is enabled.
+- Keep the caret visible in editable inputs, text areas, rich-text fields and code editors, including those
+  inside a list, dialog or popover. Preserve keyboard focus indicators, navigation, text selection and copying.
+- Use the shared desktop and Web caret styles. Verify both a non-editable control and a working text field
+  with caret browsing enabled. Capture screenshots with the browser's caret left visible.
+
 ## In-App Scrollbars
 
 - Use the chat list scrollbar for new or updated scrollable lists and popovers across desktop local and remote

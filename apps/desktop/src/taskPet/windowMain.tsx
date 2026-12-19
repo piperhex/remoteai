@@ -11,6 +11,7 @@ import { applyThemeMode, isThemeModeStorageEvent, loadThemeMode } from '../utils
 import type { PetWindowState } from './targets';
 import { desktopPetUsageSource } from './usageSource';
 import { usePetWindowLayout } from './usePetWindowLayout';
+import '../../../../shared/appearance/textCaret.css';
 import './window.css';
 
 const startDrag = () => { void invoke('drag_task_pet_window').catch(console.error); };

@@ -1,6 +1,7 @@
 import { MenuPanel } from "./MenuPanel";
 import { useQuickMenu } from "./useQuickMenu";
 import { useApplicationFontSize } from '../../../../../shared/appearance/useApplicationFontSize';
+import '../../../../../shared/appearance/textCaret.css';
 import "./styles.css";
 
 export function QuickMenu() {

@@ -6,6 +6,7 @@ import { guiLanguage, uiText } from '../../../../../shared/localization/uiText';
 import { localeForLanguage } from '../../../../../shared/localization/language';
 import type { TrayAction, TrayMessage, TraySender } from '../trayMessages';
 import { useTraySnapshot } from './useTraySnapshot';
+import '../../../../../shared/appearance/textCaret.css';
 import './loungeTray.css';
 
 function TrayRow({ message, sender, time, open }: {
