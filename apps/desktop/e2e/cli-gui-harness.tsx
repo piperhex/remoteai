@@ -23,6 +23,8 @@ import { RemoteGuiTools } from '../../../shared/conversation/remote/RemoteGuiToo
 import { RemoteGuiProject } from '../../../shared/conversation/remote/RemoteGuiProject';
 import { useRemoteCliInstaller } from '../../../shared/conversation/remote/useRemoteCliInstaller';
 import { getGuiController } from '../src/pages/codexGui/session';
+import { isDesktopApp } from '../src/api/backend';
+import { readDroppedFiles, subscribeFileDrop } from '../src/pages/codexGui/fileDrop';
 import { runningFixtureMetrics, runningFixtureThreads, runningFixtureSidebar } from './running-conversations-fixture';
 import type { GuiEvent } from '../../../shared/conversation/types';
 import { SIDEBAR_EVENT } from '../../../shared/remote-chat/sidebar';
@@ -39,6 +41,8 @@ import '../src/pages/codexGui/remote/remoteGui.less';
 
 const params = new URLSearchParams(location.search);
 const mode = params.get('mode') ?? 'local';
+const nativeFileDrop = mode === 'remote' && isDesktopApp
+  ? { subscribe: subscribeFileDrop, readFiles: readDroppedFiles } : undefined;
 const dark = params.has('dark');
 if (params.has('skin')) saveGuiSkin({ mode: 'custom', themeId: 'layout-fixture', overlayOpacity: 0.35 });
 await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styles.css'));
@@ -166,6 +170,7 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
           active={active} scope={`cli-test-${mode}`} email="test@example.test" chooseDevice={() => {}} cliVersion="0.150.0"
           accountPicker={concurrent && mode === 'web' ? undefined : accounts}
           scrollableComposer={mode === 'remote'}
+          nativeFileDrop={nativeFileDrop}
           headerActions={mode === 'web' && !desktop
             ? <WebChatTools client={controller.guiTools} active connected={state.ready}
               cwd={state.selected?.cwd ?? state.draftProject?.cwd ?? ''} deviceName={device.name} />

@@ -64,6 +64,17 @@ it('accounts for display scaling, highlights only the target, and accepts a vali
   expect(container.firstElementChild?.getAttribute('data-reading')).toBe('false');
 });
 
+it('uses the same unscaled macOS points for project folders as for attachments', async () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  const directory = '/Users/test/项目';
+  vi.mocked(guiApi.request).mockResolvedValue({ directory });
+  await render();
+  await emit({ type: 'drop', paths: [directory], position: position(180, 200) });
+  expect(guiApi.request).not.toHaveBeenCalled();
+  await emit({ type: 'drop', paths: [directory], position: position(30, 40) });
+  expect(choose).toHaveBeenCalledExactlyOnceWith(directory);
+});
+
 it('rejects multiple folders and regular files without replacing the project', async () => {
   await render();
   await emit({ type: 'drop', paths: ['C:/one', 'C:/two'], position: position() });

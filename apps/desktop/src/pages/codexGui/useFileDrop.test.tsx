@@ -51,6 +51,21 @@ it('hit-tests scaled native coordinates and only accepts drops inside the compos
   expect(drop.reading).toBe(false);
 });
 
+it('uses macOS points on Retina displays and rejects drops that only fit after scaling', async () => {
+  vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+  const paths = ['/tmp/说明.txt', '/tmp/录屏.mov', '/tmp/图片.png'];
+  const position = { x: 100, y: 50 };
+  await act(async () => listener({ type: 'enter', position, paths }));
+  expect(drop.dragging).toBe(true);
+  await act(async () => listener({ type: 'over', position: { x: 200, y: 100 } }));
+  expect(drop.dragging).toBe(false);
+  await act(async () => nativeDrop(paths));
+  expect(addPaths).not.toHaveBeenCalled();
+  await act(async () => listener({ type: 'drop', position, paths }));
+  expect(addPaths).toHaveBeenCalledExactlyOnceWith(paths, expect.any(Function), host.firstElementChild);
+  expect(addFiles).not.toHaveBeenCalled();
+});
+
 it('blocks duplicate events during reads and ignores their results after switching drafts', async () => {
   let finish!: () => void;
   let current!: () => boolean;

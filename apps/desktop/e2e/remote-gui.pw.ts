@@ -793,24 +793,25 @@ test('matches local GUI layout and sends pasted images and dropped files over Re
     detail: { installed: true, session: 'running', activeThemeId: 'fixture', activeThemeAppearance: 'light',
       activeThemeOverlayOpacity: 0.85 },
   })));
-  await page.getByRole('textbox', { name: '聊天消息', exact: true }).evaluate(element => {
+  const pastedImage = await page.getByRole('textbox', { name: '聊天消息', exact: true }).evaluate(element => {
     const canvas = document.createElement('canvas'); canvas.width = 600; canvas.height = 240;
     const drawing = canvas.getContext('2d')!; drawing.fillStyle = '#35ada7'; drawing.fillRect(0, 0, 600, 240);
-    const data = canvas.toDataURL('image/png').split(',')[1];
+    const source = canvas.toDataURL('image/png');
+    const data = source.split(',')[1];
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File([Uint8Array.from(atob(data), byte => byte.charCodeAt(0))],
       'screenshot.png', { type: 'image/png' }));
     element.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    return source;
   });
   const preview = page.getByRole('img', { name: '待发送图片 1', exact: true });
   await expect(preview).toBeVisible();
-  await expect(preview).toHaveAttribute('src', /^data:image\/jpeg;base64,/);
+  await expect(preview).toHaveAttribute('src', pastedImage);
   expect(await preview.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   await page.screenshot({ path: '../../.codex-tmp/gui-remote-paste-theme.png' });
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
   await expect.poll(() => office.evaluate(() => window.chatTest.demoState().operations
-    .filter(operation => operation.operation === 'send').map(operation => operation.images))).toEqual([
-    [expect.stringMatching(/^data:image\/jpeg;base64,/)]]);
+    .filter(operation => operation.operation === 'send').map(operation => operation.images))).toEqual([[pastedImage]]);
   await expect(preview).toHaveCount(0);
   await checkRemoteFileDrop(page, office);
   expect(await page.evaluate(() => window.remoteGuiFixture.commands

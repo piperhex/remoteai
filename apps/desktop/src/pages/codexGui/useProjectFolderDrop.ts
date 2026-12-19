@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { getCurrentWebview, type DragDropEvent } from '@tauri-apps/api/webview';
 import { isDesktopApp } from '../../api/backend';
+import { nativeDropTarget } from '../../../../../shared/chat/useFileDrop';
 import { uiText } from "../../../../../shared/localization/uiText";
 import { guiApi } from '../../../../../shared/conversation/api';
 import { droppedReferences } from './fileDrop';
@@ -11,18 +12,6 @@ interface Options {
   allowFileAttachments?: boolean;
   onFolder: (path: string) => void;
   onError: (error: unknown) => void;
-}
-
-function containsDrop(target: HTMLElement | null, position: { x: number; y: number }) {
-  if (!target) return false;
-  // Native drag positions use physical pixels; DOM bounds use CSS pixels.
-  const bounds = target.getBoundingClientRect();
-  const x = position.x / window.devicePixelRatio;
-  const y = position.y / window.devicePixelRatio;
-  const hovered = document.elementFromPoint?.(x, y);
-  return bounds.width > 0 && bounds.height > 0
-    && x >= bounds.left && x <= bounds.right && y >= bounds.top && y <= bounds.bottom
-    && (!hovered || target.contains(hovered));
 }
 
 /** Accept local folders only, within the active new-project surface. */
@@ -71,7 +60,7 @@ export function useProjectFolderDrop(options: Options) {
       if (disposed || !callbacks.current.enabled) return;
       const payload = event.payload;
       if (payload.type === 'leave') { setDragging(false); return; }
-      const inside = containsDrop(target.current, payload.position);
+      const inside = Boolean(nativeDropTarget(target.current, payload.position));
       setDragging(payload.type !== 'drop' && inside && !pending);
       if (payload.type === 'drop' && inside) void accept(payload.paths);
     };
