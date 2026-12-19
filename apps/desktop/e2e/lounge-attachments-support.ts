@@ -20,6 +20,7 @@ export class AttachmentBroker {
   private readonly endpoints = new Map<string, Endpoint>();
   private readonly pairs = new Map<string, [Endpoint, Endpoint]>();
   private readonly searches = new Map<string, Search>();
+  private readonly delayedSignals: (() => void)[] = [];
   recoveryRequests = 0;
   relayFrames = 0;
   dropBulkRelay = false;
@@ -92,12 +93,21 @@ export class AttachmentBroker {
       }
       const pair = this.pairs.get(frame.sessionId);
       if (!pair) return;
+      const deliver = () => send(pair[0] === endpoint ? pair[1].route : pair[0].route, frame);
       if (frame.type === 'relay') {
         this.relayFrames++;
-        if (this.dropBulkRelay && frame.payload.length > 1024) { this.droppedPackets++; return; }
+        if (this.dropBulkRelay && frame.payload.length > 1024) {
+          this.droppedPackets++;
+          for (const release of this.delayedSignals.splice(0)) release();
+          return;
+        }
       }
-      if (frame.type === 'signal') this.signalFrames++;
-      send(pair[0] === endpoint ? pair[1].route : pair[0].route, frame);
+      if (frame.type === 'signal') {
+        this.signalFrames++;
+        // A fast local WebRTC handshake can otherwise finish before the first bulk relay attempt.
+        if (this.dropBulkRelay && !this.droppedPackets) { this.delayedSignals.push(deliver); return; }
+      }
+      deliver();
       if (frame.type === 'peer-close') this.pairs.delete(frame.sessionId);
     });
   }
