@@ -40,7 +40,8 @@ controller.compactDirectory = mode === 'web' && !window.matchMedia(DESKTOP_QUERY
 const device = { deviceId: 'directory-fixture', name: '测试电脑', online: true, platform: 'windows' };
 if (!projects) getGuiController().patch({ grouping: directoryFixtureGrouping });
 else if (mode !== 'local') guiSidebar.attach(getGuiController());
-Object.assign(window, { directoryFixture: fixture, directoryController: controller });
+Object.assign(window, { directoryFixture: fixture, directoryController: controller,
+  emitSidebarEvent: guiSidebar.receive.bind(guiSidebar) });
 
 function Harness() {
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);

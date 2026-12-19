@@ -6,7 +6,7 @@ import type { GuiEvent, Thread } from '../../../../../shared/conversation/types'
 
 vi.mock('../../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), subscribe: vi.fn() } }));
 const thread: Thread = { id: 'one', preview: 'question', cwd: '/project', updatedAt: 1 };
-const older = { ...thread, id: 'older' };
+const older = { ...thread, id: 'older', updatedAt: 0 };
 let controller: GuiController;
 let receive: (event: GuiEvent) => void;
 const reads = () => vi.mocked(guiApi.request).mock.calls.filter(([request]) => request.operation === 'list');
@@ -60,6 +60,41 @@ it('updates live metadata and removes chats without another list request', () =>
   receive({ method: 'thread/deleted', params: { threadId: 'one' } });
   expect(controller.getSnapshot().threads.map(entry => entry.id)).toEqual(['new']);
   expect(reads()).toHaveLength(1);
+});
+
+it('keeps reloaded project summaries through unrelated conversation events', async () => {
+  controller.appendProjectSummaries([older], false);
+  await controller.refresh();
+  controller.appendProjectSummaries([older], false);
+  const before = controller.getSnapshot().threads;
+  expect(before.map(entry => entry.id)).toEqual(['one', 'older']);
+  receive({ method: 'item/started', params: { threadId: thread.id,
+    item: { id: 'tool', type: 'commandExecution' } } });
+  expect(controller.getSnapshot().threads).toEqual(before);
+  receive({ method: 'thread/name/updated', params: { threadId: thread.id, threadName: 'New title' } });
+  expect(controller.getSnapshot().threads.map(entry => entry.id)).toEqual(['one', 'older']);
+  expect(controller.getSnapshot().cursor).toBe('older');
+  expect(reads()).toHaveLength(2);
+  await controller.refresh(true);
+  expect(controller.getSnapshot().threads.map(entry => entry.id)).toEqual(['one', 'older']);
+  expect(controller.getSnapshot().cursor).toBeNull();
+});
+
+it('keeps reloaded archived summaries in their own tab and honors deletion', async () => {
+  controller.filter('', true);
+  await vi.waitFor(() => expect(controller.getSnapshot().loading).toBe(false));
+  controller.appendProjectSummaries([older], true);
+  await controller.refresh();
+  controller.appendProjectSummaries([older], true);
+  receive({ method: 'thread/name/updated', params: { threadId: thread.id, threadName: 'New title' } });
+  expect(controller.getSnapshot().threads).toEqual([older]);
+  controller.filter('', false);
+  expect(controller.getSnapshot().threads.map(entry => entry.id)).toEqual(['one']);
+  controller.filter('', true);
+  expect(controller.getSnapshot().threads).toEqual([older]);
+  receive({ method: 'thread/deleted', params: { threadId: older.id } });
+  controller.appendProjectSummaries([older], true);
+  expect(controller.getSnapshot().threads).toEqual([]);
 });
 
 it('revalidates manually and after a disconnected subscription', async () => {

@@ -1,7 +1,8 @@
 import { expect, test, type Page } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { localBackend } from './cli-gui-support';
+import { localBackend, nativeShell } from './cli-gui-support';
+import type { GuiEvent } from '../../../shared/conversation/types';
 import { createRequire } from 'node:module';
 const { projectFixtureThreads: rows }: typeof import('../../../shared/testing/projectRows')
   = createRequire(import.meta.url)('../../../shared/testing/projectRows.ts');
@@ -27,6 +28,72 @@ async function serveIndex(page: Page) {
     await route.fulfill({ json: { ok: true, result: { data } } });
   });
   return calls;
+}
+
+async function notifyThread(page: Page, local: boolean, event: GuiEvent) {
+  await page.evaluate(({ local, event }) => {
+    const fixture = window as Window & {
+      emitNativeTestEvent: (name: string, event: GuiEvent) => void;
+      emitSidebarEvent: (event: GuiEvent) => void;
+    };
+    if (local) fixture.emitNativeTestEvent('codex-gui-event', event);
+    else fixture.emitSidebarEvent(event);
+  }, { local, event });
+}
+
+async function updateRecentThread(page: Page, mode: string) {
+  const local = mode === 'local';
+  const threadId = rows[0].id;
+  const project = page.getByRole('region', { name: '界面设计', exact: true });
+  const spinner = project.getByLabel('正在回复', { exact: true });
+  await notifyThread(page, local, { method: 'turn/started', params: { threadId,
+    turn: { id: 'turn', status: 'inProgress', items: [] } } });
+  await expect(spinner).toBeVisible();
+  const threadName = '更新项目进度';
+  await notifyThread(page, local, { method: 'thread/name/updated', params: { threadId, threadName } });
+  await expect(project.getByText(threadName, { exact: true })).toBeVisible();
+  await page.screenshot({ path: resolve(output, `${mode}-group-active.png`), animations: 'disabled' });
+  await notifyThread(page, local, { method: 'turn/completed', params: { threadId,
+    turn: { id: 'turn', status: 'completed', items: [] } } });
+  await expect(spinner).toHaveCount(0);
+}
+
+for (const mode of ['local', 'remote', 'web']) {
+  test(`${mode} keeps an expanded group visible during unrelated updates`, async ({ page }) => {
+    const local = mode === 'local';
+    // These rows are missing from the refreshed first page, but their summaries are already known.
+    const members = rows.slice(90, 93);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    if (local) await nativeShell(page);
+    const calls = await serveIndex(page);
+    await page.addInitScript(ids => {
+      localStorage.setItem('codex-switch:gui-custom-groups', JSON.stringify({
+        groups: [{ id: 'history', name: '历史分组', parentId: null }], projects: {},
+        threads: Object.fromEntries(ids.map(id => [id, 'history'])),
+      }));
+    }, members.map(row => row.id));
+    await page.goto(`/e2e/directory-sync-harness.html?projects&mode=${mode}${local ? '&native' : ''}`);
+    const group = page.locator('[data-chat-drop-id="history"] button[aria-expanded]');
+    const section = page.getByRole('region', { name: '历史分组', exact: true });
+    const titles = members.map(row => section.getByText(row.name!, { exact: true }));
+    await expect(titles[0]).toBeVisible({ timeout: 25_000 });
+    await group.click();
+    await expect(titles[0]).toBeHidden();
+    await page.screenshot({ path: resolve(output, `${mode}-group-collapsed.png`), animations: 'disabled' });
+    const refreshed = page.waitForResponse(response =>
+      response.request().postData()?.includes('projectThreadIndex') === true);
+    await page.getByRole('button', { name: mode === 'web' ? '刷新聊天' : '刷新对话', exact: true }).click();
+    await refreshed;
+    await group.click();
+    for (const title of titles) await expect(title).toBeVisible();
+    const memberLoads = () => calls.flat().filter(id => members.some(row => row.id === id));
+    const before = memberLoads();
+    // Waiting for visible titles alone would miss a frame of placeholders followed by the same titles.
+    const nodes = await Promise.all(titles.map(title => title.elementHandle()));
+    await updateRecentThread(page, mode);
+    for (const node of nodes) expect(await node.evaluate(el => el.isConnected)).toBe(true);
+    expect(memberLoads()).toEqual(before);
+  });
 }
 
 for (const mode of ['local', 'remote', 'web', 'web-mobile']) {

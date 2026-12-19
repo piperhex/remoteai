@@ -96,6 +96,8 @@ export class GuiController {
     const old = new Set(state.threads.map(thread => thread.id));
     const additional = threads.filter(thread => !old.has(thread.id) && !this.deletedThreads.has(thread.id))
       .map(thread => ({ ...thread, cwd: state.projectOverrides[thread.id] ?? thread.cwd }));
+    // A refresh can evict known rows from the current page. Live events republish that page.
+    for (const thread of additional) this.threadList.upsert(thread, archived);
     if (additional.length) this.patch({ threads: [...state.threads, ...additional] });
   };
   loadGroup = async (groupId: string, more = false) => {
