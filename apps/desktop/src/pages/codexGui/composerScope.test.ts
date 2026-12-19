@@ -8,7 +8,8 @@ import type { Model } from '../../../../../shared/conversation/types';
 import { ChatController } from '../../../../../shared/remote-chat/client/controller';
 import { COMPOSER_EVENT, composerThreadId } from '../../../../../shared/remote-chat/composer';
 import { emptyQueue } from '../../../../../shared/remote-chat/queue';
-import { historyDelta } from '../../../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../../../shared/remote-chat/testing/history';
+import { basicChatHandshake } from '../../../../../shared/remote-chat/testing/handshake';
 import type { ConnectionEvents } from '../../../../../shared/remote-chat/client/connection';
 
 vi.mock('../../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn(), connect: vi.fn(), subscribe: vi.fn() } }));
@@ -102,7 +103,7 @@ async function connectPhone(request: <T>(method: string, body?: unknown) => Prom
 it('persists the phone-created selection before sending and keeps it after PC navigation', async () => {
   const created = { id: 'phone-created', cwd: '', preview: '', updatedAt: 1, turns: [] };
   const request = vi.fn(async (method: string, body?: Record<string, unknown>) => {
-    if (method === 'connect') return [];
+    if (method === 'connect') return basicChatHandshake;
     if (body?.operation === 'models') {
       const composer = await bridge.read(composerThreadId(body.threadId));
       return { data: models, nextCursor: null, composer };
@@ -114,7 +115,7 @@ it('persists the phone-created selection before sending and keeps it after PC na
       expect(body.effort).toBe('high');
       return {};
     }
-    if (body?.operation === 'syncHistory') return historyDelta(created);
+    if (body?.operation === 'syncHistory') return pagedHistoryDelta(created);
     if (body?.operation === 'queueRead' || body?.operation === 'queueEnqueue') return emptyQueue();
     return { data: [], nextCursor: null };
   });

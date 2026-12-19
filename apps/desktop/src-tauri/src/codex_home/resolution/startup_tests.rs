@@ -79,7 +79,6 @@ fn startup_probe() {
     assert!(recovered.codex_homes[0].enabled);
     assert_eq!(recovered.codex_homes[1].id, codex_home::GUI_CODEX_HOME_ID);
     assert!(!recovered.codex_homes[1].enabled);
-    assert_eq!(recovered.codex_home.as_deref(), expected.to_str());
     codex_home::initialize(&recovered);
     assert_runtime_default(&expected);
     storage::migrate_app_settings_for_version(app.handle()).unwrap();

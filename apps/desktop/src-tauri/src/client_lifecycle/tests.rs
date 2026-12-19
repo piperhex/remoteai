@@ -1,15 +1,6 @@
 use super::*;
 use std::sync::{mpsc, Arc};
 
-#[test]
-fn a_busy_operation_is_rejected_without_queuing_a_restart() {
-    let lock = Mutex::new(());
-    let guard = try_lock(&lock).unwrap();
-    assert!(matches!(try_lock(&lock), Err(ClientOperationError::Busy)));
-    drop(guard);
-    assert!(try_lock(&lock).is_ok());
-}
-
 #[tokio::test]
 async fn success_and_failure_are_returned_to_the_caller() {
     assert_eq!(run(|| Ok(true)).await, Ok(true));

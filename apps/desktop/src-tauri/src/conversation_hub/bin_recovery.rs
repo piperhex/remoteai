@@ -16,9 +16,6 @@ fn relocated_bin_manifest(
         .ok_or_else(|| "回收站中的会话路径无效".to_string())?;
     let target = codex_home.join(relative);
     manifest.original_rollout_path = target.clone();
-    if let Some(visibility) = &mut manifest.state_visibility {
-        visibility.rollout_path = target.to_string_lossy().into_owned();
-    }
     if let Some(backup) = &mut manifest.state_backup {
         // Ordinary recovery rebuilds the local catalog. Sync also carries the timeline
         // and maps the source's local host to the destination before writing any rows.

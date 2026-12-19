@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { createRemotePetUsageClient } from '../../../../shared/remote-chat/client/petUsage';
-import { UNSUPPORTED_OPERATION } from '../../../../shared/remote-chat/client/historyReader';
+import { UNSUPPORTED_OPERATION } from '../../../../shared/remote-chat/connectionErrors';
 import { PET_USAGE_READ, PET_USAGE_REFRESH } from '../../../../shared/companionPet/usage';
 
 const quota = { kind: 'quota', primary: { remaining: 75, resetsAt: 123, minutes: 300 },

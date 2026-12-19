@@ -39,9 +39,11 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
         "codex_gui_request_settings" => serialize(block_on(
             crate::local_proxy::gui_runtime::codex_gui_request_settings(app),
         )),
-        "codex_gui_set_fast_mode" => serialize(block_on(
-            crate::local_proxy::gui_runtime::codex_gui_set_fast_mode(app, argument(&args, "enabled")?),
-        )),
+        "codex_gui_set_fast_mode" => {
+            use crate::local_proxy::gui_speed::GuiRequestSpeed;
+            let speed = if argument(&args, "enabled")? { GuiRequestSpeed::Fast } else { GuiRequestSpeed::Normal };
+            serialize(block_on(crate::local_proxy::gui_runtime::codex_gui_set_request_speed(app, speed)))
+        }
         "codex_gui_set_request_speed" => serialize(block_on(
             crate::local_proxy::gui_runtime::codex_gui_set_request_speed(app, argument(&args, "speed")?),
         )),

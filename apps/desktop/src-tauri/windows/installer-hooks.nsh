@@ -73,15 +73,10 @@ Var CswRmSessionActive
 !macroend
 
 !include "${__FILEDIR__}\installer-backup.nsh"
-!include "${__FILEDIR__}\installer-branding.nsh"
 !include "${__FILEDIR__}\installer-associations.nsh"
 !ifdef MUI_INCLUDED
   !include "${__FILEDIR__}\installer-display.nsh"
 !endif
-
-!macro NSIS_HOOK_PREINSTALL
-  !insertmacro CswPrepareBrandMigration
-!macroend
 
 ; Restart Manager closes users of this installation's executable, including old
 ; versions without shutdown support. Never use Tauri's name-wide process kill.
@@ -99,9 +94,6 @@ Var CswRmSessionActive
   ${If} $R0 != 0
     Abort "Please close this installer, then try again."
   ${EndIf}
-  !ifdef MANUKEY
-    !insertmacro CswFinishBrandMigration
-  !endif
   !ifdef MAINBINARYNAME
     !insertmacro CswRegisterAssociations
   !endif

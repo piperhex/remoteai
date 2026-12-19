@@ -47,6 +47,7 @@ import { previewAccountQuotaHistory, previewTokenBreakdown } from "./tokenUsageP
 import { previewHasLocalProxyLanApiKey, previewSetLegacyLanApiKey } from "./localProxyLanKeysPreview";
 import { normalizeTotpVault, TOTP_STORAGE_KEY, type TotpVault } from "../utils/totp";
 import {
+  defaultThirdPartyAppWriteSettings,
   normalizeThirdPartyAppWriteSettings,
   THIRD_PARTY_APP_IDS,
 } from "../utils/thirdPartyApps";
@@ -71,7 +72,6 @@ import type {
   CloudFaq,
   CloudNotification,
   CloudSyncResult,
-  ClaudeCodeWriteTarget,
   CodexHomeEntry,
   CodexHomePreset,
   ThirdPartyAppWriteSettings,
@@ -173,7 +173,6 @@ const BUBBLE_RESET_DISPLAY_PREVIEW_KEY = "codex-switch:bubble-reset-display";
 const BUBBLE_STYLE_PREVIEW_KEY = "codex-switch:bubble-style";
 const THEME_COLOR_PREVIEW_KEY = "codex-switch:theme-color";
 const PROVIDER_GROUPS_PREVIEW_KEY = "codex-switch:provider-groups";
-const ACCOUNT_GROUPS_PREVIEW_KEY = "codex-switch:account-groups";
 const ACCOUNT_GROUP_ASSIGNMENTS_KEY = "codex-switch:account-group-assignments";
 const ACTIVE_GROUP_PREVIEW_KEY = "codex-switch:active-group";
 
@@ -187,7 +186,6 @@ function readPreviewAccounts(): Account[] {
     return { ...account, group: typeof group === "string" ? group : account.group };
   });
 }
-const CLAUDE_CODE_WRITE_TARGET_PREVIEW_KEY = "codex-switch:claude-code-write-target";
 const THIRD_PARTY_APP_WRITE_PREVIEW_KEY = "codex-switch:third-party-app-write";
 const CLOUD_BASE_URL_PREVIEW_KEY = "codex-switch:cloud-base-url";
 const NETWORK_PROXY_ENABLED_PREVIEW_KEY = "codex-switch:network-proxy-enabled";
@@ -198,7 +196,6 @@ const PROVIDERS_PREVIEW_KEY = "codex-switch:providers";
 const AGGREGATE_APIS_PREVIEW_KEY = "codex-switch:aggregate-apis";
 const DEFAULT_OPENAI_PROVIDER_MODEL = "gpt-6-astra";
 const LOCAL_PROXY_PREVIEW_KEY = "codex-switch:local-proxy-running";
-const LOCAL_PROXY_FAST_MODE_PREVIEW_KEY = "codex-switch:local-proxy-fast-mode";
 const LOCAL_PROXY_SERVICE_TIER_PREVIEW_KEY = "codex-switch:local-proxy-service-tier";
 const LOCAL_PROXY_AUTO_SWITCH_PREVIEW_KEY = "codex-switch:local-proxy-auto-switch";
 const LOCAL_PROXY_CONCURRENT_ROUTING_PREVIEW_KEY = "codex-switch:local-proxy-concurrent-routing";
@@ -224,7 +221,7 @@ const CODEX_USAGE_SUMMARY_PREVIEW_KEY = "codex-switch:codex-usage-summary";
 const AUTO_DISABLE_STATUS_CODES_PREVIEW_KEY = "codex-switch:auto-disable-status-codes";
 const UPSTREAM_429_RETRY_TIMEOUT_PREVIEW_KEY = "codex-switch:upstream-429-retry-timeout";
 const SHOW_USAGE_NETWORK_ERRORS_PREVIEW_KEY = "codex-switch:show-usage-network-errors";
-const GPT_5_6_SOL_CONTEXT_WINDOW_LEGACY_KEY = "codex-switch:account-table-model-context-window";
+const GPT_5_6_SOL_CONTEXT_WINDOW_PREVIEW_KEY = "codex-switch:account-table-model-context-window";
 const THEME_COLOR_EVENT = "codex-switch:theme-color-changed";
 const BUBBLE_RESET_DISPLAY_EVENT = "bubble-reset-display-changed";
 const BUBBLE_STYLE_EVENT = "bubble-style-changed";
@@ -426,16 +423,13 @@ function previewLocalProxyStatus(): LocalProxyStatus {
     : 0;
   const running = port > 0 && window.localStorage.getItem(LOCAL_PROXY_PREVIEW_KEY) === "true";
   const storedTier = window.localStorage.getItem(LOCAL_PROXY_SERVICE_TIER_PREVIEW_KEY);
-  const savedTier = storedTier === "ultrafast" || storedTier === "priority" ? storedTier : "default";
-  const legacyTier = window.localStorage.getItem(LOCAL_PROXY_FAST_MODE_PREVIEW_KEY) === "true"
-    ? "priority" : "default";
-  const serviceTier = running ? (storedTier === null ? legacyTier : savedTier) : "default";
+  const serviceTier = running && (storedTier === "ultrafast" || storedTier === "priority") ? storedTier : "default";
   return {
     activeProviderGroup: window.localStorage.getItem(ACTIVE_GROUP_PREVIEW_KEY),
     running,
     serviceTier,
     fastModeEnabled: serviceTier !== "default",
-    fastModeAvailable: port > 0 && window.localStorage.getItem(LOCAL_PROXY_PREVIEW_KEY) === "true",
+    fastModeAvailable: running,
     address: window.localStorage.getItem(LOCAL_PROXY_LISTEN_ALL_INTERFACES_PREVIEW_KEY) === "true" ? "0.0.0.0" : "127.0.0.1",
     port,
     baseUrl: port > 0 ? `http://127.0.0.1:${port}/v1` : "",
@@ -522,11 +516,10 @@ function previewUpstream429RetryTimeoutSeconds() {
     : DEFAULT_UPSTREAM_429_RETRY_TIMEOUT_SECONDS;
 }
 
-function legacyGpt56SolContextWindow(): number | null {
+function previewGpt56SolContextWindow(): number | null {
   try {
-    const contextWindowK = Number(window.localStorage.getItem(GPT_5_6_SOL_CONTEXT_WINDOW_LEGACY_KEY));
+    const contextWindowK = Number(window.localStorage.getItem(GPT_5_6_SOL_CONTEXT_WINDOW_PREVIEW_KEY));
     const contextWindow = contextWindowK * 1_000;
-    if (contextWindow === 256_000) return DEFAULT_GPT_5_6_SOL_CONTEXT_WINDOW;
     return Number.isSafeInteger(contextWindow)
       && contextWindow >= MIN_GPT_5_6_SOL_CONTEXT_WINDOW
       && contextWindow <= MAX_GPT_5_6_SOL_CONTEXT_WINDOW
@@ -539,8 +532,8 @@ function legacyGpt56SolContextWindow(): number | null {
 
 export async function loadAppSettings(): Promise<AppSettings> {
   if (!hasLocalBackend) {
+    const groups = previewProviderGroups();
     return {
-      codexHome: null,
       codexHomes: [],
       launchAtStartup: window.localStorage.getItem(LAUNCH_AT_STARTUP_PREVIEW_KEY) !== "false",
       closeToTray: window.localStorage.getItem(CLOSE_TO_TRAY_PREVIEW_KEY) !== "false",
@@ -559,7 +552,7 @@ export async function loadAppSettings(): Promise<AppSettings> {
       autoDisableStatusCodes: previewAutoDisableStatusCodes(),
       upstream429RetryTimeoutSeconds: previewUpstream429RetryTimeoutSeconds(),
       showUsageNetworkErrors: window.localStorage.getItem(SHOW_USAGE_NETWORK_ERRORS_PREVIEW_KEY) === "true",
-      gpt56SolContextWindow: legacyGpt56SolContextWindow() ?? DEFAULT_GPT_5_6_SOL_CONTEXT_WINDOW,
+      gpt56SolContextWindow: previewGpt56SolContextWindow() ?? DEFAULT_GPT_5_6_SOL_CONTEXT_WINDOW,
       webProxyPort: previewLocalProxyStatus().port || null,
       webProxyListenOnAllInterfaces:
         window.localStorage.getItem(WEB_PROXY_LISTEN_ALL_INTERFACES_PREVIEW_KEY) === "true",
@@ -568,28 +561,20 @@ export async function loadAppSettings(): Promise<AppSettings> {
         proxyUrl: window.localStorage.getItem(NETWORK_PROXY_URL_PREVIEW_KEY) ?? "",
         proxyPort: Number(window.localStorage.getItem(NETWORK_PROXY_PORT_PREVIEW_KEY)) || null,
       },
-      providerGroups: [...new Set([...previewProviderGroups(), ...previewAccountGroups()])],
-      accountGroups: [...new Set([...previewProviderGroups(), ...previewAccountGroups()])],
+      providerGroups: groups,
+      accountGroups: [...groups],
       thirdPartyAppWrite: previewThirdPartyAppWriteSettings(),
-      claudeCodeWriteTarget: previewClaudeCodeWriteTarget(),
     };
   }
   return invoke<AppSettings>("get_app_settings");
 }
 
-function previewClaudeCodeWriteTarget(): ClaudeCodeWriteTarget {
-  const value = window.localStorage.getItem(CLAUDE_CODE_WRITE_TARGET_PREVIEW_KEY);
-  return value === "all" || value === "claudeCode" ? value : "codex";
-}
-
 function previewThirdPartyAppWriteSettings(): ThirdPartyAppWriteSettings {
   const serialized = window.localStorage.getItem(THIRD_PARTY_APP_WRITE_PREVIEW_KEY);
-  if (!serialized) {
-    return normalizeThirdPartyAppWriteSettings(undefined, previewClaudeCodeWriteTarget());
-  }
+  if (!serialized) return defaultThirdPartyAppWriteSettings();
   try {
     const value: unknown = JSON.parse(serialized);
-    if (!value || typeof value !== "object") return normalizeThirdPartyAppWriteSettings(undefined);
+    if (!value || typeof value !== "object") return defaultThirdPartyAppWriteSettings();
     const record = value as Record<string, unknown>;
     const rawApps = record.apps && typeof record.apps === "object"
       ? record.apps as Record<string, unknown>
@@ -606,7 +591,7 @@ function previewThirdPartyAppWriteSettings(): ThirdPartyAppWriteSettings {
       apps,
     });
   } catch {
-    return normalizeThirdPartyAppWriteSettings(undefined, previewClaudeCodeWriteTarget());
+    return defaultThirdPartyAppWriteSettings();
   }
 }
 
@@ -631,11 +616,6 @@ export async function chooseCodexHome(defaultPath?: string): Promise<string | nu
   return typeof selected === "string" ? selected : null;
 }
 
-export async function updateCodexHome(path: string | null): Promise<AppSettings> {
-  if (!isDesktopApp) return loadAppSettings();
-  return invoke<AppSettings>("set_codex_home", { path });
-}
-
 export async function updateCodexHomes(homes: CodexHomeEntry[]): Promise<AppSettings> {
   if (!isDesktopApp) return loadAppSettings();
   return invoke<AppSettings>("set_codex_homes", { homes });
@@ -652,22 +632,6 @@ export async function loadCodexHomePresets(baseUrl: string): Promise<CodexHomePr
   return response.json() as Promise<CodexHomePreset[]>;
 }
 
-export async function loadGpt56SolContextWindow(): Promise<number> {
-  const settings = await loadAppSettings();
-  const savedContextWindow = settings.gpt56SolContextWindow ?? DEFAULT_GPT_5_6_SOL_CONTEXT_WINDOW;
-  const legacyContextWindow = legacyGpt56SolContextWindow();
-  if (!hasLocalBackend || legacyContextWindow === null) return savedContextWindow;
-  const migrated = await invoke<AppSettings>("set_gpt_5_6_sol_context_window", {
-    contextWindow: legacyContextWindow,
-  });
-  try {
-    window.localStorage.removeItem(GPT_5_6_SOL_CONTEXT_WINDOW_LEGACY_KEY);
-  } catch {
-    // The backend setting remains authoritative when browser storage is unavailable.
-  }
-  return migrated.gpt56SolContextWindow ?? legacyContextWindow;
-}
-
 export async function updateGpt56SolContextWindow(contextWindow: number): Promise<number> {
   if (!Number.isSafeInteger(contextWindow)
     || contextWindow < MIN_GPT_5_6_SOL_CONTEXT_WINDOW
@@ -675,7 +639,7 @@ export async function updateGpt56SolContextWindow(contextWindow: number): Promis
     throw new Error("Context window must be between 1K and 1050K");
   }
   if (!hasLocalBackend) {
-    window.localStorage.setItem(GPT_5_6_SOL_CONTEXT_WINDOW_LEGACY_KEY, String(contextWindow / 1_000));
+    window.localStorage.setItem(GPT_5_6_SOL_CONTEXT_WINDOW_PREVIEW_KEY, String(contextWindow / 1_000));
     return contextWindow;
   }
   const settings = await invoke<AppSettings>("set_gpt_5_6_sol_context_window", { contextWindow });
@@ -890,7 +854,6 @@ function readPreviewSystemPromptRules(key: string): SystemPromptRule[] {
     const stored = JSON.parse(window.localStorage.getItem(key) ?? "[]") as unknown;
     if (!Array.isArray(stored)) return [];
     return stored.flatMap((entry): SystemPromptRule[] => {
-      if (typeof entry === "string") return [{ name: "", text: entry, enabled: true }];
       if (!entry || typeof entry !== "object") return [];
       const value = entry as { name?: unknown; text?: unknown; enabled?: unknown };
       return typeof value.text === "string"
@@ -1116,33 +1079,19 @@ function previewProviderGroups(): string[] {
   }
 }
 
-function previewAccountGroups(): string[] {
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(ACCOUNT_GROUPS_PREVIEW_KEY) ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((group): group is string => typeof group === "string") : [];
-  } catch {
-    return [];
-  }
+async function updateSharedGroups(command: "set_account_groups" | "set_provider_groups", groups: string[]) {
+  const normalized = [...new Set(groups.map((group) => group.trim()).filter(Boolean))];
+  if (hasLocalBackend) return invoke<string[]>(command, { groups: normalized });
+  window.localStorage.setItem(PROVIDER_GROUPS_PREVIEW_KEY, JSON.stringify(normalized));
+  return normalized;
 }
 
-export async function updateAccountGroups(groups: string[]): Promise<string[]> {
-  const normalized = [...new Set(groups.map((group) => group.trim()).filter(Boolean))];
-  if (!hasLocalBackend) {
-    window.localStorage.setItem(ACCOUNT_GROUPS_PREVIEW_KEY, JSON.stringify(normalized));
-    window.localStorage.setItem(PROVIDER_GROUPS_PREVIEW_KEY, JSON.stringify(normalized));
-    return normalized;
-  }
-  return invoke<string[]>("set_account_groups", { groups: normalized });
+export function updateAccountGroups(groups: string[]) {
+  return updateSharedGroups("set_account_groups", groups);
 }
 
-export async function updateProviderGroups(groups: string[]): Promise<string[]> {
-  const normalized = [...new Set(groups.map((group) => group.trim()).filter(Boolean))];
-  if (!hasLocalBackend) {
-    window.localStorage.setItem(PROVIDER_GROUPS_PREVIEW_KEY, JSON.stringify(normalized));
-    window.localStorage.setItem(ACCOUNT_GROUPS_PREVIEW_KEY, JSON.stringify(normalized));
-    return normalized;
-  }
-  return invoke<string[]>("set_provider_groups", { groups: normalized });
+export function updateProviderGroups(groups: string[]) {
+  return updateSharedGroups("set_provider_groups", groups);
 }
 
 export async function activateProviderGroup(group: string): Promise<void> {
@@ -3567,7 +3516,6 @@ export async function refreshOfficialModelCatalog(): Promise<string[]> {
 }
 
 export async function loadOfficialModelContextSettings(): Promise<OfficialModelContextSettings> {
-  await loadGpt56SolContextWindow();
   if (!hasLocalBackend) {
     const settings = await loadAppSettings();
     return {
@@ -3588,9 +3536,6 @@ export async function updateOfficialModelContextWindow(
     const modelContextWindows = { ...(settings.officialModelContextWindows ?? {}) };
     if (contextWindow === null) delete modelContextWindows[model];
     else modelContextWindows[model] = contextWindow;
-    window.localStorage.setItem(GPT_5_6_SOL_CONTEXT_WINDOW_LEGACY_KEY, String(
-      (settings.gpt56SolContextWindow ?? DEFAULT_GPT_5_6_SOL_CONTEXT_WINDOW) / 1_000,
-    ));
     return {
       globalContextWindow: settings.gpt56SolContextWindow ?? DEFAULT_GPT_5_6_SOL_CONTEXT_WINDOW,
       modelContextWindows,

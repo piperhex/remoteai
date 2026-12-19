@@ -70,7 +70,7 @@ pub(crate) fn recover_codex_threads_blocking<R: Runtime>(
         .into_iter()
         .filter(|item| requested.contains(&item.manifest.session_id))
     {
-        let group = legacy_bin_group(&item);
+        let group = bin_entry_group(&item);
         let recovered = if restored_groups.contains(&group) {
             recover_additional_bin_files(&codex_home, &item)?
         } else {

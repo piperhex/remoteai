@@ -7,7 +7,7 @@ import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote
 import { applyHistoryDelta, historyVersion } from '../../../../shared/remote-chat/historySync';
 import { sliceHistory, type PagedHistoryDelta } from '../../../../shared/remote-chat/historyPage';
 import { EventStream } from './eventStream';
-import { UNSUPPORTED_OPERATION } from '../../../../shared/remote-chat/client/historyReader';
+import { UNSUPPORTED_OPERATION } from '../../../../shared/remote-chat/connectionErrors';
 
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), respond: vi.fn() } }));
 vi.mock('../api/backend', () => ({
@@ -36,7 +36,7 @@ it('transfers the newest ten items from oversized history and exactly ten older 
   });
   const operations = new ChatOperations();
   let selected: Thread = { ...remote, turns: [] };
-  let page: PagedHistoryDelta['page'];
+  let page: PagedHistoryDelta['page'] | undefined;
   for (const [index, expected] of [10, 20, 30, 35].entries()) {
     const response = await operations.execute({ kind: 'request', id: `page-${index}`, method: 'request',
       body: { operation: 'syncHistory', threadId: remote.id, known: historyVersion(selected),
@@ -48,7 +48,7 @@ it('transfers the newest ten items from oversized history and exactly ten older 
     selected = applyHistoryDelta(selected, delta);
     expect(selected.turns!.flatMap((turn) => turn.items)).toHaveLength(expected);
     page = delta.page;
-    expect(page?.hasMore).toBe(index < 3);
+    expect(page.hasMore).toBe(index < 3);
   }
 });
 

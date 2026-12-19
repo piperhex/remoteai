@@ -107,7 +107,6 @@ fn bin_manifest_for_snapshot(
         relative_rollout_path: relative.to_string_lossy().to_string(),
         session_index_entry: snapshot.index_value,
         deleted_at: Utc::now().to_rfc3339(),
-        state_visibility: None,
         state_backup: Some(backup),
         detached: false,
     })

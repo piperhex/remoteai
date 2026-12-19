@@ -1,6 +1,5 @@
 //! Hold an open verified file and its in-memory block digests, never an installer-sized upload buffer.
 use super::{Error, Result, MAX_PACKAGE_BYTES};
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
     fs::File,
@@ -12,15 +11,10 @@ use std::{
 pub(super) const BLOCK_BYTES: usize = 512 * 1024;
 pub(super) const MAX_REQUESTS: usize = 8;
 
-fn legacy_window() -> usize {
-    1
-}
-
-#[derive(Clone, Deserialize, Serialize)]
+#[derive(Clone)]
 pub(super) struct Manifest {
     pub size: usize,
     pub hashes: Vec<String>,
-    #[serde(default = "legacy_window", rename = "requestWindow")]
     pub request_window: usize,
 }
 

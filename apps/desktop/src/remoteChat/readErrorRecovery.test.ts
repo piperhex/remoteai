@@ -2,7 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { CONNECTION_ERRORS } from '../../../../shared/remote-chat/connectionErrors';
-import { historyDelta } from '../../../../shared/remote-chat/historySync';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
+import { pagedHistoryDelta } from '../../../../shared/remote-chat/testing/history';
 
 const thread = { id: 'thread', cwd: '/project', preview: '', updatedAt: 1, turns: [] };
 let controller: ChatController;
@@ -13,8 +14,8 @@ async function harness() {
   const request = vi.fn(async (
     method: Parameters<ChatConnection['request']>[0], body?: unknown,
   ): Promise<unknown> => {
-    if (method === 'connect') return [];
-    if ((body as { operation?: string })?.operation === 'syncHistory') return historyDelta(thread);
+    if (method === 'connect') return basicChatHandshake;
+    if ((body as { operation?: string })?.operation === 'syncHistory') return pagedHistoryDelta(thread);
     return { data: [], nextCursor: null };
   });
   controller = new ChatController(callbacks => {

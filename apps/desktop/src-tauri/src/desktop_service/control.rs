@@ -26,12 +26,9 @@ pub(crate) struct Snapshot {
     pub permissions: Permissions,
     pub base_url: String,
     pub name: String,
-    // Older services omit this field and receive one compatibility update on the next app start.
-    #[serde(default)]
-    pub version: Option<String>,
+    pub version: String,
     // The semantic version alone cannot distinguish local rebuilds or missing new components.
-    #[serde(default)]
-    pub executable_fingerprint: Option<String>,
+    pub executable_fingerprint: String,
 }
 #[derive(Deserialize, Serialize)]
 struct Response {
@@ -44,8 +41,8 @@ fn snapshot(config: configuration::Configuration, fingerprint: String) -> Snapsh
         permissions: config.permissions,
         base_url: config.base_url,
         name: config.name,
-        version: Some(config.version),
-        executable_fingerprint: Some(fingerprint),
+        version: config.version,
+        executable_fingerprint: fingerprint,
     }
 }
 pub(super) async fn serve() -> Result<()> {
@@ -263,6 +260,26 @@ mod tests {
     use super::*;
     use crate::desktop_service::platform;
     use windows_service::service::ServiceState;
+
+    #[test]
+    fn status_identifies_the_installed_build_without_exposing_credentials() {
+        let config = configuration::Configuration {
+            base_url: "https://example.test".into(),
+            credential: "fixture-credential".into(),
+            identity_secret: "fixture-secret".into(),
+            device_id: "device".into(),
+            owner_sid: "owner".into(),
+            name: "Fixture".into(),
+            version: "2.0.0".into(),
+            permissions: Permissions::default(),
+        };
+        let fields = serde_json::to_value(snapshot(config, "build".into())).unwrap();
+        assert_eq!(fields["version"], "2.0.0");
+        assert_eq!(fields["executableFingerprint"], "build");
+        assert!(fields.get("credential").is_none());
+        assert!(fields.get("identitySecret").is_none());
+    }
+
     #[test]
     fn service_outages_cannot_acknowledge_user_only_policy_updates() {
         for state in [

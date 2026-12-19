@@ -4,7 +4,6 @@ const INTERVAL_KEY = "codex-switch:auto-refresh-seconds";
 const ENABLED_KEY = "codex-switch:auto-refresh-enabled";
 const CURRENT_ACCOUNT_INTERVAL_KEY = "codex-switch:current-account-auto-refresh-seconds";
 const CURRENT_ACCOUNT_ENABLED_KEY = "codex-switch:current-account-auto-refresh-enabled";
-const LEGACY_ACCOUNT_SETTINGS_KEY = "codex-switch:account-auto-refresh-settings";
 const DEFAULT_GLOBAL_INTERVAL_SECONDS = 600;
 const DEFAULT_ACCOUNT_INTERVAL_SECONDS = 10;
 
@@ -16,8 +15,6 @@ interface AccountAutoRefreshSetting {
   seconds: number;
 }
 
-type AccountAutoRefreshSettings = Record<string, AccountAutoRefreshSetting>;
-
 function clampInterval(value: unknown, fallback: number) {
   if (value == null || (typeof value === "string" && value.trim() === "")) {
     return fallback;
@@ -27,45 +24,12 @@ function clampInterval(value: unknown, fallback: number) {
   return Math.min(MAX_AUTO_REFRESH_SECONDS, Math.max(MIN_AUTO_REFRESH_SECONDS, Math.round(seconds)));
 }
 
-function defaultAccountAutoRefreshSetting(): AccountAutoRefreshSetting {
-  return { enabled: true, seconds: DEFAULT_ACCOUNT_INTERVAL_SECONDS };
-}
-
-function loadLegacyAccountSettings(): AccountAutoRefreshSettings {
-  try {
-    const parsed: unknown = JSON.parse(window.localStorage.getItem(LEGACY_ACCOUNT_SETTINGS_KEY) ?? "{}");
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
-
-    return Object.fromEntries(Object.entries(parsed).flatMap(([id, value]) => {
-      if (!value || typeof value !== "object" || Array.isArray(value)) return [];
-      const setting = value as Partial<AccountAutoRefreshSetting>;
-      return [[id, {
-        enabled: setting.enabled === true,
-        seconds: clampInterval(setting.seconds, DEFAULT_ACCOUNT_INTERVAL_SECONDS),
-      }]];
-    }));
-  } catch {
-    return {};
-  }
-}
-
-function loadCurrentAccountSetting(accountId: string | null): AccountAutoRefreshSetting {
-  const storedEnabled = window.localStorage.getItem(CURRENT_ACCOUNT_ENABLED_KEY);
-  const storedSeconds = window.localStorage.getItem(CURRENT_ACCOUNT_INTERVAL_KEY);
-  if (storedEnabled !== null || storedSeconds !== null) {
-    return {
-      enabled: storedEnabled === null ? true : storedEnabled === "true",
-      seconds: clampInterval(storedSeconds, DEFAULT_ACCOUNT_INTERVAL_SECONDS),
-    };
-  }
-
-  if (!accountId) return defaultAccountAutoRefreshSetting();
-  return loadLegacyAccountSettings()[accountId] ?? defaultAccountAutoRefreshSetting();
-}
-
-function hasCurrentAccountSetting() {
-  return window.localStorage.getItem(CURRENT_ACCOUNT_ENABLED_KEY) !== null
-    || window.localStorage.getItem(CURRENT_ACCOUNT_INTERVAL_KEY) !== null;
+function loadCurrentAccountSetting(): AccountAutoRefreshSetting {
+  const enabled = window.localStorage.getItem(CURRENT_ACCOUNT_ENABLED_KEY);
+  return {
+    enabled: enabled === null || enabled === "true",
+    seconds: clampInterval(window.localStorage.getItem(CURRENT_ACCOUNT_INTERVAL_KEY), DEFAULT_ACCOUNT_INTERVAL_SECONDS),
+  };
 }
 
 function persistCurrentAccountSetting(setting: AccountAutoRefreshSetting) {
@@ -111,10 +75,9 @@ export function useAccountAutoRefresh(
   accountId: string | null,
   onRefresh: (accountId: string) => Promise<void>,
 ) {
-  const [setting, setSetting] = useState<AccountAutoRefreshSetting>(() => loadCurrentAccountSetting(accountId));
+  const [setting, setSetting] = useState(loadCurrentAccountSetting);
   const refreshRef = useRef(onRefresh);
   const refreshingRef = useRef(false);
-  const migratedLegacyRef = useRef(hasCurrentAccountSetting());
   refreshRef.current = onRefresh;
 
   const enabled = setting.enabled;
@@ -124,7 +87,6 @@ export function useAccountAutoRefresh(
     setSetting((current) => {
       const next = { ...current, ...update };
       persistCurrentAccountSetting(next);
-      migratedLegacyRef.current = true;
       return next;
     });
   }, []);
@@ -136,15 +98,6 @@ export function useAccountAutoRefresh(
   const updateSeconds = useCallback((value: number | string | null) => {
     updateSetting({ seconds: clampInterval(value, DEFAULT_ACCOUNT_INTERVAL_SECONDS) });
   }, [updateSetting]);
-
-  useEffect(() => {
-    if (!accountId || migratedLegacyRef.current) return;
-    const legacySetting = loadLegacyAccountSettings()[accountId];
-    if (!legacySetting) return;
-    setSetting(legacySetting);
-    persistCurrentAccountSetting(legacySetting);
-    migratedLegacyRef.current = true;
-  }, [accountId]);
 
   useEffect(() => {
     if (!accountId || !enabled) return;

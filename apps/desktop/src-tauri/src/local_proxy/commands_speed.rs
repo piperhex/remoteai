@@ -1,17 +1,3 @@
-/// Compatibility entry point for clients that only support normal and fast mode.
-#[tauri::command]
-pub(crate) async fn set_local_proxy_fast_mode<R: Runtime + 'static>(
-    app: tauri::AppHandle<R>,
-    enabled: bool,
-) -> Result<LocalProxyStatus, String> {
-    let service_tier = if enabled {
-        ProxyServiceTier::Priority
-    } else {
-        ProxyServiceTier::Default
-    };
-    set_local_proxy_service_tier(app, service_tier).await
-}
-
 /// Updates the external proxy's speed independently of GUI conversations.
 #[tauri::command]
 pub(crate) async fn set_local_proxy_service_tier<R: Runtime + 'static>(

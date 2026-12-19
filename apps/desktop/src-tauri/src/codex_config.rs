@@ -22,10 +22,6 @@ pub(crate) const HELP_ACCOUNT_REVISION_HEADER: &str = "x-remote-ai-help-account-
 pub(crate) const LOCAL_PROXY_PROVIDER_ID: &str = "codex-switch-local";
 
 const OFFICIAL_PROVIDER_ID: &str = "openai";
-const PROVIDER_ROOT_START: &str = "# Codex Switch provider start";
-const PROVIDER_ROOT_END: &str = "# Codex Switch provider end";
-const PROVIDER_TABLE_START: &str = "# Codex Switch custom provider start";
-const PROVIDER_TABLE_END: &str = "# Codex Switch custom provider end";
 const TOKEN_COMMAND_ARGUMENT: &str = "--print-local-proxy-token";
 const TOKEN_COMMAND_TIMEOUT_MS: i64 = 5_000;
 const TOKEN_REFRESH_INTERVAL_MS: i64 = 300_000;
@@ -132,7 +128,7 @@ pub(crate) fn root_model(content: &str) -> Option<String> {
 }
 
 fn parse_document(content: &str) -> Result<DocumentMut, ConfigError> {
-    remove_legacy_marked_blocks(content)
+    content
         .parse::<DocumentMut>()
         .map_err(|error| ConfigError::InvalidToml(error.to_string()))
 }
@@ -292,87 +288,6 @@ fn restore_custom_provider_if_missing(
     Ok(())
 }
 
-#[derive(Clone, Copy)]
-enum LegacyBlockKind {
-    Root,
-    Table,
-}
-
-fn remove_legacy_marked_blocks(config: &str) -> String {
-    let lines = config.lines().collect::<Vec<_>>();
-    let mut output = Vec::with_capacity(lines.len());
-    let mut index = 0;
-    while index < lines.len() {
-        let Some((kind, end_marker)) = legacy_block_start(lines[index].trim()) else {
-            output.push(lines[index]);
-            index += 1;
-            continue;
-        };
-        let Some(end_index) = find_legacy_block_end(&lines, index + 1, end_marker) else {
-            return config.to_string();
-        };
-        output.extend(clean_legacy_block(&lines[index + 1..end_index], kind));
-        index = end_index + 1;
-    }
-    output.join("\n")
-}
-
-fn legacy_block_start(line: &str) -> Option<(LegacyBlockKind, &'static str)> {
-    match line {
-        PROVIDER_ROOT_START => Some((LegacyBlockKind::Root, PROVIDER_ROOT_END)),
-        PROVIDER_TABLE_START => Some((LegacyBlockKind::Table, PROVIDER_TABLE_END)),
-        _ => None,
-    }
-}
-
-fn find_legacy_block_end(lines: &[&str], start: usize, end_marker: &str) -> Option<usize> {
-    lines
-        .iter()
-        .enumerate()
-        .skip(start)
-        .find_map(|(index, line)| (line.trim() == end_marker).then_some(index))
-}
-
-fn clean_legacy_block<'a>(lines: &'a [&'a str], kind: LegacyBlockKind) -> Vec<&'a str> {
-    let mut output = Vec::with_capacity(lines.len());
-    let mut in_root = true;
-    let mut removing_provider_table = false;
-    for line in lines {
-        let trimmed = line.trim();
-        if is_table_header(trimmed) {
-            in_root = false;
-            removing_provider_table = is_legacy_managed_provider(trimmed);
-            if !removing_provider_table {
-                output.push(*line);
-            }
-            continue;
-        }
-        if removing_provider_table {
-            continue;
-        }
-        if matches!(kind, LegacyBlockKind::Root) && in_root && is_managed_root_line(trimmed) {
-            continue;
-        }
-        output.push(*line);
-    }
-    output
-}
-
-fn is_legacy_managed_provider(line: &str) -> bool {
-    line == "[model_providers.custom]"
-        || line == format!("[model_providers.{LOCAL_PROXY_PROVIDER_ID}]")
-}
-
-fn is_managed_root_line(line: &str) -> bool {
-    MANAGED_ROOT_KEYS
-        .iter()
-        .any(|key| line.starts_with(key) && line[key.len()..].trim_start().starts_with('='))
-}
-
-fn is_table_header(value: &str) -> bool {
-    value.starts_with('[') && value.ends_with(']')
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,24 +361,5 @@ js_repl = true
 
         assert_eq!(document["model_provider"].as_str(), Some("openai"));
         assert_eq!(document["model"].as_str(), Some("gpt-5.6-sol"));
-    }
-
-    #[test]
-    fn legacy_markers_are_migrated_without_removing_user_tables() {
-        let source = format!(
-            "{PROVIDER_TABLE_START}\n\
-             [model_providers.{LOCAL_PROXY_PROVIDER_ID}]\n\
-             base_url = \"{LOCAL_PROXY_BASE_URL}\"\n\
-             \n\
-             [features]\n\
-             js_repl = true\n\
-             {PROVIDER_TABLE_END}\n"
-        );
-
-        let restored = restore_official(&source, None, None).unwrap();
-
-        assert!(restored.contains("[features]"));
-        assert!(restored.contains("js_repl = true"));
-        assert!(!restored.contains(LOCAL_PROXY_BASE_URL));
     }
 }

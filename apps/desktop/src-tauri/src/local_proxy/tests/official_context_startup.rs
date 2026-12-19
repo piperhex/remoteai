@@ -1,6 +1,6 @@
 use super::*;
 use crate::{
-    models::{AppSettings, ManagerStateFile},
+    models::{AppSettings, CodexHomeEntry, ManagerStateFile},
     storage,
 };
 use serde_json::{json, Value};
@@ -25,7 +25,11 @@ impl Fixture {
         let app = tauri::test::mock_builder().build(context).unwrap();
         let root = app.path().app_data_dir().unwrap();
         let settings = AppSettings {
-            codex_home: Some(root.join("external").to_string_lossy().into_owned()),
+            codex_homes: vec![CodexHomeEntry {
+                id: "external".into(),
+                path: root.join("external").to_string_lossy().into_owned(),
+                enabled: true,
+            }],
             official_model_context_windows: [(MODEL.into(), 500_000)].into(),
             ..Default::default()
         };
@@ -33,6 +37,7 @@ impl Fixture {
         // This fixture only runs in its own process; never replace another test's home selection.
         crate::codex_home::initialize(&settings);
         let paths = storage::resolve_paths(app.handle()).unwrap();
+        assert_eq!(paths.codex_home, root.join("external"));
         let fixture = Self { app, root, paths };
         fixture.state(true, None, None);
         fixture.reset_cache();

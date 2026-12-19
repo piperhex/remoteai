@@ -22,14 +22,20 @@ it('translates desktop interface copy in English without changing placeholders',
   const root = fileURLToPath(new URL('../', import.meta.url));
   const files = readdirSync(root, { recursive: true }).map(String)
     .filter(file => /\.tsx?$/.test(file) && !/\.test\./.test(file));
+  const checked = new Set<string>();
   for (const file of files) {
-    const ast = ts.createSourceFile(file, readFileSync(join(root, file), 'utf8'), ts.ScriptTarget.Latest, true);
+    const content = readFileSync(join(root, file), 'utf8');
+    if (!content.includes('uiText')) continue;
+    const ast = ts.createSourceFile(file, content, ts.ScriptTarget.Latest);
     const visit = (node: ts.Node) => {
-      if (ts.isCallExpression(node) && node.expression.getText(ast) === 'uiText') {
+      if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'uiText') {
         for (const source of literalCopy(node.arguments[0])) {
+          if (checked.has(source)) continue;
+          checked.add(source);
           expect(Object.hasOwn(english, source), `${file}: ${source}`).toBe(true);
           expect(english[source], source).not.toMatch(chinese);
-          expect(placeholders(english[source]), source).toEqual(placeholders(clientResources.zh[source as keyof typeof clientResources.zh]));
+          const original = clientResources.zh[source as keyof typeof clientResources.zh];
+          expect(placeholders(english[source]), source).toEqual(placeholders(original));
         }
       }
       ts.forEachChild(node, visit);

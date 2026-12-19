@@ -5,6 +5,8 @@ import type { ConnectionEvents } from '../../../../shared/remote-chat/client/con
 import type { Thread } from '../../../../shared/remote-chat/client/types';
 import { queueProps } from '../../../../shared/remote-chat/client/queueProps';
 import { QUEUE_EVENT } from '../../../../shared/remote-chat/queue';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
+import { pagedHistoryDelta } from '../../../../shared/remote-chat/testing/history';
 import { testModels } from '../../../../shared/conversation/testing/models';
 
 const thread: Thread = { id: 'chat', cwd: '/project', preview: '', updatedAt: 1, turns: [] };
@@ -23,10 +25,12 @@ function deferred<T>() {
 beforeEach(async () => {
   localStorage.clear(); request.mockReset();
   request.mockImplementation(async (method, body) => {
-    if (method === 'connect') return [];
+    if (method === 'connect') return basicChatHandshake;
     if (body?.operation === 'models') return { data: testModels };
-    if (body?.operation === 'read') return { thread: { ...thread, id: body.threadId } };
-    if (body?.operation === 'syncHistory') throw new Error('当前手机端暂不支持此操作。');
+    if (body?.operation === 'queueRead') return { revision: 0, threads: {} };
+    if (body?.operation === 'syncHistory') {
+      return pagedHistoryDelta({ ...thread, id: body.threadId }, body.known, body.window);
+    }
     return { data: [], nextCursor: null };
   });
   controller = new ChatController(value => {

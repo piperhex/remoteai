@@ -28,7 +28,9 @@ import { readDroppedFiles, subscribeFileDrop } from '../src/pages/codexGui/fileD
 import { runningFixtureMetrics, runningFixtureThreads, runningFixtureSidebar } from './running-conversations-fixture';
 import type { GuiEvent } from '../../../shared/conversation/types';
 import { SIDEBAR_EVENT } from '../../../shared/remote-chat/sidebar';
-import { historyDelta, type HistoryVersion } from '../../../shared/remote-chat/historySync';
+import { historyDelta } from '../../../shared/remote-chat/historySync';
+import { basicChatHandshake } from '../../../shared/remote-chat/testing/handshake';
+import { demoHistoryDelta, type DemoHistoryRequest } from './demo-history';
 import { saveGuiSkin } from '../src/pages/codexGui/guiSkin';
 import { useDreamSkin } from '../src/pages/codexGui/useDreamSkin';
 import { DashboardNavigation, type DashboardPage } from '../src/components/dashboard/DashboardNavigation';
@@ -65,9 +67,9 @@ const controller = new ChatController(events => ({ start() {
   runningEvent = events.event; events.mode('direct'); events.ready();
 }, stop() {},
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
-    const body = value as { operation?: string; threadId?: string; known?: HistoryVersion; archived?: boolean } | undefined;
+    const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
     if (method === 'connect') return (params.has('agents')
-      ? { protocolVersion: 1, approvals: [], runningAgentsV1: true } : []) as T;
+      ? { ...basicChatHandshake, runningAgentsV1: true } : basicChatHandshake) as T;
     if (body?.operation === 'runningAgents') {
       return fetch('/__running_agents__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
     }
@@ -88,7 +90,7 @@ const controller = new ChatController(events => ({ start() {
     if (params.has('changeReview') && (body?.operation?.startsWith('guiGit') ||
       ['list', 'read', 'resume', 'syncHistory', 'savedTurnReview'].includes(body?.operation ?? ''))) {
       const data = await fetch('/__review_fixture__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
-      return body?.operation === 'syncHistory' ? historyDelta(data.thread, body.known) as T : data as T;
+      return body?.operation === 'syncHistory' ? demoHistoryDelta(data.thread, body) as T : data as T;
     }
     if (body?.operation === 'guiGitChanges') return { root: 'F:/projects/remoteai', branch: 'main',
       head: null, files: [] } as T;
@@ -101,9 +103,9 @@ const controller = new ChatController(events => ({ start() {
     }
     if (body?.operation === 'read' || body?.operation === 'resume') return {
       thread: runningThreads?.find(thread => thread.id === body.threadId) ?? sidebarCodexThread } as T;
-    if (body?.operation === 'syncHistory') return historyDelta(
+    if (body?.operation === 'syncHistory') return demoHistoryDelta(
       runningThreads?.find(thread => thread.id === body.threadId)
-        ?? fixture.codexThreads.find(thread => thread.id === body.threadId) ?? sidebarCodexThread, body.known) as T;
+        ?? fixture.codexThreads.find(thread => thread.id === body.threadId) ?? sidebarCodexThread, body) as T;
     if (body?.operation === 'models' || body?.operation === 'modelsRefresh') {
       modelRequests.push(body);
       return { data: fixture.models() } as T;

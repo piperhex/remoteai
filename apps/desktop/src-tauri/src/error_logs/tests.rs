@@ -65,40 +65,6 @@ fn codex_diagnostics_persist_original_details_including_paths_and_values() {
 }
 
 #[test]
-fn legacy_database_migration_preserves_history_and_cleared_record_ids() {
-    for cleared in [false, true] {
-        let fixture = Fixture::new();
-        fs::create_dir_all(fixture.database_path().parent().unwrap()).unwrap();
-        let old = rusqlite::Connection::open(fixture.database_path()).unwrap();
-        old.execute_batch(
-            "CREATE TABLE error_logs (
-            id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,
-            source TEXT NOT NULL CHECK(source IN ('proxy','toast')),
-            message TEXT NOT NULL, status_code INTEGER);
-            CREATE INDEX error_logs_source_id ON error_logs(source, id);
-            INSERT INTO error_logs VALUES (42, 'now', 'toast', 'old entry', NULL);",
-        )
-        .unwrap();
-        if cleared {
-            old.execute("DELETE FROM error_logs", []).unwrap();
-        }
-        drop(old);
-        let mut upgraded = database::open(&fixture.database_path()).unwrap();
-        database::insert(
-            &mut upgraded,
-            entry(ErrorLogSource::Codex, "install failed"),
-        )
-        .unwrap();
-        let page = database::list(&upgraded, query(10, None, None)).unwrap();
-        assert_eq!(page.entries.len(), if cleared { 1 } else { 2 });
-        assert!(page.entries[0].id > 42);
-        assert_eq!(page.entries[0].source, ErrorLogSource::Codex);
-        drop(upgraded);
-        assert!(database::open(&fixture.database_path()).is_ok());
-    }
-}
-
-#[test]
 fn entries_survive_reopening_and_serialize_to_the_frontend_contract() {
     let fixture = Fixture::new();
     let mut connection = database::open(&fixture.database_path()).unwrap();
@@ -176,6 +142,8 @@ fn bounded_retention_removes_old_entries_and_clear_preserves_monotonic_ids() {
         .entries[0]
         .id;
     database::clear(&connection).unwrap();
+    drop(connection);
+    let mut connection = database::open(&fixture.database_path()).unwrap();
     assert!(database::list(&connection, query(1, None, None))
         .unwrap()
         .entries

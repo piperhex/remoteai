@@ -366,7 +366,7 @@ fn provider_summary(
         active,
         auto_switch_enabled: auto_switch_enabled && provider.kind == ProviderKind::Custom,
         has_api_key: !provider.api_key.trim().is_empty(),
-        supports_direct_switch: provider_switch_supported(crate::local_proxy::is_running()),
+        supports_direct_switch: crate::local_proxy::is_running(),
         balance_platform: provider.balance_platform,
         balance_query_url: provider.balance_query_url.clone(),
         balance_query_uses_api_key: provider.balance_query_token.is_none(),

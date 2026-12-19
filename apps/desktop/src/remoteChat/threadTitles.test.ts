@@ -9,6 +9,7 @@ import { fetchCloudTitleSettings } from '../api/cloudTitleSettings';
 import type { GuiEvent, Thread } from '../../../../shared/conversation/types';
 import { applyChatEvent } from '../../../../shared/remote-chat/client/events';
 import { initialChatState } from '../../../../shared/remote-chat/client/types';
+import { chatHandshake } from '../../../../shared/remote-chat/handshake';
 import type { ConnectionMode } from '../../../../shared/remote-chat/protocol';
 
 vi.mock('../pages/codexGui/composerBridge', () => ({ guiComposer: {
@@ -73,7 +74,7 @@ it('keeps sends and polling responsive while configuration and title generation 
   let configure!: (value: { model: string; effort: 'low' }) => void;
   vi.mocked(fetchCloudTitleSettings).mockReturnValue(new Promise((resolve) => { configure = resolve; }));
   const host = new ChatOperations();
-  await host.execute({ kind: 'request', method: 'connect', id: 'connect' });
+  await host.execute({ kind: 'request', method: 'connect', id: 'connect', body: chatHandshake });
   await request(host, { operation: 'start' }, 'start');
   expect(await request(host, { operation: 'send', threadId: thread.id, text: thread.preview }, 'send'))
     .toMatchObject({ data: {} });

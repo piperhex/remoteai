@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import type { GuiEvent, Thread } from '../../../../shared/remote-chat/client/types';
-import { historyDelta } from '../../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../../shared/remote-chat/testing/history';
 
 const reductions = vi.hoisted(() => ({ count: 0 }));
 vi.mock('../../../../shared/remote-chat/client/events', async original => {
@@ -26,7 +26,7 @@ async function fixture() {
     events = callbacks;
     return { start() {}, stop() {}, request: async <T>(_method: string, body?: unknown) => {
       const operation = (body as { operation?: string })?.operation;
-      return (operation === 'syncHistory' ? historyDelta(thread) : { data: [], nextCursor: null }) as T;
+      return (operation === 'syncHistory' ? pagedHistoryDelta(thread) : { data: [], nextCursor: null }) as T;
     } };
   });
   await controller.select(thread);

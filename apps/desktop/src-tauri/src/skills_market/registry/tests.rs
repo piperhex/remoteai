@@ -61,42 +61,6 @@ fn toggling_and_removing_only_changes_the_selected_home() {
 }
 
 #[test]
-fn legacy_registry_is_moved_once_to_the_previous_primary_home() {
-    let fixture = Fixture::new();
-    let primary = fixture.0.join("primary");
-    fs::write(
-        fixture.0.join(LEGACY_REGISTRY),
-        r#"{"installed":{"demo":{"directory":"market-demo","version":"1.0.0"}}}"#,
-    )
-    .unwrap();
-    migrate_legacy(&fixture.0, &primary).unwrap();
-    assert!(fixture
-        .home("primary")
-        .read()
-        .unwrap()
-        .installed
-        .contains_key("demo"));
-    assert!(fixture.home("gui").read().unwrap().installed.is_empty());
-    assert!(!fixture.0.join(LEGACY_REGISTRY).exists());
-    migrate_legacy(&fixture.0, &fixture.0.join("gui")).unwrap();
-    assert!(fixture.home("gui").read().unwrap().installed.is_empty());
-}
-
-#[test]
-fn migration_does_not_overwrite_a_scoped_registry() {
-    let fixture = Fixture::new();
-    let primary = fixture.install("primary", "2.0.0");
-    fs::write(fixture.0.join(LEGACY_REGISTRY), r#"{"installed":{}}"#).unwrap();
-    migrate_legacy(&fixture.0, &fixture.0.join("primary")).unwrap();
-    assert_eq!(primary.read().unwrap().installed["demo"].version, "2.0.0");
-    assert!(fixture
-        .0
-        .join(HOME_REGISTRIES)
-        .join("legacy-backup.json")
-        .is_file());
-}
-
-#[test]
 fn corrupt_registry_does_not_become_an_empty_installation_list() {
     let fixture = Fixture::new();
     let home = fixture.install("primary", "1.0.0");

@@ -1,10 +1,4 @@
     #[test]
-    fn providers_can_only_switch_while_proxy_is_running() {
-        assert!(!provider_switch_supported(false));
-        assert!(provider_switch_supported(true));
-    }
-
-    #[test]
     fn new_provider_ids_are_random_version_four_uuids() {
         let paths = test_paths();
         let first = unique_provider_id(&paths);
@@ -16,22 +10,11 @@
     }
 
     #[test]
-    fn startup_restores_legacy_direct_provider_config() {
+    fn startup_restores_the_official_config_when_the_proxy_is_off() {
         let paths = test_paths();
         let official_config = "model = \"gpt-5.5\"\n";
-        let legacy_provider_config = format!(
-            "# Codex Switch provider start\n\
-             model_provider = \"custom\"\n\
-             model = \"gpt-4.1\"\n\
-             # Codex Switch provider end\n\n\
-             {official_config}\n\
-             # Codex Switch custom provider start\n\
-             [model_providers.custom]\n\
-             base_url = \"https://gateway.example.com/v1\"\n\
-             # Codex Switch custom provider end\n"
-        );
         write_text_atomic(&paths.config_backup, official_config).unwrap();
-        write_text_atomic(&paths.current_config, &legacy_provider_config).unwrap();
+        write_local_proxy_config(&paths, "Test provider", Some("gpt-4.1"), false).unwrap();
         write_state(
             &paths,
             &crate::models::ManagerStateFile {
@@ -48,7 +31,7 @@
         let document = restored.parse::<toml_edit::DocumentMut>().unwrap();
         assert_eq!(document["model"].as_str(), Some("gpt-5.5"));
         assert_eq!(document["model_provider"].as_str(), Some("openai"));
-        assert!(!restored.contains("https://gateway.example.com/v1"));
+        assert!(!codex_config::contains_local_proxy(&restored));
         assert!(!paths.config_backup.exists());
         let state = read_state(&paths);
         assert_eq!(state.active_account_id.as_deref(), Some("official-account"));

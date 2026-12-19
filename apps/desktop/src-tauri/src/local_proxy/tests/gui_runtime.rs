@@ -1,3 +1,5 @@
+use super::gui_speed::GuiRequestSpeed;
+
 // The external speed is process-wide; tests that mutate it must not race one another.
 static GUI_SPEED_TEST_LOCK: Mutex<()> = Mutex::new(());
 
@@ -133,10 +135,10 @@ impl GuiRuntimeFixture {
         }
     }
 
-    fn speed(&self, enabled: bool) {
-        tauri::async_runtime::block_on(gui_runtime::codex_gui_set_fast_mode(
+    fn speed(&self, speed: GuiRequestSpeed) {
+        tauri::async_runtime::block_on(gui_runtime::codex_gui_set_request_speed(
             self.app.handle().clone(),
-            enabled,
+            speed,
         ))
         .unwrap();
     }
@@ -230,7 +232,7 @@ fn gui_transport_runs_without_external_proxy_and_keeps_speed_usage_and_polling_i
             runtime_upstream_reply(request, tier);
         }
     });
-    fixture.speed(true);
+    fixture.speed(GuiRequestSpeed::Fast);
     let base = fixture.base_url.clone();
     let id = format!("gui-private-{}", uuid::Uuid::new_v4());
     let request_id = id.clone();
@@ -248,21 +250,22 @@ fn gui_transport_runs_without_external_proxy_and_keeps_speed_usage_and_polling_i
 
 fn verify_gui_speed_uses_selected_provider(fixture: &GuiRuntimeFixture) {
     let app = fixture.app.handle();
-    fixture.speed(false);
+    fixture.speed(GuiRequestSpeed::Normal);
     let paths = resolve_paths(app).unwrap();
     let mut shared = read_state(&paths);
     let original = shared.clone();
     shared.active_provider_id = Some("unavailable-external-provider".into());
     write_state(&paths, &shared).unwrap();
-    fixture.speed(true);
+    fixture.speed(GuiRequestSpeed::Fast);
     let mut provider = providers::read_provider(&paths, "gui-runtime").unwrap();
     provider.fast_mode_enabled = false;
     let file = paths.providers.join("gui-runtime.json");
     crate::storage::write_json_atomic(&file, &serde_json::to_value(&provider).unwrap()).unwrap();
-    fixture.speed(false);
+    fixture.speed(GuiRequestSpeed::Normal);
     assert!(
-        tauri::async_runtime::block_on(gui_runtime::codex_gui_set_fast_mode(app.clone(), true))
-            .is_err()
+        tauri::async_runtime::block_on(gui_runtime::codex_gui_set_request_speed(
+            app.clone(), GuiRequestSpeed::Fast,
+        )).is_err()
     );
     provider.fast_mode_enabled = true;
     crate::storage::write_json_atomic(&file, &serde_json::to_value(provider).unwrap()).unwrap();
@@ -273,7 +276,7 @@ fn verify_gui_polling_and_switches(fixture: &GuiRuntimeFixture, id: &str) {
     let app = fixture.app.handle();
     let external = fixture.external_listener();
     set_proxy_service_tier(ProxyServiceTier::Priority);
-    fixture.speed(false);
+    fixture.speed(GuiRequestSpeed::Normal);
     assert_eq!(proxy_service_tier(), ProxyServiceTier::Priority);
     for tier in [ProxyServiceTier::Priority, ProxyServiceTier::Ultrafast, ProxyServiceTier::Default] {
         let changed = tauri::async_runtime::block_on(set_local_proxy_service_tier(app.clone(), tier)).unwrap();
@@ -322,7 +325,7 @@ fn verify_runtime_requests_and_usage(fixture: &GuiRuntimeFixture, seen: &mpsc::R
         seen.recv_timeout(Duration::from_secs(10)).unwrap(),
         "priority"
     );
-    fixture.speed(true);
+    fixture.speed(GuiRequestSpeed::Fast);
     set_proxy_service_tier(ProxyServiceTier::Default);
     assert_eq!(
         runtime_request(&fixture.base_url, "gui-fast")["service_tier"],
@@ -352,7 +355,6 @@ fn verify_runtime_requests_and_usage(fixture: &GuiRuntimeFixture, seen: &mpsc::R
 }
 
 fn verify_ultrafast_request(fixture: &GuiRuntimeFixture, seen: &mpsc::Receiver<String>) {
-    use super::gui_speed::GuiRequestSpeed;
     let app = fixture.app.handle();
     let settings = tauri::async_runtime::block_on(gui_runtime::codex_gui_set_request_speed(
         app.clone(),
@@ -372,7 +374,7 @@ fn verify_ultrafast_request(fixture: &GuiRuntimeFixture, seen: &mpsc::Receiver<S
         seen.recv_timeout(Duration::from_secs(10)).unwrap(),
         "ultrafast"
     );
-    fixture.speed(false);
+    fixture.speed(GuiRequestSpeed::Normal);
     assert_eq!(gui_runtime::service_tier(app), ProxyServiceTier::Default);
 }
 

@@ -52,28 +52,6 @@ fn init_schema(connection: &Connection) -> Result<(), LanKeyError> {
             unconfirmed_requests INTEGER NOT NULL DEFAULT 0 CHECK(unconfirmed_requests >= 0)
         );",
         )
-        .map_err(|_| LanKeyError::Unavailable)?;
-    migrate_usage_counts(connection)
-}
-
-fn migrate_usage_counts(connection: &Connection) -> Result<(), LanKeyError> {
-    let migrated: bool = connection.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('lan_key_usage') WHERE name = 'unconfirmed_requests')",
-        [],
-        |row| row.get(0),
-    ).map_err(|_| LanKeyError::Unavailable)?;
-    if migrated {
-        return Ok(());
-    }
-    // Older ledgers only know that at least one request needs review; retain that known minimum.
-    connection
-        .execute_batch(
-            "BEGIN IMMEDIATE;
-         ALTER TABLE lan_key_usage ADD COLUMN unconfirmed_requests INTEGER NOT NULL DEFAULT 0
-             CHECK(unconfirmed_requests >= 0);
-         UPDATE lan_key_usage SET unconfirmed_requests = 1 WHERE usage_incomplete != 0;
-         COMMIT;",
-        )
         .map_err(|_| LanKeyError::Unavailable)
 }
 
@@ -190,45 +168,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn old_flags_migrate_once_and_counts_accumulate_without_changing_spent_totals() {
-        let connection = Connection::open_in_memory().unwrap();
-        connection
-            .execute_batch(
-                "CREATE TABLE lan_key_usage (key_id TEXT PRIMARY KEY, used_tokens INTEGER,
-             used_cost_usd REAL, usage_incomplete INTEGER);
-             INSERT INTO lan_key_usage VALUES ('a', 100, 0.25, 1), ('b', 20, 0.5, 0);",
-            )
-            .unwrap();
-        init_schema(&connection).unwrap();
-        init_schema(&connection).unwrap();
-        for id in ["a", "b"] {
-            record_in_connection(
-                &connection,
-                id,
-                KeyUsage {
-                    unconfirmed_requests: 2,
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-        }
-        init_schema(&connection).unwrap();
-        let usage: (u64, f64, u64) = connection.query_row(
-            "SELECT used_tokens, used_cost_usd, unconfirmed_requests FROM lan_key_usage WHERE key_id = 'a'",
-            [], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).unwrap();
-        assert_eq!(usage, (100, 0.25, 3));
-        let count: u64 = connection
-            .query_row(
-                "SELECT unconfirmed_requests FROM lan_key_usage WHERE key_id = 'b'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 2);
-    }
-
-    #[test]
     fn ledger_accumulates_each_key_and_has_no_dependency_on_request_history() {
         let connection = Connection::open_in_memory().unwrap();
         init_schema(&connection).unwrap();
@@ -238,7 +177,7 @@ mod tests {
             KeyUsage {
                 tokens: 100,
                 cost_usd: 0.25,
-                unconfirmed_requests: 0,
+                unconfirmed_requests: 1,
             },
         )
         .unwrap();
@@ -258,18 +197,18 @@ mod tests {
             KeyUsage {
                 tokens: 200,
                 cost_usd: 0.75,
-                unconfirmed_requests: 0,
+                unconfirmed_requests: 2,
             },
         )
         .unwrap();
-        let usage: (u64, f64) = connection
+        let usage: (u64, f64, u64) = connection
             .query_row(
-                "SELECT used_tokens, used_cost_usd FROM lan_key_usage WHERE key_id = 'a'",
+                "SELECT used_tokens, used_cost_usd, unconfirmed_requests FROM lan_key_usage WHERE key_id = 'a'",
                 [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .unwrap();
-        assert_eq!(usage, (300, 1.0));
+        assert_eq!(usage, (300, 1.0, 3));
         let keys: usize = connection
             .query_row("SELECT count(*) FROM lan_key_usage", [], |row| row.get(0))
             .unwrap();

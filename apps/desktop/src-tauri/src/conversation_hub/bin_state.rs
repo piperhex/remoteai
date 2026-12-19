@@ -200,11 +200,7 @@ fn restore_bin_state_with_options(
     mode: RestoreMode,
 ) -> Result<(), String> {
     let Some(backup) = &manifest.state_backup else {
-        return restore_thread_visibility(
-            latest_state_db(codex_home).as_deref(),
-            &manifest.session_id,
-            manifest.state_visibility.as_ref(),
-        );
+        return Ok(());
     };
     let state_db = latest_state_db(codex_home);
     if backup.thread.is_some() && state_db.is_none() {

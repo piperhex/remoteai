@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatConnection } from '../../../../shared/remote-chat/client/connection';
 import type { ChatSocket } from '../../../../shared/remote-chat/client/socket';
 import { chatHandshake } from '../../../../shared/remote-chat/handshake';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
 import type { PeerFactory, RpcRequest, Signal } from '../../../../shared/remote-chat/protocol';
 import type { HostTransportEvent } from './nativeTransport';
 import { ChatHost } from './host';
@@ -10,7 +11,7 @@ import { ChatHost } from './host';
 const wire = vi.hoisted(() => ({
   host: undefined as ((event: HostTransportEvent) => void) | undefined,
   send: vi.fn<(message: object) => void>(), reconnect: vi.fn(), execute: vi.fn(async (request: RpcRequest) =>
-    ({ kind: 'response', id: request.id, data: request.method })),
+    ({ kind: 'response', id: request.id, data: request.method === 'connect' ? basicChatHandshake : request.method })),
 }));
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { subscribe: async () => vi.fn() } }));
 vi.mock('../../../../shared/conversation/webEvents', () => ({ subscribeGuiEvent: async () => vi.fn() }));
@@ -101,7 +102,7 @@ it('can complete the first encrypted RPC without waiting for a timer on either e
     const pending = f.chat.request('connect', chatHandshake);
     await tick();
     expect(wire.execute).toHaveBeenCalledOnce();
-    await expect(pending).resolves.toBe('connect');
+    await expect(pending).resolves.toEqual(basicChatHandshake);
     expect(f.ready).toHaveBeenCalledOnce();
     expect(f.error).not.toHaveBeenCalled();
   } finally { f.close(); }

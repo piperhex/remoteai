@@ -2,7 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { useAutoRefresh } from "./useAutoRefresh";
+import { useAccountAutoRefresh, useAutoRefresh } from "./useAutoRefresh";
 
 let root: Root;
 let settings: ReturnType<typeof useAutoRefresh>;
@@ -59,4 +59,29 @@ it("stops polling while inactive or disabled and removes the timer on unmount", 
   await act(async () => settings.setEnabled(true));
   await act(async () => { vi.advanceTimersByTime(1_000); });
   expect(onRefresh).toHaveBeenCalledTimes(1);
+});
+
+it("keeps one refresh schedule across account changes and restores it after remount", async () => {
+  let accountSettings!: ReturnType<typeof useAccountAutoRefresh>;
+  const refresh = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
+  function Account({ id }: { id: string | null }) {
+    accountSettings = useAccountAutoRefresh(id, refresh);
+    return null;
+  }
+  await act(async () => root.render(<Account id={null} />));
+  expect(accountSettings).toMatchObject({ enabled: true, seconds: 10 });
+  await act(async () => { vi.advanceTimersByTime(10_000); });
+  expect(refresh).not.toHaveBeenCalled();
+  await act(async () => root.render(<Account id="first" />));
+  await act(async () => accountSettings.updateSeconds(2));
+  await act(async () => root.render(<Account id="second" />));
+  await act(async () => { vi.advanceTimersByTime(2_000); });
+  expect(refresh).toHaveBeenCalledExactlyOnceWith("second");
+  await act(async () => accountSettings.setEnabled(false));
+  await act(async () => root.render(null));
+  await act(async () => root.render(<Account id="first" />));
+  expect(accountSettings).toMatchObject({ enabled: false, seconds: 2 });
+  await act(async () => { vi.advanceTimersByTime(2_000); });
+  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(vi.getTimerCount()).toBe(0);
 });

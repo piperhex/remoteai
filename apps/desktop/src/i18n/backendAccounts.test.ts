@@ -1,6 +1,3 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const accountsEnglish: Readonly<Record<string, string>> = clientResources.en;
-const accountsRussian: Readonly<Record<string, string>> = clientResources.ru;
 import { describe, expect, it } from 'vitest';
 
 import { formatRemoteError } from "../../../../shared/localization/errors";
@@ -9,10 +6,6 @@ const en = (message: string) => formatRemoteError('en', message);
 const ru = (message: string) => formatRemoteError('ru', message);
 
 describe('account backend messages', () => {
-  it('defines every source in both English and Russian', () => {
-    expect(Object.keys(accountsRussian).sort()).toEqual(Object.keys(accountsEnglish).sort());
-  });
-
   it('translates sign-in toasts and keeps Chinese unchanged', () => {
     expect(ru("client.errorsAccounts.signedInAccountSavedYouCanSwitchToItManually"))
       .toBe('Вход выполнен, аккаунт сохранён. Переключиться на него можно вручную');

@@ -72,7 +72,6 @@ const DIAGNOSTIC_SCHEMA_VERSION: u32 = 3;
 const DIAGNOSTIC_REQUEST_OPTION_MAX_CHARS: usize = 128;
 const DIAGNOSTIC_LOG_MAX_BYTES: u64 = 10 * 1024 * 1024;
 const DIAGNOSTIC_LOG_FILE_NAME: &str = "local-proxy-diagnostics.jsonl";
-const TOKEN_USAGE_JSONL_FILE_NAME: &str = "token-usage.jsonl";
 const TOKEN_USAGE_DB_FILE_NAME: &str = "token-usage.sqlite3";
 const TOKEN_USAGE_LIST_LIMIT: usize = 500;
 const TOKEN_USAGE_CAPTURE_MAX_BYTES: usize = 4 * 1024 * 1024;

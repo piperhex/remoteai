@@ -133,20 +133,7 @@ pub(crate) fn read_app_settings<R: Runtime>(
     model_context_settings::apply_saved_context_settings(&path, &mut settings)?;
     language_settings::apply_saved_language(&path, &mut settings);
     settings.non_proxy_enhancements_enabled = crate::client_integration::read_preference(&path)?;
-    merge_shared_group_catalogs(&mut settings);
     Ok(settings)
-}
-
-fn merge_shared_group_catalogs(settings: &mut AppSettings) {
-    let mut groups = Vec::new();
-    for group in settings.provider_groups.iter().chain(&settings.account_groups) {
-        let group = group.trim().to_string();
-        if !group.is_empty() && !groups.contains(&group) {
-            groups.push(group);
-        }
-    }
-    settings.provider_groups.clone_from(&groups);
-    settings.account_groups = groups;
 }
 
 static APP_SETTINGS_WRITE_LOCK: Mutex<()> = Mutex::new(());
@@ -170,21 +157,6 @@ pub(crate) fn write_app_settings<R: Runtime>(
     Ok(())
 }
 
-fn migrate_upstream_429_retry_timeout(settings: &mut AppSettings) -> bool {
-    const LEGACY_UPSTREAM_429_RETRY_TIMEOUT_SECONDS: u64 = 300;
-
-    if settings.upstream_429_retry_timeout_migrated {
-        return false;
-    }
-    if settings.upstream_429_retry_timeout_seconds == LEGACY_UPSTREAM_429_RETRY_TIMEOUT_SECONDS {
-        settings.upstream_429_retry_timeout_seconds =
-            crate::models::DEFAULT_UPSTREAM_429_RETRY_TIMEOUT_SECONDS;
-    }
-    // Mark custom values too, so later user edits can never trigger this migration.
-    settings.upstream_429_retry_timeout_migrated = true;
-    true
-}
-
 fn migrate_sse_idle_timeout(settings: &mut AppSettings) -> bool {
     const LEGACY_SSE_IDLE_TIMEOUT_SECONDS: u64 = 120;
     if settings.sse_idle_timeout_migrated {
@@ -200,18 +172,7 @@ fn migrate_sse_idle_timeout(settings: &mut AppSettings) -> bool {
 }
 
 fn apply_app_settings_version_migration(settings: &mut AppSettings, current_version: &str) -> bool {
-    let mut changed = migrate_upstream_429_retry_timeout(settings);
-    changed |= migrate_sse_idle_timeout(settings);
-    if settings.codex_homes.is_empty() {
-        if let Some(path) = settings.codex_home.as_deref().filter(|path| !path.trim().is_empty()) {
-            settings.codex_homes.push(crate::models::CodexHomeEntry {
-                id: uuid::Uuid::new_v4().to_string(),
-                path: path.trim().to_string(),
-                enabled: true,
-            });
-            changed = true;
-        }
-    }
+    let changed = migrate_sse_idle_timeout(settings);
     if settings.last_started_version.as_deref() == Some(current_version) {
         return changed;
     }
@@ -229,7 +190,6 @@ fn apply_app_settings_version_migration(settings: &mut AppSettings, current_vers
 pub(crate) fn migrate_app_settings_for_version<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<(), String> {
-    model_context_settings::migrate_legacy_context_settings(app)?;
     let mut settings = read_app_settings(app)?;
     let current_version = app.package_info().version.to_string();
     let mut changed = apply_app_settings_version_migration(&mut settings, &current_version);
@@ -250,11 +210,6 @@ pub(crate) fn migrate_app_settings_for_version<R: Runtime>(
         backup_owner = crate::codex_home::DEFAULT_CODEX_HOME_ID.to_string();
     }
     if changed {
-        settings.codex_home = settings
-            .codex_homes
-            .iter()
-            .find(|home| home.enabled)
-            .map(|home| home.path.clone());
         write_app_settings(app, &settings)?;
     }
     migrate_legacy_config_backup(app, &backup_owner)

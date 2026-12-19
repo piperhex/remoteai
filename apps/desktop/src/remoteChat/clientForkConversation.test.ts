@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import type { ChatState } from '../../../../shared/remote-chat/client/types';
-import { historyDelta } from '../../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../../shared/remote-chat/testing/history';
 
 const source = { id: 'source', cwd: 'D:/project', preview: '', updatedAt: 1 };
 const fork = { ...source, id: 'fork', turns: [] };
@@ -14,7 +14,7 @@ beforeEach(() => {
   request.mockReset().mockImplementation(async (_method, body) => {
     const input = body as { operation: string };
     if (input.operation === 'forkLatest') return { thread: fork };
-    if (input.operation === 'syncHistory') return historyDelta(fork);
+    if (input.operation === 'syncHistory') return pagedHistoryDelta(fork);
     return { data: [source, fork], nextCursor: null };
   });
   controller = new ChatController(callbacks => {

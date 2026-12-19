@@ -2,8 +2,10 @@ import { useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { BrowserAnnotationHarness, OpenSidebarBrowser } from './BrowserAnnotationHarness';
+import { demoHistoryDelta, type DemoHistoryRequest } from './demo-history';
 import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
+import { basicChatHandshake } from '../../../shared/remote-chat/testing/handshake';
 import { testModels } from '../../../shared/conversation/testing/models';
 import type { Thread } from '../../../shared/conversation/types';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
@@ -33,9 +35,9 @@ const sent: unknown[] = [];
 const controller = new ChatController(events => ({
   start: () => { events.mode('relay'); events.ready(); }, stop: () => {},
   request: async <T,>(method: string, input?: unknown): Promise<T> => {
-    const body = input as { operation?: string } | undefined;
+    const body = input as DemoHistoryRequest | undefined;
     let result: unknown = { data: [], nextCursor: null };
-    if (method === 'connect') result = [];
+    if (method === 'connect') result = basicChatHandshake;
     if (body?.operation === 'models') result = { data: testModels, nextCursor: null };
     if (body?.operation === 'read' || body?.operation === 'resume') result = { thread };
     if (body?.operation === 'list') result = { data: [thread], nextCursor: null };
@@ -44,7 +46,7 @@ const controller = new ChatController(events => ({
       sent.push(input);
       result = { revision: 1, threads: {}, enqueuedId: 'sent' };
     }
-    if (body?.operation === 'syncHistory') throw new Error('当前手机端暂不支持此操作。');
+    if (body?.operation === 'syncHistory') result = demoHistoryDelta(thread, body);
     return result as T;
   },
 }));

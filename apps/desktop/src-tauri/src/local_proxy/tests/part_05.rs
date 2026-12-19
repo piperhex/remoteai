@@ -283,37 +283,6 @@ fn direct_official_catalog_fetch_preserves_models_and_etag() {
 }
 
 #[test]
-fn token_usage_database_migrates_account_columns() {
-    let connection = Connection::open_in_memory().unwrap();
-    connection
-        .execute_batch(
-            r#"
-                CREATE TABLE token_usage_entries (
-                    id TEXT PRIMARY KEY,
-                    ts INTEGER NOT NULL,
-                    provider TEXT NOT NULL,
-                    model TEXT NOT NULL,
-                    duration_ms INTEGER,
-                    input_tokens INTEGER,
-                    output_tokens INTEGER,
-                    reasoning_tokens INTEGER,
-                    cached_tokens INTEGER,
-                    total_tokens INTEGER,
-                    created_at_ms INTEGER NOT NULL
-                );
-                "#,
-        )
-        .unwrap();
-
-    init_token_usage_schema(&connection).unwrap();
-
-    let columns = token_usage_table_columns(&connection).unwrap();
-    assert!(columns.contains("provider_id"));
-    assert!(columns.contains("account_id"));
-    assert!(columns.contains("account_email"));
-}
-
-#[test]
 fn responses_request_converts_to_chat_messages() {
     let body = json!({
         "model": "deepseek-chat",

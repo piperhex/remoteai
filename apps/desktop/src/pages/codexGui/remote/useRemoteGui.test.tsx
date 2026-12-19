@@ -3,7 +3,8 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useRemoteGui } from './useRemoteGui';
-import { historyDelta } from '../../../../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../../../../shared/remote-chat/testing/history';
+import { basicChatHandshake } from '../../../../../../shared/remote-chat/testing/handshake';
 import type { ConnectionEvents } from '../../../../../../shared/remote-chat/client/connection';
 import type { Thread } from '../../../../../../shared/remote-chat/client/types';
 
@@ -38,7 +39,8 @@ const render = (active: boolean, selected = true) => act(async () => {
 beforeEach(() => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.useFakeTimers(); vi.clearAllMocks(); localStorage.clear();
-  fixture.request.mockImplementation(async method => method === 'connect' ? [] : { data: [], nextCursor: null });
+  fixture.request.mockImplementation(async method => method === 'connect'
+    ? basicChatHandshake : { data: [], nextCursor: null });
   host = document.createElement('div'); root = createRoot(host);
 });
 afterEach(async () => {
@@ -48,7 +50,7 @@ afterEach(async () => {
 
 it('retains history and previews across browser navigation while pausing hidden polling', async () => {
   await render(true);
-  fixture.request.mockResolvedValue(historyDelta(thread));
+  fixture.request.mockResolvedValue(pagedHistoryDelta(thread));
   await act(async () => { await chat.controller.select(thread); });
   const selected = chat.controller.snapshot().selected;
   const dispose = vi.fn();
@@ -67,16 +69,16 @@ it('retains history and previews across browser navigation while pausing hidden 
   await render(true);
   expect(chat.state).toMatchObject({ selected, historyLoading: true });
   expect(chat.state.selected?.turns).toHaveLength(1);
-  await act(async () => { finish(historyDelta(thread)); });
+  await act(async () => { finish(pagedHistoryDelta(thread)); });
   expect(chat.state.historyLoading).toBe(false);
   await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
   expect(refresh).toHaveBeenCalledTimes(2);
-  await act(async () => { finish(historyDelta(thread)); });
+  await act(async () => { finish(pagedHistoryDelta(thread)); });
 });
 
 it('releases history and previews when another computer is selected without stopping its connection', async () => {
   await render(true);
-  fixture.request.mockResolvedValue(historyDelta(thread));
+  fixture.request.mockResolvedValue(pagedHistoryDelta(thread));
   await act(async () => { await chat.controller.select(thread); });
   const dispose = vi.fn();
   chat.controller.previewDownloads = { image: vi.fn(), text: vi.fn(), saveImage: vi.fn(), dispose };

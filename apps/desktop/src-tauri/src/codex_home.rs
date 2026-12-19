@@ -74,20 +74,7 @@ fn configured_entries(entries: &[CodexHomeEntry]) -> Vec<ConfiguredCodexHome> {
 }
 
 pub(crate) fn initialize(settings: &AppSettings) {
-    let mut entries = configured_entries(&settings.codex_homes);
-    if entries.is_empty() {
-        entries.extend(
-            settings
-                .codex_home
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-                .filter(|path| is_safe_home_path(path))
-                .map(|path| ConfiguredCodexHome { id: None, path }),
-        );
-    }
-    replace_overrides(entries);
+    replace_overrides(configured_entries(&settings.codex_homes));
 }
 
 pub(crate) fn replicated_paths(path: &Path) -> Vec<PathBuf> {
@@ -310,22 +297,6 @@ fn detach_disabled_homes<R: Runtime>(
     Ok(())
 }
 
-fn update_codex_home<R: Runtime>(
-    app: &tauri::AppHandle<R>,
-    requested_path: Option<String>,
-) -> Result<AppSettings, String> {
-    let entries = requested_path
-        .map(|path| {
-            vec![CodexHomeEntry {
-                id: uuid::Uuid::new_v4().to_string(),
-                path,
-                enabled: true,
-            }]
-        })
-        .unwrap_or_default();
-    update_codex_homes(app, entries)
-}
-
 fn update_codex_homes<R: Runtime>(
     app: &tauri::AppHandle<R>,
     mut entries: Vec<CodexHomeEntry>,
@@ -365,9 +336,6 @@ fn update_codex_homes<R: Runtime>(
     }
     detach_disabled_homes(app, &current, &requested_effective)?;
     let mut settings = read_app_settings(app)?;
-    settings.codex_home = requested
-        .first()
-        .map(|entry| entry.path.as_os_str().to_string_lossy().into_owned());
     settings.codex_homes = entries;
     write_app_settings(app, &settings)?;
 
@@ -377,16 +345,6 @@ fn update_codex_homes<R: Runtime>(
         refresh_selected_homes(app);
     }
     Ok(settings)
-}
-
-#[tauri::command]
-pub(crate) async fn set_codex_home<R: Runtime + 'static>(
-    app: tauri::AppHandle<R>,
-    path: Option<String>,
-) -> Result<AppSettings, String> {
-    tauri::async_runtime::spawn_blocking(move || update_codex_home(&app, path))
-        .await
-        .map_err(|error| format!("Codex Home 设置任务失败：{error}"))?
 }
 
 #[tauri::command]

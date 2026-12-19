@@ -162,14 +162,12 @@ fn open_token_usage_db<R: Runtime>(
     fs::create_dir_all(parent)
         .map_err(|error| format!("Failed to create {}: {error}", parent.display()))?;
 
-    let mut connection = Connection::open(&path)
+    let connection = Connection::open(&path)
         .map_err(|error| format!("Failed to open {}: {error}", path.display()))?;
     connection
         .busy_timeout(Duration::from_secs(3))
         .map_err(|error| format!("Failed to configure {}: {error}", path.display()))?;
     init_token_usage_schema(&connection)?;
-    let jsonl_path = token_usage_jsonl_path(app)?;
-    migrate_token_usage_jsonl_if_needed(&mut connection, &jsonl_path)?;
     seed_provider_token_usage_totals(&connection)?;
     Ok(LockedTokenUsageConnection {
         _guard: guard,
@@ -201,10 +199,6 @@ fn init_token_usage_schema(connection: &Connection) -> Result<(), String> {
             );
             CREATE INDEX IF NOT EXISTS token_usage_entries_ts_id
                 ON token_usage_entries (ts DESC, id DESC);
-            CREATE TABLE IF NOT EXISTS token_usage_meta (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL
-            );
             CREATE TABLE IF NOT EXISTS provider_token_usage_totals (
                 identity TEXT PRIMARY KEY,
                 provider TEXT NOT NULL,
@@ -213,124 +207,7 @@ fn init_token_usage_schema(connection: &Connection) -> Result<(), String> {
             );
             "#,
         )
-        .map_err(|error| format!("Failed to initialize token usage database: {error}"))?;
-    ensure_token_usage_optional_columns(connection)
-}
-
-fn ensure_token_usage_optional_columns(connection: &Connection) -> Result<(), String> {
-    let columns = token_usage_table_columns(connection)?;
-    for (name, sql) in [
-        (
-            "provider_id",
-            "ALTER TABLE token_usage_entries ADD COLUMN provider_id TEXT",
-        ),
-        (
-            "account_id",
-            "ALTER TABLE token_usage_entries ADD COLUMN account_id TEXT",
-        ),
-        (
-            "account_email",
-            "ALTER TABLE token_usage_entries ADD COLUMN account_email TEXT",
-        ),
-        (
-            "service_tier",
-            "ALTER TABLE token_usage_entries ADD COLUMN service_tier TEXT",
-        ),
-    ] {
-        if !columns.contains(name) {
-            connection
-                .execute(sql, [])
-                .map_err(|error| format!("Failed to add token usage column {name}: {error}"))?;
-        }
-    }
-    Ok(())
-}
-
-fn token_usage_table_columns(connection: &Connection) -> Result<HashSet<String>, String> {
-    let mut statement = connection
-        .prepare("PRAGMA table_info(token_usage_entries)")
-        .map_err(|error| format!("Failed to inspect token usage database: {error}"))?;
-    let rows = statement
-        .query_map([], |row| row.get::<_, String>(1))
-        .map_err(|error| format!("Failed to inspect token usage columns: {error}"))?;
-    rows.collect::<Result<HashSet<_>, _>>()
-        .map_err(|error| format!("Failed to read token usage columns: {error}"))
-}
-
-fn migrate_token_usage_jsonl_if_needed(
-    connection: &mut Connection,
-    path: &Path,
-) -> Result<(), String> {
-    let migrated = connection
-        .query_row(
-            "SELECT value FROM token_usage_meta WHERE key = 'jsonl_migrated'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .optional()
-        .map_err(|error| format!("Failed to read token usage migration state: {error}"))?
-        .is_some();
-    if migrated {
-        return Ok(());
-    }
-
-    if path.exists() {
-        import_token_usage_jsonl(connection, path)?;
-    }
-    connection
-        .execute(
-            "INSERT OR REPLACE INTO token_usage_meta (key, value) VALUES ('jsonl_migrated', '1')",
-            [],
-        )
-        .map_err(|error| format!("Failed to write token usage migration state: {error}"))?;
-    Ok(())
-}
-
-fn import_token_usage_jsonl(connection: &mut Connection, path: &Path) -> Result<usize, String> {
-    let file = fs::File::open(path).map_err(|error| {
-        format!(
-            "Failed to open legacy token usage log {}: {error}",
-            path.display()
-        )
-    })?;
-    let reader = BufReader::new(file);
-    let transaction = connection
-        .transaction()
-        .map_err(|error| format!("Failed to start token usage migration: {error}"))?;
-    let mut imported = 0;
-    {
-        let mut statement = transaction
-            .prepare(
-                r#"
-                INSERT OR IGNORE INTO token_usage_entries (
-                    id, ts, provider, provider_id, account_id, account_email, model, duration_ms,
-                    input_tokens, output_tokens, reasoning_tokens, cached_tokens,
-                    total_tokens, created_at_ms, service_tier
-                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
-                "#,
-            )
-            .map_err(|error| format!("Failed to prepare token usage migration: {error}"))?;
-        for line in reader.lines() {
-            let line = line.map_err(|error| {
-                format!(
-                    "Failed to read legacy token usage log {}: {error}",
-                    path.display()
-                )
-            })?;
-            let trimmed = line.trim();
-            if trimmed.is_empty() {
-                continue;
-            }
-            let Ok(entry) = serde_json::from_str::<TokenUsageEntry>(trimmed) else {
-                continue;
-            };
-            imported += insert_token_usage_entry_with_statement(&mut statement, &entry)?;
-        }
-    }
-    transaction
-        .commit()
-        .map_err(|error| format!("Failed to commit token usage migration: {error}"))?;
-    Ok(imported)
+        .map_err(|error| format!("Failed to initialize token usage database: {error}"))
 }
 
 fn insert_token_usage_entry(
@@ -353,13 +230,4 @@ fn insert_token_usage_entry(
         add_provider_token_usage_total(connection, entry)?;
     }
     Ok(())
-}
-
-fn insert_token_usage_entry_with_statement(
-    statement: &mut rusqlite::Statement<'_>,
-    entry: &TokenUsageEntry,
-) -> Result<usize, String> {
-    statement
-        .execute(token_usage_params(entry))
-        .map_err(|error| format!("Failed to import token usage entry: {error}"))
 }

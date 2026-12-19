@@ -2,7 +2,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createMappingConnection } from '../../../../shared/port-mapping/connection';
 import { ChatConnection, type ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { SessionClients } from '../../../../shared/remote-chat/client/sessionClients';
+import { CONNECTION_ERRORS } from '../../../../shared/remote-chat/connectionErrors';
 import { chatHandshake } from '../../../../shared/remote-chat/handshake';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
 import type { LinkOptions } from '../../../../shared/remote-chat/linkOptions';
 import type { RpcMessage, RpcRequest } from '../../../../shared/remote-chat/protocol';
 import type { TransferProgress } from '../../../../shared/remote-chat/uploadProgress';
@@ -58,6 +60,7 @@ function start(options: Partial<Options> = {}) {
 }
 const tick = () => vi.advanceTimersByTimeAsync(0);
 const session = { sessionId: 'session', expiresAt: 300_000 };
+const mappingHandshake = { ...basicChatHandshake, portStreamsV1: true };
 async function pair() {
   await tick();
   const socket = Socket.all.at(-1)!;
@@ -115,7 +118,7 @@ it('coalesces simultaneous chat and mapping, retains the shared link until the l
   expect(Socket.all).toHaveLength(1);
   expect(wire.links).toHaveLength(1);
   expect(sent()).toHaveLength(1);
-  reply(sent()[0], { portStreamsV1: true, fileBulkV1: true, approvals: [] });
+  reply(sent()[0], { ...mappingHandshake, fileBulkV1: true });
   await handshake; await tick();
   expect(mapping.snapshot().ready).toBe(true);
   link.mode('direct');
@@ -139,7 +142,7 @@ it('attaches chat to an existing direct mapping without replaying approvals or s
   mapping.start();
   const link = await pair();
   link.mode('direct');
-  reply(sent()[0], { portStreamsV1: true, approvals: ['old'] }); await tick();
+  reply(sent()[0], { ...mappingHandshake, approvals: ['old'] }); await tick();
   link.message({ kind: 'event', event: 'earlier' });
   const endpoints = { local: { host: '192.0.2.1', port: 4980, protocol: 'udp' as const } };
   link.directEndpoints?.(endpoints);
@@ -152,8 +155,9 @@ it('attaches chat to an existing direct mapping without replaying approvals or s
   expect(chat.handlers.event).not.toHaveBeenCalled();
   const handshake = chat.client.request('connect', chatHandshake);
   expect(sent()).toHaveLength(2);
-  reply(sent()[1], { approvals: ['fresh'] });
-  await expect(handshake).resolves.toEqual({ approvals: ['fresh'] });
+  const updated = { ...basicChatHandshake, approvals: ['fresh'] };
+  reply(sent()[1], updated);
+  await expect(handshake).resolves.toEqual(updated);
   mapping.stop();
   link.message({ kind: 'event', event: 'live' });
   expect(chat.handlers.event).toHaveBeenCalledExactlyOnceWith('live');
@@ -166,7 +170,7 @@ it('a late mapping or a brief path outage does not reset chat directory subscrip
   const link = await pair();
   link.mode('direct');
   const handshake = chat.client.request('connect', chatHandshake);
-  reply(sent()[0], { portStreamsV1: true });
+  reply(sent()[0], mappingHandshake);
   await handshake;
   const mapping = createMappingConnection(connect);
   mapping.start();
@@ -243,8 +247,8 @@ it('cancels only the departing waiter and releases a late resource on the origin
   a.client.stop();
   await Promise.all([first, open]);
   expect(sent()).toHaveLength(2);
-  reply(sent()[0], { portStreamsV1: true }); reply(sent()[1], 'late-resource');
-  await expect(second).resolves.toEqual({ portStreamsV1: true });
+  reply(sent()[0], mappingHandshake); reply(sent()[1], 'late-resource');
+  await expect(second).resolves.toEqual(mappingHandshake);
   expect(b.client.capabilitiesKnown).toBe(true);
   expect(sent()[2].body).toEqual({ operation: 'guiResourceClose', id: 'late-resource' });
   reply(sent()[2], null);
@@ -335,6 +339,21 @@ it('isolates RPC limits and faulty event callbacks across clients', async () => 
   await expect(Promise.all(full)).resolves.toHaveLength(32);
 });
 
+it('does not cache unversioned stream capabilities and permits a fresh handshake', async () => {
+  const clients = new SessionClients();
+  clients.paired('session', wire.send);
+  const invalid = clients.connect();
+  clients.receive({ kind: 'response', id: sent()[0].id, data: { portStreamsV1: true, fileBulkV1: true } });
+  await expect(invalid).rejects.toThrow(CONNECTION_ERRORS.incompatible);
+  expect(clients.negotiated).toBe(false);
+  const retry = clients.connect();
+  clients.receive({ kind: 'response', id: sent()[1].id, data: mappingHandshake });
+  await retry;
+  expect(clients.portStreams).toBe(true);
+  expect(clients.fileBulk).toBe(false);
+  clients.disconnected();
+});
+
 it('keeps chat initialization available even when stream control is saturated', async () => {
   const clients = new SessionClients();
   clients.paired('session', wire.send);
@@ -344,8 +363,10 @@ it('keeps chat initialization available even when stream control is saturated', 
   const greeting = clients.connect();
   const requests = sent();
   expect(requests).toHaveLength(33);
-  for (const { id, method } of requests.reverse()) clients.receive({ kind: 'response', id, data: method });
-  await expect(greeting).resolves.toBe('connect');
+  for (const { id, method } of requests.reverse()) {
+    clients.receive({ kind: 'response', id, data: method === 'connect' ? basicChatHandshake : method });
+  }
+  await expect(greeting).resolves.toEqual(basicChatHandshake);
   await expect(Promise.all(streams)).resolves.toEqual(Array(32).fill('request'));
   clients.disconnected();
   expect(vi.getTimerCount()).toBe(0);

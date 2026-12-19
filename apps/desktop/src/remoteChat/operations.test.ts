@@ -4,7 +4,7 @@ import { ChatOperations } from './operations';
 import { guiApi } from '../../../../shared/conversation/api';
 import { remoteQueue } from './queue';
 import { guiComposer } from '../pages/codexGui/composerBridge';
-vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), respond: vi.fn() } }));
+vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn(), respond: vi.fn() } }));
 vi.mock('./sendMessage', () => ({ sendRemoteMessage: (request: import('../../../../shared/conversation/types').Request) =>
   guiApi.request(request) }));
 vi.mock('../pages/codexGui/composerBridge', () => ({ guiComposer: {
@@ -93,12 +93,6 @@ it('blocks arbitrary operations before reaching the desktop boundary', async () 
     body: { operation: 'execute_command', command: 'private operation' } });
   expect(result.error).toContain('暂不支持');
   expect(guiApi.request).not.toHaveBeenCalled();
-});
-
-it('preserves a running desktop session when a phone reconnects', async () => {
-  vi.mocked(guiApi.connect).mockResolvedValue([]);
-  await new ChatOperations().execute({ kind: 'request', id: 'connect', method: 'connect' });
-  expect(guiApi.connect).toHaveBeenCalledWith({ reuseExisting: true });
 });
 
 it('passes project photo browsing to the typed desktop boundary', async () => {

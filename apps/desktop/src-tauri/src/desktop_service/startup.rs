@@ -43,18 +43,11 @@ fn needs_update(
     if !snapshot.permissions.enabled {
         return Ok(false);
     }
-    let Some(installed) = snapshot.version.as_deref() else {
-        // The old owner-only status endpoint is safe to query, but did not advertise a version.
-        return Ok(true);
-    };
-    let installed = Version::parse(installed).map_err(|_| ServiceError::Invalid)?;
+    let installed = Version::parse(&snapshot.version).map_err(|_| ServiceError::Invalid)?;
     match current.cmp_precedence(&installed) {
         std::cmp::Ordering::Greater => Ok(true),
         std::cmp::Ordering::Less => Ok(false),
-        std::cmp::Ordering::Equal => match snapshot.executable_fingerprint.as_deref() {
-            Some(installed) => Ok(installed != fingerprint()?),
-            None => Ok(true),
-        },
+        std::cmp::Ordering::Equal => Ok(snapshot.executable_fingerprint != fingerprint()?),
     }
 }
 
@@ -62,10 +55,10 @@ fn needs_update(
 mod tests {
     use super::*;
 
-    fn snapshot(version: Option<&str>) -> control::Snapshot {
+    fn snapshot(version: &str) -> control::Snapshot {
         control::Snapshot {
-            version: version.map(str::to_owned),
-            executable_fingerprint: Some("current-build".into()),
+            version: version.into(),
+            executable_fingerprint: "current-build".into(),
             permissions: crate::remote_desktop::permissions::Permissions {
                 enabled: true,
                 ..Default::default()
@@ -76,70 +69,33 @@ mod tests {
     }
 
     #[test]
-    fn updates_legacy_and_older_services_without_downgrading() {
-        let current = Version::parse("1.7.11").unwrap();
-        for installed in [None, Some("1.7.3"), Some("1.7.9"), Some("1.7.11-beta.1")] {
+    fn checks_versions_before_hashing_and_never_downgrades() {
+        let current = Version::parse("2.1.0").unwrap();
+        for installed in ["2.0.0", "2.1.0-beta.1"] {
             assert!(
                 needs_update(&snapshot(installed), &current, || panic!("unneeded hash")).unwrap()
             );
         }
-        for installed in ["1.7.11", "1.7.11+rebuilt", "1.7.12", "1.8.0"] {
-            assert!(!needs_update(&snapshot(Some(installed)), &current, || Ok(
-                "current-build".into()
-            ))
-            .unwrap());
-        }
+        assert!(!needs_update(&snapshot("2.1.1"), &current, || panic!("no downgrade")).unwrap());
         assert!(
-            needs_update(&snapshot(Some("invalid")), &current, || panic!(
-                "unneeded hash"
-            ))
-            .is_err()
+            needs_update(&snapshot("invalid"), &current, || panic!("invalid version")).is_err()
         );
     }
 
     #[test]
-    fn same_version_rebuilds_and_services_without_fingerprints_are_updated() {
-        let current = Version::parse("1.7.22").unwrap();
-        let mut installed = snapshot(Some("1.7.22"));
+    fn same_version_only_updates_on_a_verified_build_change() {
+        let current = Version::parse("2.1.0").unwrap();
+        let installed = snapshot("2.1.0+rebuilt");
+        assert!(!needs_update(&installed, &current, || Ok("current-build".into())).unwrap());
         assert!(needs_update(&installed, &current, || Ok("privacy-build".into())).unwrap());
-        installed.executable_fingerprint = None;
-        assert!(needs_update(&installed, &current, || panic!("legacy service")).unwrap());
-        installed.version = Some("1.7.23".into());
-        assert!(!needs_update(&installed, &current, || panic!("no downgrade")).unwrap());
-    }
-
-    #[test]
-    fn fingerprint_errors_do_not_request_an_unverified_update() {
-        let current = Version::parse("1.7.22").unwrap();
-        assert!(needs_update(&snapshot(Some("1.7.22")), &current, || Err(
-            ServiceError::Setup
-        ))
-        .is_err());
+        assert!(needs_update(&installed, &current, || Err(ServiceError::Setup)).is_err());
     }
 
     #[test]
     fn disabled_remote_access_never_requests_an_update() {
-        let mut snapshot = snapshot(None);
+        let mut snapshot = snapshot("2.0.0");
         snapshot.permissions.enabled = false;
-        assert!(
-            !needs_update(&snapshot, &Version::parse("1.7.11").unwrap(), || panic!(
-                "disabled"
-            ))
-            .unwrap()
-        );
-    }
-
-    #[test]
-    fn old_status_remains_compatible_and_credentials_are_not_returned() {
-        let old = serde_json::json!({
-            "permissions": crate::remote_desktop::permissions::Permissions::default(),
-            "baseUrl": "https://example.test", "name": "Fixture"
-        });
-        let snapshot: control::Snapshot = serde_json::from_value(old).unwrap();
-        assert!(snapshot.version.is_none());
-        assert!(snapshot.executable_fingerprint.is_none());
-        let fields = serde_json::to_value(snapshot).unwrap();
-        assert!(fields.get("credential").is_none());
-        assert!(fields.get("identitySecret").is_none());
+        let current = Version::parse("2.1.0").unwrap();
+        assert!(!needs_update(&snapshot, &current, || panic!("disabled")).unwrap());
     }
 }

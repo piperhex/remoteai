@@ -355,10 +355,7 @@ pub(crate) mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::models::{
-        ClaudeCodeWriteTarget, ModelApiFormats, ModelReasoningEfforts, ProviderApiFormat,
-        ProviderKind,
-    };
+    use crate::models::{ModelApiFormats, ModelReasoningEfforts, ProviderApiFormat, ProviderKind};
 
     pub(crate) fn provider() -> ProviderProfile {
         ProviderProfile {
@@ -417,18 +414,6 @@ pub(crate) mod tests {
         assert_eq!(normalized.base_url, LOCAL_PROXY_BASE_URL);
         assert_eq!(normalized.model, "public-alias");
         assert_eq!(normalized.api_format, ProviderApiFormat::OpenaiResponses);
-    }
-
-    #[test]
-    fn legacy_targets_map_to_new_settings() {
-        let settings = AppSettings {
-            claude_code_write_target: ClaudeCodeWriteTarget::All,
-            ..AppSettings::default()
-        };
-        let effective = effective_settings(&settings);
-        assert!(effective.enabled);
-        assert!(effective.write_codex);
-        assert!(effective.apps.claude_code);
     }
 
     #[test]

@@ -229,19 +229,9 @@ struct BinManifest {
     session_index_entry: Value,
     deleted_at: String,
     #[serde(default)]
-    state_visibility: Option<StateVisibilitySnapshot>,
-    #[serde(default)]
     state_backup: Option<BinStateBackup>,
     #[serde(default)]
     detached: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-struct StateVisibilitySnapshot {
-    rollout_path: String,
-    archived: i64,
-    archived_at: Option<i64>,
-    preview: String,
 }
 
 #[derive(Debug, Clone)]

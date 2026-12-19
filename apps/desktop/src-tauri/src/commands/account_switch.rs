@@ -1,34 +1,7 @@
-#[tauri::command]
-pub(crate) async fn switch_account<R: Runtime + 'static>(
-    app: tauri::AppHandle<R>,
-    id: String,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || switch_account_blocking(app, id))
-        .await
-        .map_err(|error| format!("Account switch task failed: {error}"))?
-}
-
-/// Blocking account switch that must run off the UI thread. The switch spawns
-/// PowerShell subprocesses and performs file I/O, so it is invoked through
-/// `switch_account` on the desktop and directly from proxy request threads.
-pub(crate) fn switch_account_blocking<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    id: String,
-) -> Result<(), String> {
-    switch_account_blocking_with_reason(app, id, AccountSwitchReason::Manual)
-}
-
+/// Runs on a proxy worker. Manual switches also coordinate with the running client.
 pub(crate) fn switch_account_automatically_blocking<R: Runtime>(
     app: tauri::AppHandle<R>,
     id: String,
-) -> Result<(), String> {
-    switch_account_blocking_with_reason(app, id, AccountSwitchReason::Automatic)
-}
-
-fn switch_account_blocking_with_reason<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    id: String,
-    reason: AccountSwitchReason,
 ) -> Result<(), String> {
     if crate::claude_accounts::is_claude_id(&id) {
         return crate::claude_accounts::switch_blocking(&app, id);
@@ -42,7 +15,7 @@ fn switch_account_blocking_with_reason<R: Runtime>(
         &id,
         AccountSwitchOptions {
             preserve_previous: true,
-            reason,
+            reason: AccountSwitchReason::Automatic,
         },
     )
 }

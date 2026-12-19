@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
 
@@ -20,7 +21,7 @@ it('finishes the original GUI initialization across path changes and retains loa
   events.mode('direct');
   events.mode('connecting');
   events.mode('relay');
-  initialize([]);
+  initialize(basicChatHandshake);
   await vi.waitFor(() => expect(controller.snapshot().ready).toBe(true));
   const before = request.mock.calls.length;
   events.mode('direct');
@@ -39,7 +40,7 @@ it('retries GUI synchronization after its request fails during an outage and the
     if (method === 'connect' && ++attempts === 1) {
       return new Promise((_resolve, reject) => { failInitialization = reject; });
     }
-    if (method === 'connect') return [];
+    if (method === 'connect') return basicChatHandshake;
     return { data: [], nextCursor: null };
   });
   const controller = new ChatController(callbacks => {

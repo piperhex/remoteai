@@ -126,8 +126,8 @@ it("keeps usage polling responsive during a GUI switch and rejects overlapping s
   await act(async () => { finish({ kind: "account", id: "second" }); await switching; });
   expect(container.textContent).toBe("second");
   expect(invoke).toHaveBeenCalledWith("codex_gui_switch_account", { selection: { kind: "account", id: "second" } });
-  expect(vi.mocked(invoke).mock.calls.some(([command]) => command === "switch_account" || command === "switch_provider"))
-    .toBe(false);
+  expect(vi.mocked(invoke).mock.calls.some(([command]) =>
+    command === "switch_account_and_restart_chatgpt" || command === "switch_provider")).toBe(false);
 });
 
 it("retains selection on failure and receives changes from another GUI client", async () => {

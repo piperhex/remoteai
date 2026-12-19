@@ -80,9 +80,9 @@ fn restoring_a_later_duplicate_preserves_the_already_restored_state() {
 }
 
 #[test]
-fn legacy_migration_preserves_a_live_thread_at_a_different_path() {
+fn interrupted_discard_preserves_a_live_thread_at_a_different_path() {
     let fixture = Fixture::new();
-    let mut entries = vec![fixture.legacy(true)];
+    fixture.interrupt_discard();
     let live = fixture.rollout("sessions/rollout-newer.jsonl", THREAD);
     Connection::open(fixture.home.join(STATE))
         .unwrap()
@@ -92,7 +92,7 @@ fn legacy_migration_preserves_a_live_thread_at_a_different_path() {
         )
         .unwrap();
     let original = fixture.dump(THREAD);
-    upgrade_legacy_bin_entries(&fixture.home, &mut entries).unwrap();
+    let entries = collect_home_bin_entries(&fixture.bin, &fixture.home).unwrap();
     assert_eq!(fixture.dump(THREAD), original);
     assert!(!entries[0].manifest.detached);
     assert!(live.is_file());
@@ -159,97 +159,34 @@ fn compressed_and_archived_duplicates_move_as_one_thread() {
 }
 
 #[test]
-fn legacy_conversion_persists_original_visibility_and_is_idempotent() {
+fn missing_backup_never_detaches_or_purges_a_thread() {
     let fixture = Fixture::new();
     let original = fixture.dump(THREAD);
-    let legacy = fixture.legacy(true);
-    assert!(!legacy.manifest.detached);
-    assert!(legacy.manifest.state_backup.is_none());
-    let mut entries = vec![legacy];
-    upgrade_legacy_bin_entries(&fixture.home, &mut entries).unwrap();
-    fixture.assert_removed();
-    let persisted = fixture.entries().pop().unwrap();
-    assert!(persisted.manifest.detached);
-    assert!(persisted
-        .manifest
-        .state_backup
-        .as_ref()
+    let mut item = fixture.interrupt_discard();
+    item.manifest.state_backup = None;
+    write_bin_manifest(&item.folder, &item.manifest).unwrap();
+
+    assert!(collect_home_bin_entries(&fixture.bin, &fixture.home)
         .unwrap()
-        .thread
-        .is_some());
-    let manifest = fs::read(persisted.folder.join("manifest.json")).unwrap();
-    upgrade_legacy_bin_entries(&fixture.home, &mut entries).unwrap();
-    assert_eq!(
-        fs::read(persisted.folder.join("manifest.json")).unwrap(),
-        manifest
-    );
-    assert!(recover_bin_snapshot(&fixture.home, &persisted).unwrap());
+        .is_empty());
     assert_eq!(fixture.dump(THREAD), original);
+    assert!(item.rollouts[0].is_file());
 }
 
 #[test]
-fn oldest_manifest_without_visibility_still_restores_history_and_a_valid_path() {
-    let fixture = Fixture::new();
-    let mut entries = vec![fixture.legacy(false)];
-    assert!(entries[0].manifest.state_visibility.is_none());
-    upgrade_legacy_bin_entries(&fixture.home, &mut entries).unwrap();
-    assert!(recover_bin_snapshot(&fixture.home, &fixture.entries()[0]).unwrap());
-    let visibility = fixture.visibility();
-    assert!(Path::new(&visibility.rollout_path).is_file());
-    assert_eq!(
-        fixture
-            .rows(HISTORY, "thread_items", "thread_id = 'thread-a'")
-            .len(),
-        2
-    );
-}
-
-#[test]
-fn legacy_duplicate_entries_each_retain_a_restorable_thread_backup() {
-    let fixture = Fixture::new();
-    let first = fixture.legacy(true);
-    let mut second = first.clone();
-    second.folder = fixture.bin.join("legacy-batch/duplicate");
-    second.manifest.relative_rollout_path = "archived_sessions/rollout-copy.jsonl".into();
-    second.manifest.original_rollout_path =
-        fixture.home.join(&second.manifest.relative_rollout_path);
-    let target = second
-        .folder
-        .join("files")
-        .join(&second.manifest.relative_rollout_path);
-    fs::create_dir_all(target.parent().unwrap()).unwrap();
-    fs::copy(&first.rollouts[0], &target).unwrap();
-    second.rollouts = vec![target];
-    write_bin_manifest(&second.folder, &second.manifest).unwrap();
-    let mut entries = vec![first, second];
-    upgrade_legacy_bin_entries(&fixture.home, &mut entries).unwrap();
-    for item in fixture.entries() {
-        assert!(
-            item.manifest
-                .state_backup
-                .as_ref()
-                .unwrap()
-                .thread
-                .is_some(),
-            "a duplicate must not snapshot state already removed by the first entry"
-        );
-    }
-}
-
-#[test]
-fn interrupted_legacy_upgrade_retries_with_its_persisted_backup() {
+fn interrupted_discard_retries_with_its_persisted_backup() {
     let fixture = Fixture::new();
     let original = fixture.dump(THREAD);
-    let mut entries = vec![fixture.legacy(true)];
+    fixture.interrupt_discard();
     let index = fixture.block_index();
-    assert!(upgrade_legacy_bin_entries(&fixture.home, &mut entries).is_err());
-    let mut persisted = fixture.entries();
+    assert!(collect_home_bin_entries(&fixture.bin, &fixture.home).is_err());
+    let persisted = fixture.entries();
     assert!(!persisted[0].manifest.detached);
     let backup =
         serde_json::to_value(persisted[0].manifest.state_backup.as_ref().unwrap()).unwrap();
     remove_bin_state(&fixture.home, THREAD).unwrap();
     fixture.unblock_index(&index);
-    upgrade_legacy_bin_entries(&fixture.home, &mut persisted).unwrap();
+    collect_home_bin_entries(&fixture.bin, &fixture.home).unwrap();
     let item = fixture.entries().pop().unwrap();
     assert!(item.manifest.detached);
     assert_eq!(

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../../../shared/remote-chat/client/controller';
 import type { ChatConnection } from '../../../../../../shared/remote-chat/client/connection';
 import type { ChatProject, ChatState } from '../../../../../../shared/remote-chat/client/types';
-import { historyDelta } from '../../../../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../../../../shared/remote-chat/testing/history';
 
 const original = { id: 'chat', cwd: '/original', preview: '', updatedAt: 1, turns: [] };
 const folder = { cwd: '/new', label: 'new' };
@@ -64,7 +64,7 @@ it('does not let a stale list or history read replace the newly selected folder'
   const reading = controller.refreshSelected();
   finishSelect(folder); await selecting;
   finishList({ data: [original], nextCursor: null });
-  finishHistory(historyDelta(original));
+  finishHistory(pagedHistoryDelta(original));
   await Promise.all([listing, reading]);
   expect(controller.snapshot()).toMatchObject({ selected: { cwd: '/new' }, threads: [{ cwd: '/new' }],
     loading: false, historyLoading: false });

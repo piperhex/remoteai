@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { HISTORY_CHANGED } from '../../../../shared/remote-chat/historySync';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
 import type { Thread } from '../../../../shared/remote-chat/client/types';
 
 const thread: Thread = { id: 'one', name: 'Original', preview: 'question', cwd: '/project', updatedAt: 1 };
@@ -13,7 +14,7 @@ const reads = () => request.mock.calls.filter(([, body]) => (body as { operation
 beforeEach(async () => {
   request.mockReset().mockImplementation(async (method, body) => {
     const query = body as { operation?: string; archived?: boolean; cursor?: string };
-    if (method === 'connect') return [];
+    if (method === 'connect') return basicChatHandshake;
     if (query?.operation !== 'list') return {};
     return query.archived ? { data: [], nextCursor: null } : query.cursor
       ? { data: [{ ...thread, id: 'older' }], nextCursor: null } : { data: [thread], nextCursor: 'older' };

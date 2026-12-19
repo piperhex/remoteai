@@ -103,6 +103,34 @@ export async function input(target, value) {
   await adb('shell', 'input', 'text', value.replace(/ /g, '%s'));
 }
 
+async function hideKeyboard() {
+  if (/mInputShown=true/.test(await adb('shell', 'dumpsys', 'input_method'))) {
+    await adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+  }
+}
+
+export async function openFixtureChat() {
+  await waitText('云端服务器地址');
+  await input(0, apiUrl);
+  await input(1, 'mobile-test@example.test');
+  // A full software keyboard can move the password field out of the accessibility tree.
+  await hideKeyboard();
+  await input(2, 'local-test');
+  await hideKeyboard();
+  await tap('我已阅读并同意用户协议');
+  await tap('登录并查看');
+  await waitFor(async () => {
+    const screen = await nodes();
+    // Dismiss the system prompt without saving fixture credentials or changing autofill preferences.
+    if (screen.some(node => node['resource-id'] === 'android:id/autofill_save_no')) {
+      await adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
+      return false;
+    }
+    return screen.some(node => node.package === applicationId && node['content-desc'] === '聊天消息');
+  }, 'chat composer');
+  await waitFor(async () => (await hasText('P2P')) || (await hasText('Relay')), 'chat connected');
+}
+
 export async function hasText(text) {
   return (await nodes()).some((node) => node.text?.includes(text) || node['content-desc']?.includes(text));
 }
@@ -127,11 +155,7 @@ export async function send(text, { steer = false, dismissKeyboard = true } = {})
   const count = (await serverState()).operations.filter((entry) => entry.operation === operation).length;
   await input('聊天消息', text);
   await tap(steer ? '补充消息' : '发送消息');
-  if (dismissKeyboard) {
-    const keyboard = await adb('shell', 'dumpsys', 'input_method');
-    // Back navigates away from chat when an image modal has already dismissed the keyboard.
-    if (/mInputShown=true/.test(keyboard)) await adb('shell', 'input', 'keyevent', 'KEYCODE_BACK');
-  }
+  if (dismissKeyboard) await hideKeyboard();
   await waitFor(async () => (await serverState()).operations.filter((entry) => entry.operation === operation).length
     === count + 1, `PC received ${operation}`);
 }

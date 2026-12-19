@@ -128,7 +128,6 @@ fn backup(home: &Path, item: &PackageItem) -> Result<ImportBackup, String> {
             relative_rollout_path: item.relative_rollout_path.clone(),
             session_index_entry: item.session_index_entry.clone(),
             deleted_at: Utc::now().to_rfc3339(),
-            state_visibility: None,
             state_backup: Some(snapshot_bin_state(home, &item.session_id)?),
             detached: false,
         },

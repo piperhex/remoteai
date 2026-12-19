@@ -25,7 +25,7 @@ pub(crate) enum ModelContextWindowUpdate {
     },
 }
 
-/// Legacy settings remain the fallback until the first explicit context edit.
+/// Until the first explicit context edit, use the settings from the base file.
 pub(super) fn apply_saved_context_settings(
     settings_path: &Path,
     settings: &mut AppSettings,
@@ -56,20 +56,6 @@ pub(crate) fn update_model_context_window<R: Runtime>(
     apply_context_update(&mut settings, update);
     write_context_settings(&path, &settings)?;
     Ok(settings)
-}
-
-/// Runs during startup before background tasks can save legacy settings snapshots.
-pub(super) fn migrate_legacy_context_settings<R: Runtime>(
-    app: &tauri::AppHandle<R>,
-) -> Result<(), String> {
-    let path = app_settings_path(app)?.with_file_name(CONTEXT_SETTINGS_FILENAME);
-    let _guard = CONTEXT_WRITE_LOCK
-        .lock()
-        .map_err(|_| "Model context settings lock is poisoned".to_string())?;
-    if path.try_exists().map_err(|error| error.to_string())? {
-        return Ok(());
-    }
-    write_context_settings(&path, &read_app_settings(app)?)
 }
 
 fn write_context_settings(path: &Path, settings: &AppSettings) -> Result<(), String> {

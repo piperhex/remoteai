@@ -13,6 +13,7 @@ import { conversation } from '../../../shared/conversation/events';
 import { guiApi } from '../../../shared/conversation/api';
 import { SidebarBridge } from '../src/pages/codexGui/sidebarBridge';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
+import { basicChatHandshake } from '../../../shared/remote-chat/testing/handshake';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { setThemeMode } from '../../web/src/theme/preference';
 import { DEFAULT_THEME_COLOR } from '../../../shared/appearance/themeColor';
@@ -91,7 +92,7 @@ const bridge = new SidebarBridge(); bridge.attach(local);
 const remote = new ChatController(events => ({
   start() { events.mode('relay'); events.ready(); }, stop() {},
   async request<T>(method: string, value?: unknown): Promise<T> {
-    if (method === 'connect') return [] as T;
+    if (method === 'connect') return basicChatHandshake as T;
     const body = value as { operation: string; action?: string; query?: GroupMembersQuery;
       mutation?: Parameters<typeof local.groups.mutate>[0] };
     if (body.operation === 'list') return { data: state.threads, nextCursor: null, sidebar: bridge.snapshot() } as T;

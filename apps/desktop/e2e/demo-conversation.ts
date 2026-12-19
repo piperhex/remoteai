@@ -27,11 +27,11 @@ import { detailText, seedDemoDetails } from './demo-details';
 import { demoVideoResponse, seedDemoVideo } from './demo-videos';
 import { demoChatParityOperation, seedChatParity, seedAsyncQuestion } from './demo-chat-parity';
 import { configureDownloadFixture, demoDownloads, seedDownloads } from './demo-downloads';
-import { CHAT_PROTOCOL_VERSION } from '../../../shared/remote-chat/handshake';
+import { CHAT_PROTOCOL_VERSION, validateChatHandshake } from '../../../shared/remote-chat/handshake';
 import { updateThread } from '../../../shared/remote-chat/client/events';
 import { demoConversationSync } from './demo-conversation-sync';
 import { PET_USAGE_READ, PET_USAGE_REFRESH, type PetUsageSnapshot } from '../../../shared/companionPet/usage';
-import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/client/historyReader';
+import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/connectionErrors';
 
 type DemoLink = Pick<ChatLink, 'send'>;
 
@@ -86,11 +86,11 @@ export async function emitDemoEvent(event: GuiEvent, link: DemoLink): Promise<vo
 export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: string): unknown {
   sidebarLink = link;
   if (request.method === 'connect') {
+    validateChatHandshake(request.body);
     const events = [...approvals.values()].map(({ event }) => event);
     // Advertise only capabilities implemented by this fixture.
-    return request.body === undefined ? events
-      : { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true,
-        portManagerV1: deviceId !== 'laptop' };
+    return { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true,
+      portManagerV1: deviceId !== 'laptop' };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
   if (input.operation === LIST_PORTS || input.operation === END_PORT_PROCESS) {

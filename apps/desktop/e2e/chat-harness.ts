@@ -10,7 +10,7 @@ import { changeDemoComposer } from './demo-composer';
 import { demoSkillsDelay, setDemoSkills } from './demo-skills';
 import { downloadFixture, fileDownloadResponse } from './file-download-fixture';
 import { setChatConnectionMode } from '../../../shared/remote-chat/policy';
-import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/client/historyReader';
+import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/connectionErrors';
 
 const query = new URLSearchParams(location.search);
 const desktopFixture = query.has('remote-desktop') ? import('../../web/e2e/remote-desktop-fixture') : undefined;
@@ -34,7 +34,6 @@ let settingsDelay = 0;
 let submissionDelay = 0;
 let historyDelay = 0;
 let tokenSummaryDelay = 0;
-let legacyHistory = false;
 let heartbeats = 0;
 setInterval(() => { heartbeats += 1; }, 20);
 const requests = new Map<string, RpcMessage>();
@@ -88,12 +87,10 @@ async function receive({ data }: MessageEvent<string>) {
         if (!response) {
           executions += 1;
           try {
-            response = legacyHistory && (message.body as { operation?: string })?.operation === 'syncHistory'
-              ? { kind: 'response', id: message.id, error: '当前手机端暂不支持此操作。' }
-              : { kind: 'response', id: message.id,
-                data: query.has('download') ? fileDownloadResponse(message.body)
-                  : query.has('demo') ? structuredClone(demoResponse(message, broadcastLink, fixtureDeviceId))
-                    : message.body };
+            response = { kind: 'response', id: message.id,
+              data: query.has('download') ? fileDownloadResponse(message.body)
+                : query.has('demo') ? structuredClone(demoResponse(message, broadcastLink, fixtureDeviceId))
+                  : message.body };
           } catch (error) {
             // Match the desktop boundary: a failed operation must not tear down the encrypted connection.
             response = { kind: 'response', id: message.id,
@@ -154,8 +151,7 @@ declare global {
       setSettingsDelay: (milliseconds: number) => void; setHistoryDelay: (milliseconds: number) => void;
       setSkills: typeof setDemoSkills;
       setTokenSummaryDelay: (milliseconds: number) => void;
-      setSubmissionDelay: (milliseconds: number) => void;
-      setLegacyHistory: (enabled: boolean) => void };
+      setSubmissionDelay: (milliseconds: number) => void };
     downloadFixture: (path: string) => ReturnType<typeof downloadFixture>;
   }
 }
@@ -169,6 +165,5 @@ window.chatTest = { modes, errors, events, request: (text) => rpc.request('reque
   setTokenSummaryDelay: (milliseconds) => { tokenSummaryDelay = Math.max(0, Math.min(20000, milliseconds)); },
   setSettingsDelay: (milliseconds) => { settingsDelay = Math.max(0, Math.min(5000, milliseconds)); },
   setHistoryDelay: (milliseconds) => { historyDelay = Math.max(0, Math.min(5000, milliseconds)); },
-  setLegacyHistory: (enabled) => { legacyHistory = enabled; },
   setSidebar: (action) => { changeDemoSidebar(action, broadcastLink); } };
 window.downloadFixture = (path) => downloadFixture(rpc, path);

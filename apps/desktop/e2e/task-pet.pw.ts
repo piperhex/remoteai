@@ -49,6 +49,7 @@ async function mockTasks(page: Page, mode: Mode, completed = false) {
     // Supply only the transport boundary. The test uses the real retained workspace and chat controller.
     await page.route('**/remote/desktopChatConnection.ts*', route => route.fulfill({ contentType: 'text/javascript',
       body: `import { demoComposer } from '/e2e/demo-composer.ts';
+        import { demoHistoryDelta } from '/e2e/demo-history.ts';
         import { demoGuiTools } from '/e2e/demo-gui-tools.ts';
         import { demoGuiAccounts } from '/e2e/demo-gui-accounts.ts';
         export function desktopChatConnection(_identity, _id, events) {
@@ -56,14 +57,14 @@ async function mockTasks(page: Page, mode: Mode, completed = false) {
         return { start() { events.mode('direct'); queueMicrotask(events.ready); }, stop() {},
           async request(method, body) {
             if (method === 'connect') return {protocolVersion:1, approvals:${JSON.stringify(completed ? [] : [approval])}};
-            if (body?.operation === 'syncHistory') throw Error('当前手机端暂不支持此操作。');
+            if (body?.operation === 'syncHistory') return demoHistoryDelta(thread, body);
             if (body?.operation === 'list') return {data:[thread],nextCursor:null,
               sidebar:{revision:1,threads:{},readState:${JSON.stringify(completed ? {report:{unread:true,turnId:'turn'}} : {})}}};
             if (body?.operation === 'petReplyRead') return {turnId:body.turnId,text:${JSON.stringify(followUp)}};
             if (body?.operation === 'petReplySend') {
               await fetch('/__test_pet_reply', {method:'POST',body:JSON.stringify(body)}); return true;
             }
-            if (['read','resume','history'].includes(body?.operation)) return {thread};
+            if (['read','resume'].includes(body?.operation)) return {thread};
             if (body?.operation === 'queueRead') return {revision:0,threads:{}};
             if (body?.operation === 'guiAccountsRead') return demoGuiAccounts(body);
             if (body?.operation === 'models') return {data:demoComposer().models,composer:demoComposer()};

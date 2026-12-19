@@ -231,7 +231,7 @@ fn invalid_context_settings_are_not_replaced_by_defaults_during_a_write() {
 }
 
 #[test]
-fn first_context_edit_preserves_legacy_global_and_other_model_preferences() {
+fn first_context_edit_preserves_global_and_other_model_preferences() {
     let app = test_app();
     let settings = AppSettings {
         gpt_5_6_sol_context_window: 400_000,
@@ -246,6 +246,7 @@ fn first_context_edit_preserves_legacy_global_and_other_model_preferences() {
         400_000
     );
     set_model_window(app.handle(), "gpt-6-sol", Some(272_000));
+    write_app_settings(app.handle(), &AppSettings::default()).unwrap();
     let reloaded = read_app_settings(app.handle()).unwrap();
     fs::remove_dir_all(app_settings_path(app.handle()).unwrap().parent().unwrap()).unwrap();
     assert_eq!(reloaded.gpt_5_6_sol_context_window, 400_000);
@@ -256,26 +257,5 @@ fn first_context_edit_preserves_legacy_global_and_other_model_preferences() {
     assert_eq!(
         reloaded.official_model_context_windows["gpt-6-sol"],
         272_000
-    );
-}
-
-#[test]
-fn startup_migration_keeps_legacy_preferences_across_stale_writes_and_restarts() {
-    let app = test_app();
-    let settings = AppSettings {
-        gpt_5_6_sol_context_window: 384_000,
-        official_model_context_windows: [("gpt-6-astra".into(), 128_000)].into(),
-        ..AppSettings::default()
-    };
-    write_app_settings(app.handle(), &settings).unwrap();
-    model_context_settings::migrate_legacy_context_settings(app.handle()).unwrap();
-    write_app_settings(app.handle(), &AppSettings::default()).unwrap();
-    model_context_settings::migrate_legacy_context_settings(app.handle()).unwrap();
-    let reloaded = read_app_settings(app.handle()).unwrap();
-    fs::remove_dir_all(app_settings_path(app.handle()).unwrap().parent().unwrap()).unwrap();
-    assert_eq!(reloaded.gpt_5_6_sol_context_window, 384_000);
-    assert_eq!(
-        reloaded.official_model_context_windows,
-        settings.official_model_context_windows
     );
 }

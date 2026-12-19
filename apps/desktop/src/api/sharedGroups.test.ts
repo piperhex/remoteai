@@ -5,13 +5,12 @@ import { activateProviderGroup, deactivateProvider, loadAccounts, loadAppSetting
 
 beforeEach(() => localStorage.clear());
 
-it("reads both legacy catalogs and persists changes from either group manager", async () => {
-  localStorage.setItem("codex-switch:provider-groups", JSON.stringify(["API"]));
-  localStorage.setItem("codex-switch:account-groups", JSON.stringify(["Official"]));
-  expect((await loadAppSettings()).providerGroups).toEqual(["API", "Official"]);
-  expect((await loadAppSettings()).accountGroups).toEqual(["API", "Official"]);
-  await updateProviderGroups(["Shared"]);
-  expect((await loadAppSettings()).accountGroups).toEqual(["Shared"]);
+it("shares a normalized catalog between the account and provider managers", async () => {
+  await updateProviderGroups([" API ", "Official", "API", ""]);
+  expect(await loadAppSettings()).toMatchObject({
+    providerGroups: ["API", "Official"],
+    accountGroups: ["API", "Official"],
+  });
   await updateAccountGroups(["Renamed"]);
   expect((await loadAppSettings()).providerGroups).toEqual(["Renamed"]);
 });

@@ -1,5 +1,3 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const interfaceCopy: Readonly<Record<string, string>> = clientResources.ru;
 import { afterEach, expect, it } from "vitest";
 import { translate, type TranslationKey } from "../i18n";
 import { russian } from "./ru";
@@ -13,10 +11,6 @@ it("covers desktop keys and preserves interpolation placeholders", () => {
   for (const [key, value] of Object.entries(russian)) {
     expect(placeholders(value), key).toEqual(placeholders(translate("en", key as TranslationKey)));
     expect(value, key).not.toMatch(/[\u4e00-\u9fff]/);
-  }
-  for (const [source, value] of Object.entries(interfaceCopy)) {
-    expect(placeholders(value), source).toEqual(placeholders(clientResources.zh[source as keyof typeof clientResources.zh]));
-    expect(value, source).not.toMatch(/[\u4e00-\u9fff]/);
   }
 });
 

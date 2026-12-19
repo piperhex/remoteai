@@ -19,6 +19,12 @@ pub(super) const DATA_TABLES: [(&str, &str); 5] = [
 ];
 pub(super) type Rows = Vec<Vec<SqlValue>>;
 
+pub(super) struct ThreadVisibility {
+    pub(super) rollout_path: String,
+    pub(super) archived: i64,
+    pub(super) preview: String,
+}
+
 pub(super) struct Fixture {
     pub(super) root: PathBuf,
     pub(super) home: PathBuf,
@@ -75,23 +81,21 @@ impl Fixture {
             .unwrap();
     }
 
-    pub(super) fn visibility(&self) -> StateVisibilitySnapshot {
-        let (rollout_path, archived, archived_at, preview) = Connection::open(
-            self.home.join(STATE),
-        )
-        .unwrap()
-        .query_row(
-            "SELECT rollout_path, archived, archived_at, preview FROM threads WHERE id = ?1",
-            [THREAD],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-        )
-        .unwrap();
-        StateVisibilitySnapshot {
-            rollout_path,
-            archived,
-            archived_at,
-            preview,
-        }
+    pub(super) fn visibility(&self) -> ThreadVisibility {
+        Connection::open(self.home.join(STATE))
+            .unwrap()
+            .query_row(
+                "SELECT rollout_path, archived, preview FROM threads WHERE id = ?1",
+                [THREAD],
+                |row| {
+                    Ok(ThreadVisibility {
+                        rollout_path: row.get(0)?,
+                        archived: row.get(1)?,
+                        preview: row.get(2)?,
+                    })
+                },
+            )
+            .unwrap()
     }
 
     fn seed_related_rows(&self) {
@@ -234,32 +238,14 @@ impl Fixture {
         fs::write(path, bytes).unwrap();
     }
 
-    pub(super) fn legacy(&self, visibility: bool) -> BinSnapshot {
+    pub(super) fn interrupt_discard(&self) -> BinSnapshot {
         let snapshot = self.snapshot();
-        let original = self.visibility();
-        let folder = self.bin.join("legacy-batch/entry");
+        let folder = self.bin.join("batch/entry");
         let target = folder.join("files").join(&snapshot.relative_path);
-        fs::create_dir_all(target.parent().unwrap()).unwrap();
-        fs::rename(&snapshot.path, &target).unwrap();
-        Connection::open(self.home.join(STATE))
-            .unwrap()
-            .execute(
-                "UPDATE threads SET archived = 1, archived_at = 123, preview = '', rollout_path = ?1 WHERE id = ?2",
-                params![target.to_string_lossy(), THREAD],
-            )
-            .unwrap();
-        let mut manifest = json!({"sessionId":THREAD, "title":snapshot.title, "cwd":snapshot.cwd,
-            "originalRolloutPath":snapshot.path, "relativeRolloutPath":snapshot.relative_path,
-            "sessionIndexEntry":snapshot.index_value, "deletedAt":"2026-09-05T01:00:00Z", "detached":false});
-        if visibility {
-            manifest["stateVisibility"] = serde_json::to_value(original).unwrap();
-        }
-        fs::write(
-            folder.join("manifest.json"),
-            serde_json::to_vec(&manifest).unwrap(),
-        )
-        .unwrap();
-        rewrite_index(&self.home, &HashSet::from([THREAD.to_string()])).unwrap();
+        let source = snapshot.path.clone();
+        let manifest = bin_manifest_for_snapshot(&self.home, snapshot).unwrap();
+        write_bin_manifest(&folder, &manifest).unwrap();
+        move_bin_files(&[(source, target)]).unwrap();
         self.entries().pop().unwrap()
     }
 }

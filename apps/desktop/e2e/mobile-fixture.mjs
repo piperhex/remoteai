@@ -77,15 +77,6 @@ const httpServer = http.createServer((request, response) => {
     })().catch(() => response.writeHead(400).end('{}'));
     return;
   }
-  if (request.url === '/test/legacy-history' && request.method === 'POST') {
-    void (async () => {
-      let body = '';
-      for await (const chunk of request) body += chunk.toString();
-      await page.evaluate((enabled) => window.chatTest.setLegacyHistory(enabled), JSON.parse(body).enabled === true);
-      response.end('{}');
-    })().catch(() => response.writeHead(400).end('{}'));
-    return;
-  }
   if (['/test/settings-delay', '/test/history-delay', '/test/token-summary-delay', '/test/submission-delay']
     .includes(request.url)
     && request.method === 'POST') {
@@ -194,10 +185,18 @@ wss.on('connection', (socket, request) => {
   let joined = false;
   socket.on('message', (raw) => {
     const frame = JSON.parse(raw.toString());
+    if (request.url === '/lounge/socket') {
+      if (frame.type === 'authenticate') socket.send(JSON.stringify({
+        type: 'ready', user: { id: profile.id, account: profile.email },
+      }));
+      if (frame.type === 'ping') socket.send(JSON.stringify({ type: 'pong' }));
+      return;
+    }
     if (request.url === '/device-switch') {
       socket.send(JSON.stringify({ type: 'devices-snapshot', devices }));
       return;
     }
+    if (request.url !== '/device-chat') { socket.close(1008, 'Unknown fixture route'); return; }
     if (!joined) {
       joined = true;
       if (frame.role === 'mobile') {

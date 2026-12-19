@@ -4,7 +4,6 @@ import type { LocalProxyLanApiKey, LocalProxyLanApiKeyInput } from "../types";
 import { DEFAULT_USAGE_REVIEW_THRESHOLD, unconfirmedRequests, usageReviewThreshold } from "./localProxyLanUsage";
 
 const STORAGE_KEY = "codex-switch:local-proxy-lan-api-keys";
-const LEGACY_STORAGE_KEY = "codex-switch:local-proxy-lan-api-key";
 const DEFAULT_KEY_ID = "legacy";
 const API_KEY_RANDOM_BYTES = 24;
 
@@ -17,15 +16,13 @@ export function generateLocalProxyLanApiKey(): string {
 
 function readKeys(): PreviewKey[] {
   const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored) {
-    try {
-      const parsed: unknown = JSON.parse(stored);
-      if (Array.isArray(parsed)) return parsed as PreviewKey[];
-    } catch { /* Discard malformed preview data and recover the legacy key if available. */ }
+  if (!stored) return [];
+  try {
+    const parsed: unknown = JSON.parse(stored);
+    return Array.isArray(parsed) ? parsed as PreviewKey[] : [];
+  } catch {
+    return [];
   }
-  const apiKey = window.localStorage.getItem(LEGACY_STORAGE_KEY);
-  return apiKey ? [{ id: DEFAULT_KEY_ID, name: "Default", apiKey, keyPreview: maskKey(apiKey), enabled: true,
-    quotaUsd: null, usedTokens: 0, usedCostUsd: 0, remainingUsd: null }] : [];
 }
 
 function maskKey(apiKey: string): string {

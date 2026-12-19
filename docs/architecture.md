@@ -146,10 +146,14 @@ The desktop React frontend receives redacted models such as `AccountSummary`, `P
 OS application data/
   state.json
   settings.json
+  model-context-settings.json
   cloud-auth.json
   config-before-provider.toml
   token-usage.sqlite3
+  local-proxy-lan-usage.sqlite3
   account-quota-history.sqlite3
+  skill-market-installs/
+    <home hash>.json
   proxy-history/
     history.sqlite3
     attachments/
@@ -164,7 +168,6 @@ OS application data/
     <provider ID>.json
   logs/
     local-proxy-diagnostics.jsonl
-    token-usage.jsonl
 
 $CODEX_HOME/
   auth.json
@@ -175,6 +178,19 @@ $CODEX_HOME/
 Some files are created only after the corresponding feature is used. The stable account ID is a truncated hash of the user identity and ChatGPT account ID and does not contain token data.
 
 The WebView `localStorage` contains UI-only preferences such as language, last all-account refresh time, and global/current-account auto-refresh state.
+
+### Upgrading from older installations
+
+Desktop upgrades assume the storage formats used by Remote AI 2.0.0 and later. The application no longer
+imports single-home settings, a shared skill registry or JSONL token logs from 1.x installations. It also
+skips the old SQLite table conversions for error logs, token totals and LAN key usage. A local recycle
+bin entry needs its saved state backup before the application can finish an interrupted discard or
+offer recovery. Entries without a backup stay on disk.
+
+For an installation still using 1.x data, back up the application data directory and each Codex Home
+before upgrading. Use an earlier 2.x build that includes the migrations and check the affected features
+before moving to a build with this cleanup. Chat protocol versions, HTTP API versions and the desktop
+release number are independent.
 
 ## Security Boundary
 

@@ -34,7 +34,7 @@ test.beforeEach(async ({ page }) => {
         peer.starts++; events.error('retrying'); peer.ready = events.ready;
       }, stop() { if (peer) peer.stops++; }, retryNow() {}, setBulkSupport() {},
         mappingStreams: { open: files.stream }, request: async (kind, body) => {
-          if (kind === 'connect') return {};
+          if (kind === 'connect') return { protocolVersion: 1, approvals: [], portStreamsV1: true };
           if (body.operation === 'guiResourceOpen') return files.openResource(body.url);
           if (body.operation === 'guiResourceClose') return files.closeResource(body.id);
           if (body.operation === 'guiResourceLink') return files.link(body.id, body.request);

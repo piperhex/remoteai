@@ -10,21 +10,21 @@ import { REQUEST_TIMEOUT_MS } from '../../../../shared/remote-chat/protocol';
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), respond: vi.fn() } }));
 afterEach(() => { vi.resetAllMocks(); vi.useRealTimers(); });
 
-it.each([undefined, chatHandshake])('connects compatible phones and preserves pending approvals', async (body) => {
+it('reuses the desktop session and preserves pending approvals when a phone connects', async () => {
   const approvals = [{ method: 'approval', params: {}, id: 1 }];
   vi.mocked(guiApi.connect).mockResolvedValue(approvals);
-  const result = await new ChatOperations().execute({ kind: 'request', id: 'connect', method: 'connect', body });
+  const result = await new ChatOperations().execute({ kind: 'request', id: 'connect', method: 'connect',
+    body: chatHandshake });
   expect(result.error).toBeUndefined();
   expect(chatApprovals(result.data)).toEqual(approvals);
-  expect(guiApi.connect).toHaveBeenCalledWith({ reuseExisting: true });
-  if (body) expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
+  expect(guiApi.connect).toHaveBeenCalledExactlyOnceWith({ reuseExisting: true });
+  expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
     htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
     runningAgentsV1: true, conversationToolsV1: true, approvals });
-  else expect(result.data).toEqual(approvals);
 });
 
-it.each([{ protocolVersion: 2 }, { protocolVersion: '1' }, null, {}])(
-  'rejects incompatible or malformed handshakes before starting Codex', async (body) => {
+it.each([undefined, { protocolVersion: 2 }, { protocolVersion: '1' }, null, {}])(
+  'rejects incompatible or malformed handshakes before starting Codex: %j', async (body) => {
     const result = await new ChatOperations().execute({ kind: 'request', id: 'connect', method: 'connect', body });
     expect(result.error).toBe(CONNECTION_ERRORS.incompatible);
     expect(guiApi.connect).not.toHaveBeenCalled();
@@ -38,10 +38,10 @@ it('negotiates conversation tools without starting the interactive GUI or exposi
   expect(guiApi.connect).not.toHaveBeenCalled();
 });
 
-it('rejects incompatible PC replies but accepts legacy approval lists', () => {
+it('rejects PC replies with missing or incompatible protocol versions or invalid approvals', () => {
   expect(() => chatApprovals({ protocolVersion: 2, approvals: [] })).toThrow(CONNECTION_ERRORS.incompatible);
   expect(() => chatApprovals({ ...chatHandshake, approvals: null })).toThrow(CONNECTION_ERRORS.invalid);
-  expect(chatApprovals([])).toEqual([]);
+  expect(() => chatApprovals([])).toThrow(CONNECTION_ERRORS.incompatible);
 });
 
 it.each([
@@ -53,7 +53,8 @@ it.each([
   [new Error('spawn C:/private/user/codex.exe token=secret'), CONNECTION_ERRORS.gui],
 ])('explains GUI failures without exposing internal details', async (failure, message) => {
   vi.mocked(guiApi.connect).mockRejectedValue(failure);
-  const result = await new ChatOperations().execute({ kind: 'request', id: 'connect', method: 'connect' });
+  const result = await new ChatOperations().execute({ kind: 'request', id: 'connect', method: 'connect',
+    body: chatHandshake });
   expect(result.error).toBe(message);
 });
 
@@ -74,7 +75,9 @@ it('negotiates directory mode per connection and omits accumulated sidebar data 
     { id: 'directory-test', preview: '', cwd: '/fixture', updatedAt: 1 },
   ], nextCursor: null });
   await host.execute({ kind: 'request', id: 'new-connect', method: 'connect', body: chatHandshake }, 'relay', 'new');
-  await host.execute({ kind: 'request', id: 'old-connect', method: 'connect', body: { protocolVersion: 1 } }, 'relay', 'old');
+  const basic = await host.execute({ kind: 'request', id: 'old-connect', method: 'connect',
+    body: { protocolVersion: 1 } }, 'relay', 'old');
+  expect(basic.data).toMatchObject({ protocolVersion: 1, approvals: [] });
   expect(host.directorySessions.has('new')).toBe(true);
   expect(host.directorySessions.has('old')).toBe(false);
   const index = await host.execute({ kind: 'request', id: 'index', method: 'request',

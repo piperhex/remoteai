@@ -259,34 +259,6 @@ fn restore_related_state(
     Ok(())
 }
 
-fn restore_thread_visibility(
-    state_db: Option<&Path>,
-    session_id: &str,
-    snapshot: Option<&StateVisibilitySnapshot>,
-) -> Result<(), String> {
-    let (Some(state_db), Some(snapshot)) = (state_db, snapshot) else {
-        return Ok(());
-    };
-    let connection =
-        Connection::open(state_db).map_err(|error| format!("无法打开 Codex state DB：{error}"))?;
-    connection
-        .busy_timeout(std::time::Duration::from_secs(5))
-        .map_err(|error| error.to_string())?;
-    connection
-        .execute(
-            "UPDATE threads SET archived = ?1, archived_at = ?2, preview = ?3, rollout_path = ?4 WHERE id = ?5",
-            params![
-                snapshot.archived,
-                snapshot.archived_at,
-                snapshot.preview,
-                snapshot.rollout_path,
-                session_id
-            ],
-        )
-        .map_err(|error| format!("无法恢复 Codex 会话状态：{error}"))?;
-    Ok(())
-}
-
 fn ensure_threads_are_not_referenced(
     snapshots: &[RolloutSnapshot],
     requested: &HashSet<String>,

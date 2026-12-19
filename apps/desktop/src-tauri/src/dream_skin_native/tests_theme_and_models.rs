@@ -16,17 +16,6 @@
     }
 
     #[test]
-    fn native_marker_identifies_rust_runtime() {
-        let marker = InstallationMarker {
-            schema_version: 1,
-            runtime: "rust-native".to_string(),
-            version: NATIVE_RUNTIME_VERSION.to_string(),
-        };
-        let value = serde_json::to_value(marker).unwrap();
-        assert_eq!(value["runtime"], "rust-native");
-    }
-
-    #[test]
     fn bundled_css_collapses_the_codex_26_721_home_banner_wrapper() {
         let windows_css = include_str!("../../resources/dream-skin/assets/windows/dream-skin.css");
         let macos_css = include_str!("../../resources/dream-skin/assets/macos/dream-skin.css");

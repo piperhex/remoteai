@@ -8,7 +8,7 @@ import type { ChatConnection } from '../../../../../../shared/remote-chat/client
 import type { ChatState } from '../../../../../../shared/remote-chat/client/types';
 import { RemoteGuiSidebar } from './RemoteGuiSidebar';
 import styles from '../../../../../../shared/conversation/styles.module.less';
-import { historyDelta } from '../../../../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../../../../shared/remote-chat/testing/history';
 
 let root: Root;
 let container: HTMLDivElement;
@@ -178,7 +178,7 @@ it('opens a compact context menu without selecting the source and creates the re
       return { directory: input.directory, parent: null, entries: [], truncated: false };
     }
     if (input.operation === 'forkLatest') return { thread: fork };
-    if (input.operation === 'syncHistory') return historyDelta(fork);
+    if (input.operation === 'syncHistory') return pagedHistoryDelta(fork);
     return { data: [thread, fork], nextCursor: null };
   });
   await render(); await openMenu();

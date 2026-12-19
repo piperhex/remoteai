@@ -1,16 +1,5 @@
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn shared_group_catalog_migrates_both_legacy_lists_without_losing_names() {
-        let mut settings = AppSettings {
-            provider_groups: vec![" Work ".into(), "API".into()],
-            account_groups: vec!["Work".into(), "Official".into(), "".into()],
-            ..Default::default()
-        };
-        super::merge_shared_group_catalogs(&mut settings);
-        assert_eq!(settings.provider_groups, ["Work", "API", "Official"]);
-        assert_eq!(settings.account_groups, settings.provider_groups);
-    }
     use std::fs;
 
     use super::{
@@ -175,54 +164,25 @@ mod tests {
     }
 
     #[test]
-    fn new_app_version_defaults_an_unconfigured_cloud_server() {
-        let mut settings: AppSettings =
-            serde_json::from_str(r#"{"cloudBaseUrl":null,"lastStartedVersion":"1.1.19"}"#).unwrap();
+    fn upgrades_default_only_unset_cloud_servers_and_preserve_custom_timeouts() {
+        let custom = "https://cloud.example.com";
+        for (saved, expected) in [(None, DEFAULT_CLOUD_BASE_URL), (Some(custom), custom)] {
+            let mut settings: AppSettings = serde_json::from_value(json!({
+                "cloudBaseUrl": saved,
+                "lastStartedVersion": "2.0.0",
+                "upstream429RetryTimeoutSeconds": 300,
+                "sseIdleTimeoutMigrated": true,
+            })).unwrap();
 
-        assert!(apply_app_settings_version_migration(
-            &mut settings,
-            "1.1.20"
-        ));
-        assert_eq!(
-            settings.cloud_base_url.as_deref(),
-            Some(DEFAULT_CLOUD_BASE_URL)
-        );
-        assert_eq!(settings.last_started_version.as_deref(), Some("1.1.20"));
-    }
+            assert!(apply_app_settings_version_migration(&mut settings, "2.1.0"));
+            assert_eq!(settings.cloud_base_url.as_deref(), Some(expected));
+            assert_eq!(settings.last_started_version.as_deref(), Some("2.1.0"));
+            assert_eq!(settings.upstream_429_retry_timeout_seconds, 300);
 
-    #[test]
-    fn version_migration_preserves_a_custom_cloud_server() {
-        let mut settings = AppSettings {
-            cloud_base_url: Some("https://cloud.example.com".to_string()),
-            last_started_version: Some("1.1.19".to_string()),
-            ..AppSettings::default()
-        };
-
-        assert!(apply_app_settings_version_migration(
-            &mut settings,
-            "1.1.20"
-        ));
-        assert_eq!(
-            settings.cloud_base_url.as_deref(),
-            Some("https://cloud.example.com")
-        );
-    }
-
-    #[test]
-    fn version_migration_only_runs_once_per_version() {
-        let mut settings = AppSettings {
-            cloud_base_url: None,
-            last_started_version: Some("1.1.20".to_string()),
-            upstream_429_retry_timeout_migrated: true,
-            sse_idle_timeout_migrated: true,
-            ..AppSettings::default()
-        };
-
-        assert!(!apply_app_settings_version_migration(
-            &mut settings,
-            "1.1.20"
-        ));
-        assert!(settings.cloud_base_url.is_none());
+            settings.cloud_base_url = None;
+            assert!(!apply_app_settings_version_migration(&mut settings, "2.1.0"));
+            assert!(settings.cloud_base_url.is_none());
+        }
     }
 
     #[test]
@@ -230,95 +190,17 @@ mod tests {
         for (seconds, expected) in [(120, 240), (600, 600), (240, 240)] {
             let mut settings: AppSettings = serde_json::from_value(json!({
                 "sseIdleTimeout": { "enabled": false, "timeoutSeconds": seconds },
-                "lastStartedVersion": "1.4.2",
+                "lastStartedVersion": "2.0.0",
             })).unwrap();
-            assert!(apply_app_settings_version_migration(&mut settings, "1.4.2"));
+            assert!(apply_app_settings_version_migration(&mut settings, "2.0.0"));
             assert_eq!(settings.sse_idle_timeout.timeout_seconds, expected);
             assert!(!settings.sse_idle_timeout.enabled);
             settings.sse_idle_timeout.timeout_seconds = 120;
             let serialized = serde_json::to_value(settings).unwrap();
             let mut reloaded: AppSettings = serde_json::from_value(serialized).unwrap();
-            assert!(!apply_app_settings_version_migration(&mut reloaded, "1.4.2"));
+            assert!(!apply_app_settings_version_migration(&mut reloaded, "2.0.0"));
             assert_eq!(reloaded.sse_idle_timeout.timeout_seconds, 120);
         }
-    }
-
-    #[test]
-    fn upstream_429_retry_timeout_migrates_the_saved_legacy_default_once() {
-        let mut settings: AppSettings = serde_json::from_value(json!({
-            "upstream429RetryTimeoutSeconds": 300,
-            "lastStartedVersion": "1.4.2",
-        })).unwrap();
-        assert!(!settings.upstream_429_retry_timeout_migrated);
-
-        assert!(apply_app_settings_version_migration(&mut settings, "1.4.2"));
-        assert_eq!(settings.upstream_429_retry_timeout_seconds, 60);
-        assert!(settings.upstream_429_retry_timeout_migrated);
-
-        let paths = test_paths();
-        let path = paths.state_file.with_file_name("settings.json");
-        write_json_atomic(&path, &serde_json::to_value(&settings).unwrap()).unwrap();
-        let saved = read_json(&path).unwrap();
-        assert_eq!(saved["upstream429RetryTimeoutSeconds"], 60);
-        assert_eq!(saved["upstream429RetryTimeoutMigrated"], true);
-        let mut reloaded: AppSettings = serde_json::from_value(saved).unwrap();
-        assert!(!apply_app_settings_version_migration(&mut reloaded, "1.4.2"));
-
-        reloaded.upstream_429_retry_timeout_seconds = 300;
-        write_json_atomic(&path, &serde_json::to_value(&reloaded).unwrap()).unwrap();
-        let mut customized: AppSettings = serde_json::from_value(read_json(&path).unwrap()).unwrap();
-        assert!(!apply_app_settings_version_migration(&mut customized, "1.4.2"));
-        assert_eq!(customized.upstream_429_retry_timeout_seconds, 300);
-        assert!(apply_app_settings_version_migration(&mut customized, "1.4.3"));
-        assert_eq!(customized.upstream_429_retry_timeout_seconds, 300);
-        assert!(customized.upstream_429_retry_timeout_migrated);
-        fs::remove_dir_all(paths.codex_home.parent().unwrap()).unwrap();
-    }
-
-    #[test]
-    fn upstream_429_retry_timeout_migration_preserves_other_saved_values() {
-        for timeout_seconds in [1, 60, 90, 600, 3_600] {
-            let mut settings: AppSettings = serde_json::from_value(json!({
-                "upstream429RetryTimeoutSeconds": timeout_seconds,
-                "upstream429RetryTimeoutMigrated": false,
-                "lastStartedVersion": "1.4.2",
-            })).unwrap();
-
-            assert!(apply_app_settings_version_migration(&mut settings, "1.4.2"));
-            assert_eq!(settings.upstream_429_retry_timeout_seconds, timeout_seconds);
-            assert!(settings.upstream_429_retry_timeout_migrated);
-
-            settings.upstream_429_retry_timeout_seconds = 300;
-            assert!(apply_app_settings_version_migration(&mut settings, "1.4.3"));
-            assert_eq!(settings.upstream_429_retry_timeout_seconds, 300);
-        }
-    }
-
-    #[test]
-    fn upstream_429_retry_timeout_migration_marks_new_settings_as_complete() {
-        for mut settings in [AppSettings::default(), serde_json::from_str("{}").unwrap()] {
-            assert!(apply_app_settings_version_migration(&mut settings, "1.4.2"));
-            assert_eq!(settings.upstream_429_retry_timeout_seconds, 60);
-            assert!(settings.upstream_429_retry_timeout_migrated);
-            assert!(!apply_app_settings_version_migration(&mut settings, "1.4.2"));
-        }
-    }
-
-    #[test]
-    fn legacy_codex_home_migrates_even_on_the_current_version() {
-        let mut settings = AppSettings {
-            codex_home: Some("C:\\Users\\tester\\.codex-work".to_string()),
-            last_started_version: Some("1.1.20".to_string()),
-            ..AppSettings::default()
-        };
-
-        assert!(apply_app_settings_version_migration(
-            &mut settings,
-            "1.1.20"
-        ));
-        assert_eq!(settings.codex_homes.len(), 1);
-        assert_eq!(settings.codex_homes[0].path, "C:\\Users\\tester\\.codex-work");
-        assert!(settings.codex_homes[0].enabled);
     }
 
     #[test]

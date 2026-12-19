@@ -10,10 +10,9 @@ for (const width of [900, 1440]) {
       localStorage.setItem("codex-switch:local-proxy-running", "true");
       localStorage.setItem("codex-switch:local-proxy-port", "15721");
       if (localStorage.getItem("codex-switch:provider-groups")) return;
-      localStorage.setItem("codex-switch:provider-groups", JSON.stringify(["Work"]));
+      localStorage.setItem("codex-switch:provider-groups", JSON.stringify(["Work", "Official"]));
       localStorage.setItem("codex-switch:local-proxy-concurrent-group", "Work");
       localStorage.setItem("codex-switch:local-proxy-concurrent-routing", "true");
-      localStorage.setItem("codex-switch:account-groups", JSON.stringify(["Official"]));
       localStorage.setItem("codex-switch:account-group-assignments", JSON.stringify({ "demo-1": "Work" }));
       localStorage.setItem("codex-switch:providers", JSON.stringify([{
         id: "api", name: "备用 API", group: "Work", baseUrl: "https://example.test/v1", model: "model",

@@ -8,7 +8,6 @@ use tauri::{Manager, Runtime};
 
 use super::installed::SkillInstallRegistry;
 
-const LEGACY_REGISTRY: &str = "skill-market-installs.json";
 const HOME_REGISTRIES: &str = "skill-market-installs";
 
 #[derive(Debug, thiserror::Error)]
@@ -34,9 +33,7 @@ impl SkillHome {
     ) -> Result<Self, RegistryError> {
         let home =
             crate::codex_home::resolve_selected(app, home_id).map_err(|_| RegistryError::Home)?;
-        let primary = crate::codex_home::resolve().map_err(|_| RegistryError::Home)?;
         let data = app.path().app_data_dir().map_err(|_| RegistryError::Home)?;
-        migrate_legacy(&data, &primary)?;
         Ok(Self {
             root: home.join("skills"),
             registry: registry_path(&data, &home),
@@ -72,23 +69,6 @@ fn registry_path(data: &Path, home: &Path) -> PathBuf {
     };
     data.join(HOME_REGISTRIES)
         .join(format!("{:x}.json", Sha256::digest(key.as_bytes())))
-}
-
-fn migrate_legacy(data: &Path, primary: &Path) -> Result<(), RegistryError> {
-    let legacy = data.join(LEGACY_REGISTRY);
-    if !legacy.exists() {
-        return Ok(());
-    }
-    fs::create_dir_all(data.join(HOME_REGISTRIES)).map_err(|_| RegistryError::Write)?;
-    let destination = registry_path(data, primary);
-    // Bind the old shared registry to the home it managed before home selection was introduced.
-    // Preserve an existing scoped registry if a prior migration already created one.
-    let destination = if destination.exists() {
-        data.join(HOME_REGISTRIES).join("legacy-backup.json")
-    } else {
-        destination
-    };
-    fs::rename(legacy, destination).map_err(|_| RegistryError::Write)
 }
 
 #[cfg(test)]

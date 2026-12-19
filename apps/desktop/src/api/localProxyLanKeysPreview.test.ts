@@ -6,17 +6,6 @@ import { previewCopyLocalProxyLanApiKey, previewDeleteLocalProxyLanApiKey, previ
 
 beforeEach(() => { localStorage.clear(); });
 
-it("migrates the old key and does not restore it after deletion", () => {
-  localStorage.setItem("codex-switch:local-proxy-lan-api-key", "existing-key");
-  const [migrated] = previewLocalProxyLanApiKeys();
-  expect(migrated).toMatchObject({ enabled: true, quotaUsd: null, usedTokens: 0 });
-  expect(migrated).not.toHaveProperty("apiKey");
-  expect(previewHasLocalProxyLanApiKey()).toBe(true);
-  previewDeleteLocalProxyLanApiKey(migrated.id);
-  expect(previewLocalProxyLanApiKeys()).toEqual([]);
-  expect(previewHasLocalProxyLanApiKey()).toBe(false);
-});
-
 it("generates distinct keys, copies the selected one, and preserves it when editing a limit", async () => {
   const [first] = previewSaveLocalProxyLanApiKey({ name: "First", enabled: true, quotaUsd: null });
   const [, second] = previewSaveLocalProxyLanApiKey({ name: "Second", enabled: true,
@@ -31,14 +20,19 @@ it("generates distinct keys, copies the selected one, and preserves it when edit
   expect(previewLocalProxyLanApiKeys()[1]).toMatchObject({ remainingUsd: 20, name: "Renamed" });
 });
 
-it("keeps the old settings flow compatible and excludes disabled keys from LAN readiness", () => {
-  previewSetLegacyLanApiKey("legacy-custom-key-123456789");
+it("tracks LAN readiness when the default key is disabled, replaced or removed", () => {
+  previewSetLegacyLanApiKey("custom-key-123456789");
   const [key] = previewLocalProxyLanApiKeys();
+  expect(key).toMatchObject({ enabled: true, quotaUsd: null, usedTokens: 0 });
+  expect(key).not.toHaveProperty("apiKey");
   previewSaveLocalProxyLanApiKey({ id: key.id, name: key.name, enabled: false, quotaUsd: null });
   expect(previewHasLocalProxyLanApiKey()).toBe(false);
   previewSetLegacyLanApiKey("replacement-key-123456789");
   expect(previewLocalProxyLanApiKeys()).toHaveLength(1);
   expect(previewHasLocalProxyLanApiKey()).toBe(true);
+  previewDeleteLocalProxyLanApiKey(key.id);
+  expect(previewLocalProxyLanApiKeys()).toEqual([]);
+  expect(previewHasLocalProxyLanApiKey()).toBe(false);
 });
 
 it("clears incomplete usage only after an explicit acknowledgment", () => {

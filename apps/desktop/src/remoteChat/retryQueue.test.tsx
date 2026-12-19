@@ -6,6 +6,8 @@ import { ChatRetryProvider } from '../../../../shared/remote-chat/ChatRetryProvi
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { QUEUE_EVENT } from '../../../../shared/remote-chat/queue';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
+import { pagedHistoryDelta } from '../../../../shared/remote-chat/testing/history';
 import { ChatRetryButton } from '../../../../shared/remote-chat/views/ChatRetryButton';
 import { GuiController } from '../pages/codexGui/controller';
 import { guiApi } from '../../../../shared/conversation/api';
@@ -58,14 +60,17 @@ beforeEach(async () => {
   });
   host = new GuiController(); queue = new RemoteQueue(() => host);
   await host.connect();
-  transport.mockImplementation((body: Record<string, unknown>) => String(body.operation).startsWith('queue')
-    ? queue.request(body) : guiApi.request(body as unknown as Request));
+  transport.mockImplementation((body: Record<string, unknown>) => {
+    if (body.operation === 'syncHistory') return pagedHistoryDelta(thread);
+    if (String(body.operation).startsWith('queue')) return queue.request(body);
+    return guiApi.request(body as unknown as Request);
+  });
   let events!: ConnectionEvents;
   client = new ChatController(callbacks => {
     events = callbacks;
     return { start: () => { events.mode('relay'); events.ready(); }, stop: () => {},
       request: async <T,>(method: 'connect' | 'request' | 'respond', body?: unknown): Promise<T> =>
-        (method === 'connect' ? [] : await transport(body)) as T };
+        (method === 'connect' ? basicChatHandshake : await transport(body)) as T };
   });
   unsubscribe = queue.subscribe(snapshot => events.event({ method: QUEUE_EVENT, params: snapshot }));
   client.start();

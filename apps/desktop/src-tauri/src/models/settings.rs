@@ -1,9 +1,6 @@
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct AppSettings {
-    /// Kept for clients released before multi-home settings were introduced.
-    #[serde(default)]
-    pub(crate) codex_home: Option<String>,
     #[serde(default)]
     pub(crate) codex_homes: Vec<CodexHomeEntry>,
     #[serde(default = "default_launch_at_startup")]
@@ -64,9 +61,6 @@ pub(crate) struct AppSettings {
     pub(crate) proxy_transport: ProxyTransportSettings,
     #[serde(default)]
     pub(crate) response_header_timeout: ResponseHeaderTimeoutSettings,
-    /// Records the one-time migration from the legacy five-minute retry default.
-    #[serde(default)]
-    pub(crate) upstream_429_retry_timeout_migrated: bool,
     #[serde(default)]
     pub(crate) show_usage_network_errors: bool,
     #[serde(default = "default_gpt_5_6_sol_context_window")]
@@ -270,7 +264,6 @@ fn default_upstream_429_retry_timeout_seconds() -> u64 {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            codex_home: None,
             codex_homes: Vec::new(),
             launch_at_startup: default_launch_at_startup(),
             close_to_tray: default_close_to_tray(),
@@ -297,7 +290,6 @@ impl Default for AppSettings {
             codex_usage_summary_enabled: default_codex_usage_summary_enabled(),
             auto_disable_status_codes: default_auto_disable_status_codes(),
             upstream_429_retry_timeout_seconds: default_upstream_429_retry_timeout_seconds(),
-            upstream_429_retry_timeout_migrated: false,
             sse_idle_timeout: SseIdleTimeoutSettings::default(),
             sse_idle_timeout_migrated: false,
             proxy_transport: ProxyTransportSettings::default(),

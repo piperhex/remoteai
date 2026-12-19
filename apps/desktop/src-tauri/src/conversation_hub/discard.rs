@@ -51,8 +51,9 @@ fn collect_bin_entries<R: Runtime>(app: &ThreadContext<R>) -> Result<Vec<BinSnap
 
 fn collect_home_bin_entries(root: &Path, codex_home: &Path) -> Result<Vec<BinSnapshot>, String> {
     let mut entries = collect_bin_entries_at(root)?;
-    entries.retain(|item| bin_belongs_to_home(item, codex_home));
-    upgrade_legacy_bin_entries(codex_home, &mut entries)?;
+    // A local discard saves its backup before moving files. Never detach rows without that backup.
+    entries.retain(|item| item.manifest.state_backup.is_some() && bin_belongs_to_home(item, codex_home));
+    finish_interrupted_discards(codex_home, &mut entries)?;
     Ok(entries)
 }
 

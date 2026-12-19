@@ -153,19 +153,6 @@ pub(crate) async fn codex_gui_request_settings<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) async fn codex_gui_set_fast_mode<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    enabled: bool,
-) -> Result<GuiRequestSettings, String> {
-    let speed = if enabled {
-        GuiRequestSpeed::Fast
-    } else {
-        GuiRequestSpeed::Normal
-    };
-    codex_gui_set_request_speed(app, speed).await
-}
-
-#[tauri::command]
 pub(crate) async fn codex_gui_set_request_speed<R: Runtime>(
     app: tauri::AppHandle<R>,
     speed: GuiRequestSpeed,

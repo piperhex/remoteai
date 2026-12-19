@@ -309,7 +309,7 @@ export class ChatOperations {
     { mode, owner, terminalOwner }: { mode: ConnectionMode; owner: string; terminalOwner: string }): Promise<unknown> {
     if (request.method === 'connect') {
       const result = await this.connect(request.body);
-      if (request.body && object(request.body).directorySyncV1 === true) this.directorySessions.set(owner, new Set());
+      if (object(request.body).directorySyncV1 === true) this.directorySessions.set(owner, new Set());
       return result;
     }
     const body = { ...object(request.body) };
@@ -506,10 +506,9 @@ export class ChatOperations {
     try {
       const approvals = await guiApi.connect({ reuseExisting: true });
       this.titles.refreshSettings();
-      return body === undefined ? approvals
-        : { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
-          portStreamsV1: true, portManagerV1: true,
-          conversationViewsV1: true, taskRecoveryV1: true, runningAgentsV1: true, conversationToolsV1: true };
+      return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
+        portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
+        runningAgentsV1: true, conversationToolsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 

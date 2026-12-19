@@ -192,7 +192,6 @@ fn list_provider_token_usage_from_db(
     connection: &Connection,
     start_ts: u64,
 ) -> Result<Vec<ProviderTokenUsageTotals>, String> {
-    seed_provider_token_usage_totals(connection)?;
     let mut statement = connection
         .prepare(
             r#"
@@ -351,12 +350,4 @@ fn token_usage_db_path<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf,
         .app_data_dir()
         .map_err(|error| format!("Failed to locate app data directory: {error}"))?;
     Ok(app_data.join(TOKEN_USAGE_DB_FILE_NAME))
-}
-
-fn token_usage_jsonl_path<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<PathBuf, String> {
-    let app_data = app
-        .path()
-        .app_data_dir()
-        .map_err(|error| format!("Failed to locate app data directory: {error}"))?;
-    Ok(app_data.join("logs").join(TOKEN_USAGE_JSONL_FILE_NAME))
 }

@@ -76,10 +76,6 @@ fn write_active_provider_config(paths: &Paths, provider: &ProviderProfile) -> Re
     write_provider_local_proxy_config(paths, provider)
 }
 
-fn provider_switch_supported(proxy_running: bool) -> bool {
-    proxy_running
-}
-
 fn ensure_local_proxy_running_for_provider() -> Result<(), String> {
     if crate::local_proxy::is_running() {
         Ok(())

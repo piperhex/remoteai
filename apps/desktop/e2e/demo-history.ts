@@ -1,4 +1,13 @@
 import type { Thread } from '../../../shared/conversation/types';
+import type { HistoryWindow } from '../../../shared/remote-chat/historyPage';
+import type { HistoryVersion } from '../../../shared/remote-chat/historySync';
+import { pagedHistoryDelta } from '../../../shared/remote-chat/testing/history';
+
+export interface DemoHistoryRequest { operation?: string; known?: HistoryVersion; window?: HistoryWindow }
+
+export function demoHistoryDelta(thread: Thread, request: DemoHistoryRequest) {
+  return pagedHistoryDelta(thread, request.known, request.window);
+}
 
 export function seedDemoHistory(thread: Thread) {
   thread.turns = [{ id: 'history', status: 'completed', items: Array.from({ length: 35 }, (_, index) => ({

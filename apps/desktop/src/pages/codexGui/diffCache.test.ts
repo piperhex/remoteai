@@ -130,8 +130,10 @@ describe('diff content cache', () => {
     expect(parseDiff(largeA)).not.toBe(first);
     const oversized = patch('oversized.ts', 'c'.repeat(3_000_000));
     const hot = parseDiff(patch());
-    expect(parseDiff(oversized)).toEqual(parseDiff(oversized));
-    expect(parseDiff(oversized)).not.toBe(parseDiff(oversized));
+    const firstOversized = parseDiff(oversized);
+    const secondOversized = parseDiff(oversized);
+    expect(secondOversized).toEqual(firstOversized);
+    expect(secondOversized).not.toBe(firstOversized);
     expect(parseDiff(patch())).toBe(hot);
   });
 

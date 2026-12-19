@@ -1,21 +1,22 @@
 import { useSyncExternalStore } from 'react';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
+import { basicChatHandshake } from '../../../shared/remote-chat/testing/handshake';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import { testModels } from '../../../shared/conversation/testing/models';
-import { historyDelta, type HistoryVersion } from '../../../shared/remote-chat/historySync';
+import { demoHistoryDelta, type DemoHistoryRequest } from './demo-history';
 
 const fixture = createCliGuiFixture();
 const controller = new ChatController(events => ({
   start() { events.mode('relay'); events.ready(); },
   stop() {},
   request: async <T,>(method: string, input?: unknown): Promise<T> => {
-    const request = input as { operation?: string; known?: HistoryVersion } | undefined;
-    if (method === 'connect') return [] as T;
+    const request = input as DemoHistoryRequest | undefined;
+    if (method === 'connect') return basicChatHandshake as T;
     if (request?.operation === 'list') return { data: [sidebarCodexThread], nextCursor: null } as T;
     if (request?.operation === 'read' || request?.operation === 'resume') return { thread: sidebarCodexThread } as T;
     if (request?.operation === 'models') return { data: testModels } as T;
     if (request?.operation === 'queueRead') return { revision: 0, threads: {} } as T;
-    if (request?.operation === 'syncHistory') return historyDelta(sidebarCodexThread, request.known) as T;
+    if (request?.operation === 'syncHistory') return demoHistoryDelta(sidebarCodexThread, request) as T;
     return { data: [], nextCursor: null } as T;
   },
 }));
