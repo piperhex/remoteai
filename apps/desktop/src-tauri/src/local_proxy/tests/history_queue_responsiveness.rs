@@ -35,6 +35,10 @@ fn history_queue_polling_command_yields_while_first_chunk_is_forwarded_with_data
     let body = proxy_session_request_view(&id, ProxyHistoryView::Request(summaries[0].id)).unwrap();
     assert_eq!(body.len(), 1);
     assert!(body[0].first_token_time_ms.is_some());
+    let details = tauri::async_runtime::block_on(get_proxy_session_headers(
+        app.handle().clone(), id.clone(), summaries[0].id,
+    )).unwrap();
+    assert_eq!(header_value(&details.request_headers, "thread-id"), Some(id.as_str()));
     assert!(
         !blocker.is_finished(),
         "reading an active request waited for SQLite"

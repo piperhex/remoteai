@@ -46,6 +46,9 @@ struct ProxySessionRequestState {
     status_code: Option<u16>,
     #[serde(default)]
     http: Option<crate::models::ProxySessionHttpInfo>,
+    // Full headers can contain credentials. Never serialize them into the request JSON.
+    #[serde(skip)]
+    header_details: Option<Arc<session_http::HeaderDetails>>,
     model: Option<String>,
     reasoning_effort: Option<String>,
     service_tier: Option<ProxyServiceTier>,

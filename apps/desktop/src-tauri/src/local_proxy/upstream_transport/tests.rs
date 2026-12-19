@@ -83,7 +83,7 @@ async fn delayed_upload(
         .post(url)
         .header(header::CONTENT_LENGTH, CHUNKS)
         .body(reqwest::Body::wrap_stream(body));
-    let result = wait_for_headers(request, receiver, CHUNKS, limits).await;
+    let result = wait_for_headers(request.send(), receiver, CHUNKS, limits).await;
     drop(sender);
     result
 }

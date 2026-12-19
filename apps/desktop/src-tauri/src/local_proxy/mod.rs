@@ -191,6 +191,7 @@ mod tests {
     include!("tests/anthropic_sessions.rs");
     include!("tests/chat_stream_status.rs");
     include!("tests/http_streaming.rs");
+    mod session_headers;
     include!("tests/lan_http.rs");
     include!("tests/gui_routing.rs");
     include!("tests/gui_images.rs");

@@ -159,6 +159,11 @@ fn anthropic_http_stream_flushes_text_before_completion_and_keeps_polling_and_co
         assert_eq!(requests[0].status_code, Some(201));
         assert_eq!(requests[0].response_time_ms, None);
         assert_eq!(requests[0].http.as_ref().unwrap().path, "/v1/messages");
+        let captured = session_http::load(&session_id, requests[0].id).unwrap();
+        let wire_fields: Vec<_> = headers.lines().skip(1).filter_map(|line| line.split_once(": ")).collect();
+        let saved: Vec<_> = captured.response_headers.iter()
+            .map(|(name, value)| (name.as_str(), value.as_str())).collect();
+        assert_eq!(saved, wire_fields);
     }
     sender
         .send(transport_response_frame(json!({

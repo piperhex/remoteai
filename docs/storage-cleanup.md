@@ -24,9 +24,16 @@ keeps UTF-8 text explicitly served as `text/plain`. Partial or non-JSON content 
 Search works in both modes and Preview. Press Ctrl+F or Command+F to focus the search field,
 Enter for the next match, and Shift+Enter for the previous one. Search reveals folded matches.
 
+The Headers tab shows the client request and response and each upstream exchange, including retries
+and redirects. It displays credentials and cookies in full. Check for secrets before sharing a
+screenshot or copying any fields. Older records can only show the fields originally saved.
+The proxy encrypts full header snapshots in the history database with a key held in the system
+credential store. If the store is unavailable, new snapshots stay in memory only and may be lost
+when the application exits. Exported diagnostic logs do not include these snapshots.
+
 | Confirmation | Effect on eligible proxy sessions |
 | --- | --- |
-| Clear and hide (default) | Clear request and response bodies, mark the requests as deleted and hide them from diagnostics. Keep session metadata, status codes, timings, usage, cost estimates and attachment references. A new request makes the session visible again with only its new requests. |
+| Clear and hide (default) | Clear request and response bodies and full header snapshots, mark the requests as deleted and hide them from diagnostics. Keep session metadata, status codes, timings, usage, cost estimates and attachment references. A new request makes the session visible again with only its new requests. |
 | Delete permanently | Delete the matching sessions, including earlier hidden requests, proxy statistics and attachment references. Remove images only when no other request references them. An active writer delays removal until its writes finish. |
 
 Both actions are irreversible. They leave the original conversations and the separate global token
@@ -38,8 +45,8 @@ The read-only scan collects session identifiers and counters without opening a p
 server keeps a single-use scan for 15 minutes and rechecks each target before committing its transaction.
 Active sessions, sessions that received a request after the scan, and newly created sessions are protected.
 The `list_proxy_session_requests` command still accepts older calls with only a session ID. The inspector
-requests `view: "summary"` for polling and `view: { request: id }` for the selected body. Both views and
-the original command omit deleted requests.
+requests `view: "summary"` for polling and `view: { request: id }` for the selected body. It reads full
+headers separately with `get_proxy_session_headers` for the selected request. All reads omit deleted requests.
 
 ## Storage audit
 

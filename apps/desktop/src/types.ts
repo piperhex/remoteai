@@ -357,17 +357,25 @@ export interface ProxyConversationAttachment {
   id: string;
 }
 
+export interface ProxyHeaderFields {
+  requestHeaders: [string, string][];
+  responseHeaders: [string, string][];
+}
+
+export interface ProxySessionHeaders extends ProxyHeaderFields {
+  upstream: (ProxyHeaderFields & { statusCode: number | null })[];
+}
+
 export interface ProxySessionRequest {
     id: number;
     startedAt: number;
     statusCode?: number | null;
     statusText?: string | null;
-    http?: {
+    http?: ProxyHeaderFields & {
       method: string;
       path: string;
       clientAddress?: string | null;
-      requestHeaders: [string, string][];
-      responseHeaders: [string, string][];
+      headerRevision?: number;
     } | null;
     model?: string | null;
     reasoningEffort?: string | null;

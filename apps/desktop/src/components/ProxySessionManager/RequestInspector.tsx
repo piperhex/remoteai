@@ -1,21 +1,22 @@
-import { type ReactNode } from "react";
-import { Button, Tabs } from "antd";
+import { Fragment, type ReactNode } from "react";
+import { Alert, Button, Spin, Tabs } from "antd";
 import { X } from "lucide-react";
 import { RequestContent } from "./RequestContent";
+import { useRequestHeaders } from "./useRequestHeaders";
 import { formatResponseTime, RequestSpeed } from "./sessionCells";
 import { FirstResponseTime, RequestReasoning, RequestStatus, ResponseTime, type RequestProps } from "./requestValues";
 import styles from "./requests.module.less";
 
 type Field = [string, ReactNode];
 
-function Section({ title, fields }: { title: string; fields?: Field[] }) {
+function Section({ title, fields, headers }: { title: ReactNode; fields?: Field[]; headers?: boolean }) {
   if (!fields?.length) return null;
   return (
     <details className={styles.section} open>
-      <summary>{title}</summary>
-      <dl>
-        {fields.map(([name, value]) => (
-          <div key={name}>
+      <summary>{title}{headers && <span className={styles.fieldCount}>{fields.length}</span>}</summary>
+      <dl className={headers ? styles.headerFields : undefined}>
+        {fields.map(([name, value], index) => (
+          <div key={`${index}-${name}`}>
             <dt>{name}</dt>
             <dd>{value}</dd>
           </div>
@@ -25,7 +26,32 @@ function Section({ title, fields }: { title: string; fields?: Field[] }) {
   );
 }
 
-function RequestHeaders({ request, t }: RequestProps) {
+function HeaderSections({ sessionId, request, t }: RequestProps & { sessionId: string }) {
+  const { details, failed, retry } = useRequestHeaders(sessionId, request);
+  const legacy = request.http?.headerRevision == null;
+  if (!legacy && !details && !failed) return <div className={styles.headerLoading}><Spin size="small" /></div>;
+  const client = details ?? request.http;
+  const upstream = details?.upstream ?? [];
+  return <>
+    {legacy && <p className={styles.headerNote}>{t("providers.proxy.sessionsHttpLegacyHeaders")}</p>}
+    {failed && <Alert type="warning" showIcon message={t("providers.proxy.sessionsHttpHeadersUnavailable")}
+      action={<Button size="small" onClick={retry}>{t("providers.proxy.sessionsRefresh")}</Button>} />}
+    <Section headers title={t("providers.proxy.sessionsHttpResponseHeaders")} fields={client?.responseHeaders} />
+    <Section headers title={t("providers.proxy.sessionsHttpRequestHeaders")} fields={client?.requestHeaders} />
+    {upstream.map((exchange, index) => {
+      const attempt = upstream.length > 1 ? <span className={styles.attempt}>#{index + 1}</span> : null;
+      return <Fragment key={index}>
+        <Section headers title={<>{t("providers.proxy.sessionsHttpUpstreamResponseHeaders")}{attempt}
+          {exchange.statusCode != null && <span className={styles.attempt}>{exchange.statusCode}</span>}</>}
+          fields={exchange.responseHeaders} />
+        <Section headers title={<>{t("providers.proxy.sessionsHttpUpstreamRequestHeaders")}{attempt}</>}
+          fields={exchange.requestHeaders} />
+      </Fragment>;
+    })}
+  </>;
+}
+
+function RequestHeaders({ sessionId, request, t }: RequestProps & { sessionId: string }) {
   const { http } = request;
   const general: Field[] = [];
   if (http) {
@@ -42,8 +68,7 @@ function RequestHeaders({ request, t }: RequestProps) {
   );
   return <div className={styles.scroll}>
     <Section title={t("providers.proxy.sessionsRequestGeneral")} fields={general} />
-    <Section title={t("providers.proxy.sessionsHttpResponseHeaders")} fields={http?.responseHeaders} />
-    <Section title={t("providers.proxy.sessionsHttpRequestHeaders")} fields={http?.requestHeaders} />
+    <HeaderSections sessionId={sessionId} request={request} t={t} />
   </div>;
 }
 
@@ -81,7 +106,7 @@ export function RequestInspector({ sessionId, request, onClose, t }: RequestProp
       ) }}
       items={[
         { key: "headers", label: t("providers.proxy.sessionsRequestHeaders"),
-          children: <RequestHeaders key={request.id} request={request} t={t} /> },
+          children: <RequestHeaders key={request.id} sessionId={sessionId} request={request} t={t} /> },
         { key: "payload", label: t("providers.proxy.sessionsRequestPayload"), children: content("payload") },
         { key: "preview", label: t("providers.proxy.sessionsRequestPreview"), children: content("preview") },
         { key: "response", label: t("providers.proxy.sessionsRequestResponse"), children: content("response") },

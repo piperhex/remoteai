@@ -105,6 +105,7 @@ import type {
   NetworkProxySettings,
   ProxySession,
   ProxySessionRequest,
+  ProxySessionHeaders,
   ProxySessionLatencySummary,
   Provider,
   ProviderBalance,
@@ -1342,6 +1343,27 @@ export async function loadProxyConversationAttachment(id: string): Promise<strin
   return invoke<string | null>("get_proxy_conversation_attachment", { id });
 }
 
+export async function loadProxySessionHeaders(sessionId: string, requestId: number): Promise<ProxySessionHeaders> {
+  if (!hasLocalBackend) {
+    const responseHeaders: [string, string][] = [
+      ["Content-Type", "text/event-stream; charset=utf-8"], ["Transfer-Encoding", "chunked"],
+    ];
+    const requestHeaders: [string, string][] = [
+      ["Content-Type", "application/json"], ["Accept", "text/event-stream"], ["User-Agent", "Codex Desktop"],
+    ];
+    return {
+      requestHeaders: [["Host", "127.0.0.1"], ...requestHeaders, ["Authorization", "Bearer demo-client"]],
+      responseHeaders: [["Server", "tiny-http (Rust)"], ...responseHeaders],
+      upstream: [{
+        statusCode: 200,
+        requestHeaders: [...requestHeaders, ["Authorization", "Bearer demo-provider"]],
+        responseHeaders: [...responseHeaders, ["X-Request-Id", `demo-${requestId}`], ["Cache-Control", "no-cache"]],
+      }],
+    };
+  }
+  return invoke<ProxySessionHeaders>("get_proxy_session_headers", { sessionId, requestId });
+}
+
 export async function loadProxySessionRequests(
   sessionId: string, view?: "summary" | { request: number },
 ): Promise<ProxySessionRequest[]> {
@@ -1350,6 +1372,7 @@ export async function loadProxySessionRequests(
     const http: ProxySessionRequest["http"] = {
       method: "POST",
       path: "/v1/responses",
+      headerRevision: 1,
       requestHeaders: [["Content-Type", "application/json"], ["Accept", "text/event-stream"]],
       responseHeaders: [["Content-Type", "text/event-stream"]],
     };

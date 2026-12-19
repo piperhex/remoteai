@@ -296,6 +296,11 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
                 app, argument(&args, "sessionId")?, argument(&args, "view")?,
             ),
         )),
+        "get_proxy_session_headers" => serialize(block_on(
+            crate::local_proxy::get_proxy_session_headers(
+                app, argument(&args, "sessionId")?, argument(&args, "requestId")?,
+            ),
+        )),
         "get_proxy_conversation_attachment" => serialize(block_on(
             crate::local_proxy::get_proxy_conversation_attachment(app, argument(&args, "id")?),
         )),

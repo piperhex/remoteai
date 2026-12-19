@@ -6,6 +6,7 @@ enum ProxyHistoryError {
     Lock,
     Version,
     Attachment,
+    HeaderEncryption,
 }
 
 impl std::fmt::Display for ProxyHistoryError {
@@ -124,6 +125,8 @@ impl ProxyHistoryStore {
         &self,
         snapshot: impl FnOnce() -> ProxyHistoryResult<Option<ProxyHistorySnapshot>>,
     ) -> ProxyHistoryResult<()> {
+        // The OS credential store can block on first use. Never access it under a history lock.
+        let header_key = session_http::storage_key();
         // Serialize writers before taking a memory snapshot, so an older callback cannot
         // overwrite newer session totals. Callers must release the session lock first.
         let mut connection = self
@@ -131,7 +134,7 @@ impl ProxyHistoryStore {
             .lock()
             .map_err(|_| ProxyHistoryError::Lock)?;
         if let Some(snapshot) = snapshot()? {
-            write_proxy_history_snapshot(&mut connection, &snapshot)?;
+            write_proxy_history_snapshot(&mut connection, &snapshot, header_key)?;
         }
         Ok(())
     }
@@ -153,7 +156,7 @@ fn initialize_proxy_history_schema(connection: &Connection) -> ProxyHistoryResul
              session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
              request_id INTEGER NOT NULL, content TEXT NOT NULL,
              finished INTEGER NOT NULL, interrupted INTEGER NOT NULL DEFAULT 0,
-             deleted INTEGER NOT NULL DEFAULT 0,
+             deleted INTEGER NOT NULL DEFAULT 0, header_snapshot BLOB,
              PRIMARY KEY(session_id, request_id)
          );
          CREATE TABLE IF NOT EXISTS attachments (
@@ -176,12 +179,21 @@ fn initialize_proxy_history_schema(connection: &Connection) -> ProxyHistoryResul
     if !has_marker {
         connection.execute_batch("ALTER TABLE requests ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0")?;
     }
+    let has_headers: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('requests') WHERE name='header_snapshot')",
+        [],
+        |row| row.get(0),
+    )?;
+    if !has_headers {
+        connection.execute_batch("ALTER TABLE requests ADD COLUMN header_snapshot BLOB")?;
+    }
     Ok(())
 }
 
 fn write_proxy_history_snapshot(
     connection: &mut Connection,
     snapshot: &ProxyHistorySnapshot,
+    header_key: Option<&session_http::Key>,
 ) -> ProxyHistoryResult<()> {
     let transaction = connection.transaction()?;
     let session = &snapshot.session;
@@ -195,7 +207,11 @@ fn write_proxy_history_snapshot(
         ],
     )?;
     if let Some(request) = &snapshot.request {
-        write_proxy_history_request(&transaction, &session.id, request)?;
+        let headers = header_key.zip(request.header_details.as_ref())
+            .map(|(key, details)| session_http::seal(key, &session.id, request.id, details))
+            .transpose()
+            .map_err(|_| ProxyHistoryError::HeaderEncryption)?;
+        write_proxy_history_request(&transaction, &session.id, request, headers)?;
     }
     transaction.execute(
         "DELETE FROM requests WHERE session_id=?1 AND request_id NOT IN
@@ -210,13 +226,16 @@ fn write_proxy_history_request(
     connection: &Connection,
     session_id: &str,
     request: &ProxySessionRequestState,
+    headers: Option<Vec<u8>>,
 ) -> ProxyHistoryResult<()> {
     let written = connection.execute(
-        "INSERT INTO requests(session_id, request_id, content, finished, interrupted) VALUES(?1, ?2, ?3, ?4, ?5)
+        "INSERT INTO requests(session_id, request_id, content, finished, interrupted, header_snapshot)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6)
          ON CONFLICT(session_id, request_id) DO UPDATE SET content=excluded.content,
-         finished=excluded.finished, interrupted=excluded.interrupted WHERE requests.deleted=0",
+         finished=excluded.finished, interrupted=excluded.interrupted, header_snapshot=excluded.header_snapshot
+         WHERE requests.deleted=0",
         params![session_id, request.id, serde_json::to_string(request)?,
-            request.response_time_ms.is_some() || request.interrupted, request.interrupted],
+            request.response_time_ms.is_some() || request.interrupted, request.interrupted, headers],
     )?;
     if written == 0 {
         return Ok(());

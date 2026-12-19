@@ -5,10 +5,10 @@ import { EditorView } from "@codemirror/view";
 import { foldEffect, foldedRanges } from "@codemirror/language";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loadProxySessionRequests, loadProxySessions } from "../../api/backend";
+import { loadProxySessionHeaders, loadProxySessionRequests, loadProxySessions } from "../../api/backend";
 import { uiText } from "../../../../../shared/localization/uiText";
 import { listErrorLogs } from "../../api/errorLogs";
-import type { ProxySession, ProxySessionRequest } from "../../types";
+import type { ProxySession, ProxySessionHeaders, ProxySessionRequest } from "../../types";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DashboardNavigation, type DashboardPage } from "../dashboard/DashboardNavigation";
 
@@ -19,6 +19,7 @@ const SESSION_FLOW_TIMEOUT_MS = 10_000;
 vi.mock("../../api/backend", () => ({
   isDesktopApp: true, hasLocalBackend: true, isHostedWebApp: false,
   loadProxySessions: vi.fn(),
+  loadProxySessionHeaders: vi.fn(),
   loadProxySessionRequests: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
@@ -151,6 +152,99 @@ const request: ProxySessionRequest = {
 function tableHeaders(scope: Element) {
   return [...scope.querySelectorAll("thead th")].map((item) => item.textContent?.replace("providers.proxy.", ""));
 }
+
+it("reads unmasked fields only for the inspected request, including repeated and upstream fields", async () => {
+  const pending = { ...request, http: { ...request.http!, headerRevision: 1 } };
+  const completed = { ...pending, statusCode: 200, http: { ...pending.http, headerRevision: 4 } };
+  const legacy = { ...request, id: 40, responseTimeMs: 10 };
+  const headers: ProxySessionHeaders = {
+    requestHeaders: [["Authorization", "Bearer fixture-client"], ["Cookie", "a=1; b=2"]],
+    responseHeaders: [], upstream: [],
+  };
+  vi.mocked(loadProxySessions).mockResolvedValue([session]);
+  const list = vi.mocked(loadProxySessionRequests).mockResolvedValue([pending, legacy]);
+  const read = vi.mocked(loadProxySessionHeaders).mockResolvedValueOnce(headers).mockResolvedValue({
+    ...headers, responseHeaders: [["Transfer-Encoding", "chunked"]],
+    upstream: [
+      { statusCode: 307, requestHeaders: [["X-Key", "first"]], responseHeaders: [["Location", "/next"]] },
+      { statusCode: 200, requestHeaders: [["X-Key", "second"]],
+        responseHeaders: [["Set-Cookie", "a=one"], ["Set-Cookie", "b=two"], ["X-Data", "<script>test</script>"]] },
+    ],
+  });
+  await act(async () => root.render(<Fixture />));
+  await openProxySessions();
+  await act(async () => button("providers.proxy.sessionsRequestDetails").click());
+  expect(read).not.toHaveBeenCalled();
+  await act(async () => button("#42").click());
+  expect(read).toHaveBeenCalledExactlyOnceWith(session.id, 42);
+  const panel = container.querySelector("aside")!;
+  expect(panel.textContent).toContain("Bearer fixture-client");
+  expect(panel.textContent).toContain("a=1; b=2");
+  await act(async () => vi.advanceTimersByTime(2_000));
+  expect(read).toHaveBeenCalledTimes(1);
+  list.mockResolvedValue([completed, legacy]);
+  await act(async () => vi.advanceTimersByTime(2_000));
+  expect(read).toHaveBeenCalledTimes(2);
+  const cookies = [...panel.querySelectorAll("dt")].filter(item => item.textContent === "Set-Cookie");
+  expect(cookies.map(item => item.nextElementSibling?.textContent)).toEqual(["a=one", "b=two"]);
+  expect(panel.textContent).toContain("chunked");
+  expect(panel.textContent).toContain("providers.proxy.sessionsHttpUpstreamResponseHeaders#2");
+  expect(panel.textContent).toContain("<script>test</script>");
+  expect(panel.querySelector("script")).toBeNull();
+  await act(async () => button("#40").click());
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(panel.textContent).toContain("providers.proxy.sessionsHttpLegacyHeaders");
+  expect(panel.textContent).toContain("application/json");
+  expect(panel.textContent).not.toContain("Bearer fixture-client");
+}, SESSION_FLOW_TIMEOUT_MS);
+
+it("ignores late header reads and retries failed reads without displaying internal errors", async () => {
+  const first = { ...request, http: { ...request.http!, headerRevision: 1 } };
+  const second = { ...first, id: 41 };
+  let release!: (value: ProxySessionHeaders) => void;
+  vi.mocked(loadProxySessions).mockResolvedValue([session]);
+  vi.mocked(loadProxySessionRequests).mockResolvedValue([first, second]);
+  const read = vi.mocked(loadProxySessionHeaders)
+    .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+    .mockRejectedValueOnce(new Error("private failure"))
+    .mockResolvedValueOnce({ requestHeaders: [["Cookie", "selected"]], responseHeaders: [], upstream: [] });
+  await act(async () => root.render(<Fixture />));
+  await openProxySessions();
+  await act(async () => button("providers.proxy.sessionsRequestDetails").click());
+  await act(async () => button("#42").click());
+  await act(async () => button("#41").click());
+  await act(async () => release({ requestHeaders: [["Cookie", "late value"]], responseHeaders: [], upstream: [] }));
+  const panel = container.querySelector("aside")!;
+  expect(panel.textContent).not.toContain("private failure");
+  expect(panel.textContent).toContain("providers.proxy.sessionsHttpHeadersUnavailable");
+  await act(async () => panel.querySelector<HTMLButtonElement>(".ant-alert button")!.click());
+  expect(read).toHaveBeenLastCalledWith(session.id, 41);
+  expect(panel.textContent).not.toContain("late value");
+  expect(panel.textContent).toContain("selected");
+}, SESSION_FLOW_TIMEOUT_MS);
+
+it("coalesces intermediate revisions while a header read is still pending", async () => {
+  const revision = (headerRevision: number) => ({ ...request, http: { ...request.http!, headerRevision } });
+  vi.mocked(loadProxySessions).mockResolvedValue([session]);
+  const list = vi.mocked(loadProxySessionRequests).mockResolvedValue([revision(1)]);
+  let release!: (value: ProxySessionHeaders) => void;
+  const read = vi.mocked(loadProxySessionHeaders)
+    .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
+    .mockResolvedValue({ requestHeaders: [], responseHeaders: [["Server", "latest"]], upstream: [] });
+  await act(async () => root.render(<Fixture />));
+  await openProxySessions();
+  await act(async () => button("providers.proxy.sessionsRequestDetails").click());
+  await act(async () => button("#42").click());
+  for (const update of [2, 3, 4]) {
+    list.mockResolvedValue([revision(update)]);
+    await act(async () => vi.advanceTimersByTime(2_000));
+    expect(read).toHaveBeenCalledTimes(1);
+  }
+  await act(async () => release({ requestHeaders: [["Cookie", "stale"]], responseHeaders: [], upstream: [] }));
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(container.querySelector("aside")!.textContent).toContain("latest");
+  expect(container.querySelector("aside")!.textContent).not.toContain("stale");
+}, SESSION_FLOW_TIMEOUT_MS);
 
 it("keeps the selected request live and restores the user's columns after closing both panes", async () => {
   const key = "codex-switch:proxy-session-hidden-columns";

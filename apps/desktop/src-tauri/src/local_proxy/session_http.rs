@@ -1,13 +1,20 @@
-//! Request history describes the final client-facing exchange, including locally generated errors.
+//! Keep the legacy, non-secret history summary separate from selected-request header details.
+mod capture;
+mod storage;
+mod wire;
+
 use super::{
     header_value, persist_proxy_session, proxy_sessions, ProxySessionRequest,
     ProxySessionRequestGuard, UpstreamPayload,
 };
 use crate::models::ProxySessionHttpInfo;
+pub(super) use capture::{HeaderDetails, RequestScope, Tracker};
+pub(super) use storage::{load, seal, storage_key, Key};
+pub(super) use wire::{record_wire_headers, respond};
 
 type Headers = Vec<(String, String)>;
 
-// Never snapshot arbitrary headers, query parameters, multipart boundaries or authentication data.
+// Bulk reads, including old clients, must never include credentials or multipart boundaries.
 fn media_type(value: &str) -> Option<&'static str> {
     let kind = value.split(';').next()?.trim();
     [
@@ -52,6 +59,7 @@ pub(super) fn request_info(request: &ProxySessionRequest<'_>) -> ProxySessionHtt
         method: request.method.as_str().to_owned(),
         path: super::request_path(request.path).to_owned(),
         client_address: request.remote_address.clone(),
+        header_revision: Some(1),
         request_headers: headers,
         response_headers: Vec::new(),
     }

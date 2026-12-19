@@ -148,6 +148,7 @@ impl ProxySessionRequestState {
             started_at: self.started_at,
             status_code: self.status_code,
             http: self.http.clone(),
+            header_details: None,
             model: self.model.clone(),
             reasoning_effort: self.reasoning_effort.clone(),
             service_tier: self.service_tier,

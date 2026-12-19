@@ -6,20 +6,31 @@ use tiny_http::{Method, Request, Response};
 
 const STREAM_COPY_BUFFER_BYTES: usize = 8192;
 
-pub(super) fn respond<R: Read>(request: Request, response: Response<R>) -> io::Result<()> {
+pub(super) fn respond<R: Read>(
+    request: Request,
+    response: Response<R>,
+    session: Option<&super::ProxySessionRequestGuard>,
+) -> io::Result<()> {
     if *request.method() == Method::Head
         || matches!(response.status_code().0, 100..=199 | 204 | 304)
     {
         // tiny_http may otherwise collect an unknown-length body before suppressing it (e.g. 204).
-        return request.respond(response.with_data(io::empty(), None));
+        return super::session_http::respond(
+            request,
+            response.with_data(io::empty(), None),
+            session,
+        );
     }
     let Some(headers) = chunked_headers(&request, &response)? else {
-        return request.respond(response);
+        return super::session_http::respond(request, response, session);
     };
     let responses = super::is_responses_endpoint(super::request_path(request.url()));
     // Keep tiny_http's writer ownership: dropping it releases the next pipelined response.
     let mut writer = request.into_writer();
     writer.write_all(&headers)?;
+    if let Some(guard) = session {
+        super::session_http::record_wire_headers(guard, &headers);
+    }
     writer.flush()?;
     write_chunks(&mut response.into_reader(), &mut writer, responses)
 }

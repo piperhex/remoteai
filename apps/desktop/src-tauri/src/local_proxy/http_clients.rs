@@ -15,6 +15,8 @@ pub(super) fn upstream(route: ResolvedProxy) -> reqwest::Result<Client> {
             .clone()
             .apply(Client::builder())
             .connect_timeout(UPSTREAM_CONNECT_TIMEOUT)
+            // upstream_transport runs the same streaming gzip layer after observing response fields.
+            .no_gzip()
             .redirect(redirect::Policy::none())
             .pool_idle_timeout(IDLE_TIMEOUT)
             .pool_max_idle_per_host(MAX_IDLE_PER_HOST)

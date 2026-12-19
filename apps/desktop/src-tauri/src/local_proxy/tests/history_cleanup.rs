@@ -51,6 +51,7 @@ fn history_cleanup_clears_only_payloads_hides_sessions_and_survives_restart_and_
     let fixture = HistoryQueueFixture::new();
     cleanup_finished_request(&fixture);
     let store = &fixture.store;
+    assert!(session_http::load(&fixture.id, 1).is_ok());
     let scan = fixture.scan_history().unwrap();
     assert_eq!((scan.visible, scan.hidden, scan.active), (1, 0, 0));
     assert!(scan.bytes > 100_000);
@@ -62,6 +63,12 @@ fn history_cleanup_clears_only_payloads_hides_sessions_and_survives_restart_and_
     assert!(!result.maintenance_failed);
     assert!(result.freed_bytes > 100_000);
     assert!(store.requests(&fixture.id).unwrap().is_empty());
+    assert!(session_http::load(&fixture.id, 1).is_err());
+    let cleared: bool = store.connection.lock().unwrap().query_row(
+        "SELECT header_snapshot IS NULL FROM requests WHERE session_id=?1 AND request_id=1",
+        [&fixture.id], |row| row.get(0),
+    ).unwrap();
+    assert!(cleared);
     for view in [ProxyHistoryView::Summary, ProxyHistoryView::Request(1)] {
         assert!(store
             .read_requests(&fixture.id, false, view)

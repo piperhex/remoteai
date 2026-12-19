@@ -72,21 +72,22 @@ fn begin_proxy_session_request(
     body: &[u8],
     service_tier: Option<ProxyServiceTier>,
 ) -> ProxySessionRequestGuard {
-    start_session_request(ProxySessionRequest {
+    let request = ProxySessionRequest {
         method: &Method::Post,
         path: "/v1/responses",
         headers,
         remote_address,
         body,
         service_tier,
-    })
+    };
+    let id = request.session_id();
+    start_session_request(request, id)
 }
 
-fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionRequestGuard {
+fn start_session_request(request: ProxySessionRequest<'_>, id: String) -> ProxySessionRequestGuard {
     let http = session_http::request_info(&request);
+    let header_details = session_http::HeaderDetails::new(request.headers);
     let ProxySessionRequest { headers, remote_address, body, service_tier, .. } = request;
-    let id = proxy_session_id(headers)
-        .unwrap_or_else(|| unidentified_proxy_session_id(remote_address.as_deref()));
     let client = header_value(headers, "user-agent")
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -135,6 +136,7 @@ fn start_session_request(request: ProxySessionRequest<'_>) -> ProxySessionReques
             started_at: now,
             status_code: None,
             http: Some(http),
+            header_details: Some(Arc::new(header_details)),
             model,
             reasoning_effort,
             service_tier,

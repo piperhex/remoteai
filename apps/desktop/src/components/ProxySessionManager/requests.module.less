@@ -176,6 +176,28 @@
 
 .scroll { container-type: inline-size; }
 
+.fieldCount, .attempt {
+  margin-inline-start: .7em;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.fieldCount {
+  display: inline-block;
+  padding-inline: .5em;
+  border-radius: 1em;
+  color: var(--green-dark);
+  background: var(--green-soft);
+}
+
+.headerFields {
+  user-select: text;
+  dd { white-space: pre-wrap; }
+}
+
+.headerNote, .headerLoading { margin: 0; padding: .8em 12px; color: var(--muted); }
+.headerLoading { text-align: center; }
+
 .section {
   summary {
     padding: .38em 10px;

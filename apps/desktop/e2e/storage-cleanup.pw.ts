@@ -3,12 +3,12 @@ import { setupLounge } from './lounge-support';
 
 async function desktopBackend(page: Page, options: {
   scanError?: string; cleanError?: string; scanDelay?: number; historyError?: string;
-  pendingPartialCleanup?: Promise<void>;
+  pendingPartialCleanup?: Promise<void>; hosted?: boolean;
 } = {}) {
   const calls: { command: string; args: Record<string, unknown> }[] = [];
   let cleaned = false;
   let visible = 3, hidden = 2, generation = 0;
-  await page.exposeFunction('cleanupInvoke', async (command: string, args: Record<string, unknown>) => {
+  const invoke = async (command: string, args: Record<string, unknown>) => {
     calls.push({ command, args });
     if (command === 'scan_proxy_history_cleanup') {
       return { scanId: String(++generation), bytes: 6_800_000_000, visible, hidden, active: 1 };
@@ -40,7 +40,22 @@ async function desktopBackend(page: Page, options: {
       cleaned = true;
       return { freedBytes: 11_500_000_000, removedFiles: 1024, skippedFiles: 1, failedFiles: 0 }; }
     throw new Error(command);
-  });
+  };
+  if (options.hosted) {
+    await page.route('**/e2e/storage-cleanup-harness.html?*', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace(
+        '</head>', '<meta name="codex-switch-runtime" content="hosted"></head>',
+      );
+      return route.fulfill({ response, body });
+    });
+    await page.route('**/__codex_switch__/api/invoke', async route => {
+      const { command, args } = route.request().postDataJSON();
+      return route.fulfill({ json: { ok: true, result: await invoke(command, args) } });
+    });
+    return calls;
+  }
+  await page.exposeFunction('cleanupInvoke', invoke);
   await page.addInitScript(() => Object.assign(window, { __TAURI_INTERNALS__: {
     invoke: (command: string, args: Record<string, unknown>) =>
       (window as unknown as { cleanupInvoke: (command: string, args: Record<string, unknown>) => Promise<unknown> })
@@ -146,6 +161,28 @@ for (const enlarged of [false, true]) test(`web ${enlarged ? 'enlarged narrow da
   await page.screenshot({ path: `../../.codex-tmp/cleanup-web-${enlarged ? '20px-dark-narrow' : '14px-light'}-result.png`, fullPage: true });
 });
 
+for (const mode of ['local', 'remote', 'hosted-web']) for (const enlarged of [false, true]) {
+  const label = mode + (enlarged ? '-dark-large' : '-light');
+  test(label + ' proxy history confirmation includes full headers', async ({ page }, info) => {
+    const calls = await desktopBackend(page, { hosted: mode === 'hosted-web' });
+    await page.setViewportSize(enlarged ? { width: 920, height: 820 } : { width: 1440, height: 900 });
+    await page.addInitScript(
+      value => localStorage.setItem('codex-switch:global-font-size', value), enlarged ? '18' : '14',
+    );
+    await page.goto(`/e2e/storage-cleanup-harness.html?mode=${mode}&proxy${enlarged ? '&dark' : ''}`);
+    await page.getByRole('button', { name: '前往清理' }).click();
+    await page.getByRole('button', { name: '清理代理记录' }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('清除 3 个会话的请求和响应正文以及完整标头');
+    await expect(dialog.getByRole('button', { name: '清除并隐藏' })).toBeInViewport();
+    await expect(dialog.getByRole('checkbox')).not.toBeChecked();
+    await page.screenshot({ path: info.outputPath(label + '-cleanup.png'), animations: 'disabled', caret: 'initial' });
+    await page.keyboard.press('Escape');
+    await expect(dialog).toHaveCount(0);
+    expect(calls.filter(item => item.command === 'clean_proxy_history')).toHaveLength(0);
+  });
+}
+
 test('proxy history is separate from ordinary cleanup and only deletes permanently by explicit choice', async ({ page }) => {
   const calls = await desktopBackend(page);
   await page.goto('/e2e/storage-cleanup-harness.html?mode=local&proxy');
@@ -154,7 +191,7 @@ test('proxy history is separate from ordinary cleanup and only deletes permanent
   const clean = panel.getByRole('button', { name: '清理代理记录' });
   const dialog = page.getByRole('dialog');
   const permanent = dialog.getByRole('checkbox', { name: '完全删除' });
-  const clear = dialog.getByRole('button', { name: '清除正文并隐藏' });
+  const clear = dialog.getByRole('button', { name: '清除并隐藏' });
   const requests = () => calls.filter(item => item.command === 'clean_proxy_history').map(item => item.args);
   await expect(clean).toBeEnabled();
   await page.getByRole('button', { name: '清理所选', exact: true }).click();
@@ -163,7 +200,7 @@ test('proxy history is separate from ordinary cleanup and only deletes permanent
   expect(requests()).toEqual([]);
   await clean.click();
   await expect(permanent).not.toBeChecked();
-  await expect(dialog).toContainText('清除 3 个会话的请求和响应正文');
+  await expect(dialog).toContainText('清除 3 个会话的请求和响应正文以及完整标头');
   await expect(dialog).toContainText('原始聊天和全局 Token 汇总不受影响');
   await permanent.check();
   await expect(dialog).toContainText('永久删除 5 个代理会话');
@@ -218,7 +255,7 @@ test('an uncertain proxy history result never causes a second delete or exposes 
   const panel = page.getByRole('region', { name: '代理会话记录' });
   const action = panel.getByRole('button', { name: '清理代理记录' });
   await action.click();
-  await page.getByRole('dialog').getByRole('button', { name: '清除正文并隐藏' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: '清除并隐藏' }).click();
   await expect(panel.getByRole('alert')).toContainText('暂时无法完成操作');
   await expect(panel).not.toContainText('/private/path');
   await expect(action).toBeDisabled();

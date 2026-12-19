@@ -6,6 +6,7 @@ use reqwest::{header, Method};
 use std::{convert::Infallible, time::Duration};
 use tokio::{sync::watch, time::Instant};
 
+mod headers;
 mod redirect;
 mod response;
 pub(super) use response::Response;
@@ -120,6 +121,7 @@ pub(super) struct Request {
     deadline: Option<Instant>,
     cancellation: Option<watch::Receiver<()>>,
     max_redirects: u32,
+    tracker: Option<super::session_http::Tracker>,
 }
 
 impl Request {
@@ -146,6 +148,7 @@ impl Request {
             body,
             timeouts,
             max_redirects: super::transport_settings::current().max_redirects,
+            tracker: super::session_http::Tracker::current(),
             deadline: super::model_catalog_deadline::current(),
             cancellation,
         })
@@ -222,7 +225,8 @@ impl Request {
         }
         // Keep a sender alive even when Hyper finishes consuming the body. Otherwise a
         // closed watch channel would spin instead of waiting for response headers.
-        let result = wait_for_headers(request, receiver, target.body.len(), self.timeouts).await;
+        let send = headers::send(request, self.tracker.as_ref());
+        let result = wait_for_headers(send, receiver, target.body.len(), self.timeouts).await;
         drop(sender);
         result
     }
@@ -254,12 +258,11 @@ fn upload_body(bytes: Bytes, progress: watch::Sender<Progress>) -> reqwest::Body
 }
 
 async fn wait_for_headers(
-    request: reqwest::RequestBuilder,
+    response: impl std::future::Future<Output = reqwest::Result<reqwest::Response>>,
     mut progress: watch::Receiver<Progress>,
     body_bytes: usize,
     timeouts: Timeouts,
 ) -> Result<reqwest::Response, Error> {
-    let response = request.send();
     tokio::pin!(response);
     loop {
         let current = *progress.borrow_and_update();

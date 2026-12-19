@@ -120,10 +120,9 @@ pub(super) fn begin(request: ProxySessionRequest<'_>) -> Result<ProxySessionRequ
     let _admission = ADMISSION
         .lock()
         .map_err(|_| history_error_message(ProxyHistoryError::Lock))?;
-    let id = proxy_session_id(request.headers)
-        .unwrap_or_else(|| unidentified_proxy_session_id(request.remote_address.as_deref()));
+    let id = request.session_id();
     prepare_eviction(&id).map_err(history_error_message)?;
-    Ok(start_session_request(request))
+    Ok(start_session_request(request, id))
 }
 
 fn prepare_eviction(id: &str) -> ProxyHistoryResult<()> {

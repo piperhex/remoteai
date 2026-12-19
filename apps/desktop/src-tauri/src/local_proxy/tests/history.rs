@@ -32,6 +32,7 @@ fn history_test_request(id: u64) -> ProxySessionRequestState {
         started_at: 100,
         status_code: None,
         http: None,
+        header_details: None,
         model: Some("image-model".to_string()),
         reasoning_effort: None,
         service_tier: Some(ProxyServiceTier::Priority),

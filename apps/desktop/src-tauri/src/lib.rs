@@ -783,6 +783,7 @@ pub fn run() {
             local_proxy::response_header_timeout::set_response_header_timeout,
             local_proxy::list_proxy_sessions,
             local_proxy::list_proxy_session_requests,
+            local_proxy::get_proxy_session_headers,
             local_proxy::get_proxy_conversation_attachment,
             local_proxy::get_recent_proxy_session_latency,
             local_proxy::session_metrics::get_proxy_session_metrics,

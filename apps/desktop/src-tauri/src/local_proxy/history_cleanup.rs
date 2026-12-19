@@ -187,7 +187,7 @@ fn clean_session(
         tx.execute("DELETE FROM sessions WHERE id=?1", [&target.id])?;
     } else {
         tx.execute(
-            "UPDATE requests SET deleted=1,
+            "UPDATE requests SET deleted=1, header_snapshot=NULL,
                content=json_set(content,'$.conversation',NULL,'$.response',NULL)
              WHERE session_id=?1 AND deleted=0",
             [&target.id],
@@ -213,7 +213,11 @@ fn clean_session(
     } else if let Some(session) = sessions.get_mut(&target.id) {
         session.deleted_through = target.count;
         for request in &mut session.requests {
-            discarded.push((request.conversation.take(), request.response.take()));
+            discarded.push((
+                request.conversation.take(),
+                request.response.take(),
+                request.header_details.take(),
+            ));
         }
         None
     } else {

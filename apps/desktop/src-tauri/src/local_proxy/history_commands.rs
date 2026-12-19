@@ -1,5 +1,5 @@
-/// Older callers omit the view and still receive full requests. Polling callers
-/// only need the table fields, headers and timing until a body tab is opened.
+/// Older callers omit the view and still receive full bodies. Credential-bearing
+/// headers are available exclusively through the single-request detail command.
 #[derive(Clone, Copy, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ProxyHistoryView {
@@ -7,6 +7,20 @@ pub(crate) enum ProxyHistoryView {
     Full,
     Summary,
     Request(u64),
+}
+
+#[tauri::command]
+pub(crate) async fn get_proxy_session_headers<R: Runtime + 'static>(
+    app: tauri::AppHandle<R>,
+    session_id: String,
+    request_id: u64,
+) -> Result<session_http::HeaderDetails, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        ensure_proxy_history(&app)?;
+        session_http::load(&session_id, request_id).map_err(|error| error.to_string())
+    })
+    .await
+    .map_err(|_| "proxy.headerDetailsUnavailable".to_owned())?
 }
 
 impl ProxyHistoryView {

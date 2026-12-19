@@ -401,6 +401,7 @@ fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, ori
             return;
         }
     };
+    let _header_scope = session_http::RequestScope::enter(session.as_ref());
     let result = handle_proxy_request(
         &app,
         &method,
@@ -410,6 +411,7 @@ fn serve_request<R: Runtime>(app: tauri::AppHandle<R>, mut request: Request, ori
         session.as_ref().map(ProxySessionRequestGuard::session_id),
         session.as_ref().map(ProxySessionRequestGuard::request_id),
     );
+    drop(_header_scope);
     let payload = match result {
         Ok(payload) => payload,
         Err(error) => {

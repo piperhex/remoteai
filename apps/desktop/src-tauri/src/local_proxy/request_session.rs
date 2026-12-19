@@ -20,18 +20,20 @@ fn begin_tracked_proxy_session(
     if !tracks_proxy_session(request.method, request.path, request.body) {
         return Ok(None);
     }
-    let mut headers = std::borrow::Cow::Borrowed(request.headers);
-    if is_anthropic_messages_endpoint(request.path) && proxy_session_id(request.headers).is_none() {
-        headers.to_mut().push((
-            "session-id".to_string(),
-            anthropic_request_session_id(request.headers, request.body),
-        ));
+    history_persistence::begin(request).map(Some)
+}
+
+impl ProxySessionRequest<'_> {
+    // Generated grouping IDs are not headers received from the client.
+    fn session_id(&self) -> String {
+        proxy_session_id(self.headers).unwrap_or_else(|| {
+            if is_anthropic_messages_endpoint(self.path) {
+                anthropic_request_session_id(self.headers, self.body)
+            } else {
+                unidentified_proxy_session_id(self.remote_address.as_deref())
+            }
+        })
     }
-    history_persistence::begin(ProxySessionRequest {
-        headers: &headers,
-        ..request
-    })
-    .map(Some)
 }
 
 const MAX_ANTHROPIC_SESSION_IDENTITY_BYTES: usize = 4_096;
