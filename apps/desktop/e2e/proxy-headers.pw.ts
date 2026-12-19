@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
-import { cloudStorage, enterDiscovery, preferences, startDesktop } from './mind-map-support';
+import { preferences } from './mind-map-support';
+import { openDiagnostics, type Host } from './proxy-session-support';
 import type { ProxySessionHeaders } from '../src/types';
 
 test.use({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
@@ -47,8 +48,6 @@ const redirected: ProxySessionHeaders = {
   ],
 };
 
-type Host = 'local' | 'remote' | 'hosted-web';
-
 async function fixture(page: Page, host: Host) {
   let polls = 0;
   let reads = 0;
@@ -79,21 +78,7 @@ async function fixture(page: Page, host: Host) {
       return received ? details : { requestHeaders: clientFields, responseHeaders: [], upstream: [] };
     }
   }
-  if (host === 'hosted-web') {
-    await page.route('**/__codex_switch__/api/invoke', async route => {
-      const { command, args } = route.request().postDataJSON();
-      try {
-        return route.fulfill({ json: { ok: true, result: invoke(command, args) } });
-      } catch (error) {
-        return route.fulfill({ json: { ok: false, error: String(error) } });
-      }
-    });
-    await page.goto('/e2e/error-diagnostics-harness.html?logs');
-  } else {
-    await startDesktop(page, { ...cloudStorage(), accountHost: invoke }, () => ({}));
-    await enterDiscovery(page, host);
-    await page.getByRole('group', { name: '日志诊断' }).getByRole('button', { name: '日志诊断', exact: true }).click();
-  }
+  await openDiagnostics(page, host, invoke);
   return { polls: () => polls, reads: () => reads, receive: () => { received = true; } };
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Alert, Button, Empty, Spin, Tooltip, theme } from "antd";
 import { Network, RefreshCw, X } from "lucide-react";
 import type { Translate } from "../../i18n";
@@ -22,14 +22,10 @@ export function RequestPanel({ session, onClose, t }: Props) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = requestDetails.find(({ id }) => id === selectedId);
   const inspecting = !!selected;
-  const panel = useRef<HTMLElement>(null);
   const title = t("providers.proxy.sessionsRequestDetailsTitle", {
     conversation: session.title || shortSessionId(session.id),
   });
-  const closeRequest = useCallback(() => {
-    setSelectedId(null);
-    panel.current?.querySelector<HTMLButtonElement>('button[aria-current="true"]')?.focus({ preventScroll: true });
-  }, []);
+  const closeRequest = useCallback(() => setSelectedId(null), []);
 
   useEffect(() => {
     const handleEscape = (event: KeyboardEvent) => {
@@ -42,7 +38,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
   }, [inspecting, closeRequest, onClose]);
 
   return (
-    <aside className={styles.panel} ref={panel} aria-label={title} style={{
+    <aside className={styles.panel} aria-label={title} style={{
       fontSize: token.fontSize,
       "--request-bg": token.colorBgContainer,
       "--request-success": token.colorSuccess,

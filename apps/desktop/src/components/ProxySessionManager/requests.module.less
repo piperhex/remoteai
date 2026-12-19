@@ -69,9 +69,14 @@
   flex: 1;
 }
 
-.list { scroll-padding-block-start: var(--row-height); }
+.list {
+  scroll-padding-block-start: var(--row-height);
+  overflow-anchor: none;
+}
 
 .requests {
+  --model-width: 18em;
+  @supports (width: 1cqi) { --model-width: clamp(10em, 18cqi, 18em); }
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
@@ -95,10 +100,29 @@
   th:first-child, td:first-child { position: sticky; left: 0; }
   th:first-child { z-index: 3; }
   td:first-child { z-index: 1; }
+  // Keep columns steady when wide values move outside the mounted range.
+  th:first-child:not(:only-child) { min-width: 6.5em; }
+  th:nth-child(2) { min-width: 7em; }
+  th:nth-child(3) { min-width: 5.5em; }
+  th:nth-child(6) { min-width: 6.5em; }
+  th:nth-child(7), th:nth-child(8) { min-width: 9.5em; }
+  th[data-reserve]::after {
+    content: attr(data-reserve);
+    display: block;
+    height: 0;
+    max-width: var(--model-width);
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: normal;
+  }
+  // Reserve the height of unmounted requests without adding accessible rows.
+  tbody::before, tbody::after { content: ""; display: table-row; }
+  tbody::before { height: var(--before); }
+  tbody::after { height: var(--after); }
   tbody tr {
     cursor: pointer;
     // Sticky request cells must stay opaque when the remaining columns scroll beneath them.
-    &:nth-child(even) { --row-bg: color-mix(in srgb, var(--ink) 3%, var(--request-bg)); }
+    &[data-striped="true"] { --row-bg: color-mix(in srgb, var(--ink) 3%, var(--request-bg)); }
     &:hover { --row-bg: var(--green-soft); }
     &[data-active="true"] {
       --row-bg: var(--green-selection);
@@ -123,7 +147,7 @@
   &:focus-visible { outline: 2px solid var(--green); outline-offset: -2px; }
 }
 
-.model { display: block; max-width: 18em; overflow: hidden; text-overflow: ellipsis; }
+.model { display: block; max-width: var(--model-width); overflow: hidden; text-overflow: ellipsis; }
 .number { text-align: right; }
 .muted { color: var(--muted); }
 .pending { color: var(--green-dark); }
