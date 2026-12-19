@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ChatLink } from '../../../../shared/remote-chat/link';
+import { ConnectionAttempts } from '../../../../shared/remote-chat/connectionAttempts';
 import { keyPair } from '../../../../shared/remote-chat/cipher';
 import { CONNECTION_ERRORS } from '../../../../shared/remote-chat/connectionErrors';
 import { DIRECT_TIMEOUT_MS, RELAY_START_GRACE_MS, type PeerOptions } from '../../../../shared/remote-chat/protocol';
@@ -20,7 +21,8 @@ function harness(open = true) {
   const error = vi.fn();
   const mode = vi.fn();
   const closePeer = vi.fn();
-  const link = new ChatLink({ sessionId: 'legacy', transportVersion: 1, desktop: false,
+  const attempts = new ConnectionAttempts();
+  const link = new ChatLink({ attempts, sessionId: 'legacy', transportVersion: 1, desktop: false,
     secret: keys.secret, publicKey: remote.publicKey, iceServers: [], signal,
     relayBuffered: () => 0, message: vi.fn(), mode, error,
     createPeer: options => {
@@ -29,7 +31,7 @@ function harness(open = true) {
     } });
   links.push(link);
   peer.channel(channel);
-  return { link, peer, channel, signal, error, mode, closePeer, channelClosed: () => channelClosed() };
+  return { link, peer, channel, signal, error, mode, closePeer, attempts, channelClosed: () => channelClosed() };
 }
 
 it.each(['channel', 'candidate'] as const)('handles a socket failure during a late %s callback', trigger => {
@@ -51,6 +53,7 @@ it('handles a failed relay request from the direct discovery timer', async () =>
   const test = harness(false);
   test.signal.mockImplementation(() => { throw new Error('Disconnected'); });
   await vi.advanceTimersByTimeAsync(DIRECT_TIMEOUT_MS + RELAY_START_GRACE_MS);
+  expect(test.attempts.snapshot().map(row => row.kind)).toEqual(['requesting', 'timeout', 'connecting']);
   expect(test.mode).toHaveBeenLastCalledWith('offline');
   expect(test.error).toHaveBeenCalledExactlyOnceWith(CONNECTION_ERRORS.network);
   expect(vi.getTimerCount()).toBe(0);

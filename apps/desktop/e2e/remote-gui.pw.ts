@@ -18,6 +18,7 @@ import { checkRemoteAccountPrompt } from './gui-account-prompt-check';
 import { checkRemoteBrowserRetention } from './remote-browser-retention-checks';
 import { checkRemoteMindMap } from './mind-map-remote-checks';
 import { checkPortList, portCapture } from './port-manager-checks';
+import { checkComposer, checkConnectionAttempts } from './connection-attempt-checks';
 
 declare global { interface Window { desktopTest: typeof desktopTest } }
 
@@ -118,6 +119,23 @@ async function chooseHost(page: Page, name: string) {
   await page.getByRole('button', { name: /^切换主机：/ }).click();
   await page.getByRole('menu', { name: '主机列表' }).getByRole('menuitemradio', { name: new RegExp(name) }).click();
   await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
+}
+
+for (const dark of [false, true]) for (const font of [14, 20]) {
+  const theme = dark ? 'dark' : 'light';
+  test(`connection attempts from local to remote ${theme} ${font}`, async ({ context, page }, info) => {
+    test.slow();
+    const host = await context.newPage();
+    const query = '&transportVersion=2&socket=' + encodeURIComponent(endpoint);
+    await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one' + query);
+    await expect(host.locator('#status')).toHaveText('registered');
+    await page.setViewportSize(font === 14 ? { width: 1360, height: 900 } : { width: 920, height: 740 });
+    await page.goto(`/e2e/remote-gui-harness.html?settings&font=${font}${dark ? '&dark' : ''}${query}`);
+    await expect(page.getByRole('button', { name: /^切换主机：/ })).toBeVisible();
+    await checkComposer(page.getByRole('textbox', { name: '本机草稿' }), info, 'local');
+    await chooseHost(page, 'Office PC');
+    await checkConnectionAttempts(page, info);
+  });
 }
 
 for (const dark of [false, true]) {

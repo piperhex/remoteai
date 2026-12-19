@@ -39,6 +39,7 @@ const relayIssue = vi.fn();
 const upload = vi.fn();
 const renewAuthorization = vi.fn(async (): Promise<void> => undefined);
 const credentials = { baseUrl: 'https://test', accessToken: 'token' };
+const authorize = vi.fn(async () => credentials);
 beforeEach(async () => {
   vi.useFakeTimers(); vi.setSystemTime(100_000); vi.clearAllMocks();
   renewAuthorization.mockReset().mockResolvedValue(undefined);
@@ -47,7 +48,7 @@ beforeEach(async () => {
   vi.stubGlobal('WebSocket', Socket);
   connection = new ChatConnection({ deviceId: 'pc', retryRandom: () => 1, mode, ready, error, relayIssue,
     upload, event: vi.fn(), renewAuthorization,
-    authorize: async () => credentials,
+    authorize,
     randomBytes: (size) => new Uint8Array(size).fill(1),
     createPeer: () => { throw new Error('unused'); },
   });
@@ -65,10 +66,24 @@ it('applies the initial authenticated lease to the created transport', () => {
   expect(state.renew).toHaveBeenCalledWith(Date.now() + 120_000);
 });
 
+it('does not attribute a failed login to the relay address from the previous connection', async () => {
+  Socket.instances[0].onclose?.({ code: 1006 });
+  const attempts = connection.attempts?.snapshot();
+  authorize.mockRejectedValueOnce({ status: 503 });
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(Socket.instances).toHaveLength(1);
+  expect(connection.attempts?.snapshot()).toBe(attempts);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(Socket.instances).toHaveLength(2);
+  expect(connection.attempts?.snapshot()[0]).toMatchObject({ path: 'relay', kind: 'retry' });
+});
+
 it.each(['unavailable', 'quota'])('reports relay %s separately from chat failures and clears it on recovery', async reason => {
   Socket.instances[0].receive({ type: 'relay-quota', reason });
   await vi.advanceTimersByTimeAsync(0);
   expect(relayIssue).toHaveBeenLastCalledWith(reason);
+  expect(connection.attempts?.snapshot()[0]).toMatchObject({ path: 'relay', kind: reason,
+    addresses: [{ label: 'server', value: 'wss://test:443' }] });
   expect(error).not.toHaveBeenCalled();
   expect(ready).toHaveBeenCalledOnce();
   Socket.instances[0].receive({ type: 'relay-usage', usage: {
@@ -76,6 +91,7 @@ it.each(['unavailable', 'quota'])('reports relay %s separately from chat failure
   } });
   await vi.advanceTimersByTimeAsync(0);
   expect(relayIssue).toHaveBeenLastCalledWith(null);
+  expect(connection.attempts?.snapshot()[0].kind).toBe('retry');
   expect(error).not.toHaveBeenCalled();
 });
 
@@ -100,6 +116,7 @@ it('skips socket backoff on foreground return without reinitializing chat or ove
   await vi.advanceTimersByTimeAsync(0);
   expect(Socket.instances).toHaveLength(2);
   const resumed = Socket.instances[1];
+  expect(connection.attempts?.snapshot().slice(0, 2).map(row => row.kind)).toEqual(['retry', 'failed']);
   resumed.onopen?.();
   expect(JSON.parse(resumed.send.mock.calls[0][0])).toMatchObject({ resume: { sessionId: 'session' } });
   resumed.receive({ type: 'resumed', sessionId: 'session', expiresAt: Date.now() + 120_000 });

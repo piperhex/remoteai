@@ -80,6 +80,29 @@ afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
+it('shares the live log within a session and isolates it by account, computer and session lifetime', async () => {
+  const first = start().client;
+  const link = await pair();
+  link.mode('relay');
+  const second = start().client;
+  expect(second.attempts).toBe(first.attempts);
+  expect(second.attempts?.snapshot()[0].kind).toBe('connected');
+  const otherDevice = start({ deviceId: 'other' }).client;
+  const otherAccount = start({ reuse: { ...reuse, account: 'other' } }).client;
+  await tick();
+  for (const other of [otherDevice, otherAccount]) {
+    expect(other.attempts).not.toBe(first.attempts);
+    expect(other.attempts?.snapshot().map(row => row.kind)).toEqual(['opening']);
+  }
+  first.stop();
+  expect(first.attempts).toBeUndefined();
+  expect(second.attempts?.snapshot()[0].kind).toBe('connected');
+  second.stop();
+  first.start();
+  await tick();
+  expect(first.attempts?.snapshot().map(row => row.kind)).toEqual(['opening']);
+});
+
 it('coalesces simultaneous chat and mapping, retains the shared link until the last user leaves', async () => {
   const mapping = createMappingConnection(connect);
   mapping.start(); mapping.start();

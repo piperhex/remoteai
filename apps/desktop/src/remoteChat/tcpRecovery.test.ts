@@ -8,15 +8,15 @@ afterEach(() => vi.useRealTimers());
 const random = (length: number) => new Uint8Array(length).fill(8);
 
 function harness(connect: TcpNetwork['connect'] = async () => { throw new Error('unreachable'); }) {
-  const signal = vi.fn(), channel = vi.fn(), exhausted = vi.fn();
+  const signal = vi.fn(), channel = vi.fn(), exhausted = vi.fn(), addressAttempt = vi.fn();
   const network: TcpNetwork = {
     listen: vi.fn(async ipv6 => ({ port: ipv6 ? 45001 : 45000, close: vi.fn() })),
     connect: vi.fn(connect), close: vi.fn(),
     localAddresses: async () => ['192.168.1.7', '2001:db8::7'],
   };
   const peer = new TcpPeer({ config: { servers: [{ host: 'stun.example', port: 3478 }] },
-    sessionId: 'test', desktop: false, random, signal, channel, exhausted }, network);
-  return { peer, network, signal, channel, exhausted };
+    sessionId: 'test', desktop: false, random, signal, channel, exhausted, addressAttempt }, network);
+  return { peer, network, signal, channel, exhausted, addressAttempt };
 }
 
 it('tries DNS discovery with both families and advertises LAN addresses even when all STUN calls fail', async () => {
@@ -39,6 +39,10 @@ it('retries transient peer failures with a bounded budget and cancels timers on 
   test.peer.accept({ kind: 'tcp', publicKey: '11'.repeat(32), addresses: [{ host: '192.168.1.8', port: 45000 }] });
   await vi.advanceTimersByTimeAsync(5000);
   expect(vi.mocked(test.network.connect).mock.calls.filter(([address]) => address.host === '192.168.1.8')).toHaveLength(5);
+  const address = { host: '192.168.1.8', port: 45000, protocol: 'tcp' };
+  expect(test.addressAttempt.mock.calls).toEqual([1, 2, 3, 4, 5].flatMap(attempt => [
+    [{ kind: 'dial', address, attempt }], [{ kind: 'dialFailed', address, attempt }],
+  ]));
   test.peer.close(); await vi.advanceTimersByTimeAsync(20_000);
   expect(test.exhausted).not.toHaveBeenCalled(); expect(vi.getTimerCount()).toBe(0);
 });

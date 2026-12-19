@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { HotPeer } from '../../../../shared/remote-chat/hotPeer';
+import { ConnectionAttempts } from '../../../../shared/remote-chat/connectionAttempts';
 import type { Channel, PeerOptions } from '../../../../shared/remote-chat/protocol';
 import { DEFAULT_CHAT_POLICY, setChatPolicy } from '../../../../shared/remote-chat/policy';
 
@@ -10,16 +11,37 @@ beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(start); });
 afterEach(() => { setChatPolicy(DEFAULT_CHAT_POLICY); vi.useRealTimers(); });
 const at = (elapsed: number) => vi.setSystemTime(start + elapsed);
 
-function harness(desktop = false) {
+function harness(desktop = false, attempts?: ConnectionAttempts) {
   const createPeer = vi.fn((options: PeerOptions) => ({ options,
     offer: vi.fn(async (): Promise<void> => undefined),
     accept: vi.fn(async (): Promise<void> => undefined), close: vi.fn() }));
-  const options = { desktop, iceServers: [], createPeer,
+  const options = { desktop, iceServers: [], createPeer, attempts,
     signal: vi.fn(), channel: vi.fn(), disconnected: vi.fn() };
   const peer = new HotPeer(options);
   const current = () => createPeer.mock.results.at(-1)!.value;
   return { peer, current, ...options };
 }
+
+it('logs timeout and retry without diagnostics and rejects addresses from retired peers', () => {
+  const attempts = new ConnectionAttempts();
+  const { peer, current } = harness(false, attempts);
+  const original = current().options;
+  const candidate = { kind: 'found', side: 'remote',
+    address: { host: '203.0.113.7', port: 31000, protocol: 'udp' } } as const;
+  original.addressAttempt?.(candidate);
+  at(45_000);
+  peer.recover(false, true);
+  original.addressAttempt?.(candidate);
+  current().options.stateChanged?.('failed');
+  peer.close();
+  current().options.addressAttempt?.(candidate);
+  expect(attempts.snapshot()).toMatchObject([
+    { kind: 'negotiationFailed', addresses: [] },
+    { kind: 'retry', addresses: [] },
+    { kind: 'timeout', addresses: [{ label: 'remoteCandidate', value: '203.0.113.7:31000 · UDP' }] },
+    { kind: 'found' }, { kind: 'connecting' },
+  ]);
+});
 
 it('keeps a slow negotiation alive past the old ten-second restart deadline', async () => {
   const { peer, current, createPeer } = harness();

@@ -76,6 +76,21 @@ function pair(stall?: 'host' | 'client' | 'verification') {
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(100_000); vi.clearAllMocks(); });
 afterEach(() => { vi.useRealTimers(); });
 
+it('logs the initial relay response once without requiring diagnostics or recording routine heartbeats', async () => {
+  const f = pair();
+  try {
+    await tick(12_000);
+    const rows = f.chat.attempts!.snapshot();
+    expect(rows.filter(row => row.path === 'relay')).toMatchObject([
+      { kind: 'connected' },
+      { kind: 'available', addresses: [{ label: 'server', value: 'wss://example.test:443' }] },
+      { kind: 'opening' },
+    ]);
+    expect(rows.find(row => row.path === 'direct')?.kind).toBe('connecting');
+    expect(JSON.stringify(rows)).not.toContain('fixture');
+  } finally { f.close(); }
+});
+
 it('can complete the first encrypted RPC without waiting for a timer on either endpoint', async () => {
   const f = pair();
   try {

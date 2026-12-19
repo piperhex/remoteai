@@ -121,6 +121,7 @@ async function invoke(command: string, args: NativeArgs) {
     sockets.set(args.request.clientId, socket);
     let sequence = 0;
     socket.onopen = () => socket.send(JSON.stringify({ type: 'authenticate', role: 'mobile',
+      transportVersion: Number(parameters.get('transportVersion') ?? 1),
       deviceId: args.request.deviceId, publicKey: args.request.publicKey }));
     socket.onmessage = event => args.events.onmessage({ sequence: ++sequence,
       events: [{ type: 'message', data: String(event.data) }] });

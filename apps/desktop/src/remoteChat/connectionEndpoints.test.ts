@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { selectedIcePair } from '../../../../shared/remote-chat/rtcDiagnostics';
+import { observeIceAttempts, selectedIcePair } from '../../../../shared/remote-chat/rtcDiagnostics';
 import { RtcObserver } from '../../../../shared/remote-chat/rtcObserver';
+import { ConnectionAttempts } from '../../../../shared/remote-chat/connectionAttempts';
 import { connectionEndpoint, type ConnectionEndpoints } from '../../../../shared/remote-chat/connectionEndpoints';
 import { ChatLink } from '../../../../shared/remote-chat/link';
 import { MultipathChannel } from '../../../../shared/remote-chat/multipathChannel';
@@ -36,6 +37,25 @@ it('reads only the selected pair, supports legacy ip fields, and keeps addresses
   expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/192\.168|2001:db8|203\.0\.113/);
 });
 
+it('records visible ICE checks and failures once per transition without sending addresses to diagnostics', () => {
+  const stats = report(), record = vi.fn(), diagnostic = vi.fn();
+  const observe = observeIceAttempts(record);
+  const sample = () => selectedIcePair(stats as RTCStatsReport, diagnostic, observe);
+  stats.get('pair')!.state = 'in-progress';
+  sample(); sample();
+  stats.get('pair')!.state = 'failed';
+  sample(); sample();
+  stats.get('pair')!.state = 'in-progress';
+  stats.get('remote')!.candidateType = 'relay';
+  sample();
+  stats.get('remote')!.candidateType = 'host';
+  stats.get('remote')!.ip = 'hidden.local';
+  stats.get('local')!.address = '0.0.0.0';
+  sample();
+  expect(record.mock.calls).toEqual([[{ kind: 'checking', endpoints }], [{ kind: 'unreachable', endpoints }]]);
+  expect(JSON.stringify(diagnostic.mock.calls)).not.toMatch(/192\.168|2001:db8|203\.0\.113/);
+});
+
 it('does not substitute candidates for hidden addresses or expose TURN as a P2P endpoint', () => {
   const stats = report();
   stats.get('local')!.address = 'hidden.local';
@@ -44,6 +64,50 @@ it('does not substitute candidates for hidden addresses or expose TURN as a P2P 
   expect(selectedIcePair(stats as RTCStatsReport)).toBeUndefined();
   stats.get('transport')!.selectedCandidatePairId = 'missing';
   expect(selectedIcePair(stats as RTCStatsReport)).toBeUndefined();
+});
+
+it('reads selected browser names only for the log when the IPs in stats are hidden', async () => {
+  const stats = report(), attempts = new ConnectionAttempts();
+  stats.get('remote')!.ip = '';
+  stats.get('local')!.address = '';
+  const local = { type: 'host', address: 'bc2074ac-c43a-411e-9d74-3dbbd4e3c542.local', port: 50123, protocol: 'udp' };
+  const remote = { ...local, address: '206fdda1-a1cd-448e-8d94-b5ce1f53d2c7.local' };
+  const iceTransport = { getSelectedCandidatePair: () => ({ local, remote }) };
+  const pc = { connectionState: 'connected', addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    getStats: vi.fn(async () => stats), sctp: { transport: { iceTransport } } };
+  const observer = new RtcObserver(pc as unknown as RTCPeerConnection, undefined, attempts.addressAttempt);
+  try {
+    expect(observer.connectionEndpoints?.localMdns?.host).toBe(local.address);
+    await observer.snapshot();
+    expect(observer.connectionEndpoints?.local).toBeUndefined();
+    expect(observer.connectionEndpoints?.remote).toBeUndefined();
+    attempts.mode('direct', observer.connectionEndpoints);
+    expect(attempts.snapshot()[0].addresses).toEqual([
+      { label: 'local', value: local.address + ':50123 · UDP' },
+      { label: 'remote', value: remote.address + ':50123 · UDP' },
+    ]);
+    remote.type = 'relay';
+    await observer.snapshot();
+    expect(observer.connectionEndpoints?.remoteMdns).toBeUndefined();
+  } finally { observer.close(); }
+});
+
+it('coalesces channel opens during gathering into one fresh non-overlapping stats sample', async () => {
+  const getStats = vi.fn(async () => report() as RTCStatsReport);
+  let finish!: (value: RTCStatsReport) => void;
+  getStats.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  const pc = { connectionState: 'connected', addEventListener: vi.fn(), removeEventListener: vi.fn(), getStats };
+  const observer = new RtcObserver(pc as unknown as RTCPeerConnection, undefined, vi.fn());
+  try {
+    const gathering = observer.snapshot();
+    observer.channelOpened();
+    observer.channelOpened();
+    expect(getStats).toHaveBeenCalledOnce();
+    finish(new Map() as RTCStatsReport);
+    await gathering;
+    expect(getStats).toHaveBeenCalledTimes(2);
+    expect(observer.connectionEndpoints).toEqual(endpoints);
+  } finally { observer.close(); }
 });
 
 it('follows ICE pair changes while connected and clears stats after disconnection or close', async () => {
