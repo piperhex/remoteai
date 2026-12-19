@@ -1,7 +1,5 @@
 //! Detached tab chrome is a same-origin blank popup. All application IPC stays in its opener.
-use tauri::{
-    webview::NewWindowResponse, AppHandle, Manager, Webview, WebviewUrl, WebviewWindowBuilder,
-};
+use tauri::{webview::NewWindowResponse, AppHandle, Manager, Webview, WebviewWindowBuilder};
 use uuid::Uuid;
 
 pub(super) const PREFIX: &str = "browser-tabs-";
@@ -10,41 +8,56 @@ pub(super) fn label(id: Option<Uuid>) -> String {
     id.map_or_else(|| "main".into(), |id| format!("{PREFIX}{id}"))
 }
 
+fn window_ticket(url: &str) -> Option<(&'static str, Uuid)> {
+    let name = url.strip_prefix("about:blank#");
+    // WebKit on macOS 13 encodes the fragment separator in the native opening request.
+    #[cfg(target_os = "macos")]
+    let name = name.or_else(|| {
+        url.strip_prefix("about:blank%23")
+            .filter(|s| s.starts_with(PREFIX))
+    });
+    let name = name?;
+    [PREFIX, "remote-display-"]
+        .into_iter()
+        .find_map(|prefix| Some((prefix, Uuid::parse_str(name.strip_prefix(prefix)?).ok()?)))
+}
+
 pub(crate) fn with_tab_windows<'a>(
     app: &AppHandle,
     builder: WebviewWindowBuilder<'a, tauri::Wry, AppHandle>,
 ) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let app = app.clone();
     builder.on_new_window(move |url, features| {
-        let ticket = url.as_str();
-        let Some((prefix, id)) = [PREFIX, "remote-display-"].into_iter().find_map(|prefix| {
-            let id = ticket.strip_prefix("about:blank#")?.strip_prefix(prefix)?;
-            Some((prefix, Uuid::parse_str(id).ok()?))
-        }) else {
+        let Some((prefix, id)) = window_ticket(url.as_str()) else {
             return NewWindowResponse::Deny;
         };
         let display = prefix == "remote-display-";
         let label = format!("{prefix}{id}");
-        let popup =
-            crate::webview_windows::builder(&app, &label, WebviewUrl::External(url.clone()))
-                .window_features(features)
-                // Keep the opener's pressed pointer captured until the tab is dropped.
-                .focused(display)
-                .decorations(display)
-                .shadow(display)
-                .resizable(true)
-                .maximizable(true)
-                .disable_tauri_bridge()
-                .on_navigation(move |next| next.as_str() == "about:blank" || next == &url)
-                .on_new_window(|_, _| NewWindowResponse::Deny)
-                .title("Remote AI")
-                .min_inner_size(440., 300.)
-                .on_document_title_changed(|window, title| {
-                    if let Err(error) = window.set_title(&title) {
-                        eprintln!("Browser window title unavailable: {error}");
-                    }
-                })
-                .build();
+        #[cfg(not(target_os = "macos"))]
+        let initial = tauri::WebviewUrl::External(url.clone());
+        #[cfg(target_os = "macos")]
+        let Some(initial) = super::overlays::initial_window_url(&features, &url, display) else {
+            return NewWindowResponse::Deny;
+        };
+        let popup = crate::webview_windows::builder(&app, &label, initial)
+            .window_features(features)
+            // Keep the opener's pressed pointer captured until the tab is dropped.
+            .focused(display)
+            .decorations(display)
+            .shadow(display)
+            .resizable(true)
+            .maximizable(true)
+            .disable_tauri_bridge()
+            .on_navigation(move |next| next.as_str() == "about:blank" || next == &url)
+            .on_new_window(|_, _| NewWindowResponse::Deny)
+            .title("Remote AI")
+            .min_inner_size(440., 300.)
+            .on_document_title_changed(|window, title| {
+                if let Err(error) = window.set_title(&title) {
+                    eprintln!("Browser window title unavailable: {error}");
+                }
+            })
+            .build();
         match popup {
             Ok(window) => {
                 #[cfg(windows)]
@@ -155,8 +168,13 @@ pub(super) fn move_to(view: &Webview, target: &tauri::Window) -> super::Result<(
     #[cfg(windows)]
     return super::inspector::windows::move_tab(view, target);
     #[cfg(not(windows))]
-    view.reparent(target)
-        .map_err(|_| super::BrowserError::Unavailable)
+    {
+        view.reparent(target)
+            .map_err(|_| super::BrowserError::Unavailable)?;
+        #[cfg(target_os = "macos")]
+        super::overlays::page_attached(view)?;
+        Ok(())
+    }
 }
 
 /// Move the live page before releasing its old window, including when it contains the last tab.
@@ -181,4 +199,33 @@ pub(crate) async fn browser_move_tab(
     .await
     .map_err(|_| super::BrowserError::Unavailable.to_string())?
     .map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_registered_blank_window_tickets_can_open() {
+        let id = Uuid::new_v4();
+        for prefix in [PREFIX, "remote-display-"] {
+            assert_eq!(
+                window_ticket(&format!("about:blank#{prefix}{id}")),
+                Some((prefix, id))
+            );
+        }
+        assert_eq!(
+            window_ticket(&format!("about:blank%23{PREFIX}{id}")),
+            cfg!(target_os = "macos").then_some((PREFIX, id))
+        );
+        for bad in [
+            format!("https://example.test/#{PREFIX}{id}"),
+            format!("about:blank%23{PREFIX}{id}?extra"),
+            format!("about:blank#remoteai-browser-overlay-{id}"),
+            format!("about:blank%2523{PREFIX}{id}"),
+            format!("about:blank#{PREFIX}invalid"),
+        ] {
+            assert!(window_ticket(&bad).is_none());
+        }
+    }
 }

@@ -4,9 +4,18 @@ use serde::Deserialize;
 use tauri::{Manager, Webview};
 use uuid::Uuid;
 
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+use macos as platform;
+#[cfg(target_os = "macos")]
+pub(super) use macos::{initial_window_url, page_attached};
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+use windows as platform;
 
+#[repr(C)]
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Region {
@@ -55,9 +64,9 @@ pub(crate) async fn browser_overlay_prepare(
     window_id: Option<Uuid>,
 ) -> Result<Option<String>, String> {
     let _owner = owner(webview, window_id)?;
-    #[cfg(windows)]
-    return windows::prepare(_owner).await.map(Some);
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "macos"))]
+    return platform::prepare(_owner).await.map(Some);
+    #[cfg(not(any(windows, target_os = "macos")))]
     Ok(None)
 }
 
@@ -71,9 +80,9 @@ pub(crate) async fn browser_overlay_place(
         return Err("market.invalid".into());
     }
     let _owner = owner(webview, window_id)?;
-    #[cfg(windows)]
-    return windows::place(_owner, placement).await;
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "macos"))]
+    return platform::place(_owner, placement).await;
+    #[cfg(not(any(windows, target_os = "macos")))]
     Ok(())
 }
 
@@ -83,9 +92,9 @@ pub(crate) async fn browser_overlay_focus(
     window_id: Option<Uuid>,
 ) -> Result<(), String> {
     let _owner = owner(webview, window_id)?;
-    #[cfg(windows)]
-    return windows::focus(_owner).await;
-    #[cfg(not(windows))]
+    #[cfg(any(windows, target_os = "macos"))]
+    return platform::focus(_owner).await;
+    #[cfg(not(any(windows, target_os = "macos")))]
     Ok(())
 }
 

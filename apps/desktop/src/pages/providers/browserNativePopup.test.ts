@@ -1,11 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
+import { nativePopupStore } from '../../../../../shared/browser/overlays/nativePopup';
 import { preparePopupDocument } from '../../../../../shared/browser/overlays/popupDocument';
 import { trackPopupPlacement } from '../../../../../shared/browser/overlays/popupPlacement';
 import { popupRegions } from '../../../../../shared/browser/overlays/popupRegions';
 
 const invoke = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-vi.mock('@tauri-apps/api/core', () => ({ invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke, isTauri: () => true }));
+vi.mock('@tauri-apps/api/event', () => ({ listen: async () => () => {} }));
 const cleanup: (() => void)[] = [];
 afterEach(() => { cleanup.splice(0).reverse().forEach(stop => stop()); vi.restoreAllMocks(); vi.unstubAllGlobals();
   invoke.mockClear(); });
@@ -22,6 +24,62 @@ function setLayout(element: HTMLElement, left: number, top: number) {
     offsetWidth: { value: 100, configurable: true }, offsetHeight: { value: 50, configurable: true },
   });
 }
+
+it('uses the macOS native popup and only dismisses it from its own window', async () => {
+  const owner = portalWindow(), popup = portalWindow();
+  vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Macintosh AppleWebKit');
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  const ticket = 'about:blank#remoteai-browser-overlay-' + crypto.randomUUID();
+  popup.location.hash = new URL(ticket).hash;
+  invoke.mockResolvedValueOnce(ticket);
+  const open = vi.spyOn(owner, 'open').mockReturnValue(popup);
+  const close = vi.spyOn(popup, 'close').mockImplementation(() => {});
+  const store = nativePopupStore(owner);
+  const stop = store.subscribe(vi.fn());
+  cleanup.push(stop);
+  await vi.waitFor(() => expect(store.snapshot()).toBe(popup.document.body));
+  expect(open).toHaveBeenCalledWith(ticket, '_blank', 'popup');
+  const outside = vi.fn(), dismiss = vi.fn();
+  popup.document.addEventListener('pointerdown', outside);
+  owner.addEventListener('browser-popup-dismiss', dismiss);
+  window.dispatchEvent(new Event('browser-overlay-dismiss'));
+  expect(outside).not.toHaveBeenCalled();
+  owner.dispatchEvent(new Event('browser-overlay-dismiss'));
+  expect(outside).toHaveBeenCalledOnce();
+  expect(dismiss).toHaveBeenCalledOnce();
+  popup.document.body.append(popup.document.createElement('button'));
+  const align = vi.fn();
+  popup.addEventListener('resize', align);
+  owner.dispatchEvent(new Event('resize'));
+  expect(align).toHaveBeenCalledOnce();
+  const handled = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+  handled.preventDefault();
+  owner.dispatchEvent(handled);
+  popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', isComposing: true }));
+  expect(dismiss).toHaveBeenCalledOnce();
+  popup.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+  expect(dismiss).toHaveBeenCalledTimes(2);
+  stop();
+  await Promise.resolve();
+  expect(close).toHaveBeenCalledOnce();
+  expect(store.snapshot()).toBeNull();
+  owner.dispatchEvent(new Event('resize'));
+  expect(align).toHaveBeenCalledOnce();
+  owner.dispatchEvent(new Event('browser-overlay-dismiss'));
+  expect(dismiss).toHaveBeenCalledTimes(2);
+});
+
+it('keeps inline menus when the platform does not offer a native popup', async () => {
+  const owner = portalWindow(), open = vi.spyOn(owner, 'open');
+  invoke.mockResolvedValueOnce(null);
+  const store = nativePopupStore(owner);
+  cleanup.push(store.subscribe(vi.fn()));
+  await Promise.resolve();
+  expect(invoke).toHaveBeenCalledWith('browser_overlay_prepare', { windowId: undefined });
+  expect(open).not.toHaveBeenCalled();
+  expect(store.snapshot()).toBeNull();
+});
 
 it('preserves owner-realm input behavior while synchronizing theme and stylesheet changes', async () => {
   const popup = portalWindow();

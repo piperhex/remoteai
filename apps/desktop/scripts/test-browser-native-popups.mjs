@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import http from 'node:http';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
-import { verifyAddress, verifyBookmarks, verifyPasswords, verifySettings } from './browser-native-popup-checks.mjs';
+import {
+  assertLive, verifyAddress, verifyAssistantPanel, verifyBookmarks, verifyPasswords, verifySettings,
+} from './browser-native-popup-checks.mjs';
 import { verifyDetachedPopups } from './browser-detached-popup-checks.mjs';
 
 const executable = process.argv[2];
@@ -15,8 +17,17 @@ const origin = 'http://127.0.0.1:18316';
 const debugPort = 9343;
 const output = new URL('../../../.codex-tmp/browser-native-popups/', import.meta.url);
 await mkdir(output, { recursive: true });
-const server = http.createServer((_request, response) => {
+const server = http.createServer((request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+  if (request.url === '/panel') {
+    response.end(`<!doctype html><meta charset="utf-8"><title>Assistant panel</title>
+      <body style="margin:24px;font:16px system-ui;color:#15395b;background:#f1f8f5">
+      <h3>助手面板测试页</h3><p>面板更新次数　<b id="frames"></b></p>
+      <label>阅读笔记 <input aria-label="panel-draft"></label>
+      <script>window.frameCount=0;function tick(){document.querySelector('#frames').textContent=++window.frameCount;
+      requestAnimationFrame(tick)}tick();</script>`);
+    return;
+  }
   response.end(`<!doctype html><html><body style="margin:0;background:#e6f4ff;color:#15395b;font:18px system-ui">
     <header style="padding:28px;background:#15395b;color:white">Remote AI · 实时网页验证</header>
     <main style="padding:32px"><h1>菜单打开时网页继续工作</h1><p>动画帧：<b id="frames">0</b></p>
@@ -34,6 +45,7 @@ await new Promise(resolve => server.listen(18316, '127.0.0.1', resolve));
 const native = spawn(executable, ['provider_browser::automation::tests::opens_conversation_browser',
   '--ignored', '--nocapture'], { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env,
   BROWSER_TEST_DEBUG_PORT: String(debugPort), BROWSER_TEST_CHILD_DEBUG_PORT: String(debugPort + 1),
+  CSW_BROWSER_PANEL_TEST_URL: origin + '/panel',
   WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments().join(' ') } });
 let nativeLog = '';
 native.stdout.on('data', chunk => { nativeLog += chunk; });
@@ -93,22 +105,36 @@ try {
   const fixture = { main: page, popup, child, capture, nativePid: native.pid };
   await page.bringToFront();
   await page.getByRole('combobox').hover();
-  await page.getByRole('tab').first().hover();
+  const tab = page.getByRole('tab').first();
+  const hoverTab = () => tab.hover({ position: { x: 22, y: 11 } });
   const card = popup.locator('.pm-tab-hover-card');
+  await hoverTab();
+  // A native cursor update can move the pointer off the tab during the card's opening delay.
+  await expect.poll(async () => {
+    if (!await tab.evaluate(element => element.matches(':hover'))) await hoverTab();
+    return card.isVisible();
+  }).toBe(true);
   await expect(card).toContainText(new URL(origin).host);
   await expect(card).toContainText(/\d+(?:\.\d+)?\s*MB \(JavaScript\)/);
   await capture('tab-hover');
   await page.getByRole('combobox').hover();
   await expect(card).toBeHidden();
   await verifySettings(fixture);
+  await page.locator('.browser-extensions-trigger').click();
+  await expect(popup.locator('.browser-extensions-menu')).toBeVisible();
+  await assertLive(fixture); await capture('extensions');
+  await draft.click();
+  await expect(popup.locator('.browser-extensions-menu')).toBeHidden();
+  await verifyAssistantPanel(fixture, childBrowser);
   await verifyBookmarks(fixture);
   await verifyPasswords(fixture);
   expect(await child.evaluate(() => window.pageIdentity)).toBe(identity);
   await expect(draft).toHaveValue('实时输入保留');
   await verifyAddress(fixture);
+  await page.locator('.browser-bookmark-item').first().click({ trial: true });
   await verifyDetachedPopups({ main: page, child, rootPopup: popup, endpoint: `http://127.0.0.1:${debugPort}`,
     output, scenario: label });
-  console.log(`PASS ${label}: settings, nested menus, history, bookmarks, touch, password typing/fill/keyboard; live page`);
+  console.log(`PASS ${label} with live page, settings, extensions, history, bookmarks, touch and password controls`);
   await childBrowser.close(); childBrowser = undefined;
   }
   await page.evaluate(() => localStorage.setItem('codex-switch:global-font-size', '14'));
@@ -129,6 +155,10 @@ try {
   page = browser.contexts().flatMap(item => item.pages()).find(item => item.url().includes('website-tabs-harness'));
   const popup = browser.contexts().flatMap(item => item.pages()).find(item => item.url().startsWith('about:blank#'));
   const capture = state => popup.screenshot({ path: fileURLToPath(new URL(`windows-managed-${state}.png`, output)) });
+  // The resized sidebar can land under the pointer. Exclude its tab card from the settings region probe.
+  await page.bringToFront();
+  await page.getByRole('combobox').hover();
+  await expect(popup.locator('.pm-tab-hover-card')).toBeHidden();
   await verifySettings({ main: page, popup, child, capture, nativePid: native.pid });
   await verifyBookmarks({ main: page, popup, child, capture });
   console.log('PASS windows-managed: live conversation browser, settings, bookmarks, right-click and touch');

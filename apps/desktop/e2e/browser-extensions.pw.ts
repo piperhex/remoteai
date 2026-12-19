@@ -1,5 +1,36 @@
 import { expect, test } from '@playwright/test';
 
+for (const mode of ['remote', 'web']) test(`${mode} keeps the assistant live below toolbar menus`, async ({ page }) => {
+  let captures = 0, paused = false;
+  await page.route('http://127.0.0.1:1584/request', route => {
+    const command = route.request().postDataJSON().command.request?.command;
+    if (command?.action === 'activity') paused = !command.active;
+    if (command?.action === 'capture') {
+      const frame = `<svg xmlns="http://www.w3.org/2000/svg" width="160" height="40">
+        <text x="12" y="22">Frame ${++captures}</text></svg>`;
+      const image = { mimeType: 'image/svg+xml', data: Buffer.from(frame).toString('base64') };
+      return route.fulfill({ json: { result: { image } } });
+    }
+    return route.fulfill({ json: { panelActivity: true, entries: [], supported: true } });
+  });
+  await page.goto(`/e2e/browser-extensions-harness.html?mode=${mode}&bridge=1`);
+  await page.locator('.browser-extensions-toolbar > button').first().click();
+  const panel = page.locator('.browser-panel-surface img');
+  await expect(panel).toBeVisible();
+  for (const [button, menu] of [['浏览器设置', '.browser-bookmark-settings'], ['扩展程序', '.browser-extensions-menu']]) {
+    const trigger = page.getByRole('button', { name: button, exact: true });
+    await trigger.click();
+    await expect(page.locator(menu)).toBeVisible();
+    const frame = await panel.getAttribute('src');
+    await expect.poll(() => panel.getAttribute('src')).not.toBe(frame);
+    expect(paused).toBe(false);
+    await trigger.click();
+    await expect(page.locator(menu)).toBeHidden();
+  }
+  await page.locator('.browser-side-panel > header [aria-pressed]').click();
+  await expect.poll(() => paused).toBe(true);
+});
+
 for (const mode of ['local', 'remote', 'web']) for (const large of [false, true]) {
   test(`${mode} ${large ? 'dark narrow enlarged' : 'light wide default'} extensions`, async ({ page }, info) => {
     await page.setViewportSize({ width: large ? 960 : 1440, height: 900 });

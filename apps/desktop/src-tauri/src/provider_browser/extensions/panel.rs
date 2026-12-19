@@ -173,6 +173,11 @@ fn open(app: &AppHandle, session: &str, page: &page::Page) -> Result<()> {
         _browser.close().map_err(|_| Error::Engine)?;
         return Err(error);
     }
+    #[cfg(target_os = "macos")]
+    if super::super::overlays::page_attached(&_browser).is_err() {
+        _browser.close().map_err(|_| Error::Engine)?;
+        return Err(Error::Engine);
+    }
     sessions::remember(app, label, page)?;
     Ok(())
 }
@@ -243,12 +248,7 @@ pub(crate) async fn browser_extension_panel_place(
         if !request.visible {
             return hide(&browser);
         }
-        browser
-            .set_bounds(tauri::Rect {
-                position: tauri::LogicalPosition::new(bounds.x, bounds.y).into(),
-                size: tauri::LogicalSize::new(bounds.width, bounds.height).into(),
-            })
-            .map_err(|_| Error::Engine)?;
+        super::super::platform::set_content_bounds(&browser, bounds).map_err(|_| Error::Engine)?;
         browser.show().map_err(|_| Error::Engine)?;
         if sessions::focus_on_show(webview.app_handle(), browser.label())? {
             #[cfg(windows)]

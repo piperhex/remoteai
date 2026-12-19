@@ -9,6 +9,36 @@ export async function assertLive({ main, child }) {
   await expect.poll(() => child.evaluate(() => window.frameCount)).toBeGreaterThan(frames + 10);
 }
 
+export async function verifyAssistantPanel({ main, popup, child, capture }, browser) {
+  const assistant = main.locator('.browser-extensions-toolbar > button').first();
+  const surface = main.locator('.browser-panel-surface');
+  await assistant.click();
+  await expect(surface).toBeVisible();
+  const findPanel = () => browser.contexts().flatMap(context => context.pages())
+    .find(page => page.url().endsWith('/panel'));
+  await expect.poll(() => !!findPanel()).toBe(true);
+  const panel = findPanel();
+  const draft = panel.getByLabel('panel-draft');
+  await draft.fill('整理书签');
+  for (const [trigger, menu, state] of [
+    [main.getByRole('button', { name: '浏览器设置', exact: true }), '.browser-bookmark-settings', 'settings'],
+    [main.locator('.browser-extensions-trigger'), '.browser-extensions-menu', 'extensions'],
+  ]) {
+    await trigger.click();
+    await expect(popup.locator(menu)).toBeVisible();
+    await assertLive({ main, child });
+    await assertLive({ main, child: panel });
+    await expect(surface.locator('img')).toHaveCount(0);
+    await expect(draft).toHaveValue('整理书签');
+    await capture('assistant-' + state);
+    await child.getByLabel('page-draft').click();
+    await expect(popup.locator(menu)).toBeHidden();
+  }
+  await main.locator('.browser-side-panel > header > button').last().click();
+  await expect(surface).toHaveCount(0);
+  await expect.poll(() => panel.isClosed()).toBe(true);
+}
+
 export async function verifySettings({ main, popup, child, capture, nativePid }) {
   const settings = main.getByRole('button', { name: '浏览器设置', exact: true });
   await verifyOpeningRegion({ popup, nativePid, open: () => settings.click() });

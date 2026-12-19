@@ -1,6 +1,46 @@
 import { expect, test } from '@playwright/test';
 import { seedAddressHistory, verifyAddressSuggestions } from './browser-suggestions-checks';
 
+test('history clears the bookmark bar and live page, then stays closed after navigation', async ({ page }) => {
+  await seedAddressHistory(page, 'bookmarks-local');
+  await page.addInitScript(() => {
+    localStorage.setItem('remoteai:browser-bookmarks:bookmarks-local', JSON.stringify({ document: {
+      revision: 0, entries: [{ id: 'docs', kind: 'link', title: 'Docs', parentId: '', position: 0,
+        url: 'https://cloud.example.test/docs' }],
+    } }));
+  });
+  await page.goto('/e2e/browser-bookmarks-harness.html?mode=local');
+  const address = page.getByRole('combobox', { name: '页面地址', exact: true });
+  const options = page.getByRole('listbox').getByRole('option');
+  const bookmark = page.locator('[data-bookmark-id="docs"]');
+  await address.evaluate((input: HTMLInputElement) => {
+    // WKWebView can move focus back to a blurred, editable input when resetting its selection.
+    const select = input.setSelectionRange.bind(input);
+    input.setSelectionRange = (...args) => {
+      if (!input.readOnly && input !== document.activeElement) input.focus();
+      select(...args);
+    };
+  });
+  await address.fill('cl');
+  await options.first().click({ trial: true });
+  await options.last().click({ trial: true });
+  await address.fill('https://cloud.example.test/trj');
+  await address.press('Enter');
+  const frame = page.locator('.pm-browser-page:visible iframe').contentFrame();
+  await expect(frame.getByRole('heading', { name: 'History destination' })).toBeVisible();
+  await expect(address).not.toBeFocused();
+  await expect(address).toBeEditable();
+  await expect(options).toHaveCount(0);
+  await bookmark.click();
+  await expect(address).toHaveValue('https://cloud.example.test/docs');
+  await address.fill('cl');
+  await options.first().click({ trial: true });
+  await options.last().click();
+  await expect(options).toHaveCount(0);
+  await expect(address).not.toBeFocused();
+  await bookmark.click({ trial: true });
+});
+
 for (const mode of ['local', 'remote']) for (const sidebar of [false, true]) for (const enlarged of [false, true]) {
   const label = `desktop-${mode}-${sidebar ? 'sidebar' : 'main'}-${enlarged ? 'dark-20px-narrow' : 'light-14px'}`;
   test(label, async ({ page }, info) => {

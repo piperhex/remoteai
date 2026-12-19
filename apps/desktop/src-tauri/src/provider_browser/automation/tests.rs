@@ -136,6 +136,7 @@ fn opens_conversation_browser() {
             super::super::preview::provider_browser_preview,
             super::super::annotation::browser_annotation_menu,
             super::super::tab_memory::browser_tab_memory,
+            super::super::extensions::panel::browser_extension_panel_place,
             super::super::overlays::browser_overlay_prepare,
             super::super::overlays::browser_overlay_place,
             super::super::overlays::browser_overlay_focus,

@@ -268,12 +268,7 @@ fn place(owner: &Webview, request: Placement) -> Result<()> {
     if !super::valid_bounds(request.bounds) {
         return Err(Error::Invalid);
     }
-    let bounds = request.bounds;
-    browser
-        .set_bounds(tauri::Rect {
-            position: tauri::LogicalPosition::new(bounds.x, bounds.y).into(),
-            size: tauri::LogicalSize::new(bounds.width, bounds.height).into(),
-        })
+    super::platform::set_content_bounds(&browser, request.bounds)
         .map_err(|_| Error::Unavailable)?;
     browser.show().map_err(|_| Error::Unavailable)
 }

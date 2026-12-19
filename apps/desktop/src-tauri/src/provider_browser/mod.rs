@@ -72,6 +72,7 @@ const LABEL_PREFIX: &str = "provider-browser-";
 const MAX_BROWSER_URL_BYTES: usize = 20 * 1024;
 const MAX_PREVIEW_EXTENT: f64 = 32_768.0;
 
+#[cfg_attr(target_os = "macos", repr(C))]
 #[derive(Clone, Copy, Deserialize)]
 pub(crate) struct Bounds {
     x: f64,
@@ -368,16 +369,18 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     if !attached && (created || request.navigate) {
         view.navigate(url).map_err(|_| BrowserError::Unavailable)?;
     }
-    let bounds = request.bounds;
-    let rect = tauri::Rect {
-        position: LogicalPosition::new(bounds.x, bounds.y).into(),
-        size: LogicalSize::new(bounds.width, bounds.height).into(),
-    };
     #[cfg(windows)]
-    return background_capture::place(&view, Some(rect));
+    {
+        let bounds = request.bounds;
+        let rect = tauri::Rect {
+            position: LogicalPosition::new(bounds.x, bounds.y).into(),
+            size: LogicalSize::new(bounds.width, bounds.height).into(),
+        };
+        background_capture::place(&view, Some(rect))
+    }
     #[cfg(not(windows))]
     {
-        view.set_bounds(rect)
+        platform::set_content_bounds(&view, request.bounds)
             .map_err(|_| BrowserError::Unavailable)?;
         view.show().map_err(|_| BrowserError::Unavailable)
     }

@@ -5,12 +5,14 @@ fn main() {
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos") {
         let source = "src/provider_browser/platform/mapping_domains.m";
         let capture = "src/provider_browser/platform/page_snapshot.m";
+        let overlay = "src/provider_browser/overlays/popup.m";
         let default_browser = "src/default_browser/default_browser.m";
         println!("cargo:rerun-if-changed={source}");
         println!("cargo:rerun-if-changed={capture}");
+        println!("cargo:rerun-if-changed={overlay}");
         println!("cargo:rerun-if-changed={default_browser}");
         cc::Build::new()
-            .files([source, capture, default_browser])
+            .files([source, capture, overlay, default_browser])
             .flag("-fobjc-arc")
             .compile("browser_mapping_domains");
         println!("cargo:rustc-link-lib=framework=Network");
