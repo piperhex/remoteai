@@ -178,6 +178,8 @@ Keep all instructions in this `AGENTS.md` file in English.
 
 ## Text Carets
 
+- Start the Windows app's WebView2 profile with caret browsing off, even if it was on at shutdown.
+  Keep F7 available for the current session. Leave separate browser profiles and system settings unchanged.
 - Hide the text insertion caret by default on non-editable UI, including headings, buttons, tabs, menus,
   lists, table rows and read-only previews. This also applies when browser caret browsing is enabled.
 - Keep the caret visible in editable inputs, text areas, rich-text fields and code editors, including those

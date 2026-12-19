@@ -1,4 +1,22 @@
-use tauri::{webview::WebviewBuilder, AppHandle, Runtime, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    utils::config::WindowConfig, webview::WebviewBuilder, AppHandle, Runtime, WebviewUrl,
+    WebviewWindowBuilder,
+};
+
+#[cfg(windows)]
+mod caret_browsing;
+
+/// Prepare the app profile once, after the single-instance check and before its first WebView.
+pub(crate) fn main_builder<'a>(
+    app: &'a AppHandle,
+    config: &WindowConfig,
+) -> tauri::Result<WebviewWindowBuilder<'a, tauri::Wry, AppHandle>> {
+    #[cfg(windows)]
+    if let Err(error) = caret_browsing::prepare(app, config) {
+        eprintln!("Could not reset WebView2 caret browsing: {error}");
+    }
+    WebviewWindowBuilder::from_config(app, config)
+}
 
 /// Keeps dynamically created windows compatible with the main window's WebView2 environment.
 /// Call `build` from an async command or worker, never from a Windows UI event handler.

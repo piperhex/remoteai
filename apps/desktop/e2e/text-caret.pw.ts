@@ -2,7 +2,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { localBackend } from './cli-gui-support';
 
-test.use({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }), deviceScaleFactor: 1.5 });
+test.use({
+  launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }),
+  deviceScaleFactor: 1.5,
+});
 
 const transparent = 'rgba(0, 0, 0, 0)';
 const response = JSON.stringify({ status: 'completed', output: [{ type: 'message', text: 'Hello' }] });
@@ -90,6 +93,11 @@ test('request tabs and read-only text hide browsing carets while search stays ed
   await panel.getByText('纯文本', { exact: true }).click();
   const text = panel.locator('pre');
   await expect(text).toHaveCSS('caret-color', transparent);
+  // A transparent caret must still move when browsing is explicitly enabled.
+  await text.click();
+  await text.evaluate(node => window.getSelection()?.collapse(node.firstChild, 1));
+  await page.keyboard.press('ArrowRight');
+  expect(await page.evaluate(() => window.getSelection()?.focusOffset)).toBe(2);
   await text.selectText();
   expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(response);
   await page.keyboard.press('Control+f');

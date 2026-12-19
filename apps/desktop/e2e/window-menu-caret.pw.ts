@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 
-test.use({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+test.use({ launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }) });
 
 test('window menus suppress text carets at every level and keep search editable', async ({ page }, info) => {
   await page.addInitScript(() => {
