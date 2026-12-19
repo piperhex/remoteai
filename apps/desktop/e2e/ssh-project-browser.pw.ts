@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { sshEditorFixture } from './ssh-editor-fixture';
+import { retrySshFiles, sshEditorFixture } from './ssh-editor-fixture';
 
 const row = (page: Page, name: string) => page.getByRole('treeitem', { name, exact: true });
 const editor = (page: Page) => page.getByRole('textbox', { name: '文件内容', exact: true });
@@ -108,6 +108,38 @@ async function checkWorkspaceClose(page: Page) {
 }
 
 for (const mode of ['local', 'remote', 'web']) {
+  for (const dark of [false, true]) {
+    const appearance = dark ? 'dark-large' : 'light';
+    test(`${mode} ${appearance}: SSH file errors stay directly above Retry`, async ({ page }, info) => {
+      const fixture = await sshEditorFixture(page);
+      fixture.failNextList();
+      await page.setViewportSize(dark ? { width: 960, height: 720 } : { width: 1280, height: 850 });
+      if (dark) await page.addInitScript(() => localStorage.setItem('codex-switch:global-font-size', '20'));
+      await page.goto(`/e2e/ssh-harness.html?workspace&cloud=1&mode=${mode}${dark ? '&dark' : ''}`);
+      const ssh = page.locator('.sidebar-tabs').getByRole('button', { name: 'SSH', exact: true });
+      await ssh.click();
+      const workspace = page.getByRole('region', { name: 'SSH', exact: true });
+      await expect(ssh.locator('.lucide-ssh')).toBeVisible();
+      await expect(workspace.locator('.sshw-mark .lucide-ssh')).toBeVisible();
+      await expect(workspace.locator('.sshw-hero-icon .lucide-ssh')).toBeVisible();
+      await expect(workspace.locator('.sshw-quick .lucide-ssh')).toBeVisible();
+      await page.screenshot({ path: info.outputPath(`ssh-home-${mode}-${appearance}.png`), animations: 'disabled' });
+      await workspace.locator('.ssh-profile-card').filter({ hasText: 'Editor server' }).click();
+      await page.getByRole('menuitem', { name: mode === 'local' ? /Studio PC/ : /Workstation/ }).click();
+      await expect(workspace.getByRole('tab').locator('.lucide-ssh')).toBeVisible();
+      await retrySshFiles(page, info.outputPath(`ssh-retry-${mode}-${appearance}.png`));
+      await page.screenshot({ path: info.outputPath(`ssh-recovered-${mode}-${appearance}.png`), animations: 'disabled' });
+
+      fixture.failNextList();
+      const path = workspace.getByRole('textbox', { name: '远程路径' });
+      await path.fill('/restricted');
+      await path.press('Enter');
+      await expect(workspace.locator('.ssh-project-browser').getByRole('alert')).toContainText('文件操作失败');
+      await expect(row(page, 'hello.txt')).toBeVisible();
+      await expect(workspace.getByRole('button', { name: /重\s*试/ })).toHaveCount(0);
+    });
+  }
+
   test(`${mode}: SSH shares the local tree, tabs, editor, drafts and responsive layout`, async ({ page }, info) => {
     const fixture = await sshEditorFixture(page);
     await connect(page, mode);

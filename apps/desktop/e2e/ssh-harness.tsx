@@ -11,6 +11,7 @@ import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace'
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
 import { ChatTerminalLayout } from '../../../shared/remote-chat/views/ChatTerminalLayout';
 import { ChatTerminal } from '../../web/src/chat/ChatTerminal';
+import { setThemeMode as setWebThemeMode } from '../../web/src/theme/preference';
 import { RemoteTerminals } from './terminal-host';
 import { createGuiToolsClient } from '../../../shared/remote-chat/guiTools';
 import { remoteTerminalApi } from '../../../shared/remote-chat/terminalApi';
@@ -31,6 +32,13 @@ import { WorkspaceHarness } from './ssh-workspace-harness';
 import { DEFAULT_CHAT_POLICY, setChatPolicy, setChatConnectionMode } from '../../../shared/remote-chat/policy';
 
 const mode = new URLSearchParams(location.search).get('mode') ?? 'local';
+const initialDark = new URLSearchParams(location.search).has('dark');
+function applyHostTheme(modeName: 'light' | 'dark') {
+  // The Web workspace is embedded in the desktop navigation shell in this harness.
+  applyThemeMode(modeName);
+  if (mode === 'web') setWebThemeMode(modeName);
+}
+applyHostTheme(initialDark ? 'dark' : 'light');
 setChatPolicy({ ...DEFAULT_CHAT_POLICY,
   filePreviewMaxMb: Number(new URLSearchParams(location.search).get('pdfLimit') ?? 100) });
 setChatConnectionMode(mode === 'local' ? 'direct' : 'relay');
@@ -104,7 +112,7 @@ function Remote() {
     <div style={{ flex: 1 }}>远程模式</div><TerminalPanel panel={panel} api={remoteApi} nativeDrop={nativeSshDrop} active /></>;
 }
 function App() {
-  const [dark, setDark] = useState(false);
+  const [dark, setDark] = useState(initialDark);
   const [downloads, setDownloads] = useState(false);
   const content = <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
     <textarea aria-label="聊天输入" style={{ margin: 16 }} />
@@ -112,11 +120,8 @@ function App() {
   </div>;
   const algorithm = dark ? theme.darkAlgorithm : theme.defaultAlgorithm;
   if (new URLSearchParams(location.search).has('workspace')) {
-    const night = new URLSearchParams(location.search).has('dark');
-    applyThemeMode(night ? 'dark' : 'light');
-    const palette = night ? theme.darkAlgorithm : theme.defaultAlgorithm;
     return <ApplicationTypography><ConfigProvider theme={{ token: { colorPrimary: DEFAULT_THEME_COLOR },
-      algorithm: mode === 'web' ? palette : [palette, theme.compactAlgorithm] }}>
+      algorithm: mode === 'web' ? algorithm : [algorithm, theme.compactAlgorithm] }}>
       <SshDownloadConnection mode={mode} client={client} />
       <WorkspaceHarness mode={mode} remoteApi={remoteApi} client={client.terminal} />
     </ConfigProvider></ApplicationTypography>;
@@ -132,7 +137,7 @@ function App() {
         <button onClick={() => setInterfaceLanguage('ja')}>日本語</button>
         <button onClick={() => setDownloads(!downloads)}>{downloads ? '返回 SSH' : '下载管理'}</button>
         <button onClick={() => {
-          applyThemeMode(dark ? 'light' : 'dark'); setDark(!dark);
+          applyHostTheme(dark ? 'light' : 'dark'); setDark(!dark);
         }}>切换主题</button></div>
       {downloads && <SshDownloadsPage mode={mode} back={() => setDownloads(false)} />}
       <div hidden={downloads} style={{ height: 'calc(100% - 32px)' }}>

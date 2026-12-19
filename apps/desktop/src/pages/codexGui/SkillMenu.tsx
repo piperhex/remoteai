@@ -1,6 +1,7 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { useEffect, useRef } from "react";
-import { File, Folder, GitBranch, MessageSquare, Monitor, Target, Terminal } from "lucide-react";
+import { File, Folder, GitBranch, MessageSquare, Monitor, Target } from "lucide-react";
+import { SshIcon } from "../../../../../shared/terminal/SshIcon";
 import { ComposerSkillIcon } from "./ComposerSkillIcon";
 import type { ComposerOption } from "./composerOptions";
 import styles from "./SkillInput.module.less";
@@ -29,7 +30,7 @@ function OptionIcon({ option }: { option: ComposerOption }) {
   if (option.kind === "file") return option.directory ? <Folder size={18} /> : <File size={18} />;
   if (option.kind === "skill") return <ComposerSkillIcon skill={option.skill} />;
   if (option.kind === "coze") return <GitBranch size={18} aria-hidden="true" />;
-  if (option.kind === 'ssh') return <Terminal size={18} aria-hidden="true" />;
+  if (option.kind === 'ssh') return <SshIcon size={18} />;
   if (option.kind === "conversation") return <MessageSquare size={18} aria-hidden="true" />;
   if (option.kind === "goal") return <Target size={18} aria-hidden="true" />;
   return <svg width="18" height="18" viewBox="0 0 16 16" fill="none" aria-hidden="true">

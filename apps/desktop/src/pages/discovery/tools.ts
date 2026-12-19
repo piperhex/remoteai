@@ -1,5 +1,7 @@
-import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Monitor, Network,
-  NotebookPen, Presentation, Server, ShieldCheck } from 'lucide-react';
+import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Network,
+  NotebookPen, Presentation, ShieldCheck } from 'lucide-react';
+import { RemoteDesktopMenuIcon } from '../../../../../shared/navigation/RemoteDesktopMenuIcon';
+import { SshIcon } from '../../../../../shared/terminal/SshIcon';
 import { displayText } from '../../../../../shared/localization/messages';
 import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
 import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIcon';
@@ -20,13 +22,13 @@ import workbooks from './art/workbooks.webp';
 import boards from './art/boards.svg';
 
 const tools = [
-  { page: 'remoteDesktop', icon: Monitor, image: remoteDesktop, backend: true,
+  { page: 'remoteDesktop', icon: RemoteDesktopMenuIcon, image: remoteDesktop, backend: true,
     label: () => displayText('client.remoteDesktop.remoteDesktop') },
   { page: 'portMappings', icon: Cable, image: portMappings, backend: true,
     label: () => displayText('client.portForwarding.portMapping') },
   { page: 'ports', icon: EthernetPort, image: ports, backend: true,
     label: () => displayText('client.portManager.title') },
-  { page: 'ssh', icon: Server, image: ssh, backend: true, label: () => displayText('client.discovery.ssh') },
+  { page: 'ssh', icon: SshIcon, image: ssh, backend: true, label: () => displayText('client.discovery.ssh') },
   { page: 'logDiagnostics', icon: LogDiagnosticsIcon, image: logDiagnostics, backend: false,
     label: (t: Translate) => t('logDiagnostics.title') },
   { page: 'coze', icon: Bot, image: coze, backend: false, label: () => 'Coze' },

@@ -1,20 +1,35 @@
-import { expect, test } from '@playwright/test';
-import { sshEditorFixture } from './ssh-editor-fixture';
+import { expect, test, type Page } from '@playwright/test';
+import { retrySshFiles, sshEditorFixture } from './ssh-editor-fixture';
 import { longPress } from './project-browser-touch';
 
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, actionTimeout: 15_000 });
 
-test('mobile web SSH uses the file tree, tabs, touch menus and retained drafts', async ({ page }, info) => {
-  test.setTimeout(120_000);
+async function openSshFiles(page: Page, dark = false) {
   const fixture = await sshEditorFixture(page);
-  await page.route('https://fonts.googleapis.com/**', route => route.fulfill({ contentType: 'text/css', body: '' }));
   await page.addInitScript(() => localStorage.setItem('codex-switch.project-browser.auto-save', '0'));
-  await page.goto('/e2e/ssh-harness.html?mode=web&cloud=1');
+  if (dark) await page.addInitScript(() => localStorage.setItem('codex-switch:global-font-size', '20'));
+  await page.goto(`/e2e/ssh-harness.html?mode=web&cloud=1${dark ? '&dark' : ''}`);
   expect(await page.evaluate(() => innerWidth)).toBe(390);
   await page.getByRole('button', { name: '打开远程终端', exact: true }).click();
   await page.getByRole('button', { name: '终端连接选项' }).click();
-  await page.getByRole('menuitem', { name: 'Editor server', exact: true }).click();
+  const server = page.getByRole('menuitem', { name: 'Editor server', exact: true });
+  await expect(server.locator('.lucide-ssh')).toBeVisible();
+  await server.click();
+  fixture.failNextList();
   await page.getByRole('button', { name: '远程文件浏览', exact: true }).click();
+  const mode = dark ? 'dark-large' : 'light';
+  await retrySshFiles(page, test.info().outputPath(`ssh-mobile-retry-${mode}.png`));
+  await page.screenshot({ path: test.info().outputPath(`ssh-mobile-files-${mode}.png`), animations: 'disabled' });
+  return fixture;
+}
+
+test('mobile web SSH keeps the error above Retry with larger text in dark mode', async ({ page }) => {
+  await openSshFiles(page, true);
+});
+
+test('mobile web SSH uses the file tree, tabs, touch menus and retained drafts', async ({ page }, info) => {
+  test.setTimeout(120_000);
+  const fixture = await openSshFiles(page);
   const row = (name: string) => page.getByRole('treeitem', { name, exact: true });
   await expect(row('hello.txt')).toBeVisible();
   await row('image.bin').tap();

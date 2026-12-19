@@ -17,6 +17,13 @@ for (const dark of [false, true]) test(`mobile web tools reopen: ${dark ? 'dark 
   for (const [index, tool] of tools.entries()) {
     for (let cycle = 0; cycle < 3; cycle++) {
       await page.getByRole('button', { name: '打开工具', exact: true }).click();
+      if (index === 0 && cycle === 0) {
+        const desktop = page.locator('.chat-tools-menu').getByRole('button', { name: '远程桌面', exact: true });
+        await expect(desktop.locator('.lucide-remote-desktop-menu')).toBeVisible();
+        await expect(page.locator('.ant-popover:visible')).not.toHaveClass(/-(?:appear|enter)(?:\s|$|-)/);
+        await expect(desktop).toBeInViewport();
+        await page.screenshot({ path: test.info().outputPath('remote-desktop-menu.png') });
+      }
       await page.locator('.chat-tools-menu').getByRole('button', { name: tool.name, exact: true }).click();
       await expect(page.locator('.chat-tools-menu')).toBeHidden();
       await expect(tool.marker).toBeVisible();

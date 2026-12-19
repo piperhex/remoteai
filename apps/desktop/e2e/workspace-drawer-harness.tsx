@@ -14,6 +14,7 @@ import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDeta
 import { ChatFileContext } from '../../../shared/remote-chat/views/ChatFileLink';
 import type { FilePreviewContext } from '../../../shared/remote-chat/views/ChatFilePreview';
 import { ChatTools } from '../../web/src/chat/ChatTools';
+import { setThemeMode as setWebThemeMode } from '../../web/src/theme/preference';
 import { ChatTerminal } from '../../web/src/chat/ChatTerminal';
 import { ChatTerminalLayout } from '../../../shared/remote-chat/views/ChatTerminalLayout';
 import { ProjectBrowserButton } from '../../../shared/project-browser/views/ProjectBrowserButton';
@@ -63,7 +64,8 @@ const remoteFiles: FilePreviewContext = {
     read: async () => { throw new Error('Unexpected download'); }, close: async () => {},
   }, load: async (_thread, path) => ({ path, text: '# Retained preview' }),
 };
-document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+if (mode === 'web') setWebThemeMode(dark ? 'dark' : 'light');
+else document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 document.body.style.minWidth = '0';
 localStorage.setItem('codex-switch:language', 'zh');
 
