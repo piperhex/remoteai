@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { RetainedView } from "../../../../../shared/RetainedView";
 import { clearErrorLogs, listErrorLogs, type ErrorLogPage } from "../../api/errorLogs";
 import { useErrorLogs } from "./useErrorLogs";
 
@@ -14,6 +15,9 @@ let logs: ReturnType<typeof useErrorLogs>;
 let renders: number;
 
 function Probe() { logs = useErrorLogs(); renders += 1; return null; }
+const render = (active: boolean) => act(async () => {
+  root.render(<RetainedView active={active}><Probe /></RetainedView>);
+});
 function page(ids: number[], current = 1, total = 35): ErrorLogPage {
   return { entries: ids.map(id => ({ id, createdAt: "2026-09-23T12:00:00Z", source: "proxy", message: `日志 ${id}` })),
     page: current, total, snapshotId: 35, hasMore: current * 10 < total };
@@ -31,7 +35,7 @@ beforeEach(async () => {
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
-  await act(async () => root.render(<Probe />));
+  await render(true);
 });
 
 afterEach(async () => {
@@ -144,4 +148,59 @@ it("stops timers and ignores an outstanding response after unmounting", async ()
   expect(renders).toBe(previousRenders);
   expect(requests).toHaveLength(1);
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("restores the filtered history snapshot without polling while hidden", async () => {
+  await finish(0, page([35]));
+  await act(async () => logs.setFilter("proxy"));
+  await finish(1, page([33]));
+  await act(async () => logs.changePage(2, 10));
+  await finish(2, page([23], 2));
+  await render(false);
+  await act(async () => vi.advanceTimersByTime(6_000));
+  expect(requests).toHaveLength(3);
+  await render(true);
+  expect(logs.entries[0].id).toBe(23);
+  expect(logs.operation).toBe("poll");
+  expect(listErrorLogs).toHaveBeenLastCalledWith({
+    limit: 10, source: "proxy", pagination: { page: 2, snapshotId: 35 },
+  });
+  await finish(3, page([23], 2));
+  await act(async () => vi.advanceTimersByTime(6_000));
+  expect(requests).toHaveLength(4);
+});
+
+it("discards a pending poll across navigation and resumes just once on return", async () => {
+  await finish(0, page([35]));
+  await act(async () => vi.advanceTimersByTime(2_000));
+  await render(false);
+  await render(true);
+  expect(requests).toHaveLength(2);
+  await finish(1, page([]));
+  expect(logs.entries[0].id).toBe(35);
+  expect(logs.operation).toBe("poll");
+  expect(requests).toHaveLength(3);
+  await finish(2, page([37]));
+  await render(false);
+  await act(async () => vi.advanceTimersByTime(6_000));
+  expect(requests).toHaveLength(3);
+  await render(true);
+  await finish(3, page([40]));
+  await act(async () => vi.advanceTimersByTime(2_000));
+  expect(requests).toHaveLength(5);
+  expect(logs.entries[0].id).toBe(40);
+});
+
+it("forgets cleared rows even if the clear finishes while the page is hidden", async () => {
+  await finish(0, page([35]));
+  let done!: () => void;
+  vi.mocked(clearErrorLogs).mockImplementationOnce(() => new Promise<void>(resolve => { done = resolve; }));
+  await act(async () => { void logs.clear(); });
+  await render(false);
+  await act(async () => done());
+  await render(true);
+  expect(logs.entries).toEqual([]);
+  expect(requests).toHaveLength(2);
+  expect(listErrorLogs).toHaveBeenLastCalledWith({ limit: 10, source: undefined,
+    pagination: { page: 1, snapshotId: null } });
 });

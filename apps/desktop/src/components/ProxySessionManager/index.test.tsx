@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadProxySessionHeaders, loadProxySessionRequests, loadProxySessions } from "../../api/backend";
 import { uiText } from "../../../../../shared/localization/uiText";
+import { RetainedView } from "../../../../../shared/RetainedView";
 import { listErrorLogs } from "../../api/errorLogs";
 import type { ProxySession, ProxySessionHeaders, ProxySessionRequest } from "../../types";
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
@@ -55,9 +56,10 @@ function Fixture() {
   return <ConfigProvider theme={{ token: { motion: false } }}>
     <DashboardNavigation page={page} onPageChange={setPage} t={translate}
       variant="sidebar" pinned={["logDiagnostics"]} />
-    {page === "logDiagnostics" && <LogDiagnosticsPage activeTab={activeTab}
-      onTabChange={setActiveTab} language="zh" t={translate}
-      onExportLogs={exportLogs} exportingLogs={false} onOpenCleanup={openCleanup} />}
+    <RetainedView active={page === "logDiagnostics"}>
+      <LogDiagnosticsPage activeTab={activeTab} onTabChange={setActiveTab} language="zh" t={translate}
+        onExportLogs={exportLogs} exportingLogs={false} onOpenCleanup={openCleanup} />
+    </RetainedView>
   </ConfigProvider>;
 }
 
@@ -113,8 +115,10 @@ it("opens the session tab inline and allows navigation while a single poll remai
   expect(container.querySelector('section[aria-label="providers.proxy.sessionsTitle"]')).toBeNull();
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(load).toHaveBeenCalledTimes(3);
+  const table = container.querySelector("table")!;
   await act(async () => button("nav.accounts").click());
-  expect(container.querySelector("table")).toBeNull();
+  expect(table.isConnected).toBe(true);
+  expect(table.closest<HTMLElement>(".ant-tabs")?.style.display).toBe("none");
   await act(async () => completePoll([{ ...session, title: "GUI 对话名称" }]));
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(load).toHaveBeenCalledTimes(3);

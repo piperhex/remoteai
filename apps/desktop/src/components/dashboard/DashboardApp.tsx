@@ -1623,10 +1623,15 @@ export function DashboardApp() {
             <LoungePage active={page === 'lounge'} controller={lounge.controller} onLogin={openCloudLogin}
             messageTarget={loungeMessageTarget}
             onAssistance={isDesktopApp ? assistanceStore.request : undefined} />}
-          {page === "logDiagnostics" && <LogDiagnosticsPage activeTab={diagnosticsTab}
-            onTabChange={setDiagnosticsTab} language={language} t={t}
-            onOpenCleanup={hasLocalBackend ? () => { setCleanupOpen("proxyHistory"); setPage("settings"); } : undefined}
-            onExportLogs={() => void exportLogs()} exportingLogs={exportingLogs} />}
+          <RetainedView active={page === "logDiagnostics"}
+            key={JSON.stringify([computers.identity, computers.current?.deviceId])}>
+            <LogDiagnosticsPage activeTab={diagnosticsTab} onTabChange={setDiagnosticsTab} language={language} t={t}
+              onOpenCleanup={hasLocalBackend ? () => {
+                setCleanupOpen("proxyHistory");
+                setPage("settings");
+              } : undefined}
+              onExportLogs={() => void exportLogs()} exportingLogs={exportingLogs} />
+          </RetainedView>
           <section className="page-panel" hidden={page !== "dreamSkin"}>
             {page === "dreamSkin" && <MemoDreamSkinPage t={t} notify={notify} />}
           </section>

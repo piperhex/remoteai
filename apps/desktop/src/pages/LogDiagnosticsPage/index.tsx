@@ -1,5 +1,6 @@
 import { Button, Tabs } from "antd";
 import { FileDown } from "lucide-react";
+import { useViewActive } from "../../../../../shared/RetainedView";
 import { ProxySessionManager } from "../../components/ProxySessionManager";
 import type { Language, Translate } from "../../i18n";
 import { ErrorLogsPage } from "../ErrorLogsPage";
@@ -19,8 +20,10 @@ interface LogDiagnosticsPageProps {
 
 export function LogDiagnosticsPage({ activeTab, language, onTabChange, t, onOpenCleanup,
   onExportLogs, exportingLogs }: LogDiagnosticsPageProps) {
+  const active = useViewActive();
   return (
     <Tabs className={styles.tabs} activeKey={activeTab} destroyOnHidden animated={false}
+      style={active ? undefined : { display: "none" }}
       renderTabBar={(props, TabBar) => (
         <div className={`topbar ${styles.header}`} data-tauri-drag-region>
           <div className={styles.heading}>

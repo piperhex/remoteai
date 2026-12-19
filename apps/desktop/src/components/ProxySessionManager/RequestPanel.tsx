@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import { Alert, Button, Empty, Spin, Tooltip, theme } from "antd";
 import { Network, RefreshCw, X } from "lucide-react";
+import { useViewActive } from "../../../../../shared/RetainedView";
 import type { Translate } from "../../i18n";
 import type { ProxySession } from "../../types";
 import { RequestInspector } from "./RequestInspector";
@@ -18,7 +19,8 @@ interface Props {
 
 export function RequestPanel({ session, onClose, t }: Props) {
   const { token } = theme.useToken();
-  const { requestDetails, detailsLoading, detailsError, refresh } = useRequestDetails(session, t);
+  const active = useViewActive();
+  const { rows: requestDetails, loading: detailsLoading, error: detailsError, refresh } = useRequestDetails(session, t);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const selected = requestDetails.find(({ id }) => id === selectedId);
   const inspecting = !!selected;
@@ -28,6 +30,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
   const closeRequest = useCallback(() => setSelectedId(null), []);
 
   useEffect(() => {
+    if (!active) return;
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || !canUseRequestShortcut(event)) return;
       if (inspecting) closeRequest();
@@ -35,7 +38,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
     };
     window.addEventListener("keydown", handleEscape);
     return () => window.removeEventListener("keydown", handleEscape);
-  }, [inspecting, closeRequest, onClose]);
+  }, [active, inspecting, closeRequest, onClose]);
 
   return (
     <aside className={styles.panel} aria-label={title} style={{
@@ -51,7 +54,7 @@ export function RequestPanel({ session, onClose, t }: Props) {
         <strong title={title}>{title}</strong>
         <Button type="text" size="small" icon={<RefreshCw size="1.15em" />}
           aria-label={t("providers.proxy.sessionsRefresh")} loading={detailsLoading}
-          onClick={() => void refresh(true)} />
+          onClick={refresh} />
         <Button type="text" size="small" icon={<X size="1.35em" />}
           aria-label={t("providers.proxy.sessionsRequestClosePanel")} onClick={onClose} />
       </header>

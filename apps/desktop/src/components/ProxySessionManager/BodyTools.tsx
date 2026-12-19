@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Button, Input, Segmented, Tooltip, type InputRef } from "antd";
 import { ChevronDown, ChevronsDownUp, ChevronsUpDown, ChevronUp, Search } from "lucide-react";
 import { uiText } from "../../../../../shared/localization/uiText";
+import { useViewActive } from "../../../../../shared/RetainedView";
 import type { Translate } from "../../i18n";
 import { searchRequestText } from "./requestDocument";
 import { canUseRequestShortcut } from "./requestShortcuts";
@@ -50,10 +51,12 @@ function Tool({ label, ...props }: ToolProps) {
 }
 
 function BodyFind({ t, search }: Pick<Props, "t" | "search">) {
+  const active = useViewActive();
   const input = useRef<InputRef>(null);
   const { matches: { query, count }, index, change, move } = search;
   const label = t("providers.proxy.sessionsRequestConversationSearch");
   useEffect(() => {
+    if (!active) return;
     const handleFind = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "f"
         || event.altKey || event.shiftKey || !canUseRequestShortcut(event)) return;
@@ -62,7 +65,7 @@ function BodyFind({ t, search }: Pick<Props, "t" | "search">) {
     };
     window.addEventListener("keydown", handleFind);
     return () => window.removeEventListener("keydown", handleFind);
-  }, []);
+  }, [active]);
   const status = count
     ? t("providers.proxy.sessionsRequestSearchMatches", { current: index + 1, total: count })
     : t("providers.proxy.sessionsRequestNoMatch");

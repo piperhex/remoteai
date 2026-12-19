@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useViewActive } from "../../../../../shared/RetainedView";
 import { clearErrorLogs, listErrorLogs, type ErrorLogSource } from "../../api/errorLogs";
 import { EMPTY_LOG_PAGE, LOG_DEFAULT_PAGE_SIZE } from "./pagination";
 
 const LOG_REFRESH_INTERVAL_MS = 2_000;
 export type ErrorLogFilter = "all" | ErrorLogSource;
-type LogOperation = "refresh" | "poll" | "clear";
+type LogLoad = "refresh" | "poll";
+type LogOperation = LogLoad | "clear";
 interface LogView { filter: ErrorLogFilter; page: number; pageSize: number }
 const INITIAL_VIEW: LogView = { filter: "all", page: 1, pageSize: LOG_DEFAULT_PAGE_SIZE };
 
 export function useErrorLogs() {
+  const visible = useViewActive();
   const [view, setView] = useState(INITIAL_VIEW);
   const [data, setData] = useState(EMPTY_LOG_PAGE);
   const [operation, setOperation] = useState<LogOperation | null>(null);
@@ -18,16 +21,16 @@ export function useErrorLogs() {
   const generation = useRef(0);
   const active = useRef(false);
   const inFlight = useRef(false);
-  const pending = useRef(false);
+  const pending = useRef<LogLoad | null>(null);
   const pollingPaused = useRef(false);
 
-  const load = useCallback(async (quiet = false): Promise<void> => {
+  const load = useCallback(async (mode: LogLoad = "refresh"): Promise<void> => {
     if (!active.current) return;
-    if (inFlight.current) { if (!quiet) pending.current = true; return; }
+    if (inFlight.current) { pending.current = mode; return; }
     inFlight.current = true;
     const requestGeneration = generation.current;
     const requested = currentView.current;
-    setOperation(quiet ? "poll" : "refresh");
+    setOperation(mode);
     try {
       const result = await listErrorLogs({
         limit: requested.pageSize, source: requested.filter === "all" ? undefined : requested.filter,
@@ -44,25 +47,28 @@ export function useErrorLogs() {
     } finally {
       inFlight.current = false;
       if (active.current) setOperation(null);
-      if (pending.current && active.current) {
-        pending.current = false;
-        void load();
-      }
+      const next = pending.current;
+      pending.current = null;
+      if (next && active.current) void load(next);
     }
   }, []);
 
   useEffect(() => {
+    if (!visible) return;
     active.current = true;
-    void load();
+    // Resume the same snapshot without covering the retained rows with a loading mask.
+    void load(snapshotId.current == null ? "refresh" : "poll");
     const timer = window.setInterval(() => {
-      if (!pollingPaused.current && currentView.current.page === 1) void load(true);
+      if (!inFlight.current && !pollingPaused.current && currentView.current.page === 1) void load("poll");
     }, LOG_REFRESH_INTERVAL_MS);
     return () => {
       active.current = false;
+      pending.current = null;
+      pollingPaused.current = false;
       generation.current += 1;
       window.clearInterval(timer);
     };
-  }, [load]);
+  }, [load, visible]);
 
   const navigate = useCallback((next: LogView) => {
     generation.current += 1;
@@ -81,7 +87,7 @@ export function useErrorLogs() {
     setOperation("clear");
     try {
       await clearErrorLogs();
-      if (!active.current) return false;
+      // A confirmed clear still invalidates the retained page if the user navigated away.
       snapshotId.current = null;
       currentView.current = { ...currentView.current, page: 1 };
       setView(currentView.current);
@@ -93,6 +99,7 @@ export function useErrorLogs() {
       return false;
     } finally {
       inFlight.current = false;
+      pending.current = null;
       if (active.current) setOperation(null);
     }
   }, []);

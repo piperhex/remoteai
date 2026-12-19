@@ -1,5 +1,6 @@
 import { getLocale } from "../../i18n";
 import { formatRemoteError } from "../../../../../shared/localization/errors";
+import { useViewActive } from "../../../../../shared/RetainedView";
 import { useState } from "react";
 import { Alert, Button, Popconfirm, Segmented, Table, Tag, type TableColumnsType } from "antd";
 import { RefreshCw, Trash2 } from "lucide-react";
@@ -78,12 +79,13 @@ function LogToolbar({ logs, t }: { logs: ReturnType<typeof useErrorLogs>; t: Tra
 }
 
 export function ErrorLogsPage({ language, t }: ErrorLogsPageProps) {
+  const active = useViewActive();
   const logs = useErrorLogs();
   const [selected, setSelected] = useState<ErrorLogEntry | null>(null);
   const busy = logs.operation !== null && logs.operation !== "poll";
   return (
     <section className={styles.page} aria-label={t("errorLogs.title")}>
-      <LogToolbar logs={logs} t={t} />
+      {active && <LogToolbar logs={logs} t={t} />}
       {logs.error && <Alert type="error" showIcon className={styles.error}
         message={t(logs.error === "clear" ? "errorLogs.clearFailed" : "errorLogs.loadFailed")} />}
       <Table<ErrorLogEntry> className={styles.table} rowKey="id" size="small" tableLayout="fixed"
@@ -93,7 +95,7 @@ export function ErrorLogsPage({ language, t }: ErrorLogsPageProps) {
           showTotal: (total) => t("errorLogs.count", { count: total, limit: ERROR_LOG_RETENTION_LIMIT }),
           onChange: logs.changePage }}
         locale={{ emptyText: t("errorLogs.empty") }} scroll={{ x: 800, y: "100%" }} />
-      <LogDataDialog entry={selected} onClose={() => setSelected(null)} t={t} />
+      {active && <LogDataDialog entry={selected} onClose={() => setSelected(null)} t={t} />}
     </section>
   );
 }

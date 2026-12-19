@@ -1,56 +1,29 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Alert, Button, Table } from "antd";
 import { RefreshCw, Trash2 } from "lucide-react";
 import { uiText } from "../../../../../shared/localization/uiText";
-import { remoteErrorText } from "../../../../../shared/localization/errors";
+import { useViewActive } from "../../../../../shared/RetainedView";
 import { loadProxySessions } from "../../api/backend";
 import type { Translate } from "../../i18n";
 import type { ProxySession } from "../../types";
 import { RequestPanel } from "./RequestPanel";
 import { SessionColumnSettings } from "./SessionColumnSettings";
 import { useSessionColumns } from "./useSessionColumns";
+import { useSessionRows } from "./useSessionRows";
 import styles from "./index.module.less";
 
 const SESSION_DEFAULT_PAGE_SIZE = 10;
 const SESSION_PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 const SESSION_TABLE_SCROLL_X = 1_260;
-const REFRESH_INTERVAL_MS = 2_000;
 
-function useProxySessions(t: Translate) {
-  const [sessions, setSessions] = useState<ProxySession[]>([]);
+export function ProxySessionManager({ t, onOpenCleanup }: { t: Translate; onOpenCleanup?: () => void }) {
+  const active = useViewActive();
+  const { rows: sessions, loading, error, refresh } = useSessionRows(
+    loadProxySessions, t("providers.proxy.sessionsLoadError"),
+  );
   const sortedSessions = useMemo(() => [...sessions].sort(
     (left, right) => right.lastSeenAt - left.lastSeenAt || left.id.localeCompare(right.id),
   ), [sessions]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
-  const refreshingRef = useRef(false);
-  const refresh = useCallback(async (showLoading = false) => {
-    if (refreshingRef.current) return;
-    refreshingRef.current = true;
-    if (showLoading) setLoading(true);
-    try {
-      setSessions(await loadProxySessions());
-      setError("");
-    } catch (cause) {
-      const detail = remoteErrorText(cause instanceof Error ? cause.message : String(cause));
-      setError(`${t("providers.proxy.sessionsLoadError")}: ${detail}`);
-    } finally {
-      refreshingRef.current = false;
-      if (showLoading) setLoading(false);
-    }
-  }, [t]);
-
-  useEffect(() => {
-    void refresh(true);
-    const timer = window.setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
-    return () => window.clearInterval(timer);
-  }, [refresh]);
-
-  return { sortedSessions, loading, error, refresh };
-}
-
-export function ProxySessionManager({ t, onOpenCleanup }: { t: Translate; onOpenCleanup?: () => void }) {
-  const { sortedSessions, loading, error, refresh } = useProxySessions(t);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const previousSession = useRef<string | null>(null);
@@ -73,9 +46,9 @@ export function ProxySessionManager({ t, onOpenCleanup }: { t: Translate; onOpen
         <div className={styles.tableActions}>
           {onOpenCleanup && <Button type="link" size="small" icon={<Trash2 size="1.1em" />}
             onClick={onOpenCleanup}>{uiText("client.cleanup.title")}</Button>}
-          {!selected && <SessionColumnSettings settings={columns} t={t} />}
+          {active && !selected && <SessionColumnSettings settings={columns} t={t} />}
           <Button size="small" icon={<RefreshCw size={14} />} loading={loading}
-            onClick={() => void refresh(true)}>{t("providers.proxy.sessionsRefresh")}</Button>
+            onClick={refresh}>{t("providers.proxy.sessionsRefresh")}</Button>
         </div>
       </div>
       {error ? <Alert type="error" showIcon message={error} /> : null}
