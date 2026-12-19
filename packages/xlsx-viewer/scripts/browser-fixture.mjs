@@ -8,9 +8,10 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 
 const file = name => new URL(name, import.meta.url);
 
-export async function fixture({ width = 1370, height = 754, phone = false, source, desktop = false }) {
+export async function fixture({ width = 1370, height = 754, phone = false, source, desktop = false, initScript }) {
   const browser = await chromium.launch(testBrowserLaunchOptions());
   const page = await browser.newPage({ viewport: { width, height }, hasTouch: phone, isMobile: phone });
+  if (initScript) await page.addInitScript(initScript);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {

@@ -103,9 +103,10 @@ repository's bundled [Playwright Chromium](browser-tests.md).
 
 When refreshing only the workbook integration against a Web checkout that already ships newer desktop
 sources and fixtures, use `npm run export:web -- --retain-tests --retain-desktop-sources`. Both retained
-sets must match the previous snapshot's hashes. The export keeps their original provenance while
-refreshing the Vite configuration, shared modules and editor. Use the standard full export when those
-desktop sources and fixtures should also be updated.
+sets must match the previous snapshot's hashes. New retained desktop snapshots include the corresponding
+Tauri configuration so the editor refresh leaves installer settings alone. The export keeps their original
+provenance while refreshing the Vite configuration, shared modules and editor. Use the standard full export
+when those desktop sources and fixtures should also be updated.
 
 ```sh
 npm run test:workbooks -w apps/desktop
@@ -119,6 +120,12 @@ offline edits, a missing source, conflict copies, rename, deletion and signed-ou
 Set `WORKBOOK_SCREENSHOTS` to an absolute directory for screenshots.
 To exercise the packaged JavaScript, build Desktop and Web first and set `WORKBOOK_PRODUCTION=1`.
 The same tests run against both production outputs and verify the editor's content-hashed URL.
+For sandbox startup on WebKit, install the bundled engine with `npx playwright install webkit`,
+set `WORKBOOK_PRODUCTION=1` and `WORKBOOK_WEBKIT=1`, then run
+`npm run test:workbooks -w apps/desktop -- workbooks-startup.pw.ts`. This covers the desktop web
+server's per-response script nonce, a failed preload, a stalled script request and a frame that loads
+without sending its startup message. Recovery tests check that retry opens the intended workbook once.
+The macOS app also requires the packaged workbook asset directory in its platform script policy.
 
 For a round trip with installed Windows Excel, run the following from the repository root in PowerShell.
 The script creates its own two-sheet sample. The Web test edits the sample and exports a separate file.

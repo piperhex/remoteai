@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 // remain byte-for-byte comparable with upstream. Fail the build if an update moves a hook.
 function replaceOnce(source, before, after) {
   const parts = source.split(before);
-  if (parts.length !== 2) throw new Error('Recheck the spreadsheet dialog integration against the upstream revision.');
+  if (parts.length !== 2) throw new Error('Recheck the spreadsheet UI integration against the upstream revision.');
   return parts[0] + after + parts[1];
 }
 
@@ -15,6 +15,13 @@ async function readSource(path) {
 export const editorAdaptations = {
   name: 'workbook-commands',
   setup(builder) {
+    builder.onLoad({ filter: /[\\/]ribbon[\\/]top-layer\.ts$/ }, async ({ path }) => {
+      // Older WKWebViews use the fixed-position fallback. Even querying :popover-open throws there,
+      // interrupting the formula bar before it commits the cell.
+      const contents = replaceOnce(await readSource(path), "if (pop.matches?.(':popover-open'))",
+        "if (typeof pop.hidePopover === 'function' && pop.matches?.(':popover-open'))");
+      return { loader: 'ts', contents };
+    });
     builder.onLoad({ filter: /[\\/]xlsx[\\/]formula-bar[\\/]formula-input\.ts$/ }, async ({ path }) => {
       // The dialog already inserts the chosen call. Its original caller started a second draft,
       // losing arguments on the next save, and even opened an "=" draft on cancellation.

@@ -4,6 +4,44 @@ import { buildEditor } from './build.mjs';
 import { fixture } from './browser-fixture.mjs';
 
 const source = await buildEditor();
+test('commits and reopens a formula in WebViews without the Popover API', async t => {
+  const { browser, page, frame, errors } = await fixture({
+    source, desktop: true,
+    initScript: () => {
+      delete HTMLElement.prototype.showPopover;
+      delete HTMLElement.prototype.hidePopover;
+      const matches = Element.prototype.matches;
+      Element.prototype.matches = function (selector) {
+        if (selector === ':popover-open') throw new DOMException('Unsupported selector', 'SyntaxError');
+        return matches.call(this, selector);
+      };
+    },
+  });
+  t.after(() => browser.close());
+  const formula = frame.locator('.xfb .xg-field-input');
+  await formula.fill('=SU');
+  await frame.locator('.xg-assist-option[data-name=SUM]').waitFor({ timeout: 4000 });
+  await formula.fill('=SUM(13,29)');
+  await formula.press('Enter');
+  assert.deepEqual(errors, []);
+  await page.waitForFunction(() => window.messages.some(m => m.type === 'snapshot' && m.revision > 1),
+    null, { timeout: 5000 });
+  await page.evaluate(() => {
+    const { bytes } = window.messages.findLast(m => m.type === 'snapshot');
+    window.send({ type: 'close' });
+    window.send({ type: 'open', key: '2', name: 'Reopened.xlsx', bytes });
+  });
+  await page.waitForFunction(() => window.messages.some(m => m.type === 'opened' && m.key === '2'),
+    null, { timeout: 5000 });
+  const value = await frame.locator('xlsx-editor').evaluate(editor => {
+    editor.select('A1');
+    return editor.workbook.sheets[0].rows.get(0).get(0).value;
+  });
+  assert.equal(value, 42);
+  assert.equal(await formula.inputValue(), '=SUM(13,29)');
+  assert.deepEqual(errors, []);
+});
+
 test('loads the local script under the desktop CSP and switches languages without resetting cells', async t => {
   const { browser, page, frame, errors, language } = await fixture({ source, desktop: true });
   t.after(() => browser.close());

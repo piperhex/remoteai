@@ -19,6 +19,7 @@ const sourcePattern = /\.(?:[cm]?[jt]sx?|css|less|html)$/;
 const textPattern = /\.(?:[cm]?[jt]sx?|css|less|html|json|md|svg|txt|sig)$/;
 const slash = value => value.replaceAll('\\', '/');
 const hash = contents => createHash('sha256').update(contents).digest('hex');
+const desktopConfig = 'apps/desktop/src-tauri/tauri.conf.json';
 const pending = new Set([
   'scripts/test-browser.mjs', 'scripts/test-browser.d.mts', 'scripts/i18n-fixture.mjs',
   'shared/notes/editor.js', 'shared/notes/editor.css',
@@ -30,14 +31,17 @@ const pending = new Set([
   'apps/desktop/scripts/vite.config.ts', 'apps/desktop/e2e/chat-harness.html',
   'apps/desktop/e2e/chat-harness.ts', 'apps/desktop/e2e/mobile-fixture.mjs',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',
-  'apps/desktop/src-tauri/tauri.conf.json', 'shared/localization/testLocale.ts',
+  desktopConfig, 'shared/localization/testLocale.ts',
 ]);
 const files = {};
 const manifestPath = path.join(vendor, 'source-lock.json');
 const previousManifest = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, 'utf8')) : {};
 const previous = previousManifest.files ?? {};
 const isTestFixture = relative => relative.startsWith('apps/desktop/e2e/');
-const isDesktopSource = relative => relative.startsWith('apps/desktop/src/');
+// Keep the desktop config with its sources. Older retained snapshots only pinned src/.
+const desktopPaths = previousManifest.retainedDesktopSources?.paths ?? ['apps/desktop/src/', desktopConfig];
+const isDesktopSource = relative => relative.startsWith('apps/desktop/src/')
+  || (relative === desktopConfig && desktopPaths.includes(desktopConfig));
 const retain = relative => (retainTests && isTestFixture(relative)) || (retainDesktop && isDesktopSource(relative));
 for (const [enabled, matches] of [[retainTests, isTestFixture], [retainDesktop, isDesktopSource]]) {
   if (!enabled) continue;
@@ -145,7 +149,7 @@ fs.writeFileSync(manifestPath, JSON.stringify({
   ...(retainDesktop ? { retainedDesktopSources: {
     repository: previousManifest.retainedDesktopSources?.repository ?? previousManifest.repository,
     revision: previousManifest.retainedDesktopSources?.revision ?? previousManifest.revision,
-    paths: ['apps/desktop/src/'],
+    paths: desktopPaths,
   } } : {}),
   ...(fs.existsSync(path.join(root, 'apps/native/.git')) ? {
     nativeSource: { repository: 'https://github.com/piperhex/remoteai-native.git',

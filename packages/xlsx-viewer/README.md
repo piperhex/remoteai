@@ -56,6 +56,8 @@ The sandbox disables remote scripts, fonts and network requests.
 [The build adapter](scripts/editor-adaptations.mjs) applies small, checked changes in memory to the upstream UI.
 The function dialog owns inserting the call so confirming arguments cannot start a second empty formula.
 It prefers an exact function name in search and uses the editor's translations for completion hints.
+On older WebKit versions the formula bar uses the fixed-position menu and skips the unsupported
+`:popover-open` selector when it closes, so pressing Enter still commits the formula.
 The build fails when an insertion point changes. Run the ribbon tests when updating these hooks.
 
 ## Consumer snapshots

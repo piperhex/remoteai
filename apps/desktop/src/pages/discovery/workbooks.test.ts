@@ -126,6 +126,50 @@ it('stores original imported bytes only after the editor has validated the packa
   expect(write).toHaveBeenCalledWith(expect.objectContaining({ name: '预算', sheet: 2, version: 1 }), original);
 });
 
+it('unlocks a failed start and retries an import without persisting it before validation', async () => {
+  const write = vi.fn<WorkbookStore['write']>().mockResolvedValue(true);
+  const library = new WorkbookLibrary({ store: storage(write), randomId: () => 'new', files: files('预算.xlsx') });
+  await library.refresh();
+  await library.importFile();
+  library.editorUnavailable();
+  expect(library.locked).toBe(false);
+  expect(library.current).toBeUndefined();
+  await library.refresh();
+  expect(library.issue).toBe('loadFailed');
+  await library.retry();
+  const send = vi.fn();
+  library.attach(send);
+  expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: 'open', name: '预算.xlsx', bytes: original }));
+  library.editorUnavailable();
+  expect(library.current?.id).toBe('new');
+  expect(write).not.toHaveBeenCalled();
+  library.receive({ type: 'opened', key: '1', sheet: 1 });
+  await vi.waitFor(() => expect(write).toHaveBeenCalledOnce());
+  expect(library.issue).toBeUndefined();
+});
+
+it('re-reads a saved workbook on startup retry and drops the pending retry when opening another workbook', async () => {
+  const store = storage(vi.fn());
+  const read = vi.spyOn(store, 'read');
+  const library = new WorkbookLibrary({ store, randomId: () => 'new', files: files('input.xlsx') });
+  await library.refresh();
+  await library.open('a');
+  library.editorUnavailable();
+  read.mockResolvedValue({ info: { ...info(), version: 4 }, bytes: changed });
+  await library.retry();
+  expect(library.session?.input.bytes).toEqual(changed);
+  expect(library.current?.version).toBe(4);
+  library.editorUnavailable();
+  await library.create();
+  expect(library.current?.id).toBe('new');
+  expect(library.issue).toBeUndefined();
+  const list = vi.spyOn(store, 'list');
+  await library.retry();
+  expect(list).toHaveBeenCalledOnce();
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(store.write).not.toHaveBeenCalled();
+});
+
 it('retries a failed import with the original bytes and waits for storage before leaving Discover', async () => {
   const write = vi.fn<WorkbookStore['write']>().mockRejectedValueOnce(new Error('quota')).mockResolvedValue(true);
   const library = new WorkbookLibrary({ store: storage(write), randomId: () => 'new',

@@ -27,7 +27,7 @@
   "app": {
     "security": {
       "csp": {
-        "script-src": "'self' 'wasm-unsafe-eval' tauri://localhost/assets/mind-map/ tauri://localhost/assets/notes/ tauri://localhost/assets/office/"
+        "script-src": "'self' 'wasm-unsafe-eval' tauri://localhost/assets/mind-map/ tauri://localhost/assets/notes/ tauri://localhost/assets/office/ tauri://localhost/assets/workbooks/"
       }
     }
   }
