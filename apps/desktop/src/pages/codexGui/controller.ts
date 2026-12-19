@@ -13,7 +13,8 @@ import { sendCapacityRetry } from "./sendCapacityRetry";
 import { forkGuiConversation } from "./forkConversation";
 import { GuiMessageEditor } from "../../../../../shared/conversation/editMessage";
 import { GuiGoals } from "./goals";
-import { GuiProjects } from "./projectActions";
+import { GuiProjects, recentProjects } from "./projectActions";
+import { projectDisplayPath } from '../../../../../shared/chat/projectPaths';
 import { selectGuiProject } from './projectSelection';
 import { createGuiGroups } from './groupActions';
 import { GuiReadState } from "./threadReadState";
@@ -306,6 +307,7 @@ export class GuiController {
   refresh = (more = false, force = !more) => this.lists.refresh(more, force);
   filter = (search: string, archived: boolean) => this.lists.filter(search, archived);
   settings = (settings: Partial<Settings>) => {
+    if (settings.cwd) settings = { ...settings, cwd: projectDisplayPath(settings.cwd) };
     const modelChanged = settings.model !== undefined || settings.effort !== undefined;
     // Publish combined permission/model changes only after the model choice has been resolved.
     this.patch({ settings: { ...this.state.settings, ...settings } }, !modelChanged);
@@ -318,12 +320,13 @@ export class GuiController {
       const { model, effort, access } = this.state.settings;
       this.queue.updateSettings(this.state.selected, { model, effort, access });
     }
-    if (settings.cwd) this.patch({ projects: [...new Set([settings.cwd, ...this.state.projects])].slice(0, 20) });
+    if (settings.cwd) this.patch({ projects: recentProjects(settings.cwd, this.state.projects) });
     savePreferences(this.state);
   };
   setProject = (cwd: string) => {
     const id = this.state.selected;
     if (this.state.sending || (id && this.state.conversations[id]?.activeTurn)) return;
+    cwd = projectDisplayPath(cwd);
     if (id) this.patch({ projectOverrides: { ...this.state.projectOverrides, [id]: cwd } });
     this.settings({ cwd });
   };

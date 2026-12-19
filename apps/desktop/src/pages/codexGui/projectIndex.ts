@@ -3,6 +3,8 @@ import { readProjects } from '../../../../../shared/conversation/projectCatalog'
 import type { GuiState, Thread } from '../../../../../shared/conversation/types';
 import { projectKey, sectionKey, type ProjectRow } from '../../../../../shared/chat/directory/projects';
 import { ProjectIndex } from '../../../../../shared/chat/directory/projectIndex';
+import { projectDisplayPath, projectIdentity } from '../../../../../shared/chat/projectPaths';
+import { projectAssignments } from '../../../../../shared/chat/groups/model';
 
 const pending = new Map<boolean, Promise<ProjectRow[]>>();
 
@@ -21,11 +23,12 @@ export function readProjectIndex(archived: boolean) {
 
 export function memberFor(state: GuiState, local: boolean) {
   const pins = new Set(state.pins);
+  const grouped = projectAssignments(state.grouping);
   return (row: ProjectRow, running = false) => {
     const { id, updatedAt } = row;
-    const cwd = state.projectOverrides[id] ?? row.cwd;
+    const cwd = projectDisplayPath(state.projectOverrides[id] ?? row.cwd);
     const pinned = pins.has(id);
-    const key = local && pinned && !state.grouping.projects[cwd] && !Object.hasOwn(state.grouping.threads, id)
+    const key = local && pinned && !grouped.get(projectIdentity(cwd)) && !Object.hasOwn(state.grouping.threads, id)
       ? 'pinned' : sectionKey({ id, cwd, updatedAt }, state.grouping);
     return { id, cwd, key, updatedAt, pinned, running: running || !!state.conversations[id]?.activeTurn
       || state.pendingRequest?.threadId === id, unread: state.threadReadState[id]?.unread };

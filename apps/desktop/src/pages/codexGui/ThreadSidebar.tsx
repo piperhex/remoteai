@@ -7,6 +7,7 @@ import { GroupPageButton } from '../../../../../shared/chat/directory/GroupPageB
 import { ProjectPreview, ProjectMore, useProjectViewport } from '../../../../../shared/chat/directory/ProjectPreview';
 import { useLocalProjects } from './useLocalProjects';
 import { PROJECT_PREVIEW } from '../../../../../shared/chat/directory/projects';
+import { hasProjectPath } from '../../../../../shared/chat/projectPaths';
 import directoryGroupStyles from './ThreadGroup.module.less';
 import { useGuiLanguage } from '../../../../../shared/localization/useGuiLanguage';
 import { useMemo, useState, type ReactNode } from "react";
@@ -84,7 +85,7 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
         pinned: true, cwd: '', data: [], threads: [] });
     }
     return groupingTree(input, state.grouping, pages.entries, state.pinnedProjects);
-  }, [sidebar.threads, state.pins, state.projects, state.pinnedProjects, state.conversations,
+  }, [sidebar.threads, state.pins, state.projects, state.projectOverrides, state.pinnedProjects, state.conversations,
     state.pendingRequest, state.grouping, language, pages.entries]);
   const scope = state.archived ? 'archived' : 'recent';
   const collapsed = new Set(views.collapsed.filter(key => key.startsWith(`${scope}:`))
@@ -188,7 +189,7 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
               load={more => controller.loadGroup(group.id.slice(6), more)} />}
             <CliListMore className={directoryGroupStyles.more} threads={group.data} />
           </>}
-          projectPinned={state.pinnedProjects.includes(group.cwd)}
+          projectPinned={hasProjectPath(state.pinnedProjects, group.cwd)}
           projectMenu={group.cwd ? (heading) => <ProjectGroupMenu path={group.cwd} label={group.label}
             state={state} controller={controller}>{heading}</ProjectGroupMenu> : undefined}
           creatingDisabled={state.sending} onNewConversation={group.cwd ? () => {

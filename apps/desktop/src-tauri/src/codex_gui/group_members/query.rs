@@ -20,6 +20,7 @@ pub(super) fn members(connection: &Connection) -> Result<String> {
     let first = column("first_user_message", "NULL");
     let preview = column("preview", &first);
     let updated = column("updated_at_ms", "t.updated_at * 1000");
+    // Prefer the saved spelling for each project, retaining its label even if every thread used an alias.
     // Match thread/list's interactive-source and nonempty-preview rules. All providers and archives are included.
     let source = column("source", "'cli'");
     Ok(format!(
@@ -33,8 +34,10 @@ pub(super) fn members(connection: &Connection) -> Result<String> {
           FROM threads t LEFT JOIN group_overrides o ON o.id = t.id LEFT JOIN group_names n ON n.id = t.id
           WHERE {source} IN ('cli', 'vscode', 'atlas', 'chatgpt') AND COALESCE({preview}, {title}, '') <> ''
         ), paths AS (
-          SELECT cwd AS path FROM conversations WHERE cwd <> ''
-          UNION SELECT group_cwd(path) FROM group_projects WHERE group_cwd(path) <> ''
+          SELECT COALESCE(MAX(saved), MIN(path)) AS path FROM (
+            SELECT cwd AS path, NULL AS saved FROM conversations WHERE cwd <> ''
+            UNION ALL SELECT path, path AS saved FROM group_projects WHERE path <> ''
+          ) GROUP BY group_path_key(path)
         ), members AS (
           SELECT 'project' AS kind, paths.path AS id, COALESCE(p.name, group_basename(paths.path)) AS title,
             paths.path AS cwd, 0 AS archived, 0 AS updated

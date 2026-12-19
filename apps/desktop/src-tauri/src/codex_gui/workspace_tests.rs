@@ -1,4 +1,5 @@
 use super::*;
+use serde_json::json;
 
 struct Fixture(PathBuf);
 impl Fixture {
@@ -133,4 +134,24 @@ fn projection_accepts_windows_case_and_separator_variants() {
     let mut event = json!({"thread": {"cwd": "c:/users/user/appdata/codex-gui-workspaces/chat"}});
     hide_project_paths(&mut event, root);
     assert_eq!(event["thread"]["cwd"], "");
+}
+
+#[test]
+#[cfg(windows)]
+fn projects_verbatim_drive_and_share_paths_but_preserves_device_paths() {
+    let mut response = json!({
+        "thread": { "cwd": r"\\?\F:\projects\remoteai" },
+        "data": [
+            { "cwd": r"\\?\UNC\server\share\project" },
+            { "cwd": r"\\?\F:\" },
+            { "cwd": r"\\?\Volume{example}\project" },
+            { "cwd": r"\\?\F:\special.\project" }
+        ]
+    });
+    hide_project_paths(&mut response, Path::new(r"C:\scratch"));
+    assert_eq!(response["thread"]["cwd"], r"F:\projects\remoteai");
+    assert_eq!(response["data"][0]["cwd"], r"\\server\share\project");
+    assert_eq!(response["data"][1]["cwd"], r"F:\");
+    assert_eq!(response["data"][2]["cwd"], r"\\?\Volume{example}\project");
+    assert_eq!(response["data"][3]["cwd"], r"\\?\F:\special.\project");
 }

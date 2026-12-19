@@ -7,10 +7,11 @@ const switchProject = (page: Page, label: string) => project(page).selectOption(
 async function openGit(page: Page, mode: string) {
   if (mode === 'web') {
     await page.getByRole('button', { name: '打开工具', exact: true }).click();
-    await page.getByRole('button', { name: 'Git', exact: true }).click();
+    const gitTool = page.getByRole('tooltip').getByRole('button', { name: 'Git', exact: true });
+    await gitTool.click();
+    await expect(gitTool).toBeHidden();
   } else await page.getByRole('button', { name: '打开 Git', exact: true }).click();
-  await expect(drawer(page).getByRole('tab', { name: 'Git', exact: true }))
-    .toHaveAttribute('aria-selected', 'true');
+  await expect(drawer(page).getByRole('tab', { name: 'Git', exact: true, selected: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: '提交说明', exact: true })).toBeVisible();
 }
 

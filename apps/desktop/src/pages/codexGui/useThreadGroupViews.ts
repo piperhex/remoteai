@@ -1,10 +1,14 @@
 import { useEffect, useState } from "react";
+import { sectionId } from '../../../../../shared/chat/directory/projects';
 
 const STORAGE_KEY = "codex-switch:gui-thread-groups";
 interface GroupViews { collapsed: string[]; expanded: string[] }
 
 function stringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === "string") : [];
+  if (!Array.isArray(value)) return [];
+  const keys = value.filter((entry): entry is string => typeof entry === 'string')
+    .map(key => key.replace(/^(recent:|archived:)(project:.*)$/, (_, scope, id) => scope + sectionId(id)));
+  return [...new Set(keys)];
 }
 
 function loadViews(): GroupViews {

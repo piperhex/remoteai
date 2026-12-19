@@ -1,5 +1,8 @@
 use super::Query;
-use crate::codex_gui::platform::comparable_path;
+use crate::codex_gui::{
+    platform::{comparable_path, project_key},
+    workspaces::project_path_override,
+};
 use rusqlite::{functions::FunctionFlags, params, Connection, OpenFlags, Result};
 use std::{
     collections::HashSet,
@@ -43,24 +46,19 @@ pub(super) fn functions(connection: &Connection, root: &Path) -> Result<()> {
             .unwrap_or(&path)
             .to_owned())
     })?;
+    connection.create_scalar_function("group_path_key", 1, flags, |context| {
+        Ok(project_key(context.get(0)?))
+    })?;
     let root = comparable_path(&root.to_string_lossy());
     connection.create_scalar_function("group_cwd", 1, flags, move |context| {
         let path = context.get::<String>(0)?;
-        let compared = comparable_path(&path);
-        if compared == root
-            || compared
-                .strip_prefix(&root)
-                .is_some_and(|suffix| suffix.starts_with('/'))
-        {
-            Ok(String::new())
-        } else {
-            Ok(path)
-        }
+        Ok(project_path_override(&path, &root).unwrap_or(path))
     })
 }
 
 pub(super) fn preferences(connection: &Connection, query: &Query) -> Result<()> {
-    let mut insert = connection.prepare("INSERT OR REPLACE INTO group_projects VALUES (?1, ?2)")?;
+    let mut insert =
+        connection.prepare("INSERT OR REPLACE INTO group_projects VALUES (group_cwd(?1), ?2)")?;
     for project in &query.projects {
         insert.execute(params![project.path, project.name])?;
     }

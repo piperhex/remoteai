@@ -8,6 +8,7 @@ import type { ChatController, ChatState } from '../../../../../../shared/remote-
 import { useThreadGroups } from '../../../../../../shared/remote-chat/client/useThreadGroups';
 import { useThreadActions } from '../../../../../../shared/remote-chat/client/useThreadActions';
 import { threadPresentation } from '../../../../../../shared/remote-chat/sidebar';
+import { hasProjectPath } from '../../../../../../shared/chat/projectPaths';
 import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
 import { ThreadStatus } from '../ThreadStatus';
 import { ThreadPagination } from '../ThreadPagination';
@@ -60,7 +61,7 @@ function RemoteGuiSidebarContent({ state, controller, actions, accountPicker, fo
       <Folder size={14} className={groupsStyle.folder} />
       <ChevronRight size={14} className={groupsStyle.arrow} />
     </span><span className={groupsStyle.label}>{group.label}</span>
-    {state.sidebar.pinnedProjects?.includes(group.cwd)
+    {hasProjectPath(state.sidebar.pinnedProjects, group.cwd)
       && <Pin size={12} className={groupsStyle.pin} aria-label={uiText('client.workspaceActions.pinned')} />}
   </button>;
   const pagination = useThreadScrollPagination({

@@ -44,6 +44,48 @@ fn read_page(home: &Path, query: &Query) -> Page {
 }
 
 #[test]
+#[cfg(windows)]
+fn groups_verbatim_history_and_saved_windows_paths_before_paging() {
+    let home = fixture();
+    let connection = Connection::open(home.path().join("state_5.sqlite")).unwrap();
+    let path = r"F:\projects\remoteai";
+    let extended = r"\\?\F:\projects\remoteai";
+    connection
+        .execute(
+            "UPDATE threads SET cwd = ?1 WHERE id = 'thread-010'",
+            [extended],
+        )
+        .unwrap();
+    let mut query = query();
+    query.projects.push(Project {
+        path: extended.into(),
+        name: "Team".into(),
+    });
+    query
+        .project_overrides
+        .insert("thread-234".into(), "f:/Projects/RemoteAI/".into());
+    query.search = "remoteai".into();
+    let page = read_page(home.path(), &query);
+    assert_eq!(page.total, 3);
+    assert_eq!(page.data[0].id, path);
+    assert_eq!(page.data[0].title, "Team");
+    assert_eq!(page.data[0].cwd, path);
+    assert!(page
+        .data
+        .iter()
+        .any(|row| row.id == "thread-010" && row.cwd == path));
+    assert!(page.data.iter().any(|row| row.archived));
+    let saved: String = connection
+        .query_row(
+            "SELECT cwd FROM threads WHERE id = 'thread-010'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(saved, extended);
+}
+
+#[test]
 fn returns_bounded_pages_and_archived_rows_without_reading_rollouts() {
     let home = fixture();
     let mut query = query();

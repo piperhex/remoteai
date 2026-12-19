@@ -37,6 +37,17 @@ it('applies shared project ordering and moves removed conversations to Recent wi
     .toEqual(['/other', '']);
 });
 
+it('forgets a removed Windows draft even if its stored path uses an older spelling', async () => {
+  const draftProject = { cwd: '\\\\?\\F:\\projects\\remoteai', label: 'remoteai' };
+  Object.assign(controller.snapshot(), { draftProject });
+  request.mockResolvedValue({ revision: 1, threads: {}, readState: {} });
+  await controller.projectActions.run('D:/projects/remoteai', 'remove');
+  expect(controller.snapshot().draftProject).toEqual(draftProject);
+  await controller.projectActions.run('f:/projects/remoteai/', 'remove');
+  expect(controller.snapshot().draftProject).toBeNull();
+  expect(controller.snapshot().selected?.id).toBe('chat');
+});
+
 it('serializes project changes, preserves state on failure and permits retry', async () => {
   let fail!: (error: Error) => void;
   request.mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject; }));

@@ -1,12 +1,12 @@
 use super::{
     error::{GuiError, Result},
-    platform::{comparable_path, execution_path},
+    platform::{comparable_path, execution_path, ordinary_project_path},
     protocol::{directory, GuiRequest},
 };
 #[cfg(test)]
 #[path = "workspace_tests.rs"]
 mod tests;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
     fs,
     path::{Path, PathBuf},
@@ -88,17 +88,25 @@ fn resolve_directory(cwd: Option<&str>, root: &Path, thread_id: Option<&str>) ->
     Ok(execution_path(&workspace))
 }
 
+/// Lists, live events and the SQLite index must expose the same project as the folder picker.
+pub(super) fn project_path_override(cwd: &str, root: &str) -> Option<String> {
+    let compared = comparable_path(cwd);
+    if compared == root
+        || compared
+            .strip_prefix(root)
+            .is_some_and(|suffix| suffix.starts_with('/'))
+    {
+        return Some(String::new());
+    }
+    ordinary_project_path(cwd)
+}
+
 fn hide_project(thread: &mut Value, root: &str) {
     let Some(cwd) = thread.get("cwd").and_then(Value::as_str) else {
         return;
     };
-    let cwd = comparable_path(cwd);
-    if cwd == root
-        || cwd
-            .strip_prefix(root)
-            .is_some_and(|suffix| suffix.starts_with('/'))
-    {
-        thread["cwd"] = json!("");
+    if let Some(visible) = project_path_override(cwd, root) {
+        thread["cwd"] = Value::String(visible);
     }
 }
 

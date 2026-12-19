@@ -3,21 +3,20 @@ import { selectGuiProject } from '../pages/codexGui/projectSelection';
 import { guiSidebar } from '../pages/codexGui/sidebarBridge';
 import { readProjects } from '../../../../shared/conversation/projectCatalog';
 import type { Thread } from '../../../../shared/conversation/types';
-import { directoryProject } from '../../../../shared/remote-chat/projectDirectories';
+import { directoryProject, distinctChatProjects } from '../../../../shared/remote-chat/projectDirectories';
+import { projectDisplayPath } from '../../../../shared/chat/projectPaths';
 import type { ChatProject } from '../../../../shared/remote-chat/client/types';
 
 export function readRemoteProjects(): ChatProject[] {
   const state = getGuiController().getSnapshot();
   const saved = readProjects().map(project => ({ cwd: project.path, label: project.name }));
   const paths = [...state.projects, ...state.threads.map(thread => effectiveProjectThread(thread).cwd)];
-  const projects = new Map(saved.map(project => [project.cwd, project]));
-  for (const cwd of paths) if (cwd && !projects.has(cwd)) projects.set(cwd, directoryProject(cwd));
-  return [...projects.values()];
+  return distinctChatProjects([...saved, ...paths.map(directoryProject)]);
 }
 
 export function effectiveProjectThread(thread: Thread): Thread {
-  const cwd = getGuiController().getSnapshot().projectOverrides?.[thread.id];
-  return cwd === undefined ? thread : { ...thread, cwd };
+  const cwd = projectDisplayPath(getGuiController().getSnapshot().projectOverrides?.[thread.id] ?? thread.cwd);
+  return cwd === thread.cwd ? thread : { ...thread, cwd };
 }
 
 export function applyProjectOverride(body: Record<string, unknown>) {

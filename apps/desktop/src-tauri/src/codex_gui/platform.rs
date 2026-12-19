@@ -74,6 +74,48 @@ pub(crate) fn execution_path(path: &Path) -> String {
     value.into_owned()
 }
 
+/// Only ordinary drive and network directories have an equivalent short spelling.
+/// Keep volume devices and names requiring verbatim semantics intact.
+pub(super) fn ordinary_project_path(cwd: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        if !cwd.starts_with(r"\\?\") || cwd.split('\\').any(|part| part.ends_with(['.', ' '])) {
+            return None;
+        }
+        let path = Path::new(cwd);
+        if matches!(path.components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::VerbatimDisk(_) | Prefix::VerbatimUNC(_, _)))
+            && path.is_absolute()
+        {
+            return Some(execution_path(path));
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = cwd;
+    None
+}
+
+/// Match project headings without using the comparison key for filesystem operations.
+pub(super) fn project_key(cwd: String) -> String {
+    #[cfg(windows)]
+    {
+        use std::path::{Component, Prefix};
+        let path = Path::new(&cwd);
+        if matches!(path.components().next(), Some(Component::Prefix(prefix))
+            if matches!(prefix.kind(), Prefix::Disk(_) | Prefix::UNC(_, _)))
+            && path.is_absolute()
+        {
+            let mut key = comparable_path(&cwd);
+            if key.ends_with(':') {
+                key.push('/');
+            }
+            return key;
+        }
+    }
+    cwd
+}
+
 pub(super) fn comparable_path(path: &str) -> String {
     #[cfg(windows)]
     {

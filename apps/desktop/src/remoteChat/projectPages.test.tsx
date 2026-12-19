@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { useProjectPages, type ProjectPages } from '../../../../shared/chat/directory/useProjectPages';
 import type { ProjectEntry, ProjectPage } from '../../../../shared/chat/directory/projects';
 import { ProjectPreview } from '../../../../shared/chat/directory/ProjectPreview';
+import { sectionId } from '../../../../shared/chat/directory/projects';
 
 const context = vi.hoisted(() => vi.fn());
 vi.mock('../../../../shared/cli-gui/context', () => ({ useCliGui: context }));
@@ -30,6 +31,30 @@ beforeEach(() => {
   root = createRoot(parent);
 });
 afterEach(() => { act(() => root.unmount()); vi.unstubAllGlobals(); });
+
+it('combines Windows aliases from an older host but requests each original key for unloaded pages', async () => {
+  const normal = 'project:F:\\projects\\remoteai';
+  const extended = 'project:\\\\?\\F:\\projects\\remoteai';
+  const id = sectionId(normal);
+  const entries = [item(3, 16, normal), item(2, 18, extended)];
+  act(() => root.render(<Harness projects={entries} />));
+  expect(pages.entries.size).toBe(1);
+  expect(pages.entries.get(id)).toMatchObject({ count: 34, loaded: 5 });
+  await act(async () => pages.more(id));
+  expect(load.mock.calls).toEqual([[{ keys: [normal], limit: 15 }], [{ keys: [extended], limit: 15 }]]);
+  load.mockClear();
+  act(() => root.render(<Harness projects={[item(16, 16, normal), item(17, 18, extended)]} />));
+  await act(async () => pages.more(id));
+  expect(load.mock.calls).toEqual([[{ keys: [extended], limit: 30 }]]);
+});
+
+it('continues past the preview when a phone splits a page between four historical spellings', async () => {
+  const keys = ['F:\\projects\\app', '\\\\?\\F:\\projects\\app', 'f:/projects/app/', 'F:/projects/app']
+    .map(path => 'project:' + path);
+  act(() => root.render(<Harness projects={keys.map(id => item(5, 12, id))} compact />));
+  await act(async () => pages.more(sectionId(keys[0])));
+  expect(load.mock.calls).toEqual(keys.map(key => [{ keys: [key], limit: 4 }]));
+});
 
 it('exposes a retry on a failed small preview and never loops or requests the same preview twice', async () => {
   load.mockRejectedValueOnce(new Error('offline'));

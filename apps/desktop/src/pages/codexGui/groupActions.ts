@@ -4,6 +4,7 @@ import type { GuiState, ListResponse, Thread } from '../../../../../shared/conve
 import { guiApi } from '../../../../../shared/conversation/api';
 import { readProjects, projectName } from '../../../../../shared/conversation/projectCatalog';
 import { readMembersPage, readMembersQuery } from '../../../../../shared/chat/groups/memberPaging';
+import { distinctProjectPaths, projectDisplayPath, projectIdentity } from '../../../../../shared/chat/projectPaths';
 
 const STORAGE_KEY = 'codex-switch:gui-custom-groups';
 
@@ -27,9 +28,11 @@ export function forgetGroupedThread(grouping: Grouping, id: string): Grouping {
 }
 
 export function forgetGroupedProject(grouping: Grouping, path: string): Grouping {
-  if (!Object.hasOwn(grouping.projects, path)) return grouping;
-  const projects = { ...grouping.projects };
-  delete projects[path];
+  const key = projectIdentity(path);
+  const entries = Object.entries(grouping.projects);
+  const kept = entries.filter(([cwd]) => projectIdentity(cwd) !== key);
+  if (kept.length === entries.length) return grouping;
+  const projects = Object.fromEntries(kept);
   const next = { ...grouping, projects };
   saveGrouping(next);
   return next;
@@ -54,9 +57,9 @@ export function createGuiGroups(host: { snapshot: () => GuiState; patch: (patch:
     membersPage: async query => {
       const state = host.snapshot();
       const saved = readProjects();
-      const paths = new Set([...state.projects, ...saved.map(project => project.path),
+      const paths = distinctProjectPaths([...state.projects, ...saved.map(project => project.path),
         ...Object.keys(state.grouping.projects)]);
-      const projects = [...paths].filter(Boolean).map(path => ({ path, name: projectName(path) }));
+      const projects = paths.map(path => ({ path, name: projectName(path) }));
       return readMembersPage(await guiApi.request({ operation: 'groupMembersPage', ...readMembersQuery(query),
         projects, projectOverrides: state.projectOverrides }));
     },
@@ -71,12 +74,12 @@ export function createGuiGroups(host: { snapshot: () => GuiState; patch: (patch:
       const threads = new Map<string, GroupMember>();
       const add = (thread: Thread, isArchived: boolean) => threads.set(thread.id, { kind: 'thread', id: thread.id,
         title: thread.name || thread.preview || thread.id,
-        cwd: state.projectOverrides[thread.id] ?? thread.cwd, archived: isArchived });
+        cwd: projectDisplayPath(state.projectOverrides[thread.id] ?? thread.cwd), archived: isArchived });
       recent.forEach(thread => add(thread, false));
       archived.forEach(thread => add(thread, true));
-      const paths = new Set([...state.projects, ...readProjects().map(project => project.path),
+      const paths = distinctProjectPaths([...state.projects, ...readProjects().map(project => project.path),
         ...Object.keys(state.grouping.projects), ...[...threads.values()].map(thread => thread.cwd)]);
-      const projects: GroupMember[] = [...paths].filter(Boolean)
+      const projects: GroupMember[] = paths
         .map(path => ({ kind: 'project', id: path, title: projectName(path), cwd: path }));
       return [...projects, ...threads.values()];
     },

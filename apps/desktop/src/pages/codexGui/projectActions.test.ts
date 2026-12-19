@@ -74,6 +74,22 @@ it("detaches all pages, archived and live chats, preserves other projects and su
   restored.dispose();
 });
 
+it("matches old Windows spellings on explicit removal and leaves other same-named folders alone", async () => {
+  const extended = "\\\\?\\D:\\project";
+  const other = "C:\\project";
+  state.threads = [thread("local", extended), thread("other", other)];
+  state.projects = [path, other];
+  state.pinnedProjects = [extended, other];
+  state.projectOverrides = { override: extended, separate: other };
+  vi.mocked(guiApi.request).mockResolvedValue({
+    data: [thread("override", other), thread("separate"), thread("older", "d:/Project/")],
+  });
+  expect(await projects.remove(path)).toBe(true);
+  expect(state.projectOverrides).toEqual({ override: "", separate: other, older: "", local: "" });
+  expect(state.pinnedProjects).toEqual([other]);
+  expect(state.threads.map(row => [row.id, row.cwd])).toEqual([["local", ""], ["other", other]]);
+});
+
 it("keeps the project and conversations unchanged if an older page cannot be loaded", async () => {
   state.threads = [thread("one")];
   state.projects = [path];

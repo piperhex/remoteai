@@ -5,6 +5,7 @@ import { initialState, savePreferences } from './preferences';
 import { readProjects, folderName } from '../../../../../shared/conversation/projectCatalog';
 import { emptySidebar, type SidebarSnapshot, type SidebarThread } from '../../../../../shared/remote-chat/sidebar';
 import { threadSummary } from '../../../../../shared/chat/directory/summary';
+import { projectDisplayPath, projectIdentity } from '../../../../../shared/chat/projectPaths';
 
 type Binding = Pick<GuiController, 'getSnapshot' | 'subscribe' | 'readState'>;
 
@@ -101,13 +102,13 @@ export class SidebarBridge {
       for (const id of this.known.keys()) ids.add(id);
     }
     this.projects = projects; this.overrides = state.projectOverrides; this.paths = state.projects;
-    const names = new Map(projects.map(project => [project.path, project.name]));
+    const names = new Map(projects.map(project => [projectIdentity(project.path), project.name]));
     const old = this.value;
     let threads = old.threads;
     for (const id of ids) {
       const thread = this.known.get(id);
-      const cwd = state.projectOverrides[id] ?? thread?.cwd ?? '';
-      const entry = thread && { cwd, projectName: names.get(cwd) ?? folderName(cwd),
+      const cwd = projectDisplayPath(state.projectOverrides[id] ?? thread?.cwd ?? '');
+      const entry = thread && { cwd, projectName: names.get(projectIdentity(cwd)) ?? folderName(cwd),
         title: thread.name || thread.preview || uiText("client.chat.newChat"),
         running: thread.status?.type === 'active' || Boolean(state.conversations[id]?.activeTurn)
           || state.pendingRequest?.threadId === id };

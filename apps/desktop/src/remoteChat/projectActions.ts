@@ -1,6 +1,7 @@
 import { getGuiController } from '../pages/codexGui/session';
 import { guiSidebar } from '../pages/codexGui/sidebarBridge';
 import { PROJECT_PIN_OPERATION } from '../../../../shared/remote-chat/projects';
+import { hasProjectPath } from '../../../../shared/chat/projectPaths';
 
 const MAX_PATH_LENGTH = 4096;
 
@@ -18,7 +19,7 @@ export async function changeRemoteProject(body: Record<string, unknown>) {
     throw new Error('client.workspaceActions.theProjectIsBusyPleaseTryAgainShortly');
   }
   if (pin) {
-    if (state.pinnedProjects.includes(cwd) !== pinned) controller.projectActions.pin(cwd);
+    if (hasProjectPath(state.pinnedProjects, cwd) !== pinned) controller.projectActions.pin(cwd);
   } else {
     if (state.connection !== 'ready') await controller.connect({ reuseExisting: true });
     if (!await controller.projectActions.remove(cwd)) {

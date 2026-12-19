@@ -2,6 +2,7 @@ import { uiText } from "../../../../../shared/localization/uiText";
 import type { ReactElement } from "react";
 import { App } from "antd";
 import { ProjectContextMenu } from "../../../../../shared/chat/ProjectContextMenu";
+import { hasProjectPath } from "../../../../../shared/chat/projectPaths";
 import { useOpenProjectFolder } from "../../../../../shared/chat/useOpenProjectFolder";
 import type { GuiController } from "./controller";
 import type { GuiState } from "../../../../../shared/conversation/types";
@@ -14,7 +15,7 @@ export function ProjectGroupMenu({ path, label, state, controller, children }: {
 }) {
   const { message } = App.useApp();
   const openProject = useOpenProjectFolder(fileApi, uiText);
-  const pinned = state.pinnedProjects.includes(path);
+  const pinned = hasProjectPath(state.pinnedProjects, path);
   const remove = async () => {
     if (await controller.projectActions.remove(path)) {
       void message.success(<span className="compact-confirm-copy">{uiText("client.conversation.projectRemovedItsConversationsAreNowInRecent")}</span>);
