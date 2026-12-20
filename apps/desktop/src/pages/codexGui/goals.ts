@@ -34,15 +34,20 @@ export class GuiGoals {
       ? { operation: "resume", threadId: state.selected, access: state.settings.access,
         cwd: state.projectOverrides[state.selected] }
       : { operation: "start", cwd: state.settings.cwd || undefined,
+        ...(state.phone && { phone: state.phone }),
         model: state.settings.model || undefined, access: state.settings.access });
     const latest = this.host.getSnapshot();
-    this.host.patch({ selected: latest.selected === state.selected ? thread.id : latest.selected,
+    const current = latest.selected === state.selected && latest.phone?.deviceId === state.phone?.deviceId;
+    this.host.patch({ selected: current ? thread.id : latest.selected,
       conversations: { ...latest.conversations, [thread.id]: conversation(thread, latest.conversations[thread.id]) } });
     return thread.id;
   };
   set = async (options: { objective?: string; status: "active" | "paused"; threadId?: string }) => {
     const state = this.host.getSnapshot();
     const id = options.threadId ?? state.selected;
+    if (options.status === "active" && state.phone && !state.phone.online) {
+      this.host.report(uiText('client.phoneChat.offline')); return false;
+    }
     if (options.status === "active" && modelSelectionError(state.models, state.settings)) return false;
     if (state.modelCatalogLoading || state.modelSettingsLoading || state.workspaceBusy
       || state.connection !== "ready" || state.sending || state.goalBusy || state.archived

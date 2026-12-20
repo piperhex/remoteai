@@ -42,7 +42,7 @@ it('reads profiles without contacting a PC, including when the remote transport 
   const exchange = vi.fn(async () => [{ ...profile, revision: 1 }]);
   const request = vi.fn(async () => { throw new Error('PC offline'); });
   const controller = new ChatController(() => ({ request, start() {}, stop() {} }), undefined, undefined,
-    createServerSshProfiles(exchange));
+    { sshProfiles: createServerSshProfiles(exchange) });
   expect(await controller.guiTools.terminal.ssh.profiles.list()).toEqual([{ ...profile, revision: 1 }]);
   expect(request).not.toHaveBeenCalled();
 });

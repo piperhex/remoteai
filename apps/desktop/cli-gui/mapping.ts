@@ -6,6 +6,7 @@ import { fileChanges } from './fileChanges';
 export function session(agent: PaseoAgent, engine: ExternalEngine): CliSession {
   return { id: agent.id, engine, title: agent.title ?? '', cwd: agent.cwd, model: agent.model ?? '',
     ...(agent.labels.remoteaiBacking === '1' && { backing: true }),
+    ...(agent.labels.remoteaiPhoneId && { phoneId: agent.labels.remoteaiPhoneId }),
     ...(agent.labels.remoteaiClaudeAccount && { fixedModel: true }),
     status: agent.status, updatedAt: agent.updatedAt, archived: Boolean(agent.archivedAt),
     permissions: agent.pendingPermissions.map(permission) };

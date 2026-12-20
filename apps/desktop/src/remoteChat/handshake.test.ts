@@ -20,7 +20,16 @@ it('reuses the desktop session and preserves pending approvals when a phone conn
   expect(guiApi.connect).toHaveBeenCalledExactlyOnceWith({ reuseExisting: true });
   expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
     htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
-    runningAgentsV1: true, conversationToolsV1: true, approvals });
+    runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, approvals });
+});
+
+it('keeps the original approvals response for clients without directory or phone capabilities', async () => {
+  const approvals = [{ method: 'approval', params: {}, id: 2 }];
+  vi.mocked(guiApi.connect).mockResolvedValue(approvals);
+  const result = await new ChatOperations().execute({ kind: 'request', id: 'legacy', method: 'connect',
+    body: { protocolVersion: chatHandshake.protocolVersion } });
+  expect(result.error).toBeUndefined();
+  expect(chatApprovals(result.data)).toEqual(approvals);
 });
 
 it.each([undefined, { protocolVersion: 2 }, { protocolVersion: '1' }, null, {}])(

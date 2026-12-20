@@ -1,5 +1,6 @@
 import { getGuiController } from '../pages/codexGui/session';
 import { guiApi } from '../../../../shared/conversation/api';
+import { phoneThreads } from '../../../../shared/conversation/phoneThreads';
 import type { Thread } from '../../../../shared/conversation/types';
 import { DIRECTORY_PAGE_SIZE } from '../../../../shared/chat/directory/protocol';
 import { directoryScope, readDirectoryQuery } from '../../../../shared/chat/directory/documents';
@@ -31,7 +32,7 @@ export async function readGroupDirectoryPage(body: Record<string, unknown>, cont
       if (page++ * members.pageSize >= members.total) break;
     }
   }
-  const remaining = [...ids].sort().filter(id => id > after);
+  const remaining = [...ids].filter(id => id > after && phoneThreads.matches(id, query.phoneId)).sort();
   const data: Thread[] = [];
   let scanned = 0;
   while (scanned < remaining.length && data.length < DIRECTORY_PAGE_SIZE) {

@@ -1,3 +1,6 @@
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
+  from '../../../shared/testing/phonePicker.mts';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
@@ -114,6 +117,78 @@ for (const mode of ['light', 'dark'] as const) for (const blocked of [false, tru
       await checkRemoteBrowserRetention({ context, page, info, endpoint, mode, blocked });
     });
 }
+
+const phoneTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+phoneTest.describe('device picker', () => {
+  for (const mode of ['light', 'dark']) for (const font of [14, 20]) {
+    phoneTest(`phone workspace isolates remote chats ${mode} ${font}`, async ({ context, page }, info) => {
+      test.slow();
+      const host = await context.newPage();
+      const query = '&phoneChats&transportVersion=2&socket=' + encodeURIComponent(endpoint);
+      await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&title=电脑工作记录' + query);
+      await expect(host.locator('#status')).toHaveText('registered');
+      await page.setViewportSize(font === 14 ? { width: 1360, height: 860 } : { width: 920, height: 740 });
+      await page.goto(`/e2e/remote-gui-harness.html?settings&font=${font}${mode === 'dark' ? '&dark' : ''}${query}`);
+      await chooseHost(page, 'Office PC');
+      const trigger = page.getByRole('button', { name: /^切换主机：/ });
+      const capture = (name: string) => page.screenshot({ path: info.outputPath('desktop-remote-' + name + '.png'),
+        animations: 'disabled', caret: 'initial' });
+      await expect(page.getByText('电脑工作记录', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+      const draft = page.getByRole('textbox', { name: '聊天消息', exact: true });
+      await draft.fill('办公电脑草稿');
+      await trigger.click();
+      const pixel = page.getByRole('menuitem', { name: '为 Pixel 9 选择操作电脑' });
+      await waitForPicker(pixel);
+      await capture('devices');
+      await scrollPicker(page, page.getByRole('menu', { name: '主机列表' }));
+      await capture('last');
+      await checkPickerCaret(pixel, page.getByRole('textbox', { name: '搜索电脑或手机' }));
+      await pixel.click();
+      const operators = page.getByRole('menu', { name: '选择操作电脑' });
+      await expect(operators.getByRole('menuitemradio', { name: /Offline PC/ })).toBeDisabled();
+      await capture('operators');
+      await operators.getByRole('menuitemradio', { name: /Office PC/ }).click();
+      await expect(trigger).toHaveAccessibleName(/Pixel 9 · Office PC/);
+      const title = page.getByText('Pixel 9 · 设备记录', { exact: true }).first();
+      await expect(title).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByText('电脑工作记录', { exact: true })).toHaveCount(0);
+      await expect(page.getByText('随身手机 · 设备记录', { exact: true })).toHaveCount(0);
+      await expect(draft).toHaveValue('');
+      await draft.fill('手机草稿');
+      await capture('chat');
+      if (mode === 'light' && font === 14) {
+        // Both hosts deliberately use the same thread IDs. Neither cached rows nor live events may cross hosts.
+        const home = await context.newPage();
+        await home.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-two&title=家庭电脑对话'
+          + query + '&phoneHistory=家庭记录');
+        await expect(home.locator('#status')).toHaveText('registered');
+        expect(await home.evaluate(() => window.chatTest.demoState().threads
+          .find(thread => thread.id === 'demo-phone-adb')?.name)).toBe('Pixel 9 · 家庭记录');
+        const homeTitle = page.getByText('Pixel 9 · 家庭记录', { exact: true }).first();
+        await trigger.click();
+        await pixel.click();
+        await operators.getByRole('menuitemradio', { name: /Home PC/ }).click();
+        await expect(trigger).toHaveAccessibleName(/Pixel 9 · Home PC/);
+        await expect(homeTitle).toBeVisible({ timeout: 20_000 });
+        await expect(draft).toHaveValue('');
+        await expect(title).not.toBeVisible();
+        await expect(page.getByText('家庭电脑对话', { exact: true })).toHaveCount(0);
+        await capture('second-host');
+        await trigger.click();
+        await pixel.click();
+        await operators.getByRole('menuitemradio', { name: /Office PC/ }).click();
+        await expect(title).toBeVisible({ timeout: 20_000 });
+        await expect(homeTitle).not.toBeVisible();
+        await expect(draft).toHaveValue('手机草稿');
+      }
+      await chooseHost(page, 'Office PC');
+      await expect(page.getByText('电脑工作记录', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
+      await expect(title).toHaveCount(0);
+      await expect(draft).toHaveValue('办公电脑草稿');
+      await checkAccountPhoneMenu(page, capture);
+    });
+  }
+});
 
 async function chooseHost(page: Page, name: string) {
   await page.getByRole('button', { name: /^切换主机：/ }).click();

@@ -66,7 +66,8 @@ export const Composer = forwardRef<ComposerHandle, {
   const composer = useRef<HTMLDivElement>(null);
   const dropTarget = useRef<HTMLDivElement>(null);
   const skillInput = useRef<SkillInputHandle>(null);
-  const key = state.selected ?? `new:${state.settings.cwd}`;
+  const key = state.selected ?? (state.phone ? `phone:${state.phone.deviceId}:${state.settings.cwd}`
+    : `new:${state.settings.cwd}`);
   const [dialog, setDialog] = useState<"files" | "goal" | null>(null);
   const [dictating, setDictating] = useState(false);
   const goalMode = useGoalMode(state.selected, Boolean(state.goalBusy));

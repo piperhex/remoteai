@@ -111,7 +111,7 @@ use std::{
 use tauri::{AppHandle, Manager, State};
 use tokio::sync::Mutex;
 
-pub(crate) use cli_inputs::{cli_reference_context, prepare_cli_files};
+pub(crate) use cli_inputs::{cli_phone_context, cli_reference_context, prepare_cli_files};
 use client::Client;
 use connection::connected;
 use error::{GuiError, Result};

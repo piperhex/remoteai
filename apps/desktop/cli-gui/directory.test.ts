@@ -21,12 +21,37 @@ function fixture() {
     list: vi.fn(async ({ page: { cursor, limit } }: { page: { cursor?: string; limit: number } }) => {
       const offset = Number(cursor ?? 0);
       return { entries: rows.slice(offset, offset + limit).map(row => ({ agent: { id: row.id, provider: row.engine,
-        archivedAt: row.archived ? row.updatedAt : null, labels: { remoteai: 'cli-gui' } } as unknown as PaseoAgent })),
+        archivedAt: row.archived ? row.updatedAt : null,
+        labels: { remoteai: 'cli-gui', remoteaiPhoneId: row.phoneId } } as unknown as PaseoAgent })),
       pageInfo: { nextCursor: offset + limit < rows.length ? String(offset + limit) : null } };
     }),
   } } as unknown as PaseoClient;
   return { rows, host, client, changed, receive: (value: PaseoAgentUpdate) => receive(value) };
 }
+
+it('isolates phone sessions in CLI projects, search, live updates and checkpoints', async () => {
+  const { rows, host, client, changed } = fixture();
+  rows[2].phoneId = 'a';
+  rows[4].phoneId = 'b';
+  const query = { engine: 'claude', action: 'syncList', archived: false, projects: true } as const;
+  const phone = { deviceId: 'a', name: 'Test phone' };
+  const first = await host.request(client, { ...query, phone });
+  const normal = await host.request(client, query);
+  const search = await host.request(client, { ...query, projects: false, phone, search: 'Test' });
+  for (const result of [first, normal, search]) {
+    if (result.kind !== 'snapshot') throw new Error('snapshot expected');
+    const ids = result.entries.flatMap(row => row.kind === 'session' ? [row.value.id] : []);
+    if (result === normal) expect(ids).not.toContain('0002');
+    else expect(ids).toEqual(['0002']);
+    expect(ids).not.toContain('0004');
+  }
+  if (first.kind !== 'snapshot') throw new Error('snapshot expected');
+  const response = await host.request(client, { ...query, checkpoint: first.checkpoint });
+  expect(response.kind).toBe('resetRequired');
+  changed.mockClear();
+  host.observe({ ...rows[4], title: 'other phone only' });
+  expect(changed).not.toHaveBeenCalled();
+});
 
 it('returns bounded engine pages and replays only the changed engine with empty unchanged resume', async () => {
   const test = fixture();

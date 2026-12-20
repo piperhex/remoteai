@@ -5,6 +5,8 @@ import { ConfigProvider } from 'antd';
 import { ConnectedChat } from '../../../../../../shared/remote-chat/views/ConnectedChat';
 import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
 import { RemoteAccountPicker } from '../../../../../../shared/conversation/remote/RemoteAccountPicker';
+import { useChatTarget } from '../../../../../../shared/remote-chat/useChatTarget';
+import { chatStorageId } from '../../../../../../shared/remote-chat/devices';
 import { useRemoteGui } from './useRemoteGui';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
 import { useDreamSkin } from '../useDreamSkin';
@@ -48,7 +50,9 @@ export default function RemoteGuiWorkspace(props: {
 }) {
   const { active, identity, device, computers } = props;
   const [syncing, setSyncing] = useState(false);
-  const chat = useRemoteGui(identity, device.deviceId, active, props.selected);
+  const target = useChatTarget(props.selected ?? active, computers.phone);
+  const { phone } = target;
+  const chat = useRemoteGui(identity, device.deviceId, active, target);
   const [workspaceCwd, setWorkspaceCwd] = useState('');
   const installer = useRemoteCliInstaller(chat.controller.guiTools,
     active && (chat.state.mode === 'direct' || chat.state.mode === 'relay'));
@@ -95,11 +99,12 @@ export default function RemoteGuiWorkspace(props: {
       cliVersion={installer.version}
       renderUserMessage={props => <RemoteUserMessage {...props} state={chat.state}
         controller={chat.controller} active={active} />}
-      scope={scope} draggableHeader={isDesktopApp} scrollableComposer onWorkspaceChange={setWorkspaceCwd}
-      localSystem={computers.localSystem} chooseLocal={() => computers.choose(null)}
+      scope={chatStorageId(scope, phone)} phones={computers.phones} phone={phone}
+      draggableHeader={isDesktopApp} scrollableComposer onWorkspaceChange={setWorkspaceCwd}
+      localSystem={computers.localSystem} chooseLocal={target => computers.choose(null, target)}
       deviceRefresh={computers}
-      chooseDevice={(id) => { const device = computers.devices.find((entry) => entry.deviceId === id);
-        if (device) computers.choose(device); }}
+      chooseDevice={(id, target) => { const device = computers.devices.find((entry) => entry.deviceId === id);
+        if (device) computers.choose(device, target); }}
       headerConnectionActions={<>
         {hasLocalBackend && <PortForwarding client={chat.controller.guiTools.files} scope={scope}
           active={active} connected={chat.state.ready} />}

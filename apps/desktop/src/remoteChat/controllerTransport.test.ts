@@ -2,8 +2,35 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { ChatController } from '../../../../shared/remote-chat/client/controller';
 import type { ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
+import { uiText } from '../../../../shared/localization/uiText';
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers(); });
+
+it.each([false, true])('never displays unscoped chats from an old operator (directory=%s)', async directorySyncV1 => {
+  let events!: ConnectionEvents;
+  const request = vi.fn(async () => ({ ...basicChatHandshake, directorySyncV1 }));
+  const controller = new ChatController(callbacks => {
+    events = callbacks;
+    return { request: <T>() => request() as Promise<T>,
+      start: () => { events.mode('direct'); events.ready(); }, stop: () => events.mode('offline') };
+  });
+  const target = { deviceId: 'phone-a', name: 'Pixel', platform: 'android', online: true };
+  controller.setPhone(target);
+  try {
+    controller.start();
+    const event = { method: 'thread/started', params: { thread: {
+      id: 'unrelated', name: 'PC', preview: '', cwd: '', updatedAt: 1,
+    } } };
+    events.event(event);
+    await vi.waitFor(() => expect(controller.snapshot().error).toBe(uiText('client.phoneChat.upgrade')));
+    events.event(event);
+    await controller.list();
+    expect(await controller.searchThreads({ search: 'PC', archived: false })).toEqual({ data: [], nextCursor: null });
+    expect(controller.snapshot()).toMatchObject({ threads: [], ready: false, connecting: false });
+    expect(() => controller.setPhone({ ...target, deviceId: 'phone-b' })).toThrow();
+    expect(request).toHaveBeenCalledOnce();
+  } finally { controller.stop(); }
+});
 
 it('finishes the original GUI initialization across path changes and retains loaded chat state', async () => {
   let events!: ConnectionEvents;

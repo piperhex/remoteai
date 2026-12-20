@@ -51,7 +51,8 @@ export function initialState(): GuiState {
 
 export function savePreferences(state: GuiState) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ cwd: state.settings.cwd, selected: state.selected,
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ cwd: state.settings.cwd,
+      selected: state.phone ? null : state.selected,
       access: state.settings.access,
       pins: state.pins, projects: state.projects, pinnedProjects: state.pinnedProjects,
       projectOverrides: state.projectOverrides, threadReadState: state.threadReadState }));

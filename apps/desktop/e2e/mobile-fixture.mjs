@@ -116,8 +116,10 @@ const httpServer = http.createServer((request, response) => {
     void (async () => {
       let body = '';
       for await (const chunk of request) body += chunk.toString();
-      const { transportVersion, noGuiAccount } = body ? JSON.parse(body) : {};
+      const { transportVersion, noGuiAccount, phoneChats } = body ? JSON.parse(body) : {};
       const target = new URL(page.url());
+      if (phoneChats) target.searchParams.set('phoneChats', '1');
+      else target.searchParams.delete('phoneChats');
       if (noGuiAccount) target.searchParams.set('noGuiAccount', '1');
       else target.searchParams.delete('noGuiAccount');
       target.searchParams.set('transportVersion', transportVersion === 2 ? '2' : '1');

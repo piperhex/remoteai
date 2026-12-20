@@ -1,4 +1,6 @@
 import { guiApi } from "../../../../../shared/conversation/api";
+import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
+import { uiText } from '../../../../../shared/localization/uiText';
 import { watchConversation } from '../../../../../shared/conversation/viewedThreads';
 import { visibleConversationEvent } from '../../../../../shared/conversation/eventVisibility';
 import { trackProcessing } from '../../../../../shared/conversation/processing';
@@ -88,7 +90,8 @@ export class GuiController {
     currentName: (id) => this.state.conversations[id]?.thread.name
       ?? this.state.threads.find((thread) => thread.id === id)?.name });
   getSnapshot = () => this.state;
-  readThreadList = (query: ThreadListQuery, options: { pageSize: number; force?: boolean }) =>
+  readThreadList = (query: ThreadListQuery,
+    options: import('../../../../../shared/remote-chat/client/threadListPages').ThreadPageOptions) =>
     this.lists.readRemote(query, options);
   receiveThreadListEvent = (event: GuiEvent) => this.lists.receiveRemote(event);
   appendProjectSummaries = (threads: Thread[], archived: boolean) => {
@@ -103,12 +106,14 @@ export class GuiController {
   };
   loadGroup = async (groupId: string, more = false) => {
     if (this.state.groupLoading?.[groupId]) return;
+    const phoneId = this.state.phone?.deviceId;
     const { archived, search } = this.state;
     this.patch({ groupLoading: { ...this.state.groupLoading, [groupId]: true } });
     try {
-      const page = await readGroupDirectoryPage({ archived, search, groupId,
+      const page = await readGroupDirectoryPage({ archived, search, groupId, phoneId,
         cursor: more ? this.state.groupCursors?.[groupId] : undefined }, this);
-      if (archived !== this.state.archived || search !== this.state.search) return;
+      if (archived !== this.state.archived || search !== this.state.search
+        || phoneId !== this.state.phone?.deviceId) return;
       page.data.forEach(thread => this.threadList.upsert(thread, archived));
       this.patch({ threads: [...new Map([...this.state.threads, ...page.data].map(thread => [thread.id, thread])).values()],
         groupCursors: { ...this.state.groupCursors, [groupId]: page.nextCursor } });
@@ -338,6 +343,16 @@ export class GuiController {
     this.patch({ pins });
     savePreferences(this.state);
   };
+  setPhone = (phone?: GuiState['phone']) => {
+    const previous = this.state.phone;
+    if (previous?.deviceId === phone?.deviceId) {
+      if (previous?.online !== phone?.online || previous?.name !== phone?.name) this.patch({ phone });
+      return;
+    }
+    this.lists.reset();
+    this.patch({ phone, search: '', groupCursors: {}, groupLoading: {} });
+    this.newConversation();
+  };
   newConversation = () => {
     this.flushStream();
     ++this.selectionGeneration;
@@ -351,6 +366,10 @@ export class GuiController {
   };
 
   select = async (id: string) => {
+    if (!phoneThreads.matches(id, this.state.phone?.deviceId)) {
+      this.report(uiText('client.phoneChat.changed'));
+      return;
+    }
     this.flushStream();
     if (this.state.deleting === id) return;
     this.deletedThreads.delete(id);
@@ -394,7 +413,8 @@ export class GuiController {
       const { model, effort } = context.settings;
       this.modelSettings.created(thread.id, { model, effort });
     }
-    const stillSelected = this.state.selected === selected;
+    const stillSelected = this.state.selected === selected
+      && phoneThreads.matches(thread.id, this.state.phone?.deviceId);
     this.patch({ selected: stillSelected ? thread.id : this.state.selected,
       pendingRequest: { threadId: thread.id, startedAtMs },
       conversations: { ...this.state.conversations,
@@ -409,8 +429,10 @@ export class GuiController {
 
   createHubThread = async (cwd: string) => {
     const { settings, selected } = this.state;
+    if (this.state.phone && !this.state.phone.online) throw new Error('client.phoneChat.offline');
     const generation = this.selectionGeneration;
     const { thread } = await guiApi.request<{ thread: Thread }>({ operation: 'start', cwd: cwd || undefined,
+      ...(this.state.phone && { phone: this.state.phone }),
       access: settings.access, model: settings.model || undefined });
     if (generation === this.selectionGeneration && selected === this.state.selected) {
       this.acceptSentThread(thread, { settings, selected, startedAtMs: Date.now() });
@@ -426,7 +448,11 @@ export class GuiController {
 
   private sendInput = async (input: MessageInput, context?: string) => {
     const { text, images, skills, attachments = [] } = input;
-    const { selected, settings, conversations } = this.state;
+    const { selected, settings, conversations, phone } = this.state;
+    if (phone && !phone.online) { this.report(uiText('client.phoneChat.offline')); return false; }
+    if (selected && !phoneThreads.matches(selected, phone?.deviceId)) {
+      this.report(uiText('client.phoneChat.changed')); return false;
+    }
     const projectOverride = selected ? this.state.projectOverrides[selected] : undefined;
     if (this.state.modelCatalogLoading || this.state.modelSettingsLoading
       || modelSelectionError(this.state.models, settings)
@@ -461,6 +487,7 @@ export class GuiController {
         ? await guiApi.request<{ thread: Thread }>({ operation: "resume", threadId: selected,
           access: settings.access, cwd: projectOverride })
         : await guiApi.request<{ thread: Thread }>({ operation: "start", cwd: settings.cwd || undefined,
+          ...(phone && { phone }),
           model: settings.model || undefined, access: settings.access });
       const { thread } = response;
       if (!currentCatalog()) return false;

@@ -1,5 +1,7 @@
 import { desktopChatConnection } from './desktopChatConnection';
 import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import type { ChatTarget } from '../../../../../../shared/remote-chat/useChatTarget';
+import { chatStorageId } from '../../../../../../shared/remote-chat/devices';
 import { ChatController } from '../../../../../../shared/remote-chat/client/controller';
 import { createBrowserHistoryVersions } from '../../../../../../shared/remote-chat/browserHistory';
 import { useActiveChatPolicy } from '../../../../../../shared/remote-chat/useActiveChatPolicy';
@@ -9,13 +11,18 @@ import { browserDirectoryStorage } from '../../../../../../shared/chat/directory
 
 const HISTORY_REFRESH_MS = 15_000;
 
-export function useRemoteGui(identity: GuiCloudIdentity, deviceId: string, active: boolean, selected = active) {
+export function useRemoteGui(identity: GuiCloudIdentity, deviceId: string, active: boolean,
+  options: boolean | ChatTarget = active) {
+  const { selected = active, phone, drafts } = typeof options === 'boolean' ? { selected: options } : options;
   const controller = useMemo(() => {
     const value = new ChatController(events => desktopChatConnection(identity, deviceId, events),
-      undefined, createBrowserHistoryVersions(), createDesktopSshProfiles(identity));
-    value.directoryStorage = browserDirectoryStorage(JSON.stringify([identity.baseUrl, identity.userId]), deviceId);
+      undefined, createBrowserHistoryVersions(), { sshProfiles: createDesktopSshProfiles(identity), drafts });
+    if (phone) value.setPhone(phone);
+    value.directoryStorage = browserDirectoryStorage(JSON.stringify([identity.baseUrl, identity.userId]),
+      chatStorageId(deviceId, phone));
     return value;
-  }, [identity.baseUrl, identity.userId, deviceId]);
+  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts]);
+  useEffect(() => { if (phone) controller.setPhone(phone); }, [controller, phone]);
   controller.deferToolDetails = true;
   controller.pagedTurnReviews = true;
   controller.deferProcessDetails = true;

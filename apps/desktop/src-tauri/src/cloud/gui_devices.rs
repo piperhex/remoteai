@@ -34,6 +34,7 @@ pub(crate) struct GuiDeviceDirectory {
     current_device_platform: String,
     current_device_ip_address: Option<std::net::IpAddr>,
     pub(crate) devices: Vec<GuiDevice>,
+    phones: Vec<GuiDevice>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -78,6 +79,7 @@ fn read_directory<R: Runtime>(
         current_device_platform: installation.platform,
         current_device_ip_address: local_device_ip(),
         devices: Vec::new(),
+        phones: Vec::new(),
     };
     if !cloud_state(&settings, &credentials).authenticated {
         return Ok(directory);
@@ -93,7 +95,8 @@ fn read_directory<R: Runtime>(
     });
     for device in response.devices {
         // Android hosts accept #@ requests, never desktop workspaces or desktop control sessions.
-        if device.platform.eq_ignore_ascii_case("android") {
+        if device.platform.trim().eq_ignore_ascii_case("android") {
+            directory.phones.push(device);
             continue;
         }
         if device.device_id == directory.current_device_id {

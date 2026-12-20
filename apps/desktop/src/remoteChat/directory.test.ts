@@ -21,6 +21,12 @@ vi.mock('../pages/codexGui/sidebarBridge', () => ({ guiSidebar: {
 vi.mock('./threadList', () => ({ readRemoteThreadList: (...args: unknown[]) => mocks.read(...args) }));
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: mocks.request } }));
 import { ChatDirectory } from './directory';
+import { phoneThreads } from '../../../../shared/conversation/phoneThreads';
+import { testModels } from '../../../../shared/conversation/testing/models';
+import { pagedHistoryDelta } from '../../../../shared/remote-chat/testing/history';
+import { ChatController } from '../../../../shared/remote-chat/client/controller';
+import { basicChatHandshake } from '../../../../shared/remote-chat/testing/handshake';
+import { uiText } from '../../../../shared/localization/uiText';
 
 const thread = (id: string, time = 1): Thread => ({ id, name: id, preview: '', cwd: '/project', updatedAt: time });
 const query = { archived: false, search: '' };
@@ -33,6 +39,85 @@ const reply = (value: unknown) => value as DirectoryReply<ChatDirectoryEntry>;
 beforeEach(() => {
   mocks.listeners.clear(); mocks.rows.clear(); mocks.read.mockReset(); mocks.request.mockReset();
   mocks.sidebar = { revision: 0, threads: {}, readState: {}, grouping: { groups: [], projects: {}, threads: {} } };
+});
+
+it('keeps the ordinary host, two phones, archive and live rows in separate projections', async () => {
+  const scope = vi.spyOn(phoneThreads, 'get').mockImplementation(id =>
+    id.startsWith('phone') ? { deviceId: id.split('-')[1], name: 'Pixel' } : undefined);
+  try {
+    const host = new ChatDirectory();
+    const events: string[] = [];
+    host.subscribe(event => events.push(event.params.checkpoint.stream));
+    mocks.read.mockResolvedValue({ data: ['ordinary', 'phone-a', 'phone-b'].map(id => thread(id)), nextCursor: null });
+    const views = await Promise.all([undefined, 'a', 'b'].map(async phoneId => {
+      const result = reply(await host.request({ action: 'sync', query: { ...query, phoneId } }));
+      if (result.kind !== 'snapshot') throw new Error('snapshot expected');
+      expect(result.entries.flatMap(item => item.kind === 'thread' ? [item.value.id] : []))
+        .toEqual([phoneId ? 'phone-' + phoneId : 'ordinary']);
+      return result.checkpoint;
+    }));
+    expect(new Set(views.map(view => view.scope)).size).toBe(3);
+    expect(await host.request({ action: 'sync', query, checkpoint: views[1] })).toEqual({ kind: 'resetRequired' });
+    events.length = 0;
+    mocks.rows.set('phone-a-live', { thread: thread('phone-a-live'), archived: false });
+    notify('phone-a-live');
+    const changes = reply(await host.request({ action: 'sync', query: { ...query, phoneId: 'b' },
+      checkpoint: views[2] }));
+    expect(JSON.stringify(changes)).not.toContain('phone-a-live');
+    expect(events).toContain(views[1].stream);
+    mocks.read.mockResolvedValue({ data: [thread('archived'), thread('phone-b-archived')], nextCursor: null });
+    const archived = await host.request({ action: 'sync',
+      query: { archived: true, search: 'archived', phoneId: 'b' } });
+    expect(JSON.stringify(archived)).toContain('phone-b-archived');
+    expect(JSON.stringify(archived)).not.toContain('thread:archived');
+  } finally { scope.mockRestore(); }
+});
+
+it('uses a scoped host directory across clients, exposes offline history and targets new messages', async () => {
+  const phone = { deviceId: 'a', name: 'Pixel', platform: 'android', online: false };
+  const scope = vi.spyOn(phoneThreads, 'get').mockImplementation(id =>
+    id.startsWith('phone') ? { deviceId: id.split('-')[1], name: 'Pixel' } : undefined);
+  const host = new ChatDirectory();
+  mocks.read.mockResolvedValue({ data: ['ordinary', 'phone-a', 'phone-b'].map(id => thread(id)), nextCursor: null });
+  const sent: Record<string, unknown>[] = [];
+  const request = async (method: string, input: unknown) => {
+    if (method === 'connect') return { ...basicChatHandshake, directorySyncV1: true, phoneChatsV1: true };
+    const body = input as Record<string, unknown>;
+    if (body.operation === 'chatDirectory') return host.request(body);
+    if (body.operation === 'models') return { data: testModels };
+    if (body.operation === 'queueRead') return { revision: 0, threads: {} };
+    if (body.operation === 'syncHistory') return pagedHistoryDelta({ ...thread('phone-a-new'), turns: [] },
+      body.known as Parameters<typeof pagedHistoryDelta>[1], body.window as Parameters<typeof pagedHistoryDelta>[2]);
+    if (body.operation === 'start' || body.operation === 'send') sent.push(body);
+    if (body.operation === 'start' || body.operation === 'read') return { thread: thread('phone-a-new') };
+    return {};
+  };
+  const client = () => new ChatController(events => ({
+    request: <T>(method: string, body: unknown) => request(method, body) as Promise<T>,
+    start: () => { events.mode('direct'); events.ready(); }, stop: () => events.mode('offline'),
+  }));
+  const controllers = [client(), client(), client()];
+  controllers[1].setPhone(phone);
+  controllers[2].setPhone({ ...phone, deviceId: 'b' });
+  try {
+    for (const controller of controllers) controller.start();
+    await vi.waitFor(() => expect(controllers.every(controller => controller.snapshot().ready)).toBe(true));
+    expect(controllers.map(controller => controller.snapshot().threads.map(row => row.id)))
+      .toEqual([['ordinary'], ['phone-a'], ['phone-b']]);
+    const current = controllers[1];
+    const message = { text: 'status', access: 'workspace-write' as const, images: [] };
+    expect(await current.send(message)).toBe(false);
+    expect(current.snapshot().error).toBe(uiText('client.phoneChat.offline'));
+    expect(sent).toHaveLength(0);
+    current.setPhone({ ...phone, online: true });
+    const accepted = await current.send(message);
+    expect(accepted, current.snapshot().error).toBe(true);
+    expect(sent).toMatchObject([{ operation: 'start', phone: { deviceId: 'a', name: 'Pixel' } },
+      { operation: 'send', threadId: 'phone-a-new', text: 'status' }]);
+  } finally {
+    for (const controller of controllers) controller.stop();
+    scope.mockRestore();
+  }
 });
 
 it('initializes the exported directory and creates checkpoints without secure-context APIs', async () => {

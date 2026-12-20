@@ -1,4 +1,5 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useRetainedPhone } from '../../../../../shared/remote-chat/useChatTarget';
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
 import type { Account, Provider } from "../../types";
 import type { SkillsMarketPageProps } from "../skillsMarket/types";
@@ -46,10 +47,15 @@ export function GuiWorkspace(props: {
   }, [target, computers.devices, computers.identity, choose]);
   const remote = hasLocalBackend ? computers.current : null;
   const localActive = props.active && !remote;
+  const phone = useRetainedPhone(!remote, computers.phone);
+  useLayoutEffect(() => {
+    if (hasLocalBackend && !remote) getGuiController().setPhone(computers.phone);
+  }, [remote, computers.phone]);
   const focusMode = useGuiLayout(props.active);
   const selection = useGuiAccountSelection({ ...props, active: localActive });
   return <><div hidden={Boolean(remote)} style={{ height: '100%' }}>
-    <CodexGuiPage acceptBrowserAnnotation={props.acceptBrowserAnnotation && !remote} active={localActive} notificationTarget={target?.deviceId ? undefined : target}
+    <CodexGuiPage acceptBrowserAnnotation={props.acceptBrowserAnnotation && !remote} active={localActive}
+    phone={phone} notificationTarget={target?.deviceId ? undefined : target}
     syncComputers={computers} accountRequired={selection.accountRequired}
     focusMode={focusMode} providers={selection.providers} aggregateApis={selection.aggregateApis ?? []}
     hostPicker={hasLocalBackend && <GuiHostPicker navigation={computers} active={localActive} />}

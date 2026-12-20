@@ -4,6 +4,16 @@ use super::{
 };
 use tauri::{AppHandle, Manager};
 
+/// Keep the same structured, host-generated target context when an Agent Hub chat switches engines.
+pub(crate) fn cli_phone_context(id: &str, name: &str) -> Option<String> {
+    let path = format!("{}{id}", super::computer_reference::PREFIX);
+    super::computer_reference::inputs(&path, name)
+        .ok()?
+        .first()?["text"]
+        .as_str()
+        .map(str::to_owned)
+}
+
 /// Called by the CLI request worker on its blocking task, just like ordinary Codex uploads.
 pub(crate) fn prepare_cli_files(
     app: &AppHandle,

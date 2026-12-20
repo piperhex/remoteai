@@ -1,4 +1,6 @@
 import { getChatPolicy } from '../../../../shared/remote-chat/policy';
+import { isPhoneId } from '../../../../shared/remote-chat/devices';
+import { phoneThreads } from '../../../../shared/conversation/phoneThreads';
 import { getGuiController } from '../pages/codexGui/session';
 import type { GuiEvent, Thread } from '../../../../shared/conversation/types';
 import { guiApi } from '../../../../shared/conversation/api';
@@ -12,15 +14,20 @@ export async function readRemoteThreadList(body: Record<string, unknown>) {
     || (body.cursor !== undefined && typeof body.cursor !== 'string')
     || (body.force !== undefined && typeof body.force !== 'boolean')) throw new Error('Invalid request');
   const controller = getGuiController();
+  if (body.phoneId !== undefined && !isPhoneId(body.phoneId)) throw new Error('Invalid request');
+  const phoneId = body.phoneId;
+  const include = (id: string) => phoneThreads.matches(id, phoneId);
+  if (phoneId && !phoneThreads.hasPhone(phoneId)) return { data: [], nextCursor: null };
   if (body.directory === true && typeof body.groupId === 'string') return readGroupDirectoryPage(body);
   const [page, grouped] = await Promise.all([controller.readThreadList({ archived: body.archived === true,
     search: body.search as string | undefined, cursor: body.cursor as string | undefined },
   { pageSize: body.directory === true ? Math.min(DIRECTORY_PAGE_SIZE, getChatPolicy().threadPageSize)
-    : getChatPolicy().threadPageSize, force: body.force === true }),
+    : getChatPolicy().threadPageSize, force: body.force === true,
+    ...(phoneId || phoneThreads.size ? { phoneId, include } : {}) }),
   body.directory === true ? Promise.resolve([]) : readGroupedSummaries(body)]);
   // Supplement the first page without changing its cursor. Later pages deduplicate by thread ID.
   const listed = new Set(page.data.map(thread => thread.id));
-  return { ...page, data: [...page.data, ...grouped.filter(thread => !listed.has(thread.id))] };
+  return { ...page, data: [...page.data, ...grouped.filter(thread => !listed.has(thread.id) && include(thread.id))] };
 }
 
 async function readGroupedSummaries(body: Record<string, unknown>): Promise<Thread[]> {

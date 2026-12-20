@@ -37,8 +37,17 @@ impl AgentSession {
 #[derive(Debug, Deserialize, Serialize)]
 pub(crate) struct Request {
     engine: Engine,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    phone: Option<PhoneTarget>,
     #[serde(flatten)]
     action: Action,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PhoneTarget {
+    device_id: String,
+    name: String,
 }
 
 #[derive(Debug, Deserialize, Serialize, PartialEq)]
@@ -120,6 +129,9 @@ enum Action {
         context: Option<String>,
         #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
         reference_context: Option<String>,
+        // A device target persists through a queue, whereas an engine handoff is single-use.
+        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+        phone_context: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         revision: Option<u32>,
         model: Option<String>,
@@ -257,7 +269,16 @@ impl Request {
         Ok((request, references))
     }
 
-    pub(super) fn validate(self) -> Result<Self> {
+    pub(super) fn validate(mut self) -> Result<Self> {
+        if let Some(phone) = &self.phone {
+            bounded(&phone.name, 640)?;
+            bounded(&phone.device_id, 128)?;
+            let target = crate::codex_gui::cli_phone_context(&phone.device_id, &phone.name)
+                .ok_or(Error::Invalid)?;
+            if let Action::Send { phone_context, .. } = &mut self.action {
+                *phone_context = Some(target);
+            }
+        }
         match &self.action {
             Action::SwitchThread {
                 source,

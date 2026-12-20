@@ -4,6 +4,7 @@ import { PROJECT_DESKTOP, type ProjectPage, type ProjectRow } from '../../../../
 import { useProjectPages } from '../../../../../shared/chat/directory/useProjectPages';
 import { codexIndex, readProjectIndex, readSummaries } from './projectIndex';
 import type { GuiController } from './controller';
+import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
 
 /** The desktop's ordinary list remains available to legacy peers and to standalone search. */
 export function useLocalProjects(state: GuiState, controller: GuiController) {
@@ -29,8 +30,10 @@ export function useLocalProjects(state: GuiState, controller: GuiController) {
     return () => { current = false; };
   }, [ready, archived, state.loading, revision]);
   const rows = catalog?.archived === archived && !search ? catalog.rows : undefined;
-  const index = useMemo(() => rows && codexIndex(rows, state, archived, true),
-    [rows, archived, state.threads, state.grouping, state.projectOverrides, state.projects, state.pins,
+  const index = useMemo(() => rows && codexIndex(
+    rows.filter(row => phoneThreads.matches(row.id, state.phone?.deviceId)), state, archived, true),
+    [rows, archived, state.phone?.deviceId, state.threads, state.grouping, state.projectOverrides,
+      state.projects, state.pins,
       state.pinnedProjects, state.threadReadState, state.pendingRequest]);
   const current = useRef(index);
   current.current = index;

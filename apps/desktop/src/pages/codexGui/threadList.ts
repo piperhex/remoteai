@@ -1,6 +1,7 @@
 import { ThreadListCache, type ThreadListQuery } from '../../../../../shared/remote-chat/client/threadListCache';
-import { readThreadListPage } from '../../../../../shared/remote-chat/client/threadListPages';
+import { readThreadListPage, type ThreadPageOptions } from '../../../../../shared/remote-chat/client/threadListPages';
 import { guiApi } from '../../../../../shared/conversation/api';
+import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
 import type { GuiEvent, GuiState, Thread } from '../../../../../shared/conversation/types';
 
 interface Host {
@@ -29,7 +30,7 @@ export class GuiThreadList {
 
   reset() { this.generation += 1; }
 
-  readRemote = async (query: ThreadListQuery, options: { pageSize: number; force?: boolean }) => {
+  readRemote = async (query: ThreadListQuery, options: ThreadPageOptions) => {
     const result = await readThreadListPage(this.cache, query, options);
     this.publish();
     return result;
@@ -53,14 +54,30 @@ export class GuiThreadList {
     if (more && (!state.cursor || state.loading)) return;
     const generation = ++this.generation;
     const cached = !more && !force ? this.cache.get(state) : undefined;
-    if (cached) {
+    const phoneId = state.phone?.deviceId;
+    const scoped = phoneId ? phoneThreads.hasPhone(phoneId) : phoneThreads.size > 0;
+    const hasMatch = (data: Thread[], start = 0) => {
+      if (!scoped) return true;
+      for (let i = start; i < data.length; i++) if (phoneThreads.matches(data[i].id, phoneId)) return true;
+      return false;
+    };
+    if (cached && (!cached.nextCursor || hasMatch(cached.data))) {
       this.host.patch({ threads: visibleThreads(state, cached.data), cursor: cached.nextCursor, loading: false });
       return;
     }
     this.host.patch({ loading: true });
     try {
-      const response = await this.cache.read({ archived: state.archived, search: state.search || undefined,
-        cursor: more ? state.cursor ?? undefined : undefined }, force);
+      const query = { archived: state.archived, search: state.search || undefined };
+      let offset = more ? this.cache.peek(state)?.data.length ?? 0 : 0;
+      let response = await this.cache.read({ ...query, cursor: more ? state.cursor ?? undefined : undefined }, force);
+      // Search and the fallback list must remain usable when a whole backend page belongs to other devices.
+      const cursors = new Set<string>();
+      while (generation === this.generation && response.nextCursor && !hasMatch(response.data, offset)) {
+        if (cursors.has(response.nextCursor)) break;
+        cursors.add(response.nextCursor);
+        offset = response.data.length;
+        response = await this.cache.read({ ...query, cursor: response.nextCursor });
+      }
       if (generation !== this.generation) return;
       this.host.observe(response.data);
       this.host.patch({ threads: visibleThreads(this.host.getSnapshot(), response.data), cursor: response.nextCursor });

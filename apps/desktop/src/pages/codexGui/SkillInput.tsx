@@ -43,7 +43,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   suggestion?: string; onUserInput?: () => void; onInputEnd?: () => void;
   compact?: CompactCommand;
   goal?: GoalCommand;
-  conversations?: Pick<GuiState, "selected" | "threads" | "conversations">;
+  conversations?: Pick<GuiState, "selected" | "threads" | "conversations" | "phone">;
   onConversation?: (reference: AttachmentReference) => void;
   onCoze?: (reference: AttachmentReference) => void;
   onFile?: (reference: AttachmentReference) => void;
@@ -84,7 +84,8 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   const computers = useComposerComputers({ active: open && isComputer, connected, load: loadComputers,
     query, choose: onComputer });
   const files = useComposerFileOptions({ cwd, active: open && isFile, connected, query, choose: onFile });
-  const candidates = useConversationCandidates({ active: open && isConversation, connected, query });
+  const candidates = useConversationCandidates({ active: open && isConversation, connected, query,
+    phoneId: conversations?.phone?.deviceId });
   const cozeOptions: ComposerOption[] = coze.items
     .filter((item) => `${item.name} ${item.description}`.toLocaleLowerCase().includes(query))
     .map((item) => ({ kind: "coze", key: item.id, label: item.name,

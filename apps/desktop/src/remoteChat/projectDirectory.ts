@@ -2,6 +2,7 @@ import { codexIndex, memberFor, readProjectIndex, readSummaries } from '../pages
 import { getGuiController } from '../pages/codexGui/session';
 import { guiSidebar, type CatalogChange } from '../pages/codexGui/sidebarBridge';
 import type { Thread } from '../../../../shared/conversation/types';
+import { phoneThreads } from '../../../../shared/conversation/phoneThreads';
 import { sidebarEntries, sidebarThreadEntries, summaryEntry,
   type ChatDirectoryEntry } from '../../../../shared/chat/directory/documents';
 import type { ProjectIndex } from '../../../../shared/chat/directory/projectIndex';
@@ -12,6 +13,7 @@ import { getChatPolicy } from '../../../../shared/remote-chat/policy';
 
 type CatalogRow = { thread: Thread; archived: boolean };
 interface Options {
+  phoneId?: string;
   archived: boolean;
   compact: boolean;
   entries: Map<string, ChatDirectoryEntry>;
@@ -42,11 +44,12 @@ export class HostProjectDirectory {
   async open() {
     const rows = await readProjectIndex(this.options.archived).catch(() => undefined);
     if (!rows) return;
-    this.rows = new Map(rows.filter(row => !guiSidebar.isDeleted(row.id)).map(row => [row.id, row]));
+    const include = (id: string) => !guiSidebar.isDeleted(id) && phoneThreads.matches(id, this.options.phoneId);
+    this.rows = new Map(rows.filter(row => include(row.id)).map(row => [row.id, row]));
     const state = getGuiController().getSnapshot();
     if (this.options.archived === state.archived) {
       for (const { id, cwd, updatedAt } of state.threads) {
-        if (!this.rows.has(id) && !guiSidebar.isDeleted(id)) this.rows.set(id, { id, cwd, updatedAt });
+        if (!this.rows.has(id) && include(id)) this.rows.set(id, { id, cwd, updatedAt });
       }
     }
     this.index = this.build();
@@ -110,7 +113,7 @@ export class HostProjectDirectory {
 
   private change(id: string, row: CatalogRow | undefined) {
     if (!this.index) { this.pendingChanges.set(id, row); return; }
-    if (!row || row.archived !== this.options.archived) {
+    if (!row || row.archived !== this.options.archived || !phoneThreads.matches(id, this.options.phoneId)) {
       this.rows.delete(id);
       this.index.remove(id);
       return;

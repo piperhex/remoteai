@@ -73,6 +73,7 @@ const ScheduledTasksPage = lazy(() => import("./codexGui/scheduledTasks/Schedule
 const TerminalPanel = lazy(() => import("../../../../shared/terminal/views/TerminalPanel"));
 
 type CodexGuiPageProps = {
+  phone?: import('../../../../shared/remote-chat/devices').ChatComputer;
   acceptBrowserAnnotation?: boolean;
   active: boolean; accountPicker: ReactNode; providers: Provider[]; aggregateApis: AggregateApi[];
   windowControls?: ReactNode; plugins: Omit<SkillsMarketPageProps, "active">;
@@ -89,7 +90,7 @@ export function CodexGuiPage(props: CodexGuiPageProps) {
   useEffect(() => { if (active) setVisited(true); }, [active]);
   if (!visited) return null;
   if (!hasLocalBackend) return <div className={styles.install}><h2>Codex GUI</h2><p>{uiText("client.composer.openTheWebAddressProvidedByRemoteAiToStart")}</p></div>;
-  return <CliGuiProvider transport={localCliTransport} enabled={active}>
+  return <CliGuiProvider transport={localCliTransport} enabled={active} phone={props.phone}>
     <Workspace {...props} {...(props.focusMode ?? focusMode)} />
   </CliGuiProvider>;
 }

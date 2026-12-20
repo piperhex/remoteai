@@ -1,4 +1,5 @@
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useMemo, useRef, useSyncExternalStore } from 'react';
+import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
 import type { GuiController } from './controller';
 
 const subscribeVisibility = (listener: () => void) => {
@@ -28,5 +29,13 @@ export function useVisibleGuiState(controller: GuiController, active: boolean, o
     }
     return last.current;
   }, [controller, enabled]);
-  return { state: useSyncExternalStore(subscribe, snapshot), visible: active && visible };
+  const state = useSyncExternalStore(subscribe, snapshot);
+  // The controller also serves remote peers. Its underlying catalog must keep every phone and PC thread.
+  const phoneId = state.phone?.deviceId;
+  const threads = useMemo(() => state.threads.filter(thread => phoneThreads.matches(thread.id, phoneId)),
+    [state.threads, phoneId]);
+  const conversations = useMemo(() => phoneId || phoneThreads.size
+    ? Object.fromEntries(Object.entries(state.conversations).filter(([id]) => phoneThreads.matches(id, phoneId)))
+    : state.conversations, [state.conversations, phoneId]);
+  return { state: { ...state, threads, conversations }, visible: active && visible };
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import type { GuiEvent, Thread } from '../../../../shared/conversation/types';
 import { guiApi } from '../../../../shared/conversation/api';
+import { phoneThreads } from '../../../../shared/conversation/phoneThreads';
 import { DIRECTORY_EVENT, validCheckpoint, type DirectoryEvent,
   type DirectoryCheckpoint, type DirectoryRemoval, type DirectoryReply } from '../../../../shared/chat/directory/protocol';
 import { DirectoryJournal } from '../../../../shared/chat/directory/journal';
@@ -78,7 +79,7 @@ export class ChatDirectory {
     this.views.set(stream, view);
     try {
       if (query.projects) {
-        view.projects = new HostProjectDirectory({ archived: query.archived, compact,
+        view.projects = new HostProjectDirectory({ archived: query.archived, compact, phoneId: query.phoneId,
           entries: view.journal.entries, icon: this.icons.reference });
         const initial = await view.projects.open();
         if (initial) this.publish(view, initial, []);
@@ -147,6 +148,7 @@ export class ChatDirectory {
   private matches(view: View, row: CatalogRow) {
     if (row.archived !== view.query.archived) return false;
     const thread = row.thread;
+    if (!phoneThreads.matches(thread.id, view.query.phoneId)) return false;
     const grouping = guiSidebar.snapshot().grouping;
     return !view.query.groupId || !!grouping && memberGroup(grouping,
       { kind: 'thread', id: thread.id, title: thread.name ?? '', cwd: thread.cwd }) === view.query.groupId;

@@ -1,6 +1,6 @@
 import type { PaseoAgent, PaseoClient, PaseoAgentUpdate, PaseoAgentListResult } from '@getpaseo/client';
 import type { CliChange, CliDirectoryEntry, CliRequest, CliSession, ExternalEngine } from '../../../shared/cli-gui/types';
-import { cliKey, cliScope, cliSummary } from '../../../shared/cli-gui/summary';
+import { cliKey, cliDirectoryScope, cliSummary } from '../../../shared/cli-gui/summary';
 import { DirectoryJournal } from '../../../shared/chat/directory/journal';
 import { DIRECTORY_PAGE_SIZE, validCheckpoint, type DirectoryReply } from '../../../shared/chat/directory/protocol';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,7 @@ import { DIRECTORY_BYTE_BUDGET, readProjectPage } from '../../../shared/chat/dir
 
 type Query = Extract<CliRequest, { action: 'syncList' }>;
 interface View {
+  phoneId?: string;
   projects?: CliProjectView;
   indexing?: boolean;
   engine: ExternalEngine; archived: boolean; search: string;
@@ -41,7 +42,8 @@ export class CliDirectory {
     if (query.projects && query.search || query.projectPage && (!query.projects || !query.more || !query.checkpoint)) {
       throw new Error('client.cliGui.invalidRequest');
     }
-    const scope = cliScope(query.engine, query.archived, query.search, query.projects);
+    const phoneId = query.phone?.deviceId;
+    const scope = cliDirectoryScope({ ...query, phoneId });
     if (query.checkpoint) {
       const view = this.views.get(query.checkpoint.stream);
       if (!validCheckpoint(query.checkpoint) || query.checkpoint.scope !== scope || !view
@@ -62,7 +64,8 @@ export class CliDirectory {
       this.dispose(this.views.get(oldest)!); this.views.delete(oldest);
     }
     const stream = randomUUID();
-    const view: View = { engine: query.engine, archived: query.archived, search: query.search ?? '', touched: new Set(),
+    const view: View = { engine: query.engine, phoneId, archived: query.archived, search: query.search ?? '',
+      touched: new Set(),
       subscriptions: new Set(), listeners: new Set(),
       journal: new DirectoryJournal({ epoch: this.epoch, stream, scope,
         maxReplyBytes: query.projects ? DIRECTORY_BYTE_BUDGET : undefined }) };
@@ -135,7 +138,7 @@ export class CliDirectory {
     const key = cliKey(value);
     const changed = this.catalog?.observe(key, value);
     for (const view of this.views.values()) {
-      if (view.engine !== value.engine || view.indexing) continue;
+      if (view.engine !== value.engine || view.phoneId !== value.phoneId || view.indexing) continue;
       if (view.projects) {
         if (changed) this.emit(view, view.projects.change(key, value));
         continue;
@@ -168,6 +171,7 @@ export class CliDirectory {
           sort: [{ key: 'updated_at', direction: 'desc' }], subscribe: {} });
       this.observeSubscription(page, view);
       const matching = page.entries.filter(({ agent }) => agent.provider === view.engine
+        && agent.labels.remoteaiPhoneId === view.phoneId
         && Boolean(agent.archivedAt) === view.archived);
       const sessions = await Promise.all(matching.map(({ agent }) => this.options.session(agent, view.engine)));
       await this.serial;

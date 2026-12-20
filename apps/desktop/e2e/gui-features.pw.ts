@@ -1,5 +1,12 @@
 import { test, expect, type Page } from "@playwright/test";
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
+  from '../../../shared/testing/phonePicker.mts';
 import { checkThreadSidebarResize } from "./thread-sidebar-resize";
+import { createRequire } from 'node:module';
+
+const { androidDeviceFixtures }: typeof import('../../../shared/testing/remoteComputers') =
+  createRequire(import.meta.url)('../../../shared/testing/remoteComputers');
 
 const thread = { id: "conversation", cwd: "", name: "保留的对话", preview: "对话内容", updatedAt: 1, turns: [] };
 const task = { id: "release", title: "跟踪 Remote AI 发布", prompt: "检查新版本发布。", cwd: "",
@@ -102,6 +109,104 @@ async function openGui(page: Page, suffix = "") {
   const expand = page.getByRole("button", { name: "展开对话列表" });
   if (await expand.isVisible()) await expand.click();
 }
+
+const phoneTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+phoneTest.describe('device picker', () => {
+  for (const mode of ['light', 'dark']) for (const font of [14, 20]) {
+    phoneTest(`phone workspace isolates local chats ${mode} ${font}`, async ({ page }, info) => {
+      test.slow();
+      await mockCommands(page);
+      const hosts = [{ deviceId: 'office', name: '办公室电脑', platform: 'windows', online: true },
+        { deviceId: 'backup', name: '备用电脑', platform: 'darwin', online: false }];
+      const messages: { attachments?: { path: string }[] }[] = [];
+      const rows = [thread];
+      await page.route('**/__codex_switch__/api/invoke', async route => {
+        const { command, args } = route.request().postDataJSON();
+        const result = (value: unknown) => route.fulfill({ json: { ok: true, result: value } });
+        if (command === 'codex_gui_devices') return result({ currentDeviceId: 'local', currentDevicePlatform: 'windows',
+          identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
+          phones: androidDeviceFixtures, devices: hosts });
+        if (command === 'list_aggregate_apis') return result([]);
+        if (command === 'codex_gui_account_selection') return result({ kind: 'account', id: 'demo-1' });
+        if (command !== 'codex_gui_request') return route.fallback();
+        const input = args.request;
+        if (input.operation === 'list') return result({ data: { data: rows, nextCursor: null } });
+        if (input.operation === 'start') {
+          const created = { ...thread, id: 'bound-thread', name: '独立手机对话', updatedAt: Date.now() / 1000 };
+          rows.push(created);
+          return result({ data: { thread: created } });
+        }
+        if (input.operation === 'send') {
+          messages.push(input);
+          return result({ data: { turn: { id: 'one', status: 'completed', items: [] } } });
+        }
+        return route.fallback();
+      });
+      await page.setViewportSize(font === 14 ? { width: 1300, height: 840 } : { width: 920, height: 730 });
+      await openGui(page, `?accounts&phoneChats&font=${font}${mode === 'dark' ? '&dark' : ''}`);
+      const trigger = page.getByRole('button', { name: /^切换主机：/ });
+      const capture = (name: string) => page.screenshot({ path: info.outputPath('desktop-local-' + name + '.png'),
+        animations: 'disabled', caret: 'initial' });
+      const draft = page.getByRole('textbox', { name: '消息', exact: true });
+      await expect(page.getByText('保留的对话', { exact: true })).toBeVisible();
+      await draft.fill('电脑草稿');
+      await trigger.click();
+      const pixel = page.getByRole('menuitem', { name: '为 Pixel 9 选择操作电脑' });
+      await waitForPicker(pixel);
+      await capture('devices');
+      await scrollPicker(page, page.getByRole('menu', { name: '主机列表' }));
+      await capture('last');
+      const search = page.getByRole('textbox', { name: '搜索电脑或手机' });
+      await checkPickerCaret(pixel, search);
+      await search.press('ArrowDown');
+      await expect(pixel).toBeFocused();
+      await pixel.press('Enter');
+      const hostsMenu = page.getByRole('menu', { name: '选择操作电脑' });
+      await expect(hostsMenu.getByRole('menuitemradio', { name: /备用电脑/ })).toBeDisabled();
+      const local = hostsMenu.getByRole('menuitemradio', { name: /本地/ });
+      await expect(local).toBeFocused();
+      await capture('operators');
+      await local.press('Escape');
+      await expect(pixel).toBeFocused();
+      await expect(search).toHaveValue('Pixel');
+      await pixel.click();
+      await hostsMenu.getByRole('menuitemradio', { name: /本地/ }).click();
+      await expect(trigger).toHaveAccessibleName(/Pixel 9 · 本地/);
+      await expect(page.getByText('保留的对话', { exact: true })).toHaveCount(0);
+      await expect(draft).toHaveText('');
+      await draft.fill('查看电池状态');
+      await page.getByRole('button', { name: '发送消息', exact: true }).click();
+      await expect.poll(() => messages[0]?.attachments?.[0]?.path).toBe('remote-computer://phone-adb');
+      await expect(page.getByText('独立手机对话', { exact: true }).first()).toBeVisible();
+      await capture('chat');
+      await trigger.click();
+      await page.getByRole('menuitem', { name: '为 随身手机 选择操作电脑' }).click();
+      await hostsMenu.getByRole('menuitemradio', { name: /本地/ }).click();
+      await expect(page.getByText('独立手机对话', { exact: true })).toHaveCount(0);
+      await trigger.click();
+      await page.getByRole('menuitem', { name: '为 备用手机 选择操作电脑' }).click();
+      await local.click();
+      await expect(trigger).toHaveAccessibleName(/备用手机 · 本地/);
+      await draft.fill('查看设备状态');
+      await page.getByRole('button', { name: '发送消息', exact: true }).click();
+      await expect(page.getByText(/手机已离线，可查看历史对话/).first()).toBeVisible();
+      await capture('offline');
+      expect(messages).toHaveLength(1);
+      expect(rows).toHaveLength(2);
+      await trigger.click();
+      await page.getByRole('menuitemradio', { name: /本地/ }).click();
+      await expect(draft).toHaveText('电脑草稿');
+      await expect(page.getByText('保留的对话', { exact: true })).toBeVisible();
+      await checkAccountPhoneMenu(page, capture);
+      await expect(page.getByText('独立手机对话', { exact: true })).toHaveCount(0);
+      await page.reload();
+      await trigger.click();
+      await pixel.click();
+      await hostsMenu.getByRole('menuitemradio', { name: /本地/ }).click();
+      await expect(page.getByText('独立手机对话', { exact: true }).first()).toBeVisible();
+    });
+  }
+});
 
 test('an unselected GUI account opens the account list from the model control', async ({ page }, info) => {
   test.slow();

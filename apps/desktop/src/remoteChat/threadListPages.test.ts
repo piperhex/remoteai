@@ -6,6 +6,20 @@ import type { Thread } from '../../../../shared/remote-chat/client/types';
 const thread = (id: string): Thread => ({ id, preview: '', cwd: '/project', updatedAt: 1 });
 const query = { archived: false };
 
+it('fills sparse phone pages without letting a cursor cross a phone or ordinary history', async () => {
+  const fetch = vi.fn().mockResolvedValueOnce({ data: [thread('pc'), thread('other')], nextCursor: 'next' })
+    .mockResolvedValueOnce({ data: [thread('phone1'), thread('phone2'), thread('phone3')], nextCursor: null });
+  const cache = new ThreadListCache(fetch);
+  const options = { phoneId: 'pixel', pageSize: 2, include: (id: string) => id.startsWith('phone') };
+  const first = await readThreadListPage(cache, query, options);
+  expect(first.data.map(item => item.id)).toEqual(['phone1', 'phone2']);
+  const page = { archived: false, cursor: first.nextCursor! };
+  await expect(readThreadListPage(cache, page, { ...options, phoneId: 'different' })).rejects.toThrow();
+  await expect(readThreadListPage(cache, page, { pageSize: 2 })).rejects.toThrow();
+  expect(await readThreadListPage(cache, page, options)).toEqual({ data: [thread('phone3')], nextCursor: null });
+  expect(cache.peek(query)?.data).toHaveLength(5);
+});
+
 it('fills missing pages once and shares them with local and other remote readers', async () => {
   const fetch = vi.fn().mockResolvedValueOnce({ data: [thread('one')], nextCursor: 'backend-next' })
     .mockResolvedValueOnce({ data: [thread('two'), thread('three')], nextCursor: null });

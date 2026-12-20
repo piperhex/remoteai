@@ -81,10 +81,12 @@ export class CliProjectView {
   readonly history = new ProjectPageHistory();
   private index = new ProjectIndex(new Map());
   constructor(private readonly catalog: CliProjectCatalog, private readonly options: {
+    phoneId?: string;
     engine: ExternalEngine; archived: boolean; compact?: boolean; journal: DirectoryJournal<CliDirectoryEntry>;
   }) {
     for (const session of catalog.sessions.values()) {
-      if (session.engine === options.engine && session.archived === options.archived) this.upsert(session);
+      if (session.engine === options.engine && session.archived === options.archived
+        && session.phoneId === options.phoneId) this.upsert(session);
     }
   }
 
@@ -128,7 +130,7 @@ export class CliProjectView {
     const before = this.index.get(key)?.key;
     const entries: CliDirectoryEntry[] = [];
     const removals: DirectoryRemoval[] = [];
-    if (!session || session.archived !== archived || session.backing) {
+    if (!session || session.archived !== archived || session.backing || session.phoneId !== this.options.phoneId) {
       this.index.remove(key);
       removals.push({ key, reason: session ? 'outOfScope' : 'deleted' });
     } else {

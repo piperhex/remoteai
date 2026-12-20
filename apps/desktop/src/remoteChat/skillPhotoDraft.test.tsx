@@ -2,6 +2,8 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { DraftSession } from '../../../../shared/chat/useScopedDraft';
+import { useChatTarget } from '../../../../shared/remote-chat/useChatTarget';
 import { useChatDraft } from '../../../../shared/remote-chat/client/useChatDraft';
 
 const skill = { name: 'review', path: '/skills/review/SKILL.md', description: '检查代码', enabled: true };
@@ -22,6 +24,33 @@ beforeEach(() => {
     selection: { model: 'astra', effort: 'high', access: 'workspace-write' }, send: vi.fn() };
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
+
+it('keeps edits with the phone through composer remounts and releases them with the host', async () => {
+  const attachments = [{ kind: 'file' as const, name: 'phone.txt', path: '/project/phone.txt' }];
+  function Computer({ deviceId }: { deviceId?: string }) {
+    const { drafts } = useChatTarget(true, deviceId
+      ? { deviceId, name: 'Phone', online: true, platform: 'android' } : undefined);
+    options.threadId = drafts.project();
+    return <DraftSession.Provider value={drafts}><Harness key={deviceId ?? ''} /></DraftSession.Provider>;
+  }
+  const choose = (deviceId?: string, host = 'one') =>
+    act(async () => root.render(<Computer key={host} deviceId={deviceId} />));
+  await choose();
+  await act(async () => draft.setText('PC draft'));
+  await choose('mobile');
+  expect(draft.text).toBe('');
+  await act(async () => draft.restore({ text: 'Phone draft', images, skills: [], attachments }));
+  await choose('other');
+  expect([draft.text, draft.images, draft.references]).toEqual(['', [], []]);
+  await choose();
+  expect(draft.text).toBe('PC draft');
+  await choose('mobile');
+  expect(draft.text).toBe('Phone draft');
+  expect(draft.images.map(image => image.url)).toEqual(images);
+  expect(draft.references).toEqual(attachments);
+  await choose('mobile', 'two');
+  expect([draft.text, draft.images, draft.references]).toEqual(['', [], []]);
+});
 
 it('restores separate empty-project, project and existing conversation drafts including references', async () => {
   const scopes = ['', 'draft:project-a', 'draft:project-b', 'existing-a', 'existing-b'];

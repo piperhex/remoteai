@@ -107,6 +107,39 @@ attached to ordinary list responses, all explicit group members added to page on
 Claude/Gemini lists requested during history polling. UI verification additionally exposed automatic
 viewport filling repeatedly loading pages while folded groups continued showing only five rows.
 
+## Android conversations in Agent Hub
+
+The existing computer picker lists Android phones as targets. Choosing a phone opens a second
+level for the operator computer. The authenticated chat connection, engines, project workspace and
+conversation files stay on that computer. The phone only receives device operations through the
+existing authorized Remote Command tools. Selecting a phone grants no additional privileges.
+
+* An operator advertises `phoneChatsV1` alongside `directorySyncV1` in `connect`. A phone selection
+  requires both capabilities. Clients keep the ordinary conversation list hidden and show an upgrade
+  prompt if the operator lacks support. Existing requests without a phone keep their original scope.
+* `start` accepts an optional `phone` object with `deviceId` and `name`. The desktop saves the
+  association in its local app profile under `remoteai.gui.phone-threads.v1` before publishing the
+  new conversation. Forks inherit it. A manual `#@` mention has no effect on directory membership.
+  The operator resolves the target again by thread ID for each send, queue delivery and steering request.
+  Clearing the operator's app profile removes this index. The Codex conversation files alone do not
+  restore those associations.
+* Goal mode keeps the same directory association. The engine's goal API accepts a plain text
+  objective, so it receives the user's original text. Automatic device references accompany chat turns.
+  Include the device in the objective when starting a goal before the first chat turn.
+* `chatDirectory` accepts an optional `query.phoneId`. The host filters projects, group members,
+  search results, recent and archived threads and live changes before serving the view. Directory
+  checkpoints and client caches distinguish the operator and phone IDs. Display names can change.
+* Switching phones keeps drafts in memory with the same account, operator and phone. The remote UI
+  reconnects to the operator for the new target. It releases in-memory drafts when the operator view
+  is removed or the user signs out. Restarting restores the usual computer preference.
+* The operator computer must be online for a new phone selection. An offline phone can still be
+  selected to read earlier chats. The composer keeps unsent input and explains how to reconnect.
+* Claude and Gemini sessions carry the same association in the `remoteaiPhoneId` label. Their
+  directory streams use the same scope rules. The host prepares the device reference separately
+  from engine handoff text so the reference survives queue delivery and stays out of previews.
+
+These are compatible additions to the existing chat protocol. No HTTP endpoint or relay change is required.
+
 ## Protocol and lifecycle
 
 The existing `connect` handshake negotiates `directorySyncV1`. New clients use `chatDirectory` with

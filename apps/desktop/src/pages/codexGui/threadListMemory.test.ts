@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { GuiController } from './controller';
 import { guiApi } from '../../../../../shared/conversation/api';
+import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
 import type { GuiEvent, Thread } from '../../../../../shared/conversation/types';
 
 vi.mock('../../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), subscribe: vi.fn() } }));
@@ -26,6 +27,22 @@ beforeEach(async () => {
   await controller.connect();
 });
 afterEach(() => controller.dispose());
+
+it('loads through unrelated pages for a phone without dropping the computer catalog', async () => {
+  const phone = { deviceId: 'phone', name: 'Pixel', platform: 'android', online: true };
+  const get = vi.spyOn(phoneThreads, 'get').mockImplementation(id => id === older.id ? phone : undefined);
+  const has = vi.spyOn(phoneThreads, 'hasPhone').mockReturnValue(true);
+  try {
+    controller.setPhone(phone);
+    await vi.waitFor(() => expect(controller.getSnapshot().loading).toBe(false));
+    expect(controller.getSnapshot().threads.map(item => item.id)).toEqual([thread.id, older.id]);
+    controller.filter('question', false);
+    await vi.waitFor(() => expect(controller.getSnapshot().loading).toBe(false));
+    expect(reads().at(-1)?.[0]).toMatchObject({ search: 'question', cursor: 'older' });
+    controller.setPhone(undefined);
+    expect(controller.getSnapshot().threads.map(item => item.id)).toContain(thread.id);
+  } finally { get.mockRestore(); has.mockRestore(); }
+});
 
 it('retains pages across tab changes and new drafts without reading again', async () => {
   await controller.refresh(true);

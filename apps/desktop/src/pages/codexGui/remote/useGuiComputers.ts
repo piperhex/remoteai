@@ -2,6 +2,7 @@ import { uiText } from "../../../../../../shared/localization/uiText";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../../../api/backend';
 import { hasLocalBackend } from '../../../../../../shared/platform/localBackend';
+import { chatPhones, currentPhone } from '../../../../../../shared/remote-chat/devices';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation, GuiDeviceDirectory } from '../../../../../../shared/conversation/remote/types';
 
 const DEVICE_REFRESH_MS = 15_000;
@@ -18,7 +19,9 @@ export function useGuiComputers(options: {
   active: boolean; identity: GuiCloudIdentity | null; login: () => void;
 }): ComputerDirectory {
   const [directory, setDirectory] = useState<GuiDeviceDirectory | null>(null);
-  const [selected, setSelected] = useState<{ scope: string; device: GuiComputer } | null>(null);
+  const [selected, setSelected] = useState<{
+    scope: string; device: GuiComputer | null; phone?: GuiComputer;
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const refresh = useRef(() => {});
@@ -33,7 +36,7 @@ export function useGuiComputers(options: {
     return localDevice ? [localDevice, ...directory.devices] : directory.devices;
   }, [localDevice, directory, scope]);
 
-  useEffect(() => { setDirectory(null); setError(''); setLoading(false); }, [scope]);
+  useEffect(() => { setDirectory(null); setSelected(null); setError(''); setLoading(false); }, [scope]);
   useEffect(() => {
     if (!hasLocalBackend || !options.active) return;
     let cancelled = false;
@@ -54,13 +57,22 @@ export function useGuiComputers(options: {
     return () => { cancelled = true; clearInterval(timer); refresh.current = () => {}; };
   }, [scope, options.active]);
 
-  const current = selected?.scope === scope ? selected.device : null;
-  const choose = useCallback((device: GuiComputer | null) => {
-    if (!device) { setSelected(null); return; }
-    if (!scope || !device.online || !directory?.devices.some((entry) => entry.deviceId === device.deviceId)) return;
-    setSelected({ scope, device });
-  }, [scope, directory]);
+  const phones = useMemo(() => scope && directory && scopeOf(directory.identity) === scope
+    ? chatPhones(directory.phones ?? []) : [], [directory, scope]);
+  const selection = selected?.scope === scope ? selected : null;
+  const current = selection?.device
+    ? directory?.devices.find(entry => entry.deviceId === selection.device?.deviceId)
+      ?? { ...selection.device, online: false }
+    : null;
+  const choose = useCallback((device: GuiComputer | null, phone?: GuiComputer) => {
+    if (phone && !phones.some(entry => entry.deviceId === phone.deviceId)) return;
+    if (device && (!scope || !directory?.devices.some(entry => entry.deviceId === device.deviceId && entry.online))) {
+      return;
+    }
+    setSelected({ scope, device, phone });
+  }, [scope, directory, phones]);
   return {
+    phones, phone: currentPhone(phones, selection?.phone),
     localDevice, mappingDevices,
     localSystem: directory?.currentDevicePlatform ? {
       platform: directory.currentDevicePlatform, ipAddress: directory.currentDeviceIpAddress,

@@ -69,3 +69,18 @@ it('resumes explicitly held messages in chronological order only after a flush',
   expect(deliver).toHaveBeenCalledExactlyOnceWith(send);
   expect((await storage.items(target)).map(item => item.text)).toEqual(['B']);
 });
+
+it('keeps the host-provided phone context private and restores it on queued delivery', async () => {
+  const { storage, root } = await setup();
+  const phone = { deviceId: 'android-a', name: 'Pixel 9' };
+  const request = { ...send, id: 'phone-agent', phone, phoneContext: 'remote-computer://android-a' };
+  await storage.add(request);
+  const restored = new CliQueues(root);
+  const preview = await restored.items(request);
+  expect(preview[0].text).toBe(send.text);
+  expect(JSON.stringify(preview)).not.toContain(phone.deviceId);
+  await restored.edit({ ...queue, id: request.id, command: 'queueFlush' });
+  const deliver = vi.fn(async () => {});
+  await restored.dispatch(request, deliver);
+  expect(deliver).toHaveBeenCalledExactlyOnceWith(request);
+});

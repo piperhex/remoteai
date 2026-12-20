@@ -12,6 +12,7 @@ import { conversationSyncFixture } from '../../../shared/testing/conversationSyn
 import { portFixture } from '../../../shared/testing/portFixture';
 import type { SyncRequest } from '../../../shared/conversation/sync/types';
 import { setNativeDesktopRuntime } from '../../../shared/remote-desktop/runtime';
+import { androidDeviceFixtures } from '../../../shared/testing/remoteComputers';
 import '../src/styles.css';
 
 // This fixture renders in Chromium and has no native video receiver.
@@ -114,7 +115,8 @@ async function invoke(command: string, args: NativeArgs) {
   }
   if (command === 'codex_gui_devices') {
     if (holdDirectory) await new Promise<void>(resolve => pendingDirectories.push(resolve));
-    return { currentDeviceId: 'this-computer', identity: { baseUrl: 'https://fixture.test', userId: 'owner' }, devices };
+    return { currentDeviceId: 'this-computer', identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
+      devices, ...(parameters.has('phoneChats') && { phones: androidDeviceFixtures }) };
   }
   if (command === 'gui_remote_open') {
     const socket = new WebSocket(endpoint);

@@ -3,6 +3,7 @@ import { RunningConversations } from '../../../../../shared/conversation/Running
 import { localRunningConversations } from '../../../../../shared/conversation/runningConversationEntries';
 import type { GuiState } from '../../../../../shared/conversation/types';
 import { guiSidebar } from './sidebarBridge';
+import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
 import { loadConversationMetrics } from '../../api/conversationMetrics';
 import { guiApi } from '../../../../../shared/conversation/api';
 import type { ReadRunningAgents } from '../../../../../shared/conversation/runningAgents/model';
@@ -13,7 +14,9 @@ export function LocalRunningConversations({ state, visible, onSelect, onOpen }: 
   state: GuiState; visible: boolean; onSelect: (id: string) => void; onOpen: () => void;
 }) {
   const sidebar = useSyncExternalStore(guiSidebar.subscribe, guiSidebar.snapshot);
-  return <RunningConversations threads={state.threads} entries={localRunningConversations(state, sidebar)}
+  const entries = localRunningConversations(state, sidebar)
+    .filter(entry => phoneThreads.matches(entry.id, state.phone?.deviceId));
+  return <RunningConversations threads={state.threads} entries={entries}
     selected={state.selected} readAgents={readAgents}
     readMetrics={visible && state.connection === 'ready' ? loadConversationMetrics : undefined}
     disabled={state.sending} onSelect={onSelect} onOpen={onOpen} />;

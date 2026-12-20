@@ -1,4 +1,8 @@
 import type { RpcRequest } from '../../../shared/remote-chat/protocol';
+import { directoryScope, readDirectoryQuery, sidebarEntries, summaryEntry }
+  from '../../../shared/chat/directory/documents';
+import { DIRECTORY_OPERATION, DIRECTORY_SCHEMA } from '../../../shared/chat/directory/protocol';
+import { androidDeviceFixtures } from '../../../shared/testing/remoteComputers';
 import { GUI_TOOL_OPERATIONS } from '../../../shared/remote-chat/guiTools';
 import { demoGuiTools } from './demo-gui-tools';
 import { END_PORT_PROCESS, LIST_PORTS } from '../../../shared/port-manager/protocol';
@@ -57,6 +61,14 @@ if (fixtureDevice) {
   welcome.name = new URLSearchParams(location.search).get('title') || fixtureDevice;
 }
 const threads = new Map([[welcome.id, welcome]]);
+const phoneChats = new URLSearchParams(location.search).has('phoneChats');
+const phoneHistory = new URLSearchParams(location.search).get('phoneHistory') || '设备记录';
+const targets = new Map<string, string>();
+if (phoneChats) for (const phone of androidDeviceFixtures) {
+  const id = 'demo-' + phone.deviceId;
+  threads.set(id, { ...welcome, id, name: phone.name + ' · ' + phoneHistory });
+  targets.set(id, phone.deviceId);
+}
 const archived = new Set<string>();
 const approvals = new Map<string, { event: GuiEvent; thread: Thread; turn: Turn; link: DemoLink }>();
 const operations: Record<string, unknown>[] = [];
@@ -64,6 +76,19 @@ const ports = portFixture();
 const streamErrors: string[] = [];
 let sequence = 0;
 const uniqueId = (name: string) => `${name}-${++sequence}`;
+
+function demoDirectory(input: Record<string, unknown>) {
+  const query = readDirectoryQuery(input.query);
+  const rows = [...threads.values()].filter(thread => targets.get(thread.id) === query.phoneId
+    && archived.has(thread.id) === query.archived && thread.name?.includes(query.search));
+  const sidebar = guiSidebar.observe(rows);
+  return {
+    kind: 'snapshot', checkpoint: { schema: DIRECTORY_SCHEMA, epoch: 'desktop-fixture', stream: uniqueId('directory'),
+      scope: directoryScope(query), revision: 1 },
+    entries: [...rows.map(summaryEntry), ...sidebarEntries(sidebar, new Set(rows.map(row => row.id)), source => source),
+      { key: '@page', kind: 'page', complete: true, cursor: null }],
+  };
+}
 
 export function demoState() {
   return { threads: [...threads.values()], operations, synchronization,
@@ -90,6 +115,7 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     const events = [...approvals.values()].map(({ event }) => event);
     // Advertise only capabilities implemented by this fixture.
     return { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true,
+      ...(phoneChats && { phoneChatsV1: true, directorySyncV1: true }),
       portManagerV1: deviceId !== 'laptop' };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
@@ -110,6 +136,7 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
       credits: 2 } satisfies PetUsageSnapshot;
   }
   operations.push({ ...input, method: request.method });
+  if (phoneChats && input.operation === DIRECTORY_OPERATION) return demoDirectory(input);
   if (input.operation === 'conversationSync') {
     return demoConversationSync(input.request);
   }
@@ -151,6 +178,9 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
   if (input.operation === 'start') {
     const thread: Thread = { id: uniqueId('chat'), name: '手机新聊天', preview: '', cwd: String(input.cwd ?? ''),
       updatedAt: Math.floor(Date.now() / 1000), turns: [] };
+    const phone = androidDeviceFixtures.find(item => item.deviceId ===
+      (input.phone as { deviceId?: string })?.deviceId);
+    if (phoneChats && phone) targets.set(thread.id, phone.deviceId);
     threads.set(thread.id, thread);
     notify(link, { method: 'thread/started', params: { thread } });
     return { thread };

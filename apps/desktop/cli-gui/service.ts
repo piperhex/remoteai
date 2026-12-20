@@ -18,7 +18,7 @@ import { ThreadLinks } from './threadLinks';
 import { sessionLink, switchEngine } from '../../../shared/cli-gui/threadLinks';
 
 // Only the host resolves a conversation mention. The public request has no snapshot field.
-type PreparedSend = Extract<CliRequest, { action: 'send' }> & { referenceContext?: string };
+type PreparedSend = Extract<CliRequest, { action: 'send' }> & { referenceContext?: string; phoneContext?: string };
 
 const OWNERSHIP = { remoteai: 'cli-gui' };
 const HISTORY_PAGE_SIZE = 100;
@@ -185,6 +185,10 @@ export class CliService {
   }
 
   private async send(agent: PaseoAgentHandle, request: PreparedSend, queued = false) {
+    if (agent.current()?.labels.remoteaiPhoneId !== request.phone?.deviceId
+      || (request.phone ? !request.phoneContext : request.phoneContext !== undefined)) {
+      throw new Error('client.cliGui.invalidRequest');
+    }
     const images = cliImages(request.images);
     await this.links.assertActive(request, request.revision);
     if (request.context && (typeof request.context !== 'string' || request.context.length > 128_000)) {
@@ -216,13 +220,14 @@ export class CliService {
     }
     await this.watch(agent);
     await this.configureMessage(agent, request);
-    if (images.length || attachments.length || request.context || await this.images.has(request.id)) {
+    if (images.length || attachments.length || request.context
+      || request.phoneContext || await this.images.has(request.id)) {
       const ordinal = await this.imageHistory.nextOrdinal(agent);
       await this.images.save(request.id, request.messageId,
         { text: request.text, images: request.images ?? [], attachments: request.attachments }, ordinal);
     }
     const text = request.engine === 'claude' && !message.trim() && images.length ? IMAGE_ONLY_PROMPT : message;
-    const prompt = [text, request.referenceContext, request.context].filter(Boolean).join('\n');
+    const prompt = [text, request.referenceContext, request.context, request.phoneContext].filter(Boolean).join('\n');
     await agent.send(prompt, { messageId: request.messageId, ...(images.length ? { images } : {}) });
   }
 
@@ -320,6 +325,7 @@ export class CliService {
       const page = await client.agents.list({ filter: { labels: OWNERSHIP, includeArchived: request.archived },
         page: { limit: 200, cursor }, sort: [{ key: 'updated_at', direction: 'desc' }] });
       sessions.push(...await Promise.all(page.entries.filter(entry => entry.agent.provider === request.engine
+        && entry.agent.labels.remoteaiPhoneId === request.phone?.deviceId
         && Boolean(entry.agent.archivedAt) === request.archived).map(entry => this.session(entry.agent, request.engine))));
       cursor = page.pageInfo.nextCursor ?? undefined;
     } while (cursor);
@@ -335,7 +341,8 @@ export class CliService {
       throw new Error('client.cliGui.unavailable');
     }
     const effort = cliRequestEffort(chosen, request.effort);
-    const labels = { ...OWNERSHIP, ...(request.backing && { remoteaiBacking: '1' }) };
+    const labels = { ...OWNERSHIP, ...(request.backing && { remoteaiBacking: '1' }),
+      ...(request.phone && { remoteaiPhoneId: request.phone.deviceId }) };
     const binding = request.engine === 'claude' ? await selectedClaudeAccount(this.runtime.root) : null;
     if (binding) {
       const agent = await client.agents.create({ cwd: await this.workspaces.directory(request.cwd, true),

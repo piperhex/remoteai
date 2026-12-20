@@ -2,6 +2,36 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn phone_target_survives_cli_creation_and_is_included_in_private_send_context() {
+    let phone = json!({"deviceId":"phone-1","name":"Pixel"});
+    let create =
+        json!({"engine":"claude", "action":"create", "cwd":"", "model":"test", "phone":phone});
+    let request: Request = serde_json::from_value(create).unwrap();
+    let payload = serde_json::to_value(request.validate().unwrap()).unwrap();
+    assert_eq!(payload["phone"], phone);
+    let mut send = json!({"engine":"gemini","action":"send","id":"thread","text":"status",
+        "messageId":"one", "context":"handoff","phone":phone});
+    let request: Request = serde_json::from_value(send.clone()).unwrap();
+    let payload = serde_json::to_value(request.validate().unwrap()).unwrap();
+    assert_eq!(payload["text"], "status");
+    assert_eq!(payload["context"], "handoff");
+    assert!(payload["phoneContext"]
+        .as_str()
+        .unwrap()
+        .contains("phone-1"));
+    send.as_object_mut().unwrap().remove("context");
+    send["enqueue"] = json!(true);
+    send["phoneContext"] = json!("untrusted");
+    let request: Request = serde_json::from_value(send.clone()).unwrap();
+    let queued = serde_json::to_value(request.validate().unwrap()).unwrap();
+    assert!(queued.get("context").is_none());
+    assert_eq!(queued["phoneContext"], payload["phoneContext"]);
+    send["phone"]["deviceId"] = json!("../not-a-device");
+    let invalid: Request = serde_json::from_value(send).unwrap();
+    assert!(invalid.validate().is_err());
+}
+
+#[test]
 fn thread_switches_validate_both_session_handles_and_preserve_boundaries() {
     let value = json!({"engine":"claude","action":"switchThread",
         "source":{"engine":"codex","id":"thread"},"codexTurnId":"turn-1",
