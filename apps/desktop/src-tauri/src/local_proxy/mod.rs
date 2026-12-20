@@ -54,6 +54,7 @@ mod official_context_models;
 mod official_context_startup;
 mod official_input;
 mod official_model_cache;
+mod official_responses;
 mod provider_reasoning;
 mod provider_request_options;
 mod provider_tool_schema;
@@ -160,6 +161,7 @@ mod tests {
     include!("tests/official_input.rs");
     mod official_affinity_http;
     mod official_client_headers_http;
+    use official_client_headers_http::read_test_upstream_body;
     include!("tests/part_04.rs");
     include!("tests/part_05.rs");
     include!("tests/part_06.rs");

@@ -93,18 +93,13 @@ fn send_official_request<R: Runtime>(
     upstream: &OfficialHttpRequest<'_>,
     credentials: &OfficialProxyCredentials,
 ) -> Result<UpstreamPayload, String> {
-    let headers = upstream.headers;
-    let body = responses_lite::prepare(upstream.method, upstream.url, headers, upstream.body.to_vec())
-        .map_err(|error| error.wire())?;
-    diagnostic_event(json!({
-        "event": "official_request_prepared", "request": diagnostic_request_options(&body),
-        "responsesLite": responses_lite::enabled(headers)
-    }));
     let request = client.request(reqwest_method(upstream.method)?, upstream.url);
     let request = authenticate_official_request(request, &credentials.authentication);
-    let service_tier = forwarded_request_service_tier(&body, headers);
+    let request = official_client_headers::apply(app, request, upstream);
+    let (request, service_tier) = official_responses::prepare(request, upstream)
+        .map_err(|error| error.wire())?;
     let response = send_upstream_request(
-        official_client_headers::apply(app, request, upstream).body(body),
+        request,
         "Official Codex proxy request failed",
         official_affinity::Affinity::for_request(app, &credentials.token_usage_account.account_id, upstream),
     )?;

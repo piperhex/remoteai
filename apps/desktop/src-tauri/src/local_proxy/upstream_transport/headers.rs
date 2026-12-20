@@ -12,6 +12,17 @@ pub(super) async fn send(
 ) -> reqwest::Result<reqwest::Response> {
     let (client, request) = builder.build_split();
     let request = http::Request::try_from(request?)?;
+    // Only the official client opts into zstd. Other providers retain the gzip default.
+    let zstd = request
+        .headers()
+        .get(header::ACCEPT_ENCODING)
+        .is_some_and(|value| {
+            value.to_str().is_ok_and(|encodings| {
+                encodings
+                    .split(',')
+                    .any(|e| e.trim().eq_ignore_ascii_case("zstd"))
+            })
+        });
     let transport = service_fn(|request: http::Request<Body>| async {
         let mut request = reqwest::Request::try_from(request)?;
         if let Some(tracker) = tracker {
@@ -27,7 +38,7 @@ pub(super) async fn send(
     let response = Decompression::new(transport)
         .no_br()
         .no_deflate()
-        .no_zstd()
+        .zstd(zstd)
         .oneshot(request)
         .await?;
     Ok(response.map(Body::wrap).into())

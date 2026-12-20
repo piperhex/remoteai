@@ -33,8 +33,7 @@ fn authentication_retry_upstream(status: u16) -> (String, thread::JoinHandle<Vec
                     .value
                     .to_string(),
             );
-            let mut body = String::new();
-            request.as_reader().read_to_string(&mut body).unwrap();
+            let body = String::from_utf8(read_test_upstream_body(&mut request)).unwrap();
             assert!(body.contains("hello"));
             request
                 .respond(

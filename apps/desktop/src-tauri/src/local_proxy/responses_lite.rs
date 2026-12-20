@@ -26,9 +26,34 @@ pub(super) fn prepare(
         return Ok(body);
     }
     let encoding = super::header_value(headers, "content-encoding").unwrap_or("identity");
-    let decoded = decode(&body, encoding)?;
-    let mut request: Value = serde_json::from_slice(&decoded)
-        .map_err(|error| RequestError::json(Stage::Lite, &error))?;
+    let (prepared, _) = prepare_json(&body, encoding, true)?;
+    Ok(match prepared {
+        Cow::Borrowed(_) => body,
+        Cow::Owned(repaired) => repaired,
+    })
+}
+
+/// Official requests also need the final JSON for routing, usage and diagnostics before compression.
+pub(super) fn prepare_json<'a>(
+    body: &'a [u8],
+    encoding: &str,
+    lite: bool,
+) -> Result<(Cow<'a, [u8]>, Value), RequestError> {
+    // A non-Lite caller can send an opaque payload. Preserve its bytes and encoding
+    // when we cannot inspect it, just as we do for a non-JSON body.
+    let decoded = match decode(body, encoding) {
+        Ok(bytes) => bytes,
+        Err(_) if !lite => return Ok((Cow::Borrowed(body), Value::Null)),
+        Err(error) => return Err(error),
+    };
+    let mut request: Value = match serde_json::from_slice(&decoded) {
+        Ok(value) => value,
+        Err(_) if !lite => Value::Null,
+        Err(error) => return Err(RequestError::json(Stage::Lite, &error)),
+    };
+    if !lite {
+        return Ok((Cow::Borrowed(body), request));
+    }
     let object = request
         .as_object_mut()
         .ok_or(RequestError::new(Stage::Lite, Problem::ObjectRequired))?;
@@ -40,14 +65,22 @@ pub(super) fn prepare(
         .as_object_mut()
         .ok_or(RequestError::new(Stage::Lite, Problem::ReasoningObject))?;
     if reasoning.get("context").and_then(Value::as_str) == Some(ALL_TURNS) {
-        return Ok(body);
+        return Ok((Cow::Borrowed(body), request));
     }
     reasoning.insert("context".into(), json!(ALL_TURNS));
     let encoded = serde_json::to_vec(&request)
         .map_err(|_| RequestError::new(Stage::Lite, Problem::Encode))?;
-    let encoded = encode(&encoded, encoding)?;
+    let encoded = if is_identity(encoding) {
+        encoded
+    } else {
+        encode(&encoded, encoding)?
+    };
     super::diagnostic_event(json!({ "event": "responses_lite_context_repaired" }));
-    Ok(encoded)
+    Ok((Cow::Owned(encoded), request))
+}
+
+pub(super) fn is_identity(encoding: &str) -> bool {
+    encoding.trim().is_empty() || encoding.trim().eq_ignore_ascii_case("identity")
 }
 
 fn decode<'a>(body: &'a [u8], encoding: &str) -> Result<Cow<'a, [u8]>, RequestError> {

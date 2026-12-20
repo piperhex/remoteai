@@ -55,15 +55,19 @@ fn normalized_usage_service_tier(value: &str) -> Option<String> {
     .then(|| value.to_ascii_lowercase())
 }
 
+fn json_request_service_tier(value: &Value) -> Option<String> {
+    value.as_object().map(|value| {
+        value
+            .get("service_tier")
+            .and_then(Value::as_str)
+            .and_then(normalized_usage_service_tier)
+            .unwrap_or_else(|| "default".to_string())
+    })
+}
+
 fn forwarded_request_service_tier(body: &[u8], headers: &[(String, String)]) -> Option<String> {
     if let Ok(value) = serde_json::from_slice::<Value>(body) {
-        return value.as_object().map(|value| {
-            value
-                .get("service_tier")
-                .and_then(Value::as_str)
-                .and_then(normalized_usage_service_tier)
-                .unwrap_or_else(|| "default".to_string())
-        });
+        return json_request_service_tier(&value);
     }
     let content_type = header_value(headers, "content-type")?;
     if !content_type.starts_with("multipart/form-data") {

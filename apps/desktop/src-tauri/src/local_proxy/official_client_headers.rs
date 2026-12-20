@@ -1,11 +1,13 @@
-//! Forward a single User-Agent and originator to the official Codex endpoint.
+//! Resolve one consistent client identity for the official Codex endpoint.
 use super::{OfficialHttpRequest, ORIGINATOR};
 use crate::official_models::MIN_CODEX_MODEL_CLIENT_VERSION;
 use reqwest::{blocking::RequestBuilder, header, Url};
+use std::borrow::Cow;
 use tiny_http::Method;
 
 const LEGACY_USER_AGENT: &str = "codex_cli_rs/0.1.0";
 const ORIGINATOR_HEADER: &str = "originator";
+const VERSION: &str = "version";
 
 pub(super) fn cli_version<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     crate::codex_gui::releases::installed_version(app)
@@ -46,28 +48,86 @@ fn apply_with_version(
     upstream: &OfficialHttpRequest<'_>,
     cli_version: impl FnOnce() -> String,
 ) -> RequestBuilder {
-    // Originator is skipped by the generic pass. Set one agent and only use the selected
-    // account's own turn state, even when the caller retries after an account switch.
-    let forwarded = upstream.headers.iter().filter(|(name, _)| {
-        !name.eq_ignore_ascii_case(header::USER_AGENT.as_str())
-            && !name.eq_ignore_ascii_case(super::official_affinity::TURN_STATE)
+    let forwarded = upstream.headers.iter().filter(|(name, value)| {
+        if name.eq_ignore_ascii_case(header::CONTENT_ENCODING.as_str())
+            && super::responses_lite::is_identity(value)
+        {
+            return false;
+        }
+        ![
+            header::USER_AGENT.as_str(),
+            VERSION,
+            super::official_affinity::TURN_STATE,
+            super::official_responses::INSTALLATION_ID,
+            super::official_responses::ROUTING_HINT,
+        ]
+        .iter()
+        .any(|key| name.eq_ignore_ascii_case(key))
     });
     let originator = client_header(upstream.headers, ORIGINATOR_HEADER)
         .map_or(ORIGINATOR, |(_, value)| value.as_str());
-    let request = super::apply_forward_headers(request, forwarded, true)
-        .header(ORIGINATOR_HEADER, originator);
-    if let Some((_, value)) = client_header(upstream.headers, header::USER_AGENT.as_str()) {
-        return request.header(header::USER_AGENT, value.as_str());
+    let mut request = super::apply_forward_headers(request, forwarded, true)
+        .header(ORIGINATOR_HEADER, originator)
+        .header(header::ACCEPT_ENCODING, "zstd,gzip");
+    let agent = client_header(upstream.headers, header::USER_AGENT.as_str())
+        .map(|(_, value)| value.as_str());
+    let version = client_version(upstream, agent, cli_version);
+    if let Some(version) = &version {
+        request = request.header(VERSION, version);
     }
-    let version = match upstream.method {
-        Method::Post if super::is_responses_url(upstream.url) => Some(cli_version()),
+    let agent = match (agent, version) {
+        (Some(value), _) => terminal_agent(value),
+        (None, Some(version)) => Cow::Owned(format!("codex_cli_rs/{version}")),
+        (None, None) => Cow::Borrowed(LEGACY_USER_AGENT),
+    };
+    request.header(header::USER_AGENT, agent.as_ref())
+}
+
+fn codex_product(agent: &str) -> Option<&str> {
+    let (product, version) = agent.split_ascii_whitespace().next()?.split_once('/')?;
+    matches!(
+        product,
+        "codex-tui" | "codex_cli_rs" | "codex_exec" | "codex" | "codex_vscode"
+    )
+    .then_some(version)
+}
+
+fn client_version(
+    upstream: &OfficialHttpRequest<'_>,
+    agent: Option<&str>,
+    installed: impl FnOnce() -> String,
+) -> Option<String> {
+    let explicit = upstream
+        .headers
+        .iter()
+        .filter(|(key, _)| key.eq_ignore_ascii_case(VERSION))
+        .map(|(_, value)| value.trim());
+    let product = agent.and_then(codex_product);
+    if let Some(version) = explicit
+        .chain(product)
+        .find(|v| semver::Version::parse(v).is_ok())
+    {
+        return Some(version.to_owned());
+    }
+    match upstream.method {
+        Method::Post
+            if super::is_responses_url(upstream.url) && (agent.is_none() || product.is_some()) =>
+        {
+            Some(installed())
+        }
         Method::Get => model_version(upstream.url),
         _ => None,
-    };
-    match version {
-        Some(version) => request.header(header::USER_AGENT, format!("codex_cli_rs/{version}")),
-        None => request.header(header::USER_AGENT, LEGACY_USER_AGENT),
     }
+}
+
+fn terminal_agent(agent: &str) -> Cow<'_, str> {
+    let Some((prefix, suffix)) = agent.split_once(") unknown") else {
+        return Cow::Borrowed(agent);
+    };
+    if codex_product(agent).is_some() && (suffix.is_empty() || suffix.starts_with(" (")) {
+        return Cow::Owned(format!("{prefix}) xterm-256color{suffix}"));
+    }
+    Cow::Borrowed(agent)
 }
 
 fn model_version(upstream_url: &str) -> Option<String> {

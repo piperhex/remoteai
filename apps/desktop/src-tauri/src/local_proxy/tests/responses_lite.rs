@@ -19,7 +19,7 @@ fn lite_upstream() -> (String, thread::JoinHandle<(Value, bool)>) {
             header.field.equiv("x-openai-internal-codex-responses-lite")
                 && header.value.as_str() == "true"
         });
-        let body: Value = serde_json::from_reader(request.as_reader()).unwrap();
+        let body: Value = serde_json::from_slice(&read_test_upstream_body(&mut request)).unwrap();
         request
             .respond(
                 Response::from_string("{\"output\":[]}")

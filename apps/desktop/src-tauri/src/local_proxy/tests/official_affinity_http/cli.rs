@@ -106,7 +106,6 @@ fn cli_command(home: &Path) -> tokio::process::Command {
         "exec",
         "--skip-git-repo-check",
         "--ephemeral",
-        "--no-subagents",
         "--sandbox",
         "read-only",
         "Local test",
@@ -114,9 +113,33 @@ fn cli_command(home: &Path) -> tokio::process::Command {
     command
 }
 
+fn receive_cli_request(upstream: &Server) -> tiny_http::Request {
+    let mut request = upstream
+        .recv_timeout(Duration::from_secs(15))
+        .unwrap()
+        .unwrap();
+    let body: Value = serde_json::from_slice(&read_test_upstream_body(&mut request)).unwrap();
+    let get = |name: &'static str| {
+        let mut matches = request.headers().iter().filter(|h| h.field.equiv(name));
+        let header = matches.next().unwrap_or_else(|| panic!("missing {name}"));
+        assert!(matches.next().is_none(), "duplicate {name}");
+        header.value.as_str()
+    };
+    assert_eq!(get("Content-Encoding"), "zstd");
+    assert_eq!(get("Accept-Encoding"), "zstd,gzip");
+    let agent = get("User-Agent");
+    assert!(agent.contains(&format!("/{} ", get("version"))));
+    assert!(!agent.contains(") unknown"));
+    let turn: Value = serde_json::from_str(get("x-codex-turn-metadata")).unwrap();
+    assert_eq!(get("x-codex-installation-id"), turn["installation_id"]);
+    let model = body["model"].as_str().unwrap();
+    assert_eq!(get("x-codex-routing-hint"), format!("model={model}"));
+    request
+}
+
 fn serve_turn(upstream: Server) {
     for step in 1..=3 {
-        let request = receive(&upstream);
+        let request = receive_cli_request(&upstream);
         let cookie = match step {
             1 => None,
             2 => Some("__oailb=route-1; __cf_bm=first; __cflb=stable"),
@@ -140,7 +163,9 @@ fn serve_turn(upstream: Server) {
         .iter()
         .map(|event| format!("data: {event}\n\n"))
         .collect();
-        let mut response = Response::from_string(body)
+        let compressed = zstd::stream::encode_all(body.as_bytes(), 0).unwrap();
+        let mut response = Response::from_data(compressed)
+            .with_header(Header::from_bytes("Content-Encoding", "zstd").unwrap())
             .with_header(Header::from_bytes("Content-Type", "text/event-stream").unwrap())
             .with_header(
                 Header::from_bytes("Set-Cookie", format!("__oailb=route-{step}; Path=/")).unwrap(),

@@ -184,6 +184,105 @@ fn upstream_fields_match_the_wire_before_gzip_decoding() {
     );
 }
 
+const DELTA: &[u8] = b"data: {\"type\":\"response.output_text.delta\",\"delta\":\"ok\"}\n\n";
+const DONE: &[u8] = b"data: {\"type\":\"response.completed\",\"response\":{\"id\":\"test\"}}\n\n";
+
+fn stream_zstd(socket: TcpStream, finish: mpsc::Receiver<()>) -> Vec<(String, String)> {
+    socket
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    let mut peer = SseWireClient {
+        reader: BufReader::new(socket),
+    };
+    let headers = pairs(&peer.headers());
+    let length = header_value(&headers, "content-length")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut compressed = vec![0; length];
+    peer.reader.read_exact(&mut compressed).unwrap();
+    let data = zstd::stream::decode_all(compressed.as_slice()).unwrap();
+    let json: Value = serde_json::from_slice(&data).unwrap();
+    assert_eq!(json["reasoning"]["context"], "all_turns");
+    assert_eq!(json["service_tier"], "priority");
+    assert_eq!(header_value(&headers, "content-encoding"), Some("zstd"));
+    assert_eq!(header_value(&headers, "accept-encoding"), Some("zstd,gzip"));
+    assert_eq!(
+        header_value(&headers, "x-codex-routing-hint"),
+        Some("model=live;tier=priority")
+    );
+    assert_eq!(
+        header_value(&headers, "x-codex-installation-id"),
+        Some("fixture")
+    );
+
+    // Pause mid-frame. A decoder that buffers the whole response will time out here.
+    let mut encoder = zstd::stream::write::Encoder::new(Vec::new(), 0).unwrap();
+    encoder.write_all(DELTA).unwrap();
+    encoder.flush().unwrap();
+    let split = encoder.get_ref().len();
+    encoder.write_all(DONE).unwrap();
+    let data = encoder.finish().unwrap();
+    peer.send(&format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Encoding: zstd\r\n\
+         Content-Length: {}\r\nConnection: close\r\n\r\n",
+        data.len()
+    ));
+    peer.reader.get_mut().write_all(&data[..split]).unwrap();
+    finish.recv_timeout(Duration::from_secs(10)).unwrap();
+    peer.reader.get_mut().write_all(&data[split..]).unwrap();
+    headers
+}
+
+#[test]
+fn official_zstd_stream_delivers_the_first_delta_while_wire_headers_are_available() {
+    let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/responses", server.local_addr().unwrap());
+    let (release, finish) = mpsc::channel();
+    let worker = thread::spawn(move || stream_zstd(server.accept().unwrap().0, finish));
+    let app = breakdown_responsiveness_test_app();
+    let fixture = HistoryQueueFixture::new();
+    let guard = fixture.begin().unwrap();
+    let _scope = session_http::RequestScope::enter(Some(&guard));
+    let mut payload = send_official_request(
+        app.handle(),
+        &Client::new(),
+        &OfficialHttpRequest {
+            method: &Method::Post,
+            url: &url,
+            headers: &lite_test_headers(),
+            body: br#"{"model":"live","service_tier":"priority","stream":true,
+                "client_metadata":{"x-codex-installation-id":"fixture"}}"#,
+        },
+        &lite_credentials(),
+    )
+    .unwrap();
+    assert_eq!(
+        payload.token_usage_service_tier.as_deref(),
+        Some("priority")
+    );
+    assert!(header_value(&payload.response_headers, "content-encoding").is_none());
+    let UpstreamBody::Streaming(reader) = &mut payload.body else {
+        panic!("expected a streaming response");
+    };
+    let mut first = vec![0; DELTA.len()];
+    reader.read_exact(&mut first).unwrap();
+    assert_eq!(first, DELTA);
+    let details = session_http::load(&fixture.id, guard.request_id()).unwrap();
+    let hop = &details.upstream[0];
+    assert_eq!(
+        header_value(&hop.response_headers, "content-encoding"),
+        Some("zstd")
+    );
+    assert!(header_value(&hop.response_headers, "content-length").is_some());
+    release.send(()).unwrap();
+    assert_eq!(read_upstream_payload(payload), DONE);
+    assert_eq!(
+        normalized(hop.request_headers.clone()),
+        normalized(worker.join().unwrap())
+    );
+}
+
 #[test]
 fn client_fields_match_the_wire_for_buffered_errors_and_repeated_names() {
     let server = Server::http("127.0.0.1:0").unwrap();

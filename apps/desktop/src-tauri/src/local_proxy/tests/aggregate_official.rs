@@ -98,6 +98,7 @@ fn aggregate_mixed_failover_uses_selected_official_credentials_and_keeps_shared_
         "Bearer test-token-selected@example.test"
     );
     assert_eq!(headers[0]["chatgpt-account-id"], "test-workspace");
+    assert_eq!(headers[0]["x-codex-routing-hint"], "model=official-model");
     drop(headers);
     let requests = official.requests.lock().unwrap();
     assert_eq!(requests[0].0, "/responses");

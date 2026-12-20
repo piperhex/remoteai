@@ -30,7 +30,6 @@ impl AggregateTestServer {
                 else {
                     continue;
                 };
-                let mut input = Vec::new();
                 worker_headers.lock().unwrap().push(
                     request
                         .headers()
@@ -43,7 +42,7 @@ impl AggregateTestServer {
                         })
                         .collect(),
                 );
-                request.as_reader().read_to_end(&mut input).unwrap();
+                let input = read_test_upstream_body(&mut request);
                 worker_requests.lock().unwrap().push((
                     request.url().to_string(),
                     serde_json::from_slice(&input).unwrap_or(Value::Null),

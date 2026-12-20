@@ -178,6 +178,10 @@ fn diagnostic_upstream_headers(headers: &reqwest::header::HeaderMap) -> Value {
 
 fn diagnostic_request_options(body: &[u8]) -> Value {
     let value = serde_json::from_slice::<Value>(body).unwrap_or(Value::Null);
+    diagnostic_request_options_from_value(&value)
+}
+
+fn diagnostic_request_options_from_value(value: &Value) -> Value {
     let mut result = serde_json::Map::new();
     for (name, pointer) in [
         ("model", "/model"),

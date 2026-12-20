@@ -37,7 +37,7 @@ impl Fixture {
     }
 
     fn send(&self, account: &str, thread: &str, turn: &str) {
-        let metadata = json!({"thread_id": thread, "turn_id": turn});
+        let metadata = json!({"thread_id": thread, "turn_id": turn, "installation_id": "fixture"});
         let headers = [
             ("thread-id".into(), thread.to_owned()),
             ("X-Codex-Turn-Metadata".into(), metadata.to_string()),
@@ -189,6 +189,21 @@ fn provider_using_the_same_host_cannot_read_or_replace_official_state() {
         respond(receive(&server), "__oailb=official; Path=/", "official");
         let provider_request = receive(&server);
         verify(&provider_request, None, None);
+        for key in [
+            "x-codex-installation-id",
+            "x-codex-routing-hint",
+            "version",
+            "content-encoding",
+        ] {
+            assert!(!provider_request
+                .headers()
+                .iter()
+                .any(|h| h.field.equiv(key)));
+        }
+        assert!(provider_request
+            .headers()
+            .iter()
+            .any(|h| { h.field.equiv("accept-encoding") && h.value.as_str() == "gzip" }));
         respond(provider_request, "__oailb=provider; Path=/", "provider");
         let official = receive(&server);
         verify(&official, Some("__oailb=official"), Some("official"));
@@ -222,6 +237,20 @@ fn redirect(request: tiny_http::Request, url: &str, cookie: &str) {
         .unwrap();
 }
 
+fn verify_routing_headers(request: &tiny_http::Request, expected: bool) {
+    for name in [
+        "x-codex-installation-id",
+        "x-codex-turn-metadata",
+        "x-codex-routing-hint",
+    ] {
+        assert_eq!(
+            request.headers().iter().any(|h| h.field.equiv(name)),
+            expected,
+            "{name}"
+        );
+    }
+}
+
 #[test]
 fn redirects_refresh_cookies_on_origin_and_discard_state_for_the_rest_of_cross_origin_chains() {
     let server = Server::http("127.0.0.1:0").unwrap();
@@ -236,12 +265,15 @@ fn redirects_refresh_cookies_on_origin_and_discard_state_for_the_rest_of_cross_o
         redirect(request, "/responses/compact", "__cflb=b; Path=/");
         let compact = receive(&server);
         verify(&compact, Some("__cflb=b"), Some("pinned"));
+        verify_routing_headers(&compact, true);
         redirect(compact, &other, "__cflb=c; Path=/");
         let offsite = receive(&external);
         verify(&offsite, None, None);
+        verify_routing_headers(&offsite, false);
         redirect(offsite, &original, "__cflb=external; Path=/");
         let returned = receive(&server);
         verify(&returned, None, None);
+        verify_routing_headers(&returned, false);
         respond(returned, "__cflb=external; Path=/", "external");
         let final_request = receive(&server);
         verify(&final_request, Some("__cflb=c"), Some("pinned"));
