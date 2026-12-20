@@ -1,3 +1,5 @@
+@import '../../../../../shared/chat/threadScrollbar.less';
+
 .inputWrap { position: relative; display: grid;
   &[data-suggesting='true'] .editor { min-height: 0; padding-block: 1px; }
 }
@@ -37,6 +39,11 @@
   font-size: calc(var(--gui-font-size, 14px) - 2px); padding: 6px 8px; }
 .menuBelow { top: calc(100% + 8px); bottom: auto; }
 .options { overflow-y: auto; max-height: min(320px, 40vh);
+  .menu > &[data-devices] {
+    .thread-scrollbar(var(--app-muted, var(--gui-muted, #7b8981)));
+    margin-inline: -6px;
+    padding-inline: 6px;
+  }
   button { display: flex; align-items: flex-start; gap: 10px; width: 100%; border: 0; border-radius: 7px;
     padding: 9px 8px; background: transparent; color: inherit; text-align: left; cursor: pointer;
     &:hover:not([aria-disabled='true']) { background: var(--chat-menu-hover); }

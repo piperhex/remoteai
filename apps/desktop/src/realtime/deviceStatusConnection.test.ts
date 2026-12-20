@@ -25,6 +25,25 @@ afterEach(() => {
   vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
+it('drops device replies on disconnect without buffering them for a replacement socket', async () => {
+  const disconnected = vi.fn();
+  const host = new DeviceStatusConnection({ url: 'ws://fixture/device-switch', subscribe: () => 'register',
+    disconnected, message: () => true, retry: { random: () => 1 } });
+  connections.push(host);
+  host.start();
+  const first = Socket.instances[0];
+  first.onopen?.();
+  first.snapshot();
+  expect(host.send('reply')).toBe(true);
+  expect(first.send.mock.calls).toEqual([['register'], ['reply']]);
+  first.fail();
+  expect(disconnected).toHaveBeenCalledOnce();
+  expect(host.send('late')).toBe(false);
+  await vi.advanceTimersByTimeAsync(1000);
+  Socket.instances[1].onopen?.();
+  expect(Socket.instances[1].send.mock.calls).toEqual([['register']]);
+});
+
 it('does not reset on open or failed authentication, and resets only on snapshot', async () => {
   start();
   for (const delay of [1000, 2000, 4000, 8000, 15000, 15000]) {

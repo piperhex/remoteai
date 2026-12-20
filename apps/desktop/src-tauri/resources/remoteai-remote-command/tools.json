@@ -2,19 +2,19 @@
   "tools": [
     {
       "name": "remote_list_computers",
-      "description": "List other PCs signed into the current Remote AI account, including platform, online status, and whether the Remote Command plugin is enabled. Use this before choosing a target.",
+      "description": "List other PCs and Android devices on the current Remote AI account. Check deviceId, online, available and Android's current androidAccess mode (basic, adb or root) before choosing a target. Basic mode supports only remoteai device-info, remoteai open-settings, remoteai open-wifi and remoteai open-developer-options. For other operations in basic mode, ask the user to enable wireless debugging on the phone and connect in Remote AI settings.",
       "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false },
       "annotations": { "readOnlyHint": true, "destructiveHint": false, "openWorldHint": false }
     },
     {
       "name": "remote_execute",
-      "description": "Run a noninteractive command on a user-selected online PC with the Remote Command plugin installed and enabled. Returns stdout, stderr, exitCode, timedOut, truncated, and durationMs. Runs as the logged-in desktop user. Default to read-only diagnosis; changes require user authorization. Shell state is not retained. Never automatically retry after connection errors.",
+      "description": "Run an authorized, noninteractive operation on the selected PC or Android device. Android requires foreground approval on the phone. Use auto or sh for Android shell commands in adb or root mode. Never request elevated access automatically. Returns stdout, stderr, exitCode, timedOut, truncated, and durationMs. Default to read-only diagnosis. Changes require user authorization. Never automatically retry after connection errors.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "deviceId": { "type": "string", "description": "Exact deviceId from remote_list_computers." },
           "command": { "type": "string", "minLength": 1, "maxLength": 16384 },
-          "cwd": { "type": "string", "description": "Absolute directory on the target PC. Defaults to that user's home." },
+          "cwd": { "type": "string", "description": "Absolute directory on the target device. Omit for Android basic operations. On a PC the default is the user's home." },
           "shell": { "type": "string", "enum": ["auto", "powershell", "sh"], "default": "auto" },
           "timeoutSeconds": { "type": "integer", "minimum": 1, "maximum": 60, "default": 30 }
         },

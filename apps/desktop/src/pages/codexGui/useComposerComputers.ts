@@ -1,9 +1,9 @@
 import { guiApi } from '../../../../../shared/conversation/api';
 import { displayError, uiText } from '../../../../../shared/localization/uiText';
 import { useComputerCandidates } from '../../../../../shared/chat/useComputerCandidates';
-import { computerCandidates, computerReference, computerStatus, type LoadRemoteComputers,
+import { canReferenceDevice, computerCandidates, computerReference, computerStatus, type LoadRemoteComputers,
   type RemoteComputer } from '../../../../../shared/conversation/computerReferences';
-import { computerDetails } from '../../../../../shared/remote-chat/devices';
+import { computerDetails, isAndroidDevice } from '../../../../../shared/remote-chat/devices';
 import type { AttachmentReference } from '../../../../../shared/conversation/attachmentTypes';
 import type { ComposerOption } from './composerOptions';
 
@@ -15,11 +15,13 @@ export function useComposerComputers(options: {
 }) {
   const result = useComputerCandidates({ ...options, load: options.load ?? loadComputers });
   return { ...result, error: result.error ? displayError(result.error) : '',
-    options: computerCandidates(result.items, options.query).map((computer): ComposerOption => ({
-      kind: 'computer', key: computer.deviceId, label: computerReference(computer).name,
-      description: `${computerDetails(computer)} · ${uiText(computerStatus(computer))} · ${computer.deviceId}`,
-      enabled: options.connected && computer.available,
-      command: { enabled: options.connected && computer.available,
-        run: () => options.choose?.(computerReference(computer)) },
-    })) };
+    options: computerCandidates(result.items, options.query).map((computer): ComposerOption => {
+      const enabled = options.connected && canReferenceDevice(computer);
+      return {
+        kind: 'computer', key: computer.deviceId, label: computerReference(computer).name,
+        description: `${computerDetails(computer)} · ${uiText(computerStatus(computer))} · ${computer.deviceId}`,
+        enabled, android: isAndroidDevice(computer),
+        command: { enabled, run: () => options.choose?.(computerReference(computer)) },
+      };
+    }) };
 }

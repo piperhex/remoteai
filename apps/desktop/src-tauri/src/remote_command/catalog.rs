@@ -11,6 +11,16 @@ pub(crate) struct Computer {
     platform: String,
     online: bool,
     available: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    android_access: Option<AndroidAccess>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum AndroidAccess {
+    Basic,
+    Adb,
+    Root,
 }
 
 #[derive(Deserialize)]

@@ -92,6 +92,10 @@ fn read_directory<R: Runtime>(
             .ok_or(DirectoryError::Authentication)?,
     });
     for device in response.devices {
+        // Android hosts accept #@ requests, never desktop workspaces or desktop control sessions.
+        if device.platform.eq_ignore_ascii_case("android") {
+            continue;
+        }
         if device.device_id == directory.current_device_id {
             directory.current_device_name = Some(device.name);
         } else {

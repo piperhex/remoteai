@@ -1,6 +1,6 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { useEffect, useRef } from "react";
-import { File, Folder, GitBranch, MessageSquare, Monitor, Target } from "lucide-react";
+import { File, Folder, GitBranch, MessageSquare, Monitor, Smartphone, Target } from "lucide-react";
 import { SshIcon } from "../../../../../shared/terminal/SshIcon";
 import { ComposerSkillIcon } from "./ComposerSkillIcon";
 import type { ComposerOption } from "./composerOptions";
@@ -8,9 +8,9 @@ import styles from "./SkillInput.module.less";
 import { useChatSurfaceTheme } from "../../../../../shared/remote-chat/views/useChatSurfaceTheme";
 
 function menuLabels(kind: "coze" | "conversation" | "skill" | "command" | "file" | "ssh" | "computer") {
-  if (kind === 'computer') return { heading: `#@ ${uiText('client.settings.chooseAComputer')}`,
-    label: uiText('client.workspaceSettings.computers'), loading: uiText('client.mobile.loading'),
-    empty: uiText('client.workspaceSettings.noMatchingComputers') };
+  if (kind === 'computer') return { heading: `#@ ${uiText('client.wifiDebug.choose')}`,
+    label: uiText('client.wifiDebug.choose'), loading: uiText('client.mobile.loading'),
+    empty: uiText('client.wifiDebug.empty') };
   if (kind === 'ssh') return { heading: uiText('client.ssh.savedConnections'), label: uiText('client.ssh.savedConnections'),
     loading: uiText('client.mobile.loading'), empty: uiText('client.ssh.noMatchingConnections') };
   if (kind === "file") return { heading: uiText("client.fileReferences.referenceAFileOrFolder"), label: uiText("client.projectBrowser.projectFiles"),
@@ -26,7 +26,10 @@ function menuLabels(kind: "coze" | "conversation" | "skill" | "command" | "file"
 }
 
 function OptionIcon({ option }: { option: ComposerOption }) {
-  if (option.kind === "computer") return <Monitor size={18} aria-hidden="true" />;
+  if (option.kind === "computer") {
+    const Icon = option.android ? Smartphone : Monitor;
+    return <Icon size={18} aria-hidden="true" />;
+  }
   if (option.kind === "file") return option.directory ? <Folder size={18} /> : <File size={18} />;
   if (option.kind === "skill") return <ComposerSkillIcon skill={option.skill} />;
   if (option.kind === "coze") return <GitBranch size={18} aria-hidden="true" />;
@@ -63,7 +66,7 @@ export function SkillMenu({ id, options, selected, loading, error, onChoose, bel
     onMouseDown={(event) => event.preventDefault()}>
     <div className={styles.menuHeading}>{labels.heading}</div>
     <div ref={list} id={id} role="listbox" aria-label={labels.label}
-      className={styles.options}>
+      className={styles.options} data-devices={computers || undefined}>
       {options.map((option, index) => <button type="button" role="option" id={`${id}-${index}`}
         key={`${option.kind}-${option.key}`} tabIndex={-1}
         aria-selected={selected === index} aria-disabled={!option.enabled} data-computer={option.kind === 'computer'}

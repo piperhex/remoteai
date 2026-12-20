@@ -7,6 +7,9 @@ use std::{
 };
 use tungstenite::{stream::MaybeTlsStream, Message, WebSocket};
 
+#[path = "android_access.rs"]
+mod android_access;
+
 const CONNECTION_TIMEOUT: Duration = Duration::from_secs(10);
 const RESULT_TIMEOUT: Duration = Duration::from_secs(75);
 
@@ -70,10 +73,12 @@ fn receive(
             continue;
         };
         if message["type"] == "devices-snapshot" && !sent {
-            let devices = computers(&message, current_device);
-            if let Some(result) = prepare(socket, &request, devices, &id)? {
-                return Ok(result);
-            }
+            let mut devices = computers(&message, current_device);
+            let ToolRequest::Execute { request: execution } = &request else {
+                android_access::refresh(socket, &mut devices, &allowed)?;
+                return Ok(json!({"computers":devices}));
+            };
+            send_command(socket, execution, devices, &id)?;
             sent = true;
             deadline = Instant::now() + RESULT_TIMEOUT;
         }
@@ -89,15 +94,12 @@ fn receive(
     }
 }
 
-fn prepare(
+fn send_command(
     socket: &mut WebSocket<MaybeTlsStream<TcpStream>>,
-    request: &ToolRequest,
+    request: &super::protocol::ExecuteRequest,
     devices: Vec<Value>,
     id: &str,
-) -> Result<Option<Value>> {
-    let ToolRequest::Execute { request } = request else {
-        return Ok(Some(json!({"computers":devices})));
-    };
+) -> Result<()> {
     let target = devices
         .iter()
         .find(|device| device["deviceId"] == request.device_id)
@@ -112,8 +114,7 @@ fn prepare(
         socket,
         json!({"type":"remote-command", "requestId":id,
         "deviceId":request.device_id, "request":request.command}),
-    )?;
-    Ok(None)
+    )
 }
 
 fn computers(message: &Value, current: &str) -> Vec<Value> {

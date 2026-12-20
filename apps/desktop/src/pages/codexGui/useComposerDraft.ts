@@ -6,7 +6,8 @@ import type { GuiController } from "./controller";
 import type { AgentHub } from '../../../../../shared/cli-gui/useAgentHub';
 import { sessionKey } from '../../../../../shared/cli-gui/threadLinks';
 import type { ComposerText, MessageInput } from "../../../../../shared/conversation/types";
-import { attachmentKey, MAX_ATTACHMENTS, type AttachmentReference } from "../../../../../shared/conversation/attachmentTypes";
+import { attachmentKey, MAX_ATTACHMENTS, submittedAttachment,
+  type AttachmentReference } from "../../../../../shared/conversation/attachmentTypes";
 import { validateUploadedFiles } from "../../../../../shared/remote-chat/composerAttachments";
 import { MAX_REPLY_QUOTES, MAX_QUOTE_CHARACTERS, quoteKey, quotedReply, type ReplyQuote } from "../../../../../shared/conversation/replyQuotes";
 import { queuedMessageText } from "../../../../../shared/conversation/queuedMessageDraft";
@@ -154,7 +155,7 @@ export function useComposerDraft(key: string, controller: GuiController, hub?: A
       [skill.path, { name: skill.name, path: skill.path }])).values()];
     try {
       const images = draftImageUrls(draft.images, draft.attachments);
-      const referenced = draft.attachments?.filter(item => !item.annotatedUrl);
+      const referenced = draft.attachments?.filter(item => !item.annotatedUrl).map(submittedAttachment);
       const references = hub?.external ? referenced?.filter(item => !isFileImage(item)) : referenced;
       if (hub?.external) {
         const files = referenced?.filter(isFileImage) ?? [];

@@ -1,23 +1,31 @@
 ---
 name: remoteai-remote-command
-description: Run diagnostic commands on other online PCs signed into the same Remote AI account. Use when the user asks to inspect, diagnose, or analyze another computer with this plugin installed and enabled.
+description: Inspect an online PC or Android device signed into the same Remote AI account. Use for requested diagnostics and authorized operations. Android requires approval on the phone.
 ---
 
 <!-- managed:remoteai-remote-command -->
 
 # Remote commands
 
-Use `remote_list_computers` to discover available computers. Select the computer the user requested
-by its name and device ID; ask if multiple computers match. Never silently run on a different computer.
-Both PCs must be signed into the same account with the Remote Command plugin installed and enabled.
-No additional permission toggle is needed. If unavailable, explain whether the PC is offline or the
-plugin needs to be installed, enabled, or repaired. Do not use another account to bypass this boundary.
+Use `remote_list_computers` to discover available PCs and Android devices. Select the device the user requested
+by its name and device ID. Ask if multiple devices match. Never silently run on a different device.
+Both devices must be signed into the same account. PCs need the Remote Command plugin installed and enabled.
+If a PC is unavailable, explain whether it is offline or the plugin needs to be installed, enabled, or repaired.
+Do not use another account to bypass this boundary.
+
+Android requires Remote AI in the foreground and local approval for each operation. Check `androidAccess`.
+In `basic` mode, use only the exact commands `remoteai device-info`, `remoteai open-settings`,
+`remoteai open-wifi` and `remoteai open-developer-options`, without a working directory.
+For system commands in basic mode, ask the user to enable Wireless debugging in Developer options
+and connect in Remote AI settings. Use `auto` or `sh` for Android commands in `adb` or `root` mode.
+Never request root automatically, attempt to change modes remotely or work around a denial.
+An Android target cannot host an AgentHub conversation or a remote desktop.
 
 Use `remote_execute` with that device ID and a command appropriate to its platform.
 `auto` selects Windows PowerShell on Windows and `/bin/sh` on macOS/Linux.
-Commands are noninteractive, run as the desktop app's current user, and do not retain shell state.
-Supply an absolute working directory when needed. Quote command arguments for the selected shell;
-the `cwd` field is passed separately and must not be interpolated into the command.
+PC commands run as the desktop app's current user. Each shell command starts a fresh, noninteractive session.
+Supply an absolute working directory when needed. Quote command arguments for the selected shell.
+The `cwd` field is passed separately and must not be interpolated into the command.
 
 Start with focused, read-only diagnostics, such as OS information, process status, disk usage,
 network reachability, service state, and relevant log excerpts. Base analysis on the actual output.
@@ -29,5 +37,5 @@ the installed plugin grants access but does not make every destructive action pa
 Each invocation returns stdout, stderr, exitCode, timedOut, truncated, and durationMs.
 A nonzero exit code is a command failure. Commands default to 30 seconds with a maximum of 60 seconds.
 Output is bounded; use narrower queries if truncated. After a connection error or timeout, execution
-may already have occurred: check state before retrying any command with side effects.
+may already have occurred. Check state before retrying any command with side effects.
 Disabling or uninstalling the plugin revokes access and stops active remote commands.

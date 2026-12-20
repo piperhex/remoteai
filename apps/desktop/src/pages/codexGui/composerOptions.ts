@@ -13,7 +13,8 @@ export type ComposerOption =
   | { kind: "file"; key: string; label: string; description: string; enabled: boolean;
       directory: boolean; command: GoalCommand }
   | { kind: "coze"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
-  | { kind: "computer"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
+  | { kind: "computer"; key: string; label: string; description: string; enabled: boolean; android: boolean;
+      command: GoalCommand }
   | { kind: "ssh"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
   | { kind: "conversation"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }
   | { kind: "goal"; key: string; label: string; description: string; enabled: boolean; command: GoalCommand }

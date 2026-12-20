@@ -7,7 +7,7 @@ import { ComposerReferences } from './ComposerReferences';
 import { readEditor } from './skillEditorDom';
 import type { ComposerText } from '../../../../../shared/conversation/types';
 import type { AttachmentReference } from '../../../../../shared/conversation/attachmentTypes';
-import { remoteComputerFixtures } from '../../../../../shared/testing/remoteComputers';
+import { androidDeviceFixtures, remoteComputerFixtures } from '../../../../../shared/testing/remoteComputers';
 import { computerReference } from '../../../../../shared/conversation/computerReferences';
 
 const profiles = { list: vi.fn() };
@@ -61,6 +61,21 @@ it.each(['#@', '＃＠', '#＠', '＃@'])('opens %s candidates and selects a ref
     attachments: [computerReference(remoteComputerFixtures[0])] });
 });
 
+it('can reference an unpaired Android in basic mode and explains how to enable system commands', async () => {
+  profiles.list.mockResolvedValueOnce(androidDeviceFixtures);
+  await type('#@安卓');
+  expect(host.querySelectorAll('[role="option"]')).toHaveLength(4);
+  expect(host.textContent).toContain('基础模式');
+  expect(host.textContent).toContain('执行系统命令需开启 Wi-Fi 调试');
+  expect(host.textContent).toContain('Wi-Fi 调试已连接');
+  expect(host.textContent).toContain('Root 模式');
+  await type('#@phone-basic');
+  await key('Enter');
+  expect(send).not.toHaveBeenCalled();
+  await key('Enter');
+  expect(send.mock.calls[0][0].attachments).toEqual([computerReference(androidDeviceFixtures[0])]);
+});
+
 it('supports arrow selection, mouse selection, removal and Escape', async () => {
   await type('#@'); await key('Enter');
   expect(host.textContent).toContain(`#@${remoteComputerFixtures[0].name}`);
@@ -77,7 +92,7 @@ it('supports arrow selection, mouse selection, removal and Escape', async () => 
 it('keeps empty or failed menus from submitting and drops late results on a scope change', async () => {
   profiles.list.mockRejectedValueOnce(new Error('secret server error'));
   await type('#@'); await key('Enter');
-  expect(host.textContent).toContain('暂时无法读取电脑列表');
+  expect(host.textContent).toContain('暂时无法读取设备列表');
   expect(host.textContent).not.toContain('secret server error');
   expect(send).not.toHaveBeenCalled();
   await key('Escape');

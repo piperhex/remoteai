@@ -62,6 +62,99 @@ fn directory_excludes_current_pc_and_private_account_fields() {
 }
 
 #[test]
+fn android_queries_live_access_without_exposing_the_reply_or_touching_pcs() {
+    let (mut socket, server) = connected(|mut socket| {
+        let mut directory = snapshot(true, json!(["remote-command"]));
+        let devices = directory["devices"].as_array_mut().unwrap();
+        for mode in ["basic", "adb", "root", "invalid", "offline"] {
+            devices.push(
+                json!({"deviceId":mode, "platform":"android", "name":"Phone",
+                "online":mode != "offline", "capabilities":["remote-command"]}),
+            );
+        }
+        socket
+            .send(Message::Text(directory.to_string().into()))
+            .unwrap();
+        let requests: Vec<Value> = (0..4)
+            .map(|_| {
+                let request: Value =
+                    serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+                assert_eq!(
+                    request["request"]["command"],
+                    ": remoteai-android-access-v1"
+                );
+                assert_ne!(request["deviceId"], TARGET);
+                assert_ne!(request["deviceId"], "offline");
+                request
+            })
+            .collect();
+        for request in requests.into_iter().rev() {
+            let mode = if request["deviceId"] == "invalid" {
+                json!("private-data")
+            } else {
+                request["deviceId"].clone()
+            };
+            socket
+                .send(Message::Text(
+                    json!({"type":"remote-command-result",
+                "requestId":request["requestId"], "data":{"stdout":mode,"exitCode":0}})
+                    .to_string()
+                    .into(),
+                ))
+                .unwrap();
+        }
+    });
+    let result = receive(&mut socket, "current", ToolRequest::List, || true).unwrap();
+    let devices = &result["computers"];
+    assert_eq!(devices[0]["platform"], "windows");
+    assert!(devices[0].get("androidAccess").is_none());
+    for (index, mode) in [(1, "basic"), (2, "adb"), (3, "root")] {
+        assert_eq!(devices[index]["androidAccess"], mode);
+        assert_eq!(devices[index]["available"], true);
+    }
+    assert!(devices[1]["systemCommandHint"].is_string());
+    assert_eq!(devices[4]["available"], false);
+    assert_eq!(devices[5]["online"], false);
+    assert!(!result.to_string().contains("private-data"));
+    server.join().unwrap();
+}
+
+#[test]
+fn unresponsive_android_does_not_hide_available_computers() {
+    let (mut socket, server) = connected(|mut socket| {
+        let mut directory = snapshot(true, json!(["remote-command"]));
+        directory["devices"].as_array_mut().unwrap().push(json!({
+            "deviceId":"silent", "platform":"android", "name":"Phone",
+            "online":true, "capabilities":["remote-command"]
+        }));
+        socket
+            .send(Message::Text(directory.to_string().into()))
+            .unwrap();
+        let request: Value =
+            serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(request["deviceId"], "silent");
+        // A late or unrelated reply cannot make this phone selectable.
+        socket
+            .send(Message::Text(
+                json!({"type":"remote-command-result","requestId":"other",
+            "data":{"stdout":"root","exitCode":0}})
+                .to_string()
+                .into(),
+            ))
+            .unwrap();
+        assert!(socket.read().is_err());
+    });
+    let result = receive(&mut socket, "current", ToolRequest::List, || true).unwrap();
+    assert_eq!(result["computers"][0]["available"], true);
+    let phone = &result["computers"][1];
+    assert_eq!(phone["online"], true);
+    assert_eq!(phone["available"], false);
+    assert!(phone.get("androidAccess").is_none());
+    drop(socket);
+    server.join().unwrap();
+}
+
+#[test]
 fn sends_exact_target_and_correlates_result_despite_other_events() {
     let (mut socket, server) = connected(|mut socket| {
         socket
