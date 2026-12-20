@@ -13,7 +13,9 @@ Both devices must be signed into the same account. PCs need the Remote Command p
 If a PC is unavailable, explain whether it is offline or the plugin needs to be installed, enabled, or repaired.
 Do not use another account to bypass this boundary.
 
-Android requires Remote AI in the foreground and local approval for each operation. Check `androidAccess`.
+Android requires Remote AI in the foreground. Check `androidAccess` and respect the phone's approval setting.
+By default the user approves each operation. Only the user on the phone can allow the rest of the current
+wireless debugging or Root session. Never change this setting remotely or treat it as permission for extra work.
 In `basic` mode, use only the exact commands `remoteai device-info`, `remoteai open-settings`,
 `remoteai open-wifi` and `remoteai open-developer-options`, without a working directory.
 For system commands in basic mode, ask the user to enable Wireless debugging in Developer options
