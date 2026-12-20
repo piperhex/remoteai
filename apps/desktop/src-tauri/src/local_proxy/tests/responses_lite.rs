@@ -66,14 +66,20 @@ fn responses_lite_provider_transport_repairs_every_continuation() {
     }
 }
 
+fn lite_credentials() -> OfficialProxyCredentials {
+    OfficialProxyCredentials {
+        authentication: OfficialRequestAuthentication::OAuth {
+            access_token: "fixture".into(),
+            chatgpt_account_id: None,
+        },
+        token_usage_account: tier_capture_account(),
+    }
+}
+
 #[test]
 fn responses_lite_official_transport_also_repairs_context() {
     let app = breakdown_responsiveness_test_app();
     let (url, worker) = lite_upstream();
-    let authentication = OfficialRequestAuthentication::OAuth {
-        access_token: "fixture".into(),
-        chatgpt_account_id: None,
-    };
     let response = send_official_request(
         app.handle(),
         &Client::new(),
@@ -83,7 +89,7 @@ fn responses_lite_official_transport_also_repairs_context() {
             headers: &lite_test_headers(),
             body: br#"{"reasoning":{"effort":"high"}}"#,
         },
-        &authentication,
+        &lite_credentials(),
     )
     .unwrap();
     read_upstream_payload(response);
@@ -99,10 +105,6 @@ fn responses_lite_official_transport_also_repairs_context() {
 fn responses_lite_large_requests_reach_official_and_provider_upstreams() {
     let app = breakdown_responsiveness_test_app();
     const REPORTED_REQUEST_BYTES: usize = 136_965_209;
-    let authentication = OfficialRequestAuthentication::OAuth {
-        access_token: "fixture".into(),
-        chatgpt_account_id: None,
-    };
     let expected = json!({
         "model": "gpt-5.6-sol", "input": [],
         "reasoning": {"context": "all_turns", "effort": "max"}
@@ -121,7 +123,7 @@ fn responses_lite_large_requests_reach_official_and_provider_upstreams() {
                     headers: &lite_test_headers(),
                     body: &body,
                 },
-                &authentication,
+                &lite_credentials(),
             )
         } else {
             forward_provider_request(

@@ -48,6 +48,7 @@ mod inline_reasoning;
 pub(crate) mod lan_keys;
 mod lan_usage_capture;
 mod model_catalog_deadline;
+mod official_affinity;
 mod official_client_headers;
 mod official_context_models;
 mod official_context_startup;
@@ -157,6 +158,7 @@ mod tests {
     include!("tests/part_02.rs");
     include!("tests/part_03.rs");
     include!("tests/official_input.rs");
+    mod official_affinity_http;
     mod official_client_headers_http;
     include!("tests/part_04.rs");
     include!("tests/part_05.rs");

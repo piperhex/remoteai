@@ -122,6 +122,7 @@ pub(super) struct Request {
     cancellation: Option<watch::Receiver<()>>,
     max_redirects: u32,
     tracker: Option<super::session_http::Tracker>,
+    affinity: Option<super::official_affinity::Affinity>,
 }
 
 impl Request {
@@ -149,9 +150,18 @@ impl Request {
             timeouts,
             max_redirects: super::transport_settings::current().max_redirects,
             tracker: super::session_http::Tracker::current(),
+            affinity: None,
             deadline: super::model_catalog_deadline::current(),
             cancellation,
         })
+    }
+
+    pub(super) fn with_affinity(
+        mut self,
+        affinity: Option<super::official_affinity::Affinity>,
+    ) -> Self {
+        self.affinity = affinity;
+        self
     }
 
     pub(super) fn send(&self) -> Result<Response, Error> {
@@ -210,6 +220,9 @@ impl Request {
         };
         let (sender, receiver) = watch::channel(initial);
         let mut headers = target.headers.clone();
+        if let Some(affinity) = &target.affinity {
+            affinity.apply(&target.url, &target.method, &mut headers);
+        }
         // Recompute the length after request transformation; do not use chunked encoding
         // merely because progress is observed through a body stream.
         headers.remove(header::TRANSFER_ENCODING);
@@ -228,6 +241,14 @@ impl Request {
         let send = headers::send(request, self.tracker.as_ref());
         let result = wait_for_headers(send, receiver, target.body.len(), self.timeouts).await;
         drop(sender);
+        if let (Some(affinity), Ok(response)) = (&target.affinity, &result) {
+            affinity.observe(
+                &target.url,
+                &target.method,
+                response.status(),
+                response.headers(),
+            );
+        }
         result
     }
 }

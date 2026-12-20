@@ -60,13 +60,13 @@ fn forward_official_upstream<R: Runtime>(
         headers,
         body: &body,
     };
-    let mut payload = send_official_request(app, &client, &upstream, &credentials.authentication)?;
+    let mut payload = send_official_request(app, &client, &upstream, &credentials)?;
     if invalid_agent_identity_task_response(&credentials.authentication, &payload) {
         diagnostic_retry("agent_identity_task_refresh", Duration::ZERO);
         record_retried_proxy_response(&payload);
         // Recalculate discovery's remaining credential budget before another network operation.
         refresh_agent_identity_task(&mut credentials.authentication, app, &http_client()?)?;
-        payload = send_official_request(app, &client, &upstream, &credentials.authentication)?;
+        payload = send_official_request(app, &client, &upstream, &credentials)?;
     }
     payload.token_usage_account = Some(credentials.token_usage_account);
     Ok(payload)
@@ -91,7 +91,7 @@ fn send_official_request<R: Runtime>(
     app: &tauri::AppHandle<R>,
     client: &Client,
     upstream: &OfficialHttpRequest<'_>,
-    authentication: &OfficialRequestAuthentication,
+    credentials: &OfficialProxyCredentials,
 ) -> Result<UpstreamPayload, String> {
     let headers = upstream.headers;
     let body = responses_lite::prepare(upstream.method, upstream.url, headers, upstream.body.to_vec())
@@ -100,39 +100,40 @@ fn send_official_request<R: Runtime>(
         "event": "official_request_prepared", "request": diagnostic_request_options(&body),
         "responsesLite": responses_lite::enabled(headers)
     }));
-    let request_method = reqwest_method(upstream.method)?;
-    let response = send_with_timeout_retries(
-        || {
-            let mut request = client.request(request_method.clone(), upstream.url);
-            match authentication {
-                OfficialRequestAuthentication::OAuth {
-                    access_token,
-                    chatgpt_account_id,
-                } => {
-                    request = request.bearer_auth(access_token);
-                    if let Some(account_id) = chatgpt_account_id {
-                        request = request.header("ChatGPT-Account-Id", account_id);
-                    }
-                }
-                OfficialRequestAuthentication::AgentIdentity {
-                    request_authentication,
-                    ..
-                } => {
-                    request = request
-                        .header("Authorization", &request_authentication.authorization)
-                        .header("ChatGPT-Account-Id", &request_authentication.account_id);
-                    if request_authentication.is_fedramp {
-                        request = request.header("x-openai-fedramp", "true");
-                    }
-                }
-            }
-            official_client_headers::apply(app, request, upstream).body(body.to_vec())
-        },
+    let request = client.request(reqwest_method(upstream.method)?, upstream.url);
+    let request = authenticate_official_request(request, &credentials.authentication);
+    let service_tier = forwarded_request_service_tier(&body, headers);
+    let response = send_upstream_request(
+        official_client_headers::apply(app, request, upstream).body(body),
         "Official Codex proxy request failed",
+        official_affinity::Affinity::for_request(app, &credentials.token_usage_account.account_id, upstream),
     )?;
     let mut payload = quota_sse::inspect_initial_official_sse(stream_response(response)?)?;
-    payload.token_usage_service_tier = forwarded_request_service_tier(&body, headers);
+    payload.token_usage_service_tier = service_tier;
     Ok(payload)
+}
+
+fn authenticate_official_request(
+    mut request: RequestBuilder,
+    authentication: &OfficialRequestAuthentication,
+) -> RequestBuilder {
+    match authentication {
+        OfficialRequestAuthentication::OAuth { access_token, chatgpt_account_id } => {
+            request = request.bearer_auth(access_token);
+            if let Some(account_id) = chatgpt_account_id {
+                request = request.header("ChatGPT-Account-Id", account_id);
+            }
+        }
+        OfficialRequestAuthentication::AgentIdentity { request_authentication, .. } => {
+            request = request
+                .header("Authorization", &request_authentication.authorization)
+                .header("ChatGPT-Account-Id", &request_authentication.account_id);
+            if request_authentication.is_fedramp {
+                request = request.header("x-openai-fedramp", "true");
+            }
+        }
+    }
+    request
 }
 
 fn official_body_for_upstream(method: &Method, url: &str, body: Vec<u8>, model: &str) -> Vec<u8> {

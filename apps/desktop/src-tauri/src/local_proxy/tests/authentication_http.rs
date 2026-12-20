@@ -10,6 +10,8 @@ fn authentication_retry_upstream(status: u16) -> (String, thread::JoinHandle<Vec
                 .recv_timeout(Duration::from_secs(10))
                 .unwrap()
                 .unwrap();
+            // A switch to the backup credential must not reuse the failing account's route.
+            assert!(!request.headers().iter().any(|h| h.field.equiv("cookie")));
             for (name, expected) in [
                 ("User-Agent", RETRY_USER_AGENT),
                 ("originator", "codex-tui"),
@@ -38,6 +40,7 @@ fn authentication_retry_upstream(status: u16) -> (String, thread::JoinHandle<Vec
                 .respond(
                     Response::from_string(r#"{"id":"ok","status":"completed","output":[]}"#)
                         .with_status_code(status)
+                        .with_header(Header::from_bytes("Set-Cookie", "__oailb=failed; Path=/").unwrap())
                         .with_header(
                             Header::from_bytes("Content-Type", "application/json").unwrap(),
                         ),

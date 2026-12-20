@@ -46,11 +46,12 @@ fn apply_with_version(
     upstream: &OfficialHttpRequest<'_>,
     cli_version: impl FnOnce() -> String,
 ) -> RequestBuilder {
-    // The generic pass already skips originator. Exclude User-Agent too because header() appends.
-    let forwarded = upstream
-        .headers
-        .iter()
-        .filter(|(name, _)| !name.eq_ignore_ascii_case(header::USER_AGENT.as_str()));
+    // Originator is skipped by the generic pass. Set one agent and only use the selected
+    // account's own turn state, even when the caller retries after an account switch.
+    let forwarded = upstream.headers.iter().filter(|(name, _)| {
+        !name.eq_ignore_ascii_case(header::USER_AGENT.as_str())
+            && !name.eq_ignore_ascii_case(super::official_affinity::TURN_STATE)
+    });
     let originator = client_header(upstream.headers, ORIGINATOR_HEADER)
         .map_or(ORIGINATOR, |(_, value)| value.as_str());
     let request = super::apply_forward_headers(request, forwarded, true)

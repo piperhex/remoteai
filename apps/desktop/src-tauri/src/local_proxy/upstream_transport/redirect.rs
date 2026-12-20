@@ -8,6 +8,7 @@ pub(super) struct Target {
     pub(super) url: Url,
     pub(super) headers: header::HeaderMap,
     pub(super) body: Bytes,
+    pub(super) affinity: Option<crate::local_proxy::official_affinity::Affinity>,
     followed: u32,
     max_redirects: u32,
 }
@@ -19,6 +20,7 @@ impl Target {
             url: request.url.clone(),
             headers: request.headers.clone(),
             body: request.body.clone(),
+            affinity: request.affinity.clone(),
             followed: 0,
             max_redirects: request.max_redirects,
         }
@@ -45,6 +47,8 @@ impl Target {
         }
         if next.origin() != self.url.origin() {
             strip_credentials(&mut self.headers);
+            // Never restore account state later in a chain that left the official origin.
+            self.affinity = None;
         }
         if matches!(
             status,
@@ -74,6 +78,7 @@ fn strip_credentials(headers: &mut header::HeaderMap) {
         "authorization",
         "cookie",
         "cookie2",
+        crate::local_proxy::official_affinity::TURN_STATE,
         "proxy-authorization",
         "www-authenticate",
         "chatgpt-account-id",

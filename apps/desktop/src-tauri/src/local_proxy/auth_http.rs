@@ -115,6 +115,8 @@ fn should_skip_header(name: &str, skip_auth: bool) -> bool {
                 | "api-key"
                 | "chatgpt-account-id"
                 | "cookie"
+                | "cookie2"
+                | "set-cookie"
                 | "proxy-authorization"
                 | "originator"
         ))
@@ -133,10 +135,20 @@ fn send_with_timeout_retries(
     mut build_request: impl FnMut() -> RequestBuilder,
     failure_context: &str,
 ) -> Result<ReqwestResponse, String> {
-    let request = upstream_transport::Request::prepare(build_request()).map_err(|error| {
-        failover_transport::record(Some(&error));
-        format!("{failure_context}: {error}")
-    })?;
+    send_upstream_request(build_request(), failure_context, None)
+}
+
+fn send_upstream_request(
+    builder: RequestBuilder,
+    failure_context: &str,
+    affinity: Option<official_affinity::Affinity>,
+) -> Result<ReqwestResponse, String> {
+    let request = upstream_transport::Request::prepare(builder)
+        .map_err(|error| {
+            failover_transport::record(Some(&error));
+            format!("{failure_context}: {error}")
+        })?
+        .with_affinity(affinity);
     let retries = transport_settings::current().network_retry_count;
     let mut attempt = 0;
     let result = retry_timeout_operation(

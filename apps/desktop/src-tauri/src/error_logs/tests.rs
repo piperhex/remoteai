@@ -252,8 +252,8 @@ fn network_urls_are_hidden_without_being_misidentified_as_local_paths() {
 }
 
 #[test]
-fn cookie_headers_redact_every_cookie_value() {
-    for field in ["Cookie", "Set-Cookie"] {
+fn sensitive_routing_headers_redact_the_entire_value() {
+    for field in ["Cookie", "Set-Cookie", "X-Codex-Turn-State"] {
         let value = sanitize::message(&format!(
             "{field}: session=short-secret; csrf=second-secret\n请求失败"
         ))

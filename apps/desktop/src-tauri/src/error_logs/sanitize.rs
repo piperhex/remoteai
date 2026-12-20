@@ -20,6 +20,7 @@ const SENSITIVE_FIELDS: &[&str] = &[
     "token",
     "cookie",
     "set-cookie",
+    "x-codex-turn-state",
 ];
 
 /// Client-facing responses omit credentials and locations; diagnostic logs use `message::normalize`.
@@ -126,7 +127,10 @@ fn assignment_value(value: &str, mut cursor: usize, field: &str) -> Option<(usiz
             quoted_value_end(value, cursor + quote.len_utf8(), quote),
         ));
     }
-    if matches!(field, "authorization" | "cookie" | "set-cookie") {
+    if matches!(
+        field,
+        "authorization" | "cookie" | "set-cookie" | "x-codex-turn-state"
+    ) {
         // Header values may contain schemes, spaces and many semicolon-separated credentials.
         let end = skip_chars(value, cursor, |ch| !matches!(ch, '\r' | '\n'));
         return (end > start).then_some((start, end));

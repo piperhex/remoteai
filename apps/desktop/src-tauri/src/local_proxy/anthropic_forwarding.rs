@@ -108,7 +108,7 @@ fn forward_anthropic_official<R: tauri::Runtime>(
             headers: &official_client_headers::identity_headers(headers),
             body: &encoded,
         },
-        &credentials.authentication,
+        &credentials,
     )?;
     payload.token_usage_account = Some(credentials.token_usage_account);
     convert_responses_payload(payload, stream, model)
