@@ -4,6 +4,7 @@ import { AttachmentConnection } from '../../../../shared/lounge/attachmentConnec
 import { LoungeController } from '../../../../shared/lounge/controller';
 import { SyncArchive } from '../../../../shared/lounge/syncArchive';
 import type { ChatSocket } from '../../../../shared/remote-chat/client/socket';
+import type { PeerOptions } from '../../../../shared/remote-chat/protocol';
 import { keyPair } from '../../../../shared/remote-chat/cipher';
 
 class Socket implements ChatSocket {
@@ -83,6 +84,54 @@ it.each([true, false])('sends the first relay probe without a timer on the paire
   if (pending) client.release(await pending);
   client.stop();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+function pairedAttachment(side: number, receive: ((payload: string) => void)[]) {
+  let connect!: PeerOptions['channel'];
+  const client = new AttachmentConnection({
+    baseUrl: 'http://fixture', deviceId: String(side), randomId: () => 'request',
+    authorize: async () => ({ ticket: 'test' }),
+    source: async () => ({ name: photo.name, mime: photo.mime, size: 1, read: async () => 'eA==' }),
+    transport: { ...transport, randomBytes: size => new Uint8Array(size).fill(side + 1), createPeer: options => {
+      connect = options.channel;
+      return { offer: async () => {}, accept: async () => {}, close: () => {} };
+    } },
+  });
+  active.push(client);
+  client.start();
+  const open = () => connect({ readyState: 'open', bufferedAmount: 0, close() {}, onOpen() {}, onClose() {},
+    onMessage: listener => { receive[side] = listener; },
+    send: payload => queueMicrotask(() => receive[1 - side](payload)),
+  });
+  return { client, open };
+}
+
+it.each([
+  { id: photo.id, initial: 'direct' },
+  { id: 'mind-map-' + '1'.repeat(64), initial: 'connecting' },
+])('uses the direct startup policy for the paired attachment ($initial)', async ({ id, initial }) => {
+  const receive: ((payload: string) => void)[] = [];
+  const sender = pairedAttachment(0, receive), receiver = pairedAttachment(1, receive);
+  await vi.advanceTimersByTimeAsync(0);
+  const keys = Socket.instances.map(socket => {
+    socket.onopen?.();
+    socket.receive({ type: 'sync-registered' });
+    return JSON.parse(socket.send.mock.calls[0][0]).publicKey;
+  });
+  const pending = receiver.client.open({ ...photo, id, size: 1 });
+  const request = JSON.parse(Socket.instances[1].send.mock.calls[1][0]);
+  Socket.instances.forEach((socket, i) => socket.receive({ type: 'attachment-peer', id: request.id, fileId: id,
+    desktop: i === 0, iceServers: [], sessionId: 'paired', expiresAt: Date.now() + 60_000, publicKey: keys[1 - i] }));
+  const peer = await pending;
+  sender.open(); receiver.open();
+  await vi.advanceTimersByTimeAsync(0);
+  expect(peer.link.connectionMode).toBe(initial);
+  if (initial === 'connecting') await vi.advanceTimersByTimeAsync(250);
+  expect(peer.link.connectionMode).toBe('direct');
+  const result = peer.exchange.read(0, 1, true);
+  await vi.advanceTimersByTimeAsync(10);
+  await expect(result).resolves.toBe('eA==');
+  receiver.client.release(peer);
 });
 
 it('clears registration waits immediately on cancellation and stop', async () => {

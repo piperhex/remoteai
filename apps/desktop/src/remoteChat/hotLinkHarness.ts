@@ -15,6 +15,8 @@ interface Packet { side: Side; path: Path; payload: string; frame: Record<string
 
 export function hotLinkHarness(options: {
   startOnRelay?: boolean;
+  raceDirectOnStart?: boolean;
+  deferDirect?: boolean;
   bulkRelay?: Partial<Record<Side, BulkRelay>>;
   relayDelay?: number; endpoints?: Partial<Record<Side, ConnectionEndpoints>>;
   wrapDirectChannel?: (channel: Channel) => Channel;
@@ -63,7 +65,7 @@ export function hotLinkHarness(options: {
     inspectors[side] = new SessionCipher({ sessionId: 'session', desktop: side !== 'pc',
       secret: keys[other].secret, publicKey: keys[side].publicKey });
     links[side] = new HotLink({ sessionId: 'session', desktop: side === 'pc',
-      startOnRelay: options.startOnRelay,
+      startOnRelay: options.startOnRelay, raceDirectOnStart: options.raceDirectOnStart,
       bulkRelay: options.bulkRelay?.[side],
       createPacketCompression: options.compression?.[side],
       createSessionCipher: options.nativeCipher?.[side],
@@ -87,10 +89,13 @@ export function hotLinkHarness(options: {
       send: (payload) => send(side, 'direct', payload), onOpen() {}, onClose() {},
       onMessage: (callback) => { receive[side] = callback; } };
   }
-  for (const side of ['phone', 'pc'] as const) {
-    peers[side].channel(options.wrapDirectChannel?.(channels[side]) ?? channels[side]);
-  }
-  return { links, messages, modes, paths, channels, rejectRelay, packets, error, reconnect, deliver, endpoints,
+  const openDirect = () => {
+    for (const side of ['phone', 'pc'] as const) {
+      peers[side].channel(options.wrapDirectChannel?.(channels[side]) ?? channels[side]);
+    }
+  };
+  if (!options.deferDirect) openDirect();
+  return { links, messages, modes, paths, channels, rejectRelay, packets, error, reconnect, deliver, endpoints, openDirect,
     filter: (callback: typeof filter) => { filter = callback; },
     restoreRelay: () => { paths.relay = true; links.phone.enableRelay(); links.pc.enableRelay(); },
     close: () => { links.phone.close(); links.pc.close(); } };
