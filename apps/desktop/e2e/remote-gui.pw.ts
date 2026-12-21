@@ -119,9 +119,9 @@ for (const mode of ['light', 'dark'] as const) for (const blocked of [false, tru
     });
 }
 
-const phoneTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
 for (const mode of ['light', 'dark']) {
-  phoneTest(`device picker disconnects one retained computer at a time in ${mode}`, async ({ context, page }, info) => {
+  caretTest(`device picker disconnects one retained computer at a time in ${mode}`, async ({ context, page }, info) => {
     test.slow();
     const query = '&phoneChats&transportVersion=2&socket=' + encodeURIComponent(endpoint);
     for (const id of ['computer-one', 'computer-two']) {
@@ -136,9 +136,9 @@ for (const mode of ['light', 'dark']) {
   });
 }
 
-phoneTest.describe('device picker', () => {
+caretTest.describe('device picker', () => {
   for (const mode of ['light', 'dark']) for (const font of [14, 20]) {
-    phoneTest(`phone workspace isolates remote chats ${mode} ${font}`, async ({ context, page }, info) => {
+    caretTest(`phone workspace isolates remote chats ${mode} ${font}`, async ({ context, page }, info) => {
       test.slow();
       const host = await context.newPage();
       const query = '&phoneChats&transportVersion=2&socket=' + encodeURIComponent(endpoint);
@@ -209,7 +209,7 @@ phoneTest.describe('device picker', () => {
 
 for (const dark of [false, true]) for (const font of [14, 20]) {
   const theme = dark ? 'dark' : 'light';
-  test(`connection attempts from local to remote ${theme} ${font}`, async ({ context, page }, info) => {
+  caretTest(`connection attempts from local to remote ${theme} ${font}`, async ({ context, page }, info) => {
     test.slow();
     const host = await context.newPage();
     const query = '&transportVersion=2&socket=' + encodeURIComponent(endpoint);

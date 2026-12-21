@@ -56,6 +56,23 @@ it('invalidates mappings and delayed replies when the route changes, even on the
   expect(observation.read({ ...channel })?.localPublic).toBeUndefined();
 });
 
+it('does not carry peer mappings across transports sharing the same socket addresses', () => {
+  const { channel, endpoints, observation } = setup();
+  let transport: 'rtc' | 'mesh' = 'rtc';
+  const paths = { ...channel, get directTransport() { return transport; } };
+  const route = observation.capture(paths);
+  observation.confirm({ channel: paths, route, id: 1, endpoint: publicEndpoint });
+  transport = 'mesh';
+  const current = observation.capture(paths);
+  expect(current.transport).toBe('mesh');
+  expect(route.transport).toBe('rtc');
+  observation.confirm({ channel: paths, route, id: 2, endpoint: publicEndpoint });
+  expect(observation.read(paths)).toEqual(endpoints);
+  observation.confirm({ channel: paths, route: current, id: 3, endpoint: publicEndpoint });
+  expect(observation.read(paths, route)).toEqual(endpoints);
+  expect(observation.read(paths, current)?.localPublic).toEqual(publicEndpoint);
+});
+
 it('clears observations and rejects outstanding replies across reconnects', () => {
   const { channel, route, observation } = setup();
   observation.confirm({ channel, route, id: 1, endpoint: publicEndpoint });

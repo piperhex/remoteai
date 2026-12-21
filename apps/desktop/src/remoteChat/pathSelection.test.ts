@@ -33,12 +33,12 @@ function directSession(rtcDelay: number, meshDelay: number) {
   const disconnected = vi.fn(), diagnostic = vi.fn();
   const channel = new MultipathChannel({ disconnected, diagnostic });
   const attempts = new ConnectionAttempts();
-  channel.onOpen(() => attempts.mode('direct', channel.connectionEndpoints));
+  channel.onOpen(() => attempts.mode('direct', channel.connectionEndpoints, channel.directTransport));
   channel.add(rtc.channel, 0, 'rtc');
   vi.advanceTimersByTime(rtcDelay + 1);
   channel.add(mesh.channel, 1, 'mesh');
   const monitor = new ConnectionEndpointMonitor(() => channel.connectionEndpoints,
-    value => attempts.directEndpoints(value));
+    value => attempts.directEndpoints(value, channel.directTransport));
   const selected = () => diagnostic.mock.calls.map(([, fields]) => fields.transport);
   function close() {
     monitor.close();
@@ -85,7 +85,11 @@ it('requires a sustained advantage in both directions, including a return to the
   expect(selected()).toEqual(['rtc', 'mesh']);
   vi.advanceTimersByTime(2000);
   expect(selected()).toEqual(['rtc', 'mesh', 'rtc']);
-  expect(attempts.snapshot().map(entry => entry.kind)).toEqual(['changed', 'changed', 'connected']);
+  expect(attempts.snapshot()).toMatchObject([
+    { kind: 'switched', transport: 'rtc' },
+    { kind: 'switched', transport: 'mesh' },
+    { kind: 'connected', transport: 'rtc' },
+  ]);
   expect(disconnected).not.toHaveBeenCalled();
   close();
 });

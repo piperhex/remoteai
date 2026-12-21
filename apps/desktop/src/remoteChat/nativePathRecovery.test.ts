@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { ConnectionAttempts } from '../../../../shared/remote-chat/connectionAttempts';
 import { NativePathRecovery } from '../../../../shared/remote-chat/nativePathRecovery';
 import { HotPeer } from '../../../../shared/remote-chat/hotPeer';
 import type { NativeChannel, NativePathOptions } from '../../../../shared/remote-chat/nativePath';
@@ -43,6 +44,22 @@ it('bounds failed retries and stops retrying without signaling or a valid grant'
   recovery.recover(true); expect(test.create).toHaveBeenCalledTimes(2);
   vi.setSystemTime(200_000); recovery.recover(true); expect(test.create).toHaveBeenCalledTimes(2);
   recovery.stop();
+});
+
+it('identifies failed EasyTier starts and retries without treating shutdown as a failure', () => {
+  const test = harness(), attempts = new ConnectionAttempts();
+  test.create.mockImplementationOnce(() => { throw new Error('offline'); });
+  const recovery = new NativePathRecovery(test.options, test.create, test.attach, attempts);
+  vi.advanceTimersByTime(5000); recovery.recover(true);
+  test.channels[0].close();
+  vi.mocked(test.channels[0].onClose).mock.calls[0][0]();
+  vi.advanceTimersByTime(5000); recovery.recover(true);
+  recovery.stop();
+  vi.mocked(test.channels[1].onClose).mock.calls[0][0]();
+  expect(attempts.snapshot().map(row => row.kind)).toEqual([
+    'retry', 'negotiationFailed', 'retry', 'negotiationFailed', 'connecting',
+  ]);
+  expect(attempts.snapshot().every(row => row.transport === 'mesh')).toBe(true);
 });
 
 it('does not attach already closed channels and releases channels when attachment fails', () => {

@@ -60,6 +60,7 @@ type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: strin
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (command === 'agent_hub_p2p_paths') return { webRtc: true, easyTier: false };
   const config = localGuiConfig(command, args ?? {});
   if (config) return config.value;
   if (parameters.has('ports')) {

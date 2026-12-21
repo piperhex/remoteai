@@ -52,6 +52,8 @@ async function checkAttemptRows(log: Locator, info: TestInfo) {
   await expect(log).toContainText('wss://fixture.test:443');
   await expect(log).toContainText('已切换到此线路');
   const selected = log.locator('[data-path=direct]').filter({ hasText: '已切换到此线路' });
+  await expect(selected.locator('.connection-attempt-path')).toHaveText('P2P · WebRTC');
+  await expect(log.locator('[data-path=relay] .connection-attempt-path').first()).toHaveText('Relay · WebSocket');
   await expect(selected.locator('dd')).toHaveCount(2);
   const address = selected.locator('dd').first();
   await expect(address).toContainText('UDP');

@@ -18,6 +18,7 @@ it('retains only the socket origin with an explicit port and never records arbit
     ['failed', [{ label: 'server', value: 'wss://relay.example.test:443' }]],
     ['opening', [{ label: 'server', value: 'wss://relay.example.test:443' }]],
   ]);
+  expect(log.snapshot().every(row => row.transport === 'websocket')).toBe(true);
   expect(JSON.stringify(log.snapshot())).not.toMatch(/user|secret|private|token|key|Bearer/);
 });
 
@@ -26,11 +27,11 @@ it('never treats a discovered candidate as the selected address, even on a succe
   log.beginDirect();
   log.addressAttempt({ kind: 'found', side: 'remote', address: remote });
   log.addressAttempt({ kind: 'found', side: 'remote', address: { ...remote, host: 'hidden.local' } });
-  log.available('direct', 7.6);
-  log.mode('direct');
+  log.available('direct', 7.6, undefined, 'rtc');
+  log.mode('direct', undefined, 'rtc');
   expect(log.snapshot()).toMatchObject([
-    { kind: 'connected', addresses: [] },
-    { kind: 'available', addresses: [], values: { ms: 8 } },
+    { kind: 'connected', transport: 'rtc', addresses: [] },
+    { kind: 'available', transport: 'rtc', addresses: [], values: { ms: 8 } },
     { kind: 'found', addresses: [{ label: 'remoteCandidate', value: '[2001:db8::8]:42123 · UDP' }] },
     { kind: 'connecting', addresses: [] },
   ]);
@@ -79,6 +80,43 @@ it('keeps confirmed addresses with their event across changes, route switches an
   expect(rows[5].addresses).toHaveLength(2);
 });
 
+it('keeps simultaneous attempts and late replies separate from the selected transport', () => {
+  const log = new ConnectionAttempts();
+  log.mode('direct', { local }, 'mesh');
+  log.beginDirect(true);
+  log.addressAttempt({ kind: 'found', side: 'remote', address: remote });
+  log.direct('negotiationFailed');
+  log.available('direct', 8, { remote }, 'rtc');
+  log.mode('relay');
+  expect(log.snapshot()).toMatchObject([
+    { kind: 'switched', transport: 'websocket' },
+    { kind: 'interrupted', transport: 'mesh', addresses: [{ label: 'local', value: '192.168.1.7:32123 · UDP' }] },
+    { kind: 'available', transport: 'rtc', addresses: [{ label: 'remote' }] },
+    { kind: 'negotiationFailed', transport: 'rtc', addresses: [{ label: 'remoteCandidate' }] },
+    { kind: 'found', transport: 'rtc' },
+    { kind: 'retry', transport: 'rtc', addresses: [] },
+    { kind: 'connected', transport: 'mesh' },
+  ]);
+});
+
+it('logs transport switches once even when the addresses are identical or missing', () => {
+  const log = new ConnectionAttempts();
+  log.mode('direct', { remote }, 'rtc');
+  log.directEndpoints({ remote }, 'mesh');
+  log.directEndpoints({ remote }, 'mesh');
+  log.directEndpoints(undefined, 'rtc');
+  log.directEndpoints({ local });
+  log.mode('offline');
+  log.directEndpoints({ remote }, 'mesh');
+  expect(log.snapshot()).toMatchObject([
+    { kind: 'interrupted', transport: 'rtc', addresses: [{ label: 'local' }] },
+    { kind: 'changed', transport: 'rtc', addresses: [{ label: 'local' }] },
+    { kind: 'switched', transport: 'rtc', addresses: [] },
+    { kind: 'switched', transport: 'mesh', addresses: [{ label: 'remote' }] },
+    { kind: 'connected', transport: 'rtc', addresses: [{ label: 'remote' }] },
+  ]);
+});
+
 it('keeps stable snapshots and bounds the two paths independently when the view is closed', () => {
   const log = new ConnectionAttempts();
   const listener = vi.fn();
@@ -89,7 +127,7 @@ it('keeps stable snapshots and bounds the two paths independently when the view 
   expect(log.snapshot()).toBe(previous);
   unsubscribe();
   stopThrowing();
-  for (let i = 0; i < ATTEMPTS_PER_PATH + 2; i++) log.direct('retry');
+  for (let i = 0; i < ATTEMPTS_PER_PATH + 2; i++) log.beginDirect(true);
   expect(log.snapshot()).toHaveLength(ATTEMPTS_PER_PATH + 1);
   expect(log.snapshot().at(-1)).toBe(previous[0]);
   for (let i = 0; i < ATTEMPTS_PER_PATH + 2; i++) log.relay('retry');
