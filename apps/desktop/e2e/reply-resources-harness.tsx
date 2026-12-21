@@ -17,6 +17,12 @@ import { ChatImage, ChatImageContext } from '../../../shared/remote-chat/views/C
 import { guiApi } from '../../../shared/conversation/api';
 import { ImageThreadContext } from '../../../shared/conversation/useImageSource';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
+import { guiFontStyle, useGuiFontSize } from '../../../shared/appearance/fontSize';
+import { conversation } from '../../../shared/conversation/events';
+import type { Thread } from '../../../shared/conversation/types';
+import styles from '../../../shared/conversation/styles.module.less';
+import { ChatMessages } from '../../../shared/remote-chat/views/ChatMessages';
+import { Messages } from '../src/pages/codexGui/Messages';
 import { PdfDownloads } from '../../../shared/downloads/PdfDownloads';
 import { downloadManager } from '../../../shared/downloads/manager';
 import { verifiedDownloadContent } from '../../../shared/downloads/openDownload';
@@ -27,13 +33,19 @@ import type { PreviewLoadOptions } from '../../../shared/remote-chat/previewProg
 import { setGuiLanguage } from '../../../shared/localization/uiText';
 import { useThemeMode } from '../src/hooks/useThemeMode';
 import { DEFAULT_CHAT_POLICY, setChatPolicy, setChatConnectionMode } from '../../../shared/remote-chat/policy';
-import '../src/styles.css';
 import 'antd/dist/reset.css';
+import '../../../shared/remote-chat/views/chat.css';
 import '../../../shared/remote-chat/views/messages.css';
+import '../src/pages/codexGui/remote/remoteGui.less';
 
 const params = new URLSearchParams(location.search);
 if (params.has('mobile')) document.body.style.minWidth = '0';
 const mode = params.get('mode') ?? 'local';
+if (mode === 'web' && params.has('reply')) {
+  await import('../../web/src/styles.css');
+  const { setThemeMode } = await import('../../web/src/theme/preference');
+  setThemeMode(params.has('dark') ? 'dark' : 'light');
+} else await import('../src/styles.css');
 setChatPolicy({ ...DEFAULT_CHAT_POLICY, filePreviewMaxMb: Number(params.get('pdfLimit') ?? 100) });
 setChatConnectionMode(mode === 'local' ? 'direct' : 'relay');
 Object.defineProperty(globalThis, 'isTauri', { value: mode === 'local', configurable: true });
@@ -71,7 +83,8 @@ const environment: FileEnvironment = { remote: true, previews: filePreviewApi, a
 const transfers = new Map<string, Uint8Array>();
 document.body.dataset.transfers = '0';
 const client: FileClient = {
-  open: async (_thread, path) => {
+  open: async (threadId, path) => {
+    document.body.dataset.downloadRequest = JSON.stringify({ threadId, path });
     const response = await fetch(address(path));
     const bytes = new Uint8Array(await response.arrayBuffer());
     const id = crypto.randomUUID(); transfers.set(id, bytes);
@@ -122,14 +135,32 @@ function Workspace({ threadId, children }: { threadId: string; children: ReactNo
       context={{ client, threadId, ready: true, load }} />}>{children}</DetailsWorkspace>;
 }
 
+function ReplyConversation({ threadId, text }: { threadId: string; text: string }) {
+  const fontSize = useGuiFontSize();
+  const thread: Thread = { id: threadId, cwd: '', preview: '', updatedAt: 1,
+    turns: [{ id: 'turn', status: 'completed', items: [
+      { id: 'question', type: 'userMessage', content: [{ type: 'text', text: '请根据周报生成 12 月绩效表。' }] },
+      { id: 'answer', type: 'agentMessage', phase: 'final_answer', text },
+    ] }] };
+  const host = mode === 'remote' ? 'chat-page gui-remote-workspace' : 'chat-page';
+  return <main style={guiFontStyle(fontSize)}
+    className={`${styles.page} ${styles.collapsed} ${mode === 'local' ? '' : host}`}>
+    {mode === 'local' ? <div className={styles.workspace}>
+      <Messages selected={threadId} value={conversation(thread)} />
+    </div> : <div className="chat-conversation"><ChatMessages thread={thread} /></div>}
+  </main>;
+}
+
 function Harness() {
   const { mode: appearance } = useThemeMode();
   const [threadId, setThread] = useState('resource-thread');
   const thumbnail = params.get('source') === 'file' ? 'C:/project/preview.png' : 'https://resource.test/thumbnail.png';
+  const reply = params.get('reply');
   const text = params.has('code') ? '[usage.go](C:/project/usage.go#L4C3)'
     : params.has('image') ? `![回复图片](${thumbnail})`
     : names.map(name => `[${name}](C:/project/${name})`).join('\n\n');
-  const content = <main style={{ padding: 24, maxWidth: 520 }}><h2>项目资源</h2>
+  const content = reply ? <ReplyConversation threadId={threadId} text={reply} />
+    : <main style={{ padding: 24, maxWidth: 520 }}><h2>项目资源</h2>
     <p>文件已准备好，点击即可查看。</p>
     {mode === 'local' ? <RichText text={text} /> : <ChatMarkdown text={text} desktop />}
     {params.has('pdfRouting') && <PdfEntries threadId={threadId} />}
@@ -145,7 +176,9 @@ function Harness() {
     <ImageThreadContext.Provider value={threadId}>
     <ChatImageContext.Provider value={params.has('source') ? { threadId, ready: true, load: imageLoad } : null}>
       <PdfDownloads owner="pdf-test">
-        <div style={{ height: '100vh' }}><Workspace threadId={threadId}>{content}</Workspace></div>
+        <div className={mode === 'web' && reply ? 'chat-page' : undefined} style={{ height: '100vh' }}>
+          <Workspace threadId={threadId}>{content}</Workspace>
+        </div>
       </PdfDownloads>
     </ChatImageContext.Provider></ImageThreadContext.Provider>
     </ChatFileContext.Provider></FileThreadContext.Provider>

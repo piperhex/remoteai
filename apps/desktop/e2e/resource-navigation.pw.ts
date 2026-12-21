@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { previewSamples } from './preview-samples';
 import { readFileSync } from 'node:fs';
 import tauriConfig from '../src-tauri/tauri.conf.json' with { type: 'json' };
@@ -6,6 +6,13 @@ import tauriConfig from '../src-tauri/tauri.conf.json' with { type: 'json' };
 const documentUrl = 'file:///C:/project/page.html';
 const imageName = '屏幕 截图.svg';
 const imageUrl = `file:///C:/project/${encodeURIComponent(imageName)}`;
+const workbookName = '月度绩效系数打分表（2025版） -12月.xlsx';
+const workbookPath = `D:/项目资料/周报/1.绩效/${workbookName}`;
+const workbook = readFileSync(new URL('./fixtures/regional-sales.xlsx', import.meta.url));
+const reply = '已生成 **2026 年 12 月绩效表**，并填写了 2027 年 1 月工作计划。\n\n'
+  + `:codex-file-citation{path="${workbookPath}" artifact_kind="workbook" purpose="output"}\n\n`
+  + '已保留原表结构和格式，领导评分留空待评。\n\n'
+  + '另附 :codex-file-citation{path="D:/项目资料/周报/填写说明.md" purpose="output"}。';
 const navigation = readFileSync(
   new URL('../src-tauri/src/codex_gui/file_preview/navigation.js', import.meta.url), 'utf8');
 const html = '<!doctype html><html><head><meta charset="utf-8"><style>'
@@ -19,7 +26,88 @@ const html = '<!doctype html><html><head><meta charset="utf-8"><style>'
   + '<script>try{parent.document.body.dataset.escaped="yes"}catch{document.body.dataset.isolated="yes"}</script>'
   + '</body></html>';
 
+async function checkCitationMenu(page: Page, file: Locator, capture: (state: string) => Promise<unknown>) {
+  const menu = page.getByRole('menu');
+  const items = menu.getByRole('menuitem');
+  const waitForMenu = async () => {
+    await expect(menu).toBeInViewport({ ratio: 1 });
+    await items.first().click({ trial: true });
+  };
+  await file.click({ button: 'right' });
+  await waitForMenu();
+  const actions = await items.allTextContents();
+  await capture('right-click');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  const bounds = (await file.boundingBox())!;
+  const touch = { pointerType: 'touch', pointerId: 1, button: 0, isPrimary: true,
+    clientX: bounds.x + 10, clientY: bounds.y + 10 };
+  await file.dispatchEvent('pointerdown', touch);
+  await waitForMenu();
+  await file.dispatchEvent('pointerup', touch);
+  await expect(items).toHaveText(actions);
+  await capture('long-press');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+}
+
 for (const mode of ['local', 'remote', 'web']) {
+  for (const narrow of [false, true]) {
+    const label = `${mode}-${narrow ? 'dark-20px' : 'light-14px'}`;
+    test(`${mode} ${narrow ? 'dark' : 'light'} opens a cited workbook in the current thread`, async ({ page }, info) => {
+      await page.setViewportSize({ width: narrow ? 1024 : 1280, height: 800 });
+      if (narrow) await page.addInitScript(() => localStorage.setItem('codex-switch:global-font-size', '20'));
+      await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
+      await page.route('**/resource/**', route => route.fulfill({
+        contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', body: workbook,
+      }));
+      await page.route('**/resource/*.md', route => route.fulfill({
+        contentType: 'text/markdown;charset=utf-8', body: '# 填写说明\n\n已保留原表结构和格式。',
+      }));
+      const query = new URLSearchParams({ mode, reply });
+      if (narrow) query.set('dark', '1');
+      await page.goto(`e2e/reply-resources-harness.html?${query}`);
+      const main = page.locator('main');
+      const file = main.getByRole('button').filter({ hasText: workbookName });
+      await expect(file).toHaveText(workbookName);
+      await expect(file).toHaveCSS('font-size', narrow ? '20px' : '14px');
+      if (mode === 'web') {
+        await expect(page.locator('html')).toHaveAttribute('data-prefers-color-scheme', narrow ? 'dark' : 'light');
+      }
+      await expect(main).not.toContainText('codex-file-citation');
+      await expect(main).not.toContainText('artifact_kind');
+      const capture = (state: string) => page.screenshot({
+        path: info.outputPath(`${label}-citation-${state}.png`), caret: 'initial', animations: 'disabled',
+      });
+      await capture('reply');
+      if (mode !== 'web') await checkCitationMenu(page, file, capture);
+      await main.getByRole('button').filter({ hasText: '填写说明.md' }).click();
+      await expect(page.getByRole('heading', { name: '填写说明', exact: true })).toBeVisible();
+      await capture('markdown');
+      await file.press('Enter');
+      const card = page.locator('.resource-download-card');
+      await expect(card).toContainText(workbookName);
+      expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+      await capture('actions');
+      const action = card.getByRole('button', { name: mode === 'local' ? '打开' : '下载', exact: true });
+      if (mode === 'web') {
+        const download = page.waitForEvent('download');
+        await action.click();
+        const saved = await download;
+        await expect(page.locator('body')).toHaveAttribute('data-download-request',
+          JSON.stringify({ threadId: 'resource-thread', path: workbookPath }));
+        expect(saved.suggestedFilename()).toBe(workbookName);
+        expect(readFileSync(await saved.path())).toEqual(workbook);
+        return;
+      }
+      await action.click();
+      await expect(page.locator('body')).toHaveAttribute('data-action', /"threadId":"resource-thread"/);
+      const result = JSON.parse((await page.locator('body').getAttribute('data-action'))!);
+      expect(result).toMatchObject({ target: { path: workbookPath },
+        action: { type: mode === 'local' ? 'open' : 'saveAs' } });
+    });
+  }
+
   test(`${mode} light opens a large HTML document and its source`, async ({ page }, info) => {
     const sample = [
       '<!doctype html>', '<meta charset="utf-8">', '<title>课程手册</title>',
