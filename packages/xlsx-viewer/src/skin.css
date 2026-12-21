@@ -48,6 +48,8 @@
   [data-dialog="insert-function"] .xve-option { padding-block: 8px; }
 }
 .xve-frame .xst-tab.xst-active { color: var(--office-accent-ink); font-weight: 600; }
+:host([preview]) .xve-frame :is(.xve-ribbon, .xst-add, .xfb-actions, .xfb-fx) { display: none; }
+:host([preview]) .xg-field-input { caret-color: transparent; }
 :host([phone]) .xve-frame .xve-ribbon-actions { display: none; }
 :host([phone]) .xve-frame .xfb-namebox { width: 72px; min-width: 62px; }
 :host([phone]) .xfb-actions { margin-left: 0; padding-inline: 0; }

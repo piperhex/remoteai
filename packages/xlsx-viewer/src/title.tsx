@@ -4,12 +4,13 @@ import { ArrowLeft, Download, Ellipsis, FileSpreadsheet, FolderOpen, Pencil, Plu
 import type { XlsxEditorElement } from '@christophervr/xlsx-react-viewer';
 import { FileSidebarButton, type FileSidebarState } from '../../../shared/library/FileSidebarButton';
 import { send } from './channel';
-import type { EditorPreferences, WorkbookAction } from '../../../shared/workbooks/protocol';
+import type { EditorPreferences, WorkbookAction, WorkbookInput } from '../../../shared/workbooks/protocol';
 
 interface TitleProps {
   editor: XlsxEditorElement;
   settings: EditorPreferences;
   sidebar?: FileSidebarState;
+  preview?: WorkbookInput['preview'];
   name: string;
   menu: false | 'file' | 'more';
   showMenu(open: false | 'file' | 'more'): void;
@@ -18,7 +19,7 @@ interface TitleProps {
 
 const files = { create: Plus, import: FolderOpen, save: Save, export: Download,
   rename: Pencil, delete: Trash2, back: ArrowLeft };
-const keys = Object.keys(files) as WorkbookAction[];
+const keys = Object.keys(files) as (keyof typeof files)[];
 
 function useToolbar(editor: XlsxEditorElement) {
   const state = () => {
@@ -40,7 +41,29 @@ function useToolbar(editor: XlsxEditorElement) {
   return toolbar;
 }
 
-export function Title({ editor, settings, name, menu, showMenu, run, sidebar }: TitleProps) {
+export function Title(props: TitleProps) {
+  const { settings, name, run, sidebar, preview } = props;
+  const { labels } = settings;
+  const back = <FileSidebarButton backLabel={labels.back} onBack={() => run('back')}
+    sidebar={!settings.mobile && sidebar ? { ...sidebar, toggle: () => send({ type: 'toggleFileSidebar' }) }
+      : undefined} />;
+  if (!preview) return <EditorTitle {...props}>{back}</EditorTitle>;
+  return <header className="title preview">
+    {preview === 'recent' ? back : <FileSpreadsheet />}
+    <span title={name}>{name}</span>
+    <div>
+      <small>{labels.preview}</small>
+      {preview === 'recent' && <>
+        <button title={labels.saveCopy} aria-label={labels.saveCopy} onClick={() => run('saveCopy')}><Save /></button>
+        <button title={labels.export} aria-label={labels.export} onClick={() => run('export')}><Download /></button>
+      </>}
+    </div>
+  </header>;
+}
+
+function EditorTitle({ editor, settings, name, menu, showMenu, run, children }: TitleProps & {
+  children: React.ReactNode;
+}) {
   const { canUndo, canRedo, dirty } = useToolbar(editor);
   const { labels } = settings;
   const popup = useRef<HTMLDivElement>(null);
@@ -62,9 +85,7 @@ export function Title({ editor, settings, name, menu, showMenu, run, sidebar }: 
   }, [menu, showMenu, editor]);
   return <header className="title">
     <div>
-      <FileSidebarButton backLabel={labels.back} onBack={() => run('back')}
-        sidebar={!settings.mobile && sidebar ? { ...sidebar, toggle: () => send({ type: 'toggleFileSidebar' }) }
-          : undefined} />
+      {children}
       <button title={labels.save} aria-label={labels.save} onClick={() => run('save')}><Save /></button>
       <button title={labels.undo} aria-label={labels.undo} disabled={!canUndo}
         onClick={() => { editor.undo(); editor.focusGrid(); }}><Undo2 /></button>

@@ -9,6 +9,7 @@ export class WorkbookSession {
   private writing?: Promise<Uint8Array>;
   private writingRevision = 0;
   private active = true;
+  private preview = false;
   private editingObserver?: MutationObserver;
 
   constructor(
@@ -18,6 +19,7 @@ export class WorkbookSession {
   ) {}
 
   async open(input: WorkbookInput) {
+    this.preview = !!input.preview;
     const book = input.bytes ? await loadXlsx(input.bytes) : createWorkbook();
     if (!this.active) return;
     if (!book.sheets.length || book.vba || (input.bytes && book.format !== 'xlsx')) throw new Error('invalid');
@@ -25,6 +27,8 @@ export class WorkbookSession {
     this.editor.fileName = input.name;
     this.editor.workbook = book;
     this.editor.calculateNow();
+    this.send({ type: 'opened', key: this.key, sheet: this.editor.activeSheet });
+    if (this.preview) return;
     this.editor.addEventListener('workbook-change', this.changed);
     this.editor.addEventListener('sheet-change', this.changed);
     this.editor.shadowRoot?.addEventListener('input', this.input);
@@ -36,7 +40,6 @@ export class WorkbookSession {
       });
       this.editingObserver.observe(bar, { attributes: true, attributeFilter: ['class'] });
     }
-    this.send({ type: 'opened', key: this.key, sheet: this.editor.activeSheet });
     if (!input.bytes) this.changed();
   }
 
@@ -93,7 +96,7 @@ export class WorkbookSession {
   }
 
   receive(message: Exclude<EditorCommand, WorkbookInput | { type: 'settings' | 'close' }>) {
-    if (message.key !== this.key) return;
+    if (this.preview || message.key !== this.key) return;
     if (message.type === 'rename') this.editor.fileName = message.name;
     if (message.type === 'saved') {
       this.saved = Math.max(this.saved, message.revision);
