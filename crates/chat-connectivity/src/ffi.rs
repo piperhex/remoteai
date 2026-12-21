@@ -20,6 +20,8 @@ const MAX_REQUEST: usize = 256 * 1024;
 
 #[path = "ffi_bulk.rs"]
 pub(crate) mod bulk;
+#[path = "ffi_image_preview.rs"]
+mod image_preview;
 
 struct Hub {
     runtime: Runtime,
@@ -125,6 +127,9 @@ enum Operation {
     PacketCodec {
         request: crate::packet_codec::Request,
     },
+    ImagePreview {
+        request: image_preview::Request,
+    },
 }
 
 fn dispatch(request: Request) -> Result<Value> {
@@ -137,9 +142,12 @@ fn dispatch(request: Request) -> Result<Value> {
             .map(Value::String)
             .map_err(|_| Error::Invalid);
     }
+    if let Operation::ImagePreview { request } = request.operation {
+        return image_preview::seal(request);
+    }
     let hub = hub()?;
     match request.operation {
-        Operation::PacketCodec { .. } => Err(Error::Invalid),
+        Operation::PacketCodec { .. } | Operation::ImagePreview { .. } => Err(Error::Invalid),
         Operation::Open {
             config,
             bulk,
