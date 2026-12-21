@@ -33,6 +33,7 @@ impl Address {
 
 #[derive(Clone)]
 pub(super) struct Grant {
+    pub agent_hub: bool,
     pub owner: Option<String>,
     pub servers: Vec<Address>,
     pub peers: Vec<Address>,
@@ -40,6 +41,11 @@ pub(super) struct Grant {
     pub expires: u64,
     pub revoked: watch::Sender<bool>,
     pub native: Option<csw_chat_connectivity::Config>,
+}
+
+pub(crate) struct TraversalGrant {
+    pub config: csw_chat_connectivity::Config,
+    pub agent_hub: bool,
 }
 
 #[derive(Default)]
@@ -110,7 +116,7 @@ impl Authority {
         Ok(())
     }
 
-    pub(crate) fn native_config(&self, id: &str) -> Result<csw_chat_connectivity::Config> {
+    pub(crate) fn native_config(&self, id: &str) -> Result<TraversalGrant> {
         self.native_config_owned(id, None)
     }
 
@@ -118,7 +124,7 @@ impl Authority {
         &self,
         id: &str,
         owner: Option<&str>,
-    ) -> Result<csw_chat_connectivity::Config> {
+    ) -> Result<TraversalGrant> {
         self.0
             .read()
             .map_err(|_| Error::Closed)?
@@ -128,7 +134,12 @@ impl Authority {
                     && !*grant.revoked.borrow()
                     && owner.is_none_or(|owner| grant.owner.as_deref() == Some(owner))
             })
-            .and_then(|grant| grant.native.clone())
+            .and_then(|grant| {
+                grant.native.clone().map(|config| TraversalGrant {
+                    config,
+                    agent_hub: grant.agent_hub,
+                })
+            })
             .ok_or(Error::Denied)
     }
 
@@ -191,6 +202,8 @@ pub(super) fn parse_grant(message: &Value) -> Result<Grant> {
         None
     };
     Ok(Grant {
+        // The coordinator marks both sides of an assistance session.
+        agent_hub: message["assistanceId"].as_str().is_none_or(str::is_empty),
         owner: None,
         servers,
         peers: Vec::new(),

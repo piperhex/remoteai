@@ -51,7 +51,9 @@ class Socket implements TcpSocket {
 /** Rust validates every destination against the authenticated session before opening a socket. */
 export class DesktopTcpNetwork implements TcpNetwork {
   get crypto() { return this.transport.crypto; }
-  async localAddresses() { await this.group; return this.transport.invoke<string[]>('remote_chat_local_addresses'); }
+  async localAddresses() {
+    return this.transport.invoke<string[]>('remote_chat_local_addresses', { groupId: await this.group });
+  }
   private readonly group: Promise<string>;
   private readonly sockets = new Map<string, Socket>();
   private readonly opening = new Map<string, {

@@ -28,7 +28,9 @@ fn config(servers: &[&str]) -> Config {
 #[tokio::test]
 async fn failed_coordinator_dns_preserves_the_usable_ip_and_engine_startup() {
     let mut config = config(&["udp://unavailable.example:11010", "udp://192.0.2.2:11010"]);
-    resolve_config(&mut config, &interface()).await.unwrap();
+    resolve_config(&mut config, &interface(), |_, _| true)
+        .await
+        .unwrap();
     assert_eq!(config.servers, ["udp://192.0.2.2:11010"]);
     let core = config.core().unwrap();
     let mut flags = core.get_flags();
@@ -43,10 +45,29 @@ async fn failed_coordinator_dns_preserves_the_usable_ip_and_engine_startup() {
 async fn no_resolvable_coordinator_fails_without_mutating_the_grant() {
     let mut config = config(&["udp://unavailable.example:11010"]);
     assert!(matches!(
-        resolve_config(&mut config, &interface()).await,
+        resolve_config(&mut config, &interface(), |_, _| true).await,
         Err(Error::Unavailable)
     ));
     assert_eq!(config.servers, ["udp://unavailable.example:11010"]);
+}
+
+#[tokio::test]
+async fn coordinator_resolution_picks_only_the_allowed_families_for_each_protocol() {
+    let mut config = config(&[
+        "tcp://192.0.2.1:11010",
+        "udp://192.0.2.1:11010",
+        "tcp://[2001:db8::1]:11010",
+        "udp://[2001:db8::1]:11010",
+    ]);
+    resolve_config(&mut config, &interface(), |scheme, ip| {
+        (scheme == "udp") == ip.is_ipv6()
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        config.servers,
+        ["tcp://192.0.2.1:11010", "udp://[2001:db8::1]:11010"]
+    );
 }
 
 fn response_for(query: Query) -> Result<Vec<IpAddr>> {

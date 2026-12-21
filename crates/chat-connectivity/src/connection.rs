@@ -31,6 +31,7 @@ mod stream;
 mod tests;
 
 struct EngineControls {
+    candidates: crate::CandidatePolicy,
     canceled: watch::Receiver<bool>,
     expiry: watch::Receiver<u64>,
     engine: watch::Sender<Option<Weak<NativeCoreInstance>>>,
@@ -83,16 +84,33 @@ impl Connection {
 
     /// Opt in only when the platform can consume raw file records without a JSON bridge.
     pub fn start_with_bulk(config: Config, binary_bulk: bool) -> Result<Arc<Self>> {
-        Self::start_stream(config, binary_bulk, false)
+        Self::start_stream(config, binary_bulk, false, Default::default())
+    }
+
+    /// Desktop chat restrictions apply only to this instance, never to updates or mobile peers.
+    pub fn start_with_candidates(
+        config: Config,
+        binary_bulk: bool,
+        candidates: crate::CandidatePolicy,
+    ) -> Result<Arc<Self>> {
+        Self::start_stream(config, binary_bulk, false, candidates)
     }
 
     /// Negotiated update sessions carry bounded raw packets without Base64 or a JavaScript bridge.
     pub fn start_with_packets(config: Config) -> Result<Arc<Self>> {
-        Self::start_stream(config, false, true)
+        Self::start_stream(config, false, true, Default::default())
     }
 
-    fn start_stream(config: Config, binary_bulk: bool, binary_packets: bool) -> Result<Arc<Self>> {
+    fn start_stream(
+        mut config: Config,
+        binary_bulk: bool,
+        binary_packets: bool,
+        candidates: crate::CandidatePolicy,
+    ) -> Result<Arc<Self>> {
         config.validate()?;
+        if candidates != crate::CandidatePolicy::default() {
+            crate::candidates::restrict_servers(&mut config, &candidates)?;
+        }
         let (sender, incoming) = mpsc::channel(QUEUE_MESSAGES);
         let (events, receiver) = mpsc::channel(QUEUE_MESSAGES);
         let cancel = watch::channel(false).0;
@@ -113,6 +131,7 @@ impl Connection {
                 incoming,
                 &events,
                 EngineControls {
+                    candidates,
                     canceled,
                     expiry,
                     engine: engine_tx,
@@ -300,6 +319,7 @@ async fn serve(
     controls: EngineControls,
 ) -> Result<()> {
     let EngineControls {
+        candidates,
         mut canceled,
         expiry,
         engine: engine_tx,
@@ -308,12 +328,13 @@ async fn serve(
         packets,
     } = controls;
     let network = tokio::select! {
-        result = crate::network::prepare(&mut config) => result?,
+        result = crate::network::prepare(&mut config, &candidates) => result?,
         _ = canceled.changed() => return Ok(()),
         _ = crate::lease::expired(expiry.clone()) => return Ok(()),
     };
     let core = config.core()?;
     network.apply(&core);
+    crate::candidates::apply(&core, candidates, network.local_ipv4().map(Into::into))?;
     let engine = tokio::task::spawn_blocking(move || create_native_instance(core))
         .await
         .map_err(|_| Error::Unavailable)?

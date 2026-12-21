@@ -6,7 +6,7 @@ import { agentHubCodexConfig } from "../../api/codexConfig";
 import { useState, type CSSProperties } from "react";
 import { Button, ConfigProvider, Grid, Modal, Spin, Tabs } from "antd";
 import {
-  ArrowLeftRight, Circle, FileSliders, FolderOpen, Image, ImagePlus, MessageSquareText, Palette, Settings2, Type,
+  ArrowLeftRight, Circle, FileSliders, FolderOpen, Image, ImagePlus, MessageSquareText, Network, Palette, Settings2, Type,
 } from "lucide-react";
 import type { Provider } from "../../types";
 import { ImageAccountSettings } from '../../../../../shared/conversation/ImageAccountSettings';
@@ -21,6 +21,8 @@ import { invoke } from '../../api/backend';
 import { GuiAutoSwitchPanel } from "./GuiAutoSwitchPanel";
 import { GuiAppearanceSettings } from "../../../../../shared/conversation/GuiAppearanceSettings";
 import { GuiMessageSettings } from "../../../../../shared/conversation/GuiMessageSettings";
+import { P2pSettingsPanel } from "../../../../../shared/conversation/P2pSettingsPanel";
+import { localP2p } from "../../remoteChat/p2pSettings";
 import { GuiThemeSettings } from "./GuiThemeSettings";
 import { GuiSkinSettings } from "./GuiSkinSettings";
 import { GuiSystemPromptSettings } from "./GuiSystemPromptSettings";
@@ -47,6 +49,7 @@ const sections = [
   { key: "codexConfig", label: "nav.codexConfig", icon: FileSliders },
   { key: "context", label: "client.guiSettings.context", icon: MessageSquareText },
   { key: "messages", label: "client.messageQueue.settings", icon: MessageSquareText },
+  { key: "p2p", label: "client.p2p.tab", icon: Network },
   { key: "appearance", label: "client.workspaceSettings.appearance.785d65", icon: Type },
   { key: "theme", label: "client.configLabels.theme", icon: Palette },
   { key: "skin", label: "client.workspaceSettings.theme", icon: Image },
@@ -90,6 +93,7 @@ export function GuiAutoSwitchSettingsDialog({
       <CodexConfigEditor client={client ? client.codexConfig : agentHubCodexConfig} />,
     context: tab === "context" && <GuiModelContextSettings api={client?.context} />,
     messages: <GuiMessageSettings />,
+    p2p: tab === "p2p" && <P2pSettingsPanel local={localP2p} remote={client?.p2p} />,
     appearance: <GuiAppearanceSettings />,
     theme: <GuiThemeSettings />,
     skin: tab === "skin" && <GuiSkinSettings />,
@@ -122,7 +126,7 @@ export function GuiAutoSwitchSettingsDialog({
         .map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
         label: <span className={styles.navLabel}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />
           {key === "codexConfig" ? desktopText[language][label] : displayText(label)}</span>,
-        children: key === "codexConfig" ? panels[key] : section(key),
+        children: key === "codexConfig" || key === "p2p" ? panels[key] : section(key),
       }))} />
   </Modal></ConfigProvider>;
 }

@@ -38,6 +38,7 @@ pub(super) enum SocketCommand {
     Close,
 }
 pub(super) struct Group {
+    pub sources: Option<Vec<std::net::IpAddr>>,
     pub session: String,
     pub generation: u64,
     pub grant: Grant,
@@ -49,6 +50,16 @@ pub(super) struct Group {
 }
 
 impl State {
+    pub(super) async fn sources(&self) -> Result<Option<Vec<std::net::IpAddr>>> {
+        let Some(store) = self.settings.clone() else {
+            return Ok(None);
+        };
+        tauri::async_runtime::spawn_blocking(move || store.read()?.tcp_sources())
+            .await
+            .map_err(|_| Error::Closed)?
+            .map_err(|_| Error::Denied)
+    }
+
     pub(super) async fn open(
         &self,
         session: String,
@@ -67,6 +78,11 @@ impl State {
     ) -> Result<String> {
         let (authority, grant) = self.authorize(session.clone(), generation, owner).await?;
         let group = Arc::new(Group {
+            sources: if grant.agent_hub {
+                self.sources().await?
+            } else {
+                None
+            },
             session,
             generation,
             grant,
@@ -164,6 +180,10 @@ impl State {
 }
 
 impl Group {
+    pub async fn addresses(&self) -> Result<Vec<String>> {
+        local_addresses(self.sources.as_deref()).await
+    }
+
     pub async fn write(&self, socket: &str, data: Vec<u8>) -> Result<()> {
         let (sender, receiver) = oneshot::channel();
         self.send(socket, SocketCommand::Write(data, sender))
@@ -200,4 +220,14 @@ impl Group {
             _ = tokio::time::sleep(std::time::Duration::from_millis(expires)) => {},
         }
     }
+}
+
+pub(super) async fn local_addresses(sources: Option<&[std::net::IpAddr]>) -> Result<Vec<String>> {
+    if let Some(ips) = sources {
+        return Ok(ips.iter().map(ToString::to_string).collect());
+    }
+    tauri::async_runtime::spawn_blocking(csw_chat_connectivity::local_addresses)
+        .await
+        .map_err(|_| Error::Closed)?
+        .map_err(|_| Error::Closed)
 }

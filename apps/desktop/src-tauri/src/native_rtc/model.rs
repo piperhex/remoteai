@@ -21,6 +21,22 @@ pub(crate) enum Error {
 }
 pub(crate) type Result<T> = std::result::Result<T, Error>;
 
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum IpFamily {
+    #[default]
+    All,
+    Ipv4,
+    Ipv6,
+}
+
+/// Optional host and mapped candidate restrictions for one ICE gathering round.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct RtcFilter {
+    pub family: IpFamily,
+    pub excluded: Vec<std::net::IpAddr>,
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Configuration {

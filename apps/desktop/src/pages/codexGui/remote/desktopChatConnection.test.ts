@@ -3,8 +3,10 @@ import { desktopChatConnection } from './desktopChatConnection';
 import type { ChatConnection } from '../../../../../../shared/remote-chat/client/connection';
 
 const setup = vi.hoisted(() => ({ hosted: true, options: undefined as unknown,
-  peer: vi.fn(), native: vi.fn(), hostedNative: vi.fn(), tcp: vi.fn(), socket: vi.fn() }));
-vi.mock('../../../../../../shared/platform/localBackend', () => ({ get isHostedWebApp() { return setup.hosted; } }));
+  invoke: vi.fn(), peer: vi.fn(), native: vi.fn(), hostedNative: vi.fn(), tcp: vi.fn(), socket: vi.fn() }));
+vi.mock('../../../../../../shared/platform/localBackend', () => ({
+  get isHostedWebApp() { return setup.hosted; }, hasLocalBackend: true, invoke: setup.invoke,
+}));
 vi.mock('../../../../../../shared/remote-chat/client/connection', () => ({ ChatConnection: class {
   constructor(options: unknown) { setup.options = options; }
 } }));
@@ -47,6 +49,14 @@ it.each([true, false])('retains all negotiated traversal paths with hosted=%s', 
   desktopChatConnection(identity, 'peer', { mode: vi.fn(), ready: vi.fn(), event: vi.fn(), error: vi.fn() });
   const options = setup.options as ConstructorParameters<typeof ChatConnection>[0];
   expect(options.tcpPunch).toBe(true);
+  const defaults = { webRtc: true, nativeTcp: true, easyTier: true, family: 'all', blockedTcp: [] };
+  setup.invoke.mockResolvedValueOnce(defaults);
+  expect(await options.loadDirectPaths?.()).toEqual(defaults);
+  expect(setup.invoke).toHaveBeenCalledWith('agent_hub_p2p_paths');
+  setup.invoke.mockRejectedValueOnce(new Error('Cannot read preferences'));
+  expect(await options.loadDirectPaths?.()).toEqual({
+    webRtc: false, nativeTcp: false, easyTier: false, family: 'all', blockedTcp: [],
+  });
   options.createSocket?.('unused');
   const peer = { iceServers: [], channel: vi.fn(), signal: vi.fn(), disconnected: vi.fn() };
   options.createPeer(peer);

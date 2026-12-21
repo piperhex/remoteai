@@ -19,10 +19,14 @@ use crate::{
     proto::peer_rpc::GetIpListResponse,
     socket::{
         SocketContext,
+        candidates::{BoundListeners, CandidatePolicy},
         tcp::{
             TcpConnectOptions, TcpListenOptions, VirtualTcpListenerFactory, VirtualTcpSocketFactory,
         },
-        udp::{PreferredIpv6Source, UdpBindOptions, VirtualUdpSocketFactory},
+        udp::{
+            PreferredIpv6Source, UdpBindOptions, UdpSocketPurpose, VirtualUdpSocket,
+            VirtualUdpSocketFactory,
+        },
     },
 };
 
@@ -150,6 +154,8 @@ pub trait ConnectorEnvironment: Send + Sync + 'static {
 /// Deep adapter that combines one socket runtime with one instance environment.
 pub struct ConnectorHostAdapter<S, E> {
     outbound_interface: OnceLock<String>,
+    candidate_policy: OnceLock<CandidatePolicy>,
+    bound_listeners: BoundListeners,
     sockets: Arc<S>,
     environment: Arc<E>,
     interface_addrs: InterfaceAddrCache,
@@ -159,6 +165,8 @@ impl<S, E> ConnectorHostAdapter<S, E> {
     pub fn new(sockets: Arc<S>, environment: Arc<E>) -> Self {
         Self {
             outbound_interface: OnceLock::new(),
+            candidate_policy: OnceLock::new(),
+            bound_listeners: BoundListeners::default(),
             sockets,
             environment,
             interface_addrs: InterfaceAddrCache::new(INTERFACE_ADDR_CACHE_TTL),
@@ -171,9 +179,14 @@ where
     S: ConnectorRuntime,
 {
     async fn cached_ip_addrs(&self, context: &SocketContext) -> GetIpListResponse {
-        self.interface_addrs
+        let mut response = self
+            .interface_addrs
             .get_or_collect(context, || self.sockets.collect_ip_addrs(context))
-            .await
+            .await;
+        if let Some(policy) = self.candidate_policy.get() {
+            policy.filter_interfaces(&mut response);
+        }
+        response
     }
 }
 
@@ -186,6 +199,9 @@ where
     type Socket = S::Socket;
 
     async fn connect_tcp(&self, mut options: TcpConnectOptions) -> anyhow::Result<Self::Socket> {
+        if let Some(policy) = self.candidate_policy.get() {
+            policy.bind_tcp(&mut options.bind, Some(options.remote_addr))?;
+        }
         if options.remote_addr.is_ipv4() && !options.remote_addr.ip().is_loopback() {
             outbound::tcp(&mut options.bind, self.outbound_interface.get());
         }
@@ -202,6 +218,9 @@ where
     type Listener = S::Listener;
 
     async fn bind_tcp(&self, mut options: TcpListenOptions) -> anyhow::Result<Arc<Self::Listener>> {
+        if let Some(policy) = self.candidate_policy.get() {
+            policy.bind_tcp(&mut options.bind, None)?;
+        }
         outbound::tcp(&mut options.bind, self.outbound_interface.get());
         self.sockets.bind_tcp(options).await
     }
@@ -222,9 +241,43 @@ where
         Ok(())
     }
 
+    fn set_candidate_policy(&self, policy: CandidatePolicy) -> anyhow::Result<()> {
+        self.candidate_policy
+            .set(policy)
+            .map_err(|_| anyhow::anyhow!("source selection already configured"))
+    }
+
+    fn bound_udp_listener(
+        &self,
+        port: u16,
+        ipv6: bool,
+    ) -> anyhow::Result<Option<Arc<dyn VirtualUdpSocket>>> {
+        if self
+            .candidate_policy
+            .get()
+            .is_some_and(|policy| policy.udp.is_some())
+        {
+            return self.bound_listeners.find(port, ipv6).map(Some);
+        }
+        Ok(None)
+    }
+
     async fn bind_udp(&self, mut options: UdpBindOptions) -> anyhow::Result<Arc<Self::Socket>> {
+        if let Some(policy) = self.candidate_policy.get() {
+            policy.bind_udp(&mut options)?;
+        }
         outbound::udp(&mut options, self.outbound_interface.get());
-        self.sockets.bind_udp(options).await
+        let remember = options.purpose == UdpSocketPurpose::PortBoundListener
+            && options.need_protect
+            && self
+                .candidate_policy
+                .get()
+                .is_some_and(|policy| policy.udp.is_some());
+        let socket = self.sockets.bind_udp(options).await?;
+        if remember {
+            self.bound_listeners.remember(socket.clone())?;
+        }
+        Ok(socket)
     }
 }
 
@@ -309,7 +362,12 @@ where
         ip: Ipv6Addr,
         context: SocketContext,
     ) -> Option<PreferredIpv6Source> {
-        if !valid_public_ipv6_candidate(ip) {
+        if !valid_public_ipv6_candidate(ip)
+            || self
+                .candidate_policy
+                .get()
+                .is_some_and(|policy| !policy.allows_udp(ip.into()))
+        {
             return None;
         }
         self.sockets.preferred_ipv6_source(ip, context).await
@@ -320,7 +378,12 @@ where
         ip: Ipv6Addr,
         context: SocketContext,
     ) -> Option<PreferredIpv6Source> {
-        if !valid_public_ipv6_candidate(ip) {
+        if !valid_public_ipv6_candidate(ip)
+            || self
+                .candidate_policy
+                .get()
+                .is_some_and(|policy| !policy.allows_udp(ip.into()))
+        {
             return None;
         }
         self.sockets.preferred_ipv6_source(ip, context).await

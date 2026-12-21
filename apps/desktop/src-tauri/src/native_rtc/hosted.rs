@@ -7,10 +7,11 @@ pub(crate) async fn open(
     state: &State,
     owner: &str,
     configuration: Value,
+    store: Option<crate::remote_chat::p2p::Store>,
 ) -> Result<String, String> {
     let config: Configuration =
         serde_json::from_value(configuration).map_err(|_| "INVALID_RECORD")?;
-    state.open(owner, config).await.map_err(boundary)
+    super::open(state, owner, config, store).await
 }
 
 pub(crate) async fn request(
@@ -81,12 +82,34 @@ mod tests {
     use serde_json::json;
 
     #[tokio::test]
+    async fn chat_exclusions_leave_media_and_other_rtc_users_untouched() {
+        let state = State::default();
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("settings.json");
+        std::fs::write(&path, r#"{"webRtc":false}"#).unwrap();
+        let store = crate::remote_chat::p2p::Store::at(path);
+        assert!(open(&state, "chat", json!({}), Some(store.clone()))
+            .await
+            .is_err());
+        let lounge = open(&state, "lounge", json!({}), None).await.unwrap();
+        close(&state, "lounge", &lounge).await.unwrap();
+        let media = open(&state, "desktop", json!({"receiveMedia":true}), Some(store))
+            .await
+            .unwrap();
+        close(&state, "desktop", &media).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn hosted_peer_is_isolated_from_other_streams_and_native_windows() {
         let state = State::default();
+        let root = tempfile::tempdir().unwrap();
         let id = open(
             &state,
             "hosted:owner",
             json!({"iceServers":[], "relayOnly":false, "receiveMedia":false}),
+            Some(crate::remote_chat::p2p::Store::at(
+                root.path().join("settings.json"),
+            )),
         )
         .await
         .unwrap();

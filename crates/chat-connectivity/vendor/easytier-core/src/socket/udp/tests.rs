@@ -2036,6 +2036,68 @@ async fn udp_session_dialer_uses_factory_as_stun_responder() {
 }
 
 #[tokio::test]
+async fn restricted_udp_control_uses_only_this_instances_allowed_listener() {
+    use crate::{
+        connectivity::composite::ConnectorHostAdapter, socket::candidates::CandidatePolicy,
+    };
+    let factory = Arc::new(MockVirtualUdpSocketFactory::new(13000));
+    let adapter = ConnectorHostAdapter::new(factory.clone(), Arc::new(()));
+    let v4: SocketAddr = "192.0.2.10:22020".parse().unwrap();
+    let v6: SocketAddr = "[2001:db8::10]:22021".parse().unwrap();
+    adapter
+        .set_candidate_policy(CandidatePolicy {
+            tcp: None,
+            udp: Some(vec![v4.ip(), v6.ip()]),
+        })
+        .unwrap();
+    let send_v4 = |port| {
+        send_v4_hole_punch_control_packet(
+            &adapter,
+            SocketContext::default(),
+            port,
+            "192.0.2.11:11010".parse().unwrap(),
+        )
+    };
+    assert!(send_v4(v4.port()).await.is_err());
+    let ipv4 = adapter
+        .bind_udp(UdpBindOptions::port_bound_listener(v4))
+        .await
+        .unwrap();
+    let ipv6 = adapter
+        .bind_udp(UdpBindOptions::port_bound_listener(v6))
+        .await
+        .unwrap();
+    assert!(send_v4(v6.port()).await.is_err());
+    send_v4(v4.port()).await.unwrap();
+    send_v6_hole_punch_control_packet(
+        &adapter,
+        SocketContext::default(),
+        v6.port(),
+        "[2001:db8::11]:11010".parse().unwrap(),
+        Some(PreferredIpv6Source {
+            ip: "2001:db8::20".parse().unwrap(),
+            ifindex: 8,
+        }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(factory.bind_options().len(), 2);
+    for (socket, dst) in [(ipv4, "192.0.2.11:11010"), (ipv6, "[2001:db8::11]:11010")] {
+        let attempts = socket.send_attempts();
+        assert_eq!(attempts.len(), 1);
+        let (packet, target, meta) = &attempts[0];
+        assert_eq!(*target, dst.parse::<SocketAddr>().unwrap());
+        assert_eq!(*meta, UdpSocketSendMeta::default());
+        assert_eq!(
+            hole_punch_packet_tid(packet, UDP_SESSION_HOLE_PUNCH_PACKET_BODY_LEN),
+            Some(1)
+        );
+    }
+    factory.sockets.lock().unwrap().clear();
+    assert!(send_v4(v4.port()).await.is_err());
+}
+
+#[tokio::test]
 async fn v4_hole_punch_control_sender_uses_factory_socket() {
     let factory = MockVirtualUdpSocketFactory::new(13000);
     let dst_addr = SocketAddrV4::new(Ipv4Addr::new(192, 0, 2, 1), 11010);

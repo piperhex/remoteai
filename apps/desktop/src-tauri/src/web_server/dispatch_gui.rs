@@ -74,6 +74,11 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
                 app, argument(&args, "threadId")?, argument(&args, "selection")?,
             ),
         )),
+        "agent_hub_p2p_settings" => serialize(block_on(crate::remote_chat::p2p::read(app))),
+        "agent_hub_p2p_paths" => serialize(block_on(crate::remote_chat::p2p::paths(app))),
+        "change_agent_hub_p2p" => serialize(block_on(crate::remote_chat::p2p::update(
+            app, argument(&args, "change")?,
+        ))),
         "agent_hub_home" => serialize(block_on(crate::codex_home::location::agent_hub_home(app))),
         "change_agent_hub_home" => serialize(block_on(crate::codex_home::location::change_agent_hub_home(
             app, argument(&args, "change")?,

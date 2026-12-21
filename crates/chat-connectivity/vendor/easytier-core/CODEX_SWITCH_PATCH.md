@@ -118,6 +118,21 @@ initial packets only for its bound local address/port and one specified virtual 
 This lets a remote WebRTC ICE agent send the first check before the local agent has transmitted to its port.
 Packet routing tests cover peer/port isolation and revocation; adapter tests cover a real one-way initial packet.
 
+## Per-instance chat candidate restrictions
+
+The desktop can supply a non-serialized TCP and UDP source policy in the embedded
+configuration before instance startup. The connector adapter checks listeners,
+outbound sockets, STUN and hole-punch sockets and filters advertised interfaces.
+Absent lists keep the original routing. Empty lists disable their transport.
+Explicit lists bind allowed addresses only, with separate IPv4 and IPv6 choices.
+
+An adapter-bound UDP listener cannot receive the usual loopback control datagram.
+The restricted adapter keeps weak references to its own bound listeners and sends
+the same punch packet from the matching port and family. Unmatched ports fail.
+The default loopback control path and its inbound loopback checks remain intact.
+Regression coverage lives in `socket/candidates.rs`, `socket/udp/tests.rs` and the
+host crate's restricted two-engine chat tests.
+
 ## STUN Max comparison
 
 Reviewed [uk0/stun_max at adc74688](https://github.com/uk0/stun_max/blob/adc74688ffdcebd0df1d978a52e908c748652d3c/client/core/stun.go).

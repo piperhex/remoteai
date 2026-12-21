@@ -9,6 +9,7 @@ import { chatHandshake } from '../../../../shared/remote-chat/handshake';
 import type { NativeChannel, NativePathOptions } from '../../../../shared/remote-chat/nativePath';
 import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import type { RpcMessage, RpcRequest } from '../../../../shared/remote-chat/protocol';
+import type { DirectPaths } from '../../../../shared/remote-chat/p2pSettings';
 import { createMappingConnection } from '../../../../shared/port-mapping/connection';
 import { MappingStreamMux, STREAM_MANIFEST, STREAM_OPERATION } from '../../../../shared/port-mapping/streamMux';
 import type { MappingSocket } from '../../../../shared/port-mapping/socket';
@@ -73,7 +74,7 @@ class Computer {
   }
 }
 
-function fixture() {
+function fixture(directPaths?: DirectPaths) {
   const network = mesh(), host = new Computer();
   const bulkFailure = vi.fn();
   const nativeTraversal = { secret: 'ab'.repeat(32), servers: [], stunServers: [], expiresAt: 500_000 };
@@ -86,7 +87,7 @@ function fixture() {
   });
   const pair = (publicKey: string) => {
     const keys = keyPair(randomBytes);
-    host.link = new ChatLink({ ...common, sessionId, desktop: true, publicKey, secret: keys.secret,
+    host.link = new ChatLink({ ...common, sessionId, desktop: true, publicKey, secret: keys.secret, directPaths,
       transportVersion: 2, startOnRelay: true, nativeTraversal, mode: vi.fn(), error,
       message: host.receive, relayBuffered: () => 0,
       signal: receive, bulkRelay: { available: () => true,
@@ -105,6 +106,7 @@ function fixture() {
     } };
   const createSocket = vi.fn(() => { queueMicrotask(() => socket.onopen?.()); return socket; });
   const connect = (events: ConnectionEvents) => new ChatConnection({ ...common, ...events,
+    loadDirectPaths: directPaths ? async () => directPaths : undefined,
     deviceId: 'computer', reuse, randomBytes, createSocket, bulkFailure, managePolicyMode: false,
     authorize: async () => ({ baseUrl: reuse.baseUrl, accessToken: 'fixture' }) });
   const chat = connect({ event: vi.fn(), mode, error, ready: () => { void chat.request('connect', chatHandshake); } });
@@ -112,6 +114,22 @@ function fixture() {
   return { host, network, chat, mapping, connect, mode, error, createPeer, createSocket, sendBulk, bulkFailure,
     close() { mapping.stop(); chat.stop(); host.link?.close(); } };
 }
+
+it('keeps chat usable via relay without starting disabled paths during connection or recovery', async () => {
+  const f = fixture({ webRtc: false, nativeTcp: false, easyTier: false, family: 'ipv6', blockedTcp: [] });
+  try {
+    f.chat.start();
+    await advance(0);
+    expect(f.mode).toHaveBeenLastCalledWith('relay');
+    await advance(65_000);
+    const reply = f.chat.request('request', { operation: 'list' });
+    await advance();
+    await expect(reply).resolves.toEqual({ data: [], nextCursor: null });
+    expect(f.createPeer).not.toHaveBeenCalled();
+    expect(f.network.open).not.toHaveBeenCalled();
+    expect(f.error).not.toHaveBeenCalled();
+  } finally { f.close(); }
+});
 
 it('initializes chat and mapping together on relay before the first tick, then upgrades without resync', async () => {
   const f = fixture();

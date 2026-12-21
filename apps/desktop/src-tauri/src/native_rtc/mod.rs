@@ -27,8 +27,8 @@ mod tests;
 pub(crate) mod turn_transport;
 pub(crate) mod udp;
 
-pub(crate) use model::Error;
 use model::{Configuration, Event, Operation};
+pub(crate) use model::{Error, IpFamily, RtcFilter};
 use serde::Deserialize;
 pub(crate) use state::State;
 use tauri::Webview;
@@ -53,12 +53,36 @@ pub(crate) fn boundary(error: Error) -> String {
 #[tauri::command]
 pub(crate) async fn native_rtc_open(
     window: Webview,
+    app: tauri::AppHandle,
     state: tauri::State<'_, State>,
     configuration: Configuration,
+    agent_hub: Option<bool>,
 ) -> std::result::Result<String, String> {
     authorize(&window)?;
+    open(
+        &state,
+        window.label(),
+        configuration,
+        agent_hub
+            .unwrap_or(false)
+            .then(|| crate::remote_chat::p2p::Store::new(&app)),
+    )
+    .await
+}
+
+async fn open(
+    state: &State,
+    owner: &str,
+    configuration: Configuration,
+    store: Option<crate::remote_chat::p2p::Store>,
+) -> std::result::Result<String, String> {
+    // Lounge sync, assistance and remote desktop media use separate connections.
+    let filter = match store {
+        Some(store) if !configuration.receive_media => store.rtc_filter().await?,
+        _ => Default::default(),
+    };
     state
-        .open(window.label(), configuration)
+        .open_filtered(owner, configuration, filter)
         .await
         .map_err(boundary)
 }

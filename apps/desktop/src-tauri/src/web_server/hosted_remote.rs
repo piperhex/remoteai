@@ -90,7 +90,10 @@ async fn open_rtc(
 ) -> Result<Value, String> {
     let owner = format!("hosted:{}", uuid::Uuid::new_v4());
     let state = app.state::<crate::native_rtc::State>().inner().clone();
-    let id = crate::native_rtc::hosted::open(&state, &owner, args["configuration"].clone()).await?;
+    let store = (args["agentHub"].as_bool() == Some(true))
+        .then(|| crate::remote_chat::p2p::Store::new(&app));
+    let id = crate::native_rtc::hosted::open(&state, &owner, args["configuration"].clone(), store)
+        .await?;
     let cleanup_owner = owner.clone();
     let cleanup_id = id.clone();
     let cleanup_state = state.clone();

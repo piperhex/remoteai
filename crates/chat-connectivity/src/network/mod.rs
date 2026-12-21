@@ -16,7 +16,13 @@ pub(crate) struct Plan {
     watch: bool,
 }
 
-pub(crate) async fn prepare(config: &mut Config) -> Result<Plan> {
+pub(crate) async fn prepare(config: &mut Config, policy: &crate::CandidatePolicy) -> Result<Plan> {
+    let plan = select(config, policy).await?;
+    crate::candidates::resolve_servers(config, policy).await?;
+    Ok(plan)
+}
+
+async fn select(config: &mut Config, policy: &crate::CandidatePolicy) -> Result<Plan> {
     #[cfg(windows)]
     {
         // Local coordinators and fixtures must retain loopback routing even with a VPN enabled.
@@ -34,7 +40,18 @@ pub(crate) async fn prepare(config: &mut Config) -> Result<Plan> {
         }
         let selected = windows::detect().await?;
         if let Some(interface) = &selected {
-            dns::resolve_config(config, interface).await?;
+            let allowed = |ips: &Option<Vec<std::net::IpAddr>>| {
+                ips.as_ref()
+                    .is_none_or(|ips| ips.contains(&interface.ipv4.into()))
+            };
+            if !allowed(&policy.tcp) && !allowed(&policy.udp) {
+                // Explicit sources take precedence over automatic VPN bypass.
+                return Ok(Plan::default());
+            }
+            dns::resolve_config(config, interface, |scheme, ip| {
+                crate::candidates::supports(policy, scheme, ip.is_ipv6())
+            })
+            .await?;
         }
         Ok(Plan {
             selected,
@@ -43,7 +60,7 @@ pub(crate) async fn prepare(config: &mut Config) -> Result<Plan> {
     }
     #[cfg(not(windows))]
     {
-        let _config = config;
+        let _ = (config, policy);
         Ok(Plan::default())
     }
 }

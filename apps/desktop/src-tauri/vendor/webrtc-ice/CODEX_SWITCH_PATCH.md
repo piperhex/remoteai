@@ -24,6 +24,12 @@ The normalized manifest omits the unused `ping_pong` example target.
   allocator. Explicit filters, loopback, virtual networks, mDNS advertisement,
   1:1 NAT and port ranges keep the original allocator. Upstream mux mode
   skips server-reflexive gathering, so it cannot replace this hook.
+- The ephemeral configuration also accepts per-agent IP exclusions for Agent Hub
+  chat. Host addresses are checked before allocation. With exclusions, STUN
+  sockets bind an eligible address before probing and skip gathering if no source
+  is allowed. Both host and mapped candidates honor the selected IP families.
+  The desktop socket tests cover both families, blocked mappings and the case
+  where every possible STUN source is disabled.
 
 The desktop and its isolated benchmark use the same Cargo patch. Remove it
 when a compatible upstream version releases the ICE references, cancels

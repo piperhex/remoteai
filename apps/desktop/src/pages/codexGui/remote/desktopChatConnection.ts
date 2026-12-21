@@ -3,6 +3,7 @@ import { HostedGuiSocket } from './hostedSocket';
 import { hostedTcpTransport, createHostedNativePath } from '../../../remoteChat/hostedConnectivity';
 import { ChatConnection, type ConnectionEvents } from '../../../../../../shared/remote-chat/client/connection';
 import { createDesktopPeer } from '../../../remoteChat/peer';
+import { loadDesktopPaths } from '../../../remoteChat/p2pSettings';
 import { desktopSessionCrypto } from '../../../remoteChat/sessionCipher';
 import { createDesktopNativePath } from '../../../remoteChat/nativePath';
 import { createDesktopPacketCompression } from '../../../remoteChat/packetCompression';
@@ -24,6 +25,7 @@ export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: stri
   };
   return new ChatConnection({
     ...events, ...desktopSessionCrypto, deviceId, tcpPunch: true, managePolicyMode: false,
+    loadDirectPaths: loadDesktopPaths,
     // A tools-only handshake disables host event delivery for the whole session.
     reuse: purpose === 'tools' ? undefined : {
       scope: isHostedWebApp ? hostedScope : desktopScope, baseUrl: identity.baseUrl, account: identity.userId,

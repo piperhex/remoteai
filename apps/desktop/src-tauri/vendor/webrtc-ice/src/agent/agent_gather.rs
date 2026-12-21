@@ -83,6 +83,7 @@ struct GatherCandidatesSrflxMappedParasm {
 }
 
 struct GatherCandidatesSrflxParams {
+    excluded_ips: Arc<std::collections::HashSet<std::net::IpAddr>>,
     urls: Vec<Url>,
     network_types: Vec<NetworkType>,
     port_max: u16,
@@ -133,6 +134,7 @@ impl Agent {
                     };
 
                     let srflx_params = GatherCandidatesSrflxParams {
+                        excluded_ips: ephemeral_config.excluded_ips.clone(),
                         urls: params.urls.clone(),
                         network_types: params.network_types.clone(),
                         port_max: ephemeral_config.port_max(),
@@ -244,7 +246,7 @@ impl Agent {
             return;
         }
 
-        let ips = local_interfaces(
+        let mut ips = local_interfaces(
             &net,
             &interface_filter,
             &ip_filter,
@@ -252,6 +254,15 @@ impl Agent {
             include_loopback,
         )
         .await;
+        if let UDPNetwork::Ephemeral(config) = &udp_network {
+            ips.retain(|ip| {
+                let ip = ip.to_canonical();
+                !config.excluded_ips.contains(&ip)
+                    && network_types
+                        .iter()
+                        .any(|network| network.is_ipv4() == ip.is_ipv4())
+            });
+        }
         // Keep explicit routing, isolated tests and virtual networks on their
         // original sockets. The factory is invoked once per gathering round.
         let mut hosts = match &udp_network {
@@ -635,6 +646,7 @@ impl Agent {
 
     async fn gather_candidates_srflx(params: GatherCandidatesSrflxParams) {
         let GatherCandidatesSrflxParams {
+            excluded_ips,
             urls,
             network_types,
             port_max,
@@ -644,6 +656,8 @@ impl Agent {
         } = params;
 
         let wg = WaitGroup::new();
+        let allow_v4 = network_types.contains(&NetworkType::Udp4);
+        let allow_v6 = network_types.contains(&NetworkType::Udp6);
         for network_type in network_types {
             if network_type.is_tcp() {
                 continue;
@@ -653,6 +667,7 @@ impl Agent {
                 let network = network_type.to_string();
                 let is_ipv4 = network_type.is_ipv4();
                 let url = url.clone();
+                let excluded_ips = excluded_ips.clone();
                 let net2 = Arc::clone(&net);
                 let agent_internal2 = Arc::clone(&agent_internal);
 
@@ -676,29 +691,27 @@ impl Agent {
                         }
                     };
 
-                    let conn: Arc<dyn Conn + Send + Sync> = match listen_udp_in_port_range(
-                        &net2,
-                        port_max,
-                        port_min,
-                        if is_ipv4 {
-                            SocketAddr::new(Ipv4Addr::new(0, 0, 0, 0).into(), 0)
-                        } else {
-                            SocketAddr::new(Ipv6Addr::new(0, 0, 0, 0, 0, 0, 0, 0).into(), 0)
-                        },
-                    )
-                    .await
-                    {
-                        Ok(conn) => conn,
-                        Err(err) => {
-                            log::warn!(
-                                "[{}]: Failed to listen for {}: {}",
-                                agent_internal2.get_name(),
-                                server_addr,
-                                err
-                            );
-                            return Ok(());
-                        }
+                    if server_addr.ip().to_canonical().is_ipv4() != is_ipv4 {
+                        return Ok(());
+                    }
+                    let source =
+                        crate::udp_network::stun_source(server_addr, &excluded_ips, &net2).await;
+                    let Some(source) = source else {
+                        return Ok(());
                     };
+                    let conn: Arc<dyn Conn + Send + Sync> =
+                        match listen_udp_in_port_range(&net2, port_max, port_min, source).await {
+                            Ok(conn) => conn,
+                            Err(err) => {
+                                log::warn!(
+                                    "[{}]: Failed to listen for {}: {}",
+                                    agent_internal2.get_name(),
+                                    server_addr,
+                                    err
+                                );
+                                return Ok(());
+                            }
+                        };
 
                     let request = get_xormapped_addr(&conn, server_addr, STUN_GATHER_TIMEOUT);
                     let xoraddr = match agent_internal2.while_gathering(request).await {
@@ -717,6 +730,13 @@ impl Agent {
                     };
 
                     let (ip, port) = (xoraddr.ip, xoraddr.port);
+                    let canonical = ip.to_canonical();
+                    if excluded_ips.contains(&canonical)
+                        || (canonical.is_ipv4() && !allow_v4)
+                        || (canonical.is_ipv6() && !allow_v6)
+                    {
+                        return Ok(());
+                    }
 
                     let laddr = conn.local_addr()?;
                     let srflx_config = CandidateServerReflexiveConfig {

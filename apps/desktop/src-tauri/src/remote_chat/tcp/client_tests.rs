@@ -12,6 +12,41 @@ fn candidates(generation: u64) -> serde_json::Value {
 }
 
 #[tokio::test]
+async fn a_disabled_pc_chat_path_is_denied_without_affecting_assistance() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("settings.json");
+    std::fs::write(&path, r#"{"nativeTcp":false,"easyTier":false}"#).unwrap();
+    let state = State::with_settings(crate::remote_chat::p2p::Store::at(path));
+    let mut client = ClientSession::new(state.client_authority.clone(), "viewer".into());
+    let mut frame = paired("paired");
+    frame["nativeTraversal"] = json!({"secret":"ab".repeat(32), "servers":["udp://example.test:11010"],
+        "stunServers":["stun.example.test:3478"]});
+    client.receive(&frame).unwrap();
+    let open = || {
+        state.open_owned(
+            "remote-session".into(),
+            0,
+            tauri::ipc::Channel::new(|_| Ok(())),
+            Some("viewer".into()),
+        )
+    };
+    assert!(matches!(open().await, Err(super::Error::Denied)));
+    drop(client);
+    let mut client = ClientSession::new(state.client_authority.clone(), "viewer".into());
+    frame["assistanceId"] = json!(uuid::Uuid::new_v4().to_string());
+    client.receive(&frame).unwrap();
+    let id = open().await.unwrap();
+    assert!(state.group(&id).await.unwrap().sources.is_none());
+    assert!(
+        !state
+            .client_authority
+            .native_config("remote-session")
+            .unwrap()
+            .agent_hub
+    );
+}
+
+#[tokio::test]
 async fn hosted_paths_cannot_replace_another_viewers_or_the_local_hosts_connections() {
     let state = State::default();
     let mut client = ClientSession::new(state.client_authority.clone(), "viewer-a".into());
@@ -71,7 +106,8 @@ fn hosted_native_configuration_remains_owned_after_resume_and_revocation() {
         .client_authority
         .native_config_owned("remote-session", Some("viewer"))
         .unwrap();
-    assert!(!config.desktop);
+    assert!(!config.config.desktop);
+    assert!(config.agent_hub);
     assert!(state
         .client_authority
         .native_config_owned("remote-session", Some("other"))

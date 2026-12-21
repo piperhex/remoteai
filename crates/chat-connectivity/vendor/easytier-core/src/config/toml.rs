@@ -520,6 +520,8 @@ struct Config {
     // Selected by the embedding application; never loaded from or written to user TOML.
     #[serde(skip)]
     outbound_interface: Option<String>,
+    #[serde(skip)]
+    candidate_policy: Option<crate::socket::candidates::CandidatePolicy>,
     netns: Option<String>,
     hostname: Option<String>,
     instance_name: Option<String>,
@@ -618,6 +620,22 @@ impl Default for TomlConfig {
 }
 
 impl TomlConfig {
+    /// Embedded application settings are runtime-only and cannot be supplied by a peer or TOML file.
+    pub fn set_candidate_policy(&self, policy: crate::socket::candidates::CandidatePolicy) {
+        self.config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .candidate_policy = Some(policy);
+    }
+
+    pub(crate) fn candidate_policy(&self) -> Option<crate::socket::candidates::CandidatePolicy> {
+        self.config
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .candidate_policy
+            .clone()
+    }
+
     /// Select a native interface for this instance's IPv4 traversal sockets only.
     pub fn set_outbound_interface(&self, name: Option<String>) {
         self.config

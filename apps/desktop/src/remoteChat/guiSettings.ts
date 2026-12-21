@@ -47,6 +47,8 @@ function writeGuiConfig({ operation, content, expectedRevision, path, value }: R
 /** The authenticated connection can access only these GUI settings, never arbitrary host commands. */
 export function guiSettingsRequest(body: Record<string, unknown>): Promise<unknown> {
   switch (body.operation) {
+    case 'guiP2pRead': return invoke('agent_hub_p2p_settings');
+    case 'guiP2pChange': return invoke('change_agent_hub_p2p', { change: body.change });
     case 'guiHomeRead': return invoke('agent_hub_home');
     case 'guiHomeChange': return invoke('change_agent_hub_home', { change: body.change });
     case 'guiSettingsAccounts': return readAccounts();

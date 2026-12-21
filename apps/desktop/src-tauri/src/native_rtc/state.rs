@@ -41,14 +41,28 @@ impl Default for State {
 }
 
 impl State {
+    #[cfg(test)]
     pub(super) async fn open(&self, owner: &str, config: Configuration) -> Result<String> {
+        self.open_filtered(owner, config, Default::default()).await
+    }
+
+    pub(super) async fn open_filtered(
+        &self,
+        owner: &str,
+        config: Configuration,
+        filter: super::model::RtcFilter,
+    ) -> Result<String> {
         let slot = self
             .0
             .slots
             .clone()
             .try_acquire_owned()
             .map_err(|_| Error::Capacity)?;
-        let peer = Peer::new(config).await?;
+        let peer = if filter == Default::default() {
+            Peer::new(config).await?
+        } else {
+            Peer::configured(config, super::udp::chat_settings(filter)).await?
+        };
         let stopped = peer.stopped.clone();
         let id = uuid::Uuid::new_v4().to_string();
         self.0.entries.lock().await.insert(

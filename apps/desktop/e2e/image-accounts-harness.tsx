@@ -5,6 +5,7 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { uiText } from '../../../shared/localization/uiText';
 import { createGuiSettingsClient } from '../../../shared/remote-chat/guiSettings';
+import { p2pFixture } from '../../../shared/remote-chat/testing/p2pFixture';
 import { guiSettingsRequest } from '../src/remoteChat/guiSettings';
 import { GuiAutoSwitchSettingsDialog } from '../src/pages/codexGui/GuiAutoSwitchSettingsDialog';
 import { RemoteGuiSettingsDialog } from '../src/pages/codexGui/remote/RemoteGuiSettingsDialog';
@@ -17,8 +18,12 @@ const remote = params.has('remote');
 const privacyMode = params.has('private');
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 setInterfaceLanguage(params.get('language') ?? 'zh');
-const client = createGuiSettingsClient(<T,>(body: object) => guiSettingsRequest(
-  body as Record<string, unknown>) as Promise<T>);
+const pc = p2pFixture(true, Number(params.get('p2p') ?? 3));
+const client = createGuiSettingsClient(<T,>(body: object) => {
+  const request = body as Record<string, unknown>;
+  if (params.has('p2p') && String(request.operation).startsWith('guiP2p')) return pc.request<T>(body);
+  return guiSettingsRequest(request) as Promise<T>;
+});
 
 function Harness() {
   const [open, setOpen] = useState(true);

@@ -51,17 +51,15 @@ pub(crate) async fn request(
         "remote_tcp_socket" => commands::socket(app, parse(input)?)
             .await
             .map(|()| Value::Null),
-        "remote_chat_local_addresses" => {
-            app.state::<State>()
-                .group(&id)
-                .await
-                .map_err(|_| UNAVAILABLE)?;
-            tauri::async_runtime::spawn_blocking(csw_chat_connectivity::local_addresses)
-                .await
-                .map_err(|_| UNAVAILABLE)?
-                .map(|addresses| json!(addresses))
-                .map_err(|_| UNAVAILABLE.to_owned())
-        }
+        "remote_chat_local_addresses" => app
+            .state::<State>()
+            .group(&id)
+            .await
+            .map_err(|_| UNAVAILABLE)?
+            .addresses()
+            .await
+            .map(|addresses| json!(addresses))
+            .map_err(|_| UNAVAILABLE.to_owned()),
         _ => Err(UNAVAILABLE.into()),
     };
     result.map_err(|_| UNAVAILABLE.into())

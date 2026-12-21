@@ -29,8 +29,28 @@ type Destinations = HashMap<IpAddr, mpsc::Sender<Datagram>>;
 
 /// Keep normal server-reflexive and relay allocation alongside shared host ports.
 pub(crate) fn settings() -> SettingEngine {
+    filtered_settings(Vec::new())
+}
+
+pub(super) fn chat_settings(filter: super::model::RtcFilter) -> SettingEngine {
+    use super::model::IpFamily;
+    use webrtc::ice::network_type::NetworkType;
+
+    let mut settings = filtered_settings(filter.excluded);
+    // Network types gate both interface enumeration and STUN sockets, even after an adapter change.
+    match filter.family {
+        IpFamily::All => {}
+        IpFamily::Ipv4 => settings.set_network_types(vec![NetworkType::Udp4]),
+        IpFamily::Ipv6 => settings.set_network_types(vec![NetworkType::Udp6]),
+    }
+    settings
+}
+
+pub(super) fn filtered_settings(excluded: Vec<IpAddr>) -> SettingEngine {
     let mut settings = SettingEngine::default();
-    let udp = EphemeralUDP::default().with_host_sockets(bind_hosts);
+    let udp = EphemeralUDP::default()
+        .with_host_sockets(bind_hosts)
+        .with_excluded_ips(excluded.into_iter().collect());
     settings.set_udp_network(UDPNetwork::Ephemeral(udp));
     settings
 }

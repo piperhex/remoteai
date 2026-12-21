@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '../../../api/backend';
 import { setGuiLanguage, uiText } from '../../../../../../shared/localization/uiText';
 import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../../shared/remote-chat/guiSettings';
+import { p2pFixture } from '../../../../../../shared/remote-chat/testing/p2pFixture';
+import type { P2pSnapshot } from '../../../../../../shared/remote-chat/p2pSettings';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 
 vi.mock('../../../api/backend', () => ({ invoke: vi.fn() }));
@@ -26,6 +28,9 @@ const footerButton = (name: string) => [...document.querySelectorAll<HTMLButtonE
 const render = () => act(async () => root.render(<RemoteGuiSettingsDialog client={client}
   privacyMode={false} onClose={() => {}} />));
 const click = (element: HTMLElement) => act(async () => element.click());
+const p2pControl = (label: string) => document.querySelector<HTMLElement>(
+  '[role="region"][aria-label="P2P 直连"] ' + label,
+)!;
 
 beforeEach(() => {
   localStorage.clear();
@@ -35,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
+    p2p: { read: vi.fn(), change: vi.fn() },
     images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
     codexConfig: { read: vi.fn(), models: vi.fn(), validate: vi.fn(), patch: vi.fn(), save: vi.fn() },
@@ -46,6 +52,49 @@ afterEach(async () => {
   await act(async () => root.unmount()); container.remove();
   setGuiLanguage('zh');
   vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear();
+});
+
+it('ignores late local adapter results and keeps remote IP rules visible when the query fails', async () => {
+  let finish!: (snapshot: P2pSnapshot) => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise<P2pSnapshot>(resolve => { finish = resolve; }));
+  const remote = p2pFixture(true);
+  const settings = remote.edit({ kind: 'exclude', ip: '10.8.0.3', excluded: true });
+  vi.mocked(client.p2p.read).mockResolvedValue({ settings, candidates: null });
+  await render();
+  expect(client.p2p.read).not.toHaveBeenCalled();
+  await click(tab('P2P 直连'));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('agent_hub_p2p_settings');
+  await click(p2pControl('[aria-label="设置对象"] label:last-child input'));
+  expect(client.p2p.read).toHaveBeenCalledTimes(1);
+  await act(async () => finish(p2pFixture(false).read()));
+  expect(document.body.textContent).not.toContain('192.168.1.7');
+  expect(document.body.textContent).toContain('10.8.0.3');
+  expect(document.body.textContent).toContain(uiText('client.p2p.queryError'));
+  for (const language of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    expect(document.body.textContent).toContain(uiText('client.p2p.family', {}, language));
+    expect(document.body.textContent).toContain(uiText('client.p2p.queryError', {}, language));
+  }
+  expect(client.p2p.read).toHaveBeenCalledTimes(1);
+});
+
+it('allows retrying an unsupported remote read and preserves switches if saving fails', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(p2pFixture(false).read());
+  vi.mocked(client.p2p.read).mockResolvedValueOnce(null as unknown as P2pSnapshot)
+    .mockResolvedValue(p2pFixture(true).read());
+  vi.mocked(client.p2p.change).mockRejectedValue(new Error('private-host-path'));
+  await render();
+  await click(tab('P2P 直连'));
+  await click(p2pControl('[aria-label="设置对象"] label:last-child input'));
+  expect(document.body.textContent).toContain(uiText('client.p2p.remoteError'));
+  await click(p2pControl('[role="alert"] button'));
+  const toggle = p2pControl('[role="switch"][aria-label="EasyTier"]');
+  await click(toggle);
+  expect(client.p2p.change).toHaveBeenCalledExactlyOnceWith({ kind: 'method', method: 'easyTier', enabled: false });
+  expect(document.body.textContent).toContain(uiText('client.p2p.writeError'));
+  expect(document.body.textContent).not.toContain('private-host-path');
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(invoke).toHaveBeenCalledTimes(1);
 });
 
 it('keeps one dialog while loading remote accounts and prevents saving an incomplete account catalog', async () => {

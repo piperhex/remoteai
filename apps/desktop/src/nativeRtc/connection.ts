@@ -7,6 +7,8 @@ import type { NativeRtcEvent, NativeRtcOperation } from './types';
 import { NativeRtcMedia } from './media';
 import { readNativePackets } from './packets';
 
+type DesktopRtcConfiguration = RTCConfiguration & { agentHub?: boolean };
+
 /** Implements only the standard RTC subset consumed by the shared chat/desktop controllers. */
 export class NativeRtcConnection extends EventTarget {
   private readonly hosted = isHostedWebApp ? new HostedRtcTransport(() => this.failed()) : undefined;
@@ -33,9 +35,9 @@ export class NativeRtcConnection extends EventTarget {
     return this.syncChannel?.readyState === 'open' ? this.syncChannel.nativeRtcHandle : undefined;
   }
 
-  constructor(configuration: RTCConfiguration, receiveMedia = false) {
+  constructor(configuration: DesktopRtcConfiguration, receiveMedia = false) {
     super();
-    this.ready = this.invoke<string>('native_rtc_open', { configuration: {
+    this.ready = this.invoke<string>('native_rtc_open', { agentHub: configuration.agentHub, configuration: {
       relayOnly: configuration.iceTransportPolicy === 'relay',
       receiveMedia,
       iceServers: (configuration.iceServers ?? []).map(server => ({
@@ -194,7 +196,7 @@ export class NativeRtcConnection extends EventTarget {
   }
 }
 
-export function createNativeRtcConnection(configuration: RTCConfiguration, receiveMedia = false): RTCPeerConnection {
+export function createNativeRtcConnection(configuration: DesktopRtcConfiguration, receiveMedia = false): RTCPeerConnection {
   // Shared controllers use the documented RTC subset; no browser RTCPeerConnection is constructed here.
   return new NativeRtcConnection(configuration, receiveMedia) as unknown as RTCPeerConnection;
 }

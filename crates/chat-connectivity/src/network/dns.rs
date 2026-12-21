@@ -22,11 +22,15 @@ use crate::{Config, Error, Result};
 const DNS_TIMEOUT: Duration = Duration::from_secs(2);
 const MAX_STUN_ENDPOINTS: usize = 8;
 
-pub(super) async fn resolve_config(config: &mut Config, interface: &Interface) -> Result<()> {
+pub(super) async fn resolve_config(
+    config: &mut Config,
+    interface: &Interface,
+    allowed: impl Fn(&str, IpAddr) -> bool,
+) -> Result<()> {
     let stun_servers = resolve_stun(&config.stun_servers, interface).await?;
     let mut servers = Vec::new();
     for server in &config.servers {
-        match resolve_server(server, interface).await {
+        match resolve_server(server, interface, &allowed).await {
             Ok(server) => servers.push(server),
             // Coordinators are alternatives: a DNS outage must not discard another usable one.
             Err(Error::Unavailable) => continue,
@@ -41,19 +45,25 @@ pub(super) async fn resolve_config(config: &mut Config, interface: &Interface) -
     Ok(())
 }
 
-async fn resolve_server(server: &str, interface: &Interface) -> Result<String> {
+async fn resolve_server(
+    server: &str,
+    interface: &Interface,
+    allowed: &impl Fn(&str, IpAddr) -> bool,
+) -> Result<String> {
     let mut url = url::Url::parse(server).map_err(|_| Error::Invalid)?;
     let host = url
         .host_str()
         .ok_or(Error::Invalid)?
         .trim_matches(['[', ']']);
-    if host.parse::<IpAddr>().is_ok() {
-        return Ok(server.to_owned());
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return allowed(url.scheme(), ip.to_canonical())
+            .then(|| server.to_owned())
+            .ok_or(Error::Unavailable);
     }
     let address = resolve(host, interface)
         .await?
         .into_iter()
-        .next()
+        .find(|ip| allowed(url.scheme(), ip.to_canonical()))
         .ok_or(Error::Unavailable)?;
     url.set_ip_host(address).map_err(|_| Error::Invalid)?;
     Ok(url.to_string())

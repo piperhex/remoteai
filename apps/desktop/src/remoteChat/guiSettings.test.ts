@@ -45,6 +45,8 @@ it('routes every settings request through the selected authenticated connection 
   await client.context.read(); await client.context.write('remote-model', 256_000);
   await client.context.write('remote-model', null);
   await client.systemPrompts.read(); await client.systemPrompts.write(prompts);
+  const change = { kind: 'exclude' as const, ip: '2001:db8::5', excluded: true };
+  await client.p2p.read(); await client.p2p.change(change);
   expect(vi.mocked(invoke).mock.calls).toEqual([
     ['codex_gui_image_settings'],
     ['codex_gui_set_image_account', { selection: { kind: 'account', id: 'art' } }],
@@ -56,6 +58,7 @@ it('routes every settings request through the selected authenticated connection 
     ['codex_gui_model_context_settings'], ['codex_gui_set_model_context', { model: 'remote-model', capacity: 256_000 }],
     ['codex_gui_set_model_context', { model: 'remote-model', capacity: null }],
     ['codex_gui_system_prompt_settings'], ['codex_gui_set_system_prompt_settings', { settings: prompts }],
+    ['agent_hub_p2p_settings'], ['change_agent_hub_p2p', { change }],
   ]);
   for (const operation of GUI_SETTINGS_OPERATIONS) expect(GUI_TOOL_OPERATIONS.has(operation)).toBe(true);
 });

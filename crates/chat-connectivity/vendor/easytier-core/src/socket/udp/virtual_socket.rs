@@ -129,6 +129,27 @@ pub struct NoopUdpSessionStunResponder;
 #[async_trait]
 impl<S> UdpSessionStunResponder<S> for NoopUdpSessionStunResponder where S: VirtualUdpSocket {}
 
+// A source-pinned socket must send directly from its bound address. Never send
+// a loopback control packet to a non-loopback interface or accept one there.
+async fn punch_from_listener(
+    socket: Arc<dyn VirtualUdpSocket>,
+    target: SocketAddr,
+) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        target.ip() == target.ip().to_canonical(),
+        "mapped target not supported"
+    );
+    let packet = crate::packet::new_hole_punch_packet(
+        1,
+        super::layer::UDP_SESSION_HOLE_PUNCH_PACKET_BODY_LEN,
+    )
+    .into_bytes();
+    socket
+        .send_to_with_meta(&packet, target, UdpSocketSendMeta::default())
+        .await?;
+    Ok(())
+}
+
 pub async fn send_v4_hole_punch_control_packet<F>(
     factory: &F,
     context: SocketContext,
@@ -138,6 +159,9 @@ pub async fn send_v4_hole_punch_control_packet<F>(
 where
     F: VirtualUdpSocketFactory,
 {
+    if let Some(listener) = factory.bound_udp_listener(listener_port, false)? {
+        return punch_from_listener(listener, SocketAddr::V4(dst_addr)).await;
+    }
     let socket = factory
         .bind_udp(
             UdpBindOptions::hole_punch_control()
@@ -165,6 +189,9 @@ pub async fn send_v6_hole_punch_control_packet<F>(
 where
     F: VirtualUdpSocketFactory,
 {
+    if let Some(listener) = factory.bound_udp_listener(listener_port, true)? {
+        return punch_from_listener(listener, SocketAddr::V6(dst_addr)).await;
+    }
     let socket = factory
         .bind_udp(
             UdpBindOptions::hole_punch_control()
@@ -367,6 +394,22 @@ pub trait VirtualUdpSocketFactory: Send + Sync + 'static {
     /// Configure an instance-owned native socket adapter before starting any I/O.
     fn set_outbound_interface(&self, _name: &str) -> anyhow::Result<()> {
         anyhow::bail!("native interface selection is not supported by this socket host")
+    }
+
+    fn set_candidate_policy(
+        &self,
+        _policy: crate::socket::candidates::CandidatePolicy,
+    ) -> anyhow::Result<()> {
+        anyhow::bail!("source selection is not supported by this socket host")
+    }
+
+    /// None uses loopback control. Restricted factories must fail on an unknown port.
+    fn bound_udp_listener(
+        &self,
+        _port: u16,
+        _ipv6: bool,
+    ) -> anyhow::Result<Option<Arc<dyn VirtualUdpSocket>>> {
+        Ok(None)
     }
 
     async fn bind_udp(&self, options: UdpBindOptions) -> anyhow::Result<Arc<Self::Socket>>;

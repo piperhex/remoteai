@@ -1,7 +1,7 @@
 //! Authenticated chat access to the shared traversal engine. No caller-supplied destinations or keys.
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
-use csw_chat_connectivity::{Config, Connection, Event};
+use csw_chat_connectivity::{Connection, Event};
 use serde::Deserialize;
 use tauri::{ipc::Channel, AppHandle, Manager, Webview};
 use tokio::sync::Mutex;
@@ -97,7 +97,7 @@ async fn authorization(
     app: &AppHandle,
     session: String,
     owner: Option<String>,
-) -> Result<Config, String> {
+) -> Result<super::tcp::TraversalGrant, String> {
     let state = app.state::<super::tcp::State>();
     let host = state.authority.clone();
     let client = state.client_authority.clone();
@@ -138,13 +138,23 @@ async fn open(
     events: Channel<Event>,
     owner: Option<String>,
 ) -> Result<String, String> {
-    let config = authorization(&app, request.session_id.clone(), owner.clone()).await?;
+    let grant = authorization(&app, request.session_id.clone(), owner.clone()).await?;
+    let candidates = if grant.agent_hub {
+        let store = super::p2p::Store::new(&app);
+        tauri::async_runtime::spawn_blocking(move || store.read()?.traversal())
+            .await
+            .map_err(|_| UNAVAILABLE)?
+            .map_err(|_| UNAVAILABLE)?
+    } else {
+        Default::default()
+    };
     let state = app.state::<State>();
     let mut connections = state.0.lock().await;
     if connections.len() >= MAX_CONNECTIONS {
         return Err(UNAVAILABLE.into());
     }
-    let connection = Connection::start_with_bulk(config, request.bulk).map_err(|_| UNAVAILABLE)?;
+    let connection = Connection::start_with_candidates(grant.config, request.bulk, candidates)
+        .map_err(|_| UNAVAILABLE)?;
     let id = uuid::Uuid::new_v4().to_string();
     connections.insert(
         id.clone(),
@@ -174,7 +184,7 @@ async fn forward(
     loop {
         tokio::select! {
             _ = timer.tick() => match authorization(&app, session.0.clone(), session.1.clone()).await {
-                Ok(config) => if connection.renew(config.expires_at).is_err() { break; },
+                Ok(grant) => if connection.renew(grant.config.expires_at).is_err() { break; },
                 Err(_) => break,
             },
             event = connection.receive() => {
@@ -235,12 +245,16 @@ pub(crate) async fn close(app: &AppHandle, id: &str) {
 }
 
 #[tauri::command]
-pub(crate) async fn remote_chat_local_addresses(window: Webview) -> Result<Vec<String>, String> {
+pub(crate) async fn remote_chat_local_addresses(
+    window: Webview,
+    app: AppHandle,
+    group_id: Option<String>,
+) -> Result<Vec<String>, String> {
     authorize(&window)?;
-    tauri::async_runtime::spawn_blocking(csw_chat_connectivity::local_addresses)
+    app.state::<super::tcp::State>()
+        .local_addresses(group_id)
         .await
-        .map_err(|_| UNAVAILABLE.to_string())?
-        .map_err(|_| UNAVAILABLE.to_string())
+        .map_err(|_| UNAVAILABLE.into())
 }
 
 /// Raw IPC batches share the relay IPC memory budget and never enter the chat message queue.

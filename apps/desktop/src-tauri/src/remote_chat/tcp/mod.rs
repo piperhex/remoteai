@@ -11,6 +11,7 @@ mod service;
 mod tests;
 
 pub(crate) use authority::Authority;
+pub(super) use authority::TraversalGrant;
 pub(super) use client::ClientSession;
 pub(crate) use commands::*;
 use std::{collections::HashMap, sync::Arc};
@@ -31,7 +32,25 @@ type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Default)]
 pub(crate) struct State {
+    settings: Option<super::p2p::Store>,
     pub authority: Arc<Authority>,
     pub client_authority: Arc<Authority>,
     groups: Mutex<HashMap<String, Arc<service::Group>>>,
+}
+
+impl State {
+    pub(super) fn with_settings(settings: super::p2p::Store) -> Self {
+        Self {
+            settings: Some(settings),
+            ..Self::default()
+        }
+    }
+
+    pub(super) async fn local_addresses(&self, group_id: Option<String>) -> Result<Vec<String>> {
+        if let Some(id) = group_id {
+            return self.group(&id).await?.addresses().await;
+        }
+        // Older WebViews did not include the group ID.
+        service::local_addresses(self.sources().await?.as_deref()).await
+    }
 }

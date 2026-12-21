@@ -1,5 +1,5 @@
 use std::collections::{HashMap, HashSet};
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use util::Conn;
 
@@ -16,9 +16,18 @@ pub struct EphemeralUDP {
     port_min: u16,
     port_max: u16,
     bind_hosts: Option<BindHosts>,
+    pub(crate) excluded_ips: Arc<HashSet<IpAddr>>,
 }
 
 impl EphemeralUDP {
+    /// Exclude local candidates before host sockets are allocated. STUN sockets
+    /// must also bind a specific permitted source when a denylist is present.
+    #[must_use]
+    pub fn with_excluded_ips(mut self, ips: HashSet<IpAddr>) -> Self {
+        self.excluded_ips = Arc::new(ips);
+        self
+    }
+
     /// Use custom unfiltered host sockets without changing STUN or TURN gathering.
     /// Explicit port ranges always use the standard allocator.
     #[must_use]
@@ -59,6 +68,46 @@ impl EphemeralUDP {
 
         Ok(())
     }
+}
+
+/// A UDP connect only asks the kernel for its preferred source. No probe is
+/// sent until a socket is bound to an explicitly permitted address.
+pub(crate) async fn stun_source(
+    server: SocketAddr,
+    excluded: &HashSet<IpAddr>,
+    net: &util::vnet::net::Net,
+) -> Option<SocketAddr> {
+    let wildcard = if server.is_ipv4() {
+        SocketAddr::from(([0; 4], 0))
+    } else {
+        SocketAddr::from(([0; 16], 0))
+    };
+    if excluded.is_empty() {
+        return Some(wildcard);
+    }
+    let route = tokio::net::UdpSocket::bind(wildcard).await.ok()?;
+    route.connect(server).await.ok()?;
+    let preferred = route.local_addr().ok()?.ip();
+    if !preferred.is_unspecified() && !excluded.contains(&preferred.to_canonical()) {
+        return Some(SocketAddr::new(preferred, 0));
+    }
+    let interfaces = net.get_interfaces().await;
+    let fallback = interfaces
+        .iter()
+        .flat_map(|interface| interface.addrs())
+        .map(|ip| ip.addr())
+        .filter(|ip| {
+            ip.is_ipv4() == server.is_ipv4()
+                && !ip.is_loopback()
+                && !ip.is_unspecified()
+                && !ip.is_multicast()
+                && !excluded.contains(&ip.to_canonical())
+        })
+        .min_by_key(|ip| match ip {
+            IpAddr::V4(ip) => ip.is_link_local(),
+            IpAddr::V6(ip) => ip.is_unicast_link_local(),
+        })?;
+    Some(SocketAddr::new(fallback, 0))
 }
 
 /// Configuration for the underlying UDP network stack.

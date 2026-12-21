@@ -168,6 +168,68 @@ async fn native_lease_renewal_preserves_the_existing_owner_and_expiry_closes_it(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn restricted_engines_exchange_chat_over_only_the_chosen_transport() {
+    for host in ["127.0.0.1", "[::1]"] {
+        if host == "[::1]" && std::net::TcpListener::bind("[::1]:0").is_err() {
+            continue;
+        }
+        for protocol in ["tcp", "udp"] {
+            exchange_restricted(host, protocol).await;
+        }
+    }
+}
+
+async fn exchange_restricted(address: &str, protocol: &str) {
+    let ip = address.trim_matches(['[', ']']).parse().unwrap();
+    let make = |desktop| {
+        let core = local_core(desktop, "restricted");
+        let allowed = |scheme| Some(if scheme == protocol { vec![ip] } else { vec![] });
+        candidates::apply(
+            &core,
+            CandidatePolicy {
+                tcp: allowed("tcp"),
+                udp: allowed("udp"),
+            },
+            None,
+        )
+        .unwrap();
+        engine(core)
+    };
+    let host = make(true);
+    let client = make(false);
+    host.start().await.unwrap();
+    client.start().await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(20), async {
+        let listeners = host.running_listeners();
+        let transport = listeners
+            .iter()
+            .filter(|url| matches!(url.scheme(), "tcp" | "udp"))
+            .collect::<Vec<_>>();
+        assert_eq!(transport.len(), 1, "{listeners:?}");
+        let url = transport[0];
+        assert_eq!(url.scheme(), protocol);
+        assert_eq!(url.host_str(), Some(address));
+        client.add_connector(url.clone()).unwrap();
+        loop {
+            let status = route::status(&client, "csw-host").await;
+            if status.direct {
+                assert_eq!(status.protocol.as_deref(), Some(protocol));
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        round_trip(&host, &client).await;
+    })
+    .await;
+    client.stop().await;
+    host.stop().await;
+    assert!(
+        result.is_ok(),
+        "restricted {protocol} chat over {address} timed out"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn userspace_native_engines_exchange_bidirectional_data_without_tun() {
     let host = engine(local_core(true, "round-trip"));
     let client = engine(local_core(false, "round-trip"));

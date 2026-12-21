@@ -169,7 +169,11 @@ async fn close_cancels_stalled_turn_allocation() {
 }
 
 fn multi_interface_settings(ipv6: bool) -> SettingEngine {
-    let mut settings = udp::settings();
+    filtered_interfaces(ipv6, Vec::new())
+}
+
+fn filtered_interfaces(ipv6: bool, excluded: Vec<std::net::IpAddr>) -> SettingEngine {
+    let mut settings = udp::filtered_settings(excluded);
     let interfaces = (1..=6)
         .map(|id| {
             let addr = if ipv6 {
@@ -270,6 +274,85 @@ async fn shared_ports_keep_server_reflexive_candidates_and_release_both_sockets(
 }
 
 #[tokio::test]
+async fn chat_ice_only_gathers_addresses_of_the_selected_ip_family() {
+    use crate::native_rtc::model::{IpFamily as Family, RtcFilter};
+    for family in [Family::Ipv4, Family::Ipv6, Family::All] {
+        let mut settings = udp::chat_settings(RtcFilter {
+            family,
+            excluded: Vec::new(),
+        });
+        let interfaces = [
+            "192.0.2.1:0",
+            "192.0.2.2:0",
+            "[2001:db8::1]:0",
+            "[2001:db8::2]:0",
+        ]
+        .into_iter()
+        .map(|address| {
+            let net = Interface::convert(address.parse().unwrap(), None).unwrap();
+            Interface::new(address.to_owned(), vec![net])
+        })
+        .collect();
+        settings.set_vnet(Some(Arc::new(Net::Ifs(interfaces))));
+        let peer = Peer::configured(configuration(), settings).await.unwrap();
+        let hosts = offer(&peer).await;
+        assert_eq!(
+            hosts.iter().any(SocketAddr::is_ipv4),
+            family != Family::Ipv6
+        );
+        assert_eq!(
+            hosts.iter().any(SocketAddr::is_ipv6),
+            family != Family::Ipv4
+        );
+        peer.close().await;
+    }
+}
+
+#[tokio::test]
+async fn filtered_ice_omits_excluded_host_and_mapped_candidates() {
+    let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let excluded = vec!["192.0.2.2".parse().unwrap(), "203.0.113.8".parse().unwrap()];
+    let peer = server_peer(
+        server.local_addr().unwrap(),
+        false,
+        filtered_interfaces(false, excluded),
+    )
+    .await;
+    let (ports, stun) = tokio::join!(
+        offer(&peer),
+        timeout(Duration::from_secs(3), answer_stun(&server))
+    );
+    stun.unwrap();
+    assert_eq!(ports.len(), 5);
+    let sdp = peer.rtc.local_description().await.unwrap().sdp;
+    assert!(!sdp.contains("192.0.2.2 ") && !sdp.contains("203.0.113.8 "));
+    assert!(sdp.contains("192.0.2.3 "));
+    peer.close().await;
+}
+
+#[tokio::test]
+async fn filtering_every_source_prevents_wildcard_stun_fallback() {
+    let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let mut excluded: Vec<_> = (1..=6)
+        .map(|id| std::net::IpAddr::from([192, 0, 2, id]))
+        .collect();
+    excluded.push([127, 0, 0, 1].into());
+    let peer = server_peer(
+        server.local_addr().unwrap(),
+        false,
+        filtered_interfaces(false, excluded),
+    )
+    .await;
+    let mut done = peer.rtc.gathering_complete_promise().await;
+    start_offer(&peer).await;
+    timeout(Duration::from_secs(3), done.recv()).await.unwrap();
+    let sdp = peer.rtc.local_description().await.unwrap().sdp;
+    assert!(!sdp.contains("a=candidate:"));
+    assert!(server.try_recv(&mut [0; 256]).is_err());
+    peer.close().await;
+}
+
+#[tokio::test]
 async fn explicit_address_filters_keep_per_interface_sockets() {
     let mut settings = udp::settings();
     settings.set_include_loopback_candidate(true);
@@ -333,6 +416,64 @@ async fn compare_real_adapter_bindings_and_exchange_chat_data() {
         tokio::join!(left.close(), right.close());
         assert_released(ports).await;
     }
+}
+
+/// Unlike the synthetic interface tests this checks the OS-backed ICE allocator.
+#[tokio::test]
+#[ignore = "requires an active IPv4 interface"]
+async fn real_adapter_chat_uses_one_selected_ipv4_and_no_excluded_source() {
+    use crate::native_rtc::model::{IpFamily, RtcFilter};
+    let baseline = Peer::configured(
+        configuration(),
+        udp::chat_settings(RtcFilter {
+            family: IpFamily::Ipv4,
+            excluded: Vec::new(),
+        }),
+    )
+    .await
+    .unwrap();
+    let initial = offer(&baseline).await;
+    baseline.close().await;
+    let preferred = initial
+        .iter()
+        .map(SocketAddr::ip)
+        .find(|ip| matches!(ip, std::net::IpAddr::V4(ip) if !ip.is_link_local()))
+        .unwrap();
+    let excluded = initial
+        .iter()
+        .map(SocketAddr::ip)
+        .filter(|ip| *ip != preferred)
+        .collect();
+    let settings = udp::chat_settings(RtcFilter {
+        family: IpFamily::Ipv4,
+        excluded,
+    });
+    let left = Peer::configured(configuration(), settings.clone())
+        .await
+        .unwrap();
+    let right = Peer::configured(configuration(), settings).await.unwrap();
+    let spec = ChannelSpec {
+        key: uuid::Uuid::new_v4().to_string(),
+        label: "codex-chat-v1".into(),
+        negotiated: None,
+    };
+    left.create_channel(spec.clone()).await.unwrap();
+    timeout(Duration::from_secs(10), connect(&left, &right))
+        .await
+        .unwrap();
+    wait_open(&left).await;
+    for peer in [&left, &right] {
+        let advertised = addresses(peer).await;
+        assert!(advertised.iter().all(|addr| addr.ip() == preferred));
+    }
+    left.channel(&spec.key)
+        .await
+        .unwrap()
+        .send(bytes::Bytes::from_static(b"loop test"), true)
+        .await
+        .unwrap();
+    wait_for_text(&right).await;
+    tokio::join!(left.close(), right.close());
 }
 
 async fn wait_for_text(right: &Peer) {

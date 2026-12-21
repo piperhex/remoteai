@@ -8,6 +8,7 @@ mod android;
 mod android_packet_codec;
 pub mod browser_mapping;
 mod bulk;
+mod candidates;
 mod config;
 mod connection;
 mod diagnostics;
@@ -22,9 +23,10 @@ mod route;
 #[cfg(test)]
 mod tests;
 
-pub use addresses::local_addresses;
+pub use addresses::{local_addresses, local_candidates, LocalCandidate};
 pub use config::Config;
 pub use connection::{Connection, Event};
+pub use easytier_core::socket::candidates::CandidatePolicy;
 pub use error::{Error, Result};
 pub use media::{MediaEndpoint, MediaProxy};
 pub use route::RouteStatus;

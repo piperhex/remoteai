@@ -490,6 +490,9 @@ where
         if let Some(interface) = toml_config.outbound_interface() {
             adapters.host.set_outbound_interface(&interface)?;
         }
+        if let Some(policy) = toml_config.candidate_policy() {
+            adapters.host.set_candidate_policy(policy)?;
+        }
         let host_config = adapters.config.clone();
         let config = CoreInstanceConfig::from_toml_with_host(&toml_config, &host_config)?;
         Self::new_inner(config, Some(toml_config), host_config, adapters)

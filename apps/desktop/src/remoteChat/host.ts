@@ -4,6 +4,7 @@ import { CHAT_POLICY_MESSAGE, setChatPolicy } from '../../../../shared/remote-ch
 import { createDesktopKeyPair, desktopSessionCrypto } from './sessionCipher';
 import { ChatLink } from '../../../../shared/remote-chat/link';
 import { createDesktopPeer } from './peer';
+import { loadDesktopPaths } from './p2pSettings';
 import { createDesktopNativePath } from './nativePath';
 import { createDesktopPacketCompression } from './packetCompression';
 import { parseMessage, type ConnectionMode, type IceServer, type Signal }
@@ -233,7 +234,9 @@ export class ChatHost {
     this.operations.desktop.register(sessionId, (message.desktopIceServers ?? message.iceServers) as IceServer[],
       typeof message.expiresAt === 'number' ? message.expiresAt : undefined);
     const generation = this.generation;
-    const keys = await createDesktopKeyPair();
+    const [keys, directPaths] = await Promise.all([
+      createDesktopKeyPair(), this.assistance.restricted(sessionId) ? undefined : loadDesktopPaths(),
+    ]);
     if (this.closed || generation !== this.generation) { keys.secret.fill(0); return; }
     const fileRelay = new FileRelay({ sessionId,
       createSocket: () => new NativeFileSocket(),
@@ -255,6 +258,7 @@ export class ChatHost {
       iceServers: message.iceServers as IceServer[],
       tcp: message.tcpPunch as import('../../../../shared/remote-chat/tcp/types').TcpPunchConfig | undefined,
       createPeer: createDesktopPeer,
+      directPaths,
       createNativePath: createDesktopNativePath,
       nativeTraversal: message.nativeTraversal as import('../../../../shared/remote-chat/nativePath').NativeTraversalConfig,
       signal: (frame) => this.send(frame), relayBuffered: () => this.transport.bufferedAmount,

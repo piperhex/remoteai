@@ -9,7 +9,7 @@ const links: ChatLink[] = [];
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => { links.splice(0).forEach(link => link.close()); vi.useRealTimers(); });
 
-function harness(open = true) {
+function harness(open = true, disableDirect = false) {
   const keys = keyPair(size => new Uint8Array(size).fill(1));
   const remote = keyPair(size => new Uint8Array(size).fill(2));
   let peer!: PeerOptions;
@@ -23,6 +23,7 @@ function harness(open = true) {
   const closePeer = vi.fn();
   const attempts = new ConnectionAttempts();
   const link = new ChatLink({ attempts, sessionId: 'legacy', transportVersion: 1, desktop: false,
+    directPaths: disableDirect ? { family: 'all', webRtc: false, nativeTcp: false, easyTier: false, blockedTcp: [] } : undefined,
     secret: keys.secret, publicKey: remote.publicKey, iceServers: [], signal,
     relayBuffered: () => 0, message: vi.fn(), mode, error,
     createPeer: options => {
@@ -30,9 +31,23 @@ function harness(open = true) {
       return { offer: async () => {}, accept: async () => {}, close: closePeer };
     } });
   links.push(link);
-  peer.channel(channel);
+  peer?.channel(channel);
   return { link, peer, channel, signal, error, mode, closePeer, attempts, channelClosed: () => channelClosed() };
 }
+
+it('honors the legacy relay window without creating or reporting a disabled direct attempt', async () => {
+  const test = harness(false, true);
+  expect(test.peer).toBeUndefined();
+  await test.link.offer();
+  await vi.advanceTimersByTimeAsync(DIRECT_TIMEOUT_MS + RELAY_START_GRACE_MS - 1);
+  expect(test.signal).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(test.signal).toHaveBeenCalledExactlyOnceWith({ type: 'relay-request', sessionId: 'legacy', reason: 'timeout' });
+  expect(test.attempts.snapshot().some(row => row.kind === 'timeout')).toBe(false);
+  test.link.enableRelay();
+  expect(test.mode).toHaveBeenLastCalledWith('relay');
+  expect(test.error).not.toHaveBeenCalled();
+});
 
 it.each(['channel', 'candidate'] as const)('handles a socket failure during a late %s callback', trigger => {
   const test = harness();

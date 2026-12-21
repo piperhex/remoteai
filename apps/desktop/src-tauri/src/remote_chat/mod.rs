@@ -14,6 +14,7 @@ pub(crate) mod crypto;
 pub(crate) mod host_health;
 pub(crate) mod identity;
 mod ipc_ack;
+pub(crate) mod p2p;
 pub(crate) mod packet_codec;
 mod protocol;
 mod renderer_recovery;
@@ -187,7 +188,7 @@ pub(crate) fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
         std::sync::Arc::clone(&app.state::<crate::codex_gui::GuiState>().upload_policy);
     let configs = config::watch(app.clone());
     client::start(&app, configs.clone());
-    let tcp = tcp::State::default();
+    let tcp = tcp::State::with_settings(p2p::Store::new(&app));
     let authority = tcp.authority.clone();
     app.manage(tcp);
     app.manage(traversal::State::default());

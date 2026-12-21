@@ -46,7 +46,7 @@ async fn main() -> std::result::Result<(), Box<dyn std::error::Error>> {
     if let Some(interface) = selected {
         let path = std::env::args().nth(1).ok_or("expected fixture path")?;
         let mut config: Config = serde_json::from_slice(&std::fs::read(path)?)?;
-        dns::resolve_config(&mut config, &interface).await?;
+        dns::resolve_config(&mut config, &interface, |_, _| true).await?;
         println!(
             "resolved stun={:?} coordinator={:?}",
             config.stun_servers, config.servers
