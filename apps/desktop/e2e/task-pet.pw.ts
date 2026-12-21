@@ -363,9 +363,56 @@ async function loadedPetArtwork(pet: Page) {
   });
 }
 
+async function verifyWindowReminder(page: Page, pet: Page, mode: Mode) {
+  const enabled = page.getByRole('switch', { name: '时间提醒' });
+  await enabled.click();
+  const interval = page.getByRole('spinbutton', { name: '间隔分钟' });
+  const message = '起来站一站，喝口水吧！';
+  await page.getByRole('textbox', { name: '消息内容' }).fill(message);
+  const folder = resolve(screenshots, `desktop-${mode}-reminder`);
+  await page.locator('.settings-card:visible').screenshot({ path: folder + '-window-settings.png' });
+  const started = Date.now();
+  await interval.fill('1');
+  await interval.blur();
+  const reminder = pet.locator('.companion-pet-reminder');
+  const bell = pet.locator('button.companion-pet-reminder-bell');
+  await expect(reminder).toBeVisible({ timeout: 75_000 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(59_000);
+  await expect.poll(() => pet.evaluate(() => window.petWindowFixture.width)).toBe(328);
+  const { width, height } = await pet.evaluate(() => window.petWindowFixture);
+  await pet.setViewportSize({ width, height });
+  await expect(reminder).toBeInViewport({ ratio: 1 });
+  await expect(reminder.getByRole('status')).toHaveText(message);
+  await expect(pet.locator('.companion-pet-status')).toBeVisible();
+  await pet.screenshot({ path: folder + '-window-due.png', omitBackground: true });
+  await expect(bell).toBeVisible({ timeout: 35_000 });
+  expect(Date.now() - started).toBeGreaterThanOrEqual(89_000);
+  await expect(reminder).toHaveCount(0);
+  await expect.poll(() => pet.evaluate(() => window.petWindowFixture.width)).toBeLessThan(328);
+  const compact = await pet.evaluate(() => window.petWindowFixture);
+  await pet.setViewportSize({ width: compact.width, height: compact.height });
+  await expect(bell).toBeInViewport({ ratio: 1 });
+  await pet.screenshot({ path: folder + '-window-bell.png', omitBackground: true });
+  await bell.hover();
+  await expect.poll(() => pet.evaluate(() => window.petWindowFixture.width)).toBe(328);
+  await pet.setViewportSize({ width, height });
+  // The native window expands from the bottom right. Reposition the browser pointer at the same screen point.
+  await bell.hover();
+  await expect(reminder).toContainText(message);
+  await expect(reminder).toBeInViewport({ ratio: 1 });
+  await pet.screenshot({ path: folder + '-window-hover.png', omitBackground: true });
+  await pet.mouse.move(1, 1);
+  await expect(reminder).toHaveCount(0);
+  await expect(bell).toBeVisible();
+  await enabled.click();
+  await expect(bell).toHaveCount(0);
+  await expect(reminder).toHaveCount(0);
+  await expect.poll(() => pet.evaluate(() => window.petWindowFixture.width)).toBeLessThan(328);
+}
+
 for (const mode of ['local', 'remote'] as const) {
   test(`menu and shortcut control the same pet switch in ${mode} mode`, async ({ page, context }) => {
-    test.slow();
+    test.setTimeout(240_000);
     await context.addInitScript(installPetWindowFixture);
     await mockTasks(page, mode);
     await page.goto('/e2e/task-pet-harness.html?' + mode, { waitUntil: 'domcontentloaded' });
@@ -388,8 +435,9 @@ for (const mode of ['local', 'remote'] as const) {
     await pet.goto('/task-pet.html#task-pet');
     const portrait = pet.locator('.companion-pet-trigger');
     const showPet = pet.getByRole('menuitemcheckbox', { name: '显示宠物', exact: true });
+    await expect(portrait).toBeVisible();
+    await verifyWindowReminder(page, pet, mode);
     if (mode === 'remote') {
-      await expect(portrait).toBeVisible();
       const bounds = (await portrait.boundingBox())!;
       const touch = await context.newCDPSession(pet);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
