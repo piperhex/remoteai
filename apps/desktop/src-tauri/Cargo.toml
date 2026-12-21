@@ -1,7 +1,7 @@
 [package]
 name = "csw"
 default-run = "csw"
-version = "2.0.20"
+version = "2.6.0"
 description = "Local multi-account manager for Codex auth.json"
 authors = ["Remote AI"]
 license = "Apache-2.0"

@@ -1744,7 +1744,7 @@ dependencies = [
 
 [[package]]
 name = "csw"
-version = "2.0.20"
+version = "2.6.0"
 dependencies = [
  "aes-gcm 0.10.3",
  "arboard",
