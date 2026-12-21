@@ -34,12 +34,13 @@ fn fixed_endpoints_reject_url_and_role_overrides() {
     .is_err());
     assert!(wire::outgoing(r#"{"type":"host-register"}"#, Endpoint::Transfers).is_err());
     let auth = wire::outgoing(
-        r#"{"type":"authenticate","role":"lounge","binaryRelay":true,"fileBulkV1":true}"#,
+        r#"{"type":"authenticate","role":"lounge","tcpPunch":true,"binaryRelay":true,"fileBulkV1":true}"#,
         Endpoint::Transfers,
     )
     .unwrap();
     assert_eq!(auth["binaryRelay"], false);
     assert_eq!(auth["fileBulkV1"], false);
+    assert!(auth.get("tcpPunch").is_none());
 }
 
 fn chunk(offset: usize, total: usize, bytes: &[u8]) -> wire::Chunk {

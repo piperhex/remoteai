@@ -53,7 +53,7 @@ impl Runtime {
         let config = self.config.as_ref().ok_or(ChatError::Transport)?;
         let frame = json!({ "type": "authenticate", "role": "desktop", "transportVersion": 2,
             "binaryRelay": true, "fileBulkV1": true, "fileConnectionV1": true,
-            "tcpPunch": true, "p2pDiscovery": true,
+            "p2pDiscovery": true,
             "nativeTraversal": true,
             "remoteAssistance": cfg!(any(windows, target_os = "macos")),
             "assistanceEvents": true,

@@ -97,8 +97,8 @@ async fn authorization(
     app: &AppHandle,
     session: String,
     owner: Option<String>,
-) -> Result<super::tcp::TraversalGrant, String> {
-    let state = app.state::<super::tcp::State>();
+) -> Result<super::grants::TraversalGrant, String> {
+    let state = app.state::<super::grants::State>();
     let host = state.authority.clone();
     let client = state.client_authority.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -242,19 +242,6 @@ pub(crate) async fn close(app: &AppHandle, id: &str) {
     if let Some(connection) = app.state::<State>().0.lock().await.remove(id) {
         connection.connection.close();
     }
-}
-
-#[tauri::command]
-pub(crate) async fn remote_chat_local_addresses(
-    window: Webview,
-    app: AppHandle,
-    group_id: Option<String>,
-) -> Result<Vec<String>, String> {
-    authorize(&window)?;
-    app.state::<super::tcp::State>()
-        .local_addresses(group_id)
-        .await
-        .map_err(|_| UNAVAILABLE.into())
 }
 
 /// Raw IPC batches share the relay IPC memory budget and never enter the chat message queue.

@@ -4,9 +4,9 @@
 
 新版文件传输在管理端默认关闭（`fileBulkEnabled=0`）。需要桌面、接收端和当前传输路径同时
 支持 `fileBulkV1` 才启用；Android 必须安装包含原生二进制桥接的新版 APK。
-协议继续使用已有设备身份、文件授权与加密 RPC 获取清单和请求块；数据单独走有序可靠的
-WebRTC DataChannel（negotiated ID 42）或 `CSF1` relay 二进制帧，不进入旧可靠投递窗口。
-原生 TCP 直连没有可用的 RTC 二进制通道时使用兼容模式，iOS 保留已有下载方式。
+协议继续使用已有设备身份、文件授权与加密 RPC 获取清单和请求块。数据可通过有序可靠的
+WebRTC DataChannel（negotiated ID 42）、EasyTier 二进制通道或 `CSF1` 中转帧传输，
+不进入旧可靠投递窗口。无法协商可用的二进制通道时，沿用兼容下载方式。
 
 PC 下载管理的中转接收端由 Rust 协商 `fileBulkV1`，校验 `CSF1` 记录所属会话后，
 通过独立的原始二进制 IPC 通道送入已有 Web 下载校验与存储流程。每批最多 16 条记录，

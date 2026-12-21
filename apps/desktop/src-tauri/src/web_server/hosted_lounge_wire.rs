@@ -116,7 +116,7 @@ pub(super) fn outgoing(data: &str, endpoint: Endpoint) -> Result<Value, String> 
             }
             frame["binaryRelay"] = false.into();
             frame["fileBulkV1"] = false.into();
-            frame["tcpPunch"] = false.into();
+            frame.as_object_mut().ok_or(UNAVAILABLE)?.remove("tcpPunch");
             frame["nativeTraversal"] = false.into();
         }
     }

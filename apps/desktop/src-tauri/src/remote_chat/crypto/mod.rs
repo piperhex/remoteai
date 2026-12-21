@@ -1,7 +1,5 @@
 //! Native chat cryptography. Blocking workers own key derivation, compression and AEAD.
 mod session;
-mod tcp_codec;
-pub(crate) mod tcp_commands;
 #[cfg(test)]
 mod tests;
 
@@ -30,7 +28,6 @@ struct Entry {
 #[derive(Clone)]
 pub(crate) struct State {
     sessions: Arc<Mutex<HashMap<String, Entry>>>,
-    tcp: Arc<Mutex<HashMap<String, tcp_commands::Entry>>>,
     workers: Arc<Semaphore>,
 }
 
@@ -38,7 +35,6 @@ impl Default for State {
     fn default() -> Self {
         Self {
             sessions: Arc::default(),
-            tcp: Arc::default(),
             workers: Arc::new(Semaphore::new(64)),
         }
     }

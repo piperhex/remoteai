@@ -56,7 +56,6 @@ chrono = { version = "0.4", features = ["serde"] }
 crypto_box = { version = "0.9.1", features = ["seal"] }
 chacha20poly1305 = "0.10"
 hkdf = "0.12"
-hmac = "0.12"
 x25519-dalek = "2"
 hex = "0.4"
 zeroize = "1"

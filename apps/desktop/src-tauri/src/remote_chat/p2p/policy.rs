@@ -38,19 +38,30 @@ struct AddressRule {
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Method {
     WebRtc,
-    NativeTcp,
     EasyTier,
 }
 
-/// No preference, including a missing field after an upgrade, enables every path.
+// Accept only the boolean used by older files, retaining strict duplicate and unknown field checks.
+fn discard_legacy_flag<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<(), D::Error> {
+    bool::deserialize(input).map(drop)
+}
+
+/// Missing preferences default to allowing all supported paths.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct Settings {
     protocol: Protocol,
     family: Family,
     web_rtc: bool,
-    native_tcp: bool,
     easy_tier: bool,
+    #[serde(
+        rename = "nativeTcp",
+        deserialize_with = "discard_legacy_flag",
+        skip_serializing
+    )]
+    legacy: (),
     addresses: BTreeMap<IpAddr, AddressRule>,
 }
 
@@ -60,8 +71,8 @@ impl Default for Settings {
             protocol: Protocol::All,
             family: Family::All,
             web_rtc: true,
-            native_tcp: true,
             easy_tier: true,
+            legacy: (),
             addresses: BTreeMap::new(),
         }
     }
@@ -84,19 +95,8 @@ pub(crate) enum Change {
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Paths {
-    pub family: Family,
     pub web_rtc: bool,
-    pub native_tcp: bool,
     pub easy_tier: bool,
-    pub blocked_tcp: Vec<IpAddr>,
-}
-
-/// Listener bindings are transport resources. Only hosts and verified mappings are peer candidates.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct TcpSources {
-    pub bind: Option<Vec<IpAddr>>,
-    pub hosts: Option<Vec<IpAddr>>,
-    pub blocked: Vec<IpAddr>,
 }
 
 pub(super) fn valid(ip: IpAddr) -> bool {
@@ -110,12 +110,11 @@ pub(super) fn valid(ip: IpAddr) -> bool {
 impl Settings {
     pub(super) fn probes(&self, protocol: Protocol) -> bool {
         self.protocol.allows(protocol)
-            && (self.easy_tier
-                || match protocol {
-                    Protocol::Tcp => self.native_tcp,
-                    Protocol::Udp => self.web_rtc,
-                    Protocol::All => false,
-                })
+            && (self.easy_tier || (self.web_rtc && protocol == Protocol::Udp))
+    }
+
+    pub(super) fn family(&self) -> Family {
+        self.family
     }
 
     pub(super) fn validate(&self) -> Result<()> {
@@ -131,7 +130,6 @@ impl Settings {
             Change::Family { family } => self.family = family,
             Change::Method { method, enabled } => match method {
                 Method::WebRtc => self.web_rtc = enabled,
-                Method::NativeTcp => self.native_tcp = enabled,
                 Method::EasyTier => self.easy_tier = enabled,
             },
             Change::Exclude { ip, excluded } => self.rule(ip)?.excluded = excluded,
@@ -164,11 +162,8 @@ impl Settings {
 
     pub(super) fn paths(&self) -> Paths {
         Paths {
-            family: self.family,
             web_rtc: self.web_rtc && self.protocol.allows(Protocol::Udp),
-            native_tcp: self.native_tcp && self.protocol.allows(Protocol::Tcp),
             easy_tier: self.easy_tier,
-            blocked_tcp: self.blocked(Protocol::Tcp),
         }
     }
 
@@ -198,36 +193,20 @@ impl Settings {
         )
     }
 
-    fn sources(&self, protocol: Protocol, candidates: &[LocalCandidate]) -> Option<Vec<IpAddr>> {
-        let mut ips = self.bindings(protocol, candidates)?;
-        let blocked = self.blocked(protocol);
-        ips.retain(|ip| !blocked.contains(ip));
-        Some(ips)
-    }
-
-    pub(crate) fn tcp_sources(&self) -> Result<TcpSources> {
-        if !self.paths().native_tcp {
-            return Err(Error::Disabled);
-        }
-        let candidates = self.interfaces()?;
-        Ok(TcpSources {
-            bind: self.bindings(Protocol::Tcp, &candidates),
-            hosts: self.sources(Protocol::Tcp, &candidates),
-            blocked: self.blocked(Protocol::Tcp),
-        })
-    }
-
     pub(crate) fn traversal(&self) -> Result<CandidatePolicy> {
         if !self.easy_tier {
             return Err(Error::Disabled);
         }
-        let candidates = self.interfaces()?;
-        Ok(CandidatePolicy {
-            tcp: self.bindings(Protocol::Tcp, &candidates),
-            udp: self.bindings(Protocol::Udp, &candidates),
+        Ok(self.traversal_policy(&self.interfaces()?))
+    }
+
+    fn traversal_policy(&self, candidates: &[LocalCandidate]) -> CandidatePolicy {
+        CandidatePolicy {
+            tcp: self.bindings(Protocol::Tcp, candidates),
+            udp: self.bindings(Protocol::Udp, candidates),
             blocked_tcp: self.blocked(Protocol::Tcp),
             blocked_udp: self.blocked(Protocol::Udp),
-        })
+        }
     }
 
     fn interfaces(&self) -> Result<Vec<LocalCandidate>> {

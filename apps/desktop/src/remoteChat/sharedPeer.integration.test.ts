@@ -116,7 +116,7 @@ function fixture(directPaths?: DirectPaths) {
 }
 
 it('keeps chat usable via relay without starting disabled paths during connection or recovery', async () => {
-  const f = fixture({ webRtc: false, nativeTcp: false, easyTier: false, family: 'ipv6', blockedTcp: [] });
+  const f = fixture({ webRtc: false, easyTier: false });
   try {
     f.chat.start();
     await advance(0);

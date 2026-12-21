@@ -1,7 +1,9 @@
 # Native desktop connection lifecycle audit
 
 Date: 2026-11-30. Scope: desktop PC remote chat, including its independent file relay
-and native RTC/TCP/traversal transports. This is not an exhaustive multi-device soak test.
+and the native transports available at the time. The standalone TCP candidate sockets described
+below have since been removed. See [current connection paths](p2p-transports.md) for WebRTC and
+EasyTier behavior. This audit covered a limited set of devices.
 
 ## Confirmed defects and changes
 
@@ -38,7 +40,7 @@ multipath capability negotiation remain in place.
 | Sync/download connection | Lazy cached connection and account-scoped reset; independent file relay when negotiated | Closing a dialog does not imply closing the shared connection. Account reset releases the cache. |
 | Native RTC | 24 peers, 8 channels per peer, 128 queued events, 4 MiB binary queue bound | Close removes the owner-checked entry, closes transports, wakes poll, and releases capacity. IPC polling is not HTTP polling. |
 | RTC reaper | Checks every 30 seconds; idle expiry at 90 seconds | An already-closed entry's sleeping reaper can remain until its next check. It retains registry state, not the removed peer. |
-| TCP candidate paths | 16 socket slots per group, reserved before dial; 8-second connect timeout; watch cancellation and generation revocation | Parallel candidates are expected. Late frontend results close their sockets. |
+| TCP candidate paths (retired) | Each group allowed 16 sockets with an 8-second dial timeout. | Cancellation and generation changes released pending sockets. |
 | Native traversal | 8 registered connections; engine cancellation and drop cleanup; frontend closes late returned handles | No additional defect established in the inspected paths. |
 
 ## Deterministic verification
