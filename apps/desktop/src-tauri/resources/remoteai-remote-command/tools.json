@@ -8,7 +8,7 @@
     },
     {
       "name": "remote_execute",
-      "description": "Run an authorized, noninteractive operation on the selected PC or Android device. Android requires Remote AI in the foreground and approval on the phone per request or for the current session. Use auto or sh for Android shell commands in adb or root mode. Never request elevated access automatically. Returns stdout, stderr, exitCode, timedOut, truncated, and durationMs. Default to read-only diagnosis. Changes require user authorization. Never automatically retry after connection errors.",
+      "description": "Run an authorized, noninteractive operation on the selected PC or Android device. Android requires an unlocked phone and local approval. Keep Remote AI in the foreground unless the user enabled Allow all in Root mode with the Root command notification. Background access covers shell commands and device info only. Use auto or sh for Android shell commands in adb or root mode. Never request elevated access automatically. Returns stdout, stderr, exitCode, timedOut, truncated, and durationMs. Default to read-only diagnosis. Changes require user authorization. Never automatically retry after connection errors.",
       "inputSchema": {
         "type": "object",
         "properties": {
