@@ -30,7 +30,8 @@ export class WorkbookSession {
     this.send({ type: 'opened', key: this.key, sheet: this.editor.activeSheet });
     if (this.preview) return;
     this.editor.addEventListener('workbook-change', this.changed);
-    this.editor.addEventListener('sheet-change', this.changed);
+    // Browsing a project file must never trigger a write to disk.
+    if (!input.project) this.editor.addEventListener('sheet-change', this.changed);
     this.editor.shadowRoot?.addEventListener('input', this.input);
     const bar = this.editor.shadowRoot?.querySelector('.xfb');
     if (bar) {

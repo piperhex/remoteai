@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, Download, Ellipsis, FileSpreadsheet, FolderOpen, Pencil, Plus, Redo2, Save, Trash2, Undo2 }
   from 'lucide-react';
 import type { XlsxEditorElement } from '@christophervr/xlsx-react-viewer';
@@ -39,6 +40,22 @@ function useToolbar(editor: XlsxEditorElement) {
     return () => { unsubscribe(); editor.removeEventListener('dirty-change', update); };
   }, [editor]);
   return toolbar;
+}
+
+/** The surrounding project tab already owns the filename and save button. */
+export function ProjectActions({ editor, settings, disabled }: Pick<TitleProps, 'editor' | 'settings'> & {
+  disabled: boolean;
+}) {
+  const { canUndo, canRedo } = useToolbar(editor);
+  const ribbon = editor.shadowRoot?.querySelector('.xve-ribbon');
+  if (!ribbon) return null;
+  const { labels } = settings;
+  return createPortal(<div className="project-actions" slot="quick-access">
+    <button title={labels.undo} aria-label={labels.undo} disabled={disabled || !canUndo}
+      onClick={() => { editor.undo(); editor.focusGrid(); }}><Undo2 /></button>
+    <button title={labels.redo} aria-label={labels.redo} disabled={disabled || !canRedo}
+      onClick={() => { editor.redo(); editor.focusGrid(); }}><Redo2 /></button>
+  </div>, ribbon);
 }
 
 export function Title(props: TitleProps) {
