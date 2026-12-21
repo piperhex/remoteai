@@ -15,6 +15,7 @@ import { checkRemoteFileDrop } from './file-drop-checks';
 import { checkThreadSidebarResize } from './thread-sidebar-resize';
 import { checkRemoteTiming } from './remote-timing-checks';
 import { checkRemoteHistory } from './remote-history-checks';
+import { checkRemoteCliVersion } from './cli-version-checks';
 import { checkRemoteWindowLayout } from './remote-window-layout';
 import { checkModelAvailability } from './model-availability-checks';
 import { checkModelRefresh } from './model-refresh-checks';
@@ -621,11 +622,7 @@ for (const blocked of [false, true]) {
     await chooseComputer(page, 'Office PC');
     await page.getByRole('button', { name: 'Office', exact: true }).click();
     await expect(page.locator('.chat-connection-status')).toContainText(blocked ? 'Relay' : 'P2P');
-    const cliUpdate = page.getByRole('button', { name: '远程 Codex CLI 更新' });
-    await expect(cliUpdate).toHaveText('');
-    await cliUpdate.click();
-    await expect(page.getByRole('heading', { name: 'Codex 0.155.0', exact: true })).toBeVisible();
-    await cliUpdate.click();
+    const cliUpdate = await checkRemoteCliVersion(page, office, blocked ? 'relay' : 'p2p');
     await expect(page.getByRole('button', { name: '打开工具箱', exact: true })).toHaveCount(0);
     await page.screenshot({ path: `../../.codex-tmp/gui-remote-git-${blocked ? 'relay' : 'p2p'}.png` });
     await expect(page.getByRole('button', { name: '选择远程项目', exact: true }))

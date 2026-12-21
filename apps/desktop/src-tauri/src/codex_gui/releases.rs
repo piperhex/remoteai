@@ -1,6 +1,8 @@
 use super::error::{GuiError, Result};
 #[path = "release_errors.rs"]
 mod errors;
+#[path = "release_history.rs"]
+pub(crate) mod history;
 #[path = "release_import.rs"]
 pub(crate) mod manual;
 #[path = "release_publish.rs"]
@@ -33,6 +35,10 @@ const MAX_DOWNLOAD: u64 = 512 * 1024 * 1024;
 struct Release {
     tag_name: String,
     assets: Vec<Asset>,
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    prerelease: bool,
 }
 #[derive(Deserialize)]
 struct Asset {
@@ -41,10 +47,36 @@ struct Asset {
     size: u64,
     digest: Option<String>,
 }
-#[derive(Serialize, Deserialize)]
+
+impl Asset {
+    fn sha256(&self) -> Option<&str> {
+        self.digest
+            .as_deref()?
+            .strip_prefix("sha256:")
+            .filter(|digest| {
+                digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit())
+            })
+    }
+}
+
+/// Stored together with the active executable so a failed switch cannot leave a new pin behind.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "mode", rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) enum UpdatePolicy {
+    #[default]
+    Automatic,
+    Paused,
+    Pinned {
+        version: String,
+    },
+}
+
+#[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Installed {
     pub(crate) version: Option<String>,
+    #[serde(default)]
+    policy: UpdatePolicy,
 }
 
 #[derive(Clone, Serialize)]
@@ -52,6 +84,7 @@ pub(crate) struct Installed {
 pub(crate) struct CliStatus {
     version: Option<String>,
     release: Option<ReleaseInfo>,
+    policy: UpdatePolicy,
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -171,17 +204,35 @@ fn release(client: &Client, version: Option<&str>) -> Result<(String, Asset)> {
     } else {
         format!("{RELEASE_API}/latest")
     };
-    let release: Release = client
+    let response = client
         .get(endpoint)
         .timeout(Duration::from_secs(25))
         .send()
-        .and_then(|response| response.error_for_status())
+        .map_err(|error| {
+            errors::failure("request release information", &error, GuiError::Release)
+        })?;
+    if version.is_some() && response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(GuiError::VersionUnavailable);
+    }
+    let release: Release = response
+        .error_for_status()
         .and_then(|response| response.json())
         .map_err(|error| errors::failure("fetch release information", &error, GuiError::Release))?;
-    select_asset(release)
+    select_expected(release, version)
+}
+
+fn select_expected(release: Release, version: Option<&str>) -> Result<(String, Asset)> {
+    let selected = select_asset(release)?;
+    if version.is_some_and(|expected| selected.0 != expected) {
+        return Err(GuiError::Integrity);
+    }
+    Ok(selected)
 }
 
 fn select_asset(release: Release) -> Result<(String, Asset)> {
+    if release.draft {
+        return Err(GuiError::VersionUnavailable);
+    }
     let version = release
         .tag_name
         .strip_prefix("rust-v")
@@ -193,10 +244,10 @@ fn select_asset(release: Release) -> Result<(String, Asset)> {
         .assets
         .into_iter()
         .find(|asset| asset.name == name)
-        .ok_or(GuiError::Release)?;
+        .ok_or(GuiError::VersionUnavailable)?;
     let expected_url =
         format!("https://github.com/openai/codex/releases/download/rust-v{version}/{name}");
-    if asset.browser_download_url != expected_url || asset.size > MAX_DOWNLOAD {
+    if asset.browser_download_url != expected_url || asset.size == 0 || asset.size > MAX_DOWNLOAD {
         return Err(GuiError::Release);
     }
     Ok((version, asset))
@@ -212,17 +263,8 @@ fn download(
     asset: &Asset,
     path: &Path,
 ) -> Result<()> {
-    let expected = asset
-        .digest
-        .as_deref()
-        .and_then(|value| value.strip_prefix("sha256:"))
-        .filter(|value| value.len() == 64)
-        .ok_or(GuiError::Integrity)?;
-    let mut response = client
-        .get(&asset.browser_download_url)
-        .send()
-        .and_then(|response| response.error_for_status())
-        .map_err(|error| errors::failure("download package", &error, GuiError::Release))?;
+    let expected = asset.sha256().ok_or(GuiError::Integrity)?;
+    let mut response = shared_download::PackageStream::open(client, asset)?;
     let mut file = fs::File::create(path)
         .map_err(|error| errors::io("create download file", error, GuiError::InstallWrite))?;
     let mut hash = Sha256::new();
@@ -230,9 +272,7 @@ fn download(
     let mut downloaded = 0;
     let mut last_percent = 0;
     loop {
-        let count = response.read(&mut buffer).map_err(|error| {
-            errors::failure("read download response", &error, GuiError::Release)
-        })?;
+        let count = response.read(downloaded, &mut buffer)?;
         if count == 0 {
             break;
         }
@@ -253,7 +293,8 @@ fn download(
             last_percent = percent;
         }
     }
-    if downloaded != asset.size || format!("{:x}", hash.finalize()) != expected {
+    if downloaded != asset.size || !format!("{:x}", hash.finalize()).eq_ignore_ascii_case(expected)
+    {
         return Err(GuiError::Integrity);
     }
     Ok(())

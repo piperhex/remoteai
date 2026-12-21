@@ -48,6 +48,12 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
         ))),
         "get_codex_service_status" => serialize(block_on(crate::codex_service_status::get_codex_service_status())),
         "codex_gui_cli_status" => serialize(block_on(crate::codex_gui::releases::codex_gui_cli_status(app))),
+        "codex_gui_cli_versions" => serialize(block_on(crate::codex_gui::releases::history::codex_gui_cli_versions(
+            app, argument(&args, "page")?,
+        ))),
+        "codex_gui_cli_set_policy" => serialize(block_on(crate::codex_gui::releases::updates::codex_gui_cli_set_policy(
+            app, argument(&args, "policy")?,
+        ))),
         "codex_gui_cli_release" => serialize(block_on(crate::codex_gui::releases::codex_gui_cli_release())),
         "codex_gui_cli_check" => serialize(block_on(crate::codex_gui::releases::codex_gui_cli_check(app))),
         "codex_gui_cli_prepare" => serialize(block_on(crate::codex_gui::releases::codex_gui_cli_prepare(app))),

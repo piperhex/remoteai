@@ -565,6 +565,8 @@ pub fn run() {
             cloud::cloud_lounge_ticket,
             cloud::remote_assistance,
             codex_gui::releases::codex_gui_cli_status,
+            codex_gui::releases::history::codex_gui_cli_versions,
+            codex_gui::releases::updates::codex_gui_cli_set_policy,
             codex_service_status::get_codex_service_status,
             codex_gui::releases::codex_gui_cli_release,
             codex_gui::releases::updates::codex_gui_cli_check,

@@ -36,6 +36,63 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.unstubAllGlobals(); });
 
+it.each(["paused", "pinned"] as const)("honors %s before any automatic network request", async mode => {
+  const version = "0.99.0";
+  const policy = mode === "pinned" ? { mode, version } : { mode };
+  mocks.invoke.mockImplementation(async command => command === "codex_gui_cli_status"
+    ? { version, policy, release: null } : latest);
+  await act(async () => root.render(<StrictMode><Fixture /></StrictMode>));
+  await act(async () => root.render(<Fixture active={false} />));
+  await act(async () => root.render(<Fixture />));
+  expect(calls("codex_gui_cli_check")).toHaveLength(0);
+  expect(installer.policy).toEqual(policy);
+  await act(async () => installer.check());
+  expect(calls("codex_gui_cli_check")).toHaveLength(mode === "paused" ? 1 : 0);
+  expect(calls("codex_gui_cli_prepare")).toHaveLength(0);
+});
+
+it("does not let an earlier check schedule a download after pausing", async () => {
+  const slow = deferred<typeof latest>();
+  const snapshot = { version: "0.99.0", release: null };
+  mocks.invoke.mockImplementation(async command => {
+    if (command === "codex_gui_cli_check") return slow.promise;
+    const mode = command === "codex_gui_cli_status" ? "automatic" : "paused";
+    return { ...snapshot, policy: { mode } };
+  });
+  await act(async () => root.render(<Fixture />));
+  expect(installer.checking).toBe(true);
+  await act(async () => { expect(await installer.setPolicy({ mode: "paused" })).toBe(true); });
+  await act(async () => slow.resolve(latest));
+  expect(installer.policy).toEqual({ mode: "paused" });
+  expect(installer.release).toBeNull();
+  expect(calls("codex_gui_cli_prepare")).toHaveLength(0);
+});
+
+it("sends an exact version only once and preserves the previous policy on failure", async () => {
+  const prior = { version: "0.99.0", policy: { mode: "paused" }, release: null };
+  const selection = deferred<unknown>();
+  const policy = { mode: "pinned" as const, version: "0.98.0" };
+  mocks.invoke.mockImplementation(async command => command === "codex_gui_cli_status" ? prior : selection.promise);
+  await act(async () => root.render(<Fixture />));
+  let changed!: Promise<boolean>;
+  await act(async () => {
+    changed = installer.setPolicy(policy);
+    expect(await installer.setPolicy({ mode: "automatic" })).toBe(false);
+  });
+  expect(installer.targetVersion).toBe(policy.version);
+  expect(installer.installing).toBe(true);
+  expect(calls("codex_gui_cli_set_policy")).toEqual([["codex_gui_cli_set_policy", { policy }]]);
+  await act(async () => {
+    selection.reject(new Error("client.cliVersions.busy"));
+    expect(await changed).toBe(false);
+  });
+  expect(installer).toMatchObject({ ...prior, error: "client.cliVersions.busy", installing: false });
+  mocks.invoke.mockResolvedValue({ version: policy.version, policy, release: null });
+  await act(async () => { expect(await installer.setPolicy(policy)).toBe(true); });
+  expect(installer).toMatchObject({ version: policy.version, policy, error: "", installing: false });
+  expect(calls("codex_gui_cli_install")).toHaveLength(0);
+});
+
 it("checks and silently prepares on every tab entry without reconnecting or installing", async () => {
   await act(async () => root.render(<StrictMode><Fixture /></StrictMode>));
   expect(calls("codex_gui_cli_check")).toHaveLength(1);

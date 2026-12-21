@@ -12,7 +12,7 @@ fn corrupt_installation_records_and_failed_publication_are_distinct() {
     let record = fixture.0.join("record-directory");
     fs::create_dir(&record).unwrap();
     assert!(matches!(
-        write_record(&record, &Installed { version: None }),
+        write_record(&record, &Installed::default()),
         Err(GuiError::InstallStateWrite | GuiError::InstallPermission)
     ));
 }
@@ -45,9 +45,14 @@ impl Fixture {
     }
 
     pub(in crate::codex_gui::releases) fn package(&self, version: &str) {
-        let path = self.0.join(version).join(entrypoint());
+        let directory = self.0.join(version);
+        let path = directory.join(entrypoint());
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, b"verified test package").unwrap();
+        fs::create_dir_all(directory.join("codex-path")).unwrap();
+        fs::create_dir_all(directory.join("codex-resources")).unwrap();
+        let manifest = super::super::manual::tests::manifest(version);
+        fs::write(directory.join("codex-package.json"), manifest.to_string()).unwrap();
     }
 
     pub(in crate::codex_gui::releases) fn remember(&self, version: &str) -> ReleaseInfo {
@@ -65,7 +70,17 @@ impl Fixture {
 impl Drop for Fixture {
     fn drop(&mut self) {
         assert!(self.0.starts_with(std::env::temp_dir()));
-        fs::remove_dir_all(&self.0).unwrap();
+        // Windows may briefly keep the app-server executable mapped after the child exits.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while let Err(error) = fs::remove_dir_all(&self.0) {
+            if !cfg!(windows)
+                || error.raw_os_error() != Some(32)
+                || std::time::Instant::now() >= deadline
+            {
+                panic!("failed to clean up the CLI test directory: {error}");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
     }
 }
 

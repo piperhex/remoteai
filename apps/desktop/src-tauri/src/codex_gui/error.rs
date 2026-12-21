@@ -90,6 +90,14 @@ pub(super) enum GuiError {
     Startup,
     #[error("暂时无法访问 GitHub，请检查网络后重试。")]
     Release,
+    #[error("client.cliVersions.unavailable")]
+    VersionUnavailable,
+    #[error("client.cliVersions.locked")]
+    VersionPinned,
+    #[error("client.cliVersions.busy")]
+    VersionBusy,
+    #[error("client.cliVersions.updating")]
+    UpdateInProgress,
     #[error("下载文件校验未通过，请重新下载。")]
     Integrity,
     #[error("Codex 安装意外中断，请重启应用后重试。")]

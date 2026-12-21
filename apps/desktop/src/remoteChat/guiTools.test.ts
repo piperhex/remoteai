@@ -247,6 +247,66 @@ it('returns the host cached update with status and remembers manually checked re
   expect(invoke).toHaveBeenLastCalledWith('codex_gui_cli_check');
 });
 
+it('lists host releases but rejects invalid pages, paths and ambiguous update policies', async () => {
+  const operations = new ChatOperations();
+  for (const page of [-1, 0.5, '1', 65536]) {
+    const result = await operations.execute(request(String(page), { operation: 'guiCliVersions', page }));
+    expect(result.error).toBeTruthy();
+  }
+  const invalid = [null, {}, { mode: 'latest' }, { mode: 'paused', version: '0.155.0' },
+    ...['../0.155.0', '01.2.3', '0.155.0-beta..1', '0.155.0-alpha.01', '0.155.0 ', '0.1.0-' + 'a'.repeat(80)]
+      .map(version => ({ mode: 'pinned', version }))];
+  for (const [index, policy] of invalid.entries()) {
+    const result = await operations.execute(request('invalid-' + index, { operation: 'guiCliSetPolicy', policy }));
+    expect(result.error).toBeTruthy();
+  }
+  expect(invoke).not.toHaveBeenCalled();
+  await operations.execute(request('history', { operation: 'guiCliVersions', page: 2 }));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('codex_gui_cli_versions', { page: 2 });
+});
+
+it('allows a pause during a remote task but refuses a version switch', async () => {
+  state.conversations = { other: { activeTurn: 'turn' } };
+  const operations = new ChatOperations();
+  const operation = 'guiCliSetPolicy';
+  const policy = { mode: 'paused' };
+  const call = request('pause', { operation, policy });
+  const [first, retry] = await Promise.all([operations.execute(call), operations.execute(call)]);
+  expect(first.error).toBeFalsy();
+  expect(retry).toEqual(first);
+  const pin = { mode: 'pinned', version: '0.154.0' };
+  expect((await operations.execute(request('pin', { operation, policy: pin }))).error).toContain('任务在运行');
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('codex_gui_cli_set_policy', { policy });
+  expect(guiApi.connect).not.toHaveBeenCalled();
+});
+
+it('switches to the requested older release once, survives disconnect and reuses the staged client', async () => {
+  const operations = new ChatOperations();
+  const policy = { mode: 'pinned', version: '0.154.0' };
+  const body = { operation: 'guiCliSetPolicy', policy };
+  let finish!: () => void;
+  let pinned = false;
+  vi.mocked(invoke).mockImplementation(async command => {
+    if (command === 'codex_gui_cli_set_policy') {
+      await new Promise<void>(done => { finish = done; });
+      pinned = true;
+    }
+    return pinned ? { version: policy.version, policy } : { version: '0.155.0', policy: { mode: 'automatic' } };
+  });
+  const call = request('pin-version', body);
+  const [first, retry] = await Promise.all([operations.execute(call), operations.execute(call)]);
+  expect(first.data).toMatchObject({ version: '0.155.0', targetVersion: policy.version, installing: true });
+  expect(retry).toEqual(first);
+  expect((await operations.execute(request('repeat', body))).error).toBeTruthy();
+  operations.release();
+  finish(); await flush();
+  expect(guiApi.connect).toHaveBeenCalledExactlyOnceWith({ reuseExisting: true });
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command !== 'codex_gui_cli_status'))
+    .toEqual([['codex_gui_cli_set_policy', { policy }]]);
+  const status = await new ChatOperations().execute(request('after', { operation: 'guiCliStatus' }));
+  expect(status.data).toMatchObject({ installing: false, version: policy.version, policy, error: '' });
+});
+
 it('returns an update job immediately, reports progress, and reconnects after completion', async () => {
   let finish!: () => void;
   vi.mocked(invoke).mockImplementation(async command => {

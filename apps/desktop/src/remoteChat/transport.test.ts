@@ -107,6 +107,18 @@ describe('direct preference and relay fallback', () => {
     harness.link.close();
   });
 
+  it('allows a slow CLI catalog without delaying timeouts for ordinary status reads', async () => {
+    vi.useFakeTimers();
+    const rpc = new ChatRpc({ prefix: 'desktop', event: vi.fn(), send: async () => {} });
+    const history = rpc.request('request', { operation: 'guiCliVersions', page: 1 });
+    const status = expect(rpc.request('request', { operation: 'guiCliStatus' })).rejects.toThrow();
+    await vi.advanceTimersByTimeAsync(90_000);
+    await status;
+    rpc.receive({ kind: 'response', id: 'desktop:1', data: { versions: ['0.177.0'], hasMore: true } });
+    await expect(history).resolves.toEqual({ versions: ['0.177.0'], hasMore: true });
+    rpc.close();
+  });
+
   it('keeps request ids through a path switch, resolves once, and rejects pending work on close', async () => {
     const sent: RpcMessage[] = [];
     const rpc = new ChatRpc({ prefix: 'phone', event: vi.fn(), send: async (message) => { sent.push(message); } });

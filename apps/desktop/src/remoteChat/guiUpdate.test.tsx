@@ -27,6 +27,25 @@ const calls = (operation: string) => request.mock.calls.filter(([body]) => body.
 const check = async () => { await act(async () => update.check()); };
 const openConfirmation = async () => { await act(async () => update.requestInstall()); };
 
+it('blocks mobile actions and clears an open confirmation when the computer pins a version', async () => {
+  await act(async () => root.render(<Fixture />));
+  await check(); await openConfirmation();
+  expect(update.confirmation).toBe('0.156.0');
+  request.mockResolvedValue({ ...initial, policy: { mode: 'pinned', version: initial.version } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(update.message).toBe('client.cliVersions.locked');
+  expect(update.canInstall).toBe(false);
+  expect(update.canCheck).toBe(false);
+  await act(async () => update.confirm());
+  await check();
+  expect(calls('guiCliInstall')).toHaveLength(0);
+  expect(calls('guiCliRelease')).toHaveLength(1);
+  request.mockResolvedValue({ ...initial, policy: { mode: 'paused' }, release: { version: '0.156.0', size: 100 } });
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(update.confirmation).toBeNull();
+  expect(update.canInstall).toBe(true);
+});
+
 it('requires confirmation and blocks install when offline or a task starts before confirming', async () => {
   await act(async () => root.render(<Fixture />));
   await check(); await openConfirmation();

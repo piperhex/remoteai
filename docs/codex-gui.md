@@ -331,17 +331,34 @@ the host and reconnecting loads their current state.
 
 ## Installation and storage
 
-Every entry into the local Codex GUI tab checks [official Codex Releases](https://github.com/openai/codex/releases)
-and silently downloads the latest version. Checks and downloads do not interrupt conversations; background
-failures are retried on the next visit. A verified update is activated when Remote AI next starts, even offline,
-or when the user clicks the update button. Manual updates check again for a newer release before activation.
-The newest discovered version replaces any previous pending update, including while a download is in progress;
-an incomplete newer download never falls back to activating an older pending version.
+Open the **ⓘ** version menu in the upper-right corner of Agent Hub to manage its built-in Codex CLI.
+Desktop local mode changes this computer. Desktop remote mode and desktop Web change the selected host.
+Every connected client sees that host's setting. Older hosts retain their existing manual update controls
+until Remote AI on the host is upgraded.
+
+- **暂停更新** stops automatic checks, downloads and activation. A download already in progress may finish
+  caching, but it cannot replace the installed version, even on restart. Manual checks, updates and local
+  imports remain available and keep automatic updates paused.
+- **选择历史版本** lists complete local packages first, followed by compatible stable
+  [official Codex releases](https://github.com/openai/codex/releases). Load older pages or enter an exact
+  version such as `0.175.0`. Select **固定为 0.175.0** to apply it. A downloaded package can be selected
+  offline. An uncached selection fetches the exact release for the host platform. A failed download or
+  an active task leaves the previous version and preference intact. Wait for tasks to finish before switching.
+  While pinned, manual updates and imports cannot override the version. Another explicit pin can change it.
+- **恢复自动更新** clears a pause or pin and wakes the host's updater. The host can then apply a newer
+  downloaded release once idle. On phones, the existing Codex GUI update sheet explains a host pin and
+  disables update actions until the pin is removed.
+
+Automatic updates are enabled by default. The host checks on startup and every 30 minutes after installation.
+Opening the local Agent Hub tab also checks for updates. Verified updates activate when the CLI is idle
+or when Remote AI next starts, even offline. Manual updates check again for a newer release before activation.
+The newest discovered version replaces the previous pending update. An incomplete newer download never
+causes fallback to an older candidate. Pinning a version keeps this pending record separate.
 
 The installer chooses the current platform's complete `codex-package` archive, checks its size and GitHub
 SHA-256 digest, and extracts into a staging directory before marking it ready. The first installation also
 requires clicking **下载并开始** or restarting after the download finishes. Earlier version directories are retained.
-The app's network proxy settings also apply to downloads. Remote computer updates remain manually controlled.
+The app's network proxy settings also apply to downloads.
 
 Verified packages are copied from staging into their version directory rather than moving the directory.
 On Windows, an open file handle inside staging can prevent the entire directory from being renamed even
@@ -363,9 +380,10 @@ removed after selection. No network request is needed during import. Without rel
 `codex-package.json` identifies the version and platform; import validates the package layout and gzip integrity.
 When metadata is supplied, its expected size and SHA-256 digest must also match; failed verification is never
 silently skipped. Import preserves the original downloads and rejects older or incompatible releases.
-First installation activates immediately; updates use the existing idle activation flow or wait until the
-next launch. An unfinished automatic download does not block offline import. This file picker is local to
-the desktop; when using a remote computer, perform the import in Remote AI on that computer.
+First installation activates immediately. Imported updates activate while idle. With automatic updates
+enabled they can also activate at the next launch. If an import finishes while busy and updates are paused,
+apply it manually when the task ends. An unfinished automatic download does not block offline import.
+The file picker is local to the desktop. For a remote computer, import the package on that computer.
 
 Windows VM verification (2026-10-08, source `6fe753e1`): the packaged desktop build was tested through
 the native file picker in the Hyper-V `win11` VM. The official `rust-v0.161.0` Windows x64 package
@@ -387,8 +405,8 @@ By default, the CLI and the Agent Hub data folder live under the Tauri applicati
 ```text
 dev.codex.switch/
 ├── codex-cli/
-│   ├── installed.json
-│   ├── pending.json        # Newest discovered update; activated only when its package is complete
+│   ├── installed.json      # Active version and update policy, saved together
+│   ├── pending.json        # Newest discovered update, activated only when its package is complete
 │   └── <version>/
 │       ├── bin/codex[.exe]
 │       ├── codex-resources/

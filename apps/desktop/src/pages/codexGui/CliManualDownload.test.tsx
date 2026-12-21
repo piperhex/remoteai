@@ -73,6 +73,15 @@ it("imports both selected paths, coalesces clicks and reports deferred activatio
   expect(document.body.textContent).toContain("导入成功，更新将在空闲时或下次启动时安装。");
 });
 
+it("explains manual activation for a pending import when automatic updates are paused", async () => {
+  await openDialog(); await chooseFiles();
+  mocks.invoke.mockResolvedValueOnce({ version: "0.160.0", policy: { mode: "paused" },
+    release: { version: "0.161.0", size: 100, ready: true } });
+  await click("导入并安装");
+  expect(document.body.textContent).toContain("自动更新已暂停，请在任务结束后手动更新。");
+  expect(document.body.textContent).not.toContain("下次启动");
+});
+
 it("keeps file selections after a failed import so users can replace a bad file and retry", async () => {
   await openDialog(); await chooseFiles();
   mocks.invoke.mockRejectedValueOnce("安装包与校验文件不匹配，请下载同一版本、适合当前电脑的文件。");

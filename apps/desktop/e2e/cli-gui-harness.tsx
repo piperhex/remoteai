@@ -23,6 +23,7 @@ import { RemoteGuiTools } from '../../../shared/conversation/remote/RemoteGuiToo
 import { RemoteGuiProject } from '../../../shared/conversation/remote/RemoteGuiProject';
 import { useRemoteCliInstaller } from '../../../shared/conversation/remote/useRemoteCliInstaller';
 import { getGuiController } from '../src/pages/codexGui/session';
+import { guiToolRequest } from '../src/remoteChat/guiTools';
 import { isDesktopApp } from '../src/api/backend';
 import { readDroppedFiles, subscribeFileDrop } from '../src/pages/codexGui/fileDrop';
 import { runningFixtureMetrics, runningFixtureThreads, runningFixtureSidebar } from './running-conversations-fixture';
@@ -70,6 +71,9 @@ const controller = new ChatController(events => ({ start() {
     const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
     if (method === 'connect') return (params.has('agents')
       ? { ...basicChatHandshake, runningAgentsV1: true } : basicChatHandshake) as T;
+    if (params.has('cliVersions') && body?.operation?.startsWith('guiCli')) {
+      return await guiToolRequest({ ...body }) as T;
+    }
     if (body?.operation === 'runningAgents') {
       return fetch('/__running_agents__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
     }
@@ -126,7 +130,8 @@ if (concurrent) {
 }
 controller.guiTools.projects.list = async () => [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }];
 controller.guiTools.projects.select = async ({ cwd }) => ({ cwd, label: 'Remote AI' });
-controller.guiTools.status = async () => ({ version: '0.150.0', installing: params.has('codex-progress'),
+if (!params.has('cliVersions')) controller.guiTools.status = async () => ({
+  version: '0.150.0', installing: params.has('codex-progress'),
   release: params.has('codex-progress') ? { version: '0.151.0', size: 32 * 1024 * 1024 } : undefined,
   progress: params.has('codex-progress')
     ? { downloaded: 8 * 1024 * 1024, total: 32 * 1024 * 1024, phase: 'downloading' } : null, error: '' });
@@ -169,7 +174,8 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
       {mode === 'local' ? <CodexGuiPage active={active} accountPicker={accounts} providers={[]} aggregateApis={[]}
         plugins={{ authenticated: false, onLogin() {}, notify() {}, t }} />
         : <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
-          active={active} scope={`cli-test-${mode}`} email="test@example.test" chooseDevice={() => {}} cliVersion="0.150.0"
+          active={active} scope={`cli-test-${mode}`} email="test@example.test" chooseDevice={() => {}}
+          cliVersion={params.has('cliVersions') ? installer.version : '0.150.0'}
           accountPicker={concurrent && mode === 'web' ? undefined : accounts}
           scrollableComposer={mode === 'remote'}
           nativeFileDrop={nativeFileDrop}

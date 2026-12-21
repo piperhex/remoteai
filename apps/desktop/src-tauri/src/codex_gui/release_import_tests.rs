@@ -17,7 +17,7 @@ fn package_archive(fixture: &Fixture, entries: &[(&str, &[u8])]) -> PathBuf {
     package_path
 }
 
-fn manifest(version: &str) -> serde_json::Value {
+pub(in crate::codex_gui::releases) fn manifest(version: &str) -> serde_json::Value {
     let name = asset_name().unwrap();
     serde_json::json!({
         "layoutVersion": PACKAGE_LAYOUT_VERSION, "version": version,
@@ -103,6 +103,25 @@ fn offline_import_keeps_helpers_and_activates_first_installation() {
 }
 
 #[test]
+fn import_cannot_replace_a_pinned_version() {
+    let fixture = Fixture::new();
+    fixture.package("0.160.0");
+    assert!(store::Activation::Pin
+        .commit(&fixture.0, "0.160.0")
+        .unwrap());
+    let request = package(&fixture, "0.161.0");
+    let (temporary, candidate) = prepare_import(&fixture.0, &request).unwrap();
+    let result = commit_import(
+        &fixture.0,
+        &temporary.path().join("unpacked"),
+        candidate,
+        &Mutex::new(()),
+    );
+    assert!(matches!(result, Err(GuiError::VersionPinned)));
+    assert!(!store::ready(&fixture.0, "0.161.0"));
+}
+
+#[test]
 fn an_update_is_staged_without_replacing_an_active_installation() {
     let fixture = Fixture::new();
     fixture.package("0.160.0");
@@ -122,9 +141,9 @@ fn an_update_is_staged_without_replacing_an_active_installation() {
         Some("0.160.0")
     );
     assert!(store::pending(&fixture.0).unwrap().unwrap().ready);
-    assert!(store::activate_expected(&fixture.0, "0.161.0")
-        .unwrap()
-        .is_some());
+    assert!(store::Activation::Import
+        .commit(&fixture.0, "0.161.0")
+        .unwrap());
 }
 
 #[test]

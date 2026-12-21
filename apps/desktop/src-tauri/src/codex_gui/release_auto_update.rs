@@ -1,6 +1,6 @@
 //! One application-owned worker checks and stages CLI updates, independent of GUI visibility.
-use super::super::errors;
-use super::{check, initialize, prepare, root, store, CliStatus, CliUpdateState, GuiError, Result};
+use super::super::{errors, store::Activation, UpdatePolicy};
+use super::{check, initialize, prepare, root, CliStatus, CliUpdateState, GuiError, Result};
 use crate::codex_gui::{client::Client, protocol::GuiEvent, releases::Executable, GuiState};
 use std::{sync::atomic::Ordering, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
@@ -21,7 +21,11 @@ pub(super) fn start(app: AppHandle) {
         let mut timer = tokio::time::interval(CHECK_INTERVAL);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
-            timer.tick().await;
+            let updates = app.state::<CliUpdateState>();
+            tokio::select! {
+                _ = timer.tick() => {}
+                _ = updates.resume.notified() => timer.reset(),
+            }
             if let Err(error) = cycle(&app).await {
                 eprintln!("Codex GUI automatic update deferred: {error}");
             }
@@ -29,16 +33,11 @@ pub(super) fn start(app: AppHandle) {
     });
 }
 
-async fn snapshot(app: &AppHandle) -> Result<CliStatus> {
+pub(super) async fn snapshot(app: &AppHandle) -> Result<CliStatus> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || super::status(&app))
         .await
         .map_err(|error| errors::failure("run installation worker", &error, GuiError::Install))?
-}
-
-async fn publish(app: &AppHandle) -> Result<()> {
-    crate::codex_gui::web::publish(app, "codex-gui-cli-state", snapshot(app).await?);
-    Ok(())
 }
 
 async fn cycle(app: &AppHandle) -> Result<()> {
@@ -47,14 +46,15 @@ async fn cycle(app: &AppHandle) -> Result<()> {
         return Ok(());
     };
     // First installation stays an explicit user action.
-    if snapshot(app).await?.version.is_none() {
+    let current = snapshot(app).await?;
+    if current.version.is_none() || current.policy != UpdatePolicy::Automatic {
         return Ok(());
     }
     let worker_app = app.clone();
     let checked = tauri::async_runtime::spawn_blocking(move || check(&worker_app))
         .await
         .map_err(|_| GuiError::Release)?;
-    publish(app).await?;
+    super::publish_status(app).await?;
     if checked
         .as_ref()
         .is_ok_and(|candidate| candidate.size > 0 && !candidate.ready)
@@ -75,14 +75,19 @@ async fn cycle(app: &AppHandle) -> Result<()> {
 pub(super) async fn apply_ready(app: &AppHandle) -> Result<()> {
     let current = snapshot(app).await?;
     let outcome = match eligible_version(&current) {
-        Some(version) => activate_idle(app, version).await,
+        Some(version) => activate_idle(app, version, Activation::Automatic)
+            .await
+            .map(|_| ()),
         None => Ok(()),
     };
-    publish(app).await?;
+    super::publish_status(app).await?;
     outcome
 }
 
 fn eligible_version(current: &CliStatus) -> Option<&str> {
+    if current.policy != UpdatePolicy::Automatic {
+        return None;
+    }
     let installed = current.version.as_deref()?;
     current
         .release
@@ -91,13 +96,17 @@ fn eligible_version(current: &CliStatus) -> Option<&str> {
         .map(|candidate| candidate.version.as_str())
 }
 
-async fn activate_idle(app: &AppHandle, expected: &str) -> Result<()> {
+pub(super) async fn activate_idle(
+    app: &AppHandle,
+    expected: &str,
+    action: Activation,
+) -> Result<bool> {
     let state = app.state::<GuiState>();
     let Ok(_activity) = state.activity.try_write() else {
-        return Ok(());
+        return Ok(false);
     };
     let Ok(mut current) = state.client.try_lock() else {
-        return Ok(());
+        return Ok(false);
     };
     if let Some(client) = current
         .as_ref()
@@ -105,22 +114,25 @@ async fn activate_idle(app: &AppHandle, expected: &str) -> Result<()> {
     {
         match tokio::time::timeout(IDLE_CHECK_TIMEOUT, client.ready_for_update()).await {
             Ok(Ok(true)) => {}
-            _ => return Ok(()), // Unknown or slow conversation state is never treated as idle.
+            _ => return Ok(false), // Unknown or slow conversation state is never treated as idle.
         }
     }
-    let replacement = replacement(app, current.as_ref(), expected).await?;
+    let replacement = replacement(app, current.as_ref(), expected, action).await?;
+    if current.is_some() && replacement.is_none() {
+        return Ok(false);
+    }
     if replacement
         .as_ref()
         .is_some_and(|client| !client.alive.load(Ordering::Acquire))
     {
         return Err(GuiError::Startup);
     }
-    let activated = activate_pointer(app, expected).await;
+    let activated = activate_pointer(app, expected, action).await;
     if !matches!(activated, Ok(true)) {
         if let Some(client) = replacement {
             client.stop().await;
         }
-        return activated.map(|_| ());
+        return activated;
     }
     if let Some(client) = current.take() {
         client.stop().await;
@@ -132,10 +144,10 @@ async fn activate_idle(app: &AppHandle, expected: &str) -> Result<()> {
     if current.is_some() {
         publish_connection(app);
     }
-    Ok(())
+    Ok(true)
 }
 
-async fn activate_pointer(app: &AppHandle, expected: &str) -> Result<bool> {
+async fn activate_pointer(app: &AppHandle, expected: &str, action: Activation) -> Result<bool> {
     let app = app.clone();
     let expected = expected.to_owned();
     tauri::async_runtime::spawn_blocking(move || {
@@ -143,7 +155,15 @@ async fn activate_pointer(app: &AppHandle, expected: &str) -> Result<bool> {
         let _metadata = state.metadata.lock().map_err(|error| {
             errors::failure("lock installation records", &error, GuiError::Install)
         })?;
-        store::activate_expected(&root(&app)?, &expected).map(|installed| installed.is_some())
+        let _automatic = if action == Activation::Automatic {
+            let Ok(guard) = state.selection.try_lock() else {
+                return Ok(false);
+            };
+            Some(guard)
+        } else {
+            None
+        };
+        action.commit(&root(&app)?, &expected)
     })
     .await
     .map_err(|error| errors::failure("run installation worker", &error, GuiError::Install))?
@@ -165,6 +185,7 @@ async fn replacement(
     app: &AppHandle,
     current: Option<&Arc<Client>>,
     version: &str,
+    action: Activation,
 ) -> Result<Option<Arc<Client>>> {
     let Some(current) = current else {
         return Ok(None);
@@ -173,7 +194,7 @@ async fn replacement(
     let version = version.to_owned();
     let binary = tauri::async_runtime::spawn_blocking(move || {
         let root = root(&worker_app)?;
-        if !store::activation_candidate(&root, &version)? {
+        if !action.candidate(&root, &version)? {
             return Ok(None);
         }
         Ok(Some(Executable {

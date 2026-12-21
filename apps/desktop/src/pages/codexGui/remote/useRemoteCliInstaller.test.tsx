@@ -10,8 +10,8 @@ const client = createGuiToolsClient(request);
 let installer: ReturnType<typeof useRemoteCliInstaller>;
 let host: HTMLDivElement;
 let root: ReturnType<typeof createRoot>;
-function Fixture({ active = true }: { active?: boolean }) {
-  installer = useRemoteCliInstaller(client, active); return null;
+function Fixture({ active = true, tools = client }: { active?: boolean; tools?: typeof client }) {
+  installer = useRemoteCliInstaller(tools, active); return null;
 }
 const status: RemoteCliStatus = { version: '0.155.0', installing: false, progress: null, error: '' };
 beforeEach(() => {
@@ -19,6 +19,52 @@ beforeEach(() => {
   host = document.createElement('div'); root = createRoot(host);
 });
 afterEach(async () => { await act(async () => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+it('does not send a new operation to a host missing the policy field', async () => {
+  request.mockResolvedValue(status);
+  await act(async () => root.render(<Fixture />));
+  await act(async () => { expect(await installer.setPolicy({ mode: 'paused' })).toBe(false); });
+  expect(request).toHaveBeenCalledExactlyOnceWith({ operation: 'guiCliStatus' });
+});
+
+it('discards a late policy response after switching computers', async () => {
+  let finish!: (value: RemoteCliStatus) => void;
+  const slow = new Promise<RemoteCliStatus>(resolve => { finish = resolve; });
+  const previous = { ...status, policy: { mode: 'automatic' as const } };
+  request.mockImplementation(async ({ operation }) => operation === 'guiCliSetPolicy' ? slow : previous);
+  await act(async () => root.render(<Fixture />));
+  let changed!: Promise<boolean>;
+  await act(async () => { changed = installer.setPolicy({ mode: 'paused' }); });
+  const other = { ...previous, version: '0.160.0' };
+  const tools = createGuiToolsClient(vi.fn().mockResolvedValue(other));
+  await act(async () => root.render(<Fixture tools={tools} />));
+  await act(async () => {
+    finish({ ...previous, policy: { mode: 'paused' } });
+    expect(await changed).toBe(false);
+  });
+  expect(installer).toMatchObject({ ...other, savingPolicy: false });
+});
+
+it('follows a remote pin until it is active, without requesting a latest-version update', async () => {
+  const policy = { mode: 'pinned' as const, version: '0.150.0' };
+  let current: RemoteCliStatus = { ...status, policy: { mode: 'paused' } };
+  request.mockImplementation(async ({ operation }) => {
+    if (operation === 'guiCliSetPolicy') current = { ...current, installing: true, targetVersion: policy.version };
+    if (operation === 'guiCliVersions') return { versions: [policy.version], hasMore: false };
+    return current;
+  });
+  await act(async () => root.render(<Fixture />));
+  expect((await installer.versions(0)).versions).toEqual([policy.version]);
+  await act(async () => { expect(await installer.setPolicy(policy)).toBe(true); });
+  expect(installer).toMatchObject({ installing: true, targetVersion: policy.version });
+  expect(request).toHaveBeenCalledWith({ operation: 'guiCliSetPolicy', policy });
+  current = { ...status, policy, version: policy.version, release: null };
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(installer).toMatchObject(current);
+  await act(async () => { await installer.check(); await installer.install(); });
+  expect(request.mock.calls.map(([body]) => body.operation)).not.toContain('guiCliInstall');
+  expect(request.mock.calls.map(([body]) => body.operation)).not.toContain('guiCliRelease');
+});
 
 it('does not overlap slow status reads and cancels refreshes while inactive', async () => {
   let finish!: (value: RemoteCliStatus) => void;

@@ -1,5 +1,17 @@
 import { expect, test } from "@playwright/test";
 
+test("a busy paused host keeps an imported update available for manual activation", async ({ page }) => {
+  await page.goto("/e2e/cli-import-harness.html?paused");
+  await page.getByRole("button", { name: "Codex v0.160.0" }).click();
+  await page.getByRole("button", { name: "手动下载", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "手动下载 Codex" });
+  await dialog.getByRole("button", { name: "选择文件", exact: true }).first().click();
+  await dialog.getByRole("button", { name: "导入并安装" }).click();
+  await expect(dialog.getByRole("alert")).toContainText("自动更新已暂停，请在任务结束后手动更新。");
+  await page.screenshot({ path: "../../.artifacts/agenthub-cli-versions/screens/local-light-import-paused.png",
+    animations: "disabled", caret: "initial" });
+});
+
 test("file lock failures show specific compact copy and leave import usable", async ({ page }) => {
   await page.goto("/e2e/cli-import-harness.html?first&locked");
   await page.getByRole("button", { name: "手动下载", exact: true }).click();

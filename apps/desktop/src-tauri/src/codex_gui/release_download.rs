@@ -3,6 +3,77 @@ use super::{
     download, errors, http_client, publish, AppHandle, Asset, GuiError, Path, Progress, Result,
 };
 use crate::update_peers::packages::Package;
+use reqwest::{
+    blocking::{Client, Response},
+    header::{ACCEPT_ENCODING, CONTENT_RANGE, RANGE},
+    StatusCode,
+};
+use std::io::Read;
+
+const MAX_RESUMES: u8 = 3;
+
+/// Continue an interrupted transfer only within the same verified download. The caller
+/// keeps one file and SHA-256 hasher across responses and checks the complete archive.
+pub(super) struct PackageStream<'a> {
+    client: &'a Client,
+    asset: &'a Asset,
+    response: Response,
+    resumes: u8,
+}
+
+impl<'a> PackageStream<'a> {
+    pub(super) fn open(client: &'a Client, asset: &'a Asset) -> Result<Self> {
+        Ok(Self {
+            client,
+            asset,
+            response: request(client, asset, 0)?,
+            resumes: 0,
+        })
+    }
+
+    pub(super) fn read(&mut self, offset: u64, buffer: &mut [u8]) -> Result<usize> {
+        let read = self.response.read(buffer);
+        if matches!(read, Ok(0) | Err(_))
+            && offset > 0
+            && offset < self.asset.size
+            && self.resumes < MAX_RESUMES
+        {
+            self.resumes += 1;
+            self.response = request(self.client, self.asset, offset)?;
+            return self.response.read(buffer).map_err(read_error);
+        }
+        read.map_err(read_error)
+    }
+}
+
+fn read_error(error: std::io::Error) -> GuiError {
+    errors::failure("read download response", &error, GuiError::Release)
+}
+
+fn request(client: &Client, asset: &Asset, offset: u64) -> Result<Response> {
+    let mut builder = client
+        .get(&asset.browser_download_url)
+        .header(ACCEPT_ENCODING, "identity");
+    if offset > 0 {
+        builder = builder.header(RANGE, format!("bytes={offset}-"));
+    }
+    let response = builder
+        .send()
+        .and_then(Response::error_for_status)
+        .map_err(|error| errors::failure("download package", &error, GuiError::Release))?;
+    if offset > 0 {
+        let expected = format!("bytes {offset}-{}/{}", asset.size - 1, asset.size);
+        if response.status() != StatusCode::PARTIAL_CONTENT
+            || response
+                .headers()
+                .get(CONTENT_RANGE)
+                .is_none_or(|value| value != &expected)
+        {
+            return Err(GuiError::Integrity);
+        }
+    }
+    Ok(response)
+}
 
 pub(super) struct Request<'a> {
     pub version: &'a str,
@@ -65,3 +136,7 @@ fn report(app: &AppHandle, downloaded: u64, total: u64, silent: bool) {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "release_download_tests.rs"]
+mod tests;

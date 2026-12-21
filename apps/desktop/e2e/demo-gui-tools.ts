@@ -4,9 +4,11 @@ import { terminalBelongsToProject } from '../../../shared/remote-chat/terminalPr
 import { demoGitTools } from './demo-git-tools';
 import { demoTaskReview } from './demo-task-review';
 import type { SshConnect } from '../../../shared/terminal/ssh';
+import type { CliUpdatePolicy } from '../../../shared/cli/installerState';
 import { demoGuiSettings } from './gui-settings-fixture';
 
 let version = '0.155.0';
+let policy: CliUpdatePolicy = { mode: 'automatic' };
 let completedAt = 0;
 const terminals = new Map<string, { info: TerminalInfo; output: TerminalOutput }>();
 
@@ -15,12 +17,23 @@ export function demoGuiTools(input: Record<string, unknown>) {
   if (settings) return settings.value;
   if (String(input.operation).startsWith('guiTask')) return demoTaskReview(input);
   if (String(input.operation).startsWith('guiGit')) return demoGitTools(input);
+  if (input.operation === 'guiCliVersions') {
+    return { versions: input.page === 0 ? [version, '0.154.0'] : ['0.155.0', '0.154.0', '0.153.0'], hasMore: false };
+  }
+  if (input.operation === 'guiCliSetPolicy') {
+    policy = input.policy as CliUpdatePolicy;
+    if (policy.mode === 'pinned') {
+      version = policy.version;
+      completedAt = 0;
+    }
+  }
   if (input.operation === 'guiCliRelease') return { version: '0.156.0', size: 50_000_000 };
   if (input.operation === 'guiCliInstall') completedAt = Date.now() + 1800;
-  if (input.operation === 'guiCliStatus' || input.operation === 'guiCliInstall') {
+  if (input.operation === 'guiCliStatus' || input.operation === 'guiCliInstall'
+    || input.operation === 'guiCliSetPolicy') {
     const installing = Date.now() < completedAt;
     if (completedAt && !installing) version = '0.156.0';
-    return { version, installing, error: '',
+    return { version, policy, installing, error: '',
       progress: installing ? { downloaded: 25_000_000, total: 50_000_000, phase: 'downloading' } : null };
   }
   if (input.operation === 'guiReconnect') return {};

@@ -25,7 +25,7 @@ import { DiffTextContext } from "../../../../shared/chat/diffText";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useVisibleGuiState } from './codexGui/useVisibleGuiState';
 import { LocalRunningConversations } from './codexGui/LocalRunningConversations';
-import { Alert, Button, Popover } from "antd";
+import { Alert, Button } from "antd";
 import { PanelToggleButton } from '../../../../shared/chat/PanelToggleButton';
 import { PanelBottom, PanelLeftClose, PanelLeftOpen, RefreshCw } from "lucide-react";
 import { canManageCodexConnection, hasLocalBackend, isDesktopApp } from "../api/backend";
@@ -40,8 +40,7 @@ import { Messages } from "./codexGui/Messages";
 import { ConversationRetryProvider } from "./codexGui/ConversationRetryProvider";
 import { Approvals } from "./codexGui/Approvals";
 import { AsyncQuestions } from "./codexGui/AsyncQuestions";
-import { Installer } from "../../../../shared/conversation/Installer";
-import { CliUpdateIcon } from "../../../../shared/conversation/CliUpdateIcon";
+import { CliVersionMenu, Installer } from "../../../../shared/conversation/Installer";
 import { GuiSetupAlerts } from "./codexGui/GuiSetupAlerts";
 import { useCliInstaller } from "./codexGui/useCliInstaller";
 import { DetailsWorkspace } from "../../../../shared/conversation/DetailsWorkspace";
@@ -194,12 +193,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
           {external ? <CliRuntimeTools refreshModels={controller.refreshModels} /> : <>{installer.version && <Button type="text" icon={<RefreshCw size={16} />} aria-label={uiText("client.composer.reconnectCodex")}
             disabled={Boolean(running)} loading={state.connection === "connecting"}
             onClick={() => void controller.connect()} />}
-          <Popover trigger="click" placement="bottomRight"
-            content={<Installer installer={installer} compact running={Boolean(running)} />}
-            styles={{ root: { maxWidth: 400 } }}>
-            <Button type="text" icon={<CliUpdateIcon version={installer.version} release={installer.release} />}
-              aria-label={uiText("client.composer.codexCliUpdates")} />
-          </Popover></>}
+          <CliVersionMenu installer={installer} running={Boolean(running)} /></>}
           {hasLocalBackend && view === "conversation" && <PanelToggleButton icon={<PanelBottom size={16} />}
             label={terminal.open ? uiText("client.chat.hideTerminal") : uiText("client.composer.openTerminal")}
             expanded={terminal.open} active={terminal.tabs.length > 0} onClick={terminal.toggle} />}

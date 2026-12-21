@@ -141,18 +141,13 @@ fn read_release(path: &Path) -> Result<(String, Asset)> {
 }
 
 fn expected_digest(asset: &Asset) -> Result<&str> {
-    asset
-        .digest
-        .as_deref()
-        .and_then(|digest| digest.strip_prefix("sha256:"))
-        .filter(|digest| digest.len() == 64 && digest.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .ok_or_else(|| {
-            errors::invalid(
-                "read package checksum",
-                "missing or invalid SHA-256 digest",
-                GuiError::ImportMetadata,
-            )
-        })
+    asset.sha256().ok_or_else(|| {
+        errors::invalid(
+            "read package checksum",
+            "missing or invalid SHA-256 digest",
+            GuiError::ImportMetadata,
+        )
+    })
 }
 
 fn copy_package(source: &Path, destination: &Path, asset: Option<&Asset>) -> Result<u64> {
@@ -206,7 +201,7 @@ fn copy_package(source: &Path, destination: &Path, asset: Option<&Asset>) -> Res
 }
 
 /// Read the bundled identity without executing any imported code or accessing the network.
-fn package_version(staging: &Path) -> Result<String> {
+pub(super) fn package_version(staging: &Path) -> Result<String> {
     let file = local_file(&staging.join("codex-package.json"), MAX_METADATA)
         .map_err(|_| GuiError::ImportPackage)?;
     let package: PackageManifest =
@@ -237,6 +232,9 @@ fn check_version(root: &Path, version: &str) -> Result<()> {
         errors::failure("parse imported version", &error, GuiError::ImportMetadata)
     })?;
     let status = store::status(root)?;
+    if matches!(status.policy, super::UpdatePolicy::Pinned { .. }) {
+        return Err(GuiError::VersionPinned);
+    }
     let installed = status
         .version
         .as_deref()
@@ -325,15 +323,16 @@ fn commit_import(
     store::remember(root, release)?;
     // There cannot be an active managed CLI on first installation.
     if store::installed(root)?.version.is_none() {
-        store::activate(root)?;
+        store::activate_latest(root, true)?;
     }
     Ok(())
 }
 
-fn import_package(app: &AppHandle, request: ImportRequest) -> Result<()> {
+fn import_package(app: &AppHandle, request: ImportRequest) -> Result<String> {
     updates::initialize(app);
     let root = root(app)?;
     let (temporary, release) = prepare_import(&root, &request)?;
+    let version = release.version.clone();
     let state = app.state::<CliUpdateState>();
     let outcome = {
         let _publication = state.publication.lock().map_err(|error| {
@@ -350,7 +349,7 @@ fn import_package(app: &AppHandle, request: ImportRequest) -> Result<()> {
         // Cleanup must not replace the actual installation result.
         errors::io("clean up import files", error, GuiError::InstallWrite);
     }
-    outcome
+    outcome.map(|()| version)
 }
 
 #[tauri::command]
@@ -358,18 +357,21 @@ pub(crate) async fn codex_gui_cli_import(
     app: AppHandle,
     request: ImportRequest,
 ) -> std::result::Result<CliStatus, String> {
+    let state = app.state::<CliUpdateState>();
+    let _selection = state.begin_selection().map_err(|error| error.to_string())?;
     let worker_app = app.clone();
-    tauri::async_runtime::spawn_blocking(move || import_package(&worker_app, request))
-        .await
-        .map_err(|error| {
-            errors::failure("run installation worker", &error, GuiError::Install).to_string()
-        })?
-        .map_err(|error| error.to_string())?;
-    updates::apply_import(&app)
+    let version =
+        tauri::async_runtime::spawn_blocking(move || import_package(&worker_app, request))
+            .await
+            .map_err(|error| {
+                errors::failure("run installation worker", &error, GuiError::Install).to_string()
+            })?
+            .map_err(|error| error.to_string())?;
+    updates::apply_import(&app, &version)
         .await
         .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
 #[path = "release_import_tests.rs"]
-mod tests;
+pub(super) mod tests;
