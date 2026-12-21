@@ -33,6 +33,7 @@ async function assertAccountQuota(section: Locator) {
   const account = section.locator('.quota-account');
   const quota = account.locator('.cs-quota-estimate');
   await expect(quota).toHaveText('1193.78/1613.21USD');
+  await expect(account.getByRole('button', { name: '预估额度说明' })).toBeVisible();
   const bar = account.getByRole('progressbar');
   await expect(bar).toHaveAttribute('aria-valuenow', '74');
   const barBox = (await bar.boundingBox())!;
@@ -100,6 +101,46 @@ for (const width of [1440, 1000]) {
   });
 }
 
+test.describe('quota help during a usage refresh', () => {
+  test.use({ hasTouch: true });
+  test('works with keyboard or touch and leaves the account menu closed', async ({ page }) => {
+    const mock = await mockUsage(page);
+    await page.setViewportSize({ width: 1000, height: 1200 });
+    await page.goto('/e2e/chat-quota-harness.html', { waitUntil: 'domcontentloaded' });
+    for (const name of entries) await assertAccountQuota(page.getByTestId(name));
+    const before = mock.requests.length;
+    mock.pause();
+    try {
+      await expect.poll(() => mock.requests.length, { timeout: 10_000 }).toBe(before + 4);
+      for (const name of entries) {
+        const account = page.getByTestId(name).locator('.quota-account');
+        const trigger = account.getByRole('button', { name: /quota@example.com/ });
+        const amount = account.locator('.cs-quota-estimate');
+        const help = account.getByRole('button', { name: '预估额度说明' });
+        const tip = page.getByRole('tooltip').filter({ hasText: '预估结果可能有偏差' });
+        await amount.focus();
+        await page.keyboard.press('Tab');
+        await expect(help).toBeFocused();
+        await expect(tip).toBeVisible();
+        for (const key of ['Enter', 'Space']) {
+          await page.keyboard.press('Escape');
+          await expect(tip).toBeHidden();
+          await page.keyboard.press(key);
+          await expect(tip).toBeVisible();
+          await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        }
+        await page.keyboard.press('Tab');
+        await expect(tip).toBeHidden();
+        await help.tap();
+        await expect(tip).toBeVisible();
+        await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+        await page.getByTestId(name).getByRole('heading').first().tap();
+        await expect(tip).toBeHidden();
+      }
+    } finally { mock.release(); }
+  });
+});
+
 test('quota handles unavailable values, languages, polling and unmount without changing the mobile drawer', async ({ page }) => {
   const mock = await mockUsage(page);
   await page.setViewportSize({ width: 1440, height: 1200 });
@@ -115,16 +156,23 @@ test('quota handles unavailable values, languages, polling and unmount without c
   await expect(page.getByTestId('settings').locator('.cs-quota-progress'))
     .toContainText('74% · 1,193.78USD 剩余 · 1,613.21USD 总额度');
   await page.setViewportSize({ width: 1440, height: 1200 });
-  for (const [language, label] of [['en', 'Remaining quota'], ['ru', 'Остаток лимита'], ['ja', '残りの利用枠']]) {
+  for (const [language, label, help] of [
+    ['en', 'Remaining quota', 'About quota estimates'],
+    ['ru', 'Остаток лимита', 'Об оценке лимита'],
+    ['ja', '残りの利用枠', '利用枠の推定について'],
+  ]) {
     await page.getByLabel('Language').selectOption(language);
-    for (const name of entries) await expect(page.getByTestId(name).locator('.cs-quota-estimate'))
-      .toHaveAttribute('aria-label', new RegExp(label));
+    for (const name of entries) {
+      const entry = page.getByTestId(name);
+      await expect(entry.locator('.cs-quota-estimate')).toHaveAttribute('aria-label', new RegExp(label));
+      await expect(entry.getByRole('button', { name: help })).toBeVisible();
+    }
   }
   mock.set({ ...sample, estimatedQuota: { remainingUsd: 0, capacityUsd: null } });
   for (const name of entries) await expect(page.getByTestId(name).locator('.cs-quota-estimate'))
     .toHaveText('0.00/—USD', { timeout: 10_000 });
   mock.set({ ...sample, primaryRemainingPercent: null });
-  for (const name of entries) await expect(page.getByTestId(name).locator('.cs-quota-estimate'))
+  for (const name of entries) await expect(page.getByTestId(name).locator('.cs-quota-estimate, .cs-quota-help'))
     .toHaveCount(0, { timeout: 10_000 });
   mock.pause();
   const before = mock.requests.length;

@@ -15,7 +15,7 @@ import { GuiAccountList } from "../../../../../shared/conversation/GuiAccountLis
 import { providerWebsiteOrigin } from '../../../../../shared/provider-market/providerWebsite';
 import { GuiAccountMenu } from "../../../../../shared/conversation/GuiAccountMenu";
 import type { GuiComputerNavigation } from "../../../../../shared/conversation/remote/types";
-import { ProxyAccountSummary } from "./ProxyAccountSummary";
+import { useProxyAccountSummary } from "./useProxyAccountSummary";
 import { GuiAutoSwitchSettingsDialog } from "./GuiAutoSwitchSettingsDialog";
 import styles from "../../../../../shared/conversation/ProxyAccountPicker.module.less";
 
@@ -51,7 +51,8 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
   const provider = props.providers.find(entry => selected('provider', entry.id));
   const aggregate = props.aggregateApis.find(entry => selected('aggregate', entry.id));
   const account = props.accounts.find(entry => selected('account', entry.id));
-  const thirdParty = Boolean(provider || aggregate);
+  const summary = useProxyAccountSummary({ account, provider: aggregate ? undefined : provider,
+    thirdParty: Boolean(provider || aggregate), active: props.active });
   const email = account?.email && (props.privacyMode ? maskAccountEmail(account.email) : account.email);
   const providerName = provider && antigravityDisplayName(provider.id, provider.name, props.privacyMode);
   const name = aggregate?.name || providerName || email || uiText(concurrent
@@ -113,9 +114,7 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
         <Settings size={19} />{uiText("client.app.settings")}</button>
     </>} />;
   return <><GuiAccountMenu active={props.active} open={open} name={name} trigger={trigger}
-    computers={props.computers} busy={saving} accounts={panel}
-    summary={<ProxyAccountSummary name={name} account={account} provider={aggregate ? undefined : provider}
-      thirdParty={thirdParty} active={props.active} />}
+    computers={props.computers} busy={saving} accounts={panel} summary={summary}
     onOpenChange={(next) => { setOpen(next); if (next) setError(""); }} />
     {noticeContext}
     {settingsOpen && props.active && <GuiAutoSwitchSettingsDialog textOnly={props.isTextOnlyChat?.()}

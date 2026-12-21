@@ -60,7 +60,13 @@ it('shows the entire participating pool as selected while only the assigned acco
     estimatedQuota: { remainingUsd: 43, capacityUsd: 100 }, concurrent };
   vi.mocked(invoke).mockResolvedValue(summary);
   await render();
-  expect(trigger().textContent).toContain('second@example.testproauto43%43.00/100.00USD');
+  expect(trigger().textContent).toContain('second@example.testproauto43%');
+  expect(container.querySelector('.cs-quota-estimate')?.textContent).toBe('43.00/100.00USD');
+  const help = container.querySelector<HTMLButtonElement>('button[aria-label="预估额度说明"]')!;
+  expect(trigger().contains(help)).toBe(false);
+  await click(help);
+  expect(trigger().getAttribute('aria-expanded')).toBe('false');
+  expect(document.body.textContent).toContain('已用额度不超过总额度的 10% 时，预估结果可能有偏差。');
   await click(trigger());
   expect(document.querySelectorAll('section button[aria-pressed=true]')).toHaveLength(3);
   expect(document.querySelectorAll('section button[aria-pressed=false]')).toHaveLength(0);
@@ -71,7 +77,8 @@ it('shows the entire participating pool as selected while only the assigned acco
     concurrent: { ...concurrent, selection: { kind: 'provider', id: provider.id } } });
   await act(async () => vi.advanceTimersByTimeAsync(5000));
   expect(trigger().textContent).toContain(provider.name + 'auto');
-  expect(trigger().textContent).not.toContain('USD');
+  expect(container.textContent).not.toContain('USD');
+  expect(container.querySelector('[aria-label="预估额度说明"]')).toBeNull();
 });
 
 it('lets Claude defaults switch from the account list without proxy compatibility or empty Codex quotas', async () => {
