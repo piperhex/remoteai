@@ -45,10 +45,41 @@ fn fixed_endpoints_reject_url_and_role_overrides() {
 
 fn chunk(offset: usize, total: usize, bytes: &[u8]) -> wire::Chunk {
     wire::Chunk {
+        binary: false,
         offset,
         total,
         data: STANDARD.encode(bytes),
     }
+}
+
+#[test]
+fn binary_images_require_the_attachment_role_and_a_complete_bounded_batch() {
+    let auth = json!({"type":"authenticate", "role":"lounge", "purpose":"attachments",
+        "imageStreamV1":true,"fileBulkV1":true,"fileConnectionV1":true});
+    let frame = wire::outgoing(&auth.to_string(), Endpoint::Transfers).unwrap();
+    assert_eq!(frame["fileBulkV1"], true);
+    assert_eq!(frame["binaryRelay"], true);
+    assert_eq!(frame["fileConnectionV1"], false);
+    let mut record = vec![0; 72 + 16 + 1];
+    record[..8].copy_from_slice(b"RAB1\x01\x01\x00\x48");
+    record[67] = 1;
+    record[71] = 1;
+    let mut bytes = b"CSF1\x01s".to_vec();
+    bytes.extend(record);
+    let binary = |data: &[u8]| wire::Chunk {
+        binary: true,
+        ..chunk(0, data.len(), data)
+    };
+    let mut assembly = wire::Assembly::default();
+    assert_eq!(
+        assembly.records(binary(&bytes)).unwrap(),
+        vec![bytes.clone()]
+    );
+    assert!(assembly.records(binary(b"CSB1\x01sdata")).is_err());
+    assert!(assembly.records(binary(&bytes[..bytes.len() - 1])).is_err());
+    assert!(assembly.push(binary(&bytes)).is_err());
+    assert!(assembly.push(chunk(0, 2, b"{")).unwrap().is_none());
+    assert!(assembly.records(binary(&bytes)).is_err());
 }
 
 #[test]

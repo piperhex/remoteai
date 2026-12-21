@@ -34,6 +34,8 @@ pub(super) fn endpoint_url(base: &str, endpoint: Endpoint) -> Result<String, Str
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Chunk {
+    #[serde(default)]
+    pub binary: bool,
     pub offset: usize,
     pub total: usize,
     pub data: String,
@@ -42,6 +44,7 @@ impl Chunk {
     pub(super) fn validate(&self) -> Result<(), String> {
         if self.total == 0
             || self.total > FRAME_BYTES
+            || self.binary && (self.offset != 0 || self.total > CHUNK_BYTES)
             || self.offset >= self.total
             || self.data.is_empty()
             || self.data.len() > CHUNK_BYTES.div_ceil(3) * 4
@@ -65,7 +68,7 @@ impl Assembly {
     }
     pub(super) fn push(&mut self, chunk: Chunk) -> Result<Option<String>, String> {
         chunk.validate()?;
-        if self.expired() || chunk.offset != self.bytes.len() {
+        if chunk.binary || self.expired() || chunk.offset != self.bytes.len() {
             return Err(UNAVAILABLE.into());
         }
         if self.started.is_none() {
@@ -89,9 +92,21 @@ impl Assembly {
         self.total = 0;
         Ok(Some(frame))
     }
+
+    pub(super) fn records(&self, chunk: Chunk) -> Result<Vec<Vec<u8>>, String> {
+        chunk.validate()?;
+        if !chunk.binary || self.started.is_some() {
+            return Err(UNAVAILABLE.into());
+        }
+        let bytes = STANDARD.decode(chunk.data).map_err(|_| UNAVAILABLE)?;
+        if bytes.len() != chunk.total {
+            return Err(UNAVAILABLE.into());
+        }
+        crate::remote_chat::bulk::lounge_frames(&bytes).ok_or_else(|| UNAVAILABLE.into())
+    }
 }
 
-/// Transfer sockets cannot switch to remote-control roles or negotiate a browser binary/bulk path.
+/// Only opt-in attachment sockets may negotiate a shared binary lane. No remote control or file socket.
 pub(super) fn outgoing(data: &str, endpoint: Endpoint) -> Result<Value, String> {
     let mut frame: Value = serde_json::from_str(data).map_err(|_| UNAVAILABLE)?;
     let kind = frame["type"].as_str().ok_or(UNAVAILABLE)?;
@@ -106,6 +121,10 @@ pub(super) fn outgoing(data: &str, endpoint: Endpoint) -> Result<Value, String> 
                 | "history-generations"
                 | "attachment-available"
                 | "attachment-connect"
+                | "attachment-release"
+                | "image-copy-put"
+                | "image-copy-get"
+                | "image-copy-cancel"
                 | "ping"
         ) {
             return Err(UNAVAILABLE.into());
@@ -114,8 +133,12 @@ pub(super) fn outgoing(data: &str, endpoint: Endpoint) -> Result<Value, String> 
             if frame["role"] != "lounge" {
                 return Err(UNAVAILABLE.into());
             }
-            frame["binaryRelay"] = false.into();
-            frame["fileBulkV1"] = false.into();
+            let images = frame["purpose"] == "attachments"
+                && frame["imageStreamV1"] == true
+                && frame["fileBulkV1"] == true;
+            frame["binaryRelay"] = images.into();
+            frame["fileBulkV1"] = images.into();
+            frame["fileConnectionV1"] = false.into();
             frame.as_object_mut().ok_or(UNAVAILABLE)?.remove("tcpPunch");
             frame["nativeTraversal"] = false.into();
         }

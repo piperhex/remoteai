@@ -14,9 +14,21 @@ use std::{
 use tauri::{ipc::Channel, AppHandle};
 use tungstenite::{stream::MaybeTlsStream, Error, Message, WebSocket};
 
+#[cfg(test)]
+#[path = "hosted_lounge_socket_tests.rs"]
+mod socket_tests;
+
 type Socket = WebSocket<MaybeTlsStream<TcpStream>>;
 const IDENTITY_INTERVAL: Duration = Duration::from_secs(2);
 const AUTH_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_BINARY_BYTES: usize = 5 + 128 + 20_000;
+
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Pending,
+    Text,
+    Images,
+}
 
 pub(super) struct Worker {
     pub app: AppHandle,
@@ -47,9 +59,9 @@ pub(super) fn run(worker: Worker) -> Result<(), String> {
     let mut assembly = wire::Assembly::default();
     let mut checked = Instant::now();
     let started = Instant::now();
-    let mut authenticated = false;
+    let mut mode = Mode::Pending;
     while !worker.cancelled.load(Ordering::Acquire) {
-        if assembly.expired() || !authenticated && started.elapsed() >= AUTH_TIMEOUT {
+        if assembly.expired() || mode == Mode::Pending && started.elapsed() >= AUTH_TIMEOUT {
             return Err(UNAVAILABLE.into());
         }
         if checked.elapsed() >= IDENTITY_INTERVAL {
@@ -57,12 +69,16 @@ pub(super) fn run(worker: Worker) -> Result<(), String> {
             checked = Instant::now();
         }
         if let Ok((chunk, reply)) = worker.commands.try_recv() {
-            let result = assembly.push(chunk).and_then(|data| {
-                if let Some(data) = data {
-                    send(&worker, &mut socket, &data, &mut authenticated)?;
-                }
-                Ok(())
-            });
+            let result = if chunk.binary && mode == Mode::Images {
+                send_records(&mut socket, &assembly, chunk)
+            } else {
+                assembly.push(chunk).and_then(|data| {
+                    if let Some(data) = data {
+                        send(&worker, &mut socket, &data, &mut mode)?;
+                    }
+                    Ok(())
+                })
+            };
             let failed = result.is_err();
             if reply.send(result).is_err() {
                 return Err(UNAVAILABLE.into());
@@ -71,7 +87,7 @@ pub(super) fn run(worker: Worker) -> Result<(), String> {
                 return Err(UNAVAILABLE.into());
             }
         }
-        if !read(&mut socket, &channel, &worker.stream)? {
+        if !read(&mut socket, &channel, &worker.stream, mode)? {
             break;
         }
     }
@@ -79,15 +95,23 @@ pub(super) fn run(worker: Worker) -> Result<(), String> {
     Ok(())
 }
 
-fn send(
-    worker: &Worker,
+fn send_records(
     socket: &mut Socket,
-    data: &str,
-    authenticated: &mut bool,
+    assembly: &wire::Assembly,
+    chunk: wire::Chunk,
 ) -> Result<(), String> {
+    for bytes in assembly.records(chunk)? {
+        socket
+            .write(Message::Binary(bytes.into()))
+            .map_err(|_| UNAVAILABLE)?;
+    }
+    socket.flush().map_err(|_| UNAVAILABLE.into())
+}
+
+fn send(worker: &Worker, socket: &mut Socket, data: &str, mode: &mut Mode) -> Result<(), String> {
     let mut frame = wire::outgoing(data, worker.request.endpoint)?;
     let auth = matches!(frame["type"].as_str(), Some("authenticate" | "renew-auth"));
-    if !*authenticated && frame["type"] != "authenticate" {
+    if *mode == Mode::Pending && frame["type"] != "authenticate" {
         return Err(UNAVAILABLE.into());
     }
     if auth {
@@ -102,8 +126,12 @@ fn send(
     socket
         .send(Message::Text(frame.to_string().into()))
         .map_err(|_| UNAVAILABLE)?;
-    if auth {
-        *authenticated = true;
+    if *mode == Mode::Pending {
+        *mode = if worker.request.endpoint == Endpoint::Transfers && frame["fileBulkV1"] == true {
+            Mode::Images
+        } else {
+            Mode::Text
+        };
     }
     Ok(())
 }
@@ -112,6 +140,7 @@ fn read(
     socket: &mut Socket,
     channel: &Channel<Value>,
     stream: &Weak<HostedStream>,
+    mode: Mode,
 ) -> Result<bool, String> {
     match socket.read() {
         Ok(Message::Text(text)) => {
@@ -132,7 +161,18 @@ fn read(
             Ok(true)
         }
         Ok(Message::Pong(_)) => Ok(true),
-        // The host explicitly negotiates text relay; no browser bulk socket is advertised.
+        Ok(Message::Binary(bytes)) if mode == Mode::Images && bytes.len() <= MAX_BINARY_BYTES => {
+            if !bytes.starts_with(b"CSB1") && !bytes.starts_with(b"CSF1") {
+                return Err(UNAVAILABLE.into());
+            }
+            let event = json!({ "type": "binary", "data": STANDARD.encode(bytes) });
+            stream
+                .upgrade()
+                .ok_or(UNAVAILABLE)?
+                .wait_for_capacity(event.to_string().len(), AUTH_TIMEOUT)?;
+            channel.send(event).map_err(|_| UNAVAILABLE)?;
+            Ok(true)
+        }
         Ok(_) => Err(UNAVAILABLE.into()),
         Err(Error::Io(error))
             if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) =>

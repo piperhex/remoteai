@@ -17,6 +17,7 @@ export async function setupLounge(page: Page, web = false, reset = false, savedC
   let socket: WebSocketRoute;
   let connections = 0;
   let authentications = 0;
+  let imageKey = '';
   let ticketsAvailable = true;
   let blocked = false;
   let acknowledge = true;
@@ -56,6 +57,7 @@ export async function setupLounge(page: Page, web = false, reset = false, savedC
       notifications.handle(route, frame);
       savedContacts?.handle(route, frame);
       if (frame.type === 'authenticate') {
+        imageKey = frame.imageKeyV1;
         if (typeof frame.clientVersion === 'string') reportedVersions.push(frame.clientVersion);
         route.send(JSON.stringify({ type: 'ready', profiles: true, accountLookup: true, names: names.enabled,
           avatarCache: avatarCache.enabled,
@@ -143,6 +145,7 @@ export async function setupLounge(page: Page, web = false, reset = false, savedC
     } });
   }, web);
   return {
+    imageKey: () => imageKey,
     groupReadFrames,
     reportedVersions,
     versions: (clientVersions: string[], clients?: LoungeClientInfo[]) => socket.send(JSON.stringify({

@@ -11,7 +11,7 @@ export async function rejectImageAndRetry(broker: AttachmentBroker) {
   }
 }
 
-export async function enter(page: Page, mode: string, enlarged = false) {
+export async function enter(page: Page, mode: string, enlarged = false, previews = false) {
   const mobile = mode === 'mobile';
   if (mobile) await page.setViewportSize({ width: enlarged ? 360 : 393, height: 873 });
   else if (enlarged) await page.setViewportSize({ width: 960, height: 720 });
@@ -26,7 +26,7 @@ export async function enter(page: Page, mode: string, enlarged = false) {
   await lounge.ready();
   if (enlarged) await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   lounge.frame({ type: 'ready', user: { id: 'alice', account: 'alice@example.test' }, attachments: true,
-    direct: true, receipts: true, imageReceipts: true, blocked: [] });
+    direct: true, receipts: true, imageReceipts: true, imagePreviewV1: previews, blocked: [] });
   if (mobile) {
     await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
@@ -53,7 +53,7 @@ export function incomingImage(file: LoungeAttachment) {
   return { type: 'message', id: crypto.randomUUID(), sender: { id: 'bob', account: 'bob@example.test' },
     recipient: { id: 'alice', account: 'alice@example.test' }, receipts: true, text: '', images: [],
     sentAt: new Date().toISOString(),
-    attachments: [{ ...file, grant: JSON.stringify({ id: file.id, device: file.device }) }] };
+    attachments: [{ ...file, grant: JSON.stringify({ id: file.id, device: file.device, size: file.size }) }] };
 }
 
 /** Hold the sender's second range read. The receiver still uses the actual encrypted connection and image store. */

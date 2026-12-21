@@ -81,6 +81,11 @@ pub(super) fn parse_frames(bytes: &[u8]) -> Result<(String, Vec<Vec<u8>>), ChatE
     ))
 }
 
+/// Constrain the hosted lounge bridge to the same bounded record format as desktop IPC.
+pub(crate) fn lounge_frames(bytes: &[u8]) -> Option<Vec<Vec<u8>>> {
+    parse_frames(bytes).ok().map(|(_, frames)| frames)
+}
+
 pub(super) fn session_id(bytes: &[u8]) -> Result<String, ChatError> {
     if bytes.len() <= HEADER_BYTES || &bytes[..4] != b"CSF1" {
         return Err(ChatError::InvalidFrame);

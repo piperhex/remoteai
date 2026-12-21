@@ -1,4 +1,5 @@
 import { browserAttachmentImages } from '../../../../shared/lounge/attachmentCache';
+import { browserImageThumbnail } from '../../../../shared/lounge/images';
 import { browserAttachmentSink } from '../../../../shared/lounge/browserAttachments';
 import { useMemo } from 'react';
 import { LoungeController } from '../../../../shared/lounge/controller';
@@ -20,6 +21,7 @@ export function useDesktopLounge(auth: CloudAuthState) {
   const { authenticated, baseUrl, userId, userEmail } = auth;
   const controller = useMemo(() => new LoungeController(authenticated && baseUrl && userId ? {
     sync: { ...desktopSessionCrypto, createPeer: createDesktopPeer,
+      thumbnail: browserImageThumbnail,
       createSocket: isHostedWebApp ? () => new HostedLoungeSocket({ baseUrl, userId }, 'transfers') : undefined,
       randomBytes: size => crypto.getRandomValues(new Uint8Array(size)) },
     createSocket: isHostedWebApp ? () => new HostedLoungeSocket({ baseUrl, userId }, 'messages') : undefined,

@@ -1,5 +1,20 @@
 use super::*;
 
+impl HostedStream {
+    pub(crate) fn test_stream() -> Arc<Self> {
+        Arc::new(Self::new())
+    }
+
+    pub(crate) fn test_events(&self, cursor: u64) -> Vec<Value> {
+        self.poll(cursor, Duration::ZERO)
+            .unwrap()
+            .events
+            .into_iter()
+            .map(|frame| serde_json::to_value(frame).unwrap())
+            .collect()
+    }
+}
+
 #[test]
 fn child_paths_require_parent_capability_and_close_with_the_parent() {
     let (id, token, parent) = registry::create().unwrap();

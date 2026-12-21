@@ -3,6 +3,9 @@ import { openHostedChannel, type HostedChannel } from '../../../../shared/platfo
 import { HostedLoungeSocket } from './hostedSocket';
 import { encodeBase64 } from '../remoteChat/hostedBytes';
 import { MAX_FRAME_BYTES } from '../../../../shared/lounge/types';
+import { encodeBulkRelay } from '../../../../shared/remote-chat/bulkRelayWire';
+import { BulkCipher } from '../../../../shared/remote-chat/bulkCipher';
+import { encodeRelay } from '../../../../shared/remote-chat/relayWire';
 
 vi.mock('../../../../shared/platform/hostedChannel', () => ({ openHostedChannel: vi.fn() }));
 const identity = { baseUrl: 'https://cloud.example.test', userId: 'owner' };
@@ -89,4 +92,66 @@ it('cleans up a host channel that finishes opening after the owner closes', asyn
   resolve({ result: null, close, request: async <T,>() => undefined as T });
   await vi.waitFor(() => expect(close).toHaveBeenCalled());
   expect(socket.readyState).toBe(3);
+});
+
+function policy(enabled: boolean) {
+  const frame = { type: 'chat-policy', binaryRelay: enabled, fileBulkV1: enabled };
+  const bytes = new TextEncoder().encode(JSON.stringify(frame));
+  return { type: 'chunk', offset: 0, total: bytes.length, data: encodeBase64(bytes) };
+}
+
+it('keeps hosted messages and old hosts text-only and closes malformed binary input', async () => {
+  for (const endpoint of ['messages', 'transfers'] as const) {
+    const { socket, ready, frame, request } = fixture(endpoint);
+    ready(); frame(policy(endpoint === 'messages'));
+    expect(socket.bulkAvailable).toBe(false);
+    await expect(socket.sendBulk('test', [new Uint8Array(12)])).rejects.toThrow();
+    expect(request).not.toHaveBeenCalled();
+    frame({ type: 'binary', data: 'AA==' });
+    expect(socket.readyState).toBe(3);
+  }
+});
+
+it('accepts legacy binary control traffic without enabling image records', async () => {
+  const { socket, ready, frame } = fixture('transfers');
+  ready();
+  const data = new TextEncoder().encode(JSON.stringify({ type: 'chat-policy', binaryRelay: true }));
+  frame({ type: 'chunk', offset: 0, total: data.length, data: encodeBase64(data) });
+  socket.onmessage = vi.fn();
+  const relay = JSON.stringify({ type: 'relay', sessionId: 's', payload: 'aabb' });
+  frame({ type: 'binary', data: encodeBase64(encodeRelay(relay) as Uint8Array) });
+  expect(socket.onmessage).toHaveBeenCalledWith({ data: relay });
+  expect(socket.readyState).toBe(1);
+  expect(socket.bulkAvailable).toBe(false);
+  await expect(socket.sendBulk('s', [new Uint8Array(12)])).rejects.toThrow();
+  frame({ type: 'binary', data: encodeBase64(new TextEncoder().encode('CSF1')) });
+  expect(socket.readyState).toBe(3);
+});
+
+it('routes CSB1 control frames and CSF1 image records separately and bounds IPC batch size', async () => {
+  const { socket, ready, frame, request } = fixture('transfers');
+  ready(); frame(policy(true));
+  expect(socket.bulkAvailable).toBe(true);
+  const id = crypto.randomUUID(), key = new Uint8Array(32);
+  const cipher = new BulkCipher({ sendKey: key, receiveKey: key }, { transferId: id, epoch: id });
+  const records = Array.from({ length: 16 }, (_, index) =>
+    cipher.encrypt({ requestId: id, block: 0, offset: index * 16_000 }, new Uint8Array(16_000)));
+  socket.onmessage = vi.fn();
+  socket.onbulk = vi.fn();
+  const relay = JSON.stringify({ type: 'relay', sessionId: 's', payload: 'abcd' });
+  frame({ type: 'binary', data: encodeBase64(encodeRelay(relay) as Uint8Array) });
+  frame({ type: 'binary', data: encodeBase64(encodeBulkRelay('s', records[0])) });
+  expect(socket.onmessage).toHaveBeenCalledWith({ data: relay });
+  expect(socket.onbulk).toHaveBeenCalledWith('s', records[0]);
+  await socket.sendBulk('s', records);
+  expect(request).toHaveBeenCalledTimes(2);
+  for (const [, data] of request.mock.calls) {
+    expect(data).toMatchObject({ binary: true, offset: 0 });
+    expect(data!.total).toBeLessThanOrEqual(256 * 1024);
+    expect(atob(String(data!.data)).startsWith('CSFB')).toBe(true);
+  }
+  expect(socket.bufferedAmount).toBe(0);
+  frame({ type: 'binary', data: 'AA==' });
+  expect(socket.readyState).toBe(3);
+  cipher.destroy();
 });
