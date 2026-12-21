@@ -1,10 +1,13 @@
-"""Exercise the production workbook service and compare every unrelated OOXML part."""
+"""Exercise the production package transport and compatibility cell patch service."""
+import base64
+import hashlib
 import io
 import json
 import shutil
 import subprocess
 import sys
 import tempfile
+import uuid
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -19,6 +22,96 @@ def parts(data):
     with zipfile.ZipFile(io.BytesIO(data)) as archive:
         assert archive.testzip() is None
         return {name: archive.read(name) for name in archive.namelist()}
+
+
+def package(entries):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return buffer.getvalue()
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def protected_packages(entries):
+    sheet = "xl/worksheets/sheet1.xml"
+    book = "xl/workbook.xml"
+    protected = {**entries, sheet: entries[sheet].replace(
+        b"</sheetData>", b'</sheetData><sheetProtection sheet="1"/>')}
+    yield package(protected)
+    yield package({**protected, book: entries[book].replace(b'state="visible"', b'state="veryHidden"', 1)})
+    yield package({**entries, book: entries[book].replace(
+        b"<workbookProtection />", b'<workbookProtection lockStructure="1" />')})
+
+
+def exercise_package(path, request, original):
+    limit = 256 * 1024
+
+    def upload(content, revision, start=0, token=None, **changes):
+        block = content[start:start+limit]
+        chunk = dict(token=token or str(uuid.uuid4()), offset=start, size=len(content), workbook=True,
+                     data=base64.b64encode(block).decode(), finish=start + len(block) == len(content))
+        chunk.update(changes)
+        return request("projectFileWrite", revision=revision, upload=chunk)
+
+    def read():
+        return request("projectFileRead", workbookPackage=True)["data"]
+
+    initial = read()
+    assert initial["workbookPackage"] and not initial["readOnly"] and "sheets" not in initial
+    assert base64.b64decode(initial["data"]) == original
+    revision = digest(original)
+    assert initial["revision"] == revision
+    entries = parts(original)
+    sheet = "xl/worksheets/sheet1.xml"
+    entries[sheet] = entries[sheet].replace(b"<v>186</v>", b"<v>207</v>")
+    updated = package(entries)
+    # Even opaque parts must pass CRC validation before replacement.
+    corrupt = package({**entries, "xl/media/image.png": b"original_media"}).replace(
+        b"original_media", b"modified_media")
+    for invalid in (b"not an xlsx", updated[:-12], package({"xl/workbook.xml": b"bad"}),
+                    corrupt, *protected_packages(entries), package({**entries, "xl/vbaProject.bin": b"bogus"}),
+                    package({**entries, "../outside": b"not a part"})):
+        assert "error" in upload(invalid, revision)
+        assert path.read_bytes() == original
+    assert "error" in upload(updated, revision, workbook=False)
+    assert "error" in upload(updated, revision, size=32 * 1024 * 1024 + 1)
+    assert "error" in upload(updated, revision, finish=False, offset=1)
+    for protected in protected_packages(entries):
+        path.write_bytes(protected)
+        assert read()["readOnly"]
+        assert "error" in upload(updated, digest(protected))
+        assert path.read_bytes() == protected
+
+    # The legacy sparse cell response cannot represent this many cells, even with a small ZIP.
+    rows = (f'<row r="{i}"><c r="A{i}"><v>{i}</v></c></row>' for i in range(10, 10_010))
+    large = package({**entries, sheet: entries[sheet].replace(
+        b"</sheetData>", "".join(rows).encode() + b"</sheetData>")})
+    assert limit < len(large) <= 2 * limit
+    path.write_bytes(original)
+    for action in ("cancel", "conflict", "save"):
+        token = str(uuid.uuid4())
+        assert upload(large, revision, token=token)["data"]["received"] == limit
+        assert path.read_bytes() == original
+        if action == "cancel":
+            assert "data" in upload(large, revision, token=token, data="", cancel=True)
+            assert path.read_bytes() == original
+        elif action == "conflict":
+            path.write_bytes(updated)
+            assert "error" in upload(large, revision, limit, token)
+            assert path.read_bytes() == updated
+            path.write_bytes(original)
+        else:
+            ack = upload(large, revision, limit, token)["data"]
+            assert ack["revision"] == digest(large) and "data" not in ack
+            assert path.read_bytes() == large
+            start = base64.b64decode(read()["data"])
+            last = request("projectFileRead", chunk=dict(offset=limit, length=len(large)-limit))
+            assert start + base64.b64decode(last["data"]["data"]) == large
+    path.write_bytes(original)
 
 
 def exercise(folder):
@@ -41,6 +134,7 @@ def exercise(folder):
 
     try:
         assert request("projectFileRead", workbook=False)["data"]["kind"] == "binary"
+        exercise_package(path, request, initial)
         doc = request("projectFileRead")["data"]
         revision = doc["revision"]
         assert doc["kind"] == "workbook" and len(doc["sheets"]) == 2
@@ -87,4 +181,4 @@ def exercise(folder):
 if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as directory:
         exercise(Path(directory))
-    print("PASS: workbook patches, untouched ZIP parts, conflicts, protected cells, sparse inserts and literal text")
+    print("PASS: XLSX transport, atomic save, conflicts, protection, legacy cell patches and unchanged ZIP parts")

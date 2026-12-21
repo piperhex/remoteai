@@ -68,6 +68,8 @@ pub(crate) struct ReadRequest {
     target: Target,
     #[serde(default)]
     workbook: bool,
+    #[serde(default, rename = "workbookPackage")]
+    workbook_package: bool,
 }
 
 pub(super) async fn read(request: ReadRequest) -> Result<GuiResponse> {
@@ -78,7 +80,7 @@ pub(super) async fn read(request: ReadRequest) -> Result<GuiResponse> {
             && target.chunk.is_none()
             && !target.window.as_ref().is_some_and(|window| window.cancel)
         {
-            return workbook::read(&target);
+            return workbook::read(&target, request.workbook_package);
         }
         if target.window.is_some() {
             return windows::read(target);
@@ -110,6 +112,15 @@ pub(super) async fn write(request: WriteRequest) -> Result<GuiResponse> {
             WriteRequest::Workbook(patch) => return workbook::save(patch),
             WriteRequest::Text(request) => request,
         };
+        if request.upload.as_ref().is_some_and(|chunk| chunk.workbook) {
+            if request.text.is_some()
+                || request.target.window.is_some()
+                || request.target.chunk.is_some()
+            {
+                return Err(GuiError::InvalidRequest);
+            }
+            return transfer::write(request);
+        }
         if workbook::is_xlsx(Path::new(&request.target.path)) {
             return Err(GuiError::ProjectFileWrite);
         }

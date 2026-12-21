@@ -1,4 +1,4 @@
-//! Only worksheet edits cross the connection. Stage and inspect the complete package before replacing the source.
+//! Full workbook transfers and legacy cell patches share the same guarded commit path.
 use super::{
     execution_path, locks, resolve, stream, GuiError, GuiResponse, Result, Target, INLINE_BYTES,
 };
@@ -15,8 +15,10 @@ use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
 mod cells;
 mod package;
 mod sheet;
+mod transfer;
+pub(super) use transfer::{validate_original, validate_saved};
 
-const MAX_FILE: u64 = 32 * 1024 * 1024;
+pub(super) const MAX_FILE: u64 = 32 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 64 * 1024 * 1024;
 const MAX_PART: u64 = 8 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2048;
@@ -124,7 +126,7 @@ fn document(path: &Path, bytes: &[u8], book: &Book, readonly: bool) -> Result<Gu
     Ok(GuiResponse { data })
 }
 
-pub(super) fn read(target: &Target) -> Result<GuiResponse> {
+pub(super) fn read(target: &Target, full: bool) -> Result<GuiResponse> {
     let path = resolve(target)?;
     let _guard = locks::acquire(&path, false)?;
     if !is_xlsx(&path) || resolve(target)? != path {
@@ -132,9 +134,14 @@ pub(super) fn read(target: &Target) -> Result<GuiResponse> {
     }
     let metadata = fs::metadata(&path).map_err(|_| GuiError::FileRead)?;
     let bytes = file_bytes(&path)?;
-    let book = package::load(&mut open(&bytes)?)?;
+    let reply = if full {
+        transfer::read(&path, &bytes, metadata.permissions().readonly())?
+    } else {
+        let book = package::load(&mut open(&bytes)?)?;
+        document(&path, &bytes, &book, metadata.permissions().readonly())?
+    };
     stream::unchanged(&path, &metadata)?;
-    document(&path, &bytes, &book, metadata.permissions().readonly())
+    Ok(reply)
 }
 
 fn rewrite(archive: &mut Archive<'_>, parts: &Parts, file: &mut fs::File) -> Result<()> {

@@ -143,7 +143,65 @@ fn inspect_package(archive: &mut Archive<'_>) -> Result<bool> {
         }))
 }
 
-pub(super) fn load(archive: &mut Archive<'_>) -> Result<Book> {
+/// Whole-file saves must respect protection even on sheets outside the visible tab strip.
+fn protected_sheet(archive: &mut Archive<'_>, path: &str) -> Result<bool> {
+    let source = part(archive, path)?;
+    let doc = xml(&source)?;
+    let root = doc.root_element();
+    if !named(root, "worksheet") || !root.children().any(|n| named(n, "sheetData")) {
+        return Err(GuiError::FileRead);
+    }
+    Ok(root.descendants().any(|n| named(n, "sheetProtection")))
+}
+
+fn worksheets(
+    archive: &mut Archive<'_>,
+    list: Node<'_, '_>,
+    relations: &BTreeMap<String, Link>,
+    full: bool,
+) -> Result<(Vec<Sheet>, bool)> {
+    let mut read_only = false;
+    let mut sheets = Vec::new();
+    let mut used = HashSet::new();
+    for item in list.children().filter(|n| named(*n, "sheet")) {
+        let hidden = item.attribute("state").is_some_and(|s| s != "visible");
+        if hidden && !full {
+            continue;
+        }
+        let link = item
+            .attribute((REL, "id"))
+            .and_then(|id| relations.get(id))
+            .ok_or(GuiError::FileRead)?;
+        if link.kind == "chartsheet" {
+            continue;
+        }
+        if link.kind != "worksheet" || !used.insert(&link.path) {
+            return Err(GuiError::FileRead);
+        }
+        let name = item.attribute("name").ok_or(GuiError::FileRead)?.to_owned();
+        if used.len() > 128 {
+            return Err(GuiError::FileTooLarge);
+        }
+        if full {
+            read_only |= protected_sheet(archive, &link.path)?;
+        }
+        if !hidden {
+            sheets.push(Sheet {
+                name,
+                part: link.path.clone(),
+                read_only: false,
+                locked: Vec::new(),
+                cells: BTreeMap::new(),
+            });
+        }
+    }
+    if sheets.is_empty() {
+        return Err(GuiError::FileRead);
+    }
+    Ok((sheets, read_only))
+}
+
+fn catalog(archive: &mut Archive<'_>, full: bool) -> Result<Book> {
     let mut read_only = inspect_package(archive)?;
     let source = part(archive, BOOK)?;
     let doc = xml(&source)?;
@@ -162,57 +220,50 @@ pub(super) fn load(archive: &mut Archive<'_>) -> Result<Book> {
         .values()
         .find(|r| r.kind == "sharedStrings")
         .map(|r| r.path.clone());
-    let strings = strings_part
-        .as_ref()
-        .map(|p| part(archive, p).and_then(|s| cells::strings(&s)))
-        .transpose()?
-        .unwrap_or_default();
     let list = root
         .children()
         .find(|n| named(*n, "sheets"))
         .ok_or(GuiError::FileRead)?;
-    let mut sheets = Vec::new();
-    let mut used = HashSet::new();
-    let mut remaining = INLINE_BYTES;
-    for item in list.children().filter(|n| named(*n, "sheet")) {
-        if item.attribute("state").is_some_and(|s| s != "visible") {
-            continue;
-        }
-        let link = item
-            .attribute((REL, "id"))
-            .and_then(|id| relations.get(id))
-            .ok_or(GuiError::FileRead)?;
-        if link.kind == "chartsheet" {
-            continue;
-        }
-        if link.kind != "worksheet" || !used.insert(&link.path) {
-            return Err(GuiError::FileRead);
-        }
-        let name = item.attribute("name").ok_or(GuiError::FileRead)?.to_owned();
-        if sheets.len() >= 128 {
-            return Err(GuiError::FileTooLarge);
-        }
-        sheets.push(sheet::read(
-            &part(archive, &link.path)?,
-            Sheet {
-                name,
-                part: link.path.clone(),
-                read_only: false,
-                locked: Vec::new(),
-                cells: BTreeMap::new(),
-            },
-            &strings,
-            &mut remaining,
-        )?);
-    }
-    if sheets.is_empty() {
-        return Err(GuiError::FileRead);
-    }
+    let (sheets, protected) = worksheets(archive, list, &relations, full)?;
     Ok(Book {
         sheets,
         strings_part,
-        read_only,
+        read_only: read_only || protected,
     })
+}
+
+pub(super) fn inspect(archive: &mut Archive<'_>) -> Result<bool> {
+    let book = catalog(archive, true)?;
+    if let Some(path) = book.strings_part {
+        if !named(xml(&part(archive, &path)?)?.root_element(), "sst") {
+            return Err(GuiError::FileRead);
+        }
+    }
+    Ok(book.read_only)
+}
+
+pub(super) fn load(archive: &mut Archive<'_>) -> Result<Book> {
+    let mut book = catalog(archive, false)?;
+    let strings = book
+        .strings_part
+        .as_ref()
+        .map(|p| part(archive, p).and_then(|s| cells::strings(&s)))
+        .transpose()?
+        .unwrap_or_default();
+    let mut remaining = INLINE_BYTES;
+    book.sheets = book
+        .sheets
+        .into_iter()
+        .map(|sheet| {
+            sheet::read(
+                &part(archive, &sheet.part)?,
+                sheet,
+                &strings,
+                &mut remaining,
+            )
+        })
+        .collect::<Result<_>>()?;
+    Ok(book)
 }
 
 pub(super) fn changes(archive: &mut Archive<'_>, book: &Book, edits: &[Edit]) -> Result<Parts> {

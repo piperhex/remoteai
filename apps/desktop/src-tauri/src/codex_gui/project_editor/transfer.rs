@@ -27,6 +27,8 @@ pub(super) struct UploadChunk {
     finish: bool,
     #[serde(default)]
     cancel: bool,
+    #[serde(default)]
+    pub(super) workbook: bool,
 }
 
 struct Slot {
@@ -69,12 +71,16 @@ pub(super) fn read_chunk(path: &Path, range: &ReadRange) -> Result<GuiResponse> 
 }
 
 fn create(request: &Save, path: PathBuf, chunk: &UploadChunk) -> Result<Upload> {
-    let current = snapshot(&path)?;
-    if current.read_only || current.kind != "text" {
-        return Err(GuiError::ProjectFileWrite);
-    }
-    if current.revision != request.revision {
-        return Err(GuiError::ProjectFileConflict);
+    if chunk.workbook {
+        workbook::validate_original(&path, &request.revision)?;
+    } else {
+        let current = snapshot(&path)?;
+        if current.read_only || current.kind != "text" {
+            return Err(GuiError::ProjectFileWrite);
+        }
+        if current.revision != request.revision {
+            return Err(GuiError::ProjectFileConflict);
+        }
     }
     let staged = replacement::stage(&path)?;
     Ok(Upload {
@@ -120,12 +126,16 @@ fn finish(upload: Upload) -> Result<GuiResponse> {
     if upload.received != upload.size {
         return Err(GuiError::InvalidRequest);
     }
-    let mut document = snapshot(upload.staged.path())?;
-    if document.kind != "text" {
-        return Err(GuiError::ProjectFileWrite);
-    }
-    document.path = execution_path(&upload.path);
-    let reply = response(document)?;
+    let reply = if workbook::is_xlsx(&upload.path) {
+        workbook::validate_saved(&upload.path, upload.staged.path())?
+    } else {
+        let mut document = snapshot(upload.staged.path())?;
+        if document.kind != "text" {
+            return Err(GuiError::ProjectFileWrite);
+        }
+        document.path = execution_path(&upload.path);
+        response(document)?
+    };
     replacement::Original::new(&upload.target, &upload.path, &upload.revision)
         .replace(upload.staged)?;
     Ok(reply)
@@ -209,6 +219,14 @@ pub(super) fn write(request: Save) -> Result<GuiResponse> {
         return Err(GuiError::InvalidRequest);
     }
     let path = resolve(&request.target)?;
+    // Bind the format to the canonical target on every packet, including retries and cancellation.
+    if chunk.workbook != workbook::is_xlsx(&path)
+        || chunk.workbook
+            && (!workbook::is_xlsx(Path::new(&request.target.path))
+                || !(4..=workbook::MAX_FILE).contains(&chunk.size))
+    {
+        return Err(GuiError::ProjectFileWrite);
+    }
     let _guard = locks::acquire(&path, false)?;
     if resolve(&request.target)? != path {
         return Err(GuiError::ProjectFileConflict);

@@ -191,13 +191,13 @@ fn workbook_save_preserves_metadata_and_formula() {
         .unwrap();
     fs::write(&path, fs::read(fixture).unwrap()).unwrap();
     let before = mark(&path, 0o640);
-    let document = workbook::read(&target(&path)).unwrap().data;
+    let document = workbook::read(&target(&path), false).unwrap().data;
     let patch = serde_json::from_value(json!({
         "cwd":execution_path(root.path()), "path":execution_path(&path), "revision":document["revision"],
         "edits":[{"sheet":0, "address":"B2", "kind":"number", "value":"264"}]
     })).unwrap();
     workbook::save(patch).unwrap();
-    let saved = workbook::read(&target(&path)).unwrap().data;
+    let saved = workbook::read(&target(&path), false).unwrap().data;
     let cells = &saved["sheets"][0]["cells"];
     assert_eq!(cells["B2"]["value"], "264");
     assert!(cells["D2"]["formula"].is_string());
