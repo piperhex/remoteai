@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { SpreadsheetEditor, type XlsxEditorElement, type FileCommandDetail } from '@christophervr/xlsx-react-viewer';
 import type { FileSidebarState } from '../../../shared/library/FileSidebarButton';
-import type { EditorPreferences, WorkbookAction } from '../../../shared/workbooks/protocol';
+import type { EditorPreferences, WorkbookAction, WorkbookInput } from '../../../shared/workbooks/protocol';
 import { WorkbookSession } from './session';
 import { connect, send, type FrameCommand } from './channel';
 import { applyChrome, fitRibbon } from './frame';
@@ -16,6 +16,7 @@ const customization = {
   capabilities: { share: false, print: false, settings: false },
   ribbon: { hiddenTabs: ['help'] as const },
 };
+const previewOptions = { ...customization, capabilities: { ...customization.capabilities, edit: false } };
 const actions: Partial<Record<FileCommandDetail['command'], WorkbookAction>> = {
   new: 'create', open: 'import', close: 'back', save: 'save', saveAs: 'export', export: 'export',
 };
@@ -25,6 +26,7 @@ function Editor() {
   const [sidebar, setSidebar] = useState<FileSidebarState>();
   const [settings, configure] = useState<EditorPreferences>();
   const [name, rename] = useState('');
+  const [preview, setPreview] = useState<WorkbookInput['preview']>();
   const [menu, showMenu] = useState<false | 'file' | 'more'>(false);
   const [loading, setLoading] = useState(true);
   const session = useRef<WorkbookSession>();
@@ -43,6 +45,7 @@ function Editor() {
         session.current?.destroy();
         session.current = undefined;
         editor!.workbook = null;
+        setPreview(undefined);
         rename('');
         setLoading(true);
         showMenu(false);
@@ -57,11 +60,12 @@ function Editor() {
       session.current?.destroy();
       const current = new WorkbookSession(editor!, message.key, send);
       session.current = current;
+      setPreview(message.preview);
       rename(message.name);
       void current.open(message).then(() => {
         if (session.current !== current) return;
         setLoading(false);
-        requestAnimationFrame(() => editor?.focusGrid());
+        if (!message.preview) requestAnimationFrame(() => editor?.focusGrid());
       }).catch(() => send({ type: 'failed', key: message.key, reason: 'importFailed' }));
     }
     const disconnect = connect(receive);
@@ -74,15 +78,21 @@ function Editor() {
 
   useLayoutEffect(() => {
     if (editor && settings) fitRibbon(editor, settings.mobile);
-  }, [editor, settings?.mobile]);
+  }, [editor, settings?.mobile, preview]);
+
+  useLayoutEffect(() => {
+    editor?.toggleAttribute('preview', !!preview);
+  }, [editor, preview]);
 
   return <>
-    {editor && settings && <Title {...{ editor, settings, menu, showMenu, run, name, sidebar }} />}
+    {editor && settings && <Title {...{ editor, settings, menu, showMenu, run, name, sidebar, preview }} />}
     <main className={loading ? 'opening' : ''}>
       <SpreadsheetEditor className="book" onReady={setEditor} locale={settings?.locale}
         theme={settings?.dark ? 'dark' : 'light'} themeColors={settings?.dark ? dark : light}
-        googleFonts={false} customization={customization} onFileCommand={event => {
+        googleFonts={false} readOnly={!!preview} customization={preview ? previewOptions : customization}
+        onFileCommand={event => {
           event.preventDefault();
+          if (preview) return;
           const action = actions[event.detail.command];
           if (action) run(action);
         }} />
