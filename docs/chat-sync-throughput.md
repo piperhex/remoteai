@@ -3,13 +3,12 @@
 ## Scope
 
 Desktop chat session key agreement, HKDF, ChaCha20-Poly1305, compression and replay checks run
-in Rust. The TCP fallback's handshake proofs, per-socket keys, directional nonces and outer
-encryption also run in Rust. Native failures do not trigger a JavaScript crypto fallback.
-Browser clients retain the compatible shared implementation; Android retains its native packet
-codec. This change does not migrate unrelated features such as port-forwarding stream encryption.
-On a selected native RTC path, chat batches are encrypted and submitted directly in Rust; ciphertext
-does not return to JavaScript before sending. Nested multipath envelopes retain their original wire
-format. Relay and TCP paths retain native crypto with the existing compatible frontend adapters.
+in Rust. A native failure ends the operation without switching to JavaScript crypto.
+Browser clients use the compatible shared implementation. Android uses its native packet codec.
+Port-forwarding streams keep their own encryption.
+On a selected native RTC path, Rust encrypts and sends chat batches directly. Nested multipath
+envelopes retain their original wire format. EasyTier and relay connections use the same session
+crypto through the existing frontend adapters.
 
 Conversation archive transfers between capable desktop peers use a negotiated, ordered
 `remote-ai-sync-v1` DataChannel (ID 43). Rust reads the authorized bundle, encrypts binary records,
@@ -19,7 +18,7 @@ desktop can also decrypt and re-encrypt a bounded stream between two remote comp
 RPC still handles authorization, startup, progress and cancellation.
 
 Both bundle endpoints must advertise binary version 1 and expose an open native channel.
-Old peers, Web/mobile coordinators, TCP-only connections and relay transfers retain compatible
+Old peers, Web/mobile coordinators, EasyTier-only connections and relay transfers retain compatible
 RPC transfer behavior. Relay quotas are unchanged. Local-to-local moves retain the existing path.
 Desktop local and remote synchronization entry points inject the same transport adapter.
 
@@ -132,15 +131,14 @@ as a material limit. The selected 512/384 KiB chat window improved the two alter
 from 7.87 to 11.76 MiB/s and 7.17 to 11.35 MiB/s, while preserving the existing encrypted wire format.
 That report includes rejected window/batch experiments and separate sender/receiver timing definitions.
 
-Validation includes native wire vectors, tamper/replay rejection, per-socket TCP keys, ownership,
+Validation includes native wire vectors, tamper/replay rejection, session ownership,
 late cancellation, IPC batch coalescing, selected-path wrapper depth, real Rust RTC transfer and
 bridge/resume/file hash tests. Desktop local and remote synchronization browser fixtures pass.
 Desktop and Web production builds, Native type checks/tests, shared boundaries, localization
 ownership and Rust Clippy are checked. No UI behavior or typography was changed.
 
-The historical `hot-chat.pw.ts` browser suite cannot start because it still imports the removed
-NestJS `apps/admin/dist/modules/devices/chat/chat-sessions.js`. It is not counted as passing:
-current protocol unit tests and isolated native interoperability runs provide the transport evidence.
+The November comparison excluded `hot-chat.pw.ts` because its fixture depended on the retired
+NestJS backend. The current suite covers real WebRTC transfers, relay fallback and recovery.
 The fixture measurements do not prove a full account-authenticated installed-app workflow or a
 completed production release. Web/mobile retain their existing compatible transports; only capable
 desktop peers use the new binary archive path.
@@ -156,13 +154,13 @@ npx vite --config scripts/vite.native-rtc.config.ts --host 127.0.0.1
 Build and run from the repository root. Use the actual executable path printed by Cargo:
 
 ```powershell
-cargo test --release --no-default-features --manifest-path apps/desktop/src-tauri/Cargo.toml --lib --no-run
+cargo test --release --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests --no-run
 node apps/desktop/scripts/benchmark-chat-sync.mjs <test-executable> .codex-tmp/chat-sync-final.json 32 3
 ```
 
-The comparison also validates the Rust TCP codec against an unmodified JS peer in both roles,
-including fragmented frame headers and bidirectional Unicode messages. A separate 1 MiB check
-exercises two nested multipath envelopes over real Rust RTC before the timed comparisons.
+Before timing the transfers, the fixture verifies a 1 MiB transfer with two nested multipath
+envelopes over real Rust WebRTC. Each timed mode verifies the received archive. The binary mode
+also checks that the archive payload never passes through RPC.
 
 Build the isolated Android instrumentation APKs from `apps/native/android`, then install both
 `app-debug.apk` and `app-debug-androidTest.apk` from `app/build-download-throughput/outputs/apk/`:

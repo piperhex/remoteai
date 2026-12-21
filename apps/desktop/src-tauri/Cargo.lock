@@ -1768,7 +1768,6 @@ dependencies = [
  "futures-util",
  "hex",
  "hkdf 0.12.4",
- "hmac 0.12.1",
  "html5ever",
  "image",
  "json5",

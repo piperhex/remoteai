@@ -42,12 +42,12 @@ fn hosted_rtc_only_handshake_does_not_negotiate_multipath_envelopes() {
     // Native clients keep their established capabilities; renderer JSON cannot choose this mode.
     assert!(!request.rtc_only);
     let native = authentication_message(&request, &config, true);
-    assert_eq!(native["tcpPunch"], true);
+    assert!(native.get("tcpPunch").is_none());
     assert_eq!(native["nativeTraversal"], true);
 
     request.rtc_only = true;
     let hosted = authentication_message(&request, &config, true);
-    assert_eq!(hosted["tcpPunch"], false);
+    assert!(hosted.get("tcpPunch").is_none());
     assert_eq!(hosted["nativeTraversal"], false);
     for field in [
         "transportVersion",

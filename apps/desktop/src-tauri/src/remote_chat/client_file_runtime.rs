@@ -41,8 +41,8 @@ fn connect_file(
         file_only: true,
         auth_renewal: super::super::auth_renewal::AuthRenewal::default(),
         socket,
-        tcp: super::super::tcp::ClientSession::new(
-            life.tcp_authority.clone(),
+        traversal: super::super::grants::ClientSession::new(
+            life.traversal_authority.clone(),
             request.client_id.clone(),
         ),
         binary_relay: false,

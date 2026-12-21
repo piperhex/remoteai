@@ -52,11 +52,13 @@ async fn serve_tcp(listener: &TcpListener, mapped: &str) {
 async fn excluded_hosts_do_not_suppress_tcp_udp_or_additional_exits() {
     let first = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let second = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tcp = TcpListener::bind(first.local_addr().unwrap())
+        .await
+        .unwrap();
     let servers = Servers::parse(&json!({
         "iceServers":[{"urls":[format!("stun:{}",first.local_addr().unwrap()),
             format!("stun:{}",second.local_addr().unwrap()),format!("stun:{}",first.local_addr().unwrap())]}],
-        "tcpPunch":{"servers":[{"host":"127.0.0.1","port":tcp.local_addr().unwrap().port()}]}
+        "nativeTraversal":{"stunServers":[tcp.local_addr().unwrap().to_string()]}
     }));
     let settings = serde_json::from_value(json!({"addresses":{
         "127.0.0.1":{"excluded":true}, "203.0.113.8":{"excluded":true}
@@ -126,7 +128,7 @@ async fn actual_ipv6_binding_and_missing_interface_inventory() {
 async fn global_filters_and_disabled_paths_do_not_probe_unselected_targets() {
     let servers = Servers::parse(&json!({
         "iceServers":[{"urls":["stun:[::1]:3478","stun:127.0.0.1:3478","turn:relay.example:3478"]}],
-        "tcpPunch":{"servers":[{"host":"127.0.0.1","port":3478}]},
+        "tcpPunch":{"servers":[{"host":"127.0.0.1","port":9999}]},
         "nativeTraversal":{"stunServers":["127.0.0.1:3478","[::1]:3478"]}
     }));
     let plan = |settings| {
@@ -136,14 +138,17 @@ async fn global_filters_and_disabled_paths_do_not_probe_unselected_targets() {
             std::iter::empty(),
         )
     };
-    let disabled = plan(json!({"nativeTcp":false,"webRtc":false,"easyTier":false}));
+    let disabled = plan(json!({"webRtc":false,"easyTier":false}));
     assert_eq!(disabled.run().await.status, Status::Disabled);
+    let rtc_only = plan(json!({"protocol":"tcp","easyTier":false}));
+    assert!(rtc_only.targets.is_empty());
+    assert_eq!(rtc_only.run().await.status, Status::Disabled);
     let tcp = plan(json!({"protocol":"tcp","family":"ipv4"}));
     assert_eq!(
         tcp.resolve().await,
         BTreeSet::from([("127.0.0.1:3478".parse().unwrap(), Protocol::Tcp)])
     );
-    let udp = plan(json!({"nativeTcp":false,"easyTier":false,"family":"ipv6"}));
+    let udp = plan(json!({"easyTier":false,"family":"ipv6"}));
     assert_eq!(
         udp.resolve().await,
         BTreeSet::from([("[::1]:3478".parse().unwrap(), Protocol::Udp)])
@@ -155,12 +160,12 @@ async fn global_filters_and_disabled_paths_do_not_probe_unselected_targets() {
 async fn invalid_replies_and_stalled_endpoints_preserve_other_results() {
     let bad = UdpSocket::bind("127.0.0.1:0").await.unwrap();
     let good = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let tcp = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let tcp = TcpListener::bind(good.local_addr().unwrap()).await.unwrap();
     let settings = Settings::default();
     let servers = Servers::parse(&json!({
         "iceServers":[{"urls":[format!("stun:{}",bad.local_addr().unwrap()),
             format!("stun:{}",good.local_addr().unwrap())]}],
-        "tcpPunch":{"servers":[{"host":"127.0.0.1","port":tcp.local_addr().unwrap().port()}]}
+        "nativeTraversal":{"stunServers":[tcp.local_addr().unwrap().to_string()]}
     }));
     let plan = Plan::new(settings, servers, std::iter::empty());
     let invalid = async {

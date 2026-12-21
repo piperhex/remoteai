@@ -98,10 +98,7 @@ impl Outgoing {
                 Err(ChatError::InvalidFrame)
             }
             Self::Signal { payload, .. }
-                if !matches!(
-                    payload["kind"].as_str(),
-                    Some("key" | "sdp" | "ice" | "tcp")
-                ) =>
+                if !matches!(payload["kind"].as_str(), Some("key" | "sdp" | "ice")) =>
             {
                 Err(ChatError::InvalidFrame)
             }

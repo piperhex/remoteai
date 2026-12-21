@@ -74,8 +74,7 @@ async fn tcp(probe: Probe) -> Option<(IpAddr, IpAddr)> {
     Some((tcp_binding(&mut stream).await?.ip(), source))
 }
 
-/// Use the same validated response format on the listener's port during actual hole punching.
-pub(crate) async fn tcp_binding(stream: &mut TcpStream) -> Option<SocketAddr> {
+async fn tcp_binding(stream: &mut TcpStream) -> Option<SocketAddr> {
     let request = request()?;
     stream.write_all(&request.raw).await.ok()?;
     let mut bytes = [0; PACKET_LIMIT];

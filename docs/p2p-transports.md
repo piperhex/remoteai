@@ -1,26 +1,21 @@
 # P2P 连接能力
 
 聊天、终端和控制请求共用 `shared/remote-chat` 的连接协商、保活、重试和直连/中转切换逻辑。
-Android、iOS 与 PC 原生客户端在服务器确认双方能力后，并行尝试 WebRTC、原生 TCP 和 EasyTier 用户态连接。
+Android、iOS 与 PC 原生客户端在服务器确认双方能力后，可以并行尝试 WebRTC 和 EasyTier 用户态连接。
 各条直连路径独立探测。首次连接完成后优先保持当前健康线路，持续更快的路径可以接管。
 直连失效时优先使用其他可用的直连，所有直连均不可用时保留原有中转回退。
 EasyTier 路径需要更新原生包及配置自有发现节点，具体见 [部署说明](../apps/admin/DEPLOYMENT.md)。
 Windows 开启 Clash/Mihomo TUN 时的接口选择与双机实测，见 [Fake-IP TUN 兼容说明](p2p-windows-tun.md)。
 
-| 客户端 | WebRTC | 原生 TCP 打洞 |
+| 客户端 | WebRTC | EasyTier |
 | --- | --- | --- |
-| Android App | 支持 | 支持，Android 套接字适配 |
-| iOS App | 支持 | 支持，CocoaAsyncSocket 端口复用适配 |
-| PC App | 支持 | 支持，Rust 套接字适配 |
-| 手机及 PC 独立网页 | 支持 | 不启用，网页独立运行 |
-| 客户端提供的局域网网页 | 支持，宿主原生 WebRTC | 支持，使用宿主客户端的网络 |
+| Android 和 iOS App | 支持 | 支持 |
+| PC App | 支持 | 支持 |
+| 手机及 PC 独立网页 | 使用浏览器 WebRTC | 不支持原生套接字 |
+| 客户端提供的局域网网页 | 使用宿主原生 WebRTC | 使用宿主内核 |
 
-普通独立网页无法自行创建原生 TCP 套接字。网页继续通过 WebRTC 建立直连，并保留 WebSocket 中转，
-不依赖浏览器扩展、客户端、本机辅助服务或实验性浏览器开关。
-Chrome 的 Direct Sockets 面向另外安装的 Isolated Web Apps，不适用于当前普通网站。
-参考：[Chrome Direct Sockets 文档](https://developer.chrome.com/docs/iwa/direct-sockets)。
-
-客户端开启局域网监听后提供的网页复用宿主的 WebRTC、原生 TCP 打洞和 EasyTier 内核，
+独立网页通过浏览器 WebRTC 尝试直连，保留 WebSocket 中转，无需安装扩展或本机辅助服务。
+客户端开启局域网监听后提供的网页复用宿主的 WebRTC 和 EasyTier，
 包括内核现有的 UDP/TCP、IPv6、端口映射及持续重试能力。浏览器仅连接提供网页的客户端；
 发现、信令、打洞和中继都使用宿主网络。连接选择、失败回退和后台直连重试沿用桌面端逻辑。
 原生批量文件传输和桌面媒体适配器也通过同一宿主会话使用，不需要浏览器原生套接字权限。
@@ -40,10 +35,10 @@ Chrome 的 Direct Sockets 面向另外安装的 Isolated Web Apps，不适用于
 再通过各条可用线路向服务器查询出口 IP。桌面远程模式可切换本机和远程电脑。
 独立 Web 端管理已连接的远程电脑，查询使用远程电脑的网络。旧版电脑不支持出口查询时仍可管理网卡地址。
 
-- 未配置时允许 IPv4、IPv6、TCP 和 UDP，WebRTC、原生 TCP 和 EasyTier 均开启。
+- 未配置时允许 IPv4、IPv6、TCP 和 UDP，WebRTC 和 EasyTier 均开启。
 - 全局选择「仅 IPv4」或「仅 IPv6」后，仅使用该版本的地址。全局协议、单个地址的协议和直连方式同时生效。
   例如全局选「仅 TCP」时，设为「仅 UDP」的地址不会参与打洞。切回「全部」后保留原来的单地址选择。
-- WebRTC 聊天使用 UDP，原生 TCP 使用 TCP，EasyTier 可按允许的协议和地址建连。
+- WebRTC 聊天使用 UDP。EasyTier 可使用 UDP 和 TCP。选择「仅 TCP」后，只有 EasyTier 可以尝试直连。
   如果发现节点与选择的协议或 IP 版本不匹配，对应路径不可用。关闭所有方式或直连失败时保留聊天中转。
 - 出口 IP 排在前面。同一 IP 只出现一次，下方列出服务器实际观测到的协议和来源网卡。
   IP 旁的标记表示应用当前规则后可用的协议。网卡与出口的 IP 相同时，共用一条规则。
@@ -57,13 +52,17 @@ Chrome 的 Direct Sockets 面向另外安装的 Isolated Web Apps，不适用于
 可以刷新重试。实际连接使用本次会话的套接字重新探测，出口和端口可能变化。查到出口不保证打洞成功。
 
 设置自动保存在所选电脑上，对新建的聊天连接生效。修改不会断开当前聊天或同步到其他电脑。
+升级后，旧版独立 TCP 打洞开关不再生效。原来的 WebRTC、EasyTier、协议、IP 版本和地址规则会保留。
 远程协助、独立的远程桌面音视频连接和更新传输继续使用各自的网络设置。
 
 ### 自建服务器的出口查询
 
 客户端在桌面注册时可选发送 `p2pDiscovery: true`。支持该功能的协调服务器在 `registered.p2pDiscovery`
-中返回 WebRTC、原生 TCP 和 EasyTier 的发现地址，分别来自 `CHAT_STUN_URLS`、`CHAT_TCP_URLS`
-和 `CHAT_NATIVE_STUN`。只返回探测地址，不下发会话密钥。旧客户端的注册响应保持不变。
+中返回 WebRTC 和 EasyTier 的发现地址，分别来自 `CHAT_STUN_URLS` 和 `CHAT_NATIVE_STUN`。
+只返回探测地址，不下发会话密钥。EasyTier 查询 TCP 出口需要支持 TCP 绑定请求的 STUN 端点。
+独立 TCP 发现服务已移除，旧的发现配置不再生效。新旧客户端混用时，仅协商双方支持的路径；
+没有协商 EasyTier 时仍可使用 WebRTC 和加密 WebSocket 中转。
+
 设置页也可以使用有效聊天会话中的发现地址。旧服务器没有提供这些地址时，客户端尝试当前云服务的
 3478 端口，官方云使用 `onepiper.cloud:3478`。自建服务使用独立域名或端口时，建议更新协调服务器。
 
@@ -101,9 +100,6 @@ Chrome 的 Direct Sockets 面向另外安装的 Isolated Web Apps，不适用于
 - EasyTier 内部的常规打洞任务独立计时。TCP 依次等待 1、1、4、8、16、32、60 秒，
   UDP 依次等待 1、1、2、4、8、16、32、64 秒，之后保持各自的最长间隔。
   信令失败、连接未获准或对端忙时继续延长等待。混合 NAT 打洞沿用单独的尝试预算。
-- TCP 对每个候选地址最多拨号 5 次，失败后依次等待 300、600、1200 和 2400 毫秒。
-  新候选不会提前触发旧地址的重拨。首条 TCP 通道通过认证后，关闭探测监听和 STUN 连接，保留已建立的通道。
-  桌面端同时取消仍在等待的 TCP 拨号。
 
 对照实机网卡的端口占用时，可在有可用 IPv4 网卡的机器上从项目根目录运行以下测试。
 它在独立进程中比较逐地址绑定与共用端口，检查候选地址是否一致，实际发送聊天消息，关闭后尝试重新绑定原端口。
@@ -204,7 +200,7 @@ IPv6 和持续重试可直接用于桌面媒体，无须额外创建虚拟网卡
 
 事件缓冲区按内核实例隔离且有固定上限，慢消费者不会阻塞打洞；`native-state.suppressed` 记录该实例
 累计丢失的诊断事件数。客户端和服务器在总限额内各预留 40 条给桌面失败、打洞结果、策略变化和连接模式变化，
-避免候选和拨号日志挤掉关键结果。断线、退出和限流期间日志仍是尽力上报，缺失终止事件不能证明未执行。
+避免候选和探测日志挤掉关键结果。断线、退出和限流期间日志仍是尽力上报，缺失终止事件不能证明未执行。
 
 新 Go 后端在 `chat-policy` 中声明 `connectionDiagnostics: 1`；新客户端仅在收到该能力后上传，
 每次重连重新协商。旧服务器仍可使用本地日志。诊断帧不会转发给对端，不占聊天中转额度。
@@ -221,31 +217,6 @@ Android 和 Web 共用观测与候选处理模块；PC 原生和浏览器捕获�
 `requestsSent > 0` 且 `responsesReceived = 0` 只能证明该轮探测未获得响应，不能单独判定运营商或 NAT 类型。
 缺失统计也不能视为零：部分 WebRTC 实现不提供全部字段，原生主机目前只提供状态和候选计数。
 
-## iOS TCP 构建与验证
-
-`patch-tcp-punch.cjs` 同时维护 Android 和 iOS 的依赖补丁。
-iOS 将 `react-native-tcp-socket` 的 CocoaAsyncSocket 依赖固定为 7.6.5；
-Expo 的 `withIosTcpPunch.cjs` 在每次 `pod install` 后、原生编译前应用补丁。
-源码或版本不匹配时停止构建，不能静默跳过补丁。
-
-仅显式传入 `reusePort: true` 的 TCP 打洞连接启用 `SO_REUSEPORT`。
-监听、发现服务器连接和对端连接在 bind 前启用端口复用，且保持同一个本地源端口；
-其他 TCP 使用者（例如本地视频 HTTP 服务）沿用原行为。
-iOS 的 IPv4/IPv6 通配地址分别选择对应地址族，再转换为 CocoaAsyncSocket 的接口描述格式。
-
-在安装 Xcode 和 iOS 模拟器的 Mac 上运行：
-
-```sh
-node apps/native/scripts/test-ios-tcp-punch.cjs
-```
-
-该检查编译实际补丁后的 CocoaAsyncSocket，在 macOS 和 iOS 模拟器中分别验证 IPv4/IPv6：
-监听、发现和对端连接共用端口，发现连接保持存活，64 KiB 往返收发及全部套接字关闭。
-`.github/workflows/ios-tcp-punch.yml` 在相关修改推送后运行同一检查。
-它验证原生套接字能力，不代表已完成真实手机跨公网 NAT 的端到端测试。
-
-iOS 本地网络访问仍遵循系统授权与后台运行限制；没有新增后台保活权限。
-
 ## 与开源方案的对照
 
 本次原生适配直接复用 [EasyTier 固定版本源码](https://github.com/EasyTier/EasyTier/tree/ed73d318bb3bf19601e227ab83dd61d66ce4b9f8)
@@ -255,7 +226,7 @@ iOS 本地网络访问仍遵循系统授权与后台运行限制；没有新增�
 | --- | --- |
 | LAN / IPv6 直连 | 独立收集本地候选；双栈 DNS 同时尝试；公网映射不会被多网卡地址挤掉 |
 | UDP NAT 探测与复杂 NAT 打洞 | 原生端复用 EasyTier 的多目的地址 STUN、对称 NAT 打洞逻辑；需要独立 STUN 端点 |
-| TCP 补充路径 | EasyTier TCP 打洞与现有 TCP 同时保留；现有拨号失败允许有上限的重试 |
+| TCP 打洞 | 由 EasyTier 内核负责，遵循直连设置中的协议和地址限制 |
 | 路由器端口映射 | 原生端启用 EasyTier UPnP / NAT-PMP；尚未增加 Tailscale 的 PCP 策略 |
 | 持续直连探测与中继兜底 | 内核不随 45 秒 ICE 代次重建；既有端到端加密 WebSocket 中继保持可用 |
 | 路径诊断 | 记录候选类型、IPv6、实际 RTT、失败阶段及所选传输，不记录候选 IP、密钥或聊天内容 |
@@ -284,7 +255,7 @@ COM/编码器前绑定当前输入桌面。无人值守使用 GDI 路径，避�
 安全桌面、授权撤销和服务重启。远程桌面音视频使用独立 WebRTC，可选择原生打洞或公网 TURN，
 聊天直连状态不代表画面直连状态。
 
-## 本次验证范围
+## 既往验证范围
 
 - Windows：原生自动发现、双向传输、跨保活周期的分片读取、错误密钥隔离、协调节点禁止转发、授权关闭，
   以及手机连接所有者替换后的清理测试通过；桌面 Rust / Clippy 和聊天连接测试通过。

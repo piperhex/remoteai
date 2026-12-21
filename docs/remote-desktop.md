@@ -161,7 +161,7 @@ video received on the native and Web viewers.
   It uses the ICE servers supplied by the authenticated coordinator. Updated native viewers and hosts also add
   an ephemeral loopback TURN adapter backed by the existing chat EasyTier engine. Its virtual UDP sockets carry
   media through that engine's authenticated direct route; adapter credentials never cross the desktop RPC.
-  This reuses chat UDP/TCP hole punching and IPv6 without sending media through JavaScript or chat framing.
+  This reuses EasyTier’s UDP/TCP hole punching and IPv6 support without sending media through JavaScript or chat framing.
   Optional public TURN UDP/TCP/TLS supplies a media
   relay when direct connectivity fails. Chat WebSocket relay and video relay remain separate connections.
   The desktop overlay reports the selected video candidate route, independently of the chat's P2P/Relay label.

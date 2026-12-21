@@ -9,7 +9,7 @@ fn lifecycle(config: Config, cancelled: bool) -> (watch::Sender<Option<Config>>,
         Lifecycle {
             configs: receiver,
             cancelled: Arc::new(AtomicBool::new(cancelled)),
-            tcp_authority: Arc::default(),
+            traversal_authority: Arc::default(),
             bulk_events: None,
             port_streams: Arc::default(),
         },

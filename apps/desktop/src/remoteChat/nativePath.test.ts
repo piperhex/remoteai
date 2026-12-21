@@ -75,10 +75,10 @@ it('exposes only the active physical route endpoints and clears them on route lo
 });
 
 it.each([
-  { webRtc: false, nativeTcp: false, easyTier: false },
-  { webRtc: false, nativeTcp: false, easyTier: true },
-  { webRtc: false, nativeTcp: true, easyTier: false },
-  { webRtc: true, nativeTcp: false, easyTier: false },
+  { webRtc: false, easyTier: false },
+  { webRtc: false, easyTier: true },
+  { webRtc: true, easyTier: true },
+  { webRtc: true, easyTier: false },
 ])('never starts a disabled transport during initial connection or recovery: %o', async paths => {
   vi.useFakeTimers(); vi.setSystemTime(10_000);
   const native = { readyState: 'connecting', bufferedAmount: 0, send: vi.fn(), close: vi.fn(), renew: vi.fn(),
@@ -86,12 +86,12 @@ it.each([
   const createNativePath = vi.fn(() => native), channel = vi.fn();
   const createPeer = vi.fn((_options: PeerOptions) => ({ offer: async () => {}, accept: async () => {}, close: vi.fn() }));
   const peer = new HotPeer({ sessionId: 'session', desktop: true, iceServers: [], nativeTraversal: config,
-    directPaths: { ...paths, family: 'all', blockedTcp: [] }, tcp: { servers: [] },
+    directPaths: paths,
     createNativePath, createPeer, channel, signal: vi.fn(), disconnected: vi.fn() });
   await peer.offer();
   peer.accept({ kind: 'sdp', type: 'offer', sdp: 'new', generation: 2 });
   vi.setSystemTime(70_000); peer.recover(false, true);
-  expect(createPeer).toHaveBeenCalledTimes(paths.webRtc || paths.nativeTcp ? 2 : 0);
+  expect(createPeer).toHaveBeenCalledTimes(paths.webRtc ? 2 : 0);
   expect(createNativePath).toHaveBeenCalledTimes(paths.easyTier ? 1 : 0);
   expect(channel).toHaveBeenCalledTimes(Object.values(paths).some(Boolean) ? 1 : 0);
   peer.close();

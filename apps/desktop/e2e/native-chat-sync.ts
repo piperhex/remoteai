@@ -52,7 +52,7 @@ async function connection(mode: Mode, batchObserved: (packets: number) => void, 
     let channel = initial;
     for (let depth = 0; depth < envelopes; depth++) {
       const wrapper = new MultipathChannel({ disconnected: options.disconnected });
-      wrapper.add(channel, 0); channel = wrapper;
+      wrapper.add(channel, 0, 'rtc'); channel = wrapper;
     }
     options.channel(channel);
   } });
