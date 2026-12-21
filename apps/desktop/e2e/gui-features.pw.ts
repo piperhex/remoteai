@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
-import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
+import { checkAccountPhoneMenu, checkPickerCaret, openDeviceDisconnect, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
 import { checkThreadSidebarResize } from "./thread-sidebar-resize";
 import { createRequire } from 'node:module';
@@ -204,6 +204,17 @@ phoneTest.describe('device picker', () => {
       await pixel.click();
       await hostsMenu.getByRole('menuitemradio', { name: /本地/ }).click();
       await expect(page.getByText('独立手机对话', { exact: true }).first()).toBeVisible();
+      await trigger.click();
+      await waitForPicker(pixel);
+      await capture('phone-linked');
+      const disconnect = await openDeviceDisconnect(pixel, font === 14 ? 'click' : 'keyboard');
+      await capture('phone-menu');
+      await disconnect.click();
+      await expect(trigger).toHaveAccessibleName('切换主机：本地');
+      await trigger.click();
+      await expect(pixel).toHaveAttribute('data-device-link', 'false');
+      await waitForPicker(pixel);
+      await capture('phone-detached');
     });
   }
 });

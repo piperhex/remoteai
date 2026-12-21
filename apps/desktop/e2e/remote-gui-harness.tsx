@@ -2,6 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
+import { ChatConnections, useDeviceConnections } from '../../../shared/remote-chat/deviceConnections';
 import { ProxyAccountPicker } from '../src/pages/codexGui/ProxyAccountPicker';
 import { useGuiComputers } from '../src/pages/codexGui/remote/useGuiComputers';
 import { RemoteGuiWorkspaces } from '../src/pages/codexGui/remote/RemoteGuiWorkspaces';
@@ -41,6 +42,7 @@ function Harness() {
   const computers = useGuiComputers({ active: true, identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
     login: () => {} });
   const device = computers.current;
+  const links = useDeviceConnections('owner', computers.devices);
   return <BrowserNavigationProvider onOpen={() => setBrowser(true)}>
     <ApplicationTypography><ConfigProvider theme={discover || retention || new URLSearchParams(location.search).has('settings')
     ? { algorithm: [new URLSearchParams(location.search).has('dark') ? theme.darkAlgorithm : theme.defaultAlgorithm,
@@ -52,6 +54,7 @@ function Harness() {
         <button onClick={() => setDiscover(value => !value)}>{device.name} · 发现</button>}
       {retention && <RemoteBrowserNavigation returnToChat={() => setBrowser(false)} />}</header>
     <main hidden={browser || discover} style={{ ...guiFontStyle(fontSize), height: focused ? '100vh' : 'calc(100vh - 48px)' }}>
+    <ChatConnections.Provider value={links}>
     <DesktopUsageContext.Provider value={{ usage: localUsage, visible: !device }}>
     <div hidden={Boolean(device)} style={{ height: '100%' }}>
       <DetailsWorkspace active={!device} selected={project}>
@@ -75,6 +78,7 @@ function Harness() {
       focusMode={{ focused, onToggleFocus: () => setFocused(value => !value) }}
       windowControls={<WindowControls t={(key, values) => translate('zh', key, values)}
         onError={error => { throw new Error(error); }} />} />}
+    </ChatConnections.Provider>
   </main>
     {discover && <Suspense><RemoteMindMap /></Suspense>}
     {browser && <div style={{ height: 'calc(100vh - 48px)' }}><BrowserPage active language="zh" /></div>}

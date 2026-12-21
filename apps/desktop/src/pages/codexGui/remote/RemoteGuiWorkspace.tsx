@@ -6,6 +6,7 @@ import { ConnectedChat } from '../../../../../../shared/remote-chat/views/Connec
 import { FocusModeButton, type GuiFocusMode } from '../../../../../../shared/conversation/FocusModeButton';
 import { RemoteAccountPicker } from '../../../../../../shared/conversation/remote/RemoteAccountPicker';
 import { useChatTarget } from '../../../../../../shared/remote-chat/useChatTarget';
+import { useRemoteDeviceConnection } from '../../../../../../shared/remote-chat/deviceConnections';
 import { chatStorageId } from '../../../../../../shared/remote-chat/devices';
 import { useRemoteGui } from './useRemoteGui';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
@@ -41,7 +42,7 @@ const TerminalPanel = lazy(() => import('../../../../../../shared/terminal/views
 const nativeFileDrop = { subscribe: subscribeFileDrop, readFiles: readDroppedFiles };
 
 export default function RemoteGuiWorkspace(props: {
-  acceptBrowserAnnotation?: boolean; selected?: boolean;
+  acceptBrowserAnnotation?: boolean; selected?: boolean; disconnect?: () => void;
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
@@ -50,9 +51,11 @@ export default function RemoteGuiWorkspace(props: {
 }) {
   const { active, identity, device, computers } = props;
   const [syncing, setSyncing] = useState(false);
-  const target = useChatTarget(props.selected ?? active, computers.phone);
+  const target = useChatTarget(props.selected ?? active, computers.phone, device.deviceId);
   const { phone } = target;
   const chat = useRemoteGui(identity, device.deviceId, active, target);
+  useRemoteDeviceConnection({ hostId: device.deviceId, mode: chat.state.mode, target,
+    disconnect: props.disconnect, chooseHost: () => computers.choose(device) });
   const [workspaceCwd, setWorkspaceCwd] = useState('');
   const installer = useRemoteCliInstaller(chat.controller.guiTools,
     active && (chat.state.mode === 'direct' || chat.state.mode === 'relay'));

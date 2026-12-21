@@ -1,6 +1,7 @@
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
+import { checkDeviceDisconnects, chooseHost } from './device-link-checks';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
@@ -119,6 +120,22 @@ for (const mode of ['light', 'dark'] as const) for (const blocked of [false, tru
 }
 
 const phoneTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+for (const mode of ['light', 'dark']) {
+  phoneTest(`device picker disconnects one retained computer at a time in ${mode}`, async ({ context, page }, info) => {
+    test.slow();
+    const query = '&phoneChats&transportVersion=2&socket=' + encodeURIComponent(endpoint);
+    for (const id of ['computer-one', 'computer-two']) {
+      const host = await context.newPage();
+      await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=' + id + query);
+      await expect(host.locator('#status')).toHaveText('registered');
+    }
+    if (mode === 'dark') await page.setViewportSize({ width: 920, height: 740 });
+    const appearance = mode === 'dark' ? '&dark&font=20' : '&font=14';
+    await page.goto('/e2e/remote-gui-harness.html?settings' + appearance + query);
+    await checkDeviceDisconnects(page, info, () => server.clients.size);
+  });
+}
+
 phoneTest.describe('device picker', () => {
   for (const mode of ['light', 'dark']) for (const font of [14, 20]) {
     phoneTest(`phone workspace isolates remote chats ${mode} ${font}`, async ({ context, page }, info) => {
@@ -189,12 +206,6 @@ phoneTest.describe('device picker', () => {
     });
   }
 });
-
-async function chooseHost(page: Page, name: string) {
-  await page.getByRole('button', { name: /^切换主机：/ }).click();
-  await page.getByRole('menu', { name: '主机列表' }).getByRole('menuitemradio', { name: new RegExp(name) }).click();
-  await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
-}
 
 for (const dark of [false, true]) for (const font of [14, 20]) {
   const theme = dark ? 'dark' : 'light';

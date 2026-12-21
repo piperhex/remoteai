@@ -1,0 +1,74 @@
+import { expect, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { checkUnlinkedDevice, openDeviceDisconnect, waitForPicker } from '../../../shared/testing/phonePicker.mts';
+
+export async function chooseHost(page: Page, name: string) {
+  await page.getByRole('button', { name: /^切换主机：/ }).click();
+  await page.getByRole('menu', { name: '主机列表' }).getByRole('menuitemradio', { name: new RegExp(name) }).click();
+  await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
+}
+
+async function showConnection(row: Locator, connected: boolean) {
+  await waitForPicker(row);
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toBeInViewport({ ratio: 1 });
+  await expect(row).toHaveAttribute('data-device-link', String(connected));
+}
+
+export async function checkDeviceDisconnects(page: Page, info: TestInfo, clientCount: () => number) {
+  const trigger = page.getByRole('button', { name: /^切换主机：/ });
+  const menu = page.getByRole('menu', { name: '主机列表' });
+  const office = menu.getByRole('menuitemradio', { name: /Office PC/ });
+  const home = menu.getByRole('menuitemradio', { name: /Home PC/ });
+  const capture = (name: string) => page.screenshot({ path: info.outputPath(name + '.png'),
+    animations: 'disabled', caret: 'initial' });
+  const connected = page.locator('.gui-remote-workspace:visible .chat-connection-status');
+  await chooseHost(page, 'Office PC');
+  await expect(connected).toContainText(/P2P|Relay/, { timeout: 20_000 });
+  await trigger.click();
+  await expect(office).toHaveAttribute('data-device-link', 'true');
+  await checkUnlinkedDevice(home);
+  await home.click();
+  await expect(connected).toContainText(/P2P|Relay/, { timeout: 20_000 });
+  await expect.poll(clientCount).toBe(4);
+  const draft = page.getByRole('textbox', { name: '聊天消息', exact: true });
+  await draft.fill('家庭电脑的草稿');
+  await trigger.click();
+  await showConnection(home, true);
+  const action = await openDeviceDisconnect(office, 'click');
+  await capture('desktop-remote-background-menu');
+  await action.click();
+  await expect.poll(clientCount).toBe(3);
+  await expect(trigger).toHaveAccessibleName(/Home PC/);
+  if (!(await menu.isVisible())) await trigger.click();
+  await expect(office).toHaveAttribute('data-device-link', 'false');
+  await showConnection(home, true);
+  await capture('desktop-remote-background-disconnected');
+
+  await menu.getByRole('menuitemradio', { name: /本地/ }).click();
+  await disconnectFromLocal(page, capture);
+  await expect.poll(clientCount).toBe(2);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await chooseHost(page, 'Home PC');
+  await expect(connected).toContainText(/P2P|Relay/, { timeout: 20_000 });
+  await expect(draft).toHaveValue('家庭电脑的草稿');
+  await trigger.click();
+  const current = await openDeviceDisconnect(home, 'keyboard');
+  await capture('desktop-remote-current-menu');
+  await current.click();
+  await expect.poll(clientCount).toBe(2);
+  await expect(trigger).toHaveAccessibleName('切换主机：本地');
+  await trigger.click();
+  await showConnection(home, false);
+  await capture('desktop-local-disconnected');
+}
+
+async function disconnectFromLocal(page: Page, capture: (name: string) => Promise<unknown>) {
+  await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
+  await page.getByRole('button', { name: '切换设备', exact: true }).click();
+  const devices = page.getByRole('region', { name: '设备列表' });
+  const background = devices.getByRole('button', { name: /Home PC/ });
+  const localMenu = await openDeviceDisconnect(background, 'touch');
+  await capture('desktop-local-background-menu');
+  await localMenu.click();
+}
