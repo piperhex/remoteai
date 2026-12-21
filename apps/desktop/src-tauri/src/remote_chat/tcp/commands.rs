@@ -87,6 +87,30 @@ pub(super) async fn listen(app: &AppHandle, request: PathRequest) -> Result<u16,
 }
 
 #[tauri::command]
+pub(crate) async fn remote_tcp_mappings(
+    app: AppHandle,
+    window: Webview,
+    request: PathRequest,
+) -> Result<Vec<Address>, String> {
+    authorize(&window)?;
+    mappings(&app, request).await
+}
+
+pub(super) async fn mappings(
+    app: &AppHandle,
+    request: PathRequest,
+) -> Result<Vec<Address>, String> {
+    let group = app
+        .state::<State>()
+        .group(&request.group_id)
+        .await
+        .map_err(|_| UNAVAILABLE)?;
+    super::discovery::discover(&group, request.ipv6)
+        .await
+        .map_err(|_| UNAVAILABLE.into())
+}
+
+#[tauri::command]
 pub(crate) async fn remote_tcp_unlisten(
     app: AppHandle,
     window: Webview,

@@ -20,8 +20,7 @@ pub struct EphemeralUDP {
 }
 
 impl EphemeralUDP {
-    /// Exclude local candidates before host sockets are allocated. STUN sockets
-    /// must also bind a specific permitted source when a denylist is present.
+    /// Apply exclusions to advertised addresses, independently for host and STUN candidates.
     #[must_use]
     pub fn with_excluded_ips(mut self, ips: HashSet<IpAddr>) -> Self {
         self.excluded_ips = Arc::new(ips);
@@ -70,44 +69,60 @@ impl EphemeralUDP {
     }
 }
 
-/// A UDP connect only asks the kernel for its preferred source. No probe is
-/// sent until a socket is bound to an explicitly permitted address.
-pub(crate) async fn stun_source(
+/// The address used to reach STUN is not the candidate it discovers. In filtered mode
+/// use separate sockets so another adapter can still produce an allowed public mapping.
+pub(crate) async fn stun_sources(
     server: SocketAddr,
-    excluded: &HashSet<IpAddr>,
+    filtered: bool,
     net: &util::vnet::net::Net,
-) -> Option<SocketAddr> {
+) -> Vec<SocketAddr> {
     let wildcard = if server.is_ipv4() {
         SocketAddr::from(([0; 4], 0))
     } else {
         SocketAddr::from(([0; 16], 0))
     };
-    if excluded.is_empty() {
-        return Some(wildcard);
+    if !filtered || net.is_virtual() {
+        return vec![wildcard];
     }
-    let route = tokio::net::UdpSocket::bind(wildcard).await.ok()?;
-    route.connect(server).await.ok()?;
-    let preferred = route.local_addr().ok()?.ip();
-    if !preferred.is_unspecified() && !excluded.contains(&preferred.to_canonical()) {
-        return Some(SocketAddr::new(preferred, 0));
+    let mut sources = Vec::new();
+    if let Ok(route) = tokio::net::UdpSocket::bind(wildcard).await {
+        if route.connect(server).await.is_ok() {
+            if let Ok(local) = route.local_addr() {
+                sources.push(SocketAddr::new(local.ip(), 0));
+            }
+        }
     }
-    let interfaces = net.get_interfaces().await;
-    let fallback = interfaces
-        .iter()
-        .flat_map(|interface| interface.addrs())
-        .map(|ip| ip.addr())
-        .filter(|ip| {
-            ip.is_ipv4() == server.is_ipv4()
-                && !ip.is_loopback()
-                && !ip.is_unspecified()
-                && !ip.is_multicast()
-                && !excluded.contains(&ip.to_canonical())
-        })
-        .min_by_key(|ip| match ip {
-            IpAddr::V4(ip) => ip.is_link_local(),
-            IpAddr::V6(ip) => ip.is_unicast_link_local(),
-        })?;
-    Some(SocketAddr::new(fallback, 0))
+    if !server.ip().is_loopback() {
+        for interface in net.get_interfaces().await {
+            for address in interface.addrs() {
+                let ip = address.addr().to_canonical();
+                let addr = SocketAddr::new(ip, 0);
+                if ip.is_ipv4() == server.is_ipv4()
+                    && !ip.is_loopback()
+                    && !ip.is_unspecified()
+                    && !ip.is_multicast()
+                    && !sources.contains(&addr)
+                    && !matches!(ip, IpAddr::V4(ip) if ip.is_link_local())
+                    && !matches!(ip, IpAddr::V6(ip) if ip.is_unicast_link_local())
+                {
+                    sources.push(addr);
+                }
+            }
+        }
+    }
+    sources
+}
+
+pub(crate) fn local_network(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(ip) => {
+            ip.is_private()
+                || ip.is_loopback()
+                || ip.is_link_local()
+                || (ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+        }
+        IpAddr::V6(ip) => ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local(),
+    }
 }
 
 /// Configuration for the underlying UDP network stack.
@@ -147,7 +162,78 @@ impl UDPNetwork {
 
 #[cfg(test)]
 mod test {
-    use super::EphemeralUDP;
+    use super::{EphemeralUDP, UDPNetwork};
+    use crate::agent::{agent_config::AgentConfig, agent_vnet_test::*, Agent};
+    use crate::candidate::CandidateType;
+    use crate::mdns::MulticastDnsMode;
+    use crate::network_type::NetworkType;
+    use crate::url::{ProtoType, SchemeType, Url};
+    use std::{sync::Arc, time::Duration};
+    use util::{vnet::nat, Conn};
+
+    #[tokio::test]
+    async fn two_nats_exchange_data_with_only_server_reflexive_candidates() {
+        let nat = nat::NatType {
+            mapping_behavior: nat::EndpointDependencyType::EndpointIndependent,
+            filtering_behavior: nat::EndpointDependencyType::EndpointAddrPortDependent,
+            ..Default::default()
+        };
+        let v = build_vnet(nat, nat).await.unwrap();
+        let config = |net, ip: &str| AgentConfig {
+            net: Some(net),
+            network_types: vec![NetworkType::Udp4],
+            multicast_dns_mode: MulticastDnsMode::Disabled,
+            udp_network: UDPNetwork::Ephemeral(
+                EphemeralUDP::default().with_excluded_ips([ip.parse().unwrap()].into()),
+            ),
+            urls: vec![Url {
+                scheme: SchemeType::Stun,
+                host: VNET_STUN_SERVER_IP.to_owned(),
+                port: VNET_STUN_SERVER_PORT,
+                proto: ProtoType::Udp,
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        let a = Arc::new(
+            Agent::new(config(v.net0.clone(), VNET_LOCAL_IPA))
+                .await
+                .unwrap(),
+        );
+        let b = Arc::new(
+            Agent::new(config(v.net1.clone(), VNET_LOCAL_IPB))
+                .await
+                .unwrap(),
+        );
+        tokio::time::timeout(Duration::from_secs(10), async {
+            let (left, right) = connect_with_vnet(&a, &b).await.unwrap();
+            for (agent, public, private) in [
+                (&a, VNET_GLOBAL_IPA, VNET_LOCAL_IPA),
+                (&b, VNET_GLOBAL_IPB, VNET_LOCAL_IPB),
+            ] {
+                let candidates = agent.get_local_candidates().await.unwrap();
+                assert_eq!(candidates.len(), 1);
+                assert_eq!(
+                    candidates[0].candidate_type(),
+                    CandidateType::ServerReflexive
+                );
+                assert_eq!(candidates[0].addr().ip().to_string(), public);
+                assert!(!candidates[0].marshal().contains(private));
+            }
+            let mut buf = [0; 4];
+            left.send(b"ping").await.unwrap();
+            assert_eq!(right.recv(&mut buf).await.unwrap(), 4);
+            assert_eq!(&buf, b"ping");
+            right.send(b"pong").await.unwrap();
+            assert_eq!(left.recv(&mut buf).await.unwrap(), 4);
+            assert_eq!(&buf, b"pong");
+        })
+        .await
+        .unwrap();
+        a.close().await.unwrap();
+        b.close().await.unwrap();
+        v.close().await.unwrap();
+    }
 
     #[test]
     fn test_ephemeral_udp_constructor() {

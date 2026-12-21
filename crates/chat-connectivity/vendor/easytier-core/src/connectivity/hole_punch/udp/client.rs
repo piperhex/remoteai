@@ -370,9 +370,9 @@ where
             }
         }
 
-        let stun_info = self.stun.get_stun_info();
-        let public_ips: Vec<Ipv4Addr> = stun_info
-            .public_ip
+        let public_ips: Vec<Ipv4Addr> = self
+            .stun
+            .udp_public_ips()
             .iter()
             .filter_map(|x| x.parse().ok())
             .collect();

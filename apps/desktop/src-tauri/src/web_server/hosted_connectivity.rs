@@ -15,6 +15,7 @@ pub(super) fn supports_invoke(command: &str) -> bool {
     matches!(
         command,
         "remote_tcp_listen"
+            | "remote_tcp_mappings"
             | "remote_tcp_unlisten"
             | "remote_tcp_connect"
             | "remote_tcp_socket"

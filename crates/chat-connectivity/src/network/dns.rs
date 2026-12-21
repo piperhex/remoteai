@@ -126,7 +126,7 @@ fn sample_family(resolved: &[Vec<SocketAddr>], ipv6: bool) -> Vec<SocketAddr> {
         .collect()
 }
 
-async fn resolve(host: &str, interface: &Interface) -> Result<Vec<IpAddr>> {
+pub(super) async fn resolve(host: &str, interface: &Interface) -> Result<Vec<IpAddr>> {
     resolve_records(host, |query| lookup(query, interface)).await
 }
 

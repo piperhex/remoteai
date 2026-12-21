@@ -51,7 +51,7 @@ fn active_synthetic_adapter() -> Result<bool> {
     }))
 }
 
-fn synthetic(address: Ipv4Addr) -> bool {
+pub(super) fn synthetic(address: Ipv4Addr) -> bool {
     u32::from(address) & 0xfffe_0000 == u32::from(Ipv4Addr::new(198, 18, 0, 0))
 }
 

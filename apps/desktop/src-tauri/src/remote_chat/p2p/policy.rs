@@ -6,7 +6,7 @@ use std::{collections::BTreeMap, net::IpAddr};
 
 const MAX_ADDRESS_RULES: usize = 1024;
 
-#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Protocol {
     #[default]
@@ -16,13 +16,13 @@ pub(crate) enum Protocol {
 }
 
 impl Protocol {
-    fn allows(self, protocol: Protocol) -> bool {
+    pub(super) fn allows(self, protocol: Protocol) -> bool {
         self == Self::All || self == protocol
     }
 }
 
 impl Family {
-    fn allows(self, ip: IpAddr) -> bool {
+    pub(super) fn allows(self, ip: IpAddr) -> bool {
         self == Self::All || (self == Self::Ipv6) == ip.is_ipv6()
     }
 }
@@ -91,7 +91,15 @@ pub(crate) struct Paths {
     pub blocked_tcp: Vec<IpAddr>,
 }
 
-fn valid(ip: IpAddr) -> bool {
+/// Listener bindings are transport resources. Only hosts and verified mappings are peer candidates.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct TcpSources {
+    pub bind: Option<Vec<IpAddr>>,
+    pub hosts: Option<Vec<IpAddr>>,
+    pub blocked: Vec<IpAddr>,
+}
+
+pub(super) fn valid(ip: IpAddr) -> bool {
     ip == ip.to_canonical()
         && !ip.is_unspecified()
         && !ip.is_loopback()
@@ -100,6 +108,16 @@ fn valid(ip: IpAddr) -> bool {
 }
 
 impl Settings {
+    pub(super) fn probes(&self, protocol: Protocol) -> bool {
+        self.protocol.allows(protocol)
+            && (self.easy_tier
+                || match protocol {
+                    Protocol::Tcp => self.native_tcp,
+                    Protocol::Udp => self.web_rtc,
+                    Protocol::All => false,
+                })
+    }
+
     pub(super) fn validate(&self) -> Result<()> {
         if self.addresses.len() > MAX_ADDRESS_RULES || !self.addresses.keys().all(|ip| valid(*ip)) {
             return Err(Error::Invalid);
@@ -164,34 +182,39 @@ impl Settings {
         })
     }
 
-    /// A missing list keeps the system's wildcard socket behavior. Otherwise every
-    /// listener and outbound socket must bind to an eligible, currently assigned IP.
-    fn sources(&self, protocol: Protocol, candidates: &[LocalCandidate]) -> Option<Vec<IpAddr>> {
+    fn bindings(&self, protocol: Protocol, candidates: &[LocalCandidate]) -> Option<Vec<IpAddr>> {
         if !self.protocol.allows(protocol) {
             return Some(Vec::new());
         }
-        let blocked = self.blocked(protocol);
-        if blocked.is_empty() && self.family == Family::All {
+        if self.blocked(protocol).is_empty() && self.family == Family::All {
             return None;
         }
         Some(
             candidates
                 .iter()
-                .filter(|c| !c.ice_only && self.family.allows(c.ip) && !blocked.contains(&c.ip))
+                .filter(|c| !c.ice_only && self.family.allows(c.ip))
                 .map(|c| c.ip)
                 .collect(),
         )
     }
 
-    pub(crate) fn tcp_sources(&self) -> Result<Option<Vec<IpAddr>>> {
+    fn sources(&self, protocol: Protocol, candidates: &[LocalCandidate]) -> Option<Vec<IpAddr>> {
+        let mut ips = self.bindings(protocol, candidates)?;
+        let blocked = self.blocked(protocol);
+        ips.retain(|ip| !blocked.contains(ip));
+        Some(ips)
+    }
+
+    pub(crate) fn tcp_sources(&self) -> Result<TcpSources> {
         if !self.paths().native_tcp {
             return Err(Error::Disabled);
         }
-        let sources = self.sources(Protocol::Tcp, &self.interfaces()?);
-        if sources.as_ref().is_some_and(Vec::is_empty) {
-            return Err(Error::Disabled);
-        }
-        Ok(sources)
+        let candidates = self.interfaces()?;
+        Ok(TcpSources {
+            bind: self.bindings(Protocol::Tcp, &candidates),
+            hosts: self.sources(Protocol::Tcp, &candidates),
+            blocked: self.blocked(Protocol::Tcp),
+        })
     }
 
     pub(crate) fn traversal(&self) -> Result<CandidatePolicy> {
@@ -200,8 +223,10 @@ impl Settings {
         }
         let candidates = self.interfaces()?;
         Ok(CandidatePolicy {
-            tcp: self.sources(Protocol::Tcp, &candidates),
-            udp: self.sources(Protocol::Udp, &candidates),
+            tcp: self.bindings(Protocol::Tcp, &candidates),
+            udp: self.bindings(Protocol::Udp, &candidates),
+            blocked_tcp: self.blocked(Protocol::Tcp),
+            blocked_udp: self.blocked(Protocol::Udp),
         })
     }
 

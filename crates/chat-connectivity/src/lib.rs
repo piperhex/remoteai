@@ -29,6 +29,7 @@ pub use connection::{Connection, Event};
 pub use easytier_core::socket::candidates::CandidatePolicy;
 pub use error::{Error, Result};
 pub use media::{MediaEndpoint, MediaProxy};
+pub use network::binding_addresses;
 pub use route::RouteStatus;
 /// JSON ABI for trusted native workers (mobile modules and the installed service child).
 /// This blocking function must never run on a UI thread or a Tokio runtime worker.

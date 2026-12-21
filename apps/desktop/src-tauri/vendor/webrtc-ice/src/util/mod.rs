@@ -75,7 +75,7 @@ pub async fn stun_request(
 
     conn.send_to(&request.raw, server_addr).await?;
     let mut bs = vec![0_u8; MAX_MESSAGE_SIZE];
-    let (n, _) = if deadline > Duration::from_secs(0) {
+    let (n, source) = if deadline > Duration::from_secs(0) {
         match tokio::time::timeout(deadline, conn.recv_from(&mut bs)).await {
             Ok(result) => match result {
                 Ok((n, addr)) => (n, addr),
@@ -90,6 +90,12 @@ pub async fn stun_request(
     let mut res = Message::new();
     res.raw = bs[..n].to_vec();
     res.decode()?;
+    if source != server_addr
+        || res.transaction_id != request.transaction_id
+        || res.typ != BINDING_SUCCESS
+    {
+        return Err(Error::Other("invalid STUN binding response".to_owned()));
+    }
 
     Ok(res)
 }

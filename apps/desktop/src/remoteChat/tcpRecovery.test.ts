@@ -33,6 +33,31 @@ it('tries DNS discovery with both families and advertises LAN addresses even whe
   test.peer.close(); expect(vi.getTimerCount()).toBe(0);
 });
 
+it('keeps filtered desktop discovery active with no local addresses and advertises only allowed exits', async () => {
+  vi.useFakeTimers();
+  const signal = vi.fn();
+  const allowed = { host: '203.0.113.8', port: 42000 };
+  const mappings = vi.fn(async () => [allowed, { host: '203.0.113.9', port: 43000 }]);
+  const connect = vi.fn(async () => { throw new Error('unreachable'); });
+  const peer = new TcpPeer({
+    config: { servers: [{ host: 'stun.example', port: 3478 }] }, family: 'ipv4',
+    blockedAddresses: ['192.168.1.7', '203.0.113.9'], sessionId: 'filtered', desktop: true, random,
+    signal, channel: vi.fn(),
+  }, {
+    mappings, connect, close: vi.fn(), localAddresses: async () => [],
+    listen: async () => ({ port: 45000, close: vi.fn() }),
+  });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mappings).toHaveBeenCalledExactlyOnceWith(false);
+  expect(signal.mock.calls.at(-1)?.[0].addresses).toEqual([allowed]);
+  expect(connect).not.toHaveBeenCalled();
+  peer.accept({ kind: 'tcp', publicKey: '11'.repeat(32), addresses: [{ host: '203.0.113.11', port: 41111 }] });
+  await vi.advanceTimersByTimeAsync(0);
+  expect(connect).toHaveBeenCalledWith({ host: '203.0.113.11', port: 41111, localPort: 45000, ipv6: false });
+  peer.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('retries transient peer failures with a bounded budget and cancels timers on close', async () => {
   vi.useFakeTimers();
   const test = harness();

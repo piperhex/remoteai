@@ -20,7 +20,7 @@ fn missing_preferences_and_new_interfaces_are_enabled() {
         })
     );
     assert_eq!(defaults.rtc_filter().unwrap(), RtcFilter::default());
-    assert_eq!(defaults.tcp_sources().unwrap(), None);
+    assert_eq!(defaults.tcp_sources().unwrap(), TcpSources::default());
     assert_eq!(defaults.traversal().unwrap(), CandidatePolicy::default());
     let partial: Settings = serde_json::from_value(json!({"nativeTcp":false})).unwrap();
     assert!(!partial.paths().native_tcp);
@@ -170,6 +170,12 @@ fn excluded_ips_keep_their_protocol_and_default_rules_are_removed() {
         settings.sources(Protocol::Tcp, &[source("192.168.1.7")]),
         Some(vec![])
     );
+    for protocol in [Protocol::Tcp, Protocol::Udp] {
+        assert_eq!(
+            settings.bindings(protocol, &[source("192.168.1.7")]),
+            Some(vec![ip])
+        );
+    }
     let alias = "::ffff:192.168.1.7".parse().unwrap();
     settings
         .apply(Change::Exclude {

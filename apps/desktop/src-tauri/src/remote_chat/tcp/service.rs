@@ -38,7 +38,7 @@ pub(super) enum SocketCommand {
     Close,
 }
 pub(super) struct Group {
-    pub sources: Option<Vec<std::net::IpAddr>>,
+    pub sources: super::super::p2p::TcpSources,
     pub session: String,
     pub generation: u64,
     pub grant: Grant,
@@ -46,13 +46,13 @@ pub(super) struct Group {
     pub cancel: watch::Sender<bool>,
     pub events: Channel<Event>,
     pub sockets: Mutex<HashMap<String, mpsc::Sender<SocketCommand>>>,
-    pub listeners: Mutex<HashMap<bool, (u16, watch::Sender<bool>)>>,
+    pub listeners: Mutex<HashMap<bool, super::discovery::Listener>>,
 }
 
 impl State {
-    pub(super) async fn sources(&self) -> Result<Option<Vec<std::net::IpAddr>>> {
+    pub(super) async fn sources(&self) -> Result<super::super::p2p::TcpSources> {
         let Some(store) = self.settings.clone() else {
-            return Ok(None);
+            return Ok(Default::default());
         };
         tauri::async_runtime::spawn_blocking(move || store.read()?.tcp_sources())
             .await
@@ -81,7 +81,7 @@ impl State {
             sources: if grant.agent_hub {
                 self.sources().await?
             } else {
-                None
+                Default::default()
             },
             session,
             generation,
@@ -181,7 +181,7 @@ impl State {
 
 impl Group {
     pub async fn addresses(&self) -> Result<Vec<String>> {
-        local_addresses(self.sources.as_deref()).await
+        local_addresses(self.sources.hosts.as_deref()).await
     }
 
     pub async fn write(&self, socket: &str, data: Vec<u8>) -> Result<()> {

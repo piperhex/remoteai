@@ -247,6 +247,10 @@ where
             .map_err(|_| anyhow::anyhow!("source selection already configured"))
     }
 
+    fn candidate_policy(&self) -> Option<&CandidatePolicy> {
+        self.candidate_policy.get()
+    }
+
     fn bound_udp_listener(
         &self,
         port: u16,

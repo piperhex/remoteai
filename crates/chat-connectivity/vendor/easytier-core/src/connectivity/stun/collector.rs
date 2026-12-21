@@ -55,6 +55,10 @@ impl Default for StunServerConfig {
 pub trait StunInfoProvider: Send + Sync {
     fn get_stun_info(&self) -> StunInfo;
 
+    fn udp_public_ips(&self) -> Vec<String> {
+        self.get_stun_info().public_ip
+    }
+
     async fn get_udp_port_mapping(&self, local_port: u16) -> anyhow::Result<SocketAddr>;
 
     async fn get_tcp_port_mapping(&self, local_port: u16) -> anyhow::Result<SocketAddr>;
@@ -370,6 +374,14 @@ where
     R: StunSocketRuntime,
     D: StunDnsRuntime + ?Sized,
 {
+    fn udp_public_ips(&self) -> Vec<String> {
+        let mut ips = self.get_stun_info().public_ip;
+        if let Some(policy) = self.runtime.candidate_policy() {
+            ips.retain(|ip| ip.parse().is_ok_and(|ip| policy.allows_mapping(true, ip)));
+        }
+        ips
+    }
+
     fn get_stun_info(&self) -> StunInfo {
         self.start_stun_routine();
         let udp_result = self.udp_nat_test_result.read().unwrap().clone();
@@ -378,14 +390,30 @@ where
             return StunInfo::default();
         }
 
+        let policy = self.runtime.candidate_policy();
+        let allowed = |udp, ip| policy.is_none_or(|policy| policy.allows_mapping(udp, ip));
         let mut public_ip = BTreeSet::<String>::new();
         if let Some(result) = &udp_result {
-            public_ip.extend(result.public_ips().into_iter().map(|ip| ip.to_string()));
+            public_ip.extend(
+                result
+                    .public_ips()
+                    .into_iter()
+                    .filter(|ip| allowed(true, *ip))
+                    .map(|ip| ip.to_string()),
+            );
         }
         if let Some(result) = &tcp_result {
-            public_ip.extend(result.public_ips().into_iter().map(|ip| ip.to_string()));
+            public_ip.extend(
+                result
+                    .public_ips()
+                    .into_iter()
+                    .filter(|ip| allowed(false, *ip))
+                    .map(|ip| ip.to_string()),
+            );
         }
-        if let Some(ip) = *self.public_ipv6.read().unwrap() {
+        if let Some(ip) = *self.public_ipv6.read().unwrap()
+            && allowed(true, ip.into())
+        {
             public_ip.insert(ip.to_string());
         }
 
@@ -462,7 +490,12 @@ where
             .await
             {
                 Ok(response) => {
-                    if let Some(mapped_addr) = response.mapped_socket_addr {
+                    if let Some(mapped_addr) = response.mapped_socket_addr
+                        && self
+                            .runtime
+                            .candidate_policy()
+                            .is_none_or(|policy| policy.allows_mapping(false, mapped_addr.ip()))
+                    {
                         return Ok(mapped_addr);
                     }
                 }
@@ -516,7 +549,12 @@ where
         for server in servers {
             match udp_bind_request(socket.clone(), server).await {
                 Ok(response) => {
-                    if let Some(mapped_addr) = response.mapped_socket_addr {
+                    if let Some(mapped_addr) = response.mapped_socket_addr
+                        && self
+                            .runtime
+                            .candidate_policy()
+                            .is_none_or(|policy| policy.allows_mapping(true, mapped_addr.ip()))
+                    {
                         return Ok(mapped_addr);
                     }
                 }

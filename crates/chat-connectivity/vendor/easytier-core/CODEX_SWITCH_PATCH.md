@@ -124,7 +124,12 @@ The desktop can supply a non-serialized TCP and UDP source policy in the embedde
 configuration before instance startup. The connector adapter checks listeners,
 outbound sockets, STUN and hole-punch sockets and filters advertised interfaces.
 Absent lists keep the original routing. Empty lists disable their transport.
-Explicit lists bind allowed addresses only, with separate IPv4 and IPv6 choices.
+Explicit lists limit physical bindings by transport and IP family. The separate
+`blocked_tcp` and `blocked_udp` lists apply to each advertised host or mapped IP.
+An excluded host may carry a STUN request and an allowed, distinct mapping even
+when every LAN listener is suppressed. Direct LAN connections still require an
+allowed host. The per-instance socket factory carries these rules into STUN,
+address exchange and UDP punch strategies, including mixed NAT.
 
 An adapter-bound UDP listener cannot receive the usual loopback control datagram.
 The restricted adapter keeps weak references to its own bound listeners and sends

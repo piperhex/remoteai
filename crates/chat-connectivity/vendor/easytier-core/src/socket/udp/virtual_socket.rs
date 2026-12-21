@@ -403,6 +403,10 @@ pub trait VirtualUdpSocketFactory: Send + Sync + 'static {
         anyhow::bail!("source selection is not supported by this socket host")
     }
 
+    fn candidate_policy(&self) -> Option<&crate::socket::candidates::CandidatePolicy> {
+        None
+    }
+
     /// None uses loopback control. Restricted factories must fail on an unknown port.
     fn bound_udp_listener(
         &self,

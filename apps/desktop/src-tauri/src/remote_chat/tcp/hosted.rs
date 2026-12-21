@@ -42,6 +42,9 @@ pub(crate) async fn request(
         "remote_tcp_listen" => commands::listen(app, parse(input)?)
             .await
             .map(|port| json!(port)),
+        "remote_tcp_mappings" => commands::mappings(app, parse(input)?)
+            .await
+            .map(|addresses| json!(addresses)),
         "remote_tcp_unlisten" => commands::unlisten(app, parse(input)?)
             .await
             .map(|()| Value::Null),

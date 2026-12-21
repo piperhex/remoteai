@@ -664,7 +664,15 @@ where
             self.options.socket_context(transport, IpVersion::Both),
         )
         .await?;
-        let bind_addrs = if self.options.bind_device
+        let selected = self
+            .host
+            .candidate_policy()
+            .map(|policy| policy.direct_sources(transport.is_udp(), remote_addr.ip()))
+            .transpose()?
+            .flatten();
+        let bind_addrs = if let Some(addrs) = selected {
+            addrs
+        } else if self.options.bind_device
             && self.options.allow_interface_bind
             && transport.supports_interface_bind()
         {
@@ -747,6 +755,15 @@ where
         dst_peer_id: PeerId,
         url: &Url,
     ) -> anyhow::Result<(PeerId, PeerConnId)> {
+        let remote_addr = resolve_literal_url(url, IpVersion::V6)?;
+        let local_addr = self
+            .host
+            .candidate_policy()
+            .map(|policy| policy.direct_sources(true, remote_addr.ip()))
+            .transpose()?
+            .flatten()
+            .and_then(|ips| ips.first().copied())
+            .unwrap_or_else(|| SocketAddr::new(Ipv6Addr::UNSPECIFIED.into(), 0));
         let socket = self
             .host
             .bind_udp(
@@ -758,7 +775,7 @@ where
                             .clone()
                             .with_ip_version(IpVersion::V6),
                     )
-                    .with_local_addr(Some("[::]:0".parse().unwrap())),
+                    .with_local_addr(Some(local_addr)),
             )
             .await?;
         let connector_ips = self.collect_ipv6_hole_punch_candidates().await?;
@@ -776,7 +793,6 @@ where
                 .remote_send_udp_hole_punch_packet(dst_peer_id, connector_addrs, preferred_src, url)
                 .await;
         }
-        let remote_addr = resolve_literal_url(url, IpVersion::V6)?;
         let connected = udp::connect_with_socket(self.host.clone(), socket, remote_addr).await?;
         let tunnel = self
             .protocol
@@ -811,6 +827,10 @@ where
 
     async fn push_ipv6_candidate(&self, candidates: &mut Vec<Ipv6Addr>, ip: Ipv6Addr) {
         if candidates.len() < MAX_IPV6_HOLE_PUNCH_CONNECTOR_ADDRS
+            && self
+                .host
+                .candidate_policy()
+                .is_none_or(|policy| policy.allows_mapping(true, ip.into()))
             && self.is_usable_public_ipv6(&ip).await
             && !candidates.contains(&ip)
         {
@@ -965,6 +985,9 @@ where
                 Err(_) => {}
             }
         }
+    }
+    if let Some(policy) = host.candidate_policy() {
+        policy.filter_interfaces(&mut response);
     }
     if let Some(peer_manager) = peer_manager.filter(|_| !foreign_network) {
         let mut interface_ipv6s = Vec::with_capacity(response.interface_ipv6s.len());

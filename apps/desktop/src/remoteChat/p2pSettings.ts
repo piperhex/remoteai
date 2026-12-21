@@ -3,6 +3,7 @@ import { hasLocalBackend, invoke } from '../../../../shared/platform/localBacken
 
 export const localP2p: P2pClient = {
   read: () => invoke('agent_hub_p2p_settings'),
+  mappings: () => invoke('agent_hub_p2p_mappings'),
   change: change => invoke('change_agent_hub_p2p', { change }),
 };
 

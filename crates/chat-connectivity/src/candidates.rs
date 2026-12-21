@@ -101,19 +101,23 @@ pub(crate) fn apply(
     // A router selecting a default interface for UPnP cannot honor per-source restrictions.
     flags.disable_upnp = true;
     let mut listeners = Vec::new();
-    for (scheme, ips) in [("udp", &mut policy.udp), ("tcp", &mut policy.tcp)] {
+    for (scheme, ips, blocked) in [
+        ("udp", &mut policy.udp, &policy.blocked_udp),
+        ("tcp", &mut policy.tcp, &policy.blocked_tcp),
+    ] {
         if let Some(ips) = ips {
             if let Some(ip) = preferred {
                 ips.sort_by_key(|candidate| *candidate != ip);
             }
-            for &ip in ips.iter() {
+            for &ip in ips.iter().filter(|ip| !blocked.contains(ip)) {
                 listeners.push(listener(scheme, ip)?);
             }
         } else {
             listeners.push(listener(scheme, std::net::Ipv4Addr::UNSPECIFIED.into())?);
         }
     }
-    if listeners.is_empty() {
+    // A mapping-only session uses outbound rendezvous and dedicated punch sockets.
+    if !policy.tcp_enabled() && !policy.udp_enabled() {
         return Err(Error::Unavailable);
     }
     core.set_listeners(listeners);
@@ -153,6 +157,7 @@ mod tests {
             let policy = CandidatePolicy {
                 tcp: (!tcp).then(Vec::new),
                 udp: tcp.then(Vec::new),
+                ..Default::default()
             };
             restrict_servers(&mut config, &policy).unwrap();
             let core = config.core().unwrap();
@@ -180,6 +185,7 @@ mod tests {
                 "fd00::1".parse().unwrap(),
             ]),
             udp: Some(vec!["192.168.1.2".parse().unwrap()]),
+            ..Default::default()
         };
         apply(&core, policy, None).unwrap();
         let listeners: Vec<_> = core
@@ -205,6 +211,7 @@ mod tests {
         let policy = CandidatePolicy {
             tcp: None,
             udp: Some(vec![]),
+            ..Default::default()
         };
         assert!(restrict_servers(&mut config, &policy).is_err());
     }
@@ -221,6 +228,7 @@ mod tests {
             let policy = CandidatePolicy {
                 tcp: Some(vec![ip]),
                 udp: Some(vec![ip]),
+                ..Default::default()
             };
             restrict_servers(&mut config, &policy).unwrap();
             assert_eq!(config.servers.len(), 2);

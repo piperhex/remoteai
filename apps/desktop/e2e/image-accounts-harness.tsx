@@ -18,7 +18,7 @@ const remote = params.has('remote');
 const privacyMode = params.has('private');
 document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 setInterfaceLanguage(params.get('language') ?? 'zh');
-const pc = p2pFixture(true, Number(params.get('p2p') ?? 3));
+const pc = p2pFixture(true, Number(params.get('p2p') ?? 3), params.has('retry'));
 const client = createGuiSettingsClient(<T,>(body: object) => {
   const request = body as Record<string, unknown>;
   if (params.has('p2p') && String(request.operation).startsWith('guiP2p')) return pc.request<T>(body);

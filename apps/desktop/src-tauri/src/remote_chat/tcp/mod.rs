@@ -4,6 +4,7 @@ mod client;
 #[cfg(test)]
 mod client_tests;
 mod commands;
+mod discovery;
 pub(crate) mod hosted;
 mod network;
 mod service;
@@ -39,6 +40,14 @@ pub(crate) struct State {
 }
 
 impl State {
+    pub(super) fn discovery_servers(&self) -> Result<Option<super::p2p::Servers>> {
+        let mut servers = self.authority.discovery()?;
+        if let Some(client) = self.client_authority.discovery()? {
+            servers.get_or_insert_with(Default::default).extend(&client);
+        }
+        Ok(servers)
+    }
+
     pub(super) fn with_settings(settings: super::p2p::Store) -> Self {
         Self {
             settings: Some(settings),
@@ -51,6 +60,6 @@ impl State {
             return self.group(&id).await?.addresses().await;
         }
         // Older WebViews did not include the group ID.
-        service::local_addresses(self.sources().await?.as_deref()).await
+        service::local_addresses(self.sources().await?.hosts.as_deref()).await
     }
 }

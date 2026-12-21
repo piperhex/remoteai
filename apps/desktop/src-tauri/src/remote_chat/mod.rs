@@ -191,6 +191,7 @@ pub(crate) fn start<R: tauri::Runtime>(app: tauri::AppHandle<R>) {
     let tcp = tcp::State::with_settings(p2p::Store::new(&app));
     let authority = tcp.authority.clone();
     app.manage(tcp);
+    app.manage(p2p::Discovery::default());
     app.manage(traversal::State::default());
     let health = host_health::start(app);
     let runtime = runtime::Runtime::new(upload_policy, authority, health);

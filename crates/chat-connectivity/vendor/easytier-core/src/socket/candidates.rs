@@ -17,6 +17,9 @@ use crate::proto::peer_rpc::GetIpListResponse;
 pub struct CandidatePolicy {
     pub tcp: Option<Vec<IpAddr>>,
     pub udp: Option<Vec<IpAddr>>,
+    /// Candidate exclusions do not remove physical routes to the discovery service.
+    pub blocked_tcp: Vec<IpAddr>,
+    pub blocked_udp: Vec<IpAddr>,
 }
 
 /// A UDP listener bound to a specific adapter cannot receive the usual loopback
@@ -53,6 +56,21 @@ impl BoundListeners {
 }
 
 impl CandidatePolicy {
+    /// Private peers require an allowed interface, even when that interface has a public mapping.
+    pub fn local_network(ip: IpAddr) -> bool {
+        match ip.to_canonical() {
+            IpAddr::V4(ip) => {
+                ip.is_private()
+                    || ip.is_loopback()
+                    || ip.is_link_local()
+                    || (ip.octets()[0] == 100 && (64..=127).contains(&ip.octets()[1]))
+            }
+            IpAddr::V6(ip) => {
+                ip.is_unique_local() || ip.is_loopback() || ip.is_unicast_link_local()
+            }
+        }
+    }
+
     pub fn tcp_enabled(&self) -> bool {
         self.tcp.as_ref().is_none_or(|ips| !ips.is_empty())
     }
@@ -99,29 +117,74 @@ impl CandidatePolicy {
         Ok(())
     }
 
+    fn transport(&self, udp: bool) -> (&Option<Vec<IpAddr>>, &[IpAddr]) {
+        if udp {
+            (&self.udp, &self.blocked_udp)
+        } else {
+            (&self.tcp, &self.blocked_tcp)
+        }
+    }
+
+    pub(crate) fn allows_mapping(&self, udp: bool, ip: IpAddr) -> bool {
+        let (sources, blocked) = self.transport(udp);
+        let ip = ip.to_canonical();
+        !blocked.contains(&ip)
+            && sources
+                .as_ref()
+                .is_none_or(|ips| ips.iter().any(|source| source.is_ipv4() == ip.is_ipv4()))
+    }
+
+    pub(crate) fn allows_host(&self, udp: bool, ip: IpAddr) -> bool {
+        let (sources, blocked) = self.transport(udp);
+        !blocked.contains(&ip) && sources.as_ref().is_none_or(|ips| ips.contains(&ip))
+    }
+
     pub(crate) fn allows_udp(&self, ip: IpAddr) -> bool {
-        self.udp.as_ref().is_none_or(|ips| ips.contains(&ip))
+        self.allows_host(true, ip)
+    }
+
+    /// Direct peer URLs cannot use a suppressed LAN candidate. Public hole punching
+    /// uses the separate mapping checks in the STUN collector.
+    pub(crate) fn direct_sources(
+        &self,
+        udp: bool,
+        peer: IpAddr,
+    ) -> anyhow::Result<Option<Vec<SocketAddr>>> {
+        let (sources, blocked) = self.transport(udp);
+        let Some(sources) = sources.as_ref().filter(|_| !blocked.is_empty()) else {
+            return Ok(None);
+        };
+        let public_filter = !Self::local_network(peer)
+            && blocked
+                .iter()
+                .any(|ip| ip.is_ipv4() == peer.is_ipv4() && !Self::local_network(*ip));
+        let eligible: Vec<_> = sources
+            .iter()
+            .copied()
+            .filter(|ip| ip.is_ipv4() == peer.is_ipv4())
+            .filter(|ip| !public_filter || !Self::local_network(*ip))
+            .filter(|ip| !blocked.contains(ip))
+            .map(|ip| SocketAddr::new(ip, 0))
+            .collect();
+        anyhow::ensure!(!eligible.is_empty(), "no enabled direct candidate");
+        Ok(Some(eligible))
     }
 
     pub(crate) fn filter_interfaces(&self, response: &mut GetIpListResponse) {
-        // A restricted protocol publishes explicit listener URLs. Only unrestricted
-        // wildcard listeners rely on this flat, protocol-independent interface list.
-        if self.tcp.is_some() && self.udp.is_some() {
-            let keep =
-                |ip| self.allows_udp(ip) || self.tcp.as_ref().is_some_and(|ips| ips.contains(&ip));
-            response
-                .interface_ipv4s
-                .retain(|ip| keep(IpAddr::V4((*ip).into())));
-            response
-                .interface_ipv6s
-                .retain(|ip| keep(IpAddr::V6((*ip).into())));
-            response.public_ipv4 = response
-                .public_ipv4
-                .filter(|ip| keep(IpAddr::V4((*ip).into())));
-            response.public_ipv6 = response
-                .public_ipv6
-                .filter(|ip| keep(IpAddr::V6((*ip).into())));
-        }
+        let keep = |ip| self.allows_udp(ip) || self.allows_host(false, ip);
+        let mapped = |ip| self.allows_mapping(true, ip) || self.allows_mapping(false, ip);
+        response
+            .interface_ipv4s
+            .retain(|ip| keep(IpAddr::V4((*ip).into())));
+        response
+            .interface_ipv6s
+            .retain(|ip| keep(IpAddr::V6((*ip).into())));
+        response.public_ipv4 = response
+            .public_ipv4
+            .filter(|ip| mapped(IpAddr::V4((*ip).into())));
+        response.public_ipv6 = response
+            .public_ipv6
+            .filter(|ip| mapped(IpAddr::V6((*ip).into())));
     }
 }
 
@@ -146,12 +209,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn physical_sources_remain_available_for_stun_but_candidates_obey_their_own_rules() {
+        let lan: std::net::Ipv4Addr = "192.168.1.7".parse().unwrap();
+        let exit: std::net::Ipv4Addr = "203.0.113.7".parse().unwrap();
+        let other: std::net::Ipv4Addr = "203.0.113.8".parse().unwrap();
+        let policy = CandidatePolicy {
+            tcp: Some(vec![lan.into()]),
+            udp: Some(vec![lan.into()]),
+            blocked_tcp: vec![lan.into(), exit.into()],
+            blocked_udp: vec![lan.into(), other.into()],
+        };
+        let mut socket = UdpBindOptions::stun_probe();
+        policy.bind_udp(&mut socket).unwrap();
+        assert_eq!(socket.local_addr.unwrap().ip(), IpAddr::V4(lan));
+        assert!(policy.allows_mapping(true, exit.into()));
+        assert!(!policy.allows_mapping(false, exit.into()));
+        assert!(!policy.allows_mapping(true, other.into()));
+        assert!(!policy.allows_mapping(true, "2001:db8::2".parse().unwrap()));
+        assert!(policy.direct_sources(true, lan.into()).is_err());
+        assert!(policy.direct_sources(false, lan.into()).is_err());
+        let mut list = GetIpListResponse {
+            interface_ipv4s: vec![lan.into()],
+            public_ipv4: Some(exit.into()),
+            ..Default::default()
+        };
+        policy.filter_interfaces(&mut list);
+        assert!(list.interface_ipv4s.is_empty());
+        assert!(list.public_ipv4.is_some());
+        list.public_ipv4 = Some(lan.into());
+        policy.filter_interfaces(&mut list);
+        assert!(list.public_ipv4.is_none());
+    }
+
+    #[test]
     fn policies_pin_wildcards_preserve_ports_and_reject_forbidden_sources() {
         let lan = "192.168.1.7".parse().unwrap();
         let v6 = "fd00::7".parse().unwrap();
         let policy = CandidatePolicy {
             tcp: Some(vec![lan]),
             udp: Some(vec![v6]),
+            ..Default::default()
         };
         let mut tcp =
             TcpBindOptions::default().with_local_addr(Some("0.0.0.0:9000".parse().unwrap()));
@@ -179,6 +276,7 @@ mod tests {
         let policy = CandidatePolicy {
             tcp: Some(vec![]),
             udp: Some(vec![]),
+            ..Default::default()
         };
         assert!(
             policy

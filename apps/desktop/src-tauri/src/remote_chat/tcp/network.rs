@@ -25,7 +25,7 @@ fn wildcard(ipv6: bool) -> IpAddr {
     }
 }
 
-fn socket(ip: IpAddr, port: u16) -> Result<TcpSocket> {
+pub(super) fn socket(ip: IpAddr, port: u16) -> Result<TcpSocket> {
     let socket = if ip.is_ipv6() {
         TcpSocket::new_v6()?
     } else {
@@ -39,8 +39,7 @@ fn socket(ip: IpAddr, port: u16) -> Result<TcpSocket> {
     Ok(socket)
 }
 
-// A wildcard listener would accept an incoming punch on an excluded adapter.
-// Bind every allowed address to the same port so the existing wire format stays valid.
+// A hidden adapter may still carry an allowed mapping. Peer admission is checked separately.
 fn bind_listeners(sources: Option<&[IpAddr]>, ipv6: bool) -> Result<(u16, Vec<TcpListener>)> {
     let mut port = 0;
     let mut listeners = Vec::new();
@@ -65,27 +64,49 @@ fn bind_listeners(sources: Option<&[IpAddr]>, ipv6: bool) -> Result<(u16, Vec<Tc
 
 pub(super) async fn listen(group: Arc<Group>, ipv6: bool) -> Result<u16> {
     let mut listeners = group.listeners.lock().await;
-    if let Some((port, _)) = listeners.get(&ipv6) {
-        return Ok(*port);
+    if let Some(listener) = listeners.get(&ipv6) {
+        return Ok(listener.port);
     }
-    let (port, bound) = bind_listeners(group.sources.as_deref(), ipv6)?;
+    let (port, bound) = bind_listeners(group.sources.bind.as_deref(), ipv6)?;
     let (stop, stopped) = watch::channel(false);
-    listeners.insert(ipv6, (port, stop));
+    let policy = super::discovery::Listener::new(port, stop);
+    listeners.insert(ipv6, policy.clone());
     drop(listeners);
     for listener in bound {
-        tokio::spawn(accept(group.clone(), listener, stopped.clone()));
+        tokio::spawn(accept(
+            group.clone(),
+            listener,
+            stopped.clone(),
+            policy.clone(),
+        ));
     }
     Ok(port)
 }
 
-async fn accept(group: Arc<Group>, listener: TcpListener, mut stopped: watch::Receiver<bool>) {
+async fn accept(
+    group: Arc<Group>,
+    listener: TcpListener,
+    mut stopped: watch::Receiver<bool>,
+    policy: super::discovery::Listener,
+) {
     loop {
         let accepted = tokio::select! {
             _ = group.stopped() => break,
             _ = stopped.changed() => break,
             accepted = listener.accept() => accepted,
         };
-        let Ok((stream, _)) = accepted else { break };
+        let Ok((stream, remote)) = accepted else {
+            break;
+        };
+        let Ok(local) = stream.local_addr() else {
+            continue;
+        };
+        if policy
+            .peer_sources(&group.sources, remote.ip())
+            .is_some_and(|ips| !ips.contains(&local.ip().to_canonical()))
+        {
+            continue;
+        }
         // Unauthenticated inbound sockets have bounded slots and a five-second protocol handshake above IPC.
         if let Err(error) = attach(group.clone(), stream, true).await {
             eprintln!("TCP peer admission: {error}");
@@ -94,27 +115,29 @@ async fn accept(group: Arc<Group>, listener: TcpListener, mut stopped: watch::Re
 }
 
 pub(super) async fn unlisten(group: &Group, ipv6: bool) {
-    if let Some((_, cancel)) = group.listeners.lock().await.remove(&ipv6) {
-        cancel.send_replace(true);
+    if let Some(listener) = group.listeners.lock().await.remove(&ipv6) {
+        listener.stop.send_replace(true);
     }
 }
 
 pub(super) async fn connect(group: Arc<Group>, address: Address, ipv6: bool) -> Result<String> {
     // Subscribe while the listener is still in the map. Discovery can end while
     // we wait for a slot, resolve the address or attempt the TCP handshake.
-    let (port, mut unlistened) = group
+    let (listener, mut unlistened) = group
         .listeners
         .lock()
         .await
         .get(&ipv6)
-        .map(|(port, stop)| (*port, stop.subscribe()))
+        .map(|listener| (listener.clone(), listener.stop.subscribe()))
         .ok_or(Error::Closed)?;
+    let sources = listener.outbound_sources(&group, &address, ipv6).await?;
+    let port = listener.port;
     let (id, receiver) = reserve(&group).await?;
     let connected = tokio::select! {
         biased;
         _ = unlistened.changed() => Err(Error::Closed),
         _ = group.stopped() => Err(Error::Closed),
-        result = tokio::time::timeout(CONNECT_TIMEOUT, dial(address, ipv6, port, group.sources.as_deref())) =>
+        result = tokio::time::timeout(CONNECT_TIMEOUT, dial(address, ipv6, port, sources.as_deref())) =>
             result.map_err(|_| Error::Closed).and_then(|result| result),
     };
     match connected {
@@ -202,6 +225,7 @@ fn start(
     let local = stream.local_addr()?;
     if group
         .sources
+        .bind
         .as_ref()
         .is_some_and(|ips| !ips.contains(&local.ip().to_canonical()))
     {

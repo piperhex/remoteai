@@ -75,6 +75,7 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
             ),
         )),
         "agent_hub_p2p_settings" => serialize(block_on(crate::remote_chat::p2p::read(app))),
+        "agent_hub_p2p_mappings" => serialize(block_on(crate::remote_chat::p2p::mappings(app))),
         "agent_hub_p2p_paths" => serialize(block_on(crate::remote_chat::p2p::paths(app))),
         "change_agent_hub_p2p" => serialize(block_on(crate::remote_chat::p2p::update(
             app, argument(&args, "change")?,

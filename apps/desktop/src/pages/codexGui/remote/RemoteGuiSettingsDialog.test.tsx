@@ -6,7 +6,7 @@ import { invoke } from '../../../api/backend';
 import { setGuiLanguage, uiText } from '../../../../../../shared/localization/uiText';
 import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../../shared/remote-chat/guiSettings';
 import { p2pFixture } from '../../../../../../shared/remote-chat/testing/p2pFixture';
-import type { P2pSnapshot } from '../../../../../../shared/remote-chat/p2pSettings';
+import type { MappingReport, P2pSnapshot } from '../../../../../../shared/remote-chat/p2pSettings';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 
 vi.mock('../../../api/backend', () => ({ invoke: vi.fn() }));
@@ -40,7 +40,7 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
-    p2p: { read: vi.fn(), change: vi.fn() },
+    p2p: { read: vi.fn(), mappings: vi.fn(), change: vi.fn() },
     images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
     codexConfig: { read: vi.fn(), models: vi.fn(), validate: vi.fn(), patch: vi.fn(), save: vi.fn() },
@@ -78,6 +78,31 @@ it('ignores late local adapter results and keeps remote IP rules visible when th
   expect(client.p2p.read).toHaveBeenCalledTimes(1);
 });
 
+it('ignores a late local server result after changing PCs and shows the remote exit without adapter data', async () => {
+  const local = p2pFixture(false);
+  const remote = p2pFixture(true);
+  let finish!: (value: MappingReport) => void;
+  vi.mocked(invoke).mockResolvedValueOnce(local.read()).mockReturnValueOnce(
+    new Promise<MappingReport>(resolve => { finish = resolve; }));
+  vi.mocked(client.p2p.read).mockResolvedValue({ settings: remote.read().settings, candidates: null });
+  vi.mocked(client.p2p.mappings).mockResolvedValue(await remote.mappings());
+  await render();
+  await click(tab('P2P 直连'));
+  expect(document.body.textContent).toContain(uiText('client.p2p.probing'));
+  await click(p2pControl('[aria-label="设置对象"] label:last-child input'));
+  expect(document.body.textContent).toContain('203.0.113.9');
+  await act(async () => finish(await local.mappings()));
+  expect(document.body.textContent).not.toContain('203.0.113.8');
+  expect(document.body.textContent).toContain('203.0.113.9');
+  expect(document.body.textContent).toContain(uiText('client.p2p.queryError'));
+  for (const language of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    expect(document.body.textContent).toContain(uiText('client.p2p.exit', {}, language));
+    expect(document.body.textContent).not.toContain('client.p2p.');
+  }
+  expect(client.p2p.mappings).toHaveBeenCalledTimes(1);
+});
+
 it('allows retrying an unsupported remote read and preserves switches if saving fails', async () => {
   vi.mocked(invoke).mockResolvedValueOnce(p2pFixture(false).read());
   vi.mocked(client.p2p.read).mockResolvedValueOnce(null as unknown as P2pSnapshot)
@@ -94,7 +119,8 @@ it('allows retrying an unsupported remote read and preserves switches if saving 
   expect(document.body.textContent).toContain(uiText('client.p2p.writeError'));
   expect(document.body.textContent).not.toContain('private-host-path');
   expect(toggle.getAttribute('aria-checked')).toBe('true');
-  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledWith('agent_hub_p2p_mappings');
 });
 
 it('keeps one dialog while loading remote accounts and prevents saving an incomplete account catalog', async () => {

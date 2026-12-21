@@ -24,12 +24,16 @@ The normalized manifest omits the unused `ping_pong` example target.
   allocator. Explicit filters, loopback, virtual networks, mDNS advertisement,
   1:1 NAT and port ranges keep the original allocator. Upstream mux mode
   skips server-reflexive gathering, so it cannot replace this hook.
-- The ephemeral configuration also accepts per-agent IP exclusions for Agent Hub
-  chat. Host addresses are checked before allocation. With exclusions, STUN
-  sockets bind an eligible address before probing and skip gathering if no source
-  is allowed. Both host and mapped candidates honor the selected IP families.
-  The desktop socket tests cover both families, blocked mappings and the case
-  where every possible STUN source is disabled.
+- The ephemeral configuration accepts per-agent IP exclusions for Agent Hub chat.
+  Host candidate allocation and mapped candidate checks are independent. Filtered
+  agents may contact STUN from a hidden adapter and advertise an allowed mapping
+  in the selected family. They redact hidden related addresses and ports. The
+  unfiltered path keeps its wildcard STUN binding. `util/mod.rs` checks the
+  source, response type and transaction before using a binding response.
+- `agent/agent_internal.rs` checks candidate pairs and incoming traffic to keep
+  a hidden host from being used for LAN traffic via its discovery socket, or a
+  private host from bypassing a public IP exclusion. Desktop socket tests cover
+  both families, blocked mappings, and discovery with every host excluded.
 
 The desktop and its isolated benchmark use the same Cargo patch. Remove it
 when a compatible upstream version releases the ICE references, cancels

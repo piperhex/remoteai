@@ -51,3 +51,11 @@ it('cancels pending opens and timers when the session closes', async () => {
   await settle(); network.close(); await failed;
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('only supplies the authorized TCP group and family for server discovery', async () => {
+  const network = setup();
+  await network.mappings(false);
+  expect(state.invoke).toHaveBeenCalledWith('remote_tcp_mappings', { request: { groupId: 'group', ipv6: false } });
+  network.close();
+  await expect(network.mappings(true)).rejects.toThrow('TCP paths stopped');
+});

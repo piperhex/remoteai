@@ -645,152 +645,99 @@ impl Agent {
     }
 
     async fn gather_candidates_srflx(params: GatherCandidatesSrflxParams) {
-        let GatherCandidatesSrflxParams {
-            excluded_ips,
-            urls,
-            network_types,
-            port_max,
-            port_min,
-            net,
-            agent_internal,
-        } = params;
-
-        let wg = WaitGroup::new();
-        let allow_v4 = network_types.contains(&NetworkType::Udp4);
-        let allow_v6 = network_types.contains(&NetworkType::Udp6);
-        for network_type in network_types {
-            if network_type.is_tcp() {
+        let params = Arc::new(params);
+        let mut workers = tokio::task::JoinSet::new();
+        for &network in &params.network_types {
+            if network.is_tcp() {
                 continue;
             }
-
-            for url in &urls {
-                let network = network_type.to_string();
-                let is_ipv4 = network_type.is_ipv4();
-                let url = url.clone();
-                let excluded_ips = excluded_ips.clone();
-                let net2 = Arc::clone(&net);
-                let agent_internal2 = Arc::clone(&agent_internal);
-
-                let w = wg.worker();
-                tokio::spawn(async move {
-                    let _d = w;
-
-                    let host_port = format!("{}:{}", url.host, url.port);
-                    let resolve = net2.resolve_addr(is_ipv4, &host_port);
-                    let server_addr = match agent_internal2.while_gathering(resolve).await {
-                        None => return Ok(()),
-                        Some(Ok(addr)) => addr,
-                        Some(Err(err)) => {
-                            log::warn!(
-                                "[{}]: failed to resolve stun host: {}: {}",
-                                agent_internal2.get_name(),
-                                host_port,
-                                err
-                            );
-                            return Ok(());
-                        }
+            for url in &params.urls {
+                let params = params.clone();
+                let server = if url.host.contains(':') {
+                    format!("[{}]:{}", url.host, url.port)
+                } else {
+                    format!("{}:{}", url.host, url.port)
+                };
+                workers.spawn(async move {
+                    let resolve = params.net.resolve_addr(network.is_ipv4(), &server);
+                    let Some(Ok(addr)) = params.agent_internal.while_gathering(resolve).await
+                    else {
+                        return;
                     };
-
-                    if server_addr.ip().to_canonical().is_ipv4() != is_ipv4 {
-                        return Ok(());
+                    if addr.ip().to_canonical().is_ipv4() != network.is_ipv4() {
+                        return;
                     }
-                    let source =
-                        crate::udp_network::stun_source(server_addr, &excluded_ips, &net2).await;
-                    let Some(source) = source else {
-                        return Ok(());
-                    };
-                    let conn: Arc<dyn Conn + Send + Sync> =
-                        match listen_udp_in_port_range(&net2, port_max, port_min, source).await {
-                            Ok(conn) => conn,
-                            Err(err) => {
-                                log::warn!(
-                                    "[{}]: Failed to listen for {}: {}",
-                                    agent_internal2.get_name(),
-                                    server_addr,
-                                    err
-                                );
-                                return Ok(());
+                    let sources = crate::udp_network::stun_sources(
+                        addr,
+                        !params.excluded_ips.is_empty(),
+                        &params.net,
+                    )
+                    .await;
+                    let mut probes = tokio::task::JoinSet::new();
+                    for source in sources {
+                        let params = params.clone();
+                        probes.spawn(async move {
+                            if let Err(err) =
+                                Self::gather_mapping(params, network, addr, source).await
+                            {
+                                log::warn!("Failed to gather server reflexive candidate: {err}");
                             }
-                        };
-
-                    let request = get_xormapped_addr(&conn, server_addr, STUN_GATHER_TIMEOUT);
-                    let xoraddr = match agent_internal2.while_gathering(request).await {
-                        None => return Ok(()),
-                        Some(Ok(xoraddr)) => xoraddr,
-                        Some(Err(err)) => {
-                            log::warn!(
-                                "[{}]: could not get server reflexive address {} {}: {}",
-                                agent_internal2.get_name(),
-                                network,
-                                url,
-                                err
-                            );
-                            return Ok(());
-                        }
-                    };
-
-                    let (ip, port) = (xoraddr.ip, xoraddr.port);
-                    let canonical = ip.to_canonical();
-                    if excluded_ips.contains(&canonical)
-                        || (canonical.is_ipv4() && !allow_v4)
-                        || (canonical.is_ipv6() && !allow_v6)
-                    {
-                        return Ok(());
+                        });
                     }
-
-                    let laddr = conn.local_addr()?;
-                    let srflx_config = CandidateServerReflexiveConfig {
-                        base_config: CandidateBaseConfig {
-                            network: network.clone(),
-                            address: ip.to_string(),
-                            port,
-                            component: COMPONENT_RTP,
-                            conn: Some(conn),
-                            ..CandidateBaseConfig::default()
-                        },
-                        rel_addr: laddr.ip().to_string(),
-                        rel_port: laddr.port(),
-                    };
-
-                    let candidate: Arc<dyn Candidate + Send + Sync> =
-                        match srflx_config.new_candidate_server_reflexive() {
-                            Ok(candidate) => Arc::new(candidate),
-                            Err(err) => {
-                                log::warn!(
-                                "[{}]: Failed to create server reflexive candidate: {} {} {}: {:?}",
-                                agent_internal2.get_name(),
-                                network,
-                                ip,
-                                port,
-                                err
-                            );
-                                return Ok(());
-                            }
-                        };
-
-                    {
-                        if let Err(err) = agent_internal2.add_candidate(&candidate).await {
-                            if let Err(close_err) = candidate.close().await {
-                                log::warn!(
-                                    "[{}]: Failed to close candidate: {}",
-                                    agent_internal2.get_name(),
-                                    close_err
-                                );
-                            }
-                            log::warn!(
-                                "[{}]: Failed to append to localCandidates and run onCandidateHdlr: {}",
-                                agent_internal2.get_name(),
-                                err
-                            );
-                        }
-                    }
-
-                    Result::<()>::Ok(())
+                    while probes.join_next().await.is_some() {}
                 });
             }
         }
+        while workers.join_next().await.is_some() {}
+    }
 
-        wg.wait().await;
+    async fn gather_mapping(
+        params: Arc<GatherCandidatesSrflxParams>,
+        network: NetworkType,
+        server: SocketAddr,
+        source: SocketAddr,
+    ) -> Result<()> {
+        let conn: Arc<dyn Conn + Send + Sync> =
+            listen_udp_in_port_range(&params.net, params.port_max, params.port_min, source).await?;
+        let request = get_xormapped_addr(&conn, server, STUN_GATHER_TIMEOUT);
+        let Some(mapped) = params.agent_internal.while_gathering(request).await else {
+            return Ok(());
+        };
+        let mapped = mapped?;
+        let ip = mapped.ip.to_canonical();
+        if params.excluded_ips.contains(&ip)
+            || ip.is_ipv4() != network.is_ipv4()
+            || ip.is_unspecified()
+            || ip.is_multicast()
+            || mapped.port == 0
+        {
+            return Ok(());
+        }
+        let local = conn.local_addr()?;
+        let hidden = params.excluded_ips.contains(&local.ip().to_canonical());
+        let config = CandidateServerReflexiveConfig {
+            base_config: CandidateBaseConfig {
+                network: network.to_string(),
+                address: ip.to_string(),
+                port: mapped.port,
+                component: COMPONENT_RTP,
+                conn: Some(conn),
+                ..CandidateBaseConfig::default()
+            },
+            rel_addr: match (hidden, local.is_ipv4()) {
+                (false, _) => local.ip().to_string(),
+                (true, true) => Ipv4Addr::UNSPECIFIED.to_string(),
+                (true, false) => Ipv6Addr::UNSPECIFIED.to_string(),
+            },
+            rel_port: if hidden { 0 } else { local.port() },
+        };
+        let candidate: Arc<dyn Candidate + Send + Sync> =
+            Arc::new(config.new_candidate_server_reflexive()?);
+        if let Err(err) = params.agent_internal.add_candidate(&candidate).await {
+            candidate.close().await?;
+            return Err(err);
+        }
+        Ok(())
     }
 
     pub(crate) async fn gather_candidates_relay(

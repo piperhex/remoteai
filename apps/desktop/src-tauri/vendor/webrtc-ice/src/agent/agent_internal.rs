@@ -21,6 +21,7 @@ pub(crate) struct UfragPwd {
 }
 
 pub struct AgentInternal {
+    excluded_ips: Arc<std::collections::HashSet<std::net::IpAddr>>,
     // State owned by the taskLoop
     pub(crate) on_connected_tx: Mutex<Option<mpsc::Sender<()>>>,
     pub(crate) on_connected_rx: Mutex<Option<mpsc::Receiver<()>>>,
@@ -100,6 +101,10 @@ impl AgentInternal {
         let (started_ch_tx, _) = broadcast::channel(1);
 
         let ai = AgentInternal {
+            excluded_ips: match &config.udp_network {
+                UDPNetwork::Ephemeral(config) => config.excluded_ips.clone(),
+                UDPNetwork::Muxed(_) => Arc::default(),
+            },
             on_connected_tx: Mutex::new(Some(on_connected_tx)),
             on_connected_rx: Mutex::new(Some(on_connected_rx)),
 
@@ -425,11 +430,36 @@ impl AgentInternal {
         }
     }
 
+    // A discovery socket on a suppressed host is for public traversal only. Conversely
+    // a private host must not bypass a filtered public exit by dialing a public peer.
+    fn permits_peer(&self, local: &dyn Candidate, peer: std::net::IpAddr) -> bool {
+        use crate::udp_network::local_network;
+        if self.excluded_ips.is_empty() {
+            return true;
+        }
+        match local.candidate_type() {
+            CandidateType::ServerReflexive if local_network(peer) => local
+                .get_conn()
+                .and_then(|conn| conn.local_addr().ok())
+                .is_some_and(|addr| !self.excluded_ips.contains(&addr.ip().to_canonical())),
+            CandidateType::Host if local_network(local.addr().ip()) && !local_network(peer) => {
+                !self
+                    .excluded_ips
+                    .iter()
+                    .any(|ip| ip.is_ipv4() == peer.is_ipv4() && !local_network(*ip))
+            }
+            _ => true,
+        }
+    }
+
     pub(crate) async fn add_pair(
         &self,
         local: Arc<dyn Candidate + Send + Sync>,
         remote: Arc<dyn Candidate + Send + Sync>,
     ) {
+        if !self.permits_peer(&*local, remote.addr().ip()) {
+            return;
+        }
         let p = Arc::new(CandidatePair::new(
             local,
             remote,
@@ -1210,6 +1240,9 @@ impl AgentInternal {
         src_addr: SocketAddr,
         addr: SocketAddr,
     ) {
+        if !self.permits_peer(&**c, src_addr.ip()) {
+            return;
+        }
         if stun::message::is_message(buf) {
             let mut m = Message {
                 raw: vec![],

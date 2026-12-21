@@ -1,4 +1,5 @@
 use super::*;
+use crate::remote_chat::p2p::Servers;
 use authority::Address;
 use serde_json::json;
 
@@ -9,6 +10,59 @@ fn session(authority: &Authority) {
         "tcpPunch":{"servers":[{"host":"discovery.example","port":3478}]}}),
         )
         .unwrap();
+}
+
+#[test]
+fn settings_use_registered_and_active_chat_services_only() {
+    let state = State::default();
+    let registered = json!({"iceServers":[{"urls":["stun:registered.example:3479"]}]});
+    state
+        .authority
+        .receive(&json!({"type":"registered","p2pDiscovery":registered}))
+        .unwrap();
+    let mut expected = Servers::parse(&registered);
+    assert_eq!(state.discovery_servers().unwrap(), Some(expected.clone()));
+    for (id, expires, assistance) in [("expired", 1_u64, ""), ("assistance", u64::MAX, "help")] {
+        state
+            .authority
+            .receive(&json!({
+                "type":"peer-open","sessionId":id,"expiresAt":expires,"assistanceId":assistance,
+                "tcpPunch":{"servers":[{"host":"ignored.example","port":3478}]}
+            }))
+            .unwrap();
+    }
+    let mut client = ClientSession::new(state.client_authority.clone(), "viewer".into());
+    let paired = json!({"type":"paired","sessionId":"ice-only","expiresAt":u64::MAX,
+        "iceServers":[{"urls":["stun:paired.example:3480","turn:ignored.example:3478"]}]});
+    client.receive(&paired).unwrap();
+    expected.extend(&Servers::parse(&paired));
+    assert_eq!(state.discovery_servers().unwrap(), Some(expected));
+    assert!(state.client_authority.grant("ice-only", 0).is_err());
+    assert!(state
+        .client_authority
+        .require_owner("ice-only", "viewer")
+        .is_err());
+    drop(client);
+    assert_eq!(
+        state.discovery_servers().unwrap(),
+        Some(Servers::parse(&registered))
+    );
+    state
+        .authority
+        .receive(&json!({"type":"registered"}))
+        .unwrap();
+    assert!(state.discovery_servers().unwrap().is_none());
+    session(&state.authority);
+    assert!(state.discovery_servers().unwrap().is_some());
+    state
+        .authority
+        .grant("session", 0)
+        .unwrap()
+        .revoked
+        .send_replace(true);
+    assert!(state.discovery_servers().unwrap().is_none());
+    state.authority.clear().unwrap();
+    assert!(state.discovery_servers().unwrap().is_none());
 }
 
 #[test]

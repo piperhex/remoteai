@@ -2048,6 +2048,7 @@ async fn restricted_udp_control_uses_only_this_instances_allowed_listener() {
         .set_candidate_policy(CandidatePolicy {
             tcp: None,
             udp: Some(vec![v4.ip(), v6.ip()]),
+            ..Default::default()
         })
         .unwrap();
     let send_v4 = |port| {

@@ -36,7 +36,7 @@ async fn a_disabled_pc_chat_path_is_denied_without_affecting_assistance() {
     frame["assistanceId"] = json!(uuid::Uuid::new_v4().to_string());
     client.receive(&frame).unwrap();
     let id = open().await.unwrap();
-    assert!(state.group(&id).await.unwrap().sources.is_none());
+    assert!(state.group(&id).await.unwrap().sources.bind.is_none());
     assert!(
         !state
             .client_authority

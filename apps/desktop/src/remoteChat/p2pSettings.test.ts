@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest';
-import { allowsFamily, candidateIp, effectiveProtocols } from '../../../../shared/remote-chat/p2pSettings';
+import {
+  allowsFamily, candidateAddresses, candidateIp, effectiveProtocols,
+} from '../../../../shared/remote-chat/p2pSettings';
 import { p2pFixture } from '../../../../shared/remote-chat/testing/p2pFixture';
 import { TcpCandidates } from '../../../../shared/remote-chat/tcp/candidates';
 
@@ -53,4 +55,30 @@ it('filters TCP candidates before the address budget, including discovery and IP
     expect(result).toEqual(family === 'all' ? ['10.0.0.9', '2001:db8::9']
       : family === 'ipv4' ? ['10.0.0.9'] : ['2001:db8::9']);
   }
+});
+
+it('deduplicates observed IPs while retaining routes and applying the exit rule independently of its sources', () => {
+  const store = p2pFixture(false);
+  const { candidates } = store.read();
+  const [lan, vpn, v6] = candidates;
+  const ip = '203.0.113.7';
+  const addresses = candidateAddresses(candidates, [
+    { ip, source: lan.ip, protocol: 'udp' }, { ip, source: lan.ip, protocol: 'udp' },
+    { ip, source: vpn.ip, protocol: 'udp' },
+    { ip: '2001:0DB8:aa:1234:0:0:0:7', source: v6.ip, protocol: 'udp' },
+    { ip: 'host.invalid', source: lan.ip, protocol: 'udp' },
+  ]);
+  expect(addresses.size).toBe(4);
+  expect(addresses.get(v6.ip)?.local).toBe(v6);
+  expect(addresses.get(v6.ip)?.routes.size).toBe(1);
+  const exit = addresses.get(ip)!;
+  expect(exit.routes).toEqual(new Map([[lan.ip, new Set(['udp'])], [vpn.ip, new Set(['udp'])]]));
+  for (const item of candidates) store.edit({ kind: 'exclude', ip: item.ip, excluded: true });
+  const settings = store.read().settings;
+  expect(candidates.every(item => !effectiveProtocols(settings, item))).toBe(true);
+  expect(effectiveProtocols(settings, exit)).toBe('udp');
+  expect(effectiveProtocols(store.edit({ kind: 'address', ip, protocol: 'tcp' }), exit)).toBeUndefined();
+  expect(effectiveProtocols(store.edit({ kind: 'address', ip, protocol: 'all' }), exit)).toBe('udp');
+  expect(effectiveProtocols(store.edit({ kind: 'exclude', ip, excluded: true }), exit)).toBeUndefined();
+  expect(effectiveProtocols(store.edit({ kind: 'exclude', ip, excluded: false }), exit)).toBe('udp');
 });

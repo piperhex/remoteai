@@ -1,5 +1,13 @@
 //! Device-only AgentHub preferences. Nothing is synchronized to the account or other PCs.
+mod discovery;
 mod policy;
+mod servers;
+
+pub(super) use discovery::tcp_binding;
+pub(super) use discovery::Discovery;
+use discovery::{Plan, Report};
+pub(super) use policy::TcpSources;
+pub(super) use servers::Servers;
 
 use crate::native_rtc::RtcFilter;
 use csw_chat_connectivity::LocalCandidate;
@@ -107,6 +115,34 @@ pub(crate) async fn read(app: AppHandle) -> std::result::Result<Snapshot, String
         .await
 }
 
+pub(crate) async fn mappings(app: AppHandle) -> std::result::Result<Report, String> {
+    let host = app.clone();
+    let plan = Store::new(&app)
+        .run(move |path| {
+            let settings = load(path)?;
+            let tcp = host
+                .try_state::<super::tcp::State>()
+                .ok_or(Error::Unavailable)?;
+            let servers = match tcp.discovery_servers().map_err(|_| Error::Unavailable)? {
+                Some(servers) => servers,
+                None => {
+                    let cloud =
+                        crate::storage::read_app_settings(&host).map_err(|_| Error::Unavailable)?;
+                    Servers::legacy(cloud.cloud_base_url.as_deref()).unwrap_or_default()
+                }
+            };
+            let sources = csw_chat_connectivity::local_candidates()
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|candidate| !candidate.ice_only)
+                .map(|candidate| candidate.ip);
+            Ok(Plan::new(settings, servers, sources))
+        })
+        .await?;
+    let discovery = app.try_state::<Discovery>().ok_or(UNAVAILABLE)?;
+    Ok(discovery.lookup(plan).await)
+}
+
 pub(crate) async fn update(
     app: AppHandle,
     change: Change,
@@ -132,6 +168,15 @@ pub(crate) async fn agent_hub_p2p_settings(
 ) -> std::result::Result<Snapshot, String> {
     authorize(&window)?;
     read(app).await
+}
+
+#[tauri::command]
+pub(crate) async fn agent_hub_p2p_mappings(
+    window: Webview,
+    app: AppHandle,
+) -> std::result::Result<Report, String> {
+    authorize(&window)?;
+    mappings(app).await
 }
 
 #[tauri::command]

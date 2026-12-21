@@ -319,7 +319,7 @@ async fn serve(
     controls: EngineControls,
 ) -> Result<()> {
     let EngineControls {
-        candidates,
+        mut candidates,
         mut canceled,
         expiry,
         engine: engine_tx,
@@ -328,7 +328,7 @@ async fn serve(
         packets,
     } = controls;
     let network = tokio::select! {
-        result = crate::network::prepare(&mut config, &candidates) => result?,
+        result = crate::network::prepare(&mut config, &mut candidates) => result?,
         _ = canceled.changed() => return Ok(()),
         _ = crate::lease::expired(expiry.clone()) => return Ok(()),
     };

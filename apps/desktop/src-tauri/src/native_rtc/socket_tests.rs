@@ -134,7 +134,11 @@ async fn server_peer(
         username: "fixture".into(),
         credential: "fixture".into(),
     });
-    settings.set_network_types(vec![NetworkType::Udp4]);
+    settings.set_network_types(vec![if server.is_ipv6() {
+        NetworkType::Udp6
+    } else {
+        NetworkType::Udp4
+    }]);
     Peer::configured(config, settings).await.unwrap()
 }
 
@@ -236,7 +240,11 @@ async fn answer_stun(server: &tokio::net::UdpSocket) -> SocketAddr {
     request.decode().unwrap();
     let mut response = Message::new();
     let mapped = XorMappedAddress {
-        ip: [203, 0, 113, 8].into(),
+        ip: if source.is_ipv6() {
+            "2001:db8:1::8".parse().unwrap()
+        } else {
+            [203, 0, 113, 8].into()
+        },
         port: 32100,
     };
     response
@@ -247,7 +255,11 @@ async fn answer_stun(server: &tokio::net::UdpSocket) -> SocketAddr {
         ])
         .unwrap();
     server.send_to(&response.raw, source).await.unwrap();
-    SocketAddr::from(([0; 4], source.port()))
+    if source.is_ipv6() {
+        SocketAddr::from(([0; 16], source.port()))
+    } else {
+        SocketAddr::from(([0; 4], source.port()))
+    }
 }
 
 #[tokio::test]
@@ -308,49 +320,8 @@ async fn chat_ice_only_gathers_addresses_of_the_selected_ip_family() {
     }
 }
 
-#[tokio::test]
-async fn filtered_ice_omits_excluded_host_and_mapped_candidates() {
-    let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let excluded = vec!["192.0.2.2".parse().unwrap(), "203.0.113.8".parse().unwrap()];
-    let peer = server_peer(
-        server.local_addr().unwrap(),
-        false,
-        filtered_interfaces(false, excluded),
-    )
-    .await;
-    let (ports, stun) = tokio::join!(
-        offer(&peer),
-        timeout(Duration::from_secs(3), answer_stun(&server))
-    );
-    stun.unwrap();
-    assert_eq!(ports.len(), 5);
-    let sdp = peer.rtc.local_description().await.unwrap().sdp;
-    assert!(!sdp.contains("192.0.2.2 ") && !sdp.contains("203.0.113.8 "));
-    assert!(sdp.contains("192.0.2.3 "));
-    peer.close().await;
-}
-
-#[tokio::test]
-async fn filtering_every_source_prevents_wildcard_stun_fallback() {
-    let server = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let mut excluded: Vec<_> = (1..=6)
-        .map(|id| std::net::IpAddr::from([192, 0, 2, id]))
-        .collect();
-    excluded.push([127, 0, 0, 1].into());
-    let peer = server_peer(
-        server.local_addr().unwrap(),
-        false,
-        filtered_interfaces(false, excluded),
-    )
-    .await;
-    let mut done = peer.rtc.gathering_complete_promise().await;
-    start_offer(&peer).await;
-    timeout(Duration::from_secs(3), done.recv()).await.unwrap();
-    let sdp = peer.rtc.local_description().await.unwrap().sdp;
-    assert!(!sdp.contains("a=candidate:"));
-    assert!(server.try_recv(&mut [0; 256]).is_err());
-    peer.close().await;
-}
+#[path = "socket_mappings.rs"]
+mod mappings;
 
 #[tokio::test]
 async fn explicit_address_filters_keep_per_interface_sockets() {

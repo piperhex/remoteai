@@ -61,7 +61,7 @@ impl<R: UdpHolePunchRuntime, S: UdpHolePunchSignaling + 'static> MixedPunch<R, S
 
     async fn attempt(&self) -> UdpHolePunchClientResult<Option<UdpPunchSocket>> {
         self.progress.phase(PunchPhase::PublicMapping);
-        let public_ips = usable_public_ips(&self.stun.get_stun_info().public_ip);
+        let public_ips = usable_public_ips(&self.stun.udp_public_ips());
         if public_ips.is_empty() {
             self.progress.reason(PunchReason::NoPublicMapping);
             return Ok(None);

@@ -54,6 +54,11 @@ export class DesktopTcpNetwork implements TcpNetwork {
   async localAddresses() {
     return this.transport.invoke<string[]>('remote_chat_local_addresses', { groupId: await this.group });
   }
+  async mappings(ipv6: boolean) {
+    const groupId = await this.group;
+    if (this.stopped) throw new Error('TCP paths stopped');
+    return this.transport.invoke<TcpAddress[]>('remote_tcp_mappings', { request: { groupId, ipv6 } });
+  }
   private readonly group: Promise<string>;
   private readonly sockets = new Map<string, Socket>();
   private readonly opening = new Map<string, {

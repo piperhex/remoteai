@@ -37,7 +37,7 @@ impl ClientSession {
         if self.session.as_deref() != Some(id) {
             return Err(Error::Denied);
         }
-        let mut grants = self.authority.0.write().map_err(|_| Error::Closed)?;
+        let mut grants = self.authority.grants.write().map_err(|_| Error::Closed)?;
         let Some(grant) = grants
             .get_mut(id)
             .filter(|grant| grant.owner.as_deref() == Some(&self.owner))
@@ -54,7 +54,7 @@ impl ClientSession {
     }
 
     fn paired(&self, message: &Value, id: &str) -> Result<()> {
-        let mut grants = self.authority.0.write().map_err(|_| Error::Closed)?;
+        let mut grants = self.authority.grants.write().map_err(|_| Error::Closed)?;
         if self.session.is_some()
             && grants
                 .get(id)
@@ -72,10 +72,9 @@ impl ClientSession {
                 return Ok(());
             }
         }
-        if !message["tcpPunch"].is_object() && !message["nativeTraversal"].is_object() {
+        let Some(mut grant) = parse_grant(message)? else {
             return Ok(());
-        }
-        let mut grant = parse_grant(message)?;
+        };
         grant.owner = Some(self.owner.clone());
         if let Some(native) = &mut grant.native {
             native.desktop = false;
@@ -89,7 +88,7 @@ impl ClientSession {
 
 impl Drop for ClientSession {
     fn drop(&mut self) {
-        match self.authority.0.write() {
+        match self.authority.grants.write() {
             Ok(mut grants) => grants.retain(|_, grant| {
                 if grant.owner.as_deref() != Some(&self.owner) {
                     return true;

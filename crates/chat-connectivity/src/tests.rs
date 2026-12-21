@@ -189,6 +189,7 @@ async fn exchange_restricted(address: &str, protocol: &str) {
             CandidatePolicy {
                 tcp: allowed("tcp"),
                 udp: allowed("udp"),
+                ..Default::default()
             },
             None,
         )
@@ -227,6 +228,45 @@ async fn exchange_restricted(address: &str, protocol: &str) {
         result.is_ok(),
         "restricted {protocol} chat over {address} timed out"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn excluding_every_host_keeps_outbound_rendezvous_without_publishing_listeners() {
+    let ip = "127.0.0.1".parse().unwrap();
+    let host = engine(local_core(true, "masked"));
+    let core = local_core(false, "masked");
+    candidates::apply(
+        &core,
+        CandidatePolicy {
+            tcp: Some(vec![ip]),
+            udp: Some(vec![ip]),
+            blocked_tcp: vec![ip],
+            blocked_udp: vec![ip],
+        },
+        None,
+    )
+    .unwrap();
+    assert!(core.get_listeners().unwrap().is_empty());
+    assert!(!core.get_flags().disable_udp_hole_punching);
+    assert!(!core.get_flags().disable_tcp_hole_punching);
+    let client = engine(core);
+    host.start().await.unwrap();
+    client.start().await.unwrap();
+    let result = tokio::time::timeout(Duration::from_secs(15), async {
+        client.add_connector(endpoint(&host)).unwrap();
+        while !route::status(&client, "csw-host").await.direct {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        assert!(!client
+            .running_listeners()
+            .iter()
+            .any(|url| matches!(url.scheme(), "tcp" | "udp")));
+        round_trip(&host, &client).await;
+    })
+    .await;
+    client.stop().await;
+    host.stop().await;
+    assert!(result.is_ok(), "outbound coordination timed out");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
