@@ -3,10 +3,8 @@ mod discovery;
 mod policy;
 mod servers;
 
-pub(super) use discovery::tcp_binding;
 pub(super) use discovery::Discovery;
 use discovery::{Plan, Report};
-pub(super) use policy::TcpSources;
 pub(super) use servers::Servers;
 
 use crate::native_rtc::RtcFilter;
@@ -120,10 +118,10 @@ pub(crate) async fn mappings(app: AppHandle) -> std::result::Result<Report, Stri
     let plan = Store::new(&app)
         .run(move |path| {
             let settings = load(path)?;
-            let tcp = host
-                .try_state::<super::tcp::State>()
+            let grants = host
+                .try_state::<super::grants::State>()
                 .ok_or(Error::Unavailable)?;
-            let servers = match tcp.discovery_servers().map_err(|_| Error::Unavailable)? {
+            let servers = match grants.discovery_servers().map_err(|_| Error::Unavailable)? {
                 Some(servers) => servers,
                 None => {
                     let cloud =

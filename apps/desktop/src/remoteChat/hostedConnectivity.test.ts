@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { createHostedNativePath, hostedTcpTransport } from './hostedConnectivity';
-import { DesktopTcpNetwork } from './tcpNetwork';
+import { createHostedNativePath } from './hostedConnectivity';
 import type { HostedChannel } from '../../../../shared/platform/hostedChannel';
 import type { NativePathEvent } from '../../../../shared/remote-chat/nativePath';
-import type { TcpEvent } from './tcpTransport';
 import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
 import { encodeBulkHeader } from '../../../../shared/remote-chat/bulkProtocol';
 import { encodeNativeBulkBatch } from '../../../../shared/remote-chat/nativeBulkChannel';
@@ -11,7 +9,7 @@ import { encodeBase64 } from './hostedBytes';
 
 interface OpenOptions {
   parent: HostedChannel<unknown>; command: string; args: { request: object };
-  onEvent(event: NativePathEvent | TcpEvent): void; onState(state: string): void;
+  onEvent(event: NativePathEvent): void; onState(state: string): void;
 }
 const host = vi.hoisted(() => ({ open: vi.fn(), nativeInvoke: vi.fn() }));
 vi.mock('../../../../shared/platform/hostedChannel', () => ({ openHostedChannel: host.open }));
@@ -32,37 +30,6 @@ beforeEach(() => {
   });
 });
 afterEach(async () => { cleanup.splice(0).forEach(close => close()); await flush(); vi.useRealTimers(); });
-
-it('uses host sockets and addresses for TCP, acknowledges input and releases pending dials on lease loss', async () => {
-  vi.useFakeTimers();
-  const network = new DesktopTcpNetwork('session', 3, hostedTcpTransport(async () => parent));
-  cleanup.push(() => network.close());
-  await flush();
-  expect(network.crypto).toBeUndefined();
-  const path = paths[0];
-  expect(path.options).toMatchObject({ parent, command: 'remote_tcp_open',
-    args: { request: { sessionId: 'session', generation: 3 } } });
-  path.request.mockImplementation(async (command: string) => command === 'remote_chat_local_addresses'
-    ? ['192.168.1.2'] : command === 'remote_tcp_connect' ? 'socket' : 45000);
-  expect(await network.localAddresses()).toEqual(['192.168.1.2']);
-  const connecting = network.connect({ host: '192.168.1.3', port: 45001, localPort: 45000, ipv6: false });
-  await flush();
-  path.options.onEvent({ type: 'open', socketId: 'socket', localAddress: '192.168.1.2', localPort: 45000,
-    incoming: false });
-  const socket = await connecting, received = vi.fn();
-  socket.onData(received);
-  path.options.onEvent({ type: 'data', socketId: 'socket', data: [1, 2, 255] });
-  socket.write(new Uint8Array([9, 8])); await flush();
-  expect(received).toHaveBeenCalledWith(new Uint8Array([1, 2, 255]));
-  expect(path.request).toHaveBeenCalledWith('remote_tcp_socket', { request: {
-    groupId: 'host-handle', socketId: 'socket', action: { kind: 'ack' } } });
-  path.request.mockResolvedValue('pending');
-  const pending = network.connect({ host: '192.168.1.4', port: 45002, localPort: 45000, ipv6: false });
-  const rejected = expect(pending).rejects.toThrow('TCP path unavailable');
-  await flush(); path.options.onState('closed'); await rejected;
-  expect(vi.getTimerCount()).toBe(0);
-  expect(host.nativeInvoke).not.toHaveBeenCalled();
-});
 
 it('forwards native diagnostics, messages and media through the owned host path and closes on host failure', async () => {
   const diagnostic = vi.fn(), message = vi.fn();

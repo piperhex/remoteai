@@ -139,13 +139,13 @@ it('authorizes child paths with the parent capability and refuses children after
   });
   const parent = await openHostedChannel({ command: 'gui_remote_open', onEvent: vi.fn() });
   channels.push(parent);
-  const child = await openHostedChannel({ parent, command: 'remote_tcp_open', onEvent: vi.fn(),
-    args: { request: { sessionId: 'chat', generation: 2 } } });
+  const child = await openHostedChannel({ parent, command: 'remote_native_path_open', onEvent: vi.fn(),
+    args: { request: { sessionId: 'chat', bulk: false } } });
   channels.push(child);
-  expect(calls.filter(call => call.action === 'open')[1]).toEqual({ action: 'open', command: 'remote_tcp_open',
-    args: { request: { sessionId: 'chat', generation: 2 }, parent: { id: 'stream-1', token: 'secret-1' } } });
+  expect(calls.filter(call => call.action === 'open')[1]).toEqual({ action: 'open', command: 'remote_native_path_open',
+    args: { request: { sessionId: 'chat', bulk: false }, parent: { id: 'stream-1', token: 'secret-1' } } });
   await parent.close();
-  await expect(openHostedChannel({ parent, command: 'remote_tcp_open', onEvent: vi.fn() }))
+  await expect(openHostedChannel({ parent, command: 'remote_native_path_open', onEvent: vi.fn() }))
     .rejects.toThrow('client.hostedStream.closed');
   expect(calls.filter(call => call.action === 'open')).toHaveLength(2);
 });

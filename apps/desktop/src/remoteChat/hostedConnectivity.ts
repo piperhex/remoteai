@@ -2,20 +2,19 @@ import { openHostedChannel, type HostedChannel } from '../../../../shared/platfo
 import { NativePath, type NativePathBridge } from '../../../../shared/remote-chat/nativePath';
 import { decodeNativeBulkBatch, encodeNativeBulkBatch } from '../../../../shared/remote-chat/nativeBulkChannel';
 import type { NativePathEvent, NativePathOptions } from '../../../../shared/remote-chat/nativePath';
-import type { TcpEvent, TcpTransport } from './tcpTransport';
 import { encodeBase64, decodeBase64 } from './hostedBytes';
 
 export type HostedParent = () => Promise<HostedChannel<unknown>>;
 
 /** Every path is a leased child of the authenticated relay, including during ICE replacement. */
-class HostedPath<Event> {
+class HostedPath {
   private channel?: Promise<HostedChannel<string>>;
   private closed = false;
   constructor(private readonly parent: HostedParent) {}
 
-  open(command: string, request: object, event: (value: Event) => void, closed: () => void) {
+  open(command: string, request: object, event: (value: NativePathEvent) => void, closed: () => void) {
     if (this.channel || this.closed) return Promise.reject(new Error('PATH_UNAVAILABLE'));
-    this.channel = this.parent().then(parent => openHostedChannel<string, Event>({
+    this.channel = this.parent().then(parent => openHostedChannel<string, NativePathEvent>({
       parent, command, args: { request }, onEvent: value => { if (!this.closed) event(value); },
       onState: state => { if (state === 'closed' && !this.closed) { this.closed = true; closed(); } },
     }));
@@ -38,21 +37,8 @@ class HostedPath<Event> {
   }
 }
 
-export function hostedTcpTransport(parent: HostedParent): TcpTransport {
-  const path = new HostedPath<TcpEvent>(parent);
-  return {
-    // Hosted pages retain the shared browser crypto; all OS sockets still belong to the serving client.
-    open: (sessionId, generation, events, closed) => path.open('remote_tcp_open',
-      { sessionId, generation }, events, closed),
-    invoke: async <T,>(command: string, args?: Record<string, unknown>) => {
-      if (command === 'remote_tcp_close') { await path.close(); return undefined as T; }
-      return path.request<T>(command, args);
-    },
-  };
-}
-
 export function createHostedNativePath(options: NativePathOptions, parent: HostedParent) {
-  const path = new HostedPath<NativePathEvent>(parent);
+  const path = new HostedPath(parent);
   const bridge: NativePathBridge = {
     open: (input, event) => path.open('remote_native_path_open',
       { sessionId: input.sessionId, bulk: Boolean(input.bulkChannel) }, event, () => event({ type: 'closed' })),

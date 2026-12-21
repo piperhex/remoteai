@@ -21,8 +21,6 @@ try {
   engine.page.on('console', message => logs.push(message.text()));
   await engine.page.goto('http://127.0.0.1:18787/e2e/native-rtc-harness.html');
   await engine.page.waitForFunction(() => Boolean(window.nativeRtcFixture));
-  const tcpInterop = await engine.page.evaluate(() => window.nativeRtcFixture.tcpCrypto());
-  console.log(JSON.stringify({ tcpInterop }));
   const nestedPaths = await engine.page.evaluate(() => window.nativeRtcFixture.chatSync({
     mode: 'rust-rpc', mib: 1, runs: 1, envelopes: 2,
   }));
@@ -34,7 +32,7 @@ try {
   }
   if (errors.length) throw new Error(errors.join('\n'));
   await mkdir(resolve(output, '..'), { recursive: true });
-  await writeFile(output, JSON.stringify({ options, tcpInterop, nestedPaths, results, errors,
+  await writeFile(output, JSON.stringify({ options, nestedPaths, results, errors,
     browserVersion: engine.browser.version() }, null, 2));
 } catch (error) {
   await writeFile(`${output}.failure.json`, JSON.stringify({ error: String(error), errors, logs }, null, 2)); throw error;

@@ -235,7 +235,7 @@ async fn open_file(
     let life = super::client_runtime::Lifecycle {
         configs: state.configs.clone(),
         cancelled: cancelled.clone(),
-        tcp_authority: app.state::<super::tcp::State>().client_authority.clone(),
+        traversal_authority: app.state::<super::grants::State>().client_authority.clone(),
         bulk_events,
         port_streams: app
             .state::<Arc<crate::port_mapping::State>>()
@@ -290,7 +290,7 @@ async fn open_remote(
     };
     let client_id = request.client_id.clone();
     let configs = state.configs.clone();
-    let tcp_authority = app.state::<super::tcp::State>().client_authority.clone();
+    let traversal_authority = app.state::<super::grants::State>().client_authority.clone();
     let port_streams = app
         .state::<Arc<crate::port_mapping::State>>()
         .inner()
@@ -303,7 +303,7 @@ async fn open_remote(
             super::client_runtime::Lifecycle {
                 configs,
                 cancelled: cancelled.clone(),
-                tcp_authority,
+                traversal_authority,
                 bulk_events,
                 port_streams,
             },

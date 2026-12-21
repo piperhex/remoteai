@@ -56,7 +56,7 @@ pub(super) struct Runtime {
     health: Arc<Health>,
     bulk: super::client_bulk::ClientBulk,
     auth_renewal: super::auth_renewal::AuthRenewal,
-    tcp_authority: Arc<super::tcp::Authority>,
+    traversal_authority: Arc<super::grants::Authority>,
     upload_policy: Arc<UploadPolicyStore>,
     config: Option<Config>,
     bridge: Option<Bridge>,
@@ -79,7 +79,7 @@ impl Default for Runtime {
             health: Arc::default(),
             bulk: super::client_bulk::ClientBulk::new(None),
             auth_renewal: super::auth_renewal::AuthRenewal::default(),
-            tcp_authority: Arc::default(),
+            traversal_authority: Arc::default(),
             upload_policy: Arc::default(),
             config: None,
             bridge: None,
@@ -104,12 +104,12 @@ impl Default for Runtime {
 impl Runtime {
     pub(super) fn new(
         upload_policy: Arc<UploadPolicyStore>,
-        tcp_authority: Arc<super::tcp::Authority>,
+        traversal_authority: Arc<super::grants::Authority>,
         health: Arc<Health>,
     ) -> Self {
         Self {
             upload_policy,
-            tcp_authority,
+            traversal_authority,
             health,
             ..Self::default()
         }
@@ -228,8 +228,8 @@ impl Runtime {
         // Pairing may have arrived while the WebView was paused. Such peers do not yet have
         // usable encryption keys and must not be claimed on a replacement connection.
         for session_id in self.sessions.disconnected() {
-            if let Err(error) = self.tcp_authority.remove(&session_id) {
-                eprintln!("TCP path cleanup: {error}");
+            if let Err(error) = self.traversal_authority.remove(&session_id) {
+                eprintln!("Traversal grant cleanup: {error}");
             }
             self.emit(Event::Message {
                 data: json!({ "type": "peer-close", "sessionId": session_id }).to_string(),
@@ -244,8 +244,8 @@ impl Runtime {
         self.generation += 1;
         self.registered = false;
         self.sessions.clear();
-        if let Err(error) = self.tcp_authority.clear() {
-            eprintln!("TCP paths reset: {error}");
+        if let Err(error) = self.traversal_authority.clear() {
+            eprintln!("Traversal grants reset: {error}");
         }
         if let Some(bridge) = self.bridge.as_mut() {
             bridge.reset(self.generation);
@@ -350,7 +350,7 @@ impl Runtime {
                 .map_err(|_| ChatError::InvalidFrame)?;
         }
         self.sessions.receive(&message)?;
-        self.tcp_authority
+        self.traversal_authority
             .receive(&message)
             .map_err(|_| ChatError::InvalidFrame)?;
         if message["type"] == "registered" {
@@ -380,8 +380,8 @@ impl Runtime {
             // A local expiry may race a native reconnect. Never resume keys that the frontend destroyed.
             // Session UUIDs are not reused across owners, so forgetting is safe across socket generations.
             self.sessions.remove(session_id);
-            if let Err(error) = self.tcp_authority.remove(session_id) {
-                eprintln!("TCP path cleanup: {error}");
+            if let Err(error) = self.traversal_authority.remove(session_id) {
+                eprintln!("Traversal grant cleanup: {error}");
             }
         } else if request.generation != self.generation {
             return;

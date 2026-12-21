@@ -1,6 +1,5 @@
 //! Discover actual exits without publishing host candidates or starting a chat session.
 mod binding;
-pub(crate) use binding::tcp_binding;
 #[cfg(test)]
 mod tests;
 
@@ -78,7 +77,7 @@ impl Plan {
         servers: Servers,
         sources: impl Iterator<Item = IpAddr>,
     ) -> Self {
-        let family = settings.paths().family;
+        let family = settings.family();
         Self {
             targets: servers.targets(&settings),
             // A blocked host is still a valid source for discovering a different, translated address.

@@ -52,7 +52,6 @@ impl Endpoint {
 #[derive(Default, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Servers {
     ice: BTreeSet<Endpoint>,
-    tcp: BTreeSet<Endpoint>,
     native: BTreeSet<Endpoint>,
 }
 
@@ -67,27 +66,16 @@ impl Servers {
             .filter_map(|url| Endpoint::parse(url.as_str()?.strip_prefix("stun:")?))
             .take(MAX_ENDPOINTS)
             .collect();
-        let tcp = list(&frame["tcpPunch"]["servers"])
-            .iter()
-            .filter_map(|server| {
-                Endpoint::new(
-                    server["host"].as_str()?,
-                    server["port"].as_u64()?.try_into().ok()?,
-                )
-            })
-            .take(2)
-            .collect();
         let native = list(&frame["nativeTraversal"]["stunServers"])
             .iter()
             .filter_map(|entry| Endpoint::parse(entry.as_str()?))
             .take(MAX_ENDPOINTS)
             .collect();
-        Self { ice, tcp, native }
+        Self { ice, native }
     }
 
     pub(crate) fn extend(&mut self, other: &Self) {
         self.ice.extend(other.ice.iter().cloned());
-        self.tcp.extend(other.tcp.iter().cloned());
         self.native.extend(other.native.iter().cloned());
     }
 
@@ -103,7 +91,6 @@ impl Servers {
         let endpoint = Endpoint::new(host, DEFAULT_PORT)?;
         Some(Self {
             ice: BTreeSet::from([endpoint.clone()]),
-            tcp: BTreeSet::from([endpoint.clone()]),
             native: BTreeSet::from([endpoint]),
         })
     }
@@ -113,7 +100,6 @@ impl Servers {
         let mut targets = BTreeSet::new();
         for (servers, protocol, enabled) in [
             (&self.ice, Protocol::Udp, paths.web_rtc),
-            (&self.tcp, Protocol::Tcp, paths.native_tcp),
             (&self.native, Protocol::Udp, paths.easy_tier),
             (&self.native, Protocol::Tcp, paths.easy_tier),
         ] {

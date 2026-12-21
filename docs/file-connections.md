@@ -54,8 +54,8 @@ Consistently fast sends restore the usual window on the same connection.
 The limits apply to queued bytes, with no fixed transfer-rate ceiling. Independent file peers and
 native conversation sync retain their existing 1 MiB window.
 
-The binary transport follows chat's direct or relay mode. If a direct path only carries RPCs, for
-example over TCP, file records can use an available relay subject to the account quota. A path change
+The binary transport follows chat's direct or relay mode. If an older client supports direct chat
+without a binary channel, files can use a relay within the account quota. A path change
 fences queued file writes. Cleanup for an old transfer epoch cannot remove a resumed receiver.
 Verified checkpoints remain available for resume. Mapped TCP streams
 retain their authenticated byte offsets and retry pending frames on the available path.

@@ -22,6 +22,12 @@ it('redacts injected addresses, credentials and errors and bounds reporting with
   expect(report).toHaveBeenCalledWith('diagnostic-throttled', expect.objectContaining({ suppressed: 860 }));
 });
 
+it('keeps TCP as a protocol without accepting a standalone TCP transport', () => {
+  const old = JSON.parse('{"transport":"tcp","stage":"exhausted","protocol":"tcp"}');
+  expect(sanitizeDiagnostic(old)).toEqual({ protocol: 'tcp' });
+  expect(sanitizeDiagnostic({ transport: 'mesh', protocol: 'tcp' })).toEqual({ transport: 'mesh', protocol: 'tcp' });
+});
+
 it('reserves room for punch outcomes after candidate noise while retaining the overall cap', () => {
   vi.useFakeTimers(); vi.spyOn(console, 'debug').mockImplementation(() => {});
   const report = vi.fn(), diagnostic = connectionDiagnostic('session', true, report);

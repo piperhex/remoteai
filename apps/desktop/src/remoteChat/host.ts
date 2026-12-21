@@ -256,7 +256,6 @@ export class ChatHost {
       transportVersion: Number(message.transportVersion),
       diagnosticsEnabled: () => this.diagnosticsEnabled,
       iceServers: message.iceServers as IceServer[],
-      tcp: message.tcpPunch as import('../../../../shared/remote-chat/tcp/types').TcpPunchConfig | undefined,
       createPeer: createDesktopPeer,
       directPaths,
       createNativePath: createDesktopNativePath,

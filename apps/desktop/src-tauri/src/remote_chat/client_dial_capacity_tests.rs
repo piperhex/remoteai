@@ -36,7 +36,7 @@ async fn start_dial(
     let life = client_runtime::Lifecycle {
         configs: receiver,
         cancelled: handle.cancelled.clone(),
-        tcp_authority: Arc::default(),
+        traversal_authority: Arc::default(),
         bulk_events: None,
         port_streams: Arc::default(),
     };

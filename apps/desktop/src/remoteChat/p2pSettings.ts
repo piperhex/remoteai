@@ -13,6 +13,6 @@ export async function loadDesktopPaths(): Promise<DirectPaths | undefined> {
     return await invoke<DirectPaths>('agent_hub_p2p_paths');
   } catch {
     // A missing file returns all enabled. An unreadable policy must never bypass an exclusion.
-    return { webRtc: false, nativeTcp: false, easyTier: false, family: 'all', blockedTcp: [] };
+    return { webRtc: false, easyTier: false };
   }
 }

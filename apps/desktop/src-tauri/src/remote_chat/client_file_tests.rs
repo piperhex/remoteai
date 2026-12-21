@@ -72,7 +72,7 @@ fn file_socket_authenticates_with_capability_and_receives_raw_bytes_without_chat
             crate::remote_chat::client_runtime::Lifecycle {
                 configs: receiver,
                 cancelled: Arc::new(AtomicBool::new(false)),
-                tcp_authority: Arc::default(),
+                traversal_authority: Arc::default(),
                 bulk_events: Some(bulk),
                 port_streams: Arc::default(),
             },

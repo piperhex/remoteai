@@ -1,6 +1,6 @@
 import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 import { HostedGuiSocket } from './hostedSocket';
-import { hostedTcpTransport, createHostedNativePath } from '../../../remoteChat/hostedConnectivity';
+import { createHostedNativePath } from '../../../remoteChat/hostedConnectivity';
 import { ChatConnection, type ConnectionEvents } from '../../../../../../shared/remote-chat/client/connection';
 import { createDesktopPeer } from '../../../remoteChat/peer';
 import { loadDesktopPaths } from '../../../remoteChat/p2pSettings';
@@ -24,7 +24,7 @@ export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: stri
     return socket.hostChannel();
   };
   return new ChatConnection({
-    ...events, ...desktopSessionCrypto, deviceId, tcpPunch: true, managePolicyMode: false,
+    ...events, ...desktopSessionCrypto, deviceId, managePolicyMode: false,
     loadDirectPaths: loadDesktopPaths,
     // A tools-only handshake disables host event delivery for the whole session.
     reuse: purpose === 'tools' ? undefined : {
@@ -35,7 +35,7 @@ export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: stri
     authorize: async () => ({ baseUrl: identity.baseUrl, accessToken: '' }),
     createSocket: () => isHostedWebApp ? (socket = new HostedGuiSocket(identity, true)) : new NativeGuiSocket(identity),
     createFileSocket: () => isHostedWebApp ? new HostedGuiSocket() : new NativeFileSocket(),
-    createPeer: options => createDesktopPeer(options, isHostedWebApp ? hostedTcpTransport(parent) : undefined),
+    createPeer: createDesktopPeer,
     createNativePath: isHostedWebApp ? options => createHostedNativePath(options, parent) : createDesktopNativePath,
     createPacketCompression: isHostedWebApp ? undefined : createDesktopPacketCompression,
     registerMappingStream: isHostedWebApp ? undefined : registerDesktopMappingStream,

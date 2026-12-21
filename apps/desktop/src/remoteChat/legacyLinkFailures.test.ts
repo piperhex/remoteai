@@ -23,7 +23,7 @@ function harness(open = true, disableDirect = false) {
   const closePeer = vi.fn();
   const attempts = new ConnectionAttempts();
   const link = new ChatLink({ attempts, sessionId: 'legacy', transportVersion: 1, desktop: false,
-    directPaths: disableDirect ? { family: 'all', webRtc: false, nativeTcp: false, easyTier: false, blockedTcp: [] } : undefined,
+    directPaths: disableDirect ? { webRtc: false, easyTier: false } : undefined,
     secret: keys.secret, publicKey: remote.publicKey, iceServers: [], signal,
     relayBuffered: () => 0, message: vi.fn(), mode, error,
     createPeer: options => {

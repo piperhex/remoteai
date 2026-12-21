@@ -33,6 +33,13 @@ fn ipc_accepts_peer_frames_but_cannot_override_native_authentication() {
     }))
     .unwrap();
     assert!(invalid.validate().is_err());
+    for kind in ["key", "sdp", "ice", "tcp"] {
+        let signal = Outgoing::Signal {
+            session_id: "phone".into(),
+            payload: json!({ "kind": kind }),
+        };
+        assert_eq!(signal.validate().is_ok(), kind != "tcp");
+    }
 }
 
 #[test]
@@ -192,6 +199,9 @@ fn native_registration_and_pong_continue_without_frontend_callbacks_or_timers() 
     assert_eq!(auth["role"], "desktop");
     assert_eq!(auth["accessToken"], "test-token");
     assert_eq!(auth["transportVersion"], 2);
+    assert_eq!(auth["nativeTraversal"], true);
+    assert_eq!(auth["p2pDiscovery"], true);
+    assert!(auth.get("tcpPunch").is_none());
 }
 
 #[test]

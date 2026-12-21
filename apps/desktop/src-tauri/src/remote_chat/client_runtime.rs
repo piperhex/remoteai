@@ -30,7 +30,7 @@ mod assistance_tests;
 pub(super) struct Lifecycle {
     pub configs: watch::Receiver<Option<Config>>,
     pub cancelled: Arc<AtomicBool>,
-    pub tcp_authority: Arc<super::tcp::Authority>,
+    pub traversal_authority: Arc<super::grants::Authority>,
     pub bulk_events: Option<Channel<tauri::ipc::Response>>,
     pub port_streams: Arc<crate::port_mapping::State>,
 }
@@ -111,7 +111,10 @@ fn connect(
         file_only: false,
         auth_renewal: super::auth_renewal::AuthRenewal::default(),
         socket,
-        tcp: super::tcp::ClientSession::new(life.tcp_authority.clone(), request.client_id.clone()),
+        traversal: super::grants::ClientSession::new(
+            life.traversal_authority.clone(),
+            request.client_id.clone(),
+        ),
         binary_relay: false,
         bulk: ClientBulk::new(life.bulk_events.clone())
             .with_port_streams(life.port_streams.clone()),
@@ -131,7 +134,7 @@ fn authentication_message(request: &OpenRequest, config: &Config, bulk: bool) ->
         "type": "authenticate", "role": "mobile", "accessToken": config.access_token,
         "deviceId": request.device_id, "publicKey": request.public_key,
         "transportVersion": 2, "binaryRelay": true,
-        "tcpPunch": !request.rtc_only, "nativeTraversal": !request.rtc_only,
+        "nativeTraversal": !request.rtc_only,
         "fileBulkV1": bulk, "fileConnectionV1": true,
         "clientInfo": { "name": "Remote AI PC", "platform": std::env::consts::OS },
     });
@@ -150,7 +153,7 @@ struct ClientRuntime {
     file_only: bool,
     auth_renewal: super::auth_renewal::AuthRenewal,
     socket: Socket,
-    tcp: super::tcp::ClientSession,
+    traversal: super::grants::ClientSession,
     binary_relay: bool,
     bulk: ClientBulk,
     bridge: Bridge,
@@ -221,7 +224,7 @@ impl ClientRuntime {
                         return Err(ChatError::InvalidFrame);
                     }
                     if let Outgoing::PeerClose { session_id, .. } = &message {
-                        self.tcp
+                        self.traversal
                             .receive(
                                 &serde_json::json!({"type":"peer-close", "sessionId":session_id}),
                             )
@@ -317,7 +320,7 @@ impl ClientRuntime {
             self.session_id = frame["sessionId"].as_str().map(str::to_owned);
         }
         if !self.file_only {
-            self.tcp
+            self.traversal
                 .receive(&frame)
                 .map_err(|_| ChatError::InvalidFrame)?;
         }

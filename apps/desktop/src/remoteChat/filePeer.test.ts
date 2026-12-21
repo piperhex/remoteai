@@ -9,6 +9,7 @@ it('retries an independently failed file data channel without involving the chat
   const created: PeerOptions[] = [], closed: (() => void)[] = [];
   const transport = new BulkTransport(); transport.isolate();
   const controlClose = vi.fn();
+  const signal = vi.fn();
   const peer = new FilePeer({ sessionId: 'session', desktop: false, secret: new Uint8Array(32),
     iceServers: [], createPeer: options => {
       created.push(options);
@@ -19,11 +20,14 @@ it('retries an independently failed file data channel without involving the chat
         onOpen() {}, onMessage() {}, onClose() {} });
       return { offer: async () => {}, accept: async () => {}, close() {} };
     },
-    signal: vi.fn(), relayBuffered: () => 0, message() {}, mode() {}, error() {},
+    signal, relayBuffered: () => 0, message() {}, mode() {}, error() {},
   }, transport);
   closed.forEach(callback => callback());
   expect(controlClose).toHaveBeenCalledOnce();
   vi.setSystemTime(200_000); peer.tick(true);
-  expect(created).toHaveLength(2); expect(created[1].generation).toBe(1);
+  expect(created).toHaveLength(2);
+  created[1].signal({ kind: 'sdp', type: 'offer', sdp: 'next' });
+  expect(signal).toHaveBeenCalledWith({ type: 'signal', sessionId: 'session',
+    payload: { kind: 'sdp', type: 'offer', sdp: 'next', lane: 'file', generation: 1 } });
   peer.close(); transport.close();
 });

@@ -3,7 +3,6 @@ import {
   allowsFamily, candidateAddresses, candidateIp, effectiveProtocols,
 } from '../../../../shared/remote-chat/p2pSettings';
 import { p2pFixture } from '../../../../shared/remote-chat/testing/p2pFixture';
-import { TcpCandidates } from '../../../../shared/remote-chat/tcp/candidates';
 
 it('normalizes only unicast IP literals, with no octal, scoped, or IPv4-mapped aliases', () => {
   expect(candidateIp(' 10.8.0.2 ')).toBe('10.8.0.2');
@@ -25,8 +24,9 @@ it('intersects family, protocol, method and address preferences without discardi
   expect(effectiveProtocols(settings, v6)).toBe('all');
   expect(effectiveProtocols(settings, linkLocal)).toBe('udp');
   expect(effectiveProtocols({ ...settings, webRtc: false }, linkLocal)).toBeUndefined();
-  expect(effectiveProtocols({ ...settings, nativeTcp: false, easyTier: false }, v4)).toBe('udp');
-  expect(effectiveProtocols({ ...settings, webRtc: false, easyTier: false }, v4)).toBe('tcp');
+  expect(effectiveProtocols({ ...settings, easyTier: false }, v4)).toBe('udp');
+  expect(effectiveProtocols({ ...settings, webRtc: false, easyTier: false }, v4)).toBeUndefined();
+  expect(effectiveProtocols({ ...settings, easyTier: false, protocol: 'tcp' }, v4)).toBeUndefined();
   store.edit({ kind: 'address', ip: v4.ip, protocol: 'udp' });
   store.edit({ kind: 'exclude', ip: other.ip, excluded: true });
   const tcp = store.edit({ kind: 'protocol', protocol: 'tcp' });
@@ -40,21 +40,6 @@ it('intersects family, protocol, method and address preferences without discardi
   expect(effectiveProtocols(store.edit({ kind: 'family', family: 'ipv6' }), v4)).toBeUndefined();
   expect(effectiveProtocols(store.edit({ kind: 'reset' }), v4)).toBe('all');
   expect(allowsFamily(undefined, true)).toBe(true);
-});
-
-it('filters TCP candidates before the address budget, including discovery and IPv6 aliases', () => {
-  for (const family of ['all', 'ipv4', 'ipv6'] as const) {
-    const candidates = new TcpCandidates(['2001:db8::7', '10.0.0.8'], family);
-    for (const kind of ['local', 'mapped'] as const) {
-      for (const host of ['10.0.0.8', '2001:0DB8:0:0:0:0:0:7', '::ffff:10.0.0.8', '::ffff:0a00:0008',
-        '10.0.0.9', '2001:db8::9']) {
-        candidates.add({ host, port: 57000 }, kind);
-      }
-    }
-    const result = candidates.values().map(({ host }) => host);
-    expect(result).toEqual(family === 'all' ? ['10.0.0.9', '2001:db8::9']
-      : family === 'ipv4' ? ['10.0.0.9'] : ['2001:db8::9']);
-  }
 });
 
 it('deduplicates observed IPs while retaining routes and applying the exit rule independently of its sources', () => {

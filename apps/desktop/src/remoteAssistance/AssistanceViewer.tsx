@@ -25,7 +25,7 @@ export function AssistanceViewer({ invitation, identity, close }: {
   const [ready, setReady] = useState(false);
   const [error, setError] = useState('');
   const connection = useMemo(() => new ChatConnection({
-    deviceId: invitation.hostDeviceId, tcpPunch: true, managePolicyMode: false,
+    deviceId: invitation.hostDeviceId, managePolicyMode: false,
     verifyHostKey: trustedHost(browserTrustStore, trustScope(identity.baseUrl, invitation.hostDeviceId)),
     randomBytes: length => crypto.getRandomValues(new Uint8Array(length)),
     authorize: async () => ({ baseUrl: identity.baseUrl, accessToken: '' }),

@@ -1,7 +1,4 @@
-use super::{
-    authority::{parse_grant, update_peers},
-    Authority, Error, Result,
-};
+use super::{Authority, Error, Grant, Result};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -37,18 +34,14 @@ impl ClientSession {
         if self.session.as_deref() != Some(id) {
             return Err(Error::Denied);
         }
-        let mut grants = self.authority.grants.write().map_err(|_| Error::Closed)?;
-        let Some(grant) = grants
-            .get_mut(id)
-            .filter(|grant| grant.owner.as_deref() == Some(&self.owner))
-        else {
-            return Ok(());
-        };
         if message["type"] == "peer-close" {
-            grant.revoked.send_replace(true);
-            grants.remove(id);
-        } else if message["type"] == "signal" && message["payload"]["kind"] == "tcp" {
-            update_peers(grant, &message["payload"])?;
+            let mut grants = self.authority.grants.write().map_err(|_| Error::Closed)?;
+            if grants
+                .get(id)
+                .is_some_and(|grant| grant.owner.as_deref() == Some(&self.owner))
+            {
+                grants.remove(id);
+            }
         }
         Ok(())
     }
@@ -64,23 +57,15 @@ impl ClientSession {
         }
         if message["type"] == "resumed" {
             if let Some(grant) = grants.get_mut(id) {
-                grant.expires = message["expiresAt"].as_u64().ok_or(Error::Invalid)?;
-                if let Some(native) = &mut grant.native {
-                    native.expires_at = grant.expires;
-                }
+                grant.renew(message)?;
                 grant.owner = Some(self.owner.clone());
                 return Ok(());
             }
         }
-        let Some(mut grant) = parse_grant(message)? else {
-            return Ok(());
-        };
-        grant.owner = Some(self.owner.clone());
-        if let Some(native) = &mut grant.native {
-            native.desktop = false;
-        }
-        if let Some(previous) = grants.insert(id.to_owned(), grant) {
-            previous.revoked.send_replace(true);
+        if let Some(grant) = Grant::parse(message, Some(self.owner.clone()))? {
+            grants.insert(id.to_owned(), grant);
+        } else {
+            grants.remove(id);
         }
         Ok(())
     }
@@ -89,14 +74,8 @@ impl ClientSession {
 impl Drop for ClientSession {
     fn drop(&mut self) {
         match self.authority.grants.write() {
-            Ok(mut grants) => grants.retain(|_, grant| {
-                if grant.owner.as_deref() != Some(&self.owner) {
-                    return true;
-                }
-                grant.revoked.send_replace(true);
-                false
-            }),
-            Err(error) => eprintln!("TCP client cleanup: {error}"),
+            Ok(mut grants) => grants.retain(|_, grant| grant.owner.as_deref() != Some(&self.owner)),
+            Err(error) => eprintln!("Traversal grant cleanup: {error}"),
         }
     }
 }

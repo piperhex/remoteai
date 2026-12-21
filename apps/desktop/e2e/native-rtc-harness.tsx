@@ -10,7 +10,6 @@ import { nativeDataFixture } from './native-rtc-data';
 import { nativePhoneFixture } from './native-rtc-phone';
 import { nativeChatSyncFixture } from './native-chat-sync';
 import { nativeChatPhoneFixture } from './native-chat-phone';
-import { nativeTcpCryptoFixture } from './native-tcp-crypto';
 import '../src/styles.css';
 
 const root = createRoot(document.getElementById('root')!);
@@ -42,7 +41,6 @@ const fixture = {
   phone: nativePhoneFixture,
   chatSync: nativeChatSyncFixture,
   chatPhone: nativeChatPhoneFixture,
-  tcpCrypto: nativeTcpCryptoFixture,
   supported: nativeVideoCodecs,
   calls: () => browserRtcCalls,
   mediaStats: async (): Promise<RTCInboundRtpStreamStats | undefined> =>

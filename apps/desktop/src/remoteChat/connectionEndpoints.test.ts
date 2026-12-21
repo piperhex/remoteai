@@ -154,17 +154,17 @@ function channel(value: ConnectionEndpoints): Channel {
   };
 }
 
-it('exposes only the selected nested path and switches its endpoints when that path fails', () => {
+it('exposes only the selected path and switches its endpoints when that path fails', () => {
   vi.useFakeTimers(); vi.setSystemTime(10_000);
-  const rtc = channel(endpoints), tcp = channel({ remote: { host: '198.51.100.4', port: 2345, protocol: 'tcp' } });
-  const inner = new MultipathChannel({ disconnected() {} }), outer = new MultipathChannel({ disconnected() {} });
-  inner.add(rtc, 0); inner.add(tcp, 1); outer.add(inner, 0);
-  expect(outer.connectionEndpoints).toEqual(endpoints);
+  const rtc = channel(endpoints), mesh = channel({ remote: { host: '198.51.100.4', port: 2345, protocol: 'tcp' } });
+  const paths = new MultipathChannel({ disconnected() {} });
+  paths.add(rtc, 0, 'rtc'); paths.add(mesh, 1, 'mesh');
+  expect(paths.connectionEndpoints).toEqual(endpoints);
   rtc.send = () => { throw new Error('Disconnected'); };
   vi.advanceTimersByTime(1000);
-  expect(outer.connectionEndpoints).toEqual(tcp.connectionEndpoints);
-  outer.close();
-  expect(outer.connectionEndpoints).toBeUndefined();
+  expect(paths.connectionEndpoints).toEqual(mesh.connectionEndpoints);
+  paths.close();
+  expect(paths.connectionEndpoints).toBeUndefined();
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -190,15 +190,15 @@ it('publishes the selected link endpoints, clears on relay, and disposes polling
 });
 
 it.each([{}, { remote: { host: '198.51.100.4', port: 2345, protocol: 'tcp' as const } }])
-('preserves the incoming path through nested multiplexers when the outgoing path differs: %j', source => {
+('preserves the incoming path through the multiplexer when the outgoing path differs: %j', source => {
   vi.useFakeTimers(); vi.setSystemTime(10_000);
-  const rtc = channel(endpoints), tcp = channel(source);
-  const inner = new MultipathChannel({ disconnected() {} }), outer = new MultipathChannel({ disconnected() {} });
-  inner.add(rtc, 0); inner.add(tcp, 1); outer.add(inner, 0);
-  const receive = vi.fn(); outer.onMessage(receive);
+  const rtc = channel(endpoints), mesh = channel(source);
+  const paths = new MultipathChannel({ disconnected() {} });
+  paths.add(rtc, 0, 'rtc'); paths.add(mesh, 1, 'mesh');
+  const receive = vi.fn(); paths.onMessage(receive);
   const message = JSON.stringify(['message', 'incoming']);
-  tcp.send(JSON.stringify(['data', JSON.stringify(['data', message])]));
-  expect(outer.connectionEndpoints).toEqual(endpoints);
+  mesh.send(JSON.stringify(['data', message]));
+  expect(paths.connectionEndpoints).toEqual(endpoints);
   expect(receive).toHaveBeenCalledWith(message, source);
-  outer.close();
+  paths.close();
 });

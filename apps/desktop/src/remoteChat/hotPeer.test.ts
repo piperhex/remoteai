@@ -61,6 +61,17 @@ it('keeps a slow negotiation alive past the old ten-second restart deadline', as
   peer.close();
 });
 
+it('ignores retired signaling without replacing the current ICE negotiation', () => {
+  const { peer, current, createPeer } = harness(true);
+  const original = current();
+  peer.accept(JSON.parse('{"kind":"tcp","generation":9,"candidates":[]}'));
+  peer.accept(offer);
+  expect(createPeer).toHaveBeenCalledOnce();
+  expect(original.close).not.toHaveBeenCalled();
+  expect(original.accept).toHaveBeenCalledExactlyOnceWith(offer);
+  peer.close();
+});
+
 it('orders candidates within one attempt and lets a newer offer bypass a stuck peer', async () => {
   const { peer, current, disconnected } = harness(true);
   const original = current();

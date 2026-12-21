@@ -41,7 +41,7 @@ pub(super) async fn open(
     stream: &Arc<HostedStream>,
 ) -> Result<Value, String> {
     if connectivity::supports_open(command) {
-        return connectivity::open(app, command, args, stream).await;
+        return connectivity::open(app, args, stream).await;
     }
     match command {
         "gui_remote_open" | "gui_remote_file_open" => open_relay(app, command, args, stream).await,
@@ -199,6 +199,11 @@ mod tests {
     fn explicit_viewer_allowlist_excludes_host_registration_and_native_capture() {
         assert!(supports_open("gui_remote_open"));
         assert!(supports_open("native_rtc_open"));
+        assert!(supports_open("remote_native_path_open"));
+        assert!(supports_invoke("remote_native_path_send"));
+        assert!(!supports_open("remote_tcp_open"));
+        assert!(!supports_invoke("remote_tcp_connect"));
+        assert!(!supports_invoke("remote_chat_local_addresses"));
         assert!(!supports_open("remote_chat_attach"));
         assert!(!supports_invoke("remote_desktop_stream_open"));
         assert!(!supports_invoke("native_rtc_close"));

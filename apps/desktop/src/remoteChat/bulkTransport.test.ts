@@ -138,7 +138,7 @@ it('keeps independent direct file traffic through chat mode changes and relay fa
   test.transport.close(); expect(test.transport.path).toBeUndefined();
 });
 
-it('uses an allowed relay for shared TCP-only direct chat and prioritizes an available binary lane', async () => {
+it('uses an allowed relay for direct chat without a binary lane and prioritizes an available binary lane', async () => {
   const { transport, record, relay } = fixture();
   transport.setMode('direct');
   expect(transport.path).toBeUndefined();
@@ -162,7 +162,7 @@ it('uses an allowed relay for shared TCP-only direct chat and prioritizes an ava
   transport.close();
 });
 
-it('retains active binary relay transfers through a TCP-only chat upgrade', () => {
+it('retains active binary relay transfers through a direct chat upgrade', () => {
   const { transport, record, failed, receive, invalidated } = fixture();
   transport.share();
   transport.setMode('direct');
