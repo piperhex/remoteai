@@ -14,7 +14,8 @@ function encode(bytes: Uint8Array) {
 }
 
 export function send(event: EditorEvent | { type: 'toggleFileSidebar' }) {
-  if (!host.ReactNativeWebView) return parent.postMessage(event, '*');
+  // Some native WebViews inject their bridge into subframes as well. The project tab owns its frame.
+  if (parent !== window || !host.ReactNativeWebView) return parent.postMessage(event, '*');
   const bytes = event.type === 'snapshot' && event.bytes;
   host.ReactNativeWebView.postMessage(JSON.stringify(bytes ? { ...event, bytes: encode(bytes) } : event));
 }

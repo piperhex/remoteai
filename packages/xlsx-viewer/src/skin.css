@@ -1,11 +1,23 @@
 /* The app owns the workbook title, save acknowledgement and file operations. */
 .xve-frame > .xve-titlebar, .xve-frame > [part~="title-bar"], .xve-frame > .xve-quick-access { display: none; }
 .xve-frame {
+  caret-color: transparent;
   --office-font-size: calc(13px * var(--book-scale, 1));
   --office-ribbon-tab-height: max(30px, 2.25em);
   --office-font: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
 }
+.xve-frame :is(input, textarea, [contenteditable=true]) { caret-color: auto; }
 .xve-frame .xve-ribbon { background: var(--chrome); }
+.project-actions { display: flex; gap: 2px; padding-inline: 4px; align-self: stretch; }
+.project-actions button {
+  display: grid; place-items: center; background: transparent; border: 0; color: #fff; cursor: pointer;
+  width: 2.3em; padding: 0; font: inherit;
+}
+.project-actions svg { width: 1.25em; height: 1.25em; }
+.project-actions button:disabled { opacity: .5; cursor: default; }
+.project-actions button:hover:enabled { background: #185c37; }
+.project-actions button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+@media (pointer: coarse) { .project-actions button { min-width: 36px; } }
 .xve-ribbon .xve-ribbon-actions {
   --office-foreground: #fff;
   --office-muted-foreground: #fff;
