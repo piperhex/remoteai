@@ -461,7 +461,7 @@ fn startup_activates_the_cached_package_before_automatic_cleanup() {
         .build(context)
         .unwrap();
     assert_eq!(app.path().app_data_dir().unwrap(), root);
-    crate::codex_gui::releases::start(app.handle());
+    crate::codex_gui::releases::updates::start_with_interval(app.handle(), Duration::from_secs(1));
     let deadline = std::time::Instant::now() + Duration::from_secs(45);
     while ["1.0.0", "2.0.0", "3.0.0"]
         .iter()
@@ -482,6 +482,29 @@ fn startup_activates_the_cached_package_before_automatic_cleanup() {
     );
     assert!(binary(root, "4.0.0").is_file());
     assert!(root.join("settings.tmp-4294967294-1").is_file());
+
+    // A second activation proves the preceding update cycle has fully finished.
+    for version in ["5.0.0", "6.0.0"] {
+        package(root, version);
+        let pending = serde_json::json!({ "version": version, "size": 42 });
+        write(
+            root,
+            "codex-cli/pending.json",
+            pending.to_string().as_bytes(),
+        );
+        let deadline = std::time::Instant::now() + Duration::from_secs(45);
+        loop {
+            let installed = fs::read(root.join("codex-cli/installed.json")).unwrap();
+            if serde_json::from_slice::<serde_json::Value>(&installed).unwrap()["version"]
+                == version
+            {
+                break;
+            }
+            assert!(std::time::Instant::now() < deadline, "update timed out");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    assert!(binary(root, "4.0.0").is_file());
 }
 
 #[test]

@@ -6,12 +6,6 @@ Desktop local and remote workspaces clean **this computer**, not the connected r
 The authenticated hosted desktop UI cleans its serving computer. The independent Web app cleans only
 its own browser cache; a browser cannot inspect a computer's application directories.
 
-After the first update check at startup and every 30 minutes thereafter, the desktop and headless
-updater removes unused Codex CLI packages older than the active version, even if the online check fails.
-Normally only the active package remains. Pending updates and packages used by running processes are
-protected. In-flight activity, installation or a valid manual scan defers cleanup to the next cycle.
-Temporary files, logs and browser caches remain manual.
-
 ## Storage audit
 
 A read-only inspection on 2026-12-01 checked the `dev.codex.switch` directories below Windows Roaming
@@ -41,6 +35,14 @@ No rotated logs were old enough. The running protected sandbox service belonged 
 installation; none of these old versions contained that service executable. Current, pending, running
 and most recent previous versions remained outside the candidate set.
 
+## Automatic Codex CLI cleanup
+
+Desktop and headless services check for unused older Codex CLI packages once per application start,
+after the initial update check, even when that check fails. Later update checks do not run cleanup.
+Normally only the active package remains. Pending updates and packages in use are protected.
+If activity, installation or a valid manual scan blocks cleanup, the next attempt is at the next start.
+Temporary files, logs and browser caches remain manual.
+
 ## Safety and implementation
 
 - `storage_cleanup` performs all filesystem and process inspection in blocking workers behind async Tauri commands.
@@ -63,14 +65,16 @@ and most recent previous versions remained outside the candidate set.
 
 ## Verification
 
-Run Rust tests filtered by `storage_cleanup` and the CLI release tests. On Windows, run
-`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml startup_activates_the_cached_package -- --ignored`
-separately to check activation and cleanup in a real Tauri worker with an isolated data directory.
-Run the desktop production build, Web checks/build, shared boundary and i18n checks. The browser suite is
+Run Rust tests filtered by `storage_cleanup` and the CLI release tests. Run the desktop production build,
+Web checks/build, shared boundary and i18n checks. The browser suite is
 `node scripts/test-playwright.mjs --config apps/desktop/scripts/playwright.storage-cleanup.config.ts`
 from the repository root (or use the equivalent paths from `apps/desktop`). It exercises the application
 components with isolated desktop IPC fixtures and the running Web app's real CacheStorage. Evidence is
 written to `.codex-tmp/cleanup-*.png`; desktop fixtures do not delete the machine's application data.
+
+On Windows, run
+`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml startup_activates_the_cached_package -- --ignored`
+separately to verify startup cleanup and subsequent updates in an isolated Tauri application.
 
 Validated on Windows: 8 cleanup safety tests, 37 CLI release regression tests, the explicit read-only
 audit, and 9 browser tests passed. Two CLI integration tests requiring external download fixtures remain

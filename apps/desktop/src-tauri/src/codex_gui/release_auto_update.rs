@@ -5,10 +5,10 @@ use crate::codex_gui::{client::Client, protocol::GuiEvent, releases::Executable,
 use std::{sync::atomic::Ordering, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
 
-const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
+pub(super) const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
-pub(super) fn start(app: AppHandle) {
+pub(super) fn start(app: AppHandle, update_interval: Duration) {
     tauri::async_runtime::spawn(async move {
         let worker_app = app.clone();
         if tauri::async_runtime::spawn_blocking(move || initialize(&worker_app))
@@ -18,19 +18,26 @@ pub(super) fn start(app: AppHandle) {
             eprintln!("Codex GUI update initialization failed");
             return;
         }
-        let mut timer = tokio::time::interval(CHECK_INTERVAL);
+        let first_update = tokio::time::Instant::now() + update_interval;
+        let mut timer = tokio::time::interval_at(first_update, update_interval);
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        check_for_updates(&app).await;
+        cleanup_on_startup(&app).await;
+
         loop {
             timer.tick().await;
-            if let Err(error) = cycle(&app).await {
-                eprintln!("Codex GUI automatic update deferred: {error}");
-            }
-            cleanup(&app).await;
+            check_for_updates(&app).await;
         }
     });
 }
 
-async fn cleanup(app: &AppHandle) {
+async fn check_for_updates(app: &AppHandle) {
+    if let Err(error) = cycle(app).await {
+        eprintln!("Codex GUI automatic update deferred: {error}");
+    }
+}
+
+async fn cleanup_on_startup(app: &AppHandle) {
     // A caller may have resolved an old path but not spawned the process yet.
     let state = app.state::<GuiState>();
     let Ok(_idle) = state.activity.try_write() else {

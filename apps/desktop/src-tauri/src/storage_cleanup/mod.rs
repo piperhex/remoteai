@@ -1,4 +1,8 @@
-//! Manual cleanup owns a short-lived scan. Background cleanup only targets old CLI packages.
+//! Manual cleanup owns a short-lived scan. Startup cleanup only targets old CLI packages.
+use crate::codex_gui::releases::CliUpdateState;
+pub(crate) use automatic::clean_old_cli;
+use models::Candidate;
+
 mod automatic;
 mod files;
 mod models;
@@ -6,9 +10,7 @@ mod scan;
 #[cfg(test)]
 mod tests;
 
-use crate::codex_gui::releases::CliUpdateState;
-pub(crate) use automatic::clean_old_cli;
-use models::{Candidate, Snapshot};
+use models::Snapshot;
 pub(crate) use models::{Error, Outcome, Request, Scan};
 use std::{
     collections::HashSet,

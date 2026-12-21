@@ -5,7 +5,7 @@ use super::{
 use std::path::Path;
 use tauri::{AppHandle, Manager};
 
-/// Run between update cycles, after the updater releases its download lock.
+/// Run once at startup after the updater releases its download lock.
 pub(crate) async fn clean_old_cli(app: &AppHandle) -> Result<Outcome, Error> {
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {

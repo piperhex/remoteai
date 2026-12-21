@@ -47,9 +47,13 @@ pub(super) fn initialize(app: &AppHandle) {
 }
 
 pub(crate) fn start(app: &AppHandle) {
+    start_with_interval(app, automatic::CHECK_INTERVAL);
+}
+
+pub(crate) fn start_with_interval(app: &AppHandle, update_interval: std::time::Duration) {
     app.state::<CliUpdateState>()
         .scheduler
-        .get_or_init(|| automatic::start(app.clone()));
+        .get_or_init(|| automatic::start(app.clone(), update_interval));
 }
 
 pub(super) fn status(app: &AppHandle) -> Result<CliStatus> {
