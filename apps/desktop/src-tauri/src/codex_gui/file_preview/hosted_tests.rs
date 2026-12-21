@@ -52,6 +52,7 @@ fn hosted_previews_preserve_kind_location_and_stream_from_the_listener_origin() 
         ("code.rs", content::PreviewKind::Text),
         ("picture.svg", content::PreviewKind::Image),
         ("report.pdf", content::PreviewKind::Pdf),
+        ("report.xlsx", content::PreviewKind::Workbook),
         ("movie.mp4", content::PreviewKind::Video),
         ("sound.wav", content::PreviewKind::Audio),
     ] {

@@ -1,4 +1,7 @@
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type ReactNode } from 'react';
+import { localBrowserWorkbooks } from '../../../shared/workbooks/useBrowserWorkbooks';
+import { WorkbooksPage } from '../../../shared/workbooks/WorkbooksPage';
+import { RecentWorkbooksContext } from '../../../shared/workbooks/useWorkbookPreview';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { fromByteArray } from 'base64-js';
@@ -67,6 +70,7 @@ filePreviewApi.open = async target => {
   const kind = filePreviewKind(target.path) ?? 'text';
   return { ...target, kind, name: target.path.split('/').at(-1)!, sessionId: crypto.randomUUID(),
     url: params.get('previewUrl') ?? response.url,
+    size: params.has('previewSize') ? Number(params.get('previewSize')) : undefined,
     remote: mode !== 'local',
     text: kind === 'html' && params.has('largeHtml') ? null
       : ['html', 'markdown', 'text'].includes(kind) ? await response.text() : null };
@@ -153,6 +157,13 @@ function ReplyConversation({ threadId, text }: { threadId: string; text: string 
 
 function Harness() {
   const { mode: appearance } = useThemeMode();
+  const [library] = useState(() => localBrowserWorkbooks('preview', 'preview'));
+  const [discover, setDiscover] = useState(location.hash === '#workbooks');
+  useEffect(() => {
+    const navigate = () => setDiscover(location.hash === '#workbooks');
+    window.addEventListener('hashchange', navigate);
+    return () => window.removeEventListener('hashchange', navigate);
+  }, []);
   const [threadId, setThread] = useState('resource-thread');
   const thumbnail = params.get('source') === 'file' ? 'C:/project/preview.png' : 'https://resource.test/thumbnail.png';
   const reply = params.get('reply');
@@ -175,11 +186,17 @@ function Harness() {
       actions: mode === 'web' ? fileApi : undefined }}>
     <ImageThreadContext.Provider value={threadId}>
     <ChatImageContext.Provider value={params.has('source') ? { threadId, ready: true, load: imageLoad } : null}>
+      <RecentWorkbooksContext.Provider value={library.recents}>
       <PdfDownloads owner="pdf-test">
-        <div className={mode === 'web' && reply ? 'chat-page' : undefined} style={{ height: '100vh' }}>
+        {discover && <div style={{ height: '100vh', display: 'flex' }}>
+          <WorkbooksPage library={library} onBack={() => { location.hash = ''; }} />
+        </div>}
+        <div className={mode === 'web' && reply ? 'chat-page' : undefined}
+          style={{ height: '100vh', display: discover ? 'none' : undefined }}>
           <Workspace threadId={threadId}>{content}</Workspace>
         </div>
       </PdfDownloads>
+      </RecentWorkbooksContext.Provider>
     </ChatImageContext.Provider></ImageThreadContext.Provider>
     </ChatFileContext.Provider></FileThreadContext.Provider>
     </FileEnvironmentContext.Provider></BrowserClientContext.Provider>

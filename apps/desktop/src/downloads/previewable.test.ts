@@ -9,14 +9,14 @@ function saved(name: string, size = 1024): DownloadTask {
     deviceName: 'desktop', path: name }, received: size, size, name, message: '', createdAt: 1 };
 }
 
-it.each(['Report.PDF', 'readme.MD', 'page.html', 'part.xhtml', 'photo.jfif', 'file.svg', 'music.mp3',
+it.each(['Report.PDF', 'budget.XLSX', 'readme.MD', 'page.html', 'part.xhtml', 'photo.jfif', 'file.svg', 'music.mp3',
   'video.webm', 'source.vue', 'build.gradle', 'log.txt', 'Makefile', '.env.local', 'README', 'data.csv'])(
   'offers AgentHub preview for %s', name => {
     expect(canPreviewWorkspaceDownload(saved(name))).toBe(true);
     expect(canPreviewCompletedDownload(saved(name), 'direct')).toBe(true);
   });
 
-it.each(['setup.exe', 'installer.msi', 'app.apk', 'archive.zip', 'data.bin', 'budget.xlsx', 'untitled.unknown'])(
+it.each(['setup.exe', 'installer.msi', 'app.apk', 'archive.zip', 'data.bin', 'budget.xls', 'untitled.unknown'])(
   'keeps the existing opener for %s', name => {
     expect(canPreviewWorkspaceDownload(saved(name))).toBe(false);
     expect(canPreviewCompletedDownload(saved(name), 'direct')).toBe(false);
@@ -35,6 +35,13 @@ it('respects the text and JSON reader limits without applying them to binary med
 it('applies the phone reader memory limit to locally saved PDFs', () => {
   expect(canPreviewCompletedDownload(saved('local.pdf', 64 * MEBIBYTE), 'direct')).toBe(true);
   expect(canPreviewCompletedDownload(saved('local.pdf', 64 * MEBIBYTE + 1), 'direct')).toBe(false);
+});
+
+it('uses the workbook renderer limit on every download preview surface', () => {
+  for (const canPreview of [canPreviewWorkspaceDownload, canPreviewCompletedDownload]) {
+    expect(canPreview(saved('sales.xlsx', 50 * MEBIBYTE))).toBe(true);
+    expect(canPreview(saved('sales.xlsx', 50 * MEBIBYTE + 1))).toBe(false);
+  }
 });
 
 it('requires a finished, confirmed file and rejects invalid metadata', () => {

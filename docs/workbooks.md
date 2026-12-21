@@ -13,6 +13,22 @@ the first Back gesture may dismiss the keyboard.
 Use [nested folders](discover-folders.md) to organize workbooks. The folder menu lets you create
 a workbook or import an .xlsx file into the chosen folder. Moving a workbook keeps its sheets together.
 
+## File previews and recently opened workbooks
+
+Select an `.xlsx` file in an Agent Hub reply to preview it in the conversation sidebar. On phones,
+the preview opens in the in-app browser. You can switch worksheets, inspect formulas and zoom while
+the workbook stays read-only. Previewing a file leaves the original and any open editor unchanged.
+
+After a successful preview, **Discover → Spreadsheets → Recently opened** shows the last preview
+saved on this device for the current account. Open the original again to refresh it. Choose **Save
+an editable copy** from a recent preview to create a separate workbook with the usual sync settings.
+
+Use **×** beside one entry to remove it, or choose **Clear recently opened** on the folder and
+confirm to remove all previews. Both actions keep the original files and any editable copies.
+The folder disappears when empty. Files opened in private browser tabs stay out of this list.
+Each device keeps up to 20 previews or 150 MiB in total,
+discarding older entries first. Individual previews use the same 50 MiB limit as imports.
+
 ## Editing and formulas
 
 - Select a cell and type, double-click the cell, or use the formula bar. Enter a cell address in the name box
@@ -110,6 +126,15 @@ when those desktop sources and fixtures should also be updated.
 
 ```sh
 npm run test:workbooks -w apps/desktop
+```
+
+Run the sidebar and phone preview flows from the repository root after refreshing Web dependencies.
+They cover worksheet navigation, read-only mode, reopening, clearing and removing recent entries.
+
+```sh
+npm exec -w apps/desktop -- playwright test --config scripts/playwright.resource-navigation.config.ts
+npm --prefix apps/web run test:browser -- \
+  --config scripts/playwright.mobile-chat-browser.config.ts mobile-chat-browser.pw.ts
 ```
 
 The tests exercise the actual React pages and editor with local Tauri and network fixtures.

@@ -15,6 +15,7 @@ pub(super) enum PreviewKind {
     Text,
     Image,
     Pdf,
+    Workbook,
     Video,
     Audio,
 }
@@ -79,6 +80,7 @@ fn kind(path: &Path) -> PreviewKind {
         "png" | "jpg" | "jpeg" | "jfif" | "gif" | "webp" | "bmp" | "avif" | "svg" | "ico"
         | "apng" => PreviewKind::Image,
         "pdf" => PreviewKind::Pdf,
+        "xlsx" => PreviewKind::Workbook,
         "mp4" | "m4v" | "webm" | "ogv" | "ogg" | "mov" | "mkv" | "avi" | "mpeg" | "mpg" | "3gp"
         | "3g2" | "m2ts" | "wmv" | "flv" => PreviewKind::Video,
         "mp3" | "wav" | "wave" | "m4a" | "aac" | "flac" | "oga" | "opus" | "aif" | "aiff"

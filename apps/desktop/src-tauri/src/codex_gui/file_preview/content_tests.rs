@@ -2,6 +2,19 @@ use super::*;
 use std::io::Write;
 
 #[test]
+fn workbooks_stream_from_the_scoped_url_without_decoding_binary_as_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("月报.XLSX");
+    let bytes = b"PK\x03\x04\0\xff";
+    std::fs::write(&path, bytes).unwrap();
+    let data = load(&path).unwrap().unwrap();
+    assert_eq!(data.kind, PreviewKind::Workbook);
+    assert_eq!(data.size, Some(bytes.len() as u64));
+    assert!(data.text.is_none());
+    assert_eq!(serde_json::to_value(data).unwrap()["kind"], "workbook");
+}
+
+#[test]
 fn large_html_opens_without_materializing_source_in_the_preview_reply() {
     let directory = tempfile::tempdir().unwrap();
     for (name, size) in [

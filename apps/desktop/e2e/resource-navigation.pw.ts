@@ -1,7 +1,12 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { previewSamples } from './preview-samples';
 import { readFileSync } from 'node:fs';
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import tauriConfig from '../src-tauri/tauri.conf.json' with { type: 'json' };
+
+const previewTest = test.extend({
+  launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }),
+});
 
 const documentUrl = 'file:///C:/project/page.html';
 const imageName = '屏幕 截图.svg';
@@ -51,10 +56,207 @@ async function checkCitationMenu(page: Page, file: Locator, capture: (state: str
   await expect(menu).toBeHidden();
 }
 
+type Capture = (state: string) => Promise<unknown>;
+
+async function checkWorkbookPanel(page: Page, file: Locator, mode: string, capture: Capture) {
+  const panel = page.locator('section').filter({ has: page.locator('.workbook-preview') }).last();
+  const preview = page.frameLocator('.workbook-preview iframe');
+  await expect(preview.locator('.title.preview')).toContainText(workbookName, { timeout: 15000 });
+  await expect(preview.locator('.xst-tab')).toHaveText(['区域销售', '季度汇总']);
+  await expect(preview.locator('.xve-ribbon')).toBeHidden();
+  await expect(preview.locator('.xst-add')).toBeHidden();
+  await expect(preview.locator('xlsx-editor')).toHaveJSProperty('readOnly', true);
+  await expect(file).toBeVisible();
+  await capture('preview');
+  await preview.locator('.xst-tab').last().click();
+  await expect(preview.locator('.xst-active')).toHaveText('季度汇总');
+  await capture('summary');
+  if (mode === 'web') {
+    const download = page.waitForEvent('download');
+    await panel.getByRole('button', { name: '下载', exact: true }).click();
+    const saved = await download;
+    await expect(page.locator('body')).toHaveAttribute('data-download-request',
+      JSON.stringify({ threadId: 'resource-thread', path: workbookPath }));
+    expect(saved.suggestedFilename()).toBe(workbookName);
+    expect(readFileSync(await saved.path())).toEqual(workbook);
+  } else {
+    await panel.getByRole('button', { name: /文件操作/ }).click();
+    await page.getByRole('menuitem', { name: mode === 'local' ? /打开文件/ : /下载到本机/ }).click();
+    await expect(page.locator('body')).toHaveAttribute('data-action', /"threadId":"resource-thread"/);
+    const result = JSON.parse((await page.locator('body').getAttribute('data-action'))!);
+    expect(result).toMatchObject({ target: { path: workbookPath },
+      action: { type: mode === 'local' ? 'open' : 'saveAs' } });
+  }
+  return preview;
+}
+
+async function checkOfflineLabels(page: Page) {
+  const editor = page.frameLocator('.workbook-page iframe');
+  await page.context().setOffline(true);
+  try {
+    for (const [language, folder, preview] of [
+      ['en', 'Recently opened', 'Read-only preview'], ['ja', '最近開いたファイル', '読み取り専用'],
+      ['ru', 'Недавно открытые', 'Только чтение'], ['zh', '最近打开', '只读预览'],
+    ]) {
+      await page.evaluate(language => (window as unknown as { setPreviewLanguage(value: string): void })
+        .setPreviewLanguage(language), language);
+      await expect(page.getByRole('treeitem', { name: folder })).toBeVisible();
+      await expect(editor.locator('.title.preview small')).toHaveText(preview);
+      await expect(editor.locator('.title.preview')).toContainText(workbookName);
+    }
+  } finally { await page.context().setOffline(false); }
+}
+
+async function checkRecentWorkbooks(page: Page, capture: Capture) {
+  await page.evaluate(() => { location.hash = 'workbooks'; });
+  const folder = page.getByRole('treeitem', { name: '最近打开' });
+  const recent = page.getByRole('treeitem', { name: workbookName });
+  await expect(page.locator('.ant-message-notice')).toHaveCount(0);
+  await expect(folder).toHaveAttribute('aria-expanded', 'true');
+  await expect(recent).toHaveCount(1);
+  const transparent = 'rgba(0, 0, 0, 0)';
+  await expect(recent.locator('.notes-row')).toHaveCSS('caret-color', transparent);
+  await expect(folder.locator('.notes-clear')).toHaveCSS('caret-color', transparent);
+  await capture('recent');
+  const search = page.getByRole('searchbox');
+  await search.fill('找不到这张表');
+  await expect(folder).toHaveCount(0);
+  await search.fill('绩效');
+  await expect(recent).toHaveCount(1);
+  await search.press('ArrowLeft');
+  await expect(search).toBeFocused();
+  expect(await search.evaluate((input: HTMLInputElement) => input.selectionStart)).toBe(1);
+  await expect(search).not.toHaveCSS('caret-color', transparent);
+  await capture('search');
+  await search.clear();
+  await folder.locator('.notes-row').press('ArrowLeft');
+  await expect(recent).toHaveCount(0);
+  await folder.locator('.notes-row').press('ArrowRight');
+  await expect(recent).toBeVisible();
+  await checkCitationMenu(page, recent.locator('.notes-row'), state => capture('recent-' + state));
+  await recent.locator('.notes-row').click();
+  const editor = page.frameLocator('.workbook-page iframe');
+  await expect(editor.locator('.xst-tab')).toHaveText(['区域销售', '季度汇总'], { timeout: 15000 });
+  await expect(editor.locator('xlsx-editor')).toHaveJSProperty('readOnly', true);
+  await capture('reopened');
+  await checkOfflineLabels(page);
+  await folder.getByRole('button', { name: '清空最近打开' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('原文件会保留');
+  await dialog.getByRole('button', { name: '清空最近打开' }).click({ trial: true });
+  await expect(dialog).toHaveCSS('transform', 'none');
+  await capture('confirm');
+  await dialog.getByRole('button', { name: /取\s*消/ }).click();
+  await expect(dialog).toBeHidden();
+  await expect(recent).toHaveCount(1);
+  await expect(editor.locator('xlsx-editor')).toHaveJSProperty('readOnly', true);
+  await folder.getByRole('button', { name: '清空最近打开' }).click();
+  await dialog.getByRole('button', { name: '清空最近打开' }).click();
+  await expect(folder).toHaveCount(0);
+  await expect(page.locator('.workbook-page iframe')).toBeHidden();
+  await expect(dialog).toBeHidden();
+  await capture('cleared');
+  return { recent, folder };
+}
+
+async function checkEditableCopy(page: Page, recent: Locator, folder: Locator, capture: Capture) {
+  await recent.locator('.notes-row').click();
+  const editor = page.frameLocator('.workbook-page iframe');
+  await editor.getByRole('button', { name: '保存为可编辑副本' }).click();
+  const copy = page.getByRole('treeitem', { name: workbookName.replace('.xlsx', '（副本）') });
+  await expect(copy).toHaveCount(1);
+  await expect(editor.locator('xlsx-editor')).toHaveJSProperty('readOnly', false);
+  await expect(editor.locator('.xve-ribbon')).toBeVisible();
+  await capture('copy');
+  await recent.getByRole('button', { name: '从最近打开中移除' }).click();
+  await expect(folder).toHaveCount(0);
+  await expect(copy).toBeVisible();
+  await page.reload();
+  await expect(copy).toBeVisible();
+  await expect(folder).toHaveCount(0);
+}
+
+test('remote workbook falls back to the binary transfer and reopens without duplicate history', async ({ page }) => {
+  await page.route('**/resource/**', route => route.fulfill({
+    body: workbook, contentType: 'application/octet-stream',
+  }));
+  const query = new URLSearchParams({ mode: 'remote', reply, previewUnavailable: '1' });
+  await page.goto(`e2e/reply-resources-harness.html?${query}`);
+  const file = page.locator('main').getByRole('button').filter({ hasText: workbookName });
+  const preview = page.frameLocator('.workbook-preview iframe');
+  await file.click();
+  await expect(preview.locator('.xst-tab')).toHaveText(['区域销售', '季度汇总'], { timeout: 15000 });
+  await expect(page.locator('body')).toHaveAttribute('data-transfers', '0');
+  await expect(page.locator('body')).not.toHaveAttribute('data-text-read');
+  await preview.locator('.xst-tab').last().click();
+  await expect(preview.locator('.xst-active')).toHaveText('季度汇总');
+  await file.click();
+  await expect(preview.locator('.xst-active')).toHaveText('区域销售', { timeout: 15000 });
+  await page.evaluate(() => { location.hash = 'workbooks'; });
+  await expect(page.getByRole('treeitem', { name: workbookName })).toHaveCount(1);
+});
+
+test('local keeps private workbook previews out of recently opened', async ({ page }) => {
+  const query = new URLSearchParams({ mode: 'local', reply });
+  await page.addInitScript(() => Object.assign(window, { __TAURI_INTERNALS__: {
+    metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    invoke: async (command: string) => {
+      if (command === 'browser_inspector') return { open: false, mobile: false };
+      return command === 'codex_gui_browser' ? { tabs: [], entries: [] } : null;
+    },
+    transformCallback: () => 1, unregisterCallback: () => {},
+  }, __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} } }));
+  await page.route('**/resource/*.xlsx', route => route.fulfill({ body: workbook }));
+  await page.route('**/resource/*.md', route => route.fulfill({ body: '# 填写说明' }));
+  await page.goto(`e2e/reply-resources-harness.html?${query}`);
+  await page.locator('main').getByRole('button').filter({ hasText: '填写说明.md' }).click();
+  const browser = page.locator('.website-preview-browser');
+  const openLocal = async (name: string) => {
+    const address = browser.getByLabel('页面地址', { exact: true });
+    await address.fill('file:///C:/project/' + name);
+    await address.press('Enter');
+    const tab = browser.locator('.browser-tab-selected');
+    const preview = tab.frameLocator('.workbook-preview iframe');
+    await expect(preview.locator('.xst-tab')).toHaveText(['区域销售', '季度汇总'], { timeout: 15000 });
+  };
+  await openLocal('public.xlsx');
+  await browser.getByRole('button', { name: '浏览器设置' }).click();
+  await page.getByRole('button', { name: '新建无痕标签页' }).click();
+  await expect(browser.getByRole('button', { name: '无痕模式' })).toBeVisible();
+  await openLocal('private.xlsx');
+  await page.evaluate(() => { location.hash = 'workbooks'; });
+  await expect(page.getByRole('treeitem', { name: 'public.xlsx' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('treeitem', { name: 'public.xlsx' })).toBeVisible();
+  await expect(page.getByRole('treeitem', { name: 'private.xlsx' })).toHaveCount(0);
+});
+
+for (const large of [true, false]) test(`invalid workbook does not populate recents, oversized=${large}`, async ({
+  page,
+}, info) => {
+  let reads = 0;
+  await page.route('**/resource/**', route => {
+    reads++;
+    return route.fulfill({ body: large ? workbook : workbook.subarray(0, 32) });
+  });
+  const query = new URLSearchParams({ mode: 'local', reply });
+  if (large) query.set('previewSize', String(50 * 1024 * 1024 + 1));
+  await page.goto(`e2e/reply-resources-harness.html?${query}`);
+  await page.locator('main').getByRole('button').filter({ hasText: workbookName }).click();
+  await expect(page.getByText(large ? /不超过 50 MiB/ : /无法预览此表格/)).toBeVisible({ timeout: 15000 });
+  if (large) expect(reads).toBe(1);
+  await page.screenshot({ path: info.outputPath(`local-light-14px-citation-${large ? 'large' : 'corrupt'}.png`),
+    caret: 'initial', animations: 'disabled' });
+  await page.evaluate(() => { location.hash = 'workbooks'; });
+  await expect(page.locator('.workbook-page .notes-add')).toBeEnabled();
+  await expect(page.getByRole('treeitem', { name: '最近打开' })).toHaveCount(0);
+});
+
 for (const mode of ['local', 'remote', 'web']) {
   for (const narrow of [false, true]) {
     const label = `${mode}-${narrow ? 'dark-20px' : 'light-14px'}`;
-    test(`${mode} ${narrow ? 'dark' : 'light'} opens a cited workbook in the current thread`, async ({ page }, info) => {
+    const theme = narrow ? 'dark' : 'light';
+    previewTest(`${mode} ${theme} opens a cited workbook in the current thread`, async ({ page }, info) => {
       await page.setViewportSize({ width: narrow ? 1024 : 1280, height: 800 });
       if (narrow) await page.addInitScript(() => localStorage.setItem('codex-switch:global-font-size', '20'));
       await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined }));
@@ -85,26 +287,17 @@ for (const mode of ['local', 'remote', 'web']) {
       await expect(page.getByRole('heading', { name: '填写说明', exact: true })).toBeVisible();
       await capture('markdown');
       await file.press('Enter');
-      const card = page.locator('.resource-download-card');
-      await expect(card).toContainText(workbookName);
-      expect(await card.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
-      await capture('actions');
-      const action = card.getByRole('button', { name: mode === 'local' ? '打开' : '下载', exact: true });
-      if (mode === 'web') {
-        const download = page.waitForEvent('download');
-        await action.click();
-        const saved = await download;
-        await expect(page.locator('body')).toHaveAttribute('data-download-request',
-          JSON.stringify({ threadId: 'resource-thread', path: workbookPath }));
-        expect(saved.suggestedFilename()).toBe(workbookName);
-        expect(readFileSync(await saved.path())).toEqual(workbook);
-        return;
-      }
-      await action.click();
-      await expect(page.locator('body')).toHaveAttribute('data-action', /"threadId":"resource-thread"/);
-      const result = JSON.parse((await page.locator('body').getAttribute('data-action'))!);
-      expect(result).toMatchObject({ target: { path: workbookPath },
-        action: { type: mode === 'local' ? 'open' : 'saveAs' } });
+      const preview = await checkWorkbookPanel(page, file, mode, capture);
+      const { recent, folder } = await checkRecentWorkbooks(page, capture);
+      await page.evaluate(() => { location.hash = ''; });
+      await expect(preview.locator('.xst-active')).toHaveText('季度汇总');
+      await file.click();
+      await expect(preview.locator('.xst-active')).toHaveText('区域销售', { timeout: 15000 });
+      await page.evaluate(() => { location.hash = 'workbooks'; });
+      await expect(recent).toHaveCount(1);
+      await page.reload();
+      await expect(recent).toHaveCount(1);
+      await checkEditableCopy(page, recent, folder, capture);
     });
   }
 

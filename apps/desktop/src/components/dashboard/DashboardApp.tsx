@@ -17,6 +17,7 @@ import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { BoardsPage } from '../../../../../shared/boards/BoardsPage';
 import { NotesPage } from '../../../../../shared/notes/NotesPage';
 import { WorkbooksPage } from '../../../../../shared/workbooks/WorkbooksPage';
+import { RecentWorkbooksContext } from '../../../../../shared/workbooks/useWorkbookPreview';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopLibraries } from '../../pages/discovery/useDesktopLibraries';
 import { DesktopOpenProvider } from '../../desktopOpen/DesktopOpenProvider';
@@ -1391,6 +1392,7 @@ export function DashboardApp() {
 
   return (
     <ExtensionMarketContext.Provider value={cloud.state.baseUrl?.trim() || DEFAULT_CLOUD_BASE_URL}>
+    <RecentWorkbooksContext.Provider value={workbooks.recents}>
     <BookmarkProvider scope={cloud.state.authenticated
       ? JSON.stringify([cloud.state.baseUrl, cloud.state.userId]) : 'guest'}
       channel={cloud.state.authenticated ? lounge.controller.bookmarks : undefined}
@@ -1987,6 +1989,6 @@ export function DashboardApp() {
       </DesktopOpenProvider>
       </BrowserNavigationProvider>
     </ConfigProvider>
-    </BookmarkProvider></ExtensionMarketContext.Provider>
+    </BookmarkProvider></RecentWorkbooksContext.Provider></ExtensionMarketContext.Provider>
   );
 }

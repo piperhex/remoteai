@@ -6,8 +6,10 @@ import { FileEnvironmentContext, type FileEnvironment } from '../../../../../../
 import { FileThreadContext } from '../../../../../../shared/conversation/fileApi';
 import { RemoteFileAccess } from './fileAccess';
 import { isHostedWebApp } from '../../../../../../shared/platform/localBackend';
+import { remoteWorkbookSource } from '../../../../../../shared/workbooks/recent';
 
-export function RemoteFileEnvironment({ controller, ready, threadId, children }: {
+export function RemoteFileEnvironment({ controller, ready, threadId, deviceId, children }: {
+  deviceId: string;
   controller: ChatController; ready: boolean; threadId: string | null; children: ReactNode;
 }) {
   const scope = useMemo(() => {
@@ -22,7 +24,7 @@ export function RemoteFileEnvironment({ controller, ready, threadId, children }:
       previews: { open: async target => {
         if (isHostedWebApp) return null;
         const data = await current().open(target);
-        return data && { ...data, remote: true };
+        return data && { ...data, remote: true, sourceId: remoteWorkbookSource(data.path, target.threadId, deviceId) };
       }, close: id => access?.close(id) ?? Promise.resolve() },
       resolveWebsite: url => {
         if (isHostedWebApp) return Promise.reject(new Error('client.conversation.couldNotOpenTheLinkPleaseTryAgainShortly'));
@@ -32,7 +34,7 @@ export function RemoteFileEnvironment({ controller, ready, threadId, children }:
       actions: remoteFileActions(controller),
     };
     return { environment, dispose: () => { access?.dispose(); access = undefined; } };
-  }, [controller, ready]);
+  }, [controller, ready, deviceId]);
   useEffect(() => scope.dispose, [scope]);
   return <FileEnvironmentContext.Provider value={scope.environment}>
     <FileThreadContext.Provider value={threadId}>{children}</FileThreadContext.Provider>

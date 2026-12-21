@@ -89,7 +89,8 @@ export default function RemoteGuiWorkspace(props: {
     <ConfigProvider getPopupContainer={popupContainer}>
     <RemotePetGate identity={identity} device={device} state={chat.state} controller={chat.controller} />
     <TerminalWorkspaceProvider panel={terminal}>
-    <RemoteFileEnvironment controller={chat.controller} ready={chat.state.ready} threadId={chat.state.selected?.id ?? null}>
+    <RemoteFileEnvironment controller={chat.controller} ready={chat.state.ready}
+      threadId={chat.state.selected?.id ?? null} deviceId={phone?.deviceId ?? device.deviceId}>
     <ConnectedChat acceptBrowserAnnotation={props.acceptBrowserAnnotation} chat={chat} active={active} device={device} devices={computers.devices} email="" desktopDiffs
       requestedThread={props.taskRequest?.deviceId === device.deviceId ? props.taskRequest : undefined}
       workspacePage={syncing ? { title: uiText('client.workspaceSettings.conversationSync'),
