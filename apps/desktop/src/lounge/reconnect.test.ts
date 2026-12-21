@@ -4,6 +4,7 @@ import { AttachmentConnection } from '../../../../shared/lounge/attachmentConnec
 import { LoungeController } from '../../../../shared/lounge/controller';
 import { SyncArchive } from '../../../../shared/lounge/syncArchive';
 import type { ChatSocket } from '../../../../shared/remote-chat/client/socket';
+import { keyPair } from '../../../../shared/remote-chat/cipher';
 
 class Socket implements ChatSocket {
   static OPEN = 1;
@@ -33,10 +34,68 @@ function sync(authorize = async () => ({ ticket: 'test' })) {
 }
 function attachments(authorize = async () => ({ ticket: 'test' })) {
   return new AttachmentConnection({ baseUrl: 'http://fixture', deviceId: 'pc', transport, authorize,
+    randomId: () => crypto.randomUUID(),
     source: async () => undefined });
 }
 beforeEach(() => { vi.useFakeTimers(); Socket.instances = []; vi.stubGlobal('WebSocket', Socket); });
 afterEach(() => { active.splice(0).forEach(client => client.stop()); vi.useRealTimers(); vi.unstubAllGlobals(); });
+
+const photo = { id: 'image', name: 'photo.png', device: 'source', grant: 'grant', size: 128,
+  mime: 'image/png', kind: 'image' as const };
+
+it('starts a waiting image as soon as the socket registers, without advancing a background timer', async () => {
+  const client = attachments(); active.push(client); client.start();
+  await vi.advanceTimersByTimeAsync(0);
+  const socket = Socket.instances[0];
+  const result = expect(client.open(photo)).rejects.toThrow('client.lounge.fileUnavailable');
+  expect(socket.send).not.toHaveBeenCalled();
+  socket.receive({ type: 'sync-registered' });
+  await Promise.resolve();
+  expect(socket.send).toHaveBeenCalledOnce();
+  const request = JSON.parse(socket.send.mock.calls[0][0]);
+  expect(request).toMatchObject({ type: 'attachment-connect', grant: photo.grant });
+  expect(request.id).not.toBe(photo.id);
+  socket.receive({ type: 'attachment-peer', id: request.id, fileId: 'different', desktop: false, sessionId: 'stale' });
+  expect(JSON.parse(socket.send.mock.calls[1][0])).toEqual({ type: 'peer-close', sessionId: 'stale' });
+  socket.receive({ type: 'attachment-unavailable', id: request.id });
+  await result;
+  client.stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it.each([true, false])('sends the first relay probe without a timer on the paired socket (sender=%s)', async sender => {
+  const client = new AttachmentConnection({
+    baseUrl: 'http://fixture', deviceId: 'pc', randomId: () => 'request',
+    authorize: async () => ({ ticket: 'test' }), source: async () => undefined,
+    transport: { ...transport, createPeer: () => ({ offer: async () => {}, accept: async () => {}, close: () => {} }) },
+  });
+  active.push(client); client.start();
+  await vi.advanceTimersByTimeAsync(0);
+  const socket = Socket.instances[0];
+  socket.receive({ type: 'sync-registered' });
+  const pending = sender ? undefined : client.open(photo);
+  socket.receive({ type: 'attachment-peer', id: 'request', fileId: photo.id, desktop: sender, iceServers: [],
+    sessionId: 'first-probe', expiresAt: Date.now() + 60_000,
+    publicKey: keyPair(size => new Uint8Array(size).fill(2)).publicKey });
+  await vi.advanceTimersByTimeAsync(0);
+  const frames = socket.send.mock.calls.map(([raw]) => JSON.parse(raw));
+  expect(frames).toContainEqual(expect.objectContaining({ type: 'relay', sessionId: 'first-probe' }));
+  if (pending) client.release(await pending);
+  client.stop();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('clears registration waits immediately on cancellation and stop', async () => {
+  const client = attachments(); active.push(client); client.start();
+  await vi.advanceTimersByTimeAsync(0);
+  const abort = new AbortController();
+  const cancelled = expect(client.open(photo, abort.signal)).rejects.toThrow('client.lounge.fileUnavailable');
+  const stopped = expect(client.open(photo)).rejects.toThrow('client.lounge.fileUnavailable');
+  abort.abort(); await cancelled;
+  client.stop(); await stopped;
+  expect(Socket.instances[0].send).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 it.each([{ create: sync, initial: 1000 }, { create: attachments, initial: 2000 }])(
   'backs off lounge transport failures ($initial ms window) until sync registration', async ({ create, initial }) => {

@@ -11,7 +11,7 @@ interface BrokerRoute {
   onClose(fn: () => void): void;
   onMessage(fn: (message: string | Buffer) => void): void;
 }
-interface Endpoint { route: BrokerRoute; key: string; device: string }
+interface Endpoint { route: BrokerRoute; key: string; device: string; recovery: boolean }
 interface Search { target: Endpoint; fileId: string; id: string; candidates: Set<Endpoint> }
 
 /** Coordinator fixture; production ChatLink encryption, WebRTC, chunking and download sinks remain real. */
@@ -21,6 +21,21 @@ export class AttachmentBroker {
   private readonly pairs = new Map<string, [Endpoint, Endpoint]>();
   private readonly searches = new Map<string, Search>();
   private readonly delayedSignals: (() => void)[] = [];
+  private readonly heldRequests: { reject: () => void; resume: () => void }[] = [];
+  holdRequests = false;
+  readonly attachmentRequests: string[] = [];
+  get waiting() { return this.heldRequests.length; }
+  rejectNext() { this.heldRequests.shift()?.reject(); }
+  resumeHeld() {
+    this.holdRequests = false;
+    for (const request of this.heldRequests.splice(0)) request.resume();
+  }
+  disconnectPairs() {
+    for (const [sessionId, endpoints] of this.pairs) {
+      for (const { route } of endpoints) route.send(JSON.stringify({ type: 'peer-close', sessionId }));
+    }
+    this.pairs.clear();
+  }
   recoveryRequests = 0;
   relayFrames = 0;
   dropBulkRelay = false;
@@ -58,7 +73,7 @@ export class AttachmentBroker {
       if (this.events.length > 100) this.events.shift();
       const send = (target: BrokerRoute, value: object) => target.send(JSON.stringify(value));
       if (frame.type === 'authenticate') {
-        endpoint = { route, key: frame.publicKey, device: frame.deviceId };
+        endpoint = { route, key: frame.publicKey, device: frame.deviceId, recovery: frame.attachmentRecovery === true };
         this.endpoints.set(endpoint.device, endpoint);
         send(route, { type: 'chat-policy', policy: { ...DEFAULT_CHAT_POLICY, ...this.policy } });
         send(route, { type: 'sync-registered' }); return;
@@ -76,9 +91,17 @@ export class AttachmentBroker {
       }
       if (frame.type === 'attachment-connect') {
         const grant = JSON.parse(frame.grant);
-        const source = this.endpoints.get(grant.device);
-        if (source) this.pair(source, { target: endpoint, id: frame.id, fileId: grant.id, candidates: new Set() });
-        else this.locate(endpoint, frame.id, grant.id);
+        this.attachmentRequests.push(frame.id);
+        const resume = () => {
+          const source = this.endpoints.get(grant.device);
+          // Current senders must confirm availability from their local archive, even on the original device.
+          if (source && !source.recovery) {
+            this.pair(source, { target: endpoint, id: frame.id, fileId: grant.id, candidates: new Set() });
+          } else this.locate(endpoint, frame.id, grant.id);
+        };
+        if (this.holdRequests) this.heldRequests.push({ resume,
+          reject: () => send(route, { type: 'attachment-unavailable', id: frame.id }) });
+        else resume();
         return;
       }
       if (frame.type === 'attachment-available') {

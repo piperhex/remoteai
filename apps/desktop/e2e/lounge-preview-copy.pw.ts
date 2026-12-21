@@ -66,7 +66,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(web ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     await relay.ready();
     if (mobile) {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
@@ -95,7 +95,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.keyboard.press('Escape');
     await expect(preview).toBeHidden();
     await openLoungeAction(page, '历史记录');
-    const history = page.getByRole('dialog', { name: '历史记录', exact: true });
+    const history = page.getByRole('dialog', { name: /^历史记录(?:\s|$)/ });
     await history.getByRole('button', { name: '查看图片' }).nth(1).click();
     await (await openMenu(page, stage, false)).click();
     await expect(preview.getByRole('status')).toHaveText('图片已复制');

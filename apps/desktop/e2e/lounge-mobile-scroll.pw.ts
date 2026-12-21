@@ -6,7 +6,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const relay = await setupLounge(page, true);
     await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
     for (let index = 0; index < 30; index++) relay.private(`私聊记录 ${index}`);
     await page.getByRole('button', { name: '与 bob 私聊', exact: true }).click();
@@ -32,7 +32,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const relay = await setupLounge(page, true);
     await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
     relay.private('你好');
     await page.getByRole('button', { name: '与 bob 私聊', exact: true }).click();
@@ -70,7 +70,7 @@ for (const [width, direct] of [[320, false], [390, false], [320, true], [390, tr
     await page.setViewportSize({ width, height: 844 });
     const relay = await setupLounge(page, true);
     await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
     const receive = direct ? relay.private : relay.push;
     for (let index = 0; index < 40; index++) receive(`第 ${index + 1} 条中文消息，检查滚动和返回最新消息。`);
@@ -113,7 +113,7 @@ test('mobile latest shortcut remeasures incoming content and keyboard-sized view
   await page.setViewportSize({ width: 390, height: 844 });
   const relay = await setupLounge(page, true);
   await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-  await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+  await page.getByRole('tab', { name: '发现', exact: true }).click();
   await page.locator('.discovery-lounge').click();
   await page.getByRole('button', { name: '群聊', exact: true }).click();
   for (let index = 0; index < 30; index++) relay.push(`message-${index}`);

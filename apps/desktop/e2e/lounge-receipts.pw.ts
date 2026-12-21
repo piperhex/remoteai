@@ -11,7 +11,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(web ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     const enter = async () => {
       if (mobile) {
-        await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+        await page.getByRole('tab', { name: '发现', exact: true }).click();
         await page.locator('.discovery-lounge').click();
         await page.getByRole('button', { name: '群聊', exact: true }).click();
       } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
@@ -61,7 +61,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await selectBob(); await expect(page.getByText('deduplicated-private', { exact: true })).toHaveCount(1);
     await openLoungeAction(page, '历史记录');
     await page.getByRole('textbox', { name: '搜索消息或账户' }).fill('ack-retry');
-    await expect(page.getByRole('dialog', { name: '历史记录', exact: true })
+    await expect(page.getByRole('dialog', { name: /^历史记录(?:\s|$)/ })
       .getByRole('img', { name: '对方已阅读', exact: true })).toBeVisible();
   });
 }

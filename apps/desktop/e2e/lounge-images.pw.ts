@@ -88,7 +88,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(mode === 'web' || mobile ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     await relay.ready();
     if (mobile) {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
@@ -123,12 +123,13 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await expect(preview.locator('.cs-image-toolbar')).toContainText('120%');
     await page.keyboard.press('Escape'); await expect(preview).toBeHidden();
     await openLoungeAction(page, '历史记录');
-    await page.getByRole('dialog', { name: '历史记录', exact: true }).getByRole('button', { name: '查看图片' }).click();
+    const history = page.getByRole('dialog', { name: /^历史记录(?:\s|$)/ });
+    await history.getByRole('button', { name: '查看图片' }).click();
     await expect(stage).toBeVisible(); await stage.hover();
     await pinchAndPan(page, stage);
     await expectOriginalDownload(page, preview, portrait);
     await page.mouse.click(20, 75);
     await expect(preview).toBeHidden();
-    await expect(page.getByRole('dialog', { name: '历史记录', exact: true })).toBeVisible();
+    await expect(history).toBeVisible();
   });
 }

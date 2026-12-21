@@ -187,7 +187,11 @@ export async function setupLounge(page: Page, web = false, reset = false, savedC
         receipts: true, sentAt: new Date().toISOString() }));
       return id;
     },
-    ready: () => expect.poll(() => authentications).toBeGreaterThan(0),
+    ready: async () => {
+      // A cold Vite page may still be loading modules before the lounge can start its handshake.
+      await expect(page.locator('#root > *').first()).toBeAttached({ timeout: 20_000 });
+      await expect.poll(() => authentications).toBeGreaterThan(0);
+    },
     close: () => socket.close({ code: 1001 }),
     push: (text: string, images: string[] = [], reply?: LoungeReply) => {
       const id = crypto.randomUUID();

@@ -7,7 +7,7 @@ for (const width of [320, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const relay = await setupLounge(page, true);
     await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     await page.locator('.discovery-lounge').click();
     relay.private('较早的未读消息');
     const latest = '最新未读消息的文字部分\n很长的文字需要单行显示，超过可用宽度后使用省略号。';
@@ -50,7 +50,7 @@ for (const width of [320, 390]) {
       const relay = await setupLounge(page, true);
       await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
       await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
       const header = page.locator('.lounge-mobile-heading');
@@ -98,7 +98,7 @@ test('mobile redesign: members, drafts, unread and scroll survive conversation s
   await page.setViewportSize({ width: 390, height: 844 });
   const relay = await setupLounge(page, true);
   await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-  await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+  await page.getByRole('tab', { name: '发现', exact: true }).click();
   await page.locator('.discovery-lounge').click();
   await page.getByRole('button', { name: '群聊', exact: true }).click();
   for (let index = 0; index < 30; index++) relay.push(`group-${index}`);
