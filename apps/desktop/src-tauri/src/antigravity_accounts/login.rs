@@ -1,3 +1,5 @@
+mod loopback;
+
 use super::{client, oauth_settings::OAuthClient, store, Error, Result};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::{json, Value};
@@ -18,6 +20,7 @@ struct Session {
     oauth: Arc<OAuthClient>,
     root: PathBuf,
     state: String,
+    redirect: String,
     verifier: Option<Zeroizing<String>>,
     expected: Option<String>,
     started: Instant,
@@ -44,13 +47,18 @@ fn find(root: &Path, id: &str) -> Result<Arc<Mutex<Session>>> {
     Ok(session)
 }
 
-pub(super) fn authorization(state: &str, verifier: &str, client_id: &str) -> Result<String> {
+pub(super) fn authorization(
+    state: &str,
+    verifier: &str,
+    client_id: &str,
+    redirect: &str,
+) -> Result<String> {
     let mut url = url::Url::parse("https://accounts.google.com/o/oauth2/v2/auth")
         .map_err(|_| Error::Invalid)?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
     url.query_pairs_mut().extend_pairs([
         ("client_id", client_id),
-        ("redirect_uri", client::REDIRECT),
+        ("redirect_uri", redirect),
         ("response_type", "code"),
         ("scope", client::SCOPES),
         ("state", state),
@@ -73,7 +81,11 @@ pub(super) fn start(
     }
     let state = URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>());
     let verifier = Zeroizing::new(URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>()));
-    let url = authorization(&state, &verifier, &oauth.client_id)?;
+    let (server, redirect) = match loopback::bind() {
+        Some((server, uri)) => (Some(server), uri),
+        None => (None, client::REDIRECT.to_owned()),
+    };
+    let url = authorization(&state, &verifier, &oauth.client_id, &redirect)?;
     let id = uuid::Uuid::new_v4().simple().to_string();
     let mut map = sessions().lock().map_err(|_| Error::Busy)?;
     map.retain(|_, session| {
@@ -84,32 +96,29 @@ pub(super) fn start(
     if map.len() >= MAX_PENDING {
         return Err(Error::Busy);
     }
-    map.insert(
-        id.clone(),
-        Arc::new(Mutex::new(Session {
-            oauth,
-            root: root.into(),
-            state,
-            verifier: Some(verifier),
-            expected,
-            started: Instant::now(),
-            cancelled: false,
-        })),
-    );
+    let session = Arc::new(Mutex::new(Session {
+        redirect,
+        oauth,
+        root: root.into(),
+        state,
+        verifier: Some(verifier),
+        expected,
+        started: Instant::now(),
+        cancelled: false,
+    }));
+    if let Some(server) = server {
+        loopback::serve(server, Arc::downgrade(&session));
+    }
+    map.insert(id.clone(), session);
     Ok(json!({"loginId": id, "authorizationUrl": url}))
 }
 
-pub(super) fn callback(input: &str, expected_state: &str) -> Result<String> {
+pub(super) fn callback(input: &str, expected_state: &str, redirect: &str) -> Result<String> {
     if input.len() > 16 * 1024 {
         return Err(Error::Invalid);
     }
     let url = url::Url::parse(input.trim()).map_err(|_| Error::Invalid)?;
-    if url.origin().ascii_serialization() != "http://localhost:8085"
-        || url.path() != "/callback"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-    {
+    if &url[..url::Position::AfterPath] != redirect || url.fragment().is_some() {
         return Err(Error::Invalid);
     }
     let pairs = url.query_pairs().collect::<Vec<_>>();
@@ -134,17 +143,18 @@ pub(super) fn callback(input: &str, expected_state: &str) -> Result<String> {
 
 pub(super) fn submit(root: &Path, id: &str, input: &str) -> Result<String> {
     let session = find(root, id)?;
-    let (code, verifier, expected, oauth) = {
+    let (code, verifier, expected, oauth, redirect) = {
         let mut value = session.lock().map_err(|_| Error::Busy)?;
-        let code = callback(input, &value.state)?;
+        let code = callback(input, &value.state, &value.redirect)?;
         (
             code,
             value.verifier.take().ok_or(Error::Expired)?,
             value.expected.clone(),
             Arc::clone(&value.oauth),
+            value.redirect.clone(),
         )
     };
-    let (subject, email, mut credentials) = client::exchange(&code, &verifier, &oauth)?;
+    let (subject, email, mut credentials) = client::exchange(&code, &verifier, &redirect, &oauth)?;
     let credits = client::discover(&mut credentials)?;
     let mut catalog = client::catalog(&credentials)?;
     catalog.usage.credits = credits;

@@ -1,8 +1,14 @@
 # Antigravity accounts
 
-The desktop **Add / update account** menu includes Antigravity. Authorize a Google account in the browser,
-then paste the complete `http://localhost:8085/callback?...` return URL into the dialog. The browser may show
-a connection error at that URL: this flow reads the pasted callback and does not start a local HTTP listener.
+Choose **Add / update account → Antigravity** and authorize the account in your browser.
+Copy the entire return URL from the address bar, paste it into the same Remote AI dialog, then select
+**Verify and save**. The URL contains a single-use authorization code. Keep it out of screenshots and logs.
+
+On the same computer, a temporary page at `http://127.0.0.1:<port>/callback` shows the keyboard shortcuts.
+If you use a browser on a different computer or Remote AI cannot open a local port, you may see a connection
+error instead. You can still copy the complete address, including the query string, without reloading.
+If ten minutes have passed, start a new authorization.
+
 Web account management stores the authorization on the selected connected computer. Remote Agent Hub also
 offers account management from its account menu.
 
@@ -16,6 +22,9 @@ Deleting it removes this computer's stored authorization; sessions using it must
 - Rust owns authorization, token exchange, refresh, project discovery, model discovery and storage in
   `apps/desktop/src-tauri/src/antigravity_accounts`. Commands run on blocking workers, outside the UI thread.
 - Authorization uses random state and PKCE S256, expires after ten minutes, and consumes the verifier once.
+  The login session pins one redirect URI for authorization, callback validation and token exchange.
+  The loopback page only displays instructions. It never exchanges a code or saves an account.
+  The original `http://localhost:8085/callback` manual flow remains available if binding fails.
   Callback validation checks the exact origin and path and rejects duplicate state or code fields.
 - OAuth tokens are AES-GCM encrypted with a master key in the OS credential store and the account ID as AAD.
   Account list responses contain metadata only. Virtual Providers keep tokens out of Provider sync/export.
