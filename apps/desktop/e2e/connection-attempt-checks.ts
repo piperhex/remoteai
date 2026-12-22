@@ -24,6 +24,10 @@ export async function checkConnectionAttempts(page: Page, info: TestInfo) {
     path: info.outputPath(name + '.png'), animations: 'disabled', caret: 'initial',
   });
   await expect(entry).toHaveCSS('caret-color', transparent);
+  const transport = sheet.locator('.connection-health-direct h3 .connection-health-transport');
+  await expect(transport).toHaveText('WebRTC');
+  await expect(transport).toHaveCSS('caret-color', transparent);
+  await transport.scrollIntoViewIfNeeded();
   await capture('health');
   await entry.click();
   const log = sheet.getByRole('region', { name: '连接尝试日志' });

@@ -39,8 +39,12 @@ async function checkHealth(page: Page, info: TestInfo) {
   const panel = page.locator('.connection-health-sheet');
   await expect(panel.locator('.connection-health-direct')).toBeVisible();
   await expect(panel).not.toHaveClass(/ant-zoom-(appear|enter)/);
-  await assertSurfaceReadable(panel.locator('strong, h3, dt, dd span, p'));
-  await page.screenshot({ path: info.outputPath('connection-health.png') });
+  const transport = panel.locator('.connection-health-direct h3 .connection-health-transport');
+  const mesh = new URL(page.url()).searchParams.get('transport') === 'mesh';
+  await expect(transport).toHaveText(mesh ? 'EasyTier' : 'WebRTC');
+  await assertSurfaceReadable(panel.locator('strong, h3, .connection-health-transport, dt, dd span, p'));
+  await transport.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('connection-health.png'), caret: 'initial' });
   await page.getByRole('button', { name: '关闭', exact: true }).click();
 }
 

@@ -6,7 +6,7 @@ for (const mode of ['local', 'remote']) {
     test(`${mode}: ${scenario} computer, connection and command surfaces stay readable`, async ({ page }, info) => {
       await page.setViewportSize({ width: scenario.endsWith('large') ? 900 : 1280, height: 1000 });
       await page.goto(`/e2e/chat-surface-theme-harness.html?mode=${mode}`
-        + `${scenario.startsWith('dark') ? '&dark' : ''}${scenario.endsWith('large') ? '&large' : ''}`);
+        + `${scenario.startsWith('dark') ? '&dark&transport=mesh' : ''}${scenario.endsWith('large') ? '&large' : ''}`);
       await checkChatSurfaceTheme(page, info, mode);
     });
   }
