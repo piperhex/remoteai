@@ -17,7 +17,8 @@ import { remoteGroups } from './groups';
 import { parseHistoryVersion } from '../../../../shared/remote-chat/historySync';
 import { prepareBrowserHistoryDelta } from '../../../../shared/remote-chat/browserHistory';
 import { RemoteImages } from './images';
-import { parseHistoryWindow, sliceHistory, type HistoryPage } from '../../../../shared/remote-chat/historyPage';
+import { historyResponsePage, parseHistoryWindow, sliceHistory, type HistoryPage }
+  from '../../../../shared/remote-chat/historyPage';
 import { getChatPolicy } from '../../../../shared/remote-chat/policy';
 import { historyNotification } from '../../../../shared/remote-chat/historyNotification';
 import { LiveHistory } from './liveHistory';
@@ -406,11 +407,8 @@ export class ChatOperations {
         ? { start, deferProcesses: window.deferProcesses } : window);
       const { delta, images, page: sentPage, cut } = await prepareBrowserHistoryDelta(sliced.thread, known, window);
       this.images.rememberHistory(thread.id, images);
-      const keepStart = window.older || window.newer;
-      const hasMore = Boolean(page?.hasMore || sliced.page.hasMore || (cut && !keepStart));
-      return { ...delta,
-        page: { ...sentPage, hasMore: Boolean(sentPage.start && hasMore),
-          ...(cut && (keepStart ? { hasNewer: true } : { trimmedOlder: true })) } };
+      const hasEarlier = page?.hasMore || sliced.page.hasMore;
+      return { ...delta, page: historyResponsePage(sentPage, window, cut, hasEarlier) };
     }
     if (request.method === 'request' && body.operation === 'historyItem') {
       const { threadId, turnId, itemId } = body;

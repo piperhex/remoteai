@@ -79,6 +79,10 @@ const controller = new ChatController(events => ({ start() {
     }
     if (params.has('historyFixture') && ['list', 'read', 'resume', 'syncHistory'].includes(body?.operation ?? '')) {
       const data = await fetch('/__thread_history__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
+      if (body?.operation === 'syncHistory' && data.fullHistory) {
+        const { boundedHistoryDelta } = await import('../../../shared/remote-chat/testing/history');
+        return boundedHistoryDelta(data.thread, body.known, body.window) as T;
+      }
       return body?.operation === 'syncHistory' ? { ...historyDelta(data.thread, body.known), page: data.page } as T : data;
     }
     if (body?.operation === 'contextSettingsRead') {
@@ -118,6 +122,7 @@ const controller = new ChatController(events => ({ start() {
   },
 }));
 controller.pagedTurnReviews = true;
+controller.deferProcessDetails = params.has('deferProcesses');
 controller.cliGui.request = fixture.transport.request;
 controller.cliGui.subscribe = fixture.transport.subscribe;
 controller.cliGui.subscribeAccountChange = fixture.transport.subscribeAccountChange;
@@ -202,6 +207,7 @@ function MobilePages() {
 }
 if (mode !== 'local') controller.start();
 if (mode !== 'local') Object.assign(window, { emitRemoteGuiEvent: runningEvent });
+if (params.has('historyFixture')) Object.assign(window, { historyPending: () => controller.snapshot().historyLoading });
 Object.assign(window, { cliFixture: fixture, cliModelRequests: modelRequests, setCliLanguage: setInterfaceLanguage });
 if (runningThreads) Object.assign(window, {
   setRunningLanguage: setInterfaceLanguage,

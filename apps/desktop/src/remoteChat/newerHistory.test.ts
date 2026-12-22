@@ -1,5 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { readNewerHistory } from '../../../../shared/remote-chat/client/newerHistory';
+import { HistoryReader } from '../../../../shared/remote-chat/client/historyReader';
+import { historyDelta, type HistoryVersion } from '../../../../shared/remote-chat/historySync';
 import { residentHistory, residentPage } from '../../../../shared/remote-chat/client/residentHistory';
 import { parseHistoryWindow, sliceHistory, type HistoryWindow } from '../../../../shared/remote-chat/historyPage';
 import type { Thread } from '../../../../shared/conversation/types';
@@ -51,8 +53,34 @@ it('continues from the last item if large replies consume the entire overlap bud
   expect(result!.thread.turns![0].items.map(item => item.id)).toEqual(['9', '10']);
 });
 
+it('retries by item when a legacy PC omits the current cursor inside a long group', async () => {
+  const source = thread(0, 1000);
+  const request = vi.fn(async ({ window, known }: { window: HistoryWindow; known: HistoryVersion }) => {
+    const sliced = sliceHistory(source, window);
+    const { thread: page, cut } = residentHistory(sliced.thread, true);
+    return { ...historyDelta(page, known), page: { ...sliced.page, hasNewer: cut } };
+  });
+  const reader = new HistoryReader(request);
+  const window = { older: true, start: cursor(600), bounded: true, deferProcesses: true };
+  const result = await reader.read(thread(600, 400), window);
+  expect(request.mock.calls.map(([body]) => body.window)).toEqual([window, { ...window, deferProcesses: false }]);
+  const items = result.thread.turns![0].items;
+  expect(items[0].id).toBe('590');
+  expect(items.map(item => item.id)).toContain('600');
+});
+
 it('rejoins a cached overlapping live page without a network round trip', async () => {
   const read = vi.fn();
   expect(await readNewerHistory(thread(988, 8), live, read)).toBe(live);
   expect(read).not.toHaveBeenCalled();
 });
+
+it.each(['2', 'turn:message:2', 'turn:work:2', 'turn:activities:2'])(
+  'keeps the visible row %s even when folded tools fill the second half of the page', async id => {
+    const read = vi.fn(async (window: HistoryWindow) => ({
+      thread: thread(Number(window.start!.itemId), 10), page: { hasMore: true, hasNewer: true },
+    }));
+    await readNewerHistory(thread(0, 10), live, read, id);
+    expect(read).toHaveBeenCalledExactlyOnceWith({ start: cursor(2), newer: true, bounded: true });
+  },
+);
