@@ -1,9 +1,13 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { RemoteFiles } from '../src/remoteChat/files';
+import { mockHostedMappingServer } from './port-mapping-hosted-fixture';
 
 declare global {
-  interface Window { mappingPeerFixture: { starts: number; stops: number; ready(): void }; mappingHostFixture: RemoteFiles }
+  interface Window {
+    mappingPeerFixture: { starts: number; stops: number; ready(): void; disconnect?(): void };
+    mappingHostFixture: RemoteFiles;
+  }
 }
 
 const nav = (page: Page) => page.locator('.sidebar-tabs');
@@ -15,7 +19,6 @@ const chooseStudio = (page: Page) => page.locator('.ant-select-dropdown:visible 
 test.beforeEach(async ({ page }) => {
   await page.route(/^https:\/\/fonts\./, route => route.abort());
   await page.addInitScript(() => {
-    Object.assign(window, { __TAURI_INTERNALS__: {} });
     for (const [device, ports] of [['office', [3389, 8080, 5000]], ['studio', [8443]]] as const) {
       const scope = JSON.stringify(['https://fixture.test', 'owner', device]);
       localStorage.setItem('codex-port-forwarding:' + scope, JSON.stringify(ports.map((port, i) => ({
@@ -32,6 +35,7 @@ test.beforeEach(async ({ page }) => {
       return { start() {
         if (!peer) { queueMicrotask(events.ready); return; }
         peer.starts++; events.error('retrying'); peer.ready = events.ready;
+        peer.disconnect = () => events.mode('offline');
       }, stop() { if (peer) peer.stops++; }, retryNow() {}, setBulkSupport() {},
         mappingStreams: { open: files.stream }, request: async (kind, body) => {
           if (kind === 'connect') return { protocolVersion: 1, approvals: [], portStreamsV1: true };
@@ -43,11 +47,24 @@ test.beforeEach(async ({ page }) => {
     }` }));
 });
 
-test('a pending peer can recover, share a connection and release its last listener', async ({ page }) => {
+async function openControlledHub(page: Page, mode = 'local') {
+  if (mode === 'hosted') await mockHostedMappingServer(page);
   await page.addInitScript(() => { window.mappingPeerFixture = { starts: 0, stops: 0, ready() {} }; });
-  await page.goto('/e2e/port-forwarding-harness.html?hub');
+  await page.setViewportSize({ width: mode === 'remote' ? 930 : 1400, height: 900 });
+  await page.goto('/e2e/port-forwarding-harness.html?hub&mode=' + mode + (mode === 'remote' ? '&dark&font=18' : ''));
   await openHub(page);
   await page.evaluate(() => window.portMappingSyncFixture.release());
+}
+
+function activePorts(page: Page) {
+  return page.evaluate(() => {
+    const { openedPorts, openedUdpPorts, resources } = window.portForwardingFixture;
+    return [[...openedPorts].sort(), [...openedUdpPorts], resources.size];
+  });
+}
+
+test('a pending peer can recover, share a connection and release its last listener', async ({ page }) => {
+  await openControlledHub(page);
   const first = hub(page).getByRole('article', { name: /127\.0\.0\.1:5000 →/ });
   const second = hub(page).getByRole('article', { name: /127\.0\.0\.1:8080 →/ });
   await first.getByRole('button', { name: /^启动映射/ }).click();
@@ -59,10 +76,103 @@ test('a pending peer can recover, share a connection and release its last listen
   await page.evaluate(() => window.mappingPeerFixture.ready());
   await expect(second.getByRole('status')).toHaveText('映射中');
   expect(await page.evaluate(() => [...window.portForwardingFixture.openedPorts])).toEqual([8080]);
+  expect(await page.evaluate(() => window.portForwardingFixture.targetUrls)).toEqual(['http://192.168.5.3:8080']);
   await second.getByRole('button', { name: /^停止映射/ }).click();
   await expect.poll(() => page.evaluate(() => window.mappingPeerFixture.stops)).toBe(1);
   expect(await page.evaluate(() => window.portForwardingFixture.openedPorts.size)).toBe(0);
 });
+
+for (const mode of ['local', 'remote', 'hosted']) {
+  test(`${mode} reconnects on the same peer and cancels a stopped retry`, async ({ page }, info) => {
+    await openControlledHub(page, mode);
+    const combined = hub(page).getByRole('article', { name: /127\.0\.0\.1:3389 →/ });
+    const cancel = hub(page).getByRole('article', { name: /127\.0\.0\.1:5000 →/ });
+    const idle = hub(page).getByRole('article', { name: /127\.0\.0\.1:8080 →/ });
+    const ports = () => activePorts(page);
+    for (const row of [combined, cancel]) await row.getByRole('button', { name: /^启动映射/ }).click();
+    await page.evaluate(() => window.mappingPeerFixture.ready());
+    await expect(combined.getByRole('status')).toHaveText('映射中');
+    await expect(cancel.getByRole('status')).toHaveText('映射中');
+    expect(await ports()).toEqual([[3389, 5000], [3389], 2]);
+    await page.evaluate(() => window.mappingPeerFixture.disconnect!());
+    for (const row of [combined, cancel]) await expect(row.getByRole('status')).toHaveText('正在重试');
+    await expect.poll(ports).toEqual([[], [], 0]);
+    const address = combined.getByRole('button', { name: '127.0.0.1:3389', exact: true });
+    await expect(address).toBeDisabled();
+    await cancel.getByRole('button', { name: /^停止映射/ }).click();
+    await expect(cancel.getByRole('status')).toHaveText('已停止');
+    await hub(page).getByRole('heading', { name: '端口映射' }).hover();
+    await expect(page.locator('.ant-tooltip:visible')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath(mode + '-retrying.png'), animations: 'disabled' });
+    await nav(page).getByRole('button', { name: 'Agent Hub' }).click();
+    await page.evaluate(() => window.mappingPeerFixture.ready());
+    await expect.poll(ports).toEqual([[3389], [3389], 1]);
+    await openHub(page);
+    await expect(combined.getByRole('status')).toHaveText('映射中');
+    await expect(address).toBeEnabled();
+    for (const row of [cancel, idle]) await expect(row.getByRole('status')).toHaveText('已停止');
+    expect(await page.evaluate(() => window.portForwardingFixture.targetUrls)).toHaveLength(3);
+    expect(await page.evaluate(() => [window.mappingPeerFixture.starts, window.mappingPeerFixture.stops]))
+      .toEqual([1, 0]);
+    await page.screenshot({ path: info.outputPath(mode + '-recovered.png'), animations: 'disabled' });
+    await page.evaluate(() => window.mappingPeerFixture.disconnect!());
+    await expect(combined.getByRole('status')).toHaveText('正在重试');
+    await combined.getByRole('button', { name: /^停止映射/ }).click();
+    await expect.poll(() => page.evaluate(() => window.mappingPeerFixture.stops)).toBe(1);
+    await page.evaluate(() => window.mappingPeerFixture.ready());
+    await expect(combined.getByRole('status')).toHaveText('已停止');
+    expect(await ports()).toEqual([[], [], 0]);
+  });
+}
+
+test('keeps retrying after a long disconnection without repeatedly opening remote resources', async ({ page }) => {
+  await page.clock.install();
+  await openControlledHub(page);
+  const row = hub(page).getByRole('article', { name: /127\.0\.0\.1:5000 →/ });
+  await row.getByRole('button', { name: /^启动映射/ }).click();
+  await page.evaluate(() => window.mappingPeerFixture.ready());
+  await expect(row.getByRole('status')).toHaveText('映射中');
+  await page.evaluate(() => window.mappingPeerFixture.disconnect!());
+  await expect.poll(() => activePorts(page)).toEqual([[], [], 0]);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await page.clock.fastForward(30_000);
+    await page.clock.fastForward(5_000);
+    await expect(row.getByRole('status')).toHaveText('正在重试');
+  }
+  expect(await page.evaluate(() => window.portForwardingFixture.targetUrls)).toHaveLength(1);
+  expect(await page.evaluate(() => window.mappingPeerFixture.stops)).toBe(0);
+  await page.evaluate(() => window.mappingPeerFixture.ready());
+  await expect(row.getByRole('status')).toHaveText('映射中');
+  expect(await activePorts(page)).toEqual([[5000], [], 1]);
+  expect(await page.evaluate(() => window.portForwardingFixture.targetUrls)).toHaveLength(2);
+});
+
+test('releases UDP when TCP is occupied during recovery and restores both once the port is free',
+  async ({ page }, info) => {
+    await openControlledHub(page);
+    const row = hub(page).getByRole('article', { name: /127\.0\.0\.1:3389 →/ });
+    await row.getByRole('button', { name: /^启动映射/ }).click();
+    await page.evaluate(() => window.mappingPeerFixture.ready());
+    await expect(row.getByRole('status')).toHaveText('映射中');
+    await page.evaluate(() => window.mappingPeerFixture.disconnect!());
+    await expect.poll(() => page.evaluate(() => window.portForwardingFixture.resources.size)).toBe(0);
+    await page.evaluate(() => {
+      window.portForwardingFixture.openedPorts.add(3389);
+      window.mappingPeerFixture.ready();
+    });
+    await expect(row.getByRole('alert')).toContainText('本地端口已被占用');
+    await expect(row.getByRole('status')).toHaveText('正在重试');
+    expect(await page.evaluate(() => window.portForwardingFixture.openedUdpPorts.size)).toBe(0);
+    await hub(page).getByRole('heading', { name: '端口映射' }).hover();
+    await expect(page.locator('.ant-tooltip:visible')).toHaveCount(0);
+    await page.screenshot({ path: info.outputPath('local-port-busy.png'), animations: 'disabled' });
+    await page.evaluate(() => window.portForwardingFixture.openedPorts.delete(3389));
+    await expect(row.getByRole('status')).toHaveText('映射中', { timeout: 10_000 });
+    await expect(row.getByRole('alert')).toHaveCount(0);
+    expect(await activePorts(page)).toEqual([[3389], [3389], 1]);
+    await row.getByRole('button', { name: /^停止映射/ }).click();
+    await expect(row.getByRole('status')).toHaveText('已停止');
+  });
 
 for (const remote of [false, true]) {
   test(`local mappings in ${remote ? 'remote' : 'local'} desktop mode show only live unique consumers`, async ({ page }, info) => {

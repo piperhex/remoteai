@@ -28,11 +28,24 @@ Each computer supports up to eight saved mappings. Mappings can be started, stop
 copied independently. Phone and desktop automatically sync settings for the same signed-in account and
 remote computer. A local cache keeps settings available offline. Editing a running mapping closes its old
 listener before restarting with the new IP and ports; editing a stopped mapping leaves it stopped.
-Switching chat threads or projects keeps active mappings running. On desktop, switching computers also keeps them running.
-On mobile, switching computers stops the previous computer's mappings. Disconnecting or signing out
-releases listeners and remote resources; saved mappings require a manual start after reconnection
-or application restart. A local port already used by the same protocol cannot be reused. Separate TCP and UDP
+Switching chat threads, projects or computers keeps enabled mappings available. Multiple viewers can use
+the same mapping at once. Each viewer binds its own loopback port. On the same computer, a local port
+already used by the same protocol cannot be reused. Separate TCP and UDP
 mappings may share a port number. **全部** reserves both protocols and rolls back both if either fails to start.
+
+## Automatic reconnection
+
+Once a desktop or hosted Web mapping has started successfully, the viewer remembers it for the current
+session. If the connection drops, it releases the listener and waits for the connection to recover. A lost
+listener or failed recovery attempt is retried after five seconds. The card shows **正在重试** while waiting.
+You can switch dashboard pages or computers while waiting. The mapping restarts on the same local port
+using its latest settings, including both protocols for **全部**. If the port is busy, the card shows a
+warning and retries continue. Applications using an interrupted socket must reconnect.
+
+Choose **停止** to cancel recovery, even while the other computer is offline. Deleting a mapping also cancels
+recovery. A saved mapping that was never started or that failed its first start stays inactive. Signing out,
+removing the computer or restarting the desktop app ends the session. The next desktop session requires a
+manual start. Other viewing devices keep their own switches. Only configuration changes sync between devices.
 
 This feature supports TCP and unicast UDP services at IP addresses reachable from the remote computer.
 The viewer binds only `127.0.0.1`; it does not expose mapped ports to other devices. Custom DNS hostnames,
@@ -42,7 +55,7 @@ their original `127.0.0.1` destination.
 
 ## Phone app
 
-Open **工具 → 端口映射**. Select TCP, UDP or both, then add a target IP, remote port and an optional local port.
+Open **发现 → 端口映射**. Select TCP, UDP or both, then add a target IP, remote port and an optional local port.
 The phone binds only its own
 `127.0.0.1`; tapping a running address or its **打开** label shows **在 Remote AI 中预览** and
 **在浏览器中打开**. Either option can be chosen directly from the mapping list. The in-app preview
@@ -56,15 +69,17 @@ Android retains a foreground service while any mapping is active, with a **端�
 Mapping leases are independent of background chat. The service adds the `connectedDevice` type while
 mapping, and removes it after the last mapping stops. Start is allowed only while the app is visible;
 the listener remains active after opening an external browser. This requires a newly built APK.
-Force-stopping the app, signing out, or losing the remote connection stops mappings.
+The phone keeps its enabled switches locally across reconnects and app restarts. Losing the remote connection
+releases the sockets until the connection returns. Force-stopping the app or signing out releases the listeners.
 
 iOS supports the same listener and in-app preview. An external browser can be opened, but iOS may
 suspend the app in the background. The UI recommends the in-app preview for this reason.
 
 ## Web
 
-Desktop and phone apps can listen on a local port. The Web browser's **端口映射** menu supports address
-previews and explains that local listeners require an app. Use the desktop sidebar to manage those listeners.
+The standalone Web browser's **端口映射** menu explains that local listeners require an app.
+In the desktop app's hosted Web interface, the serving computer runs the listeners. Keep the hosted page
+open for automatic reconnection.
 
 ## Configuration synchronization
 
@@ -188,7 +203,8 @@ Lowering it preserves open connections and restricts new ones until capacity is 
 The desktop accepts at most one waiting socket per listener and leaves further connections in the TCP backlog.
 Native sockets pause while waiting to preserve their initial request bytes. Stopping a mapping cancels
 its queued connections without affecting other mappings.
-A failed listener or disconnected session requires restarting its mapping.
+Reconnection waits for the old listener to finish closing. Concurrent mappings on a computer share a peer
+connection and keep its retry loop active until the last enabled mapping is stopped or removed.
 
 Desktop download records are intercepted before the native direct/relay IPC bridge. Rust authenticates
 the receive-only epoch key, enforces a 4,096-entry replay window, reassembles bounded byte ranges and
@@ -204,9 +220,9 @@ mapping/receiver closure, and fail blocked writes after 30 seconds. Only an acce
 to an active local listener can be transferred into the sink; terminal and remote socket handles cannot.
 Late records from retired sockets are discarded after authentication. An invalid receive window fails
 only its socket; failed progress cannot be overwritten by a racing writer completion. Receiver-wide
-failures release the native receiver and reconnect the authenticated chat link, so restarting a mapping
-uses a new epoch instead of remaining attached to a permanently closed multiplexer. Normal mapping
-stops do not reconnect chat. Native diagnostics record failure stages without payloads or key material.
+failures release the native receiver and reconnect the authenticated chat link. Resumed mappings
+use a new epoch. Normal mapping stops do not reconnect chat. Native diagnostics record failure stages
+without payloads or key material.
 
 The host's local socket bridge uses a uniform 384 KiB read/write bound. The host returns
 as soon as data is available and drains only immediately readable bytes; small replies and WebSockets
@@ -258,8 +274,11 @@ never wait for the larger buffer to fill.
 
 - Rust `gui_terminal::links` tests cover fixed-port conflicts and reuse, cancellation, independent
   listeners, scoped binary transfers and WebSocket forwarding.
-- `portForwarding/service.test.ts` covers concurrent mappings, validation, startup cancellation,
-  late replies, cleanup, retries and disconnects. Settings tests cover device isolation and corrupt data.
+- `portForwarding/service.test.ts` and `reconnect.test.ts` cover automatic restart, cancellation during
+  recovery, rapid reconnects, delayed cleanup, stale callbacks and offline edits. `streamIntegration.test.ts`
+  sends data over the same real loopback port before and after replacing the transport.
+- `e2e/port-mapping-hub.pw.ts` checks TCP and UDP listener recovery, independent cancellation and
+  navigation during reconnection on desktop local, desktop remote and hosted Web.
 - `portForwarding/streamTunnel.test.ts` checks binary upload, idle accept polling, stop/late-attach cleanup
   and rejection of peers without stream support. `streamBridge.test.ts` checks bounded RTC batches,
   native binding and control/progress delivery. `transport.test.ts` checks encrypted UDP forwarding.
