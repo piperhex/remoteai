@@ -5,8 +5,9 @@ import type { HistoryWindow } from '../../../shared/remote-chat/historyPage';
 import { localBackend } from './cli-gui-support';
 
 const requireFixture = createRequire(import.meta.url);
-const { denseHistory, liveReply } = requireFixture('../../../shared/remote-chat/testing/denseHistory') as
-  typeof import('../../../shared/remote-chat/testing/denseHistory');
+const { denseHistory, liveReply, multiTurnHistory } =
+  requireFixture('../../../shared/remote-chat/testing/denseHistory') as
+    typeof import('../../../shared/remote-chat/testing/denseHistory');
 
 type Mode = 'local' | 'remote' | 'web' | 'phone';
 
@@ -16,14 +17,14 @@ async function settleHistory(page: Page) {
   await page.waitForFunction(() => !(window as Window & { historyPending: () => boolean }).historyPending());
 }
 
-async function openRecording(page: Page, mode: Mode, hold?: Hold) {
-  const { turns: _turns, ...summary } = denseHistory;
+async function openRecording(page: Page, mode: Mode, hold?: Hold, thread = denseHistory) {
+  const { turns: _turns, ...summary } = thread;
   await localBackend(page, true, { threads: [summary] });
   if (mode === 'local') {
     await page.route('**/__codex_switch__/api/invoke', async route => {
       const { command, args } = route.request().postDataJSON();
       if (command !== 'codex_gui_request' || args.request.operation !== 'read') return route.fallback();
-      const data = { thread: denseHistory, page: { hasMore: false } };
+      const data = { thread, page: { hasMore: false } };
       return route.fulfill({ json: { ok: true, result: { data } } });
     });
   } else {
@@ -31,7 +32,7 @@ async function openRecording(page: Page, mode: Mode, hold?: Hold) {
       const { operation, window } = route.request().postDataJSON();
       if (window?.older || window?.newer) await hold?.(window);
       if (operation === 'list') return route.fulfill({ json: { data: [summary], nextCursor: null } });
-      return route.fulfill({ json: { thread: denseHistory, fullHistory: true } });
+      return route.fulfill({ json: { thread, fullHistory: true } });
     });
   }
   const host = mode === 'phone' ? 'web' : mode;
@@ -134,11 +135,15 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) test.describe(m
   const phone = mode === 'phone';
   test.use({ viewport: phone ? { width: 390, height: 844 } : { width: 1536, height: 950 },
     isMobile: phone, hasTouch: phone });
-  for (const size of mode === 'remote' || mode === 'web' ? ['standard', 'large'] : ['standard']) {
-    test(`${size} viewport reads every reply past long tool groups in both directions`, async ({ page }, info) => {
+  const cases = ['standard'];
+  if (mode === 'remote' || mode === 'web') cases.push('large');
+  if (mode !== 'local') cases.push('multiple turns');
+  for (const scenario of cases) {
+    test(`${scenario}: reads every reply past long tool groups in both directions`, async ({ page }, info) => {
       test.setTimeout(90_000);
-      if (size === 'large') await page.setViewportSize({ width: 2560, height: 1530 });
-      const list = await openRecording(page, mode);
+      if (!phone && scenario !== 'standard') await page.setViewportSize({ width: 2560, height: 1530 });
+      const thread = scenario === 'multiple turns' ? multiTurnHistory() : denseHistory;
+      const list = await openRecording(page, mode, undefined, thread);
       await page.screenshot({ path: info.outputPath(`${mode}-latest.png`), caret: 'initial' });
       if (!phone) await list.hover({ position: { x: 12, y: 45 } });
       await traverse(list, -200, info.outputPath(`${mode}-older.png`), phone);
