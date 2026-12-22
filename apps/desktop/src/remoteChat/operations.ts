@@ -4,7 +4,7 @@ import { remoteAttachments } from '../../../../shared/remote-chat/composerAttach
 import { guiApi } from '../../../../shared/conversation/api';
 import { summarizeTools } from '../../../../shared/conversation/toolDetails';
 import type { ApprovalReply, GuiEvent, ListResponse, Request, SkillsResponse, Thread } from '../../../../shared/conversation/types';
-import { object, type ConnectionMode, type RpcRequest, type RpcResponse }
+import { AGENT_DISCARD, AGENT_RESULT, AGENT_STAGE, object, type ConnectionMode, type RpcRequest, type RpcResponse }
   from '../../../../shared/remote-chat/protocol';
 import { chunks } from '../../../../shared/remote-chat/framing';
 import { guiComposer } from '../pages/codexGui/composerBridge';
@@ -52,6 +52,8 @@ import { deleteRemoteThread, pinRemoteThread } from './threadActions';
 import { forkRemoteConversation } from './forkConversation';
 import { changeRemoteMessage } from './messageEdit';
 import { sendRemoteMessage } from './sendMessage';
+import { AgentCommandHost } from './agentCommandHost';
+import { AGENT_UNCONFIRMED } from './agentCommandProtocol';
 import { RemoteDesktopHost } from '../remoteDesktop/host';
 import { DESKTOP_OPERATION } from '../../../../shared/remote-desktop/protocol';
 import { RemoteThreadTitles } from './threadTitles';
@@ -106,6 +108,8 @@ function terminalLinkRequest(request: RpcRequest): Cached['terminalLink'] {
     action: udpActions[String(stream.type)] ?? stream.type };
 }
 const READ_OPERATIONS = new Set([
+  // Evicting ticket bookkeeping is safe: neither staging nor reading can run an action.
+  AGENT_STAGE, AGENT_RESULT, AGENT_DISCARD,
   LIST_PORTS,
   'historyItem',
   DIRECTORY_OPERATION,
@@ -154,6 +158,7 @@ function response(request: RpcRequest, data: unknown, mode: ConnectionMode): Rpc
 }
 
 export class ChatOperations {
+  private readonly agentCommands = new AgentCommandHost();
   readonly directorySessions = new Map<string, Set<string>>();
   readonly cliDirectorySessions = new Map<string, Set<string>>();
   private readonly conversationSync = new RemoteConversationSync();
@@ -179,7 +184,7 @@ export class ChatOperations {
     const operation = (request.body as { operation?: string } | undefined)?.operation;
     const serialized = JSON.stringify([request.method, request.body]);
     // Retry matching must not retain SSH credentials or uploaded file contents in the response cache.
-    const fingerprint = operation === GUI_CONVERSATION_TOOL_OPERATION
+    const fingerprint = operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE
       || operation === DICTATION_OPERATION || operation === SYNC_OPERATION
       || (typeof operation === 'string' && operation.startsWith('guiTerminalSsh'))
       ? bytesToHex(sha256(new TextEncoder().encode(serialized))) : serialized;
@@ -242,6 +247,7 @@ export class ChatOperations {
   }
 
   release(owner?: string) {
+    this.agentCommands.release(owner);
     if (owner === undefined) this.directorySessions.clear(); else this.directorySessions.delete(owner);
     if (owner === undefined) this.cliDirectorySessions.clear(); else this.cliDirectorySessions.delete(owner);
     this.conversationSync.release(owner);
@@ -256,9 +262,20 @@ export class ChatOperations {
     }
   }
 
-  private async dispatch(request: RpcRequest, options: { mode: ConnectionMode; owner: string; terminalOwner: string }) {
+  private async dispatch(request: RpcRequest,
+    options: { mode: ConnectionMode; owner: string; terminalOwner: string }): Promise<unknown> {
     if (request.method === 'request') {
       const body = object(request.body);
+      if (body.operation === AGENT_STAGE) {
+        const session = this.directorySessions.get(options.owner);
+        if (!session) throw new Error(AGENT_UNCONFIRMED);
+        return this.agentCommands.stage(request, {
+          owner: options.owner, current: () => this.directorySessions.get(options.owner) === session,
+          dispatch: original => this.dispatch(original, options),
+        });
+      }
+      if (body.operation === AGENT_RESULT) return this.agentCommands.read(body.ticket, options.owner);
+      if (body.operation === AGENT_DISCARD) return this.agentCommands.discard(body.ticket, options.owner);
       if (body.operation === GUI_CONVERSATION_TOOL_OPERATION) {
         return invoke<unknown>('codex_gui_conversation_tool', { params: body.params }).then(
           (value): ConversationToolReply => ({ ok: true, value }),
@@ -311,7 +328,9 @@ export class ChatOperations {
     { mode, owner, terminalOwner }: { mode: ConnectionMode; owner: string; terminalOwner: string }): Promise<unknown> {
     if (request.method === 'connect') {
       const result = await this.connect(request.body);
-      if (object(request.body).directorySyncV1 === true) this.directorySessions.set(owner, new Set());
+      if (object(request.body).directorySyncV1 === true && !this.directorySessions.has(owner)) {
+        this.directorySessions.set(owner, new Set());
+      }
       return result;
     }
     const body = { ...object(request.body) };
@@ -507,7 +526,7 @@ export class ChatOperations {
       this.titles.refreshSettings();
       return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
         portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
-        runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true };
+        runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 

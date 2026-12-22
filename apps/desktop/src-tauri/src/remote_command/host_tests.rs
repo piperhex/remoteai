@@ -85,11 +85,57 @@ fn started(root: &Path, id: usize) -> bool {
     root.join(format!("ready-{id}")).exists()
 }
 
+// These tests assert the number of process slots held across all authenticated hosts.
+static TEST_SLOTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+#[test]
+fn agent_command_requires_a_live_grant_and_crosses_the_control_socket_exactly_once() {
+    let _slots = TEST_SLOTS.lock().unwrap();
+    let actions = agent_hub::Actions::default();
+    let (tx, rx) = mpsc::channel();
+    let ticket = actions
+        .reserve(move |id| tx.send(id).map_err(|_| RemoteError::Execution))
+        .unwrap();
+    super::super::client::tests::agent_exchange(ticket, move |request| {
+        let fixture = Fixture::new();
+        let mut host = CommandHost::new(actions);
+        let denied = host
+            .request_with_grant(
+                "denied".into(),
+                request.clone(),
+                (1, Err(RemoteError::Denied)),
+            )
+            .unwrap();
+        assert!(denied["error"].is_string());
+        let busy = ExecutionGuard::acquire(1).unwrap();
+        let saturated = host
+            .request_with_grant("busy".into(), request.clone(), (1, fixture.grant()))
+            .unwrap();
+        assert!(saturated["error"].is_string());
+        drop(busy);
+        let receipt = host
+            .request_with_grant("run".into(), request.clone(), (1, fixture.grant()))
+            .unwrap();
+        assert!(host.active.is_empty());
+        assert!(host
+            .request_with_grant("run".into(), request.clone(), (1, fixture.grant()))
+            .is_none());
+        let replay = host
+            .request_with_grant("replay".into(), request, (1, fixture.grant()))
+            .unwrap();
+        assert!(replay["error"].is_string());
+        receipt
+    });
+    assert_eq!(rx.try_iter().collect::<Vec<_>>(), [ticket]);
+    assert_eq!(EXECUTING.load(Ordering::Acquire), 0);
+}
+
 #[test]
 fn real_commands_overlap_route_results_and_cancel_without_losing_slots() {
+    let _slots = TEST_SLOTS.lock().unwrap();
     for limit in [5, 8] {
         let fixture = Fixture::new();
-        let mut host = CommandHost::new();
+        let mut host = CommandHost::new(Default::default());
         for index in 0..limit {
             let id = index.to_string();
             assert!(host
@@ -98,7 +144,7 @@ fn real_commands_overlap_route_results_and_cancel_without_losing_slots() {
         }
         wait_until(|| (0..limit).all(|id| started(&fixture.root, id)));
         assert_eq!(EXECUTING.load(Ordering::Acquire), limit);
-        let mut replacement = CommandHost::new();
+        let mut replacement = CommandHost::new(Default::default());
         assert!(replacement
             .request_with_grant(
                 "replacement".into(),
@@ -156,7 +202,7 @@ fn real_commands_overlap_route_results_and_cancel_without_losing_slots() {
 }
 
 fn test_buffered_results(fixture: &Fixture, limit: usize) {
-    let mut host = CommandHost::new();
+    let mut host = CommandHost::new(Default::default());
     for index in 0..limit {
         let id = format!("buffer-{index}");
         assert!(host
@@ -181,7 +227,7 @@ fn test_buffered_results(fixture: &Fixture, limit: usize) {
 }
 
 fn test_disconnect_and_revocation(fixture: &Fixture) {
-    let mut host = CommandHost::new();
+    let mut host = CommandHost::new(Default::default());
     for id in ["drop-a", "drop-b"] {
         assert!(host
             .request_with_grant(id.into(), fixture.request(id), (5, fixture.grant()))
@@ -195,7 +241,7 @@ fn test_disconnect_and_revocation(fixture: &Fixture) {
     drop(host);
     assert!(flags.iter().all(|flag| flag.load(Ordering::Acquire)));
     wait_until(|| EXECUTING.load(Ordering::Acquire) == 0);
-    let mut host = CommandHost::new();
+    let mut host = CommandHost::new(Default::default());
     for id in ["revoke-a", "revoke-b"] {
         assert!(host
             .request_with_grant(id.into(), fixture.request(id), (5, fixture.grant()))

@@ -144,6 +144,12 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
             &app, argument(&args, "cursor")?, argument(&args, "viewedThreads")?, argument(&args, "waitMs")?,
         )),
         "codex_gui_devices" => serialize(block_on(crate::cloud::codex_gui_devices(app))),
+        "agent_hub_local_agents" => serialize(block_on(crate::remote_command::agent_hub::setting(
+            app, argument(&args, "enabled")?,
+        ))),
+        "agent_hub_run_command" => serialize(block_on(crate::remote_command::agent_hub::run(
+            app, argument(&args, "request")?,
+        ))),
         "cloud_device_action" => serialize(block_on(crate::cloud::cloud_device_action(
             app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "action")?,
         ))),

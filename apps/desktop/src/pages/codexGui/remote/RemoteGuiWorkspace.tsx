@@ -42,7 +42,7 @@ const TerminalPanel = lazy(() => import('../../../../../../shared/terminal/views
 const nativeFileDrop = { subscribe: subscribeFileDrop, readFiles: readDroppedFiles };
 
 export default function RemoteGuiWorkspace(props: {
-  acceptBrowserAnnotation?: boolean; selected?: boolean; disconnect?: () => void;
+  acceptBrowserAnnotation?: boolean; selected?: boolean; disconnect?: () => void; localAgent?: boolean;
   active: boolean; identity: GuiCloudIdentity; device: GuiComputer; computers: GuiComputerNavigation;
   privacyMode: boolean; focusMode: GuiFocusMode; windowControls?: ReactNode;
   onSshHost?: ReportSshHost;
@@ -53,7 +53,7 @@ export default function RemoteGuiWorkspace(props: {
   const [syncing, setSyncing] = useState(false);
   const target = useChatTarget(props.selected ?? active, computers.phone, device.deviceId);
   const { phone } = target;
-  const chat = useRemoteGui(identity, device.deviceId, active, target);
+  const chat = useRemoteGui(identity, device.deviceId, active, { ...target, localAgent: props.localAgent });
   useRemoteDeviceConnection({ hostId: device.deviceId, mode: chat.state.mode, target,
     disconnect: props.disconnect, chooseHost: () => computers.choose(device) });
   const [workspaceCwd, setWorkspaceCwd] = useState('');

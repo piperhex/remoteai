@@ -7,7 +7,7 @@ use std::{
 use crate::remote_websocket::connect_remote_websocket;
 use serde::Deserialize;
 use serde_json::json;
-use tauri::Runtime;
+use tauri::{Manager, Runtime};
 use tungstenite::{stream::MaybeTlsStream, Error as WebSocketError, Message, WebSocket};
 
 use crate::cloud::RemoteControlConfig;
@@ -188,7 +188,8 @@ fn run_connection<R: Runtime>(
 
     let mut last_ping = Instant::now();
     let mut updates = app_update::UpdateBridge::new(app);
-    let mut commands = crate::remote_command::host::CommandHost::new();
+    let agents = app.state::<crate::remote_command::agent_hub::Actions>();
+    let mut commands = crate::remote_command::host::CommandHost::new(agents.inner().clone());
     let account_usage = account_usage::UsageHost::new();
     update_peers.connected();
     loop {

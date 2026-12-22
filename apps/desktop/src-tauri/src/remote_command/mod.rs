@@ -1,4 +1,5 @@
 //! Remote diagnostics for computers signed into the same cloud account.
+pub(crate) mod agent_hub;
 mod automatic;
 mod bridge;
 pub(crate) mod catalog;
@@ -30,6 +31,8 @@ static INSTALL_CHANGES: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RemoteError {
+    #[error("client.localAgent.disabled")]
+    FeatureDisabled,
     #[error("请先登录 Remote AI，再使用远程命令。")]
     Authentication,
     #[error("请先安装并启用远程命令插件。")]

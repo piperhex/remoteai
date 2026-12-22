@@ -5,6 +5,7 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { ChatConnections, useDeviceConnections } from '../../../shared/remote-chat/deviceConnections';
 import { ProxyAccountPicker } from '../src/pages/codexGui/ProxyAccountPicker';
 import { useGuiComputers } from '../src/pages/codexGui/remote/useGuiComputers';
+import { useLocalAgentSetting } from '../src/pages/codexGui/remote/useLocalAgentSetting';
 import { RemoteGuiWorkspaces } from '../src/pages/codexGui/remote/RemoteGuiWorkspaces';
 import { DEMO_ACCOUNTS } from '../src/demo';
 import styles from '../../../shared/conversation/styles.module.less';
@@ -39,9 +40,10 @@ function Harness() {
   const [browser, setBrowser] = useState(false);
   const [discover, setDiscover] = useState(false);
   const retention = new URLSearchParams(location.search).has('retention');
-  const computers = useGuiComputers({ active: true, identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
+  const localAgents = useLocalAgentSetting();
+  const computers = useGuiComputers({ active: true, localAgents, identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
     login: () => {} });
-  const device = computers.current;
+  const device = computers.localAgents?.current ?? computers.current;
   const links = useDeviceConnections('owner', computers.devices);
   return <BrowserNavigationProvider onOpen={() => setBrowser(true)}>
     <ApplicationTypography><ConfigProvider theme={discover || retention || new URLSearchParams(location.search).has('settings')

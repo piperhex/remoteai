@@ -56,10 +56,17 @@ setInterval(() => { beats++; }, 20);
 
 type Batch = { sequence: number; events: ({ type: 'message'; data: string } | { type: 'closed'; code: number })[] };
 type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: string; publicKey: string; message: object };
-  events: Channel<Batch> };
+  events: Channel<Batch>; enabled?: boolean };
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (command === 'agent_hub_local_agents') {
+    if (typeof args.enabled === 'boolean') localStorage.setItem('test-local-agents', String(args.enabled));
+    return localStorage.getItem('test-local-agents') === 'true';
+  }
+  if (command === 'agent_hub_run_command' && parameters.has('localAgent')) {
+    return window.runAgentCommand(args.request);
+  }
   if (command === 'agent_hub_p2p_paths') return { webRtc: true, easyTier: false };
   const config = localGuiConfig(command, args ?? {});
   if (config) return config.value;
@@ -117,7 +124,15 @@ async function invoke(command: string, args: NativeArgs) {
   if (command === 'codex_gui_devices') {
     if (holdDirectory) await new Promise<void>(resolve => pendingDirectories.push(resolve));
     return { currentDeviceId: 'this-computer', identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
-      devices, ...(parameters.has('phoneChats') && { phones: androidDeviceFixtures }) };
+      devices, ...(parameters.has('localAgent') && {
+        currentDevicePlatform: 'windows', currentDeviceIpAddress: '192.168.0.15',
+        devices: [...devices.map((device, index) => ({ ...device, ipAddress: '192.168.0.' + (20 + index),
+          capabilities: index === 1 ? [] : ['remote-command'] })),
+        ...Array.from({ length: parameters.has('moreHosts') ? 22 : 0 }, (_, index) => ({
+          deviceId: 'host-' + index, name: 'Studio ' + (index + 1), platform: 'linux', online: true,
+          capabilities: ['remote-command'],
+        }))],
+      }), ...(parameters.has('phoneChats') && { phones: androidDeviceFixtures }) };
   }
   if (command === 'gui_remote_open') {
     const socket = new WebSocket(endpoint);
@@ -158,7 +173,9 @@ if (parameters.has('ports')) await import('../src/main');
 else await import('./remote-gui-harness');
 
 declare global {
-  interface Window { remoteGuiFixture: {
+  interface Window {
+    runAgentCommand: (request: object) => Promise<void>;
+    remoteGuiFixture: {
     commands: string[]; beats: () => number; pauseDirectory: () => void; releaseDirectory: () => void;
     setFontSize: (size: number) => boolean;
     setThemeMode: (mode: 'light' | 'dark') => void;

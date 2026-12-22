@@ -44,6 +44,7 @@ export function GuiWorkspace(props: {
 }) {
   const { computers } = props;
   const { choose } = computers;
+  const localAgent = computers.localAgents?.current;
   const target = props.notificationTarget;
   const handledNotification = useRef<string>();
   useEffect(() => {
@@ -52,9 +53,11 @@ export function GuiWorkspace(props: {
     if (target.deviceId && (!destination || !destination.online || !computers.identity
       || target.accountScope !== accountScopeOf(computers.identity))) return;
     handledNotification.current = target.requestId;
+    if (destination && destination.deviceId === localAgent?.deviceId) return;
     choose(destination || null);
-  }, [target, computers.devices, computers.identity, choose]);
-  const remote = hasLocalBackend ? computers.current : null;
+  }, [target, computers.devices, computers.identity, choose, localAgent?.deviceId]);
+  // A local agent selection changes only Agent Hub. Other dashboard tools keep their own computer.
+  const remote = hasLocalBackend ? localAgent ?? computers.current : null;
   const localActive = props.active && !remote;
   const scope = JSON.stringify([computers.identity?.baseUrl, computers.identity?.userId]);
   const links = useDeviceConnections(scope, computers.devices);

@@ -220,6 +220,7 @@ pub fn run() {
         .manage(native_rtc::State::default())
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
+        .manage(remote_command::agent_hub::Actions::default())
         .manage(conversation_hub::synchronization::native::State::default())
         .manage(coze::CozeState::default())
         .manage(codex_gui::GuiState::default())
@@ -889,6 +890,10 @@ pub fn run() {
             computer_use::commands::computer_use_request_permission,
             remote_command::commands::remote_command_status,
             remote_command::commands::remote_command_action,
+            remote_command::agent_hub::agent_hub_local_agents,
+            remote_command::agent_hub::agent_hub_run_command,
+            remote_command::agent_hub::agent_hub_stage_command,
+            remote_command::agent_hub::agent_hub_discard_command,
             skills_market::upload_market_skill,
             skills_market::install_market_skill,
             skills_market::remove_market_skill,

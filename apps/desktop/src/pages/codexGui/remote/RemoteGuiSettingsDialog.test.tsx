@@ -9,7 +9,7 @@ import { p2pFixture } from '../../../../../../shared/remote-chat/testing/p2pFixt
 import type { MappingReport, P2pSnapshot } from '../../../../../../shared/remote-chat/p2pSettings';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 
-vi.mock('../../../api/backend', () => ({ invoke: vi.fn() }));
+vi.mock('../../../api/backend', () => ({ invoke: vi.fn(), hasLocalBackend: true }));
 vi.mock('../../../../../../shared/platform/localBackend', async () => await import('../../../api/backend'));
 vi.mock('../../../hooks/useLanguage', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
 
@@ -148,7 +148,9 @@ it('retains client preferences after a remote account failure and retries withou
   expect(document.body.textContent).not.toContain('private-host-path');
   expect(footerButton('保存').disabled).toBe(true);
   await click(tab('消息发送'));
-  expect(document.querySelector('[role="switch"]')).not.toBeNull();
+  expect(document.body.textContent).toContain(uiText('client.localAgent.enabled'));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('agent_hub_local_agents');
+  vi.mocked(invoke).mockClear();
   await click(tab('自动切号'));
   const retry = [...document.querySelectorAll<HTMLButtonElement>('button')]
     .find(element => element.textContent?.replace(/\s/g, '') === '重试')!;
@@ -200,4 +202,53 @@ it('updates the Codex tab and locked home label without reloading the document o
   }
   expect(config.read).toHaveBeenCalledTimes(1);
   expect(config.patch).not.toHaveBeenCalled();
+});
+
+it('keeps the local agent switch off until its initiating computer confirms the save', async () => {
+  vi.mocked(invoke).mockResolvedValueOnce(false).mockRejectedValueOnce(new Error('disk error'))
+    .mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await render();
+  await click(tab('消息发送'));
+  const toggle = [...document.querySelectorAll('label')]
+    .find(node => node.textContent === uiText('client.localAgent.enabled'))!.control!;
+  expect(toggle.getAttribute('aria-checked')).toBe('false');
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await click(toggle);
+    expect(invoke).toHaveBeenLastCalledWith('agent_hub_local_agents', { enabled: true });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(document.body.textContent).toContain(uiText('client.messageQueue.saveError'));
+    expect(document.body.textContent).not.toContain('disk error');
+  }
+  await click(toggle);
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  expect(document.body.textContent).not.toContain(uiText('client.messageQueue.saveError'));
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
+});
+
+it('ignores stale focus reads after saving and translates the setting without changing its value', async () => {
+  let finish!: (enabled: boolean) => void;
+  vi.mocked(invoke).mockResolvedValueOnce(false)
+    .mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; })).mockResolvedValueOnce(true);
+  await render();
+  await click(tab('消息发送'));
+  const focus = () => { window.dispatchEvent(new Event('focus')); };
+  await act(async () => { focus(); focus(); });
+  expect(invoke).toHaveBeenCalledTimes(2);
+  const toggle = [...document.querySelectorAll('label')]
+    .find(node => node.textContent === uiText('client.localAgent.enabled'))!.control!;
+  await click(toggle);
+  await act(async () => finish(false));
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  vi.mocked(invoke).mockRejectedValueOnce(new Error('temporary failure'));
+  await act(async () => focus());
+  expect(toggle.getAttribute('aria-checked')).toBe('true');
+  for (const locale of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(locale));
+    expect(document.body.textContent).toContain(uiText('client.localAgent.enabled', {}, locale));
+    expect(document.body.textContent).toContain(uiText('client.localAgent.description', {}, locale));
+    expect(toggle.getAttribute('aria-checked')).toBe('true');
+  }
+  await click(tab('界面'));
+  await act(async () => focus());
+  expect(invoke).toHaveBeenCalledTimes(4);
 });

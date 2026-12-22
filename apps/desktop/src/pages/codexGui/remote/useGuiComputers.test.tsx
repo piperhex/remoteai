@@ -12,7 +12,7 @@ const identity = { baseUrl: 'https://cloud.example', userId: 'owner' };
 const device = { deviceId: 'other', name: 'Work PC', platform: 'windows', online: true };
 let root: Root;
 let container: HTMLDivElement;
-let options: { active: boolean; identity: GuiCloudIdentity | null; login: () => void };
+let options: Parameters<typeof useGuiComputers>[0];
 let result: ReturnType<typeof useGuiComputers>;
 const directory = (owner = identity): GuiDeviceDirectory => ({ identity: owner, currentDeviceId: 'this', devices: [device] });
 function Harness() { result = useGuiComputers(options); return null; }
@@ -64,4 +64,57 @@ it('stops timers on leaving the page and can return to local even when a refresh
   const count = vi.mocked(invoke).mock.calls.length;
   await act(async () => { await vi.advanceTimersByTimeAsync(60_000); result.choose(null); });
   expect(invoke).toHaveBeenCalledTimes(count); expect(result.current).toBeNull();
+});
+
+it('requires opt-in and a current online computer with Remote Command, independent of ordinary host selection', async () => {
+  const agent = { ...device, capabilities: ['remote-command'] };
+  const other = { ...device, deviceId: 'direct' };
+  const phone = { ...agent, deviceId: 'phone', platform: 'android' };
+  const offline = { ...agent, deviceId: 'offline', online: false };
+  vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [agent, other, offline], phones: [phone] });
+  await render();
+  expect(result.localAgents).toBeUndefined();
+  options.localAgents = true;
+  await render();
+  expect(result.localAgents?.available(phone)).toBe(false);
+  for (const entry of [phone, other, offline, { ...other, capabilities: ['remote-command'] }]) {
+    await act(async () => result.localAgents?.choose(entry));
+    expect(result.localAgents?.current).toBeUndefined();
+  }
+  await act(async () => result.choose(other, phone));
+  expect(result.phone).toEqual(phone);
+  await act(async () => result.localAgents?.choose(agent));
+  expect(result.current).toBeNull();
+  expect(result.phone).toBeUndefined();
+  expect(result.localAgents?.current).toEqual(agent);
+  expect(result.localAgents?.label).toContain('Work PC');
+  await act(async () => result.choose(agent));
+  expect(result.current).toEqual(agent);
+  expect(result.localAgents?.current).toBeUndefined();
+});
+
+it('keeps a disconnected agent selected without rerouting, and forgets it when disabled or signed out', async () => {
+  const agent = { ...device, capabilities: ['remote-command'] };
+  const response = { ...directory(), devices: [agent] };
+  vi.mocked(invoke).mockResolvedValue(response);
+  options.localAgents = true;
+  await render();
+  await act(async () => result.localAgents?.choose(agent));
+  vi.mocked(invoke).mockResolvedValueOnce({ ...response, devices: [] });
+  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  expect(result.localAgents?.current).toEqual({ ...agent, online: false });
+  options.localAgents = false;
+  await render();
+  expect(result.localAgents).toBeUndefined();
+  options.localAgents = true;
+  await render();
+  expect(result.localAgents?.current).toBeUndefined();
+  await act(async () => result.refresh());
+  await act(async () => result.localAgents?.choose(agent));
+  options.identity = null;
+  await render();
+  expect(result.localAgents).toBeUndefined();
+  options.identity = identity;
+  await render();
+  expect(result.localAgents?.current).toBeUndefined();
 });
