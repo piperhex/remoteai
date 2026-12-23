@@ -1,21 +1,43 @@
 /* Settings page presentation. Global selectors preserve the established markup
  * while ownership moves out of the application-wide stylesheet. */
-.styleScope { --component-style-scope: 1; }
+.styleScope { container: settings / inline-size; }
 
 :global {
-  .settings-topbar { position: sticky; top: 0; z-index: 20; }
-  .settings-heading { min-width: 0; flex: 1 1 auto; }
-  .settings-title-row { min-width: 0; margin-top: 5px; display: flex; align-items: center; gap: 20px; }
-  .settings-title-row h1 { margin: 0; flex: 0 0 auto; white-space: nowrap; }
-  .settings-page { width: calc(100% - 32px); max-width: none; margin: 24px 16px 36px; display: grid; gap: 26px; }
-  .settings-groups-nav { min-width: 0; display: flex; align-items: center; gap: 7px; overflow-x: auto; padding: 1px; scrollbar-width: thin; }
-  .settings-groups-nav a { flex: 0 0 auto; padding: 7px 11px; border: 1px solid var(--line); border-radius: 999px; color: #58675e; background: var(--panel); font-size: 11px; font-weight: 700; text-decoration: none; transition: .18s ease; }
-  .settings-groups-nav a:hover { border-color: #b9d5c3; color: var(--green-dark); background: var(--green-soft); }
-  .settings-group { min-width: 0; display: grid; gap: 11px; scroll-margin-top: 128px; }
+  .topbar.settings-topbar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    height: auto;
+    padding: 16px 20px 14px;
+    gap: 12px 20px;
+  }
+  .settings-topbar h1 { margin: 0; white-space: nowrap; }
+  .settings-help-button { grid-column: 3; }
+  .settings-page { width: calc(100% - 32px); max-width: none; margin: 18px 16px 36px; display: grid; gap: 26px; }
+  .settings-groups-nav { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 7px; }
+  .settings-groups-nav a {
+    padding: 7px 11px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink);
+    background: var(--panel);
+    font-size: 11px;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background-color .18s ease, border-color .18s ease;
+  }
+  .settings-groups-nav a:hover, .settings-groups-nav a:focus-visible {
+    border-color: var(--green);
+    color: var(--green-dark);
+    background: var(--green-soft);
+  }
+  .settings-group { min-width: 0; display: grid; gap: 11px; }
   .settings-group-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 0 3px 9px; border-bottom: 1px solid var(--line); }
   .settings-group-heading h2 { margin: 0; color: var(--ink); font: 750 16px/1.25 Manrope, sans-serif; }
   .settings-group-heading p { max-width: 520px; margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; text-align: right; }
-  .settings-group-cards { min-width: 0; display: grid; gap: 10px; }
+  .settings-group-cards { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .settings-card { display: flex; align-items: center; gap: 15px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); }
   .settings-card-content { min-width: 0; flex: 1; display: flex; align-items: center; justify-content: space-between; gap: 28px; }
   .settings-card-copy { min-width: 0; flex: 1 1 auto; }
@@ -45,7 +67,7 @@
   .codex-home-default-row { min-width: 0; display: flex; align-items: center; gap: 9px; }
   .codex-home-default-row > span { flex: 0 0 auto; color: var(--green-dark); font-size: 11px; font-weight: 700; }
   .codex-home-default-row > code { min-width: 0; flex: 1 1 auto; }
-  .codex-home-hint { white-space: nowrap; }
+  .codex-home-hint { overflow-wrap: anywhere; }
   .settings-field { flex: 0 0 auto; display: flex; align-items: center; justify-content: flex-end; gap: 10px; white-space: nowrap; }
   .settings-field label { color: #5d6a62; font-size: 11px; font-weight: 700; }
   .settings-field .ant-segmented-item-label { height: 100%; min-height: 0; display: flex; align-items: center; justify-content: center; line-height: 1; }
@@ -96,13 +118,13 @@
   :root[data-theme="dark"] .settings-card code { color: #c0c5cd; background: #1d2024; }
   :root[data-theme="dark"] .cloud-settings-status { color: #c0c5cd !important; background: #1d2024; }
 
-  @media (max-width: 820px) {
-    .settings-page { margin-top: 18px; gap: 22px; }
+  @container settings (max-width: 820px) {
     .settings-group-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
     .settings-group-heading p { max-width: none; text-align: left; }
     .settings-card { align-items: flex-start; }
     .settings-card-content { align-items: flex-start; flex-direction: column; gap: 10px; }
-    .settings-field { flex-wrap: wrap; justify-content: flex-start; white-space: normal; }
+    .codex-home-card-content { align-items: stretch; }
+    .settings-field { max-width: 100%; flex-wrap: wrap; justify-content: flex-start; white-space: normal; }
     .settings-folder-actions { justify-content: flex-start; }
     .codex-home-row { grid-template-columns: auto minmax(0, 1fr) auto auto; }
     .settings-field-wide .ant-input-affix-wrapper { width: min(430px, 100%); }

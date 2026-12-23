@@ -74,8 +74,13 @@ async function invoke(command: string, args: NativeArgs) {
     if (command === 'list_port_owners') return ports({ operation: 'guiPortList' });
     if (command === 'end_port_process') return ports({ ...args, operation: 'guiPortProcessEnd' });
     if (command === 'get_cloud_auth_state') {
-      return { enabled: true, authenticated: true, userId: 'owner', baseUrl: 'https://fixture.test' };
+      return { enabled: true, authenticated: true, userId: 'owner',
+        userEmail: 'review@example.test', baseUrl: 'https://fixture.test' };
     }
+    if (command === 'get_keyboard_shortcuts') return [
+      { action: 'screenshot', shortcut: 'Alt+Shift+KeyS', active: true, supported: true, error: null },
+    ];
+    if (command === 'get_chatgpt_launch_path') return { manualPath: null, detectedPath: 'C:/Apps/ChatGPT.exe' };
     if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
     if (command === 'get_app_settings') return { language: 'zh', privacyMode: true };
     if (command === 'cloud_pull_totp') return { modifiedAt: null };

@@ -8,7 +8,7 @@ import zhCN from "antd/locale/zh_CN";
 import ruRU from "antd/locale/ru_RU";
 import jaJP from "antd/locale/ja_JP";
 import {
-  CalendarClock, Check, CircleHelp, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
+  CalendarClock, Check, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
   Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
@@ -162,7 +162,7 @@ import { AccountsPage } from "../../pages/AccountsPage";
 import { ThirdPartyAppsPage } from "../../pages/ThirdPartyAppsPage";
 import { DreamSkinPage } from "../../pages/DreamSkinPage";
 import { ProvidersPage } from "../../pages/ProvidersPage";
-import { SettingsGroupsNav, SettingsPage } from "../../pages/SettingsPage";
+import { SettingsPage } from "../../pages/SettingsPage";
 import { SkillsMarketPage } from "../../pages/SkillsMarketPage";
 import { CodexThreadsPage } from "../../pages/CodexThreadsPage";
 import { WindowControls } from "../WindowControls";
@@ -320,7 +320,6 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 }) {
   if (page === "totp") return t("totp.title");
   if (page === "codexConfig") return t("nav.codexConfig");
-  if (page === "settings") return t("topbar.settings");
   if (page === "skills") return t("topbar.skills");
   if (page === "sessions") return t("topbar.sessions");
   if (page === "claudeCode") return t("topbar.claudeCode");
@@ -1485,7 +1484,7 @@ export function DashboardApp() {
             : page === "dreamSkin" ? "dream-skin-main"
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
-          {!['tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
+          {!['settings', 'tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
             'remoteDesktop', 'portMappings', 'ports', 'ssh', 'discovery', 'mailbox', 'mind-map', 'notes', 'boards',
             'workbooks']
             .includes(page) && (
@@ -1519,21 +1518,18 @@ export function DashboardApp() {
               {page === "claudeCode" && <div id="third-party-apps-topbar-actions" />}
             </AccountManagementToolbar>
           ) : (
-          <header data-tauri-drag-region className={`topbar${page === "settings" ? " settings-topbar" : ""}${
+          <header data-tauri-drag-region className={`topbar${
             page === "codexConfig" ? ` ${codexConfigStyles.topbar}` : ""
           }`}>
               <div className={page === "skills" ? "skills-market-heading"
-                : page === "settings" ? "settings-heading"
                 : page === "codexConfig" ? codexConfigStyles.heading : undefined}>
                 <span className="eyebrow">{dashboardEyebrow(page, t)}</span>
-                <div className={page === "skills" ? "skills-market-title-row"
-                  : page === "settings" ? "settings-title-row" : undefined}>
+                <div className={page === "skills" ? "skills-market-title-row" : undefined}>
                   <h1>{dashboardTitle(page, t, {
                     accountCount: manager.accounts.length,
                     providerCount: providerManager.providers.length,
                   })}</h1>
                   {page === "skills" && <div id="skills-market-tabs" className="skills-market-tabs-slot" />}
-                  {page === "settings" && !cleanupOpen && <SettingsGroupsNav t={t} />}
                   {page === "codexConfig" && <p className={codexConfigStyles.subtitle}>
                     {uiText("client.desktopMisc.manageCodexConfigTomlSettings", {}, language)}
                   </p>}
@@ -1544,13 +1540,6 @@ export function DashboardApp() {
                 enabled={totpManager.cloudSyncEnabled} loading={totpManager.syncing}
                 onChange={totpManager.setCloudSyncEnabled} />
             </div>}
-            {page === "settings" && (
-              <div className="topbar-actions">
-                <button type="button" className="refresh-all settings-help-button" onClick={openHelp}>
-                  <CircleHelp size={17} />{t("help.open")}
-                </button>
-              </div>
-            )}
             {page === "skills" && (
               <div id="skills-market-topbar-actions" className="topbar-actions skills-market-topbar-actions" />
             )}
@@ -1672,7 +1661,7 @@ export function DashboardApp() {
           </section>
           <section className="page-panel" hidden={page !== "settings"}>
             <RetainedView active={page === "settings"}>
-            <MemoSettingsPage providers={providerManager.providers}
+            <MemoSettingsPage providers={providerManager.providers} onHelp={openHelp}
               cleanupOpen={!!cleanupOpen} onCleanupOpenChange={setCleanupOpen}
               onBackToProxy={cleanupOpen === "proxyHistory" ? openProxySessions : undefined}
               cloudIdentity={cloud.state.authenticated && <CloudAccountIdentity controller={lounge.controller}

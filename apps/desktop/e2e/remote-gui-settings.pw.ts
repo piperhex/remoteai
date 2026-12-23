@@ -6,6 +6,7 @@ import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
 import { checkAgentHubConfig, configViews } from '../../../shared/testing/agentHubConfig.mts';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { checkLocalAgent, checkLocalAgentMenu } from './local-agent-checks';
+import { checkSettingsSearch } from './settings-search-checks';
 import './chat-harness-types';
 import type {} from './remote-gui-native-fixture';
 
@@ -280,6 +281,13 @@ const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({
   args: ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'],
   ignoreDefaultArgs: ['--hide-scrollbars'],
 }) });
+for (const remote of [false, true]) {
+  caretTest(`settings page search on ${remote ? 'remote' : 'local'} desktop`, async ({ page }, info) => {
+    caretTest.setTimeout(120_000);
+    await checkSettingsSearch(page, info, endpoint, remote);
+  });
+}
+
 for (const dark of [false, true]) {
   for (const font of [14, 20]) {
     caretTest(`local agent menu with ${dark ? 'dark' : 'light'} theme at ${font}px`, async ({ page }) => {
