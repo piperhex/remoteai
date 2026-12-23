@@ -27,6 +27,13 @@ struct Session {
     cancelled: bool,
 }
 
+impl Session {
+    fn cancel(&mut self) {
+        self.cancelled = true;
+        self.verifier = None;
+    }
+}
+
 fn sessions() -> &'static Mutex<HashMap<String, Arc<Mutex<Session>>>> {
     SESSIONS.get_or_init(Mutex::default)
 }
@@ -107,7 +114,7 @@ pub(super) fn start(
         cancelled: false,
     }));
     if let Some(server) = server {
-        loopback::serve(server, Arc::downgrade(&session));
+        loopback::serve(server, Arc::downgrade(&session)).map_err(|_| Error::Busy)?;
     }
     map.insert(id.clone(), session);
     Ok(json!({"loginId": id, "authorizationUrl": url}))
@@ -123,19 +130,22 @@ pub(super) fn callback(input: &str, expected_state: &str, redirect: &str) -> Res
     }
     let pairs = url.query_pairs().collect::<Vec<_>>();
     let unique = |name: &str| -> Result<String> {
-        let values = pairs
-            .iter()
-            .filter(|(key, _)| key == name)
-            .collect::<Vec<_>>();
-        if values.len() != 1 || values[0].1.is_empty() {
+        let mut values = pairs.iter().filter(|(key, _)| key == name);
+        let (_, value) = values.next().ok_or(Error::Invalid)?;
+        if values.next().is_some() || value.trim().is_empty() {
             return Err(Error::Invalid);
         }
-        Ok(values[0].1.to_string())
+        Ok(value.to_string())
     };
     if unique("state")? != expected_state {
         return Err(Error::State);
     }
     if pairs.iter().any(|(key, _)| key == "error") {
+        // Only an unambiguous OAuth error can end the pending browser flow.
+        if pairs.iter().any(|(key, _)| key == "code") {
+            return Err(Error::Invalid);
+        }
+        unique("error")?;
         return Err(Error::SignedOut);
     }
     unique("code")
@@ -178,9 +188,7 @@ pub(super) fn submit(root: &Path, id: &str, input: &str) -> Result<String> {
 
 pub(super) fn cancel(root: &Path, id: &str) -> Result<()> {
     let session = find(root, id)?;
-    let mut value = session.lock().map_err(|_| Error::Busy)?;
-    value.cancelled = true;
-    value.verifier = None;
+    session.lock().map_err(|_| Error::Busy)?.cancel();
     Ok(())
 }
 
