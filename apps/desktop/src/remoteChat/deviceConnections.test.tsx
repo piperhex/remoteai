@@ -6,6 +6,7 @@ import { ChatConnections, DeviceConnections, useDeviceConnections, useDeviceLink
   from '../../../../shared/remote-chat/deviceConnections';
 import type { ConnectionMode } from '../../../../shared/remote-chat/protocol';
 import { useChatTarget } from '../../../../shared/remote-chat/useChatTarget';
+import { useDeviceMenuItems } from '../../../../shared/remote-chat/useDeviceMenu';
 import { useSshHosts, type SshHost } from '../../../../shared/terminal/workspace/useSshHosts';
 
 const pc = { deviceId: 'host', name: 'PC', platform: 'windows', online: true };
@@ -51,6 +52,31 @@ it('publishes only direct and relay sessions, clearing old actions on a change o
   links.disconnect(pc.deviceId);
   expect(first).not.toHaveBeenCalled();
   expect(links.snapshot().size).toBe(0);
+});
+
+it('preserves order within connected and disconnected groups as phone and computer sessions change', async () => {
+  const links = new DeviceConnections();
+  const phones = [{ ...phone, deviceId: 'other-phone' }, phone];
+  const computers = [pc, { ...pc, deviceId: 'offline', online: false }, { ...pc, deviceId: 'laptop' }];
+  let order: string[] = [];
+  function Picker({ showLinks }: { showLinks: boolean }) {
+    order = useDeviceMenuItems(phones, computers, showLinks).map(item => item.device.deviceId);
+    return null;
+  }
+  const render = (showLinks: boolean) => act(async () => root.render(
+    <ChatConnections.Provider value={links}><Picker showLinks={showLinks} /></ChatConnections.Provider>,
+  ));
+  const original = ['other-phone', 'phone', 'host', 'offline', 'laptop'];
+  const release = links.register({ hostId: 'laptop', phoneId: phone.deviceId, detachPhone: vi.fn() });
+  links.register({ hostId: 'offline', detachPhone: vi.fn() });
+  await render(false);
+  expect(order).toEqual(original);
+  await render(true);
+  expect(order).toEqual(['phone', 'laptop', 'other-phone', 'host', 'offline']);
+  await act(async () => { links.register({ hostId: pc.deviceId, detachPhone: vi.fn() }); });
+  expect(order).toEqual(['phone', 'host', 'laptop', 'other-phone', 'offline']);
+  await act(async () => release());
+  expect(order).toEqual(['host', 'other-phone', 'phone', 'offline', 'laptop']);
 });
 
 it('detaches a phone from every operator without closing either host or another account', () => {
