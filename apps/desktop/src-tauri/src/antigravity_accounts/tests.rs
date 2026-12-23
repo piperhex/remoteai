@@ -21,9 +21,10 @@ fn credentials() -> Credentials {
 #[test]
 fn pkce_matches_rfc7636_and_requests_offline_authorization() {
     let verifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
-    let url =
-        url::Url::parse(&login::authorization("state", verifier, &oauth().client_id).unwrap())
-            .unwrap();
+    let url = url::Url::parse(
+        &login::authorization("state", verifier, &oauth().client_id, client::REDIRECT).unwrap(),
+    )
+    .unwrap();
     let fields = url
         .query_pairs()
         .collect::<std::collections::HashMap<_, _>>();
@@ -40,7 +41,12 @@ fn pkce_matches_rfc7636_and_requests_offline_authorization() {
 #[test]
 fn callback_requires_exact_origin_path_unique_state_and_code() {
     assert_eq!(
-        login::callback("http://localhost:8085/callback?state=ok&code=a%2Bb", "ok").unwrap(),
+        login::callback(
+            "http://localhost:8085/callback?state=ok&code=a%2Bb",
+            "ok",
+            client::REDIRECT
+        )
+        .unwrap(),
         "a+b"
     );
     for input in [
@@ -54,7 +60,10 @@ fn callback_requires_exact_origin_path_unique_state_and_code() {
         "http://localhost:8085/callback?state=ok&error=denied",
         "http://user@localhost:8085/callback?state=ok&code=x",
     ] {
-        assert!(login::callback(input, "ok").is_err(), "{input}");
+        assert!(
+            login::callback(input, "ok", client::REDIRECT).is_err(),
+            "{input}"
+        );
     }
 }
 

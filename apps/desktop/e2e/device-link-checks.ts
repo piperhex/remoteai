@@ -8,6 +8,33 @@ export async function chooseHost(page: Page, name: string) {
   await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
 }
 
+export async function checkRetainedPhone(page: Page, info: TestInfo, host: string) {
+  const trigger = page.getByRole('button', { name: '切换主机：' + host, exact: true });
+  const menu = page.getByRole('menu', { name: '主机列表' });
+  const phone = menu.getByRole('menuitem', { name: '为 Pixel 9 选择操作电脑' });
+  const operator = menu.getByRole('menuitemradio', { name: new RegExp(host) });
+  const capture = (state: string) => page.locator('.ant-popover:visible').filter({ has: menu }).screenshot({
+    path: info.outputPath('phone-' + state + '.png'), animations: 'disabled', caret: 'initial',
+  });
+  await trigger.click();
+  await waitForPicker(phone);
+  await expect(operator).toHaveAttribute('aria-checked', 'true');
+  await expect(phone).toHaveAttribute('data-device-link', 'true');
+  await expect(menu.locator('[data-device-link]').first()).toContainText('Pixel 9');
+  await expect(menu.getByRole('menuitem', { name: /为 测试手机/ })).toHaveAttribute('data-device-link', 'false');
+  await capture('bound-to-pc');
+  const detach = await openDeviceDisconnect(phone, host === '本地' ? 'touch' : 'click');
+  await detach.click();
+  await expect(trigger).toBeVisible();
+  await expect(phone).toHaveAttribute('data-device-link', 'false');
+  await expect(phone).toBeFocused();
+  await expect(operator).toHaveAttribute('aria-checked', 'true');
+  if (host !== '本地') await expect(operator).toHaveAttribute('data-device-link', 'true');
+  await capture('released-from-pc');
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+}
+
 async function showConnection(row: Locator, connected: boolean) {
   await waitForPicker(row);
   await row.scrollIntoViewIfNeeded();
