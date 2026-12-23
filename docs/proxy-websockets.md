@@ -39,5 +39,5 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test cod
 
 The test uses isolated homes, temporary listeners, test credentials and a synthetic image. It exercises
 both application providers against loopback upstreams, including tool results, follow-ups, reconnection,
-CLI restart, rejected upgrades and ambiguous disconnects. The external test substitutes a loopback port
-and a test bearer token for the installed application's token command. It does not access a live account.
+CLI restart, rejected upgrades and ambiguous disconnects. The external test uses a loopback port and
+the desktop binary built by Cargo to run the managed token command. It does not access a live account.

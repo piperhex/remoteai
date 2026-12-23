@@ -61,9 +61,10 @@ fn external_home(fixture: &GuiRuntimeFixture, address: &str) -> std::path::PathB
         .parse::<DocumentMut>()
         .unwrap();
     let provider = &mut config["model_providers"][crate::codex_config::LOCAL_PROXY_PROVIDER_ID];
-    // The test executable cannot serve the production --print-local-proxy-token subcommand.
-    provider.as_table_mut().unwrap().remove("auth");
-    provider["experimental_bearer_token"] = value(GUI_TOKEN);
+    // The test executable writes config.toml. Let the real desktop binary serve
+    // its generated --print-local-proxy-token command, as in an installed app.
+    assert!(provider.get("experimental_bearer_token").is_none());
+    provider["auth"]["command"] = value(env!("CARGO_BIN_EXE_csw"));
     provider["base_url"] = value(address);
     fs::write(&paths.current_config, config.to_string()).unwrap();
     paths.codex_home
