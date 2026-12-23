@@ -45,9 +45,12 @@ const openCleanup = vi.fn();
 const tab = (label: string) => [...document.querySelectorAll<HTMLElement>('[role="tab"]')]
   .find((entry) => entry.textContent === label)!;
 
+const logOption = (label: string) => [...container.querySelectorAll<HTMLInputElement>('input[name="log-view"]')]
+  .find(input => input.parentElement?.textContent === label)!;
+
 async function openProxySessions() {
   await act(async () => button("logDiagnostics.title").click());
-  await act(async () => tab("nav.proxySessions").click());
+  await act(async () => logOption("nav.proxySessions").click());
 }
 
 function Fixture() {
@@ -85,14 +88,14 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("opens the session tab inline and allows navigation while a single poll remains pending", async () => {
+it("opens proxy logs inline and allows navigation while a single poll remains pending", async () => {
   const load = vi.mocked(loadProxySessions).mockResolvedValue([session]);
   await act(async () => root.render(<Fixture />));
   expect(load).not.toHaveBeenCalled();
   expect(button("nav.proxySessions")).toBeUndefined();
   await openProxySessions();
   expect(button("logDiagnostics.title").getAttribute("aria-current")).toBe("page");
-  expect(tab("nav.proxySessions").getAttribute("aria-selected")).toBe("true");
+  expect(logOption("nav.proxySessions").checked).toBe(true);
   expect(container.querySelector("table")).not.toBeNull();
   expect(container.querySelector('[role="switch"]')).toBeNull();
   await act(async () => button(uiText("client.cleanup.title")).click());
@@ -110,15 +113,15 @@ it("opens the session tab inline and allows navigation while a single poll remai
   await act(async () => vi.advanceTimersByTime(2_000));
   await act(async () => vi.advanceTimersByTime(6_000));
   expect(load).toHaveBeenCalledTimes(3);
-  await act(async () => tab("errorLogs.title").click());
-  expect(tab("errorLogs.title").getAttribute("aria-selected")).toBe("true");
+  await act(async () => logOption("errorLogs.title").click());
+  expect(logOption("errorLogs.title").checked).toBe(true);
   expect(container.querySelector('section[aria-label="providers.proxy.sessionsTitle"]')).toBeNull();
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(load).toHaveBeenCalledTimes(3);
   const table = container.querySelector("table")!;
   await act(async () => button("nav.accounts").click());
   expect(table.isConnected).toBe(true);
-  expect(table.closest<HTMLElement>(".ant-tabs")?.style.display).toBe("none");
+  expect(table.closest("[hidden]")).not.toBeNull();
   await act(async () => completePoll([{ ...session, title: "GUI 对话名称" }]));
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(load).toHaveBeenCalledTimes(3);
@@ -128,7 +131,7 @@ it("opens the session tab inline and allows navigation while a single poll remai
   expect(document.querySelector('strong[title="新对话名称"]')).not.toBeNull();
 }, SESSION_FLOW_TIMEOUT_MS);
 
-it("stops request detail polling when switching diagnostics tabs", async () => {
+it("stops request detail polling when switching log views", async () => {
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
   const loadDetails = vi.mocked(loadProxySessionRequests).mockResolvedValue([]);
   await act(async () => root.render(<Fixture />));
@@ -140,7 +143,7 @@ it("stops request detail polling when switching diagnostics tabs", async () => {
   await act(async () => vi.advanceTimersByTime(2_000));
   await act(async () => vi.advanceTimersByTime(6_000));
   expect(loadDetails).toHaveBeenCalledTimes(2);
-  await act(async () => tab("errorLogs.title").click());
+  await act(async () => logOption("errorLogs.title").click());
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   await act(async () => completePoll([]));
   await act(async () => vi.advanceTimersByTime(4_000));
@@ -451,13 +454,13 @@ it("reveals folded JSON matches and keeps the search position when switching to 
   expect(load).toHaveBeenCalledTimes(2);
 }, SESSION_FLOW_TIMEOUT_MS);
 
-it("opens error logs by default and stops their polling when switching tabs during a request", async () => {
+it("opens error logs by default and stops their polling when switching log views during a request", async () => {
   const load = vi.mocked(listErrorLogs)
     .mockResolvedValue({ entries: [], hasMore: false, total: 0, page: 1, snapshotId: null });
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
   await act(async () => root.render(<Fixture />));
   await act(async () => button("logDiagnostics.title").click());
-  expect(tab("errorLogs.title").getAttribute("aria-selected")).toBe("true");
+  expect(logOption("errorLogs.title").checked).toBe(true);
   expect(load).toHaveBeenCalledTimes(1);
   expect(loadProxySessions).not.toHaveBeenCalled();
   await act(async () => button("settings.logs.export").click());
@@ -467,14 +470,14 @@ it("opens error logs by default and stops their polling when switching tabs duri
   load.mockImplementationOnce(() => new Promise((resolve) => { completePoll = resolve; }));
   await act(async () => vi.advanceTimersByTime(6_000));
   expect(load).toHaveBeenCalledTimes(2);
-  await act(async () => tab("nav.proxySessions").click());
-  expect(tab("nav.proxySessions").getAttribute("aria-selected")).toBe("true");
+  await act(async () => logOption("nav.proxySessions").click());
+  expect(logOption("nav.proxySessions").checked).toBe(true);
   expect(button("settings.logs.export")).toBeUndefined();
   await act(async () => completePoll({ entries: [], hasMore: false, total: 0, page: 1, snapshotId: null }));
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(load).toHaveBeenCalledTimes(2);
 
-  await act(async () => tab("errorLogs.title").click());
+  await act(async () => logOption("errorLogs.title").click());
   expect(load).toHaveBeenCalledTimes(3);
 });
 

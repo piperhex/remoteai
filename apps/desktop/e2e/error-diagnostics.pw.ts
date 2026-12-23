@@ -27,7 +27,7 @@ for (const width of [390, 1280]) {
   });
 }
 
-test('exports from the error tab and reads raw records while polling', async ({ page }, info) => {
+test('exports from error logs and reads raw records while polling', async ({ page }, info) => {
   const entry = { id: 42, createdAt: '2026-10-22T01:02:03Z', source: 'proxy',
     message: '读取上游响应失败：连接意外关闭 (os error 10054)', statusCode: 502 };
   let polls = 0;
@@ -51,9 +51,15 @@ test('exports from the error tab and reads raw records while polling', async ({ 
   await expect.poll(() => polls).toBeGreaterThan(1);
   await page.screenshot({ path: info.outputPath('raw-log.png') });
   await page.getByRole('dialog').getByRole('button', { name: /关\s*闭/ }).click();
-  await page.getByRole('tab', { name: '代理会话', exact: true }).click();
+  const switcher = page.getByRole('radiogroup', { name: '日志诊断' });
+  const errors = switcher.getByRole('radio', { name: '错误日志' });
+  const proxy = switcher.getByRole('radio', { name: '代理日志' });
+  await expect(errors).toBeChecked();
+  await errors.press('ArrowRight');
+  await expect(proxy).toBeChecked();
   await expect(exportButton).toHaveCount(0);
-  await page.getByRole('tab', { name: '错误日志', exact: true }).click();
+  await proxy.press('ArrowLeft');
+  await expect(errors).toBeChecked();
   await expect(exportButton).toBeVisible();
   await page.screenshot({ path: info.outputPath('log-diagnostics.png') });
 });

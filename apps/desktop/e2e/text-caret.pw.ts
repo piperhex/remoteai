@@ -70,7 +70,7 @@ async function openRequest(page: Page) {
     await route.fulfill({ json: { ok: true, result } });
   });
   await page.goto('/e2e/error-diagnostics-harness.html?logs');
-  await page.getByRole('tab', { name: '代理会话' }).click();
+  await page.getByText('代理日志', { exact: true }).click();
   await page.getByRole('button', { name: '查看详情' }).click();
   await page.getByRole('button', { name: '#1', exact: true }).click();
   return () => polls;
@@ -85,7 +85,7 @@ test('request tabs and read-only text hide browsing carets while search stays ed
   await expect(json).toContainText('completed');
   await expect(tab).toHaveAttribute('aria-selected', 'true');
   await panel.screenshot({ path: info.outputPath('response.png'), animations: 'disabled', caret: 'initial' });
-  for (const item of [tab, page.getByRole('heading', { name: '日志诊断' }), panel.locator('header strong'),
+  for (const item of [tab, page.getByText('代理日志', { exact: true }), panel.locator('header strong'),
     panel.getByRole('row', { name: '#1' }), panel.getByRole('button', { name: '#1', exact: true }), json]) {
     await expect(item).toHaveCSS('caret-color', transparent);
   }

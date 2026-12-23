@@ -41,7 +41,7 @@ async function history(page: Page, host: Host) {
       return { requestHeaders: [['X-Request-Id', 'demo-' + requestId]], responseHeaders: [], upstream: [] };
     }
   });
-  await page.getByRole('tab', { name: '代理会话' }).click();
+  await page.getByText('代理日志', { exact: true }).click();
   await page.getByRole('button', { name: '查看详情' }).click();
   const panel = page.getByRole('complementary', { name: /请求详情/ });
   const table = panel.getByRole('table');

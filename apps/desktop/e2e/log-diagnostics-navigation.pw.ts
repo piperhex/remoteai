@@ -84,7 +84,8 @@ async function setup(page: Page, info: TestInfo, host: Host, label: string) {
   await openDiagnostics(page, host, api.invoke, 'sidebar');
   const sidebar = page.locator('.sidebar-tabs');
   const panel = page.getByRole('complementary', { name: /请求详情.*检查流式响应/ });
-  const proxy = page.getByRole('tab', { name: '代理会话', exact: true });
+  const switcher = page.getByRole('radiogroup', { name: '日志诊断' });
+  const proxy = switcher.getByText('代理日志', { exact: true });
   const capture = (state: string) => page.screenshot({
     path: info.outputPath(label + '-' + state + '.png'), animations: 'disabled', caret: 'initial',
   });
@@ -94,15 +95,36 @@ async function setup(page: Page, info: TestInfo, host: Host, label: string) {
     await expect(proxy).toBeHidden();
   };
   const back = () => sidebar.getByRole('button', { name: '日志诊断' }).click();
-  return { api, panel, proxy, capture, leave, back, page };
+  return { api, panel, switcher, proxy, capture, leave, back, page };
 }
 type View = Awaited<ReturnType<typeof setup>>;
 
-async function checkTable({ api, panel, proxy, capture, leave, back, page }: View) {
+async function checkSwitcher({ page, switcher, proxy, capture }: View) {
+  const main = page.getByRole('main');
+  await expect(switcher.getByRole('radio', { name: '错误日志' })).toBeChecked();
+  await expect(main.getByText(/^(运行记录|日志诊断|代理会话)$/)).toHaveCount(0);
+  await expect(main.getByText('诊断记录 30', { exact: true })).toBeVisible();
+  const errors = switcher.getByText('错误日志', { exact: true });
+  const body = main.getByRole('region', { name: '错误日志' }).getByText('全部', { exact: true });
+  const fontSize = (element: Element) => parseFloat(getComputedStyle(element).fontSize);
+  expect(await errors.evaluate(fontSize)).toBeGreaterThan(await body.evaluate(fontSize));
+  expect(await proxy.evaluate(fontSize)).toBe(await errors.evaluate(fontSize));
+  const left = (await errors.boundingBox())!;
+  const right = (await proxy.boundingBox())!;
+  expect(left.y).toBe(right.y);
+  expect(left.x + left.width).toBeLessThanOrEqual(right.x);
+  await capture('errors');
+}
+
+async function checkTable({ api, panel, switcher, proxy, capture, leave, back, page }: View) {
   await proxy.click();
-  const tab = page.getByRole('tabpanel', { name: '代理会话', exact: true });
-  await tab.locator('.ant-pagination-item-2').click();
-  await tab.locator('button[data-session-id="session-11"]').click();
+  const region = page.getByRole('region', { name: '代理会话管理' });
+  await expect(region.locator('button[data-session-id="session-0"]')).toBeVisible();
+  await expect(page.getByRole('button', { name: '导出日志' })).toHaveCount(0);
+  await expect(switcher.locator('.ant-segmented-item-selected')).toHaveText('代理日志');
+  await capture('proxy');
+  await region.locator('.ant-pagination-item-2').click();
+  await region.locator('button[data-session-id="session-11"]').click();
   const table = panel.getByRole('table');
   await expect(table).toHaveAttribute('aria-rowcount', String(historySize + 1));
   const viewport = table.locator('..');
@@ -119,12 +141,12 @@ async function checkTable({ api, panel, proxy, capture, leave, back, page }: Vie
   await page.keyboard.press('Escape');
   api.insert();
   await back();
-  await expect(proxy).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('radio', { name: '代理日志' })).toBeChecked();
   await expect(table).toHaveAttribute('aria-rowcount', String(historySize + 2));
   expect(await element!.evaluate(node => node.isConnected)).toBe(true);
   await expect(row).toBeInViewport();
   expect(Math.abs((await row.boundingBox())!.y - y)).toBeLessThan(1);
-  await expect(tab.locator('.ant-pagination-simple-pager input')).toHaveValue('2');
+  await expect(region.locator('.ant-pagination-simple-pager input')).toHaveValue('2');
   expect(api.reads.headers).toBe(0);
   await capture('restored');
 }
@@ -175,21 +197,21 @@ async function checkInspector({ api, panel, capture, leave, back, page }: View) 
 }
 
 async function checkErrorLogs({ page, api, capture, leave, back }: View) {
-  const errors = page.getByRole('tab', { name: '错误日志' });
+  const errors = page.getByText('错误日志', { exact: true });
   await errors.click();
-  const tab = page.getByRole('tabpanel', { name: '错误日志' });
-  await tab.locator('.ant-segmented').getByText('Codex CLI').click();
-  await expect(tab.locator('.ant-table-body .ant-tag').first()).toHaveText('Codex CLI');
-  await tab.locator('.ant-pagination-item-2').click();
-  await expect(tab.getByText('诊断记录 20', { exact: true })).toBeVisible();
+  const region = page.getByRole('region', { name: '错误日志' });
+  await region.locator('.ant-segmented').getByText('Codex CLI').click();
+  await expect(region.locator('.ant-table-body .ant-tag').first()).toHaveText('Codex CLI');
+  await region.locator('.ant-pagination-item-2').click();
+  await expect(region.getByText('诊断记录 20', { exact: true })).toBeVisible();
   await leave();
   const reads = api.reads.logs;
   await back();
   await expect.poll(() => api.reads.logs).toBeGreaterThan(reads);
-  await expect(errors).toHaveAttribute('aria-selected', 'true');
-  await expect(tab.locator('.ant-segmented-item-selected')).toHaveText('Codex CLI');
-  await expect(tab.locator('.ant-pagination-item-active')).toHaveText('2');
-  await expect(tab.getByText('诊断记录 20', { exact: true })).toBeVisible();
+  await expect(page.getByRole('radio', { name: '错误日志' })).toBeChecked();
+  await expect(region.locator('.ant-segmented-item-selected')).toHaveText('Codex CLI');
+  await expect(region.locator('.ant-pagination-item-active')).toHaveText('2');
+  await expect(region.getByText('诊断记录 20', { exact: true })).toBeVisible();
   await capture('error-logs');
 }
 
@@ -201,6 +223,7 @@ for (const host of ['local', 'remote', 'hosted-web'] as const) for (const dark o
     await page.setViewportSize(dark ? { width: 940, height: 820 } : { width: 1440, height: 900 });
     await preferences(page, dark ? 18 : 14, dark);
     const view = await setup(page, info, host, label);
+    await checkSwitcher(view);
     await checkTable(view);
     await checkInspector(view);
     await checkErrorLogs(view);
