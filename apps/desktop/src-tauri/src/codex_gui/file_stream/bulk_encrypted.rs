@@ -74,11 +74,7 @@ pub(crate) async fn codex_gui_file_bulk_sender_read(
 
 impl FileStreams {
     async fn sender_open(self: Arc<Self>, request: OpenSender) -> Result<()> {
-        let permit = self
-            .bulk_workers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| GuiError::FileBusy)?;
+        let permit = self.bulk_permit().await?;
         tauri::async_runtime::spawn_blocking(move || {
             let _permit = permit;
             let file = self.authorized_file(&request.id, &request.thread_id)?;
@@ -90,11 +86,7 @@ impl FileStreams {
     }
 
     pub(super) async fn sender_read(self: Arc<Self>, request: ReadBatch) -> Result<Vec<u8>> {
-        let permit = self
-            .bulk_workers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| GuiError::FileBusy)?;
+        let permit = self.bulk_permit().await?;
         tauri::async_runtime::spawn_blocking(move || {
             let _permit = permit;
             let file = self.authorized_file(&request.source.id, &request.source.thread_id)?;

@@ -1,5 +1,6 @@
 use easytier::common::config::{ConfigLoader, NetworkIdentity, PeerConfig, TomlConfig};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::{Error, Result};
@@ -21,6 +22,15 @@ pub struct Config {
 }
 
 impl Config {
+    /// Keep the same authorized pair and lease, but isolate the second pair of virtual
+    /// addresses and sockets from the first EasyTier network, even for a 128-byte session ID.
+    pub fn second_path(mut self) -> Result<Self> {
+        self.validate()?;
+        let digest = Sha256::digest(self.session_id.as_bytes());
+        self.session_id = format!("p2p2-{}", hex::encode(digest));
+        Ok(self)
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.session_id.is_empty()
             || self.session_id.len() > 128

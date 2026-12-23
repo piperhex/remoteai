@@ -13,15 +13,14 @@ type Operation = { kind: 'encrypt'; text: string; compress: boolean } | { kind: 
 interface Pending {
   operation: Operation; resolve: (value: string | null) => void; reject: (reason: unknown) => void;
 }
-interface PacketQueue { items: Pending[]; running?: Promise<void> }
+interface PacketQueue { items: Pending[]; running?: Promise<void>; peer?: string }
 
 /** Batch IPC without a timer; key derivation, nonce allocation, replay checks and AEAD stay in Rust. */
 class DesktopSessionCipher implements NativeSessionCipher {
   readonly native = true;
   readonly handle: Promise<string>;
-  // Native send batches wait for SCTP capacity. Relay probes and incoming packets must not wait
-  // behind those writes. The Rust session lock still serializes nonce allocation across both queues.
-  private readonly direct: PacketQueue = { items: [] };
+  // Each peer can wait for SCTP capacity independently. Rust still serializes nonce allocation.
+  private readonly direct = new Map<string, PacketQueue>();
   private readonly codec: PacketQueue = { items: [] };
   private closed = false;
   private pending = 0;
@@ -48,12 +47,20 @@ class DesktopSessionCipher implements NativeSessionCipher {
   private run(operation: Operation) {
     if (this.closed || this.pending >= MAX_PENDING) return Promise.reject(new Error('CHAT_PACKET_CODEC'));
     this.pending++;
-    const queue = operation.kind === 'send' ? this.direct : this.codec;
+    const queue = operation.kind === 'send' ? this.sendQueue(operation.target.peer) : this.codec;
     const result = new Promise<string | null>((resolve, reject) => {
       queue.items.push({ operation, resolve, reject });
     });
     this.schedule(queue);
     return result.finally(() => { this.pending--; });
+  }
+
+  private sendQueue(peer: string) {
+    const current = this.direct.get(peer);
+    if (current) return current;
+    const queue: PacketQueue = { items: [], peer };
+    this.direct.set(peer, queue);
+    return queue;
   }
 
   private schedule(queue: PacketQueue) {
@@ -63,6 +70,7 @@ class DesktopSessionCipher implements NativeSessionCipher {
     }).finally(() => {
       queue.running = undefined;
       if (queue.items.length) this.schedule(queue);
+      else if (queue.peer !== undefined) this.direct.delete(queue.peer);
     });
   }
 
@@ -100,10 +108,11 @@ class DesktopSessionCipher implements NativeSessionCipher {
   destroy() {
     if (this.closed) return;
     this.closed = true;
-    for (const queue of [this.direct, this.codec]) {
+    const queues = [this.codec, ...this.direct.values()];
+    for (const queue of queues) {
       queue.items.splice(0).forEach(item => item.reject(new Error('CHAT_PACKET_CODEC')));
     }
-    void Promise.all([this.direct.running, this.codec.running])
+    void Promise.all(queues.map(queue => queue.running))
       .then(() => this.handle).then(id => invoke('remote_chat_crypto_close', { id }))
       .catch(() => { /* A closed application or failed open has no reachable native session. */ });
   }

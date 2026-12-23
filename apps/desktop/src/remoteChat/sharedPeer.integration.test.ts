@@ -25,16 +25,18 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 /** Only the network is simulated. Both endpoints run the real transport, key exchange and stream ciphers. */
 function mesh() {
   let online = true;
-  const text = new Map<boolean, (frame: string) => void>();
-  const bytes = new Map<boolean, (frame: Uint8Array) => void>();
-  const direct = vi.fn((host: boolean, frame: Uint8Array) => {
-    if (online) queueMicrotask(() => bytes.get(!host)?.(frame));
+  const text = new Map<string, (frame: string) => void>();
+  const bytes = new Map<string, (frame: Uint8Array) => void>();
+  const blocked = new Set<boolean>();
+  const direct = vi.fn((target: string, frame: Uint8Array) => {
+    if (online) queueMicrotask(() => bytes.get(target)?.(frame));
   });
   const connections = new Set<() => void>();
-  const open = vi.fn(({ desktop, bulkChannel }: NativePathOptions): NativeChannel => {
+  const open = vi.fn(({ desktop, bulkChannel, secondary = false }: NativePathOptions): NativeChannel => {
+    const me = `${desktop}:${secondary}`, target = `${!desktop}:${secondary}`;
     const binary: BinaryChannel = { readyState: 'open', bufferedAmount: 0,
-      send: frame => direct(desktop, frame), onMessage: receive => { bytes.set(desktop, receive); },
-      onLow: () => () => {}, onClose() {}, close: () => { bytes.delete(desktop); } };
+      send: frame => direct(target, frame), onMessage: receive => { bytes.set(me, receive); },
+      onLow: () => () => {}, onClose() {}, close: () => { bytes.delete(me); } };
     bulkChannel?.(binary, 'native');
     let readyState = 'open';
     const listeners = new Set<() => void>();
@@ -42,15 +44,16 @@ function mesh() {
       if (readyState === 'closed') return;
       readyState = 'closed';
       connections.delete(close);
-      text.delete(desktop);
+      text.delete(me);
       listeners.forEach(callback => callback());
     };
     connections.add(close);
     return { get readyState() { return readyState; }, bufferedAmount: 0, close, renew() {},
-      onOpen() {}, onClose: callback => listeners.add(callback), onMessage: receive => { text.set(desktop, receive); },
-      send: frame => { if (online) queueMicrotask(() => text.get(!desktop)?.(frame)); } };
+      onOpen() {}, onClose: callback => listeners.add(callback), onMessage: receive => { text.set(me, receive); },
+      send: frame => { if (online && !blocked.has(secondary)) queueMicrotask(() => text.get(target)?.(frame)); } };
   });
-  return { open, direct, online: (value: boolean) => { online = value; },
+  return { open, direct, block: (secondary: boolean) => blocked.add(secondary), unblock: () => blocked.clear(),
+    online: (value: boolean) => { online = value; },
     disconnect: () => { online = false; connections.forEach(close => close()); } };
 }
 
@@ -86,7 +89,7 @@ class Computer {
   }
 }
 
-function fixture(directPaths?: DirectPaths) {
+function fixture(directPaths?: DirectPaths, parallelP2p = true) {
   const network = mesh(), host = new Computer();
   const bulkFailure = vi.fn();
   const nativeTraversal = { secret: 'ab'.repeat(32), servers: [], stunServers: [], expiresAt: 500_000 };
@@ -100,7 +103,7 @@ function fixture(directPaths?: DirectPaths) {
   const pair = (publicKey: string) => {
     const keys = keyPair(randomBytes);
     host.link = new ChatLink({ ...common, sessionId, desktop: true, publicKey, secret: keys.secret, directPaths,
-      transportVersion: 2, startOnRelay: true, nativeTraversal, mode: vi.fn(), error,
+      transportVersion: 2, parallelP2p, startOnRelay: true, nativeTraversal, mode: vi.fn(), error,
       message: host.receive, relayBuffered: () => 0,
       signal: receive, bulkRelay: { available: () => true,
         send: async bytes => { socket.onbulk?.(sessionId, bytes); } } });
@@ -157,6 +160,7 @@ it('keeps EasyTier and relay history across a loss of direct connectivity withou
     expect(rows.filter(row => row.path === 'direct')).toMatchObject([
       { kind: 'interrupted', transport: 'mesh', addresses: [] },
       { kind: 'switched', transport: 'mesh', addresses: [] },
+      { kind: 'connecting', transport: 'mesh', addresses: [] },
       { kind: 'available', transport: 'mesh', addresses: [] },
       { kind: 'connecting', transport: 'mesh', addresses: [] },
     ]);
@@ -165,8 +169,8 @@ it('keeps EasyTier and relay history across a loss of direct connectivity withou
   } finally { f.close(); }
 });
 
-it.each(['close', 'timeout'])('logs the active route when EasyTier yields to WebRTC after %s', async reason => {
-  const f = fixture(), rtc = mesh();
+it.each(['close', 'timeout'])('logs the legacy EasyTier to WebRTC switch after %s', async reason => {
+  const f = fixture(undefined, false), rtc = mesh();
   rtc.online(false);
   for (const desktop of [true, false]) {
     f.createPeer.mockImplementationOnce(options => {
@@ -198,6 +202,37 @@ it.each(['close', 'timeout'])('logs the active route when EasyTier yields to Web
   } finally { f.close(); }
 });
 
+it.each([false, true])('keeps a healthy mesh while only the failed lane races again, secondary=%s',
+  async secondary => {
+    const f = fixture();
+    try {
+      f.chat.start();
+      await advance(6_000);
+      const paths = () => f.chat.attempts?.directPaths?.();
+      expect(paths()).toMatchObject([{ id: 1, state: 'connected', transport: 'mesh' },
+        { id: 2, state: 'connected', transport: 'mesh' }]);
+      expect(f.network.open.mock.calls.map(([options]) => options.secondary)).toEqual([false, false, true, true]);
+      expect(f.createPeer).toHaveBeenCalledTimes(2);
+      f.network.block(secondary);
+      await advance(4_000);
+      const lost = secondary ? 1 : 0;
+      expect(paths()?.[lost].state).toBe('retry');
+      expect(paths()?.[1 - lost].state).toBe('connected');
+      expect(f.mode).toHaveBeenLastCalledWith('direct');
+      expect(f.chat.downloadsBulk.path()).toBe('direct');
+      expect(f.createPeer).toHaveBeenCalledTimes(4);
+      const reply = f.chat.request('request', { operation: 'list' });
+      await advance();
+      await expect(reply).resolves.toEqual({ data: [], nextCursor: null });
+      f.network.unblock();
+      await advance(4_000);
+      expect(paths()?.map(path => path.state)).toEqual(['connected', 'connected']);
+      expect(f.createPeer).toHaveBeenCalledTimes(4);
+      expect(f.createSocket).toHaveBeenCalledOnce();
+      expect(f.error).not.toHaveBeenCalled();
+    } finally { f.close(); }
+  });
+
 it('initializes chat and mapping together on relay before the first tick, then upgrades without resync', async () => {
   const f = fixture();
   const controller = new ChatController(f.connect);
@@ -215,7 +250,7 @@ it('initializes chat and mapping together on relay before the first tick, then u
     expect(f.host.requests.filter(request => (request.body as { operation: string }).operation === 'list'))
       .toHaveLength(1);
     expect(f.createSocket).toHaveBeenCalledOnce();
-    expect(f.network.open).toHaveBeenCalledTimes(2);
+    expect(f.network.open).toHaveBeenCalledTimes(4);
   } finally { controller.stop(); f.close(); }
 });
 
@@ -240,13 +275,13 @@ it('publishes the existing direct mapping route to chat state after synchronizat
     expect(f.host.requests.filter(request => (request.body as { operation: string }).operation === 'list'))
       .toHaveLength(1);
     expect(f.createSocket).toHaveBeenCalledOnce();
-    expect(f.network.open).toHaveBeenCalledTimes(2);
+    expect(f.network.open).toHaveBeenCalledTimes(4);
     f.mapping.stop();
     expect(controller.snapshot()).toMatchObject({ mode: 'direct', ready: true });
   } finally { controller.stop(); f.close(); }
 });
 
-it('multiplexes encrypted chat and mapped bytes over one mesh, falls back together and resumes on the same stream',
+it('shares two mesh connections for encrypted chat and port mapping and resumes the stream after fallback',
   async () => {
     const f = fixture();
     try {
@@ -282,8 +317,8 @@ it('multiplexes encrypted chat and mapped bytes over one mesh, falls back togeth
       const returned = remote.write(Uint8Array.of(8)); await advance(); await returned;
       expect((await stream.read()).data).toEqual(Uint8Array.of(8));
       expect(f.createSocket).toHaveBeenCalledOnce();
-      expect(f.network.open).toHaveBeenCalledTimes(2); // One engine on each endpoint.
-      expect(f.createPeer).toHaveBeenCalledTimes(2); // No additional file ICE pair.
+      expect(f.network.open).toHaveBeenCalledTimes(4); // Two engines on each endpoint.
+      expect(f.createPeer).toHaveBeenCalledTimes(6); // Initial race, then two failed lanes race again.
       expect(f.error).not.toHaveBeenCalled();
     } finally { f.close(); }
   });

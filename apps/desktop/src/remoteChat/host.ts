@@ -3,6 +3,7 @@ import type { GuiEvent } from '../../../../shared/conversation/types';
 import { CHAT_POLICY_MESSAGE, setChatPolicy } from '../../../../shared/remote-chat/policy';
 import { createDesktopKeyPair, desktopSessionCrypto } from './sessionCipher';
 import { ChatLink } from '../../../../shared/remote-chat/link';
+import { ConnectionAttempts } from '../../../../shared/remote-chat/connectionAttempts';
 import { createDesktopPeer } from './peer';
 import { loadDesktopPaths } from './p2pSettings';
 import { createDesktopNativePath } from './nativePath';
@@ -246,7 +247,9 @@ export class ChatHost {
         send: bytes => this.transport.sendBulk(sessionId, [bytes]),
         sendBatch: records => this.transport.sendBulk(sessionId, records) },
     });
+    const attempts = new ConnectionAttempts();
     const link = new ChatLink({
+      attempts,
       ...desktopSessionCrypto,
       startOnRelay: true,
       binaryBulk: true,
@@ -293,7 +296,7 @@ export class ChatHost {
     }
     this.operations.desktop.diagnose(sessionId, link.reportDiagnostic);
     this.operations.desktop.nativeMedia(sessionId, id => link.openNativeMedia(id));
-    connectionDetails.open(sessionId, message.clientInfo);
+    connectionDetails.open(sessionId, message.clientInfo, attempts);
     if (this.quota.blocked) link.setRelayQuotaBlocked(true);
     this.send({ type: 'signal', sessionId, payload: { kind: 'key', key: keys.publicKey } });
     // The viewer must receive the signed key before the first encrypted relay probe.

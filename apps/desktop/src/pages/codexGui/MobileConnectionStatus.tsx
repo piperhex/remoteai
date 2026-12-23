@@ -2,9 +2,32 @@ import { guiLocale, uiText } from "../../../../../shared/localization/uiText";
 import { useState, useSyncExternalStore } from "react";
 import { Popover } from "antd";
 import { mobileConnection } from "../../remoteChat/mobileConnection";
-import { connectionDetails } from "../../remoteChat/connectionDetails";
+import { connectionDetails, type ConnectedDevice } from "../../remoteChat/connectionDetails";
 import { formatRelayBytes } from "../../../../../shared/remote-chat/relayUsage";
+import type { AttemptSource } from "../../../../../shared/remote-chat/connectionAttempts";
+import { useDirectCount, useDirectPaths } from "../../../../../shared/remote-chat/useConnectionAttempts";
 import styles from "./MobileConnectionStatus.module.less";
+
+function DeviceMode({ device }: { device: ConnectedDevice }) {
+  const count = useDirectCount(device.attempts);
+  const key = device.mode === 'direct' ? 'client.conversation.p2pDirect'
+    : device.mode === 'relay' ? 'client.conversation.relay' : 'client.conversation.connecting';
+  return <span className={styles.mode} data-mode={device.mode}>
+    {uiText(key)}{count && (device.mode === 'direct' ? ` ${count}` : ` · P2P ${count}`)}
+  </span>;
+}
+
+function DevicePaths({ source }: { source?: AttemptSource }) {
+  const paths = useDirectPaths(uiText, source);
+  if (!paths.length) return null;
+  return <div className={styles.paths}>{paths.map(path =>
+    <div key={path.id} className={styles.path} data-state={path.state}>
+      <strong>{path.label}</strong>
+      {path.name && <span className={styles.transport}>{path.name}</span>}
+      <span className={styles.pathStatus}>{path.status}</span>
+      {path.latency && <span className={styles.latency}>{path.latency}</span>}
+    </div>)}</div>;
+}
 
 export function MobileConnectionStatus() {
   const [open, setOpen] = useState(false);
@@ -16,12 +39,11 @@ export function MobileConnectionStatus() {
     {!active.length && <p className={styles.muted}>{uiText("client.conversation.noDevicesAreConnectedToThisComputer")}</p>}
     <div className={styles.devices}>{active.map((device) => <section key={device.id} className={styles.device}>
       <div className={styles.heading}><strong>{device.name}</strong>
-        <span className={styles.mode} data-mode={device.mode}>
-          {device.mode === 'direct' ? uiText("client.conversation.p2pDirect") : device.mode === 'relay' ? uiText("client.conversation.relay") : uiText("client.conversation.connecting")}
-        </span>
+        <DeviceMode device={device} />
       </div>
       <div className={styles.muted}>{device.platform || uiText("client.app.devices")} · {device.id.slice(0, 8)} ·
         {' '}{new Date(device.connectedAt).toLocaleTimeString(guiLocale(), { hour: '2-digit', minute: '2-digit' })}  {uiText("client.conversation.connection")}</div>
+      <DevicePaths source={device.attempts} />
       <div>{uiText("client.conversation.relayedThisSession")}{device.uploadBytes === undefined || device.downloadBytes === undefined ? uiText("client.conversation.waitingForUsageData")
         : formatRelayBytes(device.uploadBytes + device.downloadBytes)}</div>
       {device.uploadBytes !== undefined && device.downloadBytes !== undefined && <div className={styles.muted}>

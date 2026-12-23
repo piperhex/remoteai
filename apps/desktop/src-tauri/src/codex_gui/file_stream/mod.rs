@@ -99,6 +99,7 @@ pub(crate) struct FileStreams {
     kind: StreamKind,
     sessions: Mutex<HashMap<String, Session>>,
     bulk_workers: Arc<tokio::sync::Semaphore>,
+    bulk_waiters: tokio::sync::Semaphore,
 }
 
 impl Default for FileStreams {
@@ -108,6 +109,7 @@ impl Default for FileStreams {
             kind: StreamKind::Video,
             sessions: Mutex::default(),
             bulk_workers: Arc::new(tokio::sync::Semaphore::new(2)),
+            bulk_waiters: tokio::sync::Semaphore::new(2),
         }
     }
 }

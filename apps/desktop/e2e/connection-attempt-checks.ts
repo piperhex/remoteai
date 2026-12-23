@@ -14,10 +14,16 @@ export async function checkComposer(input: Locator, info: TestInfo, name: string
 
 export async function checkConnectionAttempts(page: Page, info: TestInfo) {
   const status = page.locator('.gui-remote-workspace:visible .chat-connection-status');
-  await expect(status).toContainText('P2P', { timeout: 30_000 });
+  await expect(status).toContainText('P2P 2/2', { timeout: 30_000 });
+  await page.screenshot({ path: info.outputPath('dual-header.png'), caret: 'initial' });
   await status.click();
   const sheet = page.locator('.connection-health-sheet');
   const entry = sheet.getByRole('button', { name: 'Relay 和 P2P 尝试日志' });
+  await expect(sheet).toBeVisible();
+  await expect(sheet).not.toHaveClass(/ant-zoom/);
+  await expect(sheet).toHaveCSS('opacity', '1');
+  await expect(sheet.locator('.connection-health-path-title').last()).toBeInViewport({ ratio: 1 });
+  await page.screenshot({ path: info.outputPath('overview.png'), animations: 'disabled', caret: 'initial' });
   await expect(entry).toBeVisible();
   await entry.scrollIntoViewIfNeeded();
   const capture = (name: string) => page.screenshot({
@@ -25,9 +31,13 @@ export async function checkConnectionAttempts(page: Page, info: TestInfo) {
   });
   await expect(entry).toHaveCSS('caret-color', transparent);
   const transport = sheet.locator('.connection-health-direct h3 .connection-health-transport');
-  await expect(transport).toHaveText('WebRTC');
+  await expect(transport).toHaveText('2/2');
+  const paths = sheet.locator('.connection-health-path');
+  await expect(paths.locator('.connection-health-transport')).toHaveText(['WebRTC', 'WebRTC']);
+  await expect(paths.locator('.connection-health-path-rtt')).toHaveText([/^\d+ ms$/, /^\d+ ms$/]);
+  await expect(paths.locator('dd')).toHaveCount(4);
   await expect(transport).toHaveCSS('caret-color', transparent);
-  await transport.scrollIntoViewIfNeeded();
+  await sheet.locator('.connection-health-direct').evaluate(node => node.scrollIntoView({ block: 'center' }));
   await capture('health');
   await entry.click();
   const log = sheet.getByRole('region', { name: '连接尝试日志' });

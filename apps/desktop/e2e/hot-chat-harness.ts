@@ -48,6 +48,7 @@ function createPeer(options: PeerOptions) {
       else options.signal(signal);
     },
     channel: (channel) => options.channel({
+    directTransport: channel.directTransport,
     get readyState() { return channel.readyState; },
     get bufferedAmount() { return channel.bufferedAmount; },
     send: (data) => { if (!dropDirect) channel.send(data); }, close: () => channel.close(),

@@ -6,6 +6,32 @@ import { signalPublicEndpoints } from '../../../../shared/remote-chat/publicEndp
 const remote = { host: '2001:db8::8', port: 42123, protocol: 'udp' } as const;
 const local = { host: '192.168.1.7', port: 32123, protocol: 'udp' } as const;
 
+it('coalesces dual latency samples but publishes reconnects and endpoint changes immediately', () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(10_000);
+  const log = new ConnectionAttempts();
+  const first = { id: 1, state: 'connected', transport: 'rtc', rttMs: 10, endpoints: { local } } as const;
+  const second = { id: 2, state: 'connected', transport: 'mesh', rttMs: 20 } as const;
+  const listener = vi.fn();
+  const stop = log.subscribe(listener);
+  try {
+    log.setDirectPaths([first, second]);
+    const previous = log.directPaths();
+    now.mockReturnValue(11_000);
+    log.setDirectPaths([first, { ...second, rttMs: 19 }]);
+    expect(log.directPaths()).toBe(previous);
+    now.mockReturnValue(13_000);
+    log.setDirectPaths([first, { ...second, rttMs: 15 }]);
+    expect(log.directPaths()[1].rttMs).toBe(15);
+    log.setDirectPaths([first, { ...second, endpoints: { remote } }]);
+    expect(log.directPaths()[1].endpoints?.remote).toEqual(remote);
+    log.setDirectPaths([first, { id: 2, state: 'retry', transport: 'mesh' }]);
+    expect(log.directPaths()[1].endpoints).toBeUndefined();
+    log.setDirectPaths([]);
+    expect(listener).toHaveBeenCalledTimes(5);
+    expect(log.snapshot()).toEqual([]);
+  } finally { stop(); now.mockRestore(); }
+});
+
 it('retains only the socket origin with an explicit port and never records arbitrary failure text', () => {
   const log = new ConnectionAttempts();
   log.openRelay('wss://user:secret@relay.example.test/private/path?token=abc#key');

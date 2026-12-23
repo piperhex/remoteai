@@ -15,6 +15,26 @@ fn config(desktop: bool) -> Config {
     }
 }
 
+#[test]
+fn second_path_keeps_the_grant_and_uses_a_distinct_matching_network() {
+    let mut original = config(true);
+    original.session_id = "x".repeat(128);
+    let mut viewer = original.clone();
+    viewer.desktop = false;
+    let second = original.clone().second_path().unwrap();
+    assert_eq!(viewer.second_path().unwrap().session_id, second.session_id);
+    assert_ne!(original.session_id, second.session_id);
+    assert_ne!(
+        config(true).second_path().unwrap().session_id,
+        second.session_id
+    );
+    assert_eq!(original.expires_at, second.expires_at);
+    assert_eq!(original.secret, second.secret);
+    assert!(second.core().is_ok());
+    original.session_id = "../invalid".into();
+    assert!(original.second_path().is_err());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn native_transport_opens_one_listener_per_available_family_and_protocol() {
     let core = config(true).core().unwrap();
@@ -288,6 +308,40 @@ async fn userspace_native_engines_exchange_bidirectional_data_without_tun() {
     client.stop().await;
     host.stop().await;
     assert!(result.is_ok(), "native userspace round trip timed out");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn two_native_paths_exchange_data_and_survive_a_single_shutdown() {
+    let secondary = config(true).second_path().unwrap().session_id;
+    let connection = |desktop, session| engine(local_core(desktop, session));
+    let primary = (
+        connection(true, "test-session"),
+        connection(false, "test-session"),
+    );
+    let backup = (connection(true, &secondary), connection(false, &secondary));
+    for (host, client) in [&primary, &backup] {
+        host.start().await.unwrap();
+        client.start().await.unwrap();
+        client.add_connector(endpoint(host)).unwrap();
+    }
+    let result = tokio::time::timeout(Duration::from_secs(25), async {
+        for (_, client) in [&primary, &backup] {
+            while !route::status(client, "csw-host").await.direct {
+                tokio::time::sleep(Duration::from_millis(25)).await;
+            }
+        }
+        tokio::join!(
+            round_trip(&primary.0, &primary.1),
+            round_trip(&backup.0, &backup.1)
+        );
+        primary.1.stop().await;
+        primary.0.stop().await;
+        round_trip(&backup.0, &backup.1).await;
+    })
+    .await;
+    backup.1.stop().await;
+    backup.0.stop().await;
+    assert!(result.is_ok(), "dual EasyTier round trip timed out");
 }
 
 pub(crate) fn local_core(desktop: bool, session: &str) -> TomlConfig {

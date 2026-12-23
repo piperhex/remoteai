@@ -122,6 +122,40 @@ it.each(['complete', 'cancel'] as const)('finishes a native block before startin
   expect(batches).toEqual(action === 'cancel' ? [0] : [0, 0, 0, 0, 0, 1, 1, 1, 1, 1]);
 });
 
+it('drains the next credited block on a second native SCTP channel while the first is congested', async () => {
+  const test = fixture();
+  test.transport.share();
+  for (const peer of ['first', 'second']) test.transport.attach({ readyState: 'open', bufferedAmount: 0,
+    nativeRtcHandle: { peer, channel: 'file' }, send: vi.fn(), close() {}, onMessage() {},
+    onLow: () => () => undefined, onClose() {} }, 'rtc', peer === 'second');
+  test.transport.setDirectPaths('rtc', 'rtc');
+  const { blockBytes, recordBytes, sendBatchRecords } = BULK_LIMITS;
+  mocks.request.mockResolvedValue({ ...test.manifest, blockCount: 2, size: 2 * blockBytes });
+  const payload = recordBytes - BULK_HEADER_BYTES - BULK_TAG_BYTES;
+  let resume!: () => void;
+  const blocked = new Promise<void>(resolve => { resume = resolve; });
+  const batches: string[] = [];
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command !== 'codex_gui_file_bulk_sender_send') return;
+    const { target, batch } = args.request;
+    batches.push(target.peer);
+    if (target.peer === 'first') await blocked;
+    const usefulBytes = Math.min(blockBytes - batch.offset, payload * sendBatchRecords);
+    return { usefulBytes, wireBytes: usefulBytes + Math.ceil(usefulBytes / payload) * (recordBytes - payload) };
+  });
+  try {
+    const opened = await test.control({ ...test.open, capability: bulkCapability('synced-file') });
+    expect(opened.error).toBeUndefined();
+    for (const block of [0, 1]) await test.control({ action: 'request', transferId: test.transferId, epoch: test.epoch,
+      manifestId: test.manifest.manifestId, requestId: crypto.randomUUID(), requestNumber: block + 1,
+      block, granted: (block + 1) * blockBytes });
+    await vi.waitFor(() => expect(batches).toEqual(['first', ...Array(5).fill('second')]));
+  } finally { resume(); }
+  await vi.waitFor(() => expect(bulkScheduler.usage.memoryBytes).toBe(0));
+  expect(batches).toHaveLength(10);
+  expect(test.link.send).not.toHaveBeenCalled();
+});
+
 it('fences a retired Rust RTC sender even when the shared mesh remains available', async () => {
   const test = fixture('native');
   test.transport.share();

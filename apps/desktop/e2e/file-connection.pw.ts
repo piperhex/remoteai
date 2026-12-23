@@ -39,7 +39,9 @@ for (const scenario of ['shared', 'legacy-host', 'legacy-viewer', 'relay'] as co
       if (scenario === 'shared') expect(result.chatBeforeFinish).toBeGreaterThan(0);
       expect(records).toBe(direct ? 0 : 256);
       if (direct) {
-        expect(result.peers).toBe(legacy ? 2 : 1);
+        // The shared case replaces only the failed peer after proving the survivor can finish on its own.
+        expect(result.peers).toBe(legacy ? 2 : 3);
+        if (!legacy) expect(result.records.every(count => count > 0)).toBe(true);
         expect(result.mode).toBe('direct');
         expect(result.chat).toBeGreaterThanOrEqual(blocks * 4 + 1);
       }

@@ -43,16 +43,29 @@ pub(crate) struct BlockRead {
 }
 
 impl FileStreams {
+    // Two files may each submit two batches over independent sockets. Queue at most
+    // two requests asynchronously while keeping the blocking worker limit unchanged.
+    pub(super) async fn bulk_permit(&self) -> Result<tokio::sync::OwnedSemaphorePermit> {
+        if let Ok(permit) = self.bulk_workers.clone().try_acquire_owned() {
+            return Ok(permit);
+        }
+        let _waiting = self
+            .bulk_waiters
+            .try_acquire()
+            .map_err(|_| GuiError::FileBusy)?;
+        self.bulk_workers
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| GuiError::FileBusy)
+    }
+
     pub(in super::super) async fn manifest(
         self: Arc<Self>,
         request: ManifestRead,
     ) -> Result<GuiResponse> {
         // An independent, bounded budget prevents prescans from occupying every blocking worker.
-        let permit = self
-            .bulk_workers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| GuiError::FileBusy)?;
+        let permit = self.bulk_permit().await?;
         tauri::async_runtime::spawn_blocking(move || {
             let _permit = permit;
             let file = self.authorized_file(&request.id, &request.thread_id)?;
@@ -76,11 +89,7 @@ impl FileStreams {
         self: Arc<Self>,
         request: BlockRead,
     ) -> Result<Vec<u8>> {
-        let permit = self
-            .bulk_workers
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| GuiError::FileBusy)?;
+        let permit = self.bulk_permit().await?;
         tauri::async_runtime::spawn_blocking(move || {
             let _permit = permit;
             let file = self.authorized_file(&request.id, &request.thread_id)?;

@@ -84,6 +84,8 @@ async fn media(app: &AppHandle, request: MediaRequest) -> Result<serde_json::Val
 pub(crate) struct OpenRequest {
     session_id: String,
     #[serde(default)]
+    secondary: bool,
+    #[serde(default)]
     bulk: bool,
 }
 
@@ -148,12 +150,18 @@ async fn open(
     } else {
         Default::default()
     };
+    // Always authorize and renew against the original session, never a renderer-provided network.
+    let config = if request.secondary {
+        grant.config.second_path().map_err(|_| UNAVAILABLE)?
+    } else {
+        grant.config
+    };
     let state = app.state::<State>();
     let mut connections = state.0.lock().await;
     if connections.len() >= MAX_CONNECTIONS {
         return Err(UNAVAILABLE.into());
     }
-    let connection = Connection::start_with_candidates(grant.config, request.bulk, candidates)
+    let connection = Connection::start_with_candidates(config, request.bulk, candidates)
         .map_err(|_| UNAVAILABLE)?;
     let id = uuid::Uuid::new_v4().to_string();
     connections.insert(

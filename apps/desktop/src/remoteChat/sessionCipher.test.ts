@@ -73,6 +73,31 @@ it('keeps relay heartbeats and decryption live while a native direct write is bl
   expect(direct).toEqual(['first', 'second']);
 });
 
+it('submits a second peer while the first is waiting for SCTP capacity', async () => {
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const traffic: string[] = [];
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command === 'remote_chat_crypto_open') return 'native';
+    if (command !== 'remote_chat_crypto_batch') return;
+    const peer = args.operations[0].target.peer;
+    traffic.push(peer);
+    if (peer === 'first') await blocked;
+    return [null];
+  });
+  const cipher = create();
+  const target = { peer: 'first', channel: 'channel', envelopes: 1 };
+  const pending = cipher.sendDirect!(target, 'one');
+  try {
+    await vi.waitFor(() => expect(traffic).toEqual(['first']));
+    const done = vi.fn();
+    const second = cipher.sendDirect!({ ...target, peer: 'second' }, 'two').then(done);
+    await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+    await second;
+    expect(traffic).toEqual(['first', 'second']);
+  } finally { release(); await pending; cipher.destroy(); }
+});
+
 it('coalesces packets arriving across microtasks while an IPC batch is in flight', async () => {
   let complete!: (result: string[]) => void;
   mocks.invoke.mockImplementation(async (command: string, args: { operations?: unknown[] }) => {
