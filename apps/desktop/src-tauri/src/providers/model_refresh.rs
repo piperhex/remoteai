@@ -366,6 +366,8 @@ pub(crate) struct ProviderInput {
     #[serde(default)]
     pub(crate) image_input_models_configured: Option<bool>,
     #[serde(default)]
+    pub(crate) image_upload_enabled: Option<bool>,
+    #[serde(default)]
     pub(crate) context_window: Option<u64>,
     #[serde(default)]
     pub(crate) model_selection_controlled_by_codex: bool,

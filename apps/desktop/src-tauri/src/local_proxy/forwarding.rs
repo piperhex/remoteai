@@ -219,27 +219,34 @@ fn forward_provider(
         "responsesLite": responses_lite::enabled(headers)
     }));
     let request_method = reqwest_method(method)?;
-    let request = client.request(request_method, &upstream_url);
-    let request = if provider.api_key.trim().is_empty() {
-        request
-    } else {
-        request.bearer_auth(provider.api_key.trim())
+    let build = || {
+        let request = client.request(request_method.clone(), &upstream_url);
+        let request = if provider.api_key.trim().is_empty() {
+            request
+        } else {
+            request.bearer_auth(provider.api_key.trim())
+        };
+        provider_request_options::headers(apply_forward_headers(request, headers, true), provider)
     };
-    let request = provider_request_options::headers(apply_forward_headers(request, headers, true), provider);
-    let websocket = if responses_ws::active() && *method == Method::Post
-        && is_response_create_endpoint(request_path(url))
-    {
+    let creates_response = *method == Method::Post && is_response_create_endpoint(request_path(url));
+    let websocket = if responses_ws::active() && creates_response {
         let value = serde_json::from_slice(&body).map_err(|error|
             request_error::RequestError::json(request_error::Stage::Request, &error).wire())?;
-        responses_ws::forward(responses_ws::Target::Provider(&provider.id), &request, &value, None)
+        responses_ws::forward(responses_ws::Target::Provider(&provider.id), &build(), &value, None)
     } else {
         None
     };
     let mut payload = match websocket {
         Some(payload) => payload,
-        None => stream_response(send_upstream_request(
-            request.body(body.clone()), "Provider proxy request failed", None,
-        )?)?,
+        None => {
+            let wire_body = if creates_response {
+                image_upload::Body::Responses(&body)
+            } else {
+                image_upload::Body::Other(&body)
+            };
+            let target = image_upload::ProviderRequest { provider, headers, url: &upstream_url };
+            stream_response(target.send(wire_body, build, "Provider proxy request failed")?)?
+        }
     };
     payload.token_usage_service_tier = forwarded_request_service_tier(&body, headers);
     if *method == Method::Get && matches!(request_path(&upstream_endpoint), "/models" | "/v1/models") {

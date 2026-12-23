@@ -232,6 +232,10 @@ pub(super) fn response_error(action: &str, response: impl Into<CloudResponse>) -
     let response = response.into();
     let status = response.status();
     let detail = response.text().unwrap_or_default();
+    format_response_error(action, status, &detail)
+}
+
+pub(super) fn format_response_error(action: &str, status: StatusCode, detail: &str) -> String {
     if detail.trim().is_empty() {
         format!("{action} failed with HTTP {status}")
     } else {

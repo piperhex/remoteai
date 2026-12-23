@@ -210,6 +210,7 @@
             model_api_formats: ModelApiFormats::new(),
             image_input_models: vec!["missing-model".to_string()],
             image_input_models_configured: true,
+            image_upload_enabled: None,
             context_window: None,
             model_selection_controlled_by_codex: false,
             fast_mode_enabled: false,

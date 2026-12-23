@@ -86,6 +86,33 @@ pub(super) fn apply_remote_provider<R: Runtime>(
         local_versions.image_input_models = remote_versions.image_input_models.clone();
         changed = true;
     }
+    // Permission is tied to the winning service address. Never apply a stale device's grant to a
+    // different service, or inherit an old grant when a legacy client changes the address.
+    if provider.base_url == merged.base_url
+        && provider.image_upload_enabled.is_some()
+        && (!local_exists
+            || merged.image_upload_enabled.is_none()
+            || remote_field_is_newer(
+                &local_versions.image_upload_enabled,
+                &remote_versions.image_upload_enabled,
+            ))
+    {
+        merged.image_upload_enabled = remote_profile.image_upload_enabled;
+        local_versions.image_upload_enabled = remote_versions.image_upload_enabled.clone();
+        changed = true;
+    } else if merged.image_upload_enabled == Some(true)
+        && local_profile
+            .as_ref()
+            .is_some_and(|old| old.base_url != merged.base_url)
+    {
+        merged.image_upload_enabled = Some(false);
+        if remote_field_is_newer(
+            &local_versions.image_upload_enabled,
+            &local_versions.base_url,
+        ) {
+            local_versions.image_upload_enabled = local_versions.base_url.clone();
+        }
+    }
     merge_field!(context_window);
     merge_field!(model_selection_controlled_by_codex);
     merge_field!(api_format);
@@ -151,6 +178,7 @@ pub(super) fn normalize_provider_field_modified_at(
         &mut values.model_context_windows,
         &mut values.model_api_formats,
         &mut values.image_input_models,
+        &mut values.image_upload_enabled,
         &mut values.context_window,
         &mut values.model_selection_controlled_by_codex,
         &mut values.fast_mode_enabled,
@@ -186,6 +214,7 @@ pub(super) fn latest_provider_field_modified_at(values: &ProviderFieldModifiedAt
         &values.model_context_windows,
         &values.model_api_formats,
         &values.image_input_models,
+        &values.image_upload_enabled,
         &values.context_window,
         &values.model_selection_controlled_by_codex,
         &values.fast_mode_enabled,
@@ -211,8 +240,11 @@ pub(super) fn latest_provider_field_modified_at(values: &ProviderFieldModifiedAt
 pub(super) fn provider_payload_from_profile(
     provider: ProviderProfile,
     last_modified_at: String,
-    field_modified_at: ProviderFieldModifiedAt,
+    mut field_modified_at: ProviderFieldModifiedAt,
 ) -> ProviderSyncPayload {
+    if provider.image_upload_enabled.is_none() {
+        field_modified_at.image_upload_enabled.clear();
+    }
     ProviderSyncPayload {
         id: provider.id,
         kind: provider.kind,
@@ -226,6 +258,7 @@ pub(super) fn provider_payload_from_profile(
         model_context_windows: provider.model_context_windows,
         model_api_formats: provider.model_api_formats,
         image_input_models: provider.image_input_models,
+        image_upload_enabled: provider.image_upload_enabled,
         context_window: provider.context_window,
         model_selection_controlled_by_codex: provider.model_selection_controlled_by_codex,
         fast_mode_enabled: provider.fast_mode_enabled,
@@ -260,6 +293,7 @@ pub(super) fn provider_payload_to_profile(provider: &ProviderSyncPayload) -> Pro
         model_context_windows: provider.model_context_windows.clone(),
         model_api_formats: provider.model_api_formats.clone(),
         image_input_models: provider.image_input_models.clone(),
+        image_upload_enabled: provider.image_upload_enabled,
         image_input_models_configured: !provider.image_input_models.is_empty(),
         context_window: provider.context_window,
         model_selection_controlled_by_codex: provider.model_selection_controlled_by_codex,

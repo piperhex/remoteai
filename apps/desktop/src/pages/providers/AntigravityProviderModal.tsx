@@ -11,6 +11,7 @@ import {
 } from "../../utils/antigravityProvider";
 import { modelOptions, normalizeModels } from "./providerUtils";
 import { ProviderFastModeSupportControl } from "./ProviderFormFields";
+import { ProviderImageUpload, useProviderImageUpload } from "./ProviderImageUpload";
 import type { ProviderModalProps } from "./ProviderModal";
 
 const ANTIGRAVITY_REASONING_EFFORTS: ReasoningEffort[] = ["low", "medium", "high", "xhigh"];
@@ -53,6 +54,7 @@ export function AntigravityProviderModal({ provider, saving, onClose, onSave, t 
   const [modelsError, setModelsError] = useState("");
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [supportsFastMode, setSupportsFastMode] = useState(true);
+  const imageUpload = useProviderImageUpload(provider, ANTIGRAVITY_BASE_URL);
   const modelRequestId = useRef(0);
 
   useEffect(() => {
@@ -112,6 +114,7 @@ export function AntigravityProviderModal({ provider, saving, onClose, onSave, t 
       contextWindow: null,
       modelSelectionControlledByCodex: true,
       fastModeEnabled: supportsFastMode,
+      imageUploadEnabled: imageUpload.enabled,
       apiKey: apiKey.trim() || undefined,
       apiFormat: "openaiResponses",
       balancePlatform: null,
@@ -152,6 +155,7 @@ export function AntigravityProviderModal({ provider, saving, onClose, onSave, t 
             onChange={(event) => setApiKey(event.target.value)} />
           <ProviderFastModeSupportControl supportsFastMode={supportsFastMode} saving={saving}
             onChange={setSupportsFastMode} t={t} />
+          <ProviderImageUpload {...imageUpload} saving={saving} t={t} />
           <div className="provider-form-label-row">
             <label htmlFor="antigravity-models">{t("providers.antigravity.models")}</label>
             <Button size="small" icon={<RefreshCw size={13} />} loading={modelsLoading}

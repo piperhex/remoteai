@@ -263,6 +263,7 @@ fn pending_provider_input(
         model_api_formats: Default::default(),
         image_input_models: Vec::new(),
         image_input_models_configured: Some(false),
+        image_upload_enabled: None,
         context_window: None,
         model_selection_controlled_by_codex: pending.controlled_by_codex,
         fast_mode_enabled: true,

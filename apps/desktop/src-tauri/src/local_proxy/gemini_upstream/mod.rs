@@ -192,7 +192,13 @@ fn send(
         .filter(|(name, _)| !name.eq_ignore_ascii_case("x-goog-api-key"))
         .cloned()
         .collect::<Vec<_>>();
-    super::send_with_timeout_retries(
+    let target = super::image_upload::ProviderRequest {
+        provider,
+        headers: &headers,
+        url: &endpoint,
+    };
+    target.send(
+        super::image_upload::Body::Gemini(body),
         || {
             let request = super::apply_forward_headers(client.post(&endpoint), &headers, true);
             let request = if provider.api_key.trim().is_empty() {
@@ -200,7 +206,7 @@ fn send(
             } else {
                 request.header("x-goog-api-key", provider.api_key.trim())
             };
-            super::provider_request_options::headers(request.json(body), provider)
+            super::provider_request_options::headers(request, provider)
         },
         "Content generation request failed",
     )

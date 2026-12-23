@@ -118,6 +118,7 @@ export interface Provider {
   modelTokenCosts?: ModelTokenCosts;
   imageInputModels: string[];
   imageInputModelsConfigured: boolean;
+  imageUploadEnabled?: boolean;
   contextWindow?: number | null;
   modelSelectionControlledByCodex: boolean;
   fastModeEnabled: boolean;
@@ -154,6 +155,7 @@ export interface ProviderInput {
   modelTokenCosts?: ModelTokenCosts;
   imageInputModels: string[];
   imageInputModelsConfigured?: boolean;
+  imageUploadEnabled?: boolean;
   contextWindow?: number | null;
   modelSelectionControlledByCodex: boolean;
   fastModeEnabled?: boolean;

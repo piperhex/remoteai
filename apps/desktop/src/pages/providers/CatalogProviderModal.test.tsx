@@ -19,6 +19,8 @@ vi.mock("antd", () => ({
     TextArea: (props: TextareaHTMLAttributes<HTMLTextAreaElement>) => <textarea {...props} />,
   }),
   Select: () => null,
+  Switch: ({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) =>
+    <button role="switch" aria-checked={checked} onClick={() => onChange(!checked)} />,
   Checkbox: ({ children }: { children: ReactNode }) => <span>{children}</span>,
 }));
 it("preserves manual models and their protocol overrides when opening and editing a saved preset", async () => {
@@ -43,6 +45,9 @@ it("preserves manual models and their protocol overrides when opening and editin
       saving={false} onClose={vi.fn()} onSave={save} t={(key) => key} />));
     await act(async () => vi.advanceTimersByTimeAsync(1_000));
     expect(backend.fetchPresetModels).not.toHaveBeenCalled();
+    const upload = container.querySelector<HTMLButtonElement>('[role="switch"]')!;
+    expect(upload.getAttribute("aria-checked")).toBe("false");
+    await act(async () => upload.click());
     const headers = container.querySelector("textarea")!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!
@@ -55,17 +60,20 @@ it("preserves manual models and their protocol overrides when opening and editin
     expect(button?.disabled).toBe(false);
     await act(async () => button!.click());
     expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      imageUploadEnabled: true,
       model: "manual-model", models: ["manual-model"], modelApiFormats: { "manual-model": "openaiChat" },
       requestOptions: { useFullUrl: false, headers: { "x-region": "west" }, body: {} },
     }));
     const refresh = [...container.querySelectorAll("button")]
       .find((button) => button.textContent === "providers.catalog.fetchModels")!;
     await act(async () => refresh.click());
+    await act(async () => upload.click());
     expect(backend.fetchPresetModels).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       providerId: "preset", requestOptions: { useFullUrl: false, headers: { "x-region": "west" }, body: {} },
     }), expect.any(Array));
     await act(async () => button!.click());
     expect(save).toHaveBeenLastCalledWith(expect.objectContaining({
+      imageUploadEnabled: false,
       model: "discovered-model", models: ["discovered-model"], modelApiFormats: {},
     }));
   } finally {

@@ -3,6 +3,7 @@ import type { Translate } from "../../i18n";
 import type { Provider } from "../../types";
 import { ProviderBalanceSettings, type ProviderBalanceSettingsProps } from "./ProviderBalanceSettings";
 import { RelayModelPicker } from "./RelayModelPicker";
+import { ProviderImageUpload, type useProviderImageUpload } from "./ProviderImageUpload";
 import type { ModelReasoningConfig } from "./providerUtils";
 
 interface ProviderFormFieldsProps {
@@ -11,6 +12,7 @@ interface ProviderFormFieldsProps {
   apiKey: string;
   baseUrl: string;
   supportsFastMode: boolean;
+  imageUpload: ReturnType<typeof useProviderImageUpload>;
   modelConfigs: ModelReasoningConfig[];
   name: string;
   provider: Provider | null;
@@ -55,6 +57,7 @@ export function ProviderFormFields({
   apiKey,
   baseUrl,
   supportsFastMode,
+  imageUpload,
   modelConfigs,
   name,
   provider,
@@ -83,6 +86,7 @@ export function ProviderFormFields({
       onChange={(event) => onApiKeyChange(event.target.value)} />
     <ProviderFastModeSupportControl supportsFastMode={supportsFastMode} saving={saving}
       onChange={onSupportsFastModeChange} t={t} />
+    <ProviderImageUpload {...imageUpload} saving={saving} t={t} />
     <RelayModelPicker baseUrl={baseUrl}
       discoveryOptions={discoveryOptions} apiKey={apiKey}
       providerId={provider && provider.baseUrl.trim().replace(/\/+$/, "") === baseUrl.trim().replace(/\/+$/, "")

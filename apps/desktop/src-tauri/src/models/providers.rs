@@ -25,6 +25,9 @@ pub(crate) struct ProviderProfile {
     pub(crate) image_input_models: Vec<String>,
     #[serde(default)]
     pub(crate) image_input_models_configured: bool,
+    /// An absent preference has never been set and must not overwrite another device's choice.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) image_upload_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) context_window: Option<u64>,
     #[serde(default)]
@@ -69,6 +72,7 @@ pub(crate) struct ProviderSummary {
     pub(crate) model_api_formats: ModelApiFormats,
     pub(crate) image_input_models: Vec<String>,
     pub(crate) image_input_models_configured: bool,
+    pub(crate) image_upload_enabled: bool,
     pub(crate) context_window: Option<u64>,
     pub(crate) model_selection_controlled_by_codex: bool,
     pub(crate) fast_mode_enabled: bool,

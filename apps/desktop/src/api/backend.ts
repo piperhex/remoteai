@@ -387,6 +387,7 @@ function readPreviewProviders(): Provider[] {
         modelApiFormats: normalizeModelApiFormats(models, provider.modelApiFormats),
         imageInputModels: normalizeModelSubset(models, provider.imageInputModels),
         imageInputModelsConfigured: Boolean(provider.imageInputModelsConfigured),
+        imageUploadEnabled: provider.imageUploadEnabled === true,
         contextWindow: provider.contextWindow ?? null,
         modelSelectionControlledByCodex: kind === "openai"
           ? true
@@ -790,13 +791,14 @@ export async function saveProviderProfile(provider: ProviderInput): Promise<Prov
     const model = selectedModel || (models[0] ?? "");
     const apiFormat = kind === "openai" ? "openaiResponses" : provider.apiFormat;
     const requestOptions = retainedRequestOptions(existing, provider);
+    const baseUrl = requestOptions?.useFullUrl ? provider.baseUrl.trim() : provider.baseUrl.trim().replace(/\/+$/, "");
     const next: Provider = {
       balanceScript: provider.clearBalanceScript ? null : provider.balanceScript ?? existing?.balanceScript ?? null,
       id: existing?.id ?? provider.id ?? randomUUID(),
       kind,
       name: provider.name.trim(),
       group: kind === "custom" ? provider.group?.trim() || existing?.group || "" : "",
-      baseUrl: requestOptions?.useFullUrl ? provider.baseUrl.trim() : provider.baseUrl.trim().replace(/\/+$/, ""),
+      baseUrl,
       model,
       models,
       modelReasoningEfforts: normalizeModelReasoningEfforts(models, provider.modelReasoningEfforts),
@@ -807,6 +809,8 @@ export async function saveProviderProfile(provider: ProviderInput): Promise<Prov
       imageInputModelsConfigured: provider.imageInputModelsConfigured
         ?? existing?.imageInputModelsConfigured
         ?? false,
+      imageUploadEnabled: provider.imageUploadEnabled
+        ?? (existing?.baseUrl === baseUrl && existing.imageUploadEnabled === true),
       contextWindow: provider.contextWindow ?? null,
       modelSelectionControlledByCodex: kind === "openai"
         ? true

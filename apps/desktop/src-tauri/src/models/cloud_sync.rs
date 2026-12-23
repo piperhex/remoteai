@@ -44,6 +44,8 @@ pub(crate) struct ProviderFieldModifiedAt {
     pub(crate) model_api_formats: String,
     #[serde(default)]
     pub(crate) image_input_models: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub(crate) image_upload_enabled: String,
     #[serde(default)]
     pub(crate) context_window: String,
     #[serde(default)]
@@ -144,6 +146,8 @@ pub(crate) struct ProviderSyncPayload {
     pub(crate) model_api_formats: ModelApiFormats,
     #[serde(default)]
     pub(crate) image_input_models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) image_upload_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) context_window: Option<u64>,
     #[serde(default)]

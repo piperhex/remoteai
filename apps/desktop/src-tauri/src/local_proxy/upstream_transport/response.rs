@@ -78,6 +78,22 @@ impl Response {
         Ok(bytes)
     }
 
+    /// Inspect a small rejection before protocol conversion without consuming any downstream bytes.
+    pub(in crate::local_proxy) fn peek_bounded(
+        &mut self,
+        limit: usize,
+    ) -> io::Result<Option<&[u8]>> {
+        let mut bytes = bytes::BytesMut::from(self.pending.as_ref());
+        while !self.finished && bytes.len() <= limit {
+            match self.next_chunk()? {
+                Some(chunk) => bytes.extend_from_slice(&chunk),
+                None => self.finished = true,
+            }
+        }
+        self.pending = bytes.freeze();
+        Ok((self.pending.len() <= limit).then_some(&self.pending))
+    }
+
     fn next_chunk(&mut self) -> io::Result<Option<Bytes>> {
         tauri::async_runtime::block_on(async {
             let remaining = self
@@ -133,7 +149,7 @@ fn restore_stream_content_type(
 
 impl Read for Response {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        if buffer.is_empty() || self.finished {
+        if buffer.is_empty() || (self.finished && self.pending.is_empty()) {
             return Ok(0);
         }
         while self.pending.is_empty() {

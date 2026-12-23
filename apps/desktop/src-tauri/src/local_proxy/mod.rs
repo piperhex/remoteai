@@ -44,6 +44,7 @@ pub(crate) mod history_cleanup;
 pub(crate) mod history_persistence;
 mod history_writer;
 mod http_clients;
+mod image_upload;
 mod inline_reasoning;
 pub(crate) mod lan_keys;
 mod lan_usage_capture;
@@ -177,6 +178,7 @@ mod tests {
     include!("tests/part_09.rs");
     include!("tests/conversation.rs");
     include!("tests/image_usage.rs");
+    mod image_upload_http;
     include!("tests/history.rs");
     include!("tests/history_queue.rs");
     include!("tests/history_cleanup.rs");

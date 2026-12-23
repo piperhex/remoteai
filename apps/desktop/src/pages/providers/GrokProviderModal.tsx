@@ -13,6 +13,7 @@ import {
 } from "../../utils/grokProvider";
 import { modelOptions, normalizeModels } from "./providerUtils";
 import { ProviderFastModeSupportControl } from "./ProviderFormFields";
+import { ProviderImageUpload, useProviderImageUpload } from "./ProviderImageUpload";
 import type { ProviderModalProps } from "./ProviderModal";
 
 const API_KEY_AUTOFETCH_DELAY_MS = 800;
@@ -26,6 +27,7 @@ export function GrokProviderModal({ provider, saving, onClose, onSave, t }: Prov
   const [modelsError, setModelsError] = useState("");
   const [modelsLoaded, setModelsLoaded] = useState(false);
   const [supportsFastMode, setSupportsFastMode] = useState(true);
+  const imageUpload = useProviderImageUpload(provider, GROK_BASE_URL);
   const modelRequestId = useRef(0);
 
   useEffect(() => {
@@ -106,6 +108,7 @@ export function GrokProviderModal({ provider, saving, onClose, onSave, t }: Prov
       contextWindow: null,
       modelSelectionControlledByCodex: true,
       fastModeEnabled: supportsFastMode,
+      imageUploadEnabled: imageUpload.enabled,
       apiKey: apiKey.trim() || undefined,
       apiFormat: "openaiResponses",
       balancePlatform: null,
@@ -144,6 +147,7 @@ export function GrokProviderModal({ provider, saving, onClose, onSave, t }: Prov
             onChange={(event) => setApiKey(event.target.value)} />
           <ProviderFastModeSupportControl supportsFastMode={supportsFastMode} saving={saving}
             onChange={setSupportsFastMode} t={t} />
+          <ProviderImageUpload {...imageUpload} saving={saving} t={t} />
           <div className="provider-form-label-row">
             <label htmlFor="grok-models">{t("providers.grok.models")}</label>
             <Button size="small" icon={<RefreshCw size={13} />} loading={modelsLoading}

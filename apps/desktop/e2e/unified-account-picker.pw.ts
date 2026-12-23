@@ -9,7 +9,7 @@ const accounts = [
     email: `claude${index + 1}@example.test`, plan: 'Pro', active: index === 0, localProxyCompatible: false, usage: {} })),
 ];
 
-async function fixture(page: Page) {
+async function fixture(page: Page, providers: object[] = []) {
   let selected = { kind: 'account', id: 'codex' };
   let claude = claudeId;
   let fail = false;
@@ -21,7 +21,8 @@ async function fixture(page: Page) {
     if (command === 'codex_gui_account_selection') result = selected;
     else if (command === 'list_accounts') result = accounts.map(account => ({ ...account,
       active: account.accountSource === 'claudeCode' ? account.id === claude : account.id === selected.id }));
-    else if (command === 'list_providers' || command === 'list_aggregate_apis') result = [];
+    else if (command === 'list_providers') result = providers;
+    else if (command === 'list_aggregate_apis') result = [];
     else if (command === 'codex_gui_events') result = { cursor: { streamId: 'fixture', sequence: 0 }, events: [] };
     else if (command === 'claude_account_request') {
       await new Promise(resolve => setTimeout(resolve, 350));
@@ -48,6 +49,40 @@ async function capture(page: Page, info: TestInfo, state: string) {
 }
 
 for (const mode of ['local', 'remote', 'web']) for (const enlarged of [false, true]) {
+  test(`${mode}: selecting a Provider leaves the host image upload choice intact (enlarged=${enlarged})`,
+    async ({ page }, info) => {
+      await page.route(/^https:\/\//, route => route.abort());
+      const providers = ['Vision Lab', 'Second'].map((name, index) => ({
+        id: 'image-' + index, name, kind: 'custom', model: 'gpt-5', models: ['gpt-5'], hasApiKey: true,
+        baseUrl: 'https://fixture.example.test/v1', imageInputModels: ['gpt-5'], imageUploadEnabled: !index,
+      }));
+      const backend = await fixture(page, providers);
+      await page.setViewportSize({ width: enlarged ? 900 : 1380, height: 850 });
+      await page.goto(`/e2e/unified-account-picker.html?mode=${mode}${enlarged ? '&dark&font=20' : ''}`);
+      const trigger = page.getByRole('button', { name: /^切换 GUI 账户：/ });
+      await expect(trigger).toHaveText(/codex@example.test/);
+      await trigger.click();
+      const list = page.getByRole('region', { name: '账户列表' });
+      await list.getByRole('button', { name: /Vision Lab/ }).click();
+      await expect(trigger).toContainText('Vision Lab');
+      await expect(list).toBeHidden();
+      expect(backend.selection()).toMatchObject({ kind: 'provider', id: 'image-0' });
+      await page.mouse.move(500, 200);
+      await trigger.click();
+      await expect(list.getByRole('button', { name: /Vision Lab/ })).toHaveAttribute('aria-pressed', 'true');
+      await list.getByRole('button', { name: /Vision Lab/ }).hover();
+      await expect.poll(() => list.evaluate(node => Number(getComputedStyle(node.closest('.ant-popover')!).opacity)))
+        .toBe(1);
+      await capture(page, info, `list-${mode}-provider-${enlarged ? 'dark-20' : 'light-14'}`);
+      await list.getByRole('button', { name: /Second/ }).click();
+      await expect(trigger).toContainText('Second');
+      expect(backend.selection()).toMatchObject({ kind: 'provider', id: 'image-1' });
+      expect(backend.calls.some(call => call.command === 'save_provider')).toBe(false);
+      const switches = backend.calls.filter(call => call.command === 'codex_gui_switch_account');
+      expect(switches).toHaveLength(2);
+      expect(JSON.stringify(switches)).not.toMatch(/imageUploadEnabled|file_id|apiKey/);
+    });
+
   test(`${mode}: one current CLI account in mixed list ${enlarged ? 'dark-font20-narrow' : 'light-font14'}`,
     async ({ page }, info) => {
       const errors: string[] = [];

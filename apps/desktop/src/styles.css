@@ -1090,7 +1090,7 @@ main.providers-main .provider-page.provider-table-page { width: 100%; margin: 0;
   margin-right: -8px;
   scrollbar-gutter: stable;
 }
-.provider-form label { color: #526259; font-size: 11px; font-weight: 700; }
+.provider-form label { color: color-mix(in srgb, var(--ink) 65%, var(--muted)); font-size: 11px; font-weight: 700; }
 .provider-form-label-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .provider-form-error { max-width: 400px; color: #b45145 !important; }
 .provider-form .ant-select { width: 100%; }
@@ -1116,9 +1116,21 @@ main.providers-main .provider-page.provider-table-page { width: 100%; margin: 0;
   border-style: dashed;
   text-align: center;
 }
-.provider-form-switch { min-height: 34px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 7px 10px; border: 1px solid #e3e8e3; border-radius: 7px; background: #f7f9f6; }
+.provider-form-switch {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #f7f9f6;
+  line-height: 1.4;
+}
 .provider-form-switch > div { min-width: 0; display: grid; gap: 2px; }
-.provider-form-switch small { color: #718078; font-size: 10px; }
+.provider-form-switch small { color: color-mix(in srgb, var(--muted) 75%, var(--ink)); font-size: 10px; }
+.provider-form-switch .ant-switch { flex: none; }
 .provider-advanced { margin-top: 2px; border: 1px solid #e3e8e3; border-radius: 8px; background: #f7f9f6; }
 .provider-advanced summary { padding: 9px 11px; color: #526259; font-size: 11px; font-weight: 700; cursor: pointer; }
 .provider-advanced-fields { display: grid; gap: 8px; padding: 1px 11px 11px; }

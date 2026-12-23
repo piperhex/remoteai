@@ -1,6 +1,7 @@
 use super::*;
 
 mod batch_sync;
+mod provider_compat;
 pub(super) use batch_sync::{upload_sync_records, SyncRecords, SyncUpload};
 
 pub(super) fn upsert_remote_account_payload<R: Runtime>(
@@ -32,15 +33,19 @@ pub(super) fn upsert_remote_provider_payload<R: Runtime>(
     credentials: &mut CloudCredentials,
     provider: &ProviderSyncPayload,
 ) -> Result<(), String> {
-    let response = cloud_request(
-        app,
-        client,
-        settings,
-        credentials,
-        Method::PUT,
-        &format!("/sync/providers/{}", provider.id),
-        Some(serde_json::to_value(provider).map_err(|error| error.to_string())?),
-    )?;
+    let body = serde_json::to_value(provider).map_err(|error| error.to_string())?;
+    let path = format!("/sync/providers/{}", provider.id);
+    let response = provider_compat::put(body, |payload| {
+        cloud_request(
+            app,
+            client,
+            settings,
+            credentials,
+            Method::PUT,
+            &path,
+            Some(payload),
+        )
+    })?;
     if !response.status().is_success() {
         return Err(response_error("Cloud provider upload", response));
     }

@@ -24,7 +24,7 @@ use super::request_error::{Problem, RequestError, Stage};
 use super::{CodexToolContext, UpstreamBody, UpstreamPayload};
 use crate::models::ProviderProfile;
 
-const ANTHROPIC_VERSION: &str = "2023-06-01";
+pub(super) const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 struct RequestContext {
     model: String,
@@ -108,8 +108,14 @@ fn send(
 ) -> Result<super::ReqwestResponse, String> {
     let client = super::http_client()?;
     let url = super::provider_request_options::url(provider, "/messages");
-    super::send_with_timeout_retries(
-        || authenticated_request(client.post(&url), headers, provider).json(body),
+    let target = super::image_upload::ProviderRequest {
+        provider,
+        headers,
+        url: &url,
+    };
+    target.send(
+        super::image_upload::Body::Messages(body),
+        || authenticated_request(client.post(&url), headers, provider),
         "Messages request failed",
     )
 }

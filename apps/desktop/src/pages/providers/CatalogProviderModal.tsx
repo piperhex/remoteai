@@ -10,6 +10,7 @@ import {
 } from "../../utils/providerCatalogCapabilities";
 import { modelOptions, normalizeModels } from "./providerUtils";
 import { ProviderFastModeSupportControl } from "./ProviderFormFields";
+import { ProviderImageUpload, useProviderImageUpload } from "./ProviderImageUpload";
 import type { ProviderModalProps } from "./ProviderModal";
 import { usePresetModelLoader } from "./usePresetModelLoader";
 import { useProviderRequestOptions } from "./useProviderRequestOptions";
@@ -39,6 +40,7 @@ export function CatalogProviderModal({
   const [model, setModel] = useState("");
   const [models, setModels] = useState<string[]>([]);
   const [supportsFastMode, setSupportsFastMode] = useState(true);
+  const imageUpload = useProviderImageUpload(provider, baseUrl);
   const endpoint = preset.endpoints.find((candidate) => candidate.id === endpointId)
     ?? preset.endpoints[0];
 
@@ -138,6 +140,7 @@ export function CatalogProviderModal({
       contextWindow: null,
       modelSelectionControlledByCodex: true,
       fastModeEnabled: supportsFastMode,
+      imageUploadEnabled: imageUpload.enabled,
       apiKey: apiKey.trim() || undefined,
       apiFormat: endpoint.apiFormat,
       requestOptions: requestOptions.value,
@@ -192,6 +195,7 @@ export function CatalogProviderModal({
             onChange={(event) => setApiKey(event.target.value)} />
           <ProviderFastModeSupportControl supportsFastMode={supportsFastMode} saving={saving}
             onChange={setSupportsFastMode} t={t} />
+          <ProviderImageUpload {...imageUpload} saving={saving} t={t} />
           <div className="provider-form-label-row">
             <label htmlFor="catalog-models">{t("providers.catalog.models")}</label>
             {preset.modelsAvailable && <Button size="small" icon={<RefreshCw size={13} />}

@@ -60,9 +60,13 @@ where
         attempt = attempt.saturating_add(1);
         let started = Instant::now();
         diagnostic_event(json!({ "event": "upstream_attempt_started", "attempt": attempt }));
+        let images = image_upload::ReplayGuard::enter();
         let result = request();
         diagnostic_attempt(&result, attempt, started);
         let response = result?;
+        if response.status == 429 && images.accepted(&response) {
+            return Ok(response);
+        }
         // A confirmed concurrent quota failure invalidates cached eligibility before
         // any backoff, including when the normal 429 retry budget is exhausted.
         if concurrent_quota::exclude_response(&response)? {

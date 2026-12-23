@@ -197,6 +197,7 @@ fn provider_field_values(provider: &ProviderProfile) -> Vec<serde_json::Value> {
             "models": provider.image_input_models,
             "configured": provider.image_input_models_configured,
         }),
+        json!(provider.image_upload_enabled),
         json!(provider.context_window),
         json!(provider.model_selection_controlled_by_codex),
         json!(provider.fast_mode_enabled),
@@ -214,7 +215,7 @@ fn provider_field_values(provider: &ProviderProfile) -> Vec<serde_json::Value> {
     ]
 }
 
-fn provider_field_versions_mut(values: &mut ProviderFieldModifiedAt) -> [&mut String; 25] {
+fn provider_field_versions_mut(values: &mut ProviderFieldModifiedAt) -> [&mut String; 26] {
     [
         &mut values.kind,
         &mut values.name,
@@ -227,6 +228,7 @@ fn provider_field_versions_mut(values: &mut ProviderFieldModifiedAt) -> [&mut St
         &mut values.model_context_windows,
         &mut values.model_api_formats,
         &mut values.image_input_models,
+        &mut values.image_upload_enabled,
         &mut values.context_window,
         &mut values.model_selection_controlled_by_codex,
         &mut values.fast_mode_enabled,
@@ -307,6 +309,12 @@ fn write_local_provider(
             *version = now.clone();
         }
     }
+    // Approval at a changed address is a new choice even when the previous switch was also on.
+    if provider.image_upload_enabled.is_some()
+        && existing.as_ref().is_some_and(|old| old.base_url != provider.base_url)
+    {
+        versions.image_upload_enabled = now;
+    }
     write_provider(paths, provider)?;
     save_provider_field_modified_at(paths, &provider.id, &versions)
 }
@@ -356,6 +364,7 @@ fn provider_summary(
         model_api_formats: provider.model_api_formats.clone(),
         image_input_models: provider.image_input_models.clone(),
         image_input_models_configured: provider.image_input_models_configured,
+        image_upload_enabled: provider.image_upload_enabled.unwrap_or(false),
         context_window: provider.context_window,
         model_selection_controlled_by_codex: provider.model_selection_controlled_by_codex,
         fast_mode_enabled: provider.fast_mode_enabled,
