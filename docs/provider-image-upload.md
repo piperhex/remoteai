@@ -1,4 +1,31 @@
-# Upload and reuse provider images over HTTP
+# Upload and reuse images over HTTP
+
+## Official Codex accounts
+
+ChatGPT login accounts reuse uploaded images by default for HTTP Responses requests.
+Each computer has two independent settings. Changes apply to new requests, including when
+the corresponding proxy is stopped at the time of the change.
+
+| Entry point | Where to change it |
+| --- | --- |
+| External clients | Account management → Proxy settings → Reuse images in the local proxy |
+| Agent Hub | Agent Hub settings → Proxy settings → Reuse images in Agent Hub |
+| Remote mode and desktop Web | Agent Hub settings → Proxy settings → Both switches on the connected computer |
+
+This includes eligible images from earlier messages and tool results. OpenAI controls retention
+of the uploaded files. Turning off reuse bypasses uploads and cached references for that entry point.
+It does not delete previous uploads. Local history and proxy previews keep the original image.
+The optimization reduces transfer size. Image tokens may still be charged.
+
+The HTTP proxy follows the [Codex file upload flow][codex-files].
+After selecting the account it creates a file with `use_case=codex`, sends the bytes to the signed
+storage URL without account credentials, confirms completion and replaces the inline data with
+`file_id` on the outgoing request. The cache separates managed accounts and workspaces across
+account switches and survives token refresh. A failed upload falls back to the inline image.
+A successful WebSocket connection uses its existing [incremental transport](proxy-websockets.md).
+A fallback to HTTP follows the originating proxy's image setting.
+
+## Third-party providers
 
 Open **Account management → Providers**, add or edit a third-party provider, set its service address,
 then turn on **Upload and reuse images** and save. New providers and profiles without an explicit
@@ -39,14 +66,14 @@ Messages tool results and Gemini function response parts. Text, tool arguments, 
 external URLs and caller-supplied references stay under the existing protocol rules. File uploads
 use generic filenames. Upstream file processing and size limits still apply.
 
-Chat Completions, ChatGPT login accounts, managed authentication flows, upstream Remote AI relays,
+Chat Completions, Agent Identity authentication, upstream Remote AI relays,
 compaction and unrelated operations keep their existing behavior. The proxy also skips upload when
 it cannot derive an unambiguous Files endpoint, including custom query strings other than Gemini's
 `alt=sse`. A preset name alone says nothing about service compatibility.
 
 ## Reuse and recovery
 
-- A content key covers provider ID, base address, actual file endpoint, protocol, credentials,
+- For third-party providers a content key covers provider ID, base address, actual file endpoint, protocol, credentials,
   configured headers, supported project and account headers, media type and decoded bytes.
   Simultaneous requests in one proxy process share each upload. Different images proceed independently.
 - The local application cache holds `provider-image-references.sqlite3`. Its 4,096 entries contain
@@ -88,5 +115,9 @@ Set `REMOTEAI_IMAGE_TEST_CODEX` to the local Codex executable to include the app
 It uses an isolated Codex home, dummy credentials, local PNG assets and a loopback service.
 The fixture exercises a user attachment, a follow-up, a tool image, CLI restart and thread resume.
 The [Codex 0.180.0 input schema](https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/app-server-protocol/schema/json/v2/TurnStartParams.json#L640-L677)
-describes the reference form. Loopback checks verify the wire format and routing. Real model vision
-quality and a particular vendor's file permissions require a separate authorized service test.
+describes the reference form. Loopback checks verify the wire format and routing.
+The official route tests use a separate loopback server for file creation, storage, finalization and model requests.
+They exercise both entry points, account isolation, expired IDs and upload failures. Live account checks require
+separate authorization.
+
+[codex-files]: https://github.com/openai/codex/blob/rust-v0.180.0/codex-rs/codex-api/src/files.rs

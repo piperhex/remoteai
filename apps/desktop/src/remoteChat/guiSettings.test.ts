@@ -38,6 +38,10 @@ it('routes every settings request through the selected authenticated connection 
   await client.webSockets.write('agentHub', true);
   await client.webSockets.read('local');
   await client.webSockets.write('local', false);
+  await client.imageReuse.read('agentHub');
+  await client.imageReuse.write('agentHub', false);
+  await client.imageReuse.read('local');
+  await client.imageReuse.write('local', true);
   await client.images.read();
   await client.images.write({ kind: 'account', id: 'art' });
   await client.images.write({ kind: 'chat' });
@@ -56,6 +60,10 @@ it('routes every settings request through the selected authenticated connection 
     ['set_proxy_websockets', { scope: 'agentHub', enabled: true }],
     ['proxy_websockets', { scope: 'local' }],
     ['set_proxy_websockets', { scope: 'local', enabled: false }],
+    ['proxy_image_reuse', { scope: 'agentHub' }],
+    ['set_proxy_image_reuse', { scope: 'agentHub', enabled: false }],
+    ['proxy_image_reuse', { scope: 'local' }],
+    ['set_proxy_image_reuse', { scope: 'local', enabled: true }],
     ['codex_gui_image_settings'],
     ['codex_gui_set_image_account', { selection: { kind: 'account', id: 'art' } }],
     ['codex_gui_set_image_account', { selection: { kind: 'chat' } }],
@@ -72,6 +80,8 @@ it('routes every settings request through the selected authenticated connection 
 });
 
 it('rejects unrecognized proxy scopes and non-boolean values before dispatch', async () => {
+  await expect(guiToolRequest({ operation: 'proxyImageReuseRead', scope: 'other' })).rejects.toThrow();
+  await expect(guiToolRequest({ operation: 'proxyImageReuseWrite', scope: 'local', enabled: 1 })).rejects.toThrow();
   await expect(guiToolRequest({ operation: 'proxyWebSocketsRead', scope: 'other' })).rejects.toThrow();
   await expect(guiToolRequest({ operation: 'proxyWebSocketsWrite', scope: 'local', enabled: 'true' }))
     .rejects.toThrow();

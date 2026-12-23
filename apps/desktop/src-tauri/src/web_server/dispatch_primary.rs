@@ -130,6 +130,14 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
                 argument(&args, "contextWindow")?,
             ),
         )),
+        "proxy_image_reuse" => serialize(block_on(
+            crate::local_proxy::official_image_settings::proxy_image_reuse(app, argument(&args, "scope")?),
+        )),
+        "set_proxy_image_reuse" => serialize(block_on(
+            crate::local_proxy::official_image_settings::set_proxy_image_reuse(
+                app, argument(&args, "scope")?, argument(&args, "enabled")?,
+            ),
+        )),
         "proxy_websockets" => serialize(block_on(
             crate::local_proxy::websocket_settings::proxy_websockets(app, argument(&args, "scope")?),
         )),

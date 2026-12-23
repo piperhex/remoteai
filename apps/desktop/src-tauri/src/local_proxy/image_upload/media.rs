@@ -50,7 +50,7 @@ impl Image {
         })
     }
 
-    fn responses(part: &Value) -> Option<Self> {
+    fn responses_data(part: &Value) -> Option<(&str, &str)> {
         if !matches!(
             part["type"].as_str(),
             Some("input_image" | "computer_screenshot")
@@ -63,7 +63,11 @@ impl Image {
             .as_str()
             .or_else(|| url["url"].as_str())?
             .strip_prefix("data:")?;
-        let (mime, encoded) = data.split_once(";base64,")?;
+        data.split_once(";base64,")
+    }
+
+    fn responses(part: &Value) -> Option<Self> {
+        let (mime, encoded) = Self::responses_data(part)?;
         Self::decode(mime, encoded)
     }
 
@@ -88,39 +92,53 @@ pub(super) struct Changes {
     pub other_files: bool,
 }
 
-impl Target<'_> {
-    pub(super) fn rewrite(&self, body: &mut Value) -> Changes {
-        let mut changes = Changes::default();
-        let start = Instant::now();
-        visit(self.format, body, &mut |part| {
-            let image = match self.format {
-                Format::OpenaiResponses => Image::responses(part),
-                Format::AnthropicMessages => Image::messages(part),
-                Format::GeminiGenerateContent => Image::gemini(part),
-                Format::OpenaiChat => None,
-            };
-            let Some(image) = image else {
-                changes.other_files |= !part["file_id"].is_null()
-                    || !part["source"]["file_id"].is_null()
-                    || !part["fileData"].is_null();
-                return;
-            };
-            changes.has_images = true;
-            if start.elapsed() >= UPLOAD_BUDGET {
-                return;
-            }
-            let mime = image.mime;
-            let Some(used) = self.resolve(image) else {
-                return;
-            };
-            replace(part, self.format, &used.id, mime);
-            changes.used.push(used);
-        });
-        changes
-    }
+pub(super) fn has_inline_image(body: &mut Value) -> bool {
+    let mut found = false;
+    visit(Format::OpenaiResponses, body, &mut |part| {
+        if !found {
+            found = Image::responses_data(part).is_some();
+        }
+    });
+    found
+}
 
-    fn resolve(&self, image: Image) -> Option<Used> {
-        let key = self.key(image.mime, &image.bytes);
+pub(super) fn rewrite(
+    format: Format,
+    body: &mut Value,
+    mut resolve: impl FnMut(Image) -> Option<Used>,
+) -> Changes {
+    let mut changes = Changes::default();
+    let start = Instant::now();
+    visit(format, body, &mut |part| {
+        let image = match format {
+            Format::OpenaiResponses => Image::responses(part),
+            Format::AnthropicMessages => Image::messages(part),
+            Format::GeminiGenerateContent => Image::gemini(part),
+            Format::OpenaiChat => None,
+        };
+        let Some(image) = image else {
+            changes.other_files |= !part["file_id"].is_null()
+                || !part["source"]["file_id"].is_null()
+                || !part["fileData"].is_null();
+            return;
+        };
+        changes.has_images = true;
+        if start.elapsed() >= UPLOAD_BUDGET {
+            return;
+        }
+        let mime = image.mime;
+        let Some(used) = resolve(image) else {
+            return;
+        };
+        replace(part, format, &used.id, mime);
+        changes.used.push(used);
+    });
+    changes
+}
+
+impl Target<'_> {
+    pub(super) fn resolve(&self, image: Image) -> Option<Used> {
+        let key = super::target::key(self.scope, image.mime, &image.bytes);
         let used = cache::shared().get(self.scope, key, || self.upload(image))?;
         let valid = match self.format {
             Format::GeminiGenerateContent => upload::valid_gemini_uri(&self.files, &used.id),

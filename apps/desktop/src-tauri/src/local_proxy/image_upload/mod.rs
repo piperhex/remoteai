@@ -1,7 +1,8 @@
-//! Provider-scoped file references are a last-mile HTTP optimization. Routing, protocol
+//! Account and provider file references are a last-mile HTTP optimization. Routing, protocol
 //! conversion, conversation history and fallback attempts always retain the original images.
 mod cache;
 mod media;
+pub(super) mod official;
 mod rejection;
 mod replay;
 mod store;
@@ -78,61 +79,90 @@ impl ProviderRequest<'_> {
         {
             return send(None);
         }
-        let Some((format, mut value)) = body.prepare() else {
+        let Some((format, value)) = body.prepare() else {
             return send(None);
         };
         let Some(target) = Target::new(self, format) else {
             return send(None);
         };
-        let changes = target.rewrite(&mut value);
-        if !changes.has_images {
-            return send(None);
-        }
-        ReplayGuard::mark_image();
-        // A 307 or 308 would otherwise forward the file ID (or fallback image) to a different destination.
-        let _direct =
-            transport_settings::RequestScope::enter(crate::models::ProxyTransportSettings {
-                max_redirects: 0,
-                ..transport_settings::current()
-            });
-        if changes.used.is_empty() {
-            event("inline");
-            return send(None);
-        }
-        event("referenced");
-        let mut response = send(Some(&value))?;
-        match rejection::inspect(&mut response, &changes, &value)? {
-            None => Ok(response),
-            Some(rejection::Recovery::Refresh) => target.refresh(body, send),
-            Some(rejection::Recovery::Original) => {
-                cache::shared().pause(target.scope, cache::Pause::References);
-                event("reference_rejected");
-                send(None)
-            }
+        send_images(
+            &target,
+            value,
+            || body.prepare().map(|(_, value)| value),
+            send,
+        )
+    }
+}
+
+trait Destination {
+    fn scope(&self) -> cache::Key;
+    fn record(&self, outcome: &'static str) {
+        event(outcome);
+    }
+    fn rewrite(&self, value: &mut Value) -> media::Changes;
+}
+
+impl Destination for Target<'_> {
+    fn scope(&self) -> cache::Key {
+        self.scope
+    }
+    fn rewrite(&self, value: &mut Value) -> media::Changes {
+        media::rewrite(self.format, value, |image| self.resolve(image))
+    }
+}
+
+/// The original input remains available for one bounded recovery after a definitive rejection.
+fn send_images(
+    target: &impl Destination,
+    mut value: Value,
+    prepare: impl FnOnce() -> Option<Value>,
+    send: impl Fn(Option<&Value>) -> ResultResponse,
+) -> ResultResponse {
+    let changes = target.rewrite(&mut value);
+    if !changes.has_images {
+        return send(None);
+    }
+    ReplayGuard::mark_image();
+    // A 307 or 308 would otherwise forward the file ID (or fallback image) to a different destination.
+    let _direct = transport_settings::RequestScope::enter(crate::models::ProxyTransportSettings {
+        max_redirects: 0,
+        ..transport_settings::current()
+    });
+    if changes.used.is_empty() {
+        target.record("inline");
+        return send(None);
+    }
+    target.record("referenced");
+    let mut response = send(Some(&value))?;
+    match rejection::inspect(&mut response, &changes, &value)? {
+        None => Ok(response),
+        Some(rejection::Recovery::Refresh) => refresh(target, prepare, send),
+        Some(rejection::Recovery::Original) => {
+            cache::shared().pause(target.scope(), cache::Pause::References);
+            target.record("reference_rejected");
+            send(None)
         }
     }
 }
 
-impl Target<'_> {
-    fn refresh(
-        &self,
-        body: Body<'_>,
-        send: impl Fn(Option<&Value>) -> ResultResponse,
-    ) -> ResultResponse {
-        let Some((_, mut value)) = body.prepare() else {
-            return send(None);
-        };
-        let changes = self.rewrite(&mut value);
-        if changes.used.is_empty() {
-            return send(None);
-        }
-        event("reference_refreshed");
-        let mut response = send(Some(&value))?;
-        if rejection::inspect(&mut response, &changes, &value)?.is_some() {
-            cache::shared().pause(self.scope, cache::Pause::References);
-        }
-        Ok(response)
+fn refresh(
+    target: &impl Destination,
+    prepare: impl FnOnce() -> Option<Value>,
+    send: impl Fn(Option<&Value>) -> ResultResponse,
+) -> ResultResponse {
+    let Some(mut value) = prepare() else {
+        return send(None);
+    };
+    let changes = target.rewrite(&mut value);
+    if changes.used.is_empty() {
+        return send(None);
     }
+    target.record("reference_refreshed");
+    let mut response = send(Some(&value))?;
+    if rejection::inspect(&mut response, &changes, &value)?.is_some() {
+        cache::shared().pause(target.scope(), cache::Pause::References);
+    }
+    Ok(response)
 }
 
 fn event(outcome: &'static str) {

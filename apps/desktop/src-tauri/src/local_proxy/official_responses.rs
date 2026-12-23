@@ -17,7 +17,10 @@ pub(super) const ROUTING_HINT: &str = "x-codex-routing-hint";
 const TURN_METADATA: &str = "x-codex-turn-metadata";
 
 pub(super) enum Prepared {
-    Http(RequestBuilder),
+    Http(
+        RequestBuilder,
+        Option<Box<super::image_upload::official::Plan>>,
+    ),
     WebSocket(super::UpstreamPayload),
 }
 
@@ -35,12 +38,15 @@ pub(super) fn prepare(
             &serde_json::from_slice(upstream.body).unwrap_or(Value::Null),
             lite,
         );
-        return Ok((Prepared::Http(request.body(upstream.body.to_vec())), tier));
+        return Ok((
+            Prepared::Http(request.body(upstream.body.to_vec()), None),
+            tier,
+        ));
     }
     let encoding = header_value(headers, "content-encoding")
         .unwrap_or("identity")
         .trim();
-    let (body, value) = responses_lite::prepare_json(upstream.body, encoding, lite)?;
+    let (body, mut value) = responses_lite::prepare_json(upstream.body, encoding, lite)?;
     record(&value, lite);
     let tier = json_request_service_tier(&value);
     if let Some(id) = installation_id(headers, &value) {
@@ -57,6 +63,10 @@ pub(super) fn prepare(
     ) {
         return Ok((Prepared::WebSocket(payload), tier));
     }
+    if let Some(plan) = super::image_upload::official::Plan::new(upstream.url, &mut value, encoding)
+    {
+        return Ok((Prepared::Http(request, Some(Box::new(plan))), tier));
+    }
     // Already encoded requests retain their original encoding, including repaired Lite turns.
     if responses_lite::is_identity(encoding) && value.is_object() {
         drop(value);
@@ -68,7 +78,7 @@ pub(super) fn prepare(
     } else {
         request = request.body(body.into_owned());
     }
-    Ok((Prepared::Http(request), tier))
+    Ok((Prepared::Http(request, None), tier))
 }
 
 fn record(value: &Value, lite: bool) {
@@ -206,7 +216,7 @@ mod tests {
                 body: &bytes,
                 headers: &[("Content-Encoding".into(), encoding.into())],
             };
-            let (Prepared::Http(request), tier) =
+            let (Prepared::Http(request, None), tier) =
                 prepare(request, &upstream, "test", None).unwrap()
             else {
                 panic!("HTTP client must retain HTTP transport")

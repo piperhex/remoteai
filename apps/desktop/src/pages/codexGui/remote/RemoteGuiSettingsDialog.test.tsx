@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
+    imageReuse: { read: vi.fn().mockResolvedValue(true), write: vi.fn(async (_scope, value: boolean) => value) },
     webSockets: { read: vi.fn().mockResolvedValue(false), write: vi.fn(async (_scope, value: boolean) => value) },
     p2p: { read: vi.fn(), mappings: vi.fn(), change: vi.fn() },
     images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
@@ -61,6 +62,15 @@ it('changes each proxy on the selected computer without writing local settings',
   const control = (scope: 'agentHub' | 'local') => document.querySelector<HTMLButtonElement>(
     `[role="switch"][aria-label="${uiText(`client.proxyWebSocket.${scope}`)}"]`,
   )!;
+  const reuse = (scope: 'agentHub' | 'local') => document.querySelector<HTMLButtonElement>(
+    `[role="switch"][aria-label="${uiText(`client.proxyImageReuse.${scope}`)}"]`,
+  )!;
+  expect(vi.mocked(client.imageReuse.read).mock.calls).toEqual([['agentHub'], ['local']]);
+  expect(reuse('local').getAttribute('aria-checked')).toBe('true');
+  await click(reuse('local'));
+  expect(reuse('agentHub').getAttribute('aria-checked')).toBe('true');
+  expect(reuse('local').getAttribute('aria-checked')).toBe('false');
+  expect(client.imageReuse.write).toHaveBeenCalledExactlyOnceWith('local', false);
   expect(vi.mocked(client.webSockets.read).mock.calls).toEqual([['agentHub'], ['local']]);
   await click(control('agentHub'));
   expect(control('agentHub').getAttribute('aria-checked')).toBe('true');

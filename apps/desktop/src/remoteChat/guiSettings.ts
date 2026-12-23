@@ -47,17 +47,21 @@ function writeGuiConfig({ operation, content, expectedRevision, path, value }: R
 /** The authenticated connection can access only these GUI settings, never arbitrary host commands. */
 export function guiSettingsRequest(body: Record<string, unknown>): Promise<unknown> {
   switch (body.operation) {
+    case 'proxyImageReuseRead':
+    case 'proxyImageReuseWrite':
     case 'proxyWebSocketsRead':
     case 'proxyWebSocketsWrite': {
       const { scope, enabled } = body;
       if (scope !== 'local' && scope !== 'agentHub') {
         return Promise.reject(new Error('client.workspaceActions.couldNotLoadSettingsPleaseTryAgain'));
       }
+      if (body.operation === 'proxyImageReuseRead') return invoke('proxy_image_reuse', { scope });
       if (body.operation === 'proxyWebSocketsRead') return invoke('proxy_websockets', { scope });
       if (typeof enabled !== 'boolean') {
         return Promise.reject(new Error('client.configEditor.couldNotSavePleaseTryAgain'));
       }
-      return invoke('set_proxy_websockets', { scope, enabled });
+      return invoke(body.operation === 'proxyImageReuseWrite' ? 'set_proxy_image_reuse' : 'set_proxy_websockets',
+        { scope, enabled });
     }
     case 'guiP2pRead': return invoke('agent_hub_p2p_settings');
     case 'guiP2pMappings': return invoke('agent_hub_p2p_mappings');

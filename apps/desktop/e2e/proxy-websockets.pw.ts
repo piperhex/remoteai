@@ -71,7 +71,14 @@ for (const running of [true, false]) for (const dark of [false, true]) {
     await expect(local).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
     await expect(dialog.getByRole('switch', { name: testText('client.proxyWebSocket.agentHub') })).toHaveCount(0);
     await expect(dialog).toHaveCSS('transform', 'none');
+    const reuse = dialog.getByRole('switch', { name: testText('client.proxyImageReuse.local') });
+    await expect(reuse).toBeChecked();
+    await expect(dialog.getByRole('switch', { name: testText('client.proxyImageReuse.agentHub') })).toHaveCount(0);
     await proxyCapture(page, name + '-off');
+    await reuse.click();
+    await expect(reuse).not.toBeChecked();
+    await expect(local).not.toBeChecked();
+    expect(await page.evaluate(() => localStorage.getItem('codex-switch:image-reuse:agentHub'))).toBeNull();
     await local.click();
     await expect(local).toBeChecked();
     expect(await page.evaluate(() => localStorage.getItem('codex-switch:websockets:agentHub'))).toBe('false');
@@ -79,7 +86,10 @@ for (const running of [true, false]) for (const dark of [false, true]) {
     await open();
     await expect(local).toBeChecked();
     await expect(dialog).toHaveCSS('transform', 'none');
+    await expect(reuse).not.toBeChecked();
     await proxyCapture(page, name + '-on');
+    await reuse.click();
+    await expect(reuse).toBeChecked();
     await verifyProxyScroll(page, name);
     await local.click();
     await expect(local).not.toBeChecked();
@@ -94,6 +104,7 @@ test('WebSocket read and write failures preserve the other remote proxy and allo
     if (args?.scope === 'agentHub' && failures.delete(command)) {
       return route.fulfill({ json: { ok: false, error: 'fixture-host-private-data' } });
     }
+    if (command === 'proxy_image_reuse') return respond(true);
     if (command === 'proxy_websockets') return respond(args.scope === 'local');
     if (command === 'set_proxy_websockets') return respond(args.enabled);
     if (command === 'list_accounts' || command === 'list_providers') return respond([]);
@@ -126,6 +137,7 @@ test('WebSocket settings use bundled translations and the device fallback', asyn
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args } = route.request().postDataJSON();
     let result: unknown = { enabled: false, mode: 'sequential', accounts: [] };
+    if (command === 'proxy_image_reuse') result = true;
     if (command === 'proxy_websockets') result = args.scope === 'local';
     if (command === 'list_accounts' || command === 'list_providers') result = [];
     await route.fulfill({ json: { ok: true, result } });
@@ -142,6 +154,10 @@ test('WebSocket settings use bundled translations and the device fallback', asyn
     await expect(hub).toBeEnabled();
     await expect(hub).not.toBeChecked();
     await expect(local).toBeChecked();
+    const locale = language === 'unknown' ? 'zh' : language;
+    await expect(modal).toContainText(testText('client.proxyImageReuse.description', {}, locale));
+    const reuse = testText('client.proxyImageReuse.local', {}, locale);
+    await expect(modal.getByRole('switch', { name: reuse })).toBeChecked();
     await expect(modal).toContainText(translated('description'));
     await expect(modal).toContainText(translated('restart'));
     await expect(modal).toContainText(translated('nextMessage'));

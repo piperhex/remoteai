@@ -88,16 +88,16 @@ impl<'a> Target<'a> {
         }
         super::super::provider_request_options::headers(request, self.provider)
     }
+}
 
-    pub fn key(&self, mime: &str, bytes: &[u8]) -> Key {
-        Sha256::new()
-            .chain_update(self.scope)
-            .chain_update(mime)
-            .chain_update([0])
-            .chain_update(bytes)
-            .finalize()
-            .into()
-    }
+pub(super) fn key(scope: Key, mime: &str, bytes: &[u8]) -> Key {
+    Sha256::new()
+        .chain_update(scope)
+        .chain_update(mime)
+        .chain_update([0])
+        .chain_update(bytes)
+        .finalize()
+        .into()
 }
 
 fn account_header(name: &str) -> bool {

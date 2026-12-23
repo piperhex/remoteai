@@ -105,7 +105,7 @@ impl Target<'_> {
     }
 }
 
-fn metadata(response: Response) -> Option<Value> {
+pub(super) fn metadata(response: Response) -> Option<Value> {
     if !response.status().is_success() {
         return None;
     }
@@ -120,7 +120,7 @@ fn metadata(response: Response) -> Option<Value> {
     serde_json::from_slice(&buffer).ok()
 }
 
-fn expiration(value: &Value) -> Option<Option<i64>> {
+pub(super) fn expiration(value: &Value) -> Option<Option<i64>> {
     if value.is_null() {
         return Some(None);
     }

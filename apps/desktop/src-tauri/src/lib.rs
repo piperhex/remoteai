@@ -772,6 +772,8 @@ pub fn run() {
             local_proxy::set_official_model_context_window,
             local_proxy::set_upstream_429_retry_timeout,
             local_proxy::transport_settings::set_proxy_transport,
+            local_proxy::official_image_settings::proxy_image_reuse,
+            local_proxy::official_image_settings::set_proxy_image_reuse,
             local_proxy::websocket_settings::proxy_websockets,
             local_proxy::websocket_settings::set_proxy_websockets,
             local_proxy::sse_idle_timeout::set_sse_idle_timeout,

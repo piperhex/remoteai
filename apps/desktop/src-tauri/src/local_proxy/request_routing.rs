@@ -19,6 +19,7 @@ fn handle_proxy_request<R: Runtime>(
         }
     })?;
     let _transport_scope = transport_settings::RequestScope::enter(settings.proxy_transport);
+    let _official_images = official_image_settings::RequestScope::enter(app, url);
     let _image_cache = image_upload::RequestScope::enter(app.path().app_cache_dir().ok());
     let _timeout_scope = sse_idle_timeout::RequestScope::enter(settings.sse_idle_timeout);
     let _header_timeout_scope =

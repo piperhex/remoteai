@@ -23,7 +23,16 @@ export async function checkProxySettings(page: Page, remote: boolean, dark: bool
   const title = page.getByRole('heading', { name: testText('client.proxyWebSocket.agentHub') });
   await expect(title).toHaveCSS('font-size', font === 14 ? '12px' : '16px');
   await expect(title).toBeInViewport();
+  const reuse = page.getByRole('switch', { name: testText('client.proxyImageReuse.agentHub') });
+  const external = page.getByRole('switch', { name: testText('client.proxyImageReuse.local') });
+  await expect(reuse).toBeChecked();
+  await expect(external).toHaveCount(remote ? 1 : 0);
+  if (remote) await expect(external).toBeChecked();
   await proxyCapture(page, name + '-off');
+  await reuse.click();
+  await expect(reuse).not.toBeChecked();
+  await expect(hub).not.toBeChecked();
+  if (remote) await expect(external).toBeChecked();
   await hub.click();
   await expect(hub).toBeChecked();
   if (remote) {
@@ -46,7 +55,15 @@ export async function checkProxySettings(page: Page, remote: boolean, dark: bool
     await expect(hub).toBeChecked();
     await expect(local).toBeChecked();
   }
+  await expect(reuse).not.toBeChecked();
+  if (remote) {
+    await external.click();
+    await expect(external).not.toBeChecked();
+  }
   await proxyCapture(page, name + '-on');
+  await reuse.click();
+  await expect(reuse).toBeChecked();
+  if (remote) await expect(external).not.toBeChecked();
   await page.locator('.ant-modal-close').click();
   const draft = page.getByRole('textbox', { name: remote ? '聊天消息' : '本机草稿', exact: true });
   await draft.fill('检查光标');

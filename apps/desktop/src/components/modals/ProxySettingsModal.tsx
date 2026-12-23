@@ -1,6 +1,6 @@
 import { Modal, Switch } from "antd";
-import { ProxyWebSocketSettings } from "../../../../../shared/conversation/ProxyWebSocketSettings";
-import { proxyWebSockets } from "../../api/proxyWebSockets";
+import { ProxyTransportSettings } from "../../../../../shared/conversation/ProxyTransportSettings";
+import { proxySettings } from "../../api/proxySettings";
 import { useLocalProxyLanKeys } from "../../hooks/useLocalProxyLanKeys";
 import { useProxyEndpointAddresses } from "../../hooks/useProxyEndpointAddresses";
 import { useProxySettings } from "../../hooks/useProxySettings";
@@ -34,7 +34,7 @@ export function ProxySettingsModal(options: ProxySettingsModalProps) {
     <Modal open={open} width="80vw" centered title={t("providers.proxy.settings")}
       className="proxy-settings-modal" onCancel={onClose} footer={null}>
       <div className="proxy-settings-content">
-        {open && <ProxyWebSocketSettings api={proxyWebSockets} scope="local" />}
+        {open && <ProxyTransportSettings api={proxySettings} scope="local" />}
         {!proxy?.running && <p className="proxy-settings-notice">{t("providers.proxy.settingsStopped")}</p>}
         <section className="proxy-settings-section" aria-labelledby="proxy-lan-title">
           <div className="proxy-settings-section-heading">

@@ -3,6 +3,7 @@ use super::*;
 
 mod cli;
 mod isolation;
+mod official;
 mod protocols;
 mod recovery;
 mod routing;
@@ -14,6 +15,7 @@ const MODEL: &str = "gpt-5.6-sol";
 
 #[derive(Clone)]
 struct Call {
+    method: Method,
     path: String,
     headers: Vec<(String, String)>,
     body: Vec<u8>,
@@ -75,6 +77,7 @@ impl Mock {
             for mut request in incoming.incoming_requests() {
                 let body = read_test_upstream_body(&mut request);
                 let call = Call {
+                    method: request.method().clone(),
                     path: request.url().to_string(),
                     headers: request
                         .headers()

@@ -106,8 +106,14 @@ fn send_official_request<R: Runtime>(
             quota_sse::inspect_initial_official_sse(payload)
                 .unwrap_or_else(|_| responses_ws::interrupted())
         }
-        official_responses::Prepared::Http(request) => {
-            let response = send_upstream_request(request, "Official Codex proxy request failed", affinity)?;
+        official_responses::Prepared::Http(request, plan) => {
+            let send = |builder| {
+                send_upstream_request(builder, "Official Codex proxy request failed", affinity.clone())
+            };
+            let response = match plan {
+                Some(plan) => plan.send(request, credentials, &official_client_headers::cli_version(app), send)?,
+                None => send(request)?,
+            };
             quota_sse::inspect_initial_official_sse(stream_response(response)?)
                 .inspect_err(|_| failover_transport::record_ambiguous_send())?
         }

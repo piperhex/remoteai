@@ -1,6 +1,6 @@
 # Development and Debugging
 
-See [Upload and reuse provider images over HTTP](provider-image-upload.md) for per-provider setup,
+See [Upload and reuse images over HTTP](provider-image-upload.md) for official account and third-party settings,
 protocol support, storage, recovery, sync upgrades and loopback verification.
 
 The admin backend and UI are optional, independent submodules. Initialize them with

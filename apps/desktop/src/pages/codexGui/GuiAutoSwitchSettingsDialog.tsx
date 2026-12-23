@@ -28,8 +28,8 @@ import { localP2p } from "../../remoteChat/p2pSettings";
 import { GuiThemeSettings } from "./GuiThemeSettings";
 import { GuiSkinSettings } from "./GuiSkinSettings";
 import { GuiSystemPromptSettings } from "./GuiSystemPromptSettings";
-import { ProxyWebSocketSettings } from "../../../../../shared/conversation/ProxyWebSocketSettings";
-import { proxyWebSockets } from "../../api/proxyWebSockets";
+import { ProxyTransportSettings } from "../../../../../shared/conversation/ProxyTransportSettings";
+import { proxySettings } from "../../api/proxySettings";
 import { GuiModelContextSettings } from "./GuiModelContextSettings";
 import styles from "./GuiAutoSwitchSettingsDialog.module.less";
 
@@ -91,7 +91,7 @@ export function GuiAutoSwitchSettingsDialog({
   };
   const panels = {
     accounts: accountPanel(),
-    proxy: tab === "proxy" && <ProxyWebSocketSettings api={client ? client.webSockets : proxyWebSockets}
+    proxy: tab === "proxy" && <ProxyTransportSettings api={client ?? proxySettings}
       scope={client ? undefined : 'agentHub'} />,
     images: tab === 'images' && <ImageAccountSettings api={client ? client.images : localImages}
       privacyMode={privacyMode} textOnly={textOnly} />,
