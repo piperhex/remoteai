@@ -17,7 +17,7 @@ fn run_gui_runtime_test_in_subprocess() -> bool {
     assert_eq!(root.file_name().unwrap().to_str().unwrap(), identifier);
     drop(app);
     let result = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", name, "--nocapture"])
+        .args(["--exact", name, "--nocapture", "--include-ignored"])
         .env(GUI_RUNTIME_TEST_NAME, name)
         .env(GUI_RUNTIME_TEST_APP_ID, identifier)
         .env("CODEX_HOME", root.join("external-codex"))

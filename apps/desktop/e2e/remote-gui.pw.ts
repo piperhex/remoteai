@@ -1,4 +1,5 @@
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { checkProxySettings } from './proxy-websocket-checks';
 import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
 import { checkDeviceDisconnects, checkRetainedPhone, chooseHost } from './device-link-checks';
@@ -121,6 +122,30 @@ for (const mode of ['light', 'dark'] as const) for (const blocked of [false, tru
 }
 
 const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({ args: ['--enable-caret-browsing'] }) });
+for (const remote of [false, true]) for (const dark of [false, true]) {
+  const font = dark ? 20 : 14;
+  caretTest(`WebSocket settings for ${remote ? 'remote' : 'local'} desktop ${font}`, async ({ context, page }) => {
+    test.slow();
+    const query = '&socket=' + encodeURIComponent(endpoint);
+    if (remote) {
+      const host = await context.newPage();
+      await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=false&title=Transport' + query);
+      await expect(host.locator('#status')).toHaveText('registered');
+      await page.bringToFront();
+    }
+    await page.setViewportSize(dark ? { width: remote ? 920 : 738, height: 780 } : { width: 1360, height: 900 });
+    await page.goto(`/e2e/remote-gui-harness.html?settings&font=${font}${dark ? '&dark' : ''}${query}`);
+    if (remote) {
+      await chooseHost(page, 'Office PC');
+      await page.getByRole('button', { name: 'Transport', exact: true }).click({ timeout: 25_000 });
+      await page.getByRole('textbox', { name: '聊天消息', exact: true }).fill('slow proxy settings');
+      await page.getByRole('button', { name: '发送消息', exact: true }).click();
+      await expect(page.getByRole('button', { name: '暂停生成' })).toBeVisible();
+    }
+    await checkProxySettings(page, remote, dark, font);
+  });
+}
+
 for (const mode of ['light', 'dark']) {
   caretTest(`device picker disconnects one retained computer at a time in ${mode}`, async ({ context, page }, info) => {
     test.slow();

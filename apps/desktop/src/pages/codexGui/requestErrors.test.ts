@@ -3,8 +3,9 @@ import { conversation, reduceConversation, reduceEvent } from "../../../../../sh
 import { initialState } from "./preferences";
 import type { GuiEvent, Thread } from "../../../../../shared/conversation/types";
 import { requestErrorDetails } from "../../../../../shared/conversation/requestError";
+import { uiText } from "../../../../../shared/localization/uiText";
 import { turnMessageGroups } from "./turnMessageGroups";
-import { requestErrorPosition, visibleTurnRequestErrors }
+import { requestErrorLabel, requestErrorPosition, visibleTurnRequestErrors }
   from "../../../../../shared/conversation/turnRequestErrors";
 
 const thread: Thread = { id: "one", cwd: "", preview: "", updatedAt: 1,
@@ -13,6 +14,14 @@ const retry = (turnId = "first"): GuiEvent => ({ method: "error", params: { thre
   willRetry: true, error: { message: "HTTP 502 Bad Gateway", additionalDetails: "upstream timed out" } } });
 
 describe("request errors belong to their turn", () => {
+  it("shows an ambiguous proxy submission without suggesting a pending retry", () => {
+    const error = { message: "HTTP 400", additionalDetails: "error: client.proxyWebSocket.interrupted" };
+    expect(requestErrorDetails(error)).toBe(uiText("client.proxyWebSocket.interrupted"));
+    const record = { id: "proxy", error, willRetry: false, afterItemId: null, itemCount: 0 };
+    expect(requestErrorLabel({ id: "first", status: "failed", items: [] }, record))
+      .toBe("client.proxyWebSocket.interrupted");
+  });
+
   it("keeps upstream reasons while hiding echoed credentials", () => {
     const text = requestErrorDetails({ message: "HTTP 502: Bearer test-secret",
       additionalDetails: 'upstream timeout: https://user:pass@example.com?token=query-secret, "api_key":"key-secret"' });

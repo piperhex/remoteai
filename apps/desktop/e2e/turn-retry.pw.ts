@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { testText } from '../../../scripts/i18n-fixture.mjs';
 
 const CONTINUE_MESSAGE = '请继续完成刚才中断的任务。';
 
@@ -42,4 +43,39 @@ for (const remote of [false, true]) {
       await expect(page.getByLabel('消息草稿')).toHaveValue('保留这份草稿');
     });
   }
+}
+
+for (const remote of [false, true]) {
+  const mode = remote ? 'remote' : 'local';
+  test(`WebSocket interruption on ${mode} desktop never triggers an automatic retry`, async ({ page }) => {
+    const notice = testText('client.proxyWebSocket.interrupted');
+    await page.setViewportSize({ width: 990, height: 720 });
+    const query = remote ? 'remote&desktop&interrupted' : 'interrupted';
+    await page.goto(`/e2e/turn-retry-harness.html?${query}`);
+    await expect(page.getByText(notice, { exact: true }).first()).toBeVisible();
+    await expect(page.getByLabel('发送次数')).toHaveText('0');
+    await expect(page.locator('body')).not.toContainText('client.proxyWebSocket.interrupted');
+    const capture = (state: string) => page.screenshot({
+      path: `../../.codex-tmp/proxy-websockets/desktop-${mode}-${state}.png`,
+      animations: 'disabled', caret: 'initial',
+    });
+    await capture('interrupted');
+    const details = remote ? page.getByRole('button', { name: '查看报错详情' })
+      : page.locator('summary[aria-label="查看报错详情"]');
+    await details.click();
+    const panel = page.locator(remote ? '.chat-detail-stack' : '[data-request-error] details pre');
+    await expect(panel).toBeVisible();
+    await expect(panel).toContainText(notice);
+    await expect(panel).toBeInViewport();
+    if (remote) {
+      await expect(page.getByRole('dialog')).toHaveCSS('transform', 'none');
+      await expect(panel.getByRole('button', { name: testText('client.chat.copyErrorDetails') })).toBeVisible();
+    } else {
+      const content = page.locator('[data-request-error] details pre').locator('..');
+      await expect(content).toHaveText(notice);
+    }
+    await expect(page.locator('body')).not.toContainText('client.proxyWebSocket.interrupted');
+    await capture('details');
+    await expect(page.getByLabel('发送次数')).toHaveText('0');
+  });
 }

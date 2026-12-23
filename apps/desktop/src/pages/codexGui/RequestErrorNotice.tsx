@@ -32,7 +32,10 @@ export function RequestErrorNotice({ turn, record, historical = false, retry, on
         {time && <time>{time}</time>}
         <ChevronDown className={styles.toggle} size={15} aria-hidden="true" />
       </summary>}>
-      {() => <div className={styles.details}><div>{message}</div><pre>{details}</pre></div>}
+      {() => <div className={styles.details}>
+        {message !== details && <div>{message}</div>}
+        <pre>{details}</pre>
+      </div>}
     </DeferredDetails>{action}{stream && <StreamRetryButton {...stream} />}
   </div>;
 }

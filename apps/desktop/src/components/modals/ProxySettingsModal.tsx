@@ -1,4 +1,6 @@
 import { Modal, Switch } from "antd";
+import { ProxyWebSocketSettings } from "../../../../../shared/conversation/ProxyWebSocketSettings";
+import { proxyWebSockets } from "../../api/proxyWebSockets";
 import { useLocalProxyLanKeys } from "../../hooks/useLocalProxyLanKeys";
 import { useProxyEndpointAddresses } from "../../hooks/useProxyEndpointAddresses";
 import { useProxySettings } from "../../hooks/useProxySettings";
@@ -6,7 +8,7 @@ import type { Translate } from "../../i18n";
 import type { LocalProxyStatus } from "../../types";
 import { ProxyEndpointList } from "./ProxyEndpointList";
 import { ProxyLanKeyList } from "./ProxyLanKeyList";
-import "./ProxySettingsModal.css";
+import "./ProxySettingsModal.less";
 
 interface ProxySettingsModalProps {
   open: boolean;
@@ -32,6 +34,7 @@ export function ProxySettingsModal(options: ProxySettingsModalProps) {
     <Modal open={open} width="80vw" centered title={t("providers.proxy.settings")}
       className="proxy-settings-modal" onCancel={onClose} footer={null}>
       <div className="proxy-settings-content">
+        {open && <ProxyWebSocketSettings api={proxyWebSockets} scope="local" />}
         {!proxy?.running && <p className="proxy-settings-notice">{t("providers.proxy.settingsStopped")}</p>}
         <section className="proxy-settings-section" aria-labelledby="proxy-lan-title">
           <div className="proxy-settings-section-heading">

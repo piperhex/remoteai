@@ -1,3 +1,5 @@
+@import (reference) "../../../../../shared/chat/threadScrollbar.less";
+
 .proxy-settings-modal .ant-modal-content {
   display: flex;
   flex-direction: column;
@@ -11,7 +13,8 @@
   padding: 20px 24px 0;
 }
 
-.proxy-settings-modal .ant-modal-body {
+.proxy-settings-modal .ant-modal-content .ant-modal-body {
+  .thread-scrollbar(var(--muted));
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -60,7 +63,7 @@
 
 .proxy-settings-endpoints {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24em), 1fr));
   gap: 8px;
   margin: 0;
   padding: 0;

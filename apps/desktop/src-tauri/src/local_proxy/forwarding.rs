@@ -96,14 +96,22 @@ fn send_official_request<R: Runtime>(
     let request = client.request(reqwest_method(upstream.method)?, upstream.url);
     let request = authenticate_official_request(request, &credentials.authentication);
     let request = official_client_headers::apply(app, request, upstream);
-    let (request, service_tier) = official_responses::prepare(request, upstream)
+    let account = &credentials.token_usage_account.account_id;
+    let affinity = official_affinity::Affinity::for_request(app, account, upstream);
+    let (prepared, service_tier) = official_responses::prepare(request, upstream, account, affinity.as_ref())
         .map_err(|error| error.wire())?;
-    let response = send_upstream_request(
-        request,
-        "Official Codex proxy request failed",
-        official_affinity::Affinity::for_request(app, &credentials.token_usage_account.account_id, upstream),
-    )?;
-    let mut payload = quota_sse::inspect_initial_official_sse(stream_response(response)?)?;
+    let mut payload = match prepared {
+        official_responses::Prepared::WebSocket(payload) => {
+            // A dropped socket during the opening quota probe is already past submission.
+            quota_sse::inspect_initial_official_sse(payload)
+                .unwrap_or_else(|_| responses_ws::interrupted())
+        }
+        official_responses::Prepared::Http(request) => {
+            let response = send_upstream_request(request, "Official Codex proxy request failed", affinity)?;
+            quota_sse::inspect_initial_official_sse(stream_response(response)?)
+                .inspect_err(|_| failover_transport::record_ambiguous_send())?
+        }
+    };
     payload.token_usage_service_tier = service_tier;
     Ok(payload)
 }
@@ -211,20 +219,28 @@ fn forward_provider(
         "responsesLite": responses_lite::enabled(headers)
     }));
     let request_method = reqwest_method(method)?;
-    let response = send_with_timeout_retries(
-        || {
-            let request = client.request(request_method.clone(), &upstream_url);
-            let request = if provider.api_key.trim().is_empty() {
-                request
-            } else {
-                request.bearer_auth(provider.api_key.trim())
-            };
-            provider_request_options::headers(apply_forward_headers(request, headers, true), provider)
-                .body(body.clone())
-        },
-        "Provider proxy request failed",
-    )?;
-    let mut payload = stream_response(response)?;
+    let request = client.request(request_method, &upstream_url);
+    let request = if provider.api_key.trim().is_empty() {
+        request
+    } else {
+        request.bearer_auth(provider.api_key.trim())
+    };
+    let request = provider_request_options::headers(apply_forward_headers(request, headers, true), provider);
+    let websocket = if responses_ws::active() && *method == Method::Post
+        && is_response_create_endpoint(request_path(url))
+    {
+        let value = serde_json::from_slice(&body).map_err(|error|
+            request_error::RequestError::json(request_error::Stage::Request, &error).wire())?;
+        responses_ws::forward(responses_ws::Target::Provider(&provider.id), &request, &value, None)
+    } else {
+        None
+    };
+    let mut payload = match websocket {
+        Some(payload) => payload,
+        None => stream_response(send_upstream_request(
+            request.body(body.clone()), "Provider proxy request failed", None,
+        )?)?,
+    };
     payload.token_usage_service_tier = forwarded_request_service_tier(&body, headers);
     if *method == Method::Get && matches!(request_path(&upstream_endpoint), "/models" | "/v1/models") {
         return responses_lite::provider_catalog(payload);

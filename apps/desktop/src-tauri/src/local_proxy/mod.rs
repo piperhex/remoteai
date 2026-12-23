@@ -64,6 +64,7 @@ mod quota_sse;
 mod request_error;
 pub(crate) mod response_header_timeout;
 mod responses_lite;
+mod responses_ws;
 mod session_cost;
 mod session_http;
 pub(crate) mod session_metrics;
@@ -75,6 +76,7 @@ mod thought_signatures;
 pub(crate) mod transport_settings;
 mod upstream_transport;
 mod usage_service_tier;
+pub(crate) mod websocket_settings;
 
 pub(crate) use lan_keys::{
     delete_local_proxy_lan_api_key, list_local_proxy_lan_api_keys, save_local_proxy_lan_api_key,
@@ -103,6 +105,7 @@ include!("auto_reset_commands.rs");
 include!("system_prompt_filter.rs");
 include!("system_prompt_injection.rs");
 include!("server.rs");
+include!("request_dispatch.rs");
 include!("request_routing.rs");
 include!("active_forwarding.rs");
 include!("retry.rs");
@@ -204,6 +207,7 @@ mod tests {
     include!("tests/gui_aggregate.rs");
     include!("tests/gui_runtime_isolation.rs");
     include!("tests/gui_runtime.rs");
+    mod responses_ws;
     include!("tests/git_message.rs");
     include!("tests/gui_system_prompts.rs");
     include!("tests/gui_home_isolation.rs");

@@ -58,9 +58,10 @@ fn start_listener<R: Runtime>(app: tauri::AppHandle<R>) -> Result<ProxyRuntime, 
         .spawn(move || {
             for request in incoming.incoming_requests() {
                 let app = app.clone();
+                let listener = Arc::downgrade(&incoming);
                 if let Err(error) = thread::Builder::new()
                     .name("codex-gui-request".into())
-                    .spawn(move || serve_request(app, request, RequestOrigin::Gui))
+                    .spawn(move || serve_request(app, request, RequestOrigin::Gui, listener))
                 {
                     log_proxy_error!("Could not start GUI request worker: {error}");
                 }

@@ -16,6 +16,13 @@ fn selected_model(params: &Value) -> Option<&str> {
 }
 
 impl Client {
+    async fn websockets(&self) -> Result<bool> {
+        use crate::local_proxy::websocket_settings::{proxy_websockets, Scope};
+        proxy_websockets(self.app.clone(), Scope::AgentHub)
+            .await
+            .map_err(|_| GuiError::ContextSettings)
+    }
+
     pub(super) async fn effective_context(
         &self,
         settings: &ContextSettings,
@@ -34,13 +41,15 @@ impl Client {
     }
 
     pub(super) async fn thread_config(&self, id: &str, params: &Value) -> Result<ThreadConfig> {
-        let (context, image_tool) = tokio::join!(
+        let (context, image_tool, websockets) = tokio::join!(
             context_settings::for_thread(self.app.clone(), id.to_owned()),
             ImageTool::for_thread(&self.app, Some(id)),
+            self.websockets(),
         );
         let mut config = ThreadConfig {
             context: context.map_err(|_| GuiError::ContextSettings)?,
             image_tool,
+            websockets: websockets?,
         };
         let model = if let Some(model) = selected_model(params) {
             json!({"model": model})
@@ -66,6 +75,7 @@ impl Client {
                 .effective_context(&ContextSettings::default(), &params)
                 .await?,
             image_tool: ImageTool::for_thread(&self.app, None).await,
+            websockets: self.websockets().await?,
         };
         settings.apply(&mut params);
         let result = self.request_raw(method, params).await?;

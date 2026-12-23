@@ -40,6 +40,7 @@ beforeEach(() => {
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
+    webSockets: { read: vi.fn().mockResolvedValue(false), write: vi.fn(async (_scope, value: boolean) => value) },
     p2p: { read: vi.fn(), mappings: vi.fn(), change: vi.fn() },
     images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
@@ -52,6 +53,27 @@ afterEach(async () => {
   await act(async () => root.unmount()); container.remove();
   setGuiLanguage('zh');
   vi.restoreAllMocks(); vi.unstubAllGlobals(); localStorage.clear();
+});
+
+it('changes each proxy on the selected computer without writing local settings', async () => {
+  await render();
+  await click(tab(uiText('client.proxyWebSocket.tab')));
+  const control = (scope: 'agentHub' | 'local') => document.querySelector<HTMLButtonElement>(
+    `[role="switch"][aria-label="${uiText(`client.proxyWebSocket.${scope}`)}"]`,
+  )!;
+  expect(vi.mocked(client.webSockets.read).mock.calls).toEqual([['agentHub'], ['local']]);
+  await click(control('agentHub'));
+  expect(control('agentHub').getAttribute('aria-checked')).toBe('true');
+  expect(control('local').getAttribute('aria-checked')).toBe('false');
+  await click(control('local'));
+  await click(control('agentHub'));
+  expect(vi.mocked(client.webSockets.write).mock.calls).toEqual([['agentHub', true], ['local', true], ['agentHub', false]]);
+  expect(invoke).not.toHaveBeenCalled();
+  for (const language of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    expect(control('local').getAttribute('aria-checked')).toBe('true');
+    expect(control('agentHub').getAttribute('aria-checked')).toBe('false');
+  }
 });
 
 it('ignores late local adapter results and keeps remote IP rules visible when the query fails', async () => {

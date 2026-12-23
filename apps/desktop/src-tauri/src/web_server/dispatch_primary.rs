@@ -130,6 +130,14 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
                 argument(&args, "contextWindow")?,
             ),
         )),
+        "proxy_websockets" => serialize(block_on(
+            crate::local_proxy::websocket_settings::proxy_websockets(app, argument(&args, "scope")?),
+        )),
+        "set_proxy_websockets" => serialize(block_on(
+            crate::local_proxy::websocket_settings::set_proxy_websockets(
+                app, argument(&args, "scope")?, argument(&args, "enabled")?,
+            ),
+        )),
         "set_proxy_transport" => serialize(block_on(
             crate::local_proxy::transport_settings::set_proxy_transport(
                 app, argument(&args, "settings")?,

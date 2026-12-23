@@ -31,6 +31,9 @@ const UNLOAD_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) struct ThreadConfig {
     pub(super) context: ContextSettings,
     pub(super) image_tool: ImageTool,
+    // The managed provider is read from config.toml on start/resume. Rejoin idle
+    // threads when the transport changes, without restarting the shared app-server.
+    pub(super) websockets: bool,
 }
 
 impl ThreadConfig {

@@ -37,6 +37,7 @@ pub(crate) struct LocalProxyConfig<'a> {
     pub(crate) model: Option<&'a str>,
     pub(crate) model_catalog_filename: Option<&'a str>,
     pub(crate) requires_openai_auth: bool,
+    pub(crate) supports_websockets: bool,
     pub(crate) token_command: &'a str,
 }
 
@@ -186,6 +187,7 @@ fn replace_local_proxy_table(
     provider["name"] = value(options.name);
     provider["base_url"] = value(LOCAL_PROXY_BASE_URL);
     provider["wire_api"] = value("responses");
+    provider["supports_websockets"] = value(options.supports_websockets);
     provider["requires_openai_auth"] = value(options.requires_openai_auth);
     set_proxy_auth(&mut provider, options);
     provider["http_headers"] = Item::Value(Value::InlineTable(proxy_headers()));
@@ -298,6 +300,7 @@ mod tests {
             model: Some("deepseek-chat"),
             model_catalog_filename: Some("codex-switch-model-catalog.json"),
             requires_openai_auth: false,
+            supports_websockets: false,
             token_command: r"C:\Program Files\Remote AI\csw.exe",
         }
     }

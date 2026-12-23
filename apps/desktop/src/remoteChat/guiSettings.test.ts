@@ -34,6 +34,10 @@ it('routes every settings request through the selected authenticated connection 
   const prompts = { filterEnabled: false, filterRules: [], injectionEnabled: true,
     injectionPrompts: [{ name: 'Remote rule', text: 'Use remote settings', enabled: true }] };
   vi.mocked(invoke).mockResolvedValue({});
+  await client.webSockets.read('agentHub');
+  await client.webSockets.write('agentHub', true);
+  await client.webSockets.read('local');
+  await client.webSockets.write('local', false);
   await client.images.read();
   await client.images.write({ kind: 'account', id: 'art' });
   await client.images.write({ kind: 'chat' });
@@ -48,6 +52,10 @@ it('routes every settings request through the selected authenticated connection 
   const change = { kind: 'exclude' as const, ip: '2001:db8::5', excluded: true };
   await client.p2p.read(); await client.p2p.mappings(); await client.p2p.change(change);
   expect(vi.mocked(invoke).mock.calls).toEqual([
+    ['proxy_websockets', { scope: 'agentHub' }],
+    ['set_proxy_websockets', { scope: 'agentHub', enabled: true }],
+    ['proxy_websockets', { scope: 'local' }],
+    ['set_proxy_websockets', { scope: 'local', enabled: false }],
     ['codex_gui_image_settings'],
     ['codex_gui_set_image_account', { selection: { kind: 'account', id: 'art' } }],
     ['codex_gui_set_image_account', { selection: { kind: 'chat' } }],
@@ -61,6 +69,16 @@ it('routes every settings request through the selected authenticated connection 
     ['agent_hub_p2p_settings'], ['agent_hub_p2p_mappings'], ['change_agent_hub_p2p', { change }],
   ]);
   for (const operation of GUI_SETTINGS_OPERATIONS) expect(GUI_TOOL_OPERATIONS.has(operation)).toBe(true);
+});
+
+it('rejects unrecognized proxy scopes and non-boolean values before dispatch', async () => {
+  await expect(guiToolRequest({ operation: 'proxyWebSocketsRead', scope: 'other' })).rejects.toThrow();
+  await expect(guiToolRequest({ operation: 'proxyWebSocketsWrite', scope: 'local', enabled: 'true' }))
+    .rejects.toThrow();
+  expect(invoke).not.toHaveBeenCalled();
+  await guiToolRequest({ operation: 'proxyWebSocketsWrite', scope: 'agentHub', enabled: false,
+    command: 'write_file', path: 'untrusted' });
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('set_proxy_websockets', { scope: 'agentHub', enabled: false });
 });
 
 it('rejects invalid settings without accepting arbitrary command fields', async () => {

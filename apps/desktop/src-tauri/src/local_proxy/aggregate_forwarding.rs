@@ -69,6 +69,10 @@ fn send_aggregate_attempt<R: Runtime>(
             false,
         );
     }
+    if network.is_some_and(|failure| !failure.replay_safe) {
+        // Preserve a nested attempt's safety decision for an upgraded downstream client.
+        failover_transport::record_ambiguous_send();
+    }
     let (outcome, retry) =
         aggregate_failure_decision(&request.target.config.failover_policy, &result, network);
     diagnostic_event(

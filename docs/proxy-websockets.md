@@ -1,0 +1,43 @@
+# Responses WebSockets
+
+Agent Hub and the local proxy have independent, machine-local WebSocket preferences. Both start off when
+no preference exists. The existing HTTP and SSE endpoints remain usable in either state.
+
+| Client | Setting on the selected computer | When a change takes effect |
+| --- | --- | --- |
+| Agent Hub | Agent Hub settings → Proxy settings | On the next idle send. An active reply continues. |
+| External Codex CLI | Account management → Proxy settings | Restart open CLI sessions after changing the setting. |
+| Remote desktop mode and desktop Web | Agent Hub settings → Proxy settings | Both switches control the connected computer. |
+
+The managed providers are `codex-switch-gui` and `codex-switch-local`. The latter also has a direct
+official compatibility configuration when the proxy stops. That configuration keeps its own transport
+policy. A manually managed CLI provider must enable `supports_websockets` independently.
+
+A CLI connection owns one latest completed response and at most one upstream connection. Before sending
+a continuation, the proxy reconstructs the full input for image routing, account selection, provider
+conversion, history and accounting. It forwards only the new input when the selected credentials,
+endpoint, model, proxy route and transformed input prefix still match the live socket. A fresh socket
+or changed route gets the full context. A missing response ID on another client cannot fetch history.
+The proxy acknowledges `generate: false` locally and preserves its initial developer instructions.
+A continuation that exceeds the 64 MiB context limit is rejected. No images are stripped to fit.
+
+An unsuccessful upstream upgrade falls back to HTTP with the full input. Providers requiring protocol
+conversion continue through their existing HTTP adapters. After a frame reaches the writer, an ambiguous
+disconnect is reported to the client. The same protection applies when an HTTP fallback may have
+reached the provider. Check the result before retrying manually. Rebuilding after submission requires
+an explicit opening rejection such as `previous_response_not_found`.
+See the [Responses WebSocket guide](https://developers.openai.com/api/docs/guides/websocket-mode/).
+
+To run the optional end-to-end regression in PowerShell, set `CODEX_GUI_TEST_CLI` to a local Codex
+executable (tested with 0.180.0). Run from the project root with Node.js installed.
+
+```powershell
+$env:CARGO_PROFILE_DEV_DEBUG = "0"
+$env:CARGO_PROFILE_TEST_DEBUG = "0"
+cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests responses_ws -- --include-ignored --test-threads=1
+```
+
+The test uses isolated homes, temporary listeners, test credentials and a synthetic image. It exercises
+both application providers against loopback upstreams, including tool results, follow-ups, reconnection,
+CLI restart, rejected upgrades and ambiguous disconnects. The external test substitutes a loopback port
+and a test bearer token for the installed application's token command. It does not access a live account.

@@ -65,6 +65,8 @@ goal management and user questions. The title process disables image generation 
 so that its extension does not start in the private workspace.
 The GUI's remaining quota and Provider model choices follow its own selection. All connected GUI browsers
 share this selection, and upstream Remote AI Providers continue to use the live Codex model catalog.
+See [Responses WebSockets](proxy-websockets.md) for the two independent transport preferences,
+failure handling and the loopback CLI regression.
 
 The **今日** cost is a daily estimate across recorded requests. For official Codex accounts, each request
 uses the speed selected when it was sent; Fast mode applies the configured multiplier (2.5 by default).

@@ -42,6 +42,13 @@ pub(crate) mod help_assistant;
 mod history_access;
 mod history_page;
 mod home;
+pub(crate) use home::GUI_PROVIDER_ID;
+#[cfg(test)]
+pub(crate) fn prepare_test_home<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> std::path::PathBuf {
+    home::prepare(app).unwrap()
+}
 mod icons;
 mod identity;
 pub(crate) mod image_actions;

@@ -6,6 +6,7 @@ import { imageSettingsStore } from '../../../shared/remote-chat/testing/imageSet
 import type { ImageSelection } from '../../../shared/remote-chat/imageChoices';
 
 const images = imageSettingsStore();
+const webSockets = { agentHub: false, local: false };
 
 const accounts: GuiSettingsAccounts = {
   accounts: [{ id: 'first', email: 'remote@example.com', expiresAt: '2027-02-28', localProxyCompatible: true,
@@ -28,6 +29,14 @@ export function demoGuiSettings(input: Record<string, unknown>) {
   if (!GUI_SETTINGS_OPERATIONS.has(String(input.operation))) return undefined;
   if (String(input.operation).startsWith('guiCodexConfig')) return { value: demoGuiConfig(input) };
   switch (input.operation) {
+    case 'proxyWebSocketsRead':
+    case 'proxyWebSocketsWrite': {
+      if (input.scope !== 'local' && input.scope !== 'agentHub') return undefined;
+      if (input.operation === 'proxyWebSocketsWrite' && typeof input.enabled === 'boolean') {
+        webSockets[input.scope] = input.enabled;
+      }
+      return { value: webSockets[input.scope] };
+    }
     case 'guiHomeRead': return { value: home };
     case 'guiHomeChange': home.pending = input.change as HomeLocations['pending']; return { value: home };
     case 'guiSettingsAccounts': return { value: accounts };

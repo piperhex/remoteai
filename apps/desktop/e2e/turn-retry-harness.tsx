@@ -25,6 +25,9 @@ const initial: Thread = { id: 'retry-thread', cwd: '', preview: '', updatedAt: 1
   items: [{ id: 'question', type: 'userMessage', text: '请继续检查项目。' },
     { id: 'progress', type: 'agentMessage', text: '正在检查连接。', phase: 'commentary' }],
 }] };
+if (query.has('interrupted')) {
+  initial.turns![0].error = { message: 'HTTP 400 client.proxyWebSocket.interrupted' };
+}
 if (stream) {
   const turn = initial.turns![0];
   turn.status = 'inProgress';

@@ -34,6 +34,7 @@ impl Client {
         let mut effective = ThreadConfig {
             context: self.effective_context(settings, &snapshot).await?,
             image_tool: applied.image_tool,
+            websockets: applied.websockets,
         };
         // An account change alone must never interrupt a running turn.
         if state.is_applied(&applied, &effective) && previous == *settings {

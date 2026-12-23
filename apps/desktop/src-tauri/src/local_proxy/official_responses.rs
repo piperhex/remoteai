@@ -16,10 +16,17 @@ pub(super) const INSTALLATION_ID: &str = "x-codex-installation-id";
 pub(super) const ROUTING_HINT: &str = "x-codex-routing-hint";
 const TURN_METADATA: &str = "x-codex-turn-metadata";
 
+pub(super) enum Prepared {
+    Http(RequestBuilder),
+    WebSocket(super::UpstreamPayload),
+}
+
 pub(super) fn prepare(
     mut request: RequestBuilder,
     upstream: &OfficialHttpRequest<'_>,
-) -> Result<(RequestBuilder, Option<String>), RequestError> {
+    account: &str,
+    affinity: Option<&super::official_affinity::Affinity>,
+) -> Result<(Prepared, Option<String>), RequestError> {
     let headers = upstream.headers;
     let lite = responses_lite::enabled(headers);
     if *upstream.method != Method::Post || !is_responses_url(upstream.url) {
@@ -28,7 +35,7 @@ pub(super) fn prepare(
             &serde_json::from_slice(upstream.body).unwrap_or(Value::Null),
             lite,
         );
-        return Ok((request.body(upstream.body.to_vec()), tier));
+        return Ok((Prepared::Http(request.body(upstream.body.to_vec())), tier));
     }
     let encoding = header_value(headers, "content-encoding")
         .unwrap_or("identity")
@@ -42,6 +49,14 @@ pub(super) fn prepare(
     if let Some(hint) = routing_hint(headers, &value, tier.as_deref()) {
         request = request.header(ROUTING_HINT, hint);
     }
+    if let Some(payload) = super::responses_ws::forward(
+        super::responses_ws::Target::Official(account),
+        &request,
+        &value,
+        affinity,
+    ) {
+        return Ok((Prepared::WebSocket(payload), tier));
+    }
     // Already encoded requests retain their original encoding, including repaired Lite turns.
     if responses_lite::is_identity(encoding) && value.is_object() {
         drop(value);
@@ -53,7 +68,7 @@ pub(super) fn prepare(
     } else {
         request = request.body(body.into_owned());
     }
-    Ok((request, tier))
+    Ok((Prepared::Http(request), tier))
 }
 
 fn record(value: &Value, lite: bool) {
@@ -191,7 +206,11 @@ mod tests {
                 body: &bytes,
                 headers: &[("Content-Encoding".into(), encoding.into())],
             };
-            let (request, tier) = prepare(request, &upstream).unwrap();
+            let (Prepared::Http(request), tier) =
+                prepare(request, &upstream, "test", None).unwrap()
+            else {
+                panic!("HTTP client must retain HTTP transport")
+            };
             assert_eq!(tier.as_deref(), Some("priority"));
             let sent = request.build().unwrap();
             assert_eq!(sent.body().unwrap().as_bytes(), Some(bytes.as_slice()));

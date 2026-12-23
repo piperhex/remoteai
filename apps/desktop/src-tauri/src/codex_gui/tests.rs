@@ -378,7 +378,7 @@ fn gui_home_preserves_history_and_preferences_without_importing_shared_auth() {
     std::fs::write(source.join("state_5.sqlite"), "official database").unwrap();
     std::fs::write(target.join("sessions/gui.jsonl"), "gui").unwrap();
     let base_url = "http://127.0.0.1:54321/codex-gui/v1";
-    super::home::prepare_from(&source, &target, base_url).unwrap();
+    super::home::prepare_from(&source, &target, base_url, false).unwrap();
     assert!(!target.join("auth.json").exists());
     assert!(!target.join("sessions/official.jsonl").exists());
     assert!(!target.join("state_5.sqlite").exists());
@@ -409,9 +409,9 @@ fn gui_home_preserves_history_and_preferences_without_importing_shared_auth() {
         "official"
     );
     std::fs::write(target.join("config.toml"), "model = 'edited-gui-model'\n").unwrap();
-    super::home::prepare_from(&target, &target, base_url).unwrap();
+    super::home::prepare_from(&target, &target, base_url, false).unwrap();
     std::fs::remove_file(source.join("auth.json")).unwrap();
-    super::home::prepare_from(&source, &target, base_url).unwrap();
+    super::home::prepare_from(&source, &target, base_url, false).unwrap();
     assert!(!target.join("auth.json").exists());
     let updated = std::fs::read_to_string(target.join("config.toml")).unwrap();
     assert!(updated.contains("edited-gui-model"));
