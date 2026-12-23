@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdir, readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { localBackend } from './cli-gui-support';
+import { verifyWindowReminder } from './task-pet-window-reminder';
 import { installPetWindowFixture } from './task-pet-window-fixture';
 import type { Thread } from '../../../shared/conversation/types';
 
@@ -365,7 +366,7 @@ async function loadedPetArtwork(pet: Page) {
 
 for (const mode of ['local', 'remote'] as const) {
   test(`menu and shortcut control the same pet switch in ${mode} mode`, async ({ page, context }) => {
-    test.slow();
+    test.setTimeout(240_000);
     await context.addInitScript(installPetWindowFixture);
     await mockTasks(page, mode);
     await page.goto('/e2e/task-pet-harness.html?' + mode, { waitUntil: 'domcontentloaded' });
@@ -388,8 +389,9 @@ for (const mode of ['local', 'remote'] as const) {
     await pet.goto('/task-pet.html#task-pet');
     const portrait = pet.locator('.companion-pet-trigger');
     const showPet = pet.getByRole('menuitemcheckbox', { name: '显示宠物', exact: true });
+    await expect(portrait).toBeVisible();
+    await verifyWindowReminder(page, pet, mode);
     if (mode === 'remote') {
-      await expect(portrait).toBeVisible();
       const bounds = (await portrait.boundingBox())!;
       const touch = await context.newCDPSession(pet);
       await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
