@@ -308,7 +308,21 @@ pub(crate) fn device_websocket_url(base: &str, service: &str) -> Result<String, 
 pub(crate) fn remote_control_config<R: Runtime>(
     app: &tauri::AppHandle<R>,
 ) -> Result<Option<RemoteControlConfig>, String> {
+    remote_control_config_for(app, None)
+}
+
+pub(crate) fn remote_control_config_for<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    identity: Option<&GuiCloudIdentity>,
+) -> Result<Option<RemoteControlConfig>, String> {
     let (mut settings, mut credentials) = cloud_snapshot(app)?;
+    if let Some(identity) = identity {
+        if base_url(&settings)? != identity.base_url
+            || settings.cloud_user_id.as_deref() != Some(&identity.user_id)
+        {
+            return Ok(None);
+        }
+    }
     let Some(mut access_token) = credentials.access_token.clone() else {
         return Ok(None);
     };

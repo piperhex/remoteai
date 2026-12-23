@@ -13,8 +13,9 @@ const STATUS_TEXT = { stopped: "client.chat.stopped", starting: "client.portForw
   stopping: "client.portForwarding.stopping", error: "client.portForwarding.couldNotStart" } as const;
 
 export function MappingStatus({ entry }: { entry: ForwardingEntry }) {
-  return <span className={styles.status} data-state={entry.status} role="status">
-    {displayText(STATUS_TEXT[entry.status])}
+  const retrying = entry.enabled && entry.status !== 'running';
+  return <span className={styles.status} data-state={retrying ? 'retrying' : entry.status} role="status">
+    {displayText(retrying ? 'client.shared.retrying' : STATUS_TEXT[entry.status])}
   </span>;
 }
 

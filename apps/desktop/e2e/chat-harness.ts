@@ -2,7 +2,8 @@ import { keyPair } from '../../../shared/remote-chat/cipher';
 import { ChatLink } from '../../../shared/remote-chat/link';
 import { RtcPeer } from '../../../shared/remote-chat/rtcPeer';
 import { ChatRpc } from '../../../shared/remote-chat/rpc';
-import { parseMessage, type IceServer, type RpcMessage, type Signal } from '../../../shared/remote-chat/protocol';
+import { parseMessage, type IceServer, type RpcMessage, type RpcRequest, type Signal }
+  from '../../../shared/remote-chat/protocol';
 import { demoResponse, demoState, changeDemoSidebar, emitDemoEvent } from './demo-conversation';
 import type { GuiEvent } from '../../../shared/conversation/types';
 import { setDemoReview } from './demo-task-review';
@@ -71,6 +72,14 @@ async function receive({ data }: MessageEvent<string>) {
       error: (message) => errors.push(message), message: (message) => {
         if (!desktop) { rpc.receive(message); return; }
         if (message.kind !== 'request') return;
+        if (window.demoHostRequest) {
+          const owner = String(frame.sessionId);
+          void window.demoHostRequest(message, owner, original => demoResponse(original, broadcastLink, fixtureDeviceId))
+            .then(data => sessionLink.send({ kind: 'response', id: message.id, data }),
+              error => sessionLink.send({ kind: 'response', id: message.id, error: String(error) }))
+            .catch(error => errors.push(String(error)));
+          return;
+        }
         if (desktopFixture && (message.body as { operation?: string })?.operation === 'remoteDesktop') {
           const target = sessionLink;
           let task = desktopRequests.get(message.id);
@@ -143,6 +152,8 @@ async function receive({ data }: MessageEvent<string>) {
 
 declare global {
   interface Window {
+    demoHostRequest?: (message: RpcRequest, owner: string,
+      dispatch: (original: RpcRequest) => unknown) => Promise<unknown>;
     chatTest: { modes: string[]; errors: string[]; events: unknown[]; request: (text: string) => Promise<unknown>;
       fallback: () => void; stream: (text: string) => Promise<void>; executions: () => number; beats: () => number;
       demoState: typeof demoState; setReview: typeof setDemoReview;

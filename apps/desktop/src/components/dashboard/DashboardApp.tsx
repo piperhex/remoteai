@@ -77,6 +77,7 @@ import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
 import { useSshHosts } from "../../../../../shared/terminal/workspace/useSshHosts";
 import { MappingSessions } from "../../pages/portMappings/MappingSessions";
 import { useGuiComputers } from "../../pages/codexGui/remote/useGuiComputers";
+import { useLocalAgentSetting } from "../../pages/codexGui/remote/useLocalAgentSetting";
 import { useBrowserDownloads } from '../../downloads/useBrowserDownloads';
 import { LoungePage } from "../../../../../shared/lounge/LoungePage";
 import type { LoungeReply } from "../../../../../shared/lounge/reply";
@@ -692,7 +693,9 @@ export function DashboardApp() {
   }, []);
   const openCloudAccount = useCallback(() => setShowCloudAccount(true), []);
   const [portHost, setPortHost] = useState<RemotePortHost>();
+  const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({
+    localAgents,
     active: ["codexGui", "portMappings", "ports", "remoteDesktop", "ssh", "browser"].includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId

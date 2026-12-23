@@ -77,6 +77,7 @@ it('requires a sustained advantage in both directions, including a return to the
   const { rtc, mesh, selected, attempts, disconnected, close } = directSession(100, 8);
   vi.advanceTimersByTime(6000);
   expect(selected()).toEqual(['rtc', 'mesh']);
+  expect(attempts.directTransport()).toBe('mesh');
   rtc.setLatency(4);
   vi.advanceTimersByTime(24000);
   expect(selected()).toEqual(['rtc', 'mesh']);
@@ -85,6 +86,7 @@ it('requires a sustained advantage in both directions, including a return to the
   expect(selected()).toEqual(['rtc', 'mesh']);
   vi.advanceTimersByTime(2000);
   expect(selected()).toEqual(['rtc', 'mesh', 'rtc']);
+  expect(attempts.directTransport()).toBe('rtc');
   expect(attempts.snapshot()).toMatchObject([
     { kind: 'switched', transport: 'rtc' },
     { kind: 'switched', transport: 'mesh' },

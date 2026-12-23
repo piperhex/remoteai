@@ -12,16 +12,17 @@ import { browserDirectoryStorage } from '../../../../../../shared/chat/directory
 const HISTORY_REFRESH_MS = 15_000;
 
 export function useRemoteGui(identity: GuiCloudIdentity, deviceId: string, active: boolean,
-  options: boolean | ChatTarget = active) {
-  const { selected = active, phone, drafts } = typeof options === 'boolean' ? { selected: options } : options;
+  options: boolean | (ChatTarget & { localAgent?: boolean }) = active) {
+  const { selected = active, phone, drafts, localAgent } = typeof options === 'boolean' ? { selected: options } : options;
   const controller = useMemo(() => {
-    const value = new ChatController(events => desktopChatConnection(identity, deviceId, events),
+    const purpose = localAgent ? 'localAgent' : 'interactive';
+    const value = new ChatController(events => desktopChatConnection(identity, deviceId, events, purpose),
       undefined, createBrowserHistoryVersions(), { sshProfiles: createDesktopSshProfiles(identity), drafts });
     if (phone) value.setPhone(phone);
     value.directoryStorage = browserDirectoryStorage(JSON.stringify([identity.baseUrl, identity.userId]),
       chatStorageId(deviceId, phone));
     return value;
-  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts]);
+  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts, localAgent]);
   useEffect(() => { if (phone) controller.setPhone(phone); }, [controller, phone]);
   controller.deferToolDetails = true;
   controller.pagedTurnReviews = true;

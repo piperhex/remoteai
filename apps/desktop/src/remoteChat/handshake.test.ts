@@ -20,7 +20,7 @@ it('reuses the desktop session and preserves pending approvals when a phone conn
   expect(guiApi.connect).toHaveBeenCalledExactlyOnceWith({ reuseExisting: true });
   expect(result.data).toEqual({ ...chatHandshake, fileBulkV1: true, filePreviewsV1: true,
     htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
-    runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, approvals });
+    runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true, approvals });
 });
 
 it('keeps the original approvals response for clients without directory or phone capabilities', async () => {

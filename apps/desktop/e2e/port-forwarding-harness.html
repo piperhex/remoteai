@@ -1,3 +1,8 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="UTF-8" /><title>Port forwarding</title></head>
-<body><div id="root"></div><script type="module" src="./port-forwarding-harness.tsx"></script></body></html>
+<body>
+  <div id="root"></div>
+  <!-- The platform adapter detects the desktop bridge when its module loads. -->
+  <script>window.__TAURI_INTERNALS__ ??= {};</script>
+  <script type="module" src="./port-forwarding-harness.tsx"></script>
+</body></html>

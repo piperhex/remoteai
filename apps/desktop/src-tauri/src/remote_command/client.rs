@@ -18,10 +18,22 @@ pub(super) fn call<R: tauri::Runtime>(
     request: ToolRequest,
     allowed: impl Fn() -> bool,
 ) -> Result<Value> {
+    call_as(app, request, None, allowed)
+}
+
+pub(super) fn call_as<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    request: ToolRequest,
+    identity: Option<&crate::cloud::GuiCloudIdentity>,
+    allowed: impl Fn() -> bool,
+) -> Result<Value> {
     if let ToolRequest::Execute { request } = &request {
         request.validate()?;
+        if identity.is_none() && super::agent_hub::is_action(&request.command) {
+            return Err(RemoteError::InvalidRequest);
+        }
     }
-    let config = crate::cloud::remote_control_config(app)
+    let config = crate::cloud::remote_control_config_for(app, identity)
         .map_err(|_| RemoteError::Authentication)?
         .ok_or(RemoteError::Authentication)?;
     if let ToolRequest::Execute { request } = &request {
@@ -38,7 +50,7 @@ pub(super) fn call<R: tauri::Runtime>(
     )?;
     let result = receive(&mut socket, &config.device_id, request, || {
         allowed()
-            && crate::cloud::remote_control_config(app).is_ok_and(|current| {
+            && crate::cloud::remote_control_config_for(app, identity).is_ok_and(|current| {
                 current.is_some_and(|current| current.access_token == config.access_token)
             })
     });
@@ -78,11 +90,19 @@ fn receive(
                 android_access::refresh(socket, &mut devices, &allowed)?;
                 return Ok(json!({"computers":devices}));
             };
+            if super::agent_hub::is_action(&execution.command) && !allowed() {
+                return Err(RemoteError::Cancelled);
+            }
             send_command(socket, execution, devices, &id)?;
             sent = true;
             deadline = Instant::now() + RESULT_TIMEOUT;
         }
         if sent && message["type"] == "remote-command-result" && message["requestId"] == id {
+            if message["errorCode"] == "client.remoteCommand.busy"
+                && matches!(&request, ToolRequest::Execute { request } if super::agent_hub::is_action(&request.command))
+            {
+                return Err(RemoteError::Busy);
+            }
             let error = match message["errorCode"].as_str() {
                 Some("client.remoteCommand.busy") => Value::String(super::messages::busy().into()),
                 _ => message["error"].clone(),
@@ -106,6 +126,13 @@ fn send_command(
         .ok_or(RemoteError::Denied)?;
     if target["online"] != true {
         return Err(RemoteError::Connection);
+    }
+    if super::agent_hub::is_action(&request.command)
+        && target["platform"]
+            .as_str()
+            .is_none_or(|platform| platform.trim().eq_ignore_ascii_case("android"))
+    {
+        return Err(RemoteError::Denied);
     }
     if target["available"] != true {
         return Err(RemoteError::Denied);
@@ -176,4 +203,4 @@ fn set_timeout(socket: &mut WebSocket<MaybeTlsStream<TcpStream>>) -> Result<()> 
 
 #[cfg(test)]
 #[path = "client_tests.rs"]
-mod tests;
+pub(super) mod tests;

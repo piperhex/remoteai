@@ -1,5 +1,5 @@
 //! Each authenticated control connection owns its commands and cancels all of them on disconnect.
-use super::{executor, state, CommandRequest, RemoteError};
+use super::{agent_hub, executor, protocol::CommandOutput, state, CommandRequest, RemoteError};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, VecDeque},
@@ -76,13 +76,15 @@ impl ActiveCommand {
 type Grant = super::Result<(PathBuf, String, String)>;
 
 pub(crate) struct CommandHost {
+    agents: agent_hub::Actions,
     active: HashMap<String, ActiveCommand>,
     recent: VecDeque<String>,
 }
 
 impl CommandHost {
-    pub(crate) fn new() -> Self {
+    pub(crate) fn new(agents: agent_hub::Actions) -> Self {
         Self {
+            agents,
             active: HashMap::new(),
             recent: VecDeque::new(),
         }
@@ -112,8 +114,15 @@ impl CommandHost {
         if self.active.contains_key(&command_id) || self.recent.contains(&command_id) {
             return None;
         }
-        let result = self.start(&command_id, request, policy);
-        result.err().map(|error| response(command_id, Err(error)))
+        match self.start(&command_id, request, policy) {
+            Ok(None) => None,
+            Ok(Some(receipt)) => {
+                self.recent.push_back(command_id.clone());
+                self.trim_recent();
+                Some(response(command_id, Ok(receipt)))
+            }
+            Err(error) => Some(response(command_id, Err(error))),
+        }
     }
 
     fn start(
@@ -121,7 +130,7 @@ impl CommandHost {
         command_id: &str,
         request: CommandRequest,
         policy: (usize, Grant),
-    ) -> super::Result<()> {
+    ) -> super::Result<Option<CommandOutput>> {
         let (limit, grant) = policy;
         if !(1..=super::protocol::MAX_CONCURRENT_COMMANDS).contains(&limit) {
             return Err(RemoteError::InvalidRequest);
@@ -132,9 +141,13 @@ impl CommandHost {
             return Err(RemoteError::Busy);
         }
         let guard = ExecutionGuard::acquire(limit)?;
+        // Dispatch is the entire command. Agent output goes to the owning chat session.
+        if agent_hub::is_action(&request) {
+            return self.agents.execute(&request).map(Some);
+        }
         let command = ActiveCommand::spawn(command_id.to_owned(), request, grant, guard)?;
         self.active.insert(command_id.to_owned(), command);
-        Ok(())
+        Ok(None)
     }
 
     pub(crate) fn cancel(&self, command_id: &str) {
@@ -157,10 +170,14 @@ impl CommandHost {
             self.recent.push_back(id.clone());
             false
         });
+        self.trim_recent();
+        responses
+    }
+
+    fn trim_recent(&mut self) {
         while self.recent.len() > MAX_RECENT_COMMAND_IDS {
             self.recent.pop_front();
         }
-        responses
     }
 }
 

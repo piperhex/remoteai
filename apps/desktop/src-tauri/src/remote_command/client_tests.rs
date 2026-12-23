@@ -31,6 +31,41 @@ fn snapshot(online: bool, capabilities: Value) -> Value {
     ]})
 }
 
+/// Route one Agent Hub action through a real Remote Command requester socket to the test host.
+pub(in crate::remote_command) fn agent_exchange(
+    ticket: uuid::Uuid,
+    host: impl FnOnce(CommandRequest) -> Value + Send + 'static,
+) {
+    let call: super::super::agent_hub::RunRequest = serde_json::from_value(json!({
+        "identity":{"baseUrl":"https://cloud.test","userId":"test-owner"},
+        "deviceId":TARGET, "ticket":ticket
+    }))
+    .unwrap();
+    let (mut socket, server) = connected(move |mut socket| {
+        socket
+            .send(Message::Text(
+                snapshot(true, json!(["remote-command"])).to_string().into(),
+            ))
+            .unwrap();
+        let frame: Value = serde_json::from_str(socket.read().unwrap().to_text().unwrap()).unwrap();
+        assert_eq!(frame["type"], "remote-command");
+        assert_eq!(frame["deviceId"], TARGET);
+        assert_eq!(
+            frame["request"]["command"],
+            format!("# remoteai-agent-hub-v1 run {ticket}")
+        );
+        assert!(!frame.to_string().contains("test-owner"));
+        let mut response = host(serde_json::from_value(frame["request"].clone()).unwrap());
+        response["requestId"] = frame["requestId"].clone();
+        socket
+            .send(Message::Text(response.to_string().into()))
+            .unwrap();
+    });
+    let receipt = receive(&mut socket, "current", call.command(), || true).unwrap();
+    call.check_receipt(&receipt).unwrap();
+    server.join().unwrap();
+}
+
 fn execution() -> ToolRequest {
     ToolRequest::Execute {
         request: ExecuteRequest {

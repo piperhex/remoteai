@@ -45,8 +45,8 @@ export class DesktopMappingSession {
     this.scope = JSON.stringify([identity.baseUrl, identity.userId, deviceId]);
     this.aliases = new LocalMappingAliases(localStorage, this.scope);
     this.service = new PortForwardingService(peer ? { ...peer.files,
+      waitForConnection: signal => this.waitForConnection(signal),
       openResource: async url => {
-        await this.waitForConnection();
         this.resourceCount++;
         try { return await peer.files.openResource(url); }
         catch (error) { this.resourceCount--; this.releaseIfIdle(); throw error; }
@@ -87,21 +87,28 @@ export class DesktopMappingSession {
     const lost = this.ready && !ready;
     this.ready = ready;
     // Negotiation retries transient failures. Only readiness, cancellation or the deadline settles a start.
-    if (ready) for (const done of this.pending) done(true);
+    if (ready) {
+      for (const done of this.pending) done(true);
+      // A fresh authenticated link can recover before the next device directory refresh.
+      this.service.setConnected(true);
+    }
     if (lost) {
       this.service.setConnected(false);
       this.service.setConnected(this.online);
     }
   };
 
-  private waitForConnection() {
+  private waitForConnection(signal: AbortSignal) {
     if (this.ready) return Promise.resolve();
     return new Promise<void>((resolve, reject) => {
+      const cancel = () => done(false);
       const done = (ready: boolean) => {
         clearTimeout(timer); this.pending.delete(done);
+        signal.removeEventListener('abort', cancel);
         if (ready) resolve(); else reject(new Error('Mapping connection unavailable'));
       };
-      const timer = setTimeout(() => done(false), CONNECT_TIMEOUT_MS);
+      const timer = setTimeout(cancel, CONNECT_TIMEOUT_MS);
+      signal.addEventListener('abort', cancel, { once: true });
       this.pending.add(done);
       if (!this.demanded) { this.demanded = true; this.peer?.start(); }
     });
@@ -115,7 +122,10 @@ export class DesktopMappingSession {
 
   private releaseIfIdle() {
     if (!this.demanded) return;
-    if (this.service.snapshot().some(row => ['running', 'starting', 'stopping'].includes(row.status))) return;
+    // Keep the connection's own backoff alive even while all enabled listeners are suspended.
+    if (this.service.snapshot().some(row => row.enabled || ['running', 'starting', 'stopping'].includes(row.status))) {
+      return;
+    }
     for (const done of this.pending) done(false);
     if (!this.resourceCount) this.releasePeer();
   }

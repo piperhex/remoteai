@@ -26,7 +26,7 @@ beforeEach(() => {
   });
   service = new PortForwardingService(client); service.setConnected(true);
 });
-afterEach(async () => { service.dispose(); await flush(); });
+afterEach(async () => { service.dispose(); await flush(); vi.useRealTimers(); });
 
 it('shares the smaller live policy limit across this computer’s mappings', async () => {
   const options: MappingTunnelOptions[] = [];
@@ -237,15 +237,22 @@ it('releases an open arriving after deletion without affecting its replacement',
   expect(service.snapshot()[0]).toMatchObject({ remotePort: 4000, status: 'running' });
 });
 
-it('stops all mappings on disconnect and keeps saved ports ready for manual restart', async () => {
-  service.add(3000, 13000); service.add(5432, 15432); await flush();
+it('resumes only previously running ports and lets the user cancel while disconnected', async () => {
+  const first = service.add(3000, 13000);
+  const second = service.add(5432, 15432);
+  const third = service.add(8080, 18080);
+  service.save({ remotePort: 9000, localPort: 19000 });
+  await flush();
+  await service.stop(third);
   service.setConnected(false); await flush();
-  expect(service.snapshot().map(entry => entry.status)).toEqual(['stopped', 'stopped']);
-  expect(client.closeResource).toHaveBeenCalledTimes(2);
-  await service.start(service.snapshot()[0].id);
-  expect(client.openResource).toHaveBeenCalledTimes(2);
-  service.setConnected(true); await service.start(service.snapshot()[0].id);
-  expect(service.snapshot()[0].status).toBe('running');
+  expect(service.snapshot().every(entry => entry.status === 'stopped')).toBe(true);
+  expect(service.snapshot().filter(entry => entry.enabled).map(entry => entry.id)).toEqual([first, second]);
+  expect(client.closeResource).toHaveBeenCalledTimes(3);
+  await service.stop(second);
+  service.setConnected(true); service.setConnected(true); await flush();
+  expect(service.snapshot().map(entry => entry.status)).toEqual(['running', 'stopped', 'stopped', 'stopped']);
+  expect(client.openResource).toHaveBeenCalledTimes(4);
+  expect(client.openResource).toHaveBeenLastCalledWith('http://127.0.0.1:3000');
 });
 
 it('cleans up a listener created while its mapping is being stopped', async () => {
@@ -263,7 +270,8 @@ it('cleans up a listener created while its mapping is being stopped', async () =
   expect(client.closeResource).toHaveBeenCalledTimes(1);
 });
 
-it('marks an unexpectedly closed listener as failed and releases its remote resource', async () => {
+it('releases a lost listener and retries until the remote service becomes available', async () => {
+  vi.useFakeTimers();
   const original = vi.mocked(invoke).getMockImplementation()!;
   let fail!: (error: Error) => void;
   vi.mocked(invoke).mockImplementation((command, args) =>
@@ -271,6 +279,16 @@ it('marks an unexpectedly closed listener as failed and releases its remote reso
       ? new Promise((_resolve, reject) => { fail = reject; }) : original(command, args));
   service.add(3000, 13000); await flush();
   fail(new Error('Listener gone')); await flush();
-  expect(service.snapshot()[0]).toMatchObject({ status: 'error', error: '映射已中断，请重新启动。' });
+  expect(service.snapshot()[0]).toMatchObject({ enabled: true });
+  expect(service.snapshot()[0].error).toBeUndefined();
   expect(client.closeResource).toHaveBeenCalledTimes(1);
+  vi.mocked(client.openResource).mockRejectedValueOnce(new Error('offline'));
+  await vi.advanceTimersByTimeAsync(4_999);
+  expect(client.openResource).toHaveBeenCalledTimes(1);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(client.openResource).toHaveBeenCalledTimes(2);
+  await vi.advanceTimersByTimeAsync(5_000);
+  expect(service.snapshot()[0]).toMatchObject({ status: 'running', enabled: true });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(client.openResource).toHaveBeenCalledTimes(3);
 });

@@ -87,7 +87,9 @@ it('keeps simultaneous attempts and late replies separate from the selected tran
   log.addressAttempt({ kind: 'found', side: 'remote', address: remote });
   log.direct('negotiationFailed');
   log.available('direct', 8, { remote }, 'rtc');
+  expect(log.directTransport()).toBe('mesh');
   log.mode('relay');
+  expect(log.directTransport()).toBeUndefined();
   expect(log.snapshot()).toMatchObject([
     { kind: 'switched', transport: 'websocket' },
     { kind: 'interrupted', transport: 'mesh', addresses: [{ label: 'local', value: '192.168.1.7:32123 · UDP' }] },
@@ -97,6 +99,27 @@ it('keeps simultaneous attempts and late replies separate from the selected tran
     { kind: 'retry', transport: 'rtc', addresses: [] },
     { kind: 'connected', transport: 'mesh' },
   ]);
+});
+
+it('publishes only the selected direct transport even after log eviction or interrupted reconnects', () => {
+  const log = new ConnectionAttempts();
+  const selected = vi.fn(log.directTransport);
+  const unsubscribe = log.subscribe(selected);
+  log.mode('direct', undefined, 'rtc');
+  expect(selected).toHaveLastReturnedWith('rtc');
+  for (let i = 0; i < ATTEMPTS_PER_PATH; i++) log.beginDirect(true, 'mesh');
+  expect(selected).toHaveLastReturnedWith('rtc');
+  log.directEndpoints(undefined, 'mesh');
+  expect(selected).toHaveLastReturnedWith('mesh');
+  log.mode('connecting');
+  expect(selected).toHaveLastReturnedWith(undefined);
+  log.mode('direct');
+  expect(selected).toHaveLastReturnedWith(undefined);
+  log.directEndpoints({ remote }, 'rtc');
+  expect(selected).toHaveLastReturnedWith('rtc');
+  log.mode('offline');
+  expect(selected).toHaveLastReturnedWith(undefined);
+  unsubscribe();
 });
 
 it('logs transport switches once even when the addresses are identical or missing', () => {

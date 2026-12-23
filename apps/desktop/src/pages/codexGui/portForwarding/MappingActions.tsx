@@ -17,7 +17,8 @@ export function MappingActions({ entry, service, connected, local, edit }: {
   entry: ForwardingEntry; service: PortForwardingService; connected: boolean; local?: boolean; edit: () => void;
 }) {
   const busy = entry.status === 'starting' || entry.status === 'stopping';
-  const stopAction = entry.status === 'running' || busy;
+  const stopping = entry.status === 'stopping' && !entry.enabled;
+  const stopAction = entry.enabled || entry.status === 'running' || busy;
   const address = localMappingAddress(entry);
   const label = `${address} → ${mappingAddress(entry)}`;
   const remove = t('client.portForwarding.removeMapping');
@@ -44,7 +45,7 @@ export function MappingActions({ entry, service, connected, local, edit }: {
     </Tooltip>
     {!local && <Tooltip title={toggleLabel} styles={{ root: { maxWidth: 400 } }}>
       <Button variant="text" color={stopAction ? 'red' : 'green'}
-        loading={entry.status === 'stopping'} disabled={entry.status === 'stopping' || (!connected && !stopAction)}
+        loading={stopping} disabled={stopping || (!connected && !stopAction)}
         aria-label={`${toggleLabel} ${label}`} icon={<ToggleIcon size={18} fill="currentColor" />}
         onClick={() => { void (stopAction ? service.stop(entry.id) : service.start(entry.id)); }} />
     </Tooltip>}

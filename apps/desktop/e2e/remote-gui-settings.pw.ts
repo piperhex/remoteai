@@ -4,6 +4,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { WebSocketServer } from 'ws';
 import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
 import { checkAgentHubConfig, configViews } from '../../../shared/testing/agentHubConfig.mts';
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { checkLocalAgent, checkLocalAgentMenu } from './local-agent-checks';
 import './chat-harness-types';
 import type {} from './remote-gui-native-fixture';
 
@@ -139,7 +141,7 @@ for (const scenario of [
       await page.screenshot({ path: info.outputPath('desktop-remote-account-menu.png'), animations: 'disabled' });
       await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
       await expect(page.getByRole('tab')).toHaveText([
-        '自动切号', '图像设置', '数据目录', 'Codex 配置', '上下文', '消息发送', '界面', '系统提示词',
+        '自动切号', '图像设置', '数据目录', 'Codex 配置', '上下文', '消息发送', 'P2P 直连', '界面', '系统提示词',
       ]);
       await expect(dialog(page).locator('.ant-modal-title')).toHaveCSS('font-size', localTitleSize);
       await expect(dialog(page).getByRole('tab', { name: '界面', exact: true }).locator('span').first())
@@ -162,7 +164,8 @@ for (const scenario of [
         .some(op => op.operation === 'guiModelContextWrite' && op.capacity === 256_000))).toBe(true);
       await page.screenshot({ path: info.outputPath('desktop-remote-settings-context.png'), animations: 'disabled' });
       await dialog(page).getByRole('tab', { name: '消息发送', exact: true }).click();
-      const queue = dialog(page).getByRole('switch');
+      const queue = dialog(page).getByRole('switch', { name: '待发送', exact: true });
+      await expect(dialog(page).getByRole('switch', { name: '在本地使用其他电脑的 Agent' })).not.toBeChecked();
       await expect(queue).toBeChecked(); await queue.click(); await expect(queue).not.toBeChecked();
       await page.screenshot({ path: info.outputPath('desktop-remote-settings-messages.png'), animations: 'disabled' });
       await dialog(page).getByRole('tab', { name: '界面', exact: true }).click();
@@ -272,3 +275,20 @@ test('manage the Agent Hub data folder on the selected host', async ({ context, 
     await closeSettings(page);
   }
 });
+
+const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({
+  args: ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'],
+  ignoreDefaultArgs: ['--hide-scrollbars'],
+}) });
+for (const dark of [false, true]) {
+  for (const font of [14, 20]) {
+    caretTest(`local agent menu with ${dark ? 'dark' : 'light'} theme at ${font}px`, async ({ page }) => {
+      caretTest.setTimeout(90_000);
+      await checkLocalAgentMenu(page, endpoint, { dark, font });
+    });
+  }
+  caretTest(`local agent remote commands and edited files on ${dark ? 'relay' : 'P2P'}`, async ({ page }) => {
+    caretTest.setTimeout(150_000);
+    await checkLocalAgent(page, endpoint, dark);
+  });
+}

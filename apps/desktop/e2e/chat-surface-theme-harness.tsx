@@ -4,6 +4,7 @@ import { Button, ConfigProvider, theme } from 'antd';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { saveGlobalFontSize, useGuiFontSize, guiFontStyle } from '../../../shared/appearance/fontSize';
 import { ChatConnectionHealth } from '../../../shared/remote-chat/views/ChatConnectionHealth';
+import { ConnectionAttempts } from '../../../shared/remote-chat/connectionAttempts';
 import { ChatDevices } from '../../../shared/remote-chat/views/ChatDevices';
 import { GuiHostPicker } from '../../../shared/conversation/GuiHostPicker';
 import { initialChatState, type ChatState } from '../../../shared/remote-chat/client/types';
@@ -35,6 +36,8 @@ const connected: ChatState = { ...initialChatState(), ready: true, mode: 'direct
     local: [{ host: '203.0.113.8', port: 54321, protocol: 'udp' as const }],
     remote: [{ host: '2001:db8:1234:5678:abcd:ef01:2345:6789', port: 65535, protocol: 'udp' as const }],
   } };
+const attempts = new ConnectionAttempts();
+attempts.mode('direct', connected.directEndpoints, params.get('transport') === 'mesh' ? 'mesh' : 'rtc');
 
 function SurfaceControls({ toggleTheme }: { toggleTheme: () => void }) {
   const [health, setHealth] = useState(false);
@@ -64,7 +67,7 @@ function SurfaceControls({ toggleTheme }: { toggleTheme: () => void }) {
     {devices && <ChatDevices devices={surfaceDevices} chooseLocal={() => setDevices(false)}
       choose={() => setDevices(false)} onClose={() => setDevices(false)}
       refresh={{ loading: false, error: '', refresh: () => {} }} />}
-    {health && <ChatConnectionHealth state={connection} device={{ online: true }}
+    {health && <ChatConnectionHealth state={connection} attempts={attempts} device={{ online: true }}
       reconnect={() => setConnection(connected)} close={() => setHealth(false)} />}
   </main>;
 }

@@ -92,7 +92,8 @@ function MappingDialog(props: ReturnType<typeof usePortForwarding> & {
           </div>
         </div>}>
         <section className={styles.panel} data-view={view.type} aria-label={t("client.portForwarding.portMappingSettings")}>
-          {!props.connected && <Alert type="info" message={t("client.portForwarding.disconnectedReconnectToStartMappingAgain")} />}
+          {!props.connected && <Alert type="info" message={t(entries.some(entry => entry.enabled)
+            ? 'client.mappingHub.retrying' : 'client.portForwarding.disconnectedReconnectToStartMappingAgain')} />}
           {view.type === 'list' && <MappingList entries={entries} service={service} aliases={props.aliases}
             connected={props.connected}
             create={() => setView({ type: 'create' })} edit={entry => setView({ type: 'edit', entry })} onOpen={close} />}

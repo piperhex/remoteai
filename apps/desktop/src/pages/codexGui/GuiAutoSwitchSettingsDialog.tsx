@@ -21,6 +21,8 @@ import { invoke } from '../../api/backend';
 import { GuiAutoSwitchPanel } from "./GuiAutoSwitchPanel";
 import { GuiAppearanceSettings } from "../../../../../shared/conversation/GuiAppearanceSettings";
 import { GuiMessageSettings } from "../../../../../shared/conversation/GuiMessageSettings";
+import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
+import { LocalAgentSetting } from "./remote/LocalAgentSetting";
 import { P2pSettingsPanel } from "../../../../../shared/conversation/P2pSettingsPanel";
 import { localP2p } from "../../remoteChat/p2pSettings";
 import { GuiThemeSettings } from "./GuiThemeSettings";
@@ -92,7 +94,7 @@ export function GuiAutoSwitchSettingsDialog({
     codexConfig: tab === "codexConfig" &&
       <CodexConfigEditor client={client ? client.codexConfig : agentHubCodexConfig} />,
     context: tab === "context" && <GuiModelContextSettings api={client?.context} />,
-    messages: <GuiMessageSettings />,
+    messages: <><GuiMessageSettings />{tab === "messages" && hasLocalBackend && <LocalAgentSetting />}</>,
     p2p: tab === "p2p" && <P2pSettingsPanel local={localP2p} remote={client?.p2p} />,
     appearance: <GuiAppearanceSettings />,
     theme: <GuiThemeSettings />,
