@@ -42,9 +42,24 @@ fn pinned_image_input_keeps_its_own_upstream_until_the_setting_changes() {
     finish(&mut normal, &mut client, 3);
 }
 
-fn mock_official(fixture: &GuiRuntimeFixture, upstream: &Server, origin: RequestOrigin) -> String {
-    // The production endpoint override is thread-local. Keep the mock installed for
-    // the entire worker (including later creates), never in the real GUI listener.
+pub(super) struct OfficialListener {
+    pub(super) address: String,
+    runtime: Option<ProxyRuntime>,
+}
+
+impl Drop for OfficialListener {
+    fn drop(&mut self) {
+        if let Some(runtime) = self.runtime.take() {
+            stop_proxy_runtime(runtime);
+        }
+    }
+}
+
+pub(super) fn mock_official(
+    fixture: &GuiRuntimeFixture,
+    upstream: &Server,
+    origin: RequestOrigin,
+) -> OfficialListener {
     let endpoint = format!("http://{}", upstream.server_addr());
     let server = Arc::new(Server::http("127.0.0.1:0").unwrap());
     let prefix = match origin {
@@ -53,11 +68,27 @@ fn mock_official(fixture: &GuiRuntimeFixture, upstream: &Server, origin: Request
     };
     let address = format!("http://{}{prefix}/v1", server.server_addr());
     let app = fixture.app.handle().clone();
-    thread::spawn(move || {
-        let _mock = AggregateOfficialUpstream::set(&endpoint);
-        serve_request(app, receive(&server), origin, Arc::downgrade(&server));
+    let incoming = server.clone();
+    let handle = thread::spawn(move || {
+        // The CLI may open a separate connection after prewarming. Install the
+        // thread-local official URL on every worker, for its entire lifetime.
+        for request in incoming.incoming_requests() {
+            let listener = Arc::downgrade(&incoming);
+            let endpoint = endpoint.clone();
+            let app = app.clone();
+            thread::spawn(move || {
+                let _mock = AggregateOfficialUpstream::set(&endpoint);
+                serve_request(app, request, origin, listener);
+            });
+        }
     });
-    address
+    OfficialListener {
+        address,
+        runtime: Some(ProxyRuntime {
+            server,
+            handle: Some(handle),
+        }),
+    }
 }
 
 #[test]
@@ -81,8 +112,8 @@ fn official_concurrent_reassignment_rebuilds_and_never_replays_after_created() {
     write_state(&paths, &state).unwrap();
     assert!(read_state(&paths).concurrent_account_routing_enabled);
     set(&fixture, Scope::Local, true);
-    let url = mock_official(&fixture, &server, RequestOrigin::External);
-    let mut client = connect(&url, GUI_TOKEN).unwrap();
+    let listener = mock_official(&fixture, &server, RequestOrigin::External);
+    let mut client = connect(&listener.address, GUI_TOKEN).unwrap();
     send(&mut client, create(None, follow_up()));
     let mut a = accept(&server, "test-token-first@example.test");
     assert_eq!(read(&mut a)["input"], follow_up());

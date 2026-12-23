@@ -37,7 +37,9 @@ $env:CARGO_PROFILE_TEST_DEBUG = "0"
 cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests responses_ws -- --include-ignored --test-threads=1
 ```
 
-The test uses isolated homes, temporary listeners, test credentials and a synthetic image. It exercises
-both application providers against loopback upstreams, including tool results, follow-ups, reconnection,
-CLI restart, rejected upgrades and ambiguous disconnects. The external test uses a loopback port and
-the desktop binary built by Cargo to run the managed token command. It does not access a live account.
+The CLI tests use isolated homes, temporary listeners, test credentials and a synthetic image.
+Both proxies exercise a custom provider and a simulated official account. In each case the upstream
+receives the image once, then only the tool result and the new question on the same connection.
+Additional cases cover reconnection, CLI restart, rejected upgrades and ambiguous disconnects.
+The external CLI runs the managed token command using the desktop binary built by Cargo.
+All upstreams run on loopback. These tests do not access a live account.

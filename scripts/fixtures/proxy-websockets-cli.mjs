@@ -14,7 +14,8 @@ const executable = process.env.CODEX_GUI_TEST_CLI;
 const blocked = "http://127.0.0.1:1";
 const catalog = guiContextCatalog(null);
 catalog.models[0].input_modalities = ["text", "image"];
-await writeFile(join(home, "fixture-models.json"), JSON.stringify(catalog));
+const catalogPath = join(home, "fixture-models.json").replaceAll("\\", "/");
+await writeFile(catalogPath, JSON.stringify(catalog));
 const env = {
   OPENAI_API_KEY: "", CODEX_API_KEY: "", OPENAI_BASE_URL: "",
   HTTP_PROXY: blocked, HTTPS_PROXY: blocked, ALL_PROXY: blocked, NO_PROXY: "127.0.0.1",
@@ -22,9 +23,9 @@ const env = {
 };
 const start = () => connectAppServer({
   executable, home, cwd: tmpdir(), env,
-  overrides: ['model_catalog_json="fixture-models.json"', 'model="gpt-5.4"',
+  overrides: [`model_catalog_json=${JSON.stringify(catalogPath)}`, 'model="gpt-5.4"',
     'cli_auth_credentials_store="file"', "check_for_update_on_startup=false", "analytics.enabled=false",
-    "thread_unload_delay_secs=0"],
+    "features.plugins=false", "features.apps=false", "thread_unload_delay_secs=0"],
 });
 let client = start();
 
@@ -59,6 +60,7 @@ try {
   const { thread } = await client.rpc("thread/start", {
     cwd: home, sandbox: "read-only", approvalPolicy: "never",
   });
+  assert.equal(thread.modelProvider, provider, "The CLI must load the isolated proxy provider");
   await sendTurn(thread.id, "Look at this image", { image: true });
   if (scenario === "resume") {
     await client.close();

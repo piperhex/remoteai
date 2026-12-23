@@ -53,6 +53,59 @@ fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
     }
 }
 
+#[test]
+#[ignore = "requires the official Codex CLI and Node.js"]
+fn installed_cli_reuses_the_official_account_route_across_turn_metadata_changes() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let upstream = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&upstream);
+    let app = fixture.app.handle();
+    select_official_account(&fixture);
+    let official = |server: &Server| {
+        let mut socket = accept(server, "test-token-cli@example.test");
+        image_tool_and_follow_up(&mut socket);
+    };
+
+    // Redirect only the isolated homes to workers with a thread-local mock official URL.
+    let gui = crate::codex_gui::prepare_test_home(app);
+    let config = gui.join("config.toml");
+    let mut doc = fs::read_to_string(&config)
+        .unwrap()
+        .parse::<DocumentMut>()
+        .unwrap();
+    let private = routing::mock_official(&fixture, &upstream, RequestOrigin::Gui);
+    doc["model_providers"][crate::codex_gui::GUI_PROVIDER_ID]["base_url"] =
+        value(private.address.as_str());
+    fs::write(config, doc.to_string()).unwrap();
+    run(&gui, "official", &upstream, official);
+
+    let local = routing::mock_official(&fixture, &upstream, RequestOrigin::External);
+    let external = external_home(&fixture, &local.address);
+    run(&external, "official", &upstream, official);
+}
+
+fn select_official_account(fixture: &GuiRuntimeFixture) {
+    let app = fixture.app.handle();
+    let paths = resolve_paths(app).unwrap();
+    let account = gui_image_account(&paths, "cli@example.test");
+    let mut state = enabled_concurrent_priority_state();
+    crate::storage::change_concurrent_account_routing(&mut state, true, "CLI WebSocket test");
+    state.active_account_id = Some(account.clone());
+    write_state(&paths, &state).unwrap();
+    crate::storage::write_json_atomic(
+        &app.path()
+            .app_data_dir()
+            .unwrap()
+            .join("codex-gui-account.json"),
+        &json!({"kind":"account", "id":account, "revision":1}),
+    )
+    .unwrap();
+    set(fixture, Scope::AgentHub, true);
+    set(fixture, Scope::Local, true);
+}
+
 fn external_home(fixture: &GuiRuntimeFixture, address: &str) -> std::path::PathBuf {
     let paths = resolve_paths(fixture.app.handle()).unwrap();
     providers::apply_local_proxy_config_for_paths(&paths).unwrap();
@@ -120,21 +173,25 @@ fn delta(socket: &mut Upstream, id: &str) -> Value {
     body
 }
 
-fn incremental(server: &Server) {
-    let mut socket = accept(server, "sk-upstream");
-    let first = read(&mut socket);
+fn image_tool_and_follow_up(socket: &mut Upstream) {
+    let first = read(socket);
     assert_eq!(first["type"], "response.create");
     assert_full(&first);
-    reply(&mut socket, 1);
-    let tool = delta(&mut socket, "resp_1");
+    reply(socket, 1);
+    let tool = delta(socket, "resp_1");
     assert_eq!(tool["input"].as_array().unwrap().len(), 1);
     assert_eq!(tool["input"][0]["type"], "function_call_output");
     assert_eq!(tool["input"][0]["call_id"], "call_1");
-    reply(&mut socket, 2);
-    let follow = delta(&mut socket, "resp_2");
+    reply(socket, 2);
+    let follow = delta(socket, "resp_2");
     assert!(follow["input"].to_string().contains("Plain text follow-up"));
     assert!(!follow["input"].to_string().contains("function_call_output"));
-    reply(&mut socket, 3);
+    reply(socket, 3);
+}
+
+fn incremental(server: &Server) {
+    let mut socket = accept(server, "sk-upstream");
+    image_tool_and_follow_up(&mut socket);
     socket.close(None).unwrap();
     drop(socket);
     let mut socket = accept(server, "sk-upstream");
