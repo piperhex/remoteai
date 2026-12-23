@@ -3,6 +3,7 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { checkAccountPhoneMenu, checkPickerCaret, openDeviceDisconnect, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
 import { checkThreadSidebarResize } from "./thread-sidebar-resize";
+import { checkRetainedPhone, chooseHost } from './device-link-checks';
 import { createRequire } from 'node:module';
 
 const { androidDeviceFixtures }: typeof import('../../../shared/testing/remoteComputers') =
@@ -179,6 +180,10 @@ phoneTest.describe('device picker', () => {
       await expect.poll(() => messages[0]?.attachments?.[0]?.path).toBe('remote-computer://phone-adb');
       await expect(page.getByText('独立手机对话', { exact: true }).first()).toBeVisible();
       await capture('chat');
+      await chooseHost(page, '本地');
+      await expect(draft).toHaveText('电脑草稿');
+      await checkRetainedPhone(page, info, '本地');
+      await expect(draft).toHaveText('电脑草稿');
       await trigger.click();
       await page.getByRole('menuitem', { name: '为 随身手机 选择操作电脑' }).click();
       await hostsMenu.getByRole('menuitemradio', { name: /本地/ }).click();

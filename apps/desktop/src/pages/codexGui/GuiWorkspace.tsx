@@ -24,7 +24,7 @@ function localChatIsTextOnly() {
   return textOnlyChat(models, settings.model);
 }
 
-function LocalPhoneConnection({ phoneId, detachPhone }: { phoneId: string; detachPhone: () => void }) {
+function LocalPhoneConnection({ phoneId, detachPhone }: { phoneId?: string; detachPhone: () => void }) {
   const controller = getGuiController();
   const connected = useSyncExternalStore(controller.subscribe, () => controller.getSnapshot().connection === 'ready');
   useDeviceConnection({ phoneId, connected, detachPhone });
@@ -68,7 +68,7 @@ export function GuiWorkspace(props: {
   const focusMode = useGuiLayout(props.active);
   const selection = useGuiAccountSelection({ ...props, active: localActive });
   return <ChatConnections.Provider value={links}>
-    {phone && <LocalPhoneConnection phoneId={phone.deviceId} detachPhone={() => {
+    {hasLocalBackend && <LocalPhoneConnection phoneId={phone?.online ? phone.deviceId : undefined} detachPhone={() => {
       if (!remote) return choose(null);
       clearPhone();
       getGuiController().setPhone();

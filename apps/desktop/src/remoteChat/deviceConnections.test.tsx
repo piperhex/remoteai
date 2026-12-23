@@ -54,6 +54,93 @@ it('publishes only direct and relay sessions, clearing old actions on a change o
   expect(links.snapshot().size).toBe(0);
 });
 
+it('keeps a linked phone visible in the ordinary PC chat until it is explicitly detached', async () => {
+  const links = new DeviceConnections();
+  const chooseHost = vi.fn();
+  const disconnect = vi.fn();
+  const other = { ...phone, deviceId: 'other-phone' };
+  let current: string | undefined;
+  function Session({ selected, mode }: { selected?: typeof phone; mode: ConnectionMode }) {
+    const target = useChatTarget(true, selected, pc.deviceId);
+    useRemoteDeviceConnection({ hostId: pc.deviceId, mode, target, disconnect, chooseHost });
+    current = target.phone?.deviceId;
+    return null;
+  }
+  const render = (selected?: typeof phone, mode: ConnectionMode = 'direct') => act(async () => root.render(
+    <ChatConnections.Provider value={links}><Session selected={selected} mode={mode} /></ChatConnections.Provider>,
+  ));
+  await render(other, 'connecting');
+  await render({ ...other, online: false });
+  await render();
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId]));
+  await render(phone);
+  await render(undefined, 'connecting');
+  expect(links.snapshot().size).toBe(0);
+  await render(undefined, 'relay');
+  expect(current).toBeUndefined();
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId, phone.deviceId]));
+  await act(async () => links.disconnect(phone.deviceId));
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId]));
+  expect(chooseHost).not.toHaveBeenCalled();
+  expect(disconnect).not.toHaveBeenCalled();
+  await render(undefined, 'offline');
+  await render();
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId]));
+});
+
+it('releases only the detached phone across live and reconnecting PCs, without changing another target', async () => {
+  const links = new DeviceConnections();
+  const other = { ...phone, deviceId: 'other-phone' };
+  const chooseHost = vi.fn();
+  function Session({ id, mode, active }: { id: string; mode: ConnectionMode; active?: typeof phone }) {
+    const target = useChatTarget(true, active, id);
+    useRemoteDeviceConnection({ hostId: id, mode, target, chooseHost });
+    return null;
+  }
+  const render = (mode: ConnectionMode, first?: typeof phone, second?: typeof phone) => act(async () => root.render(
+    <ChatConnections.Provider value={links}>
+      <Session id="pc" mode={mode} active={first} />
+      <Session id="mac" mode="relay" active={second} />
+    </ChatConnections.Provider>,
+  ));
+  await render('direct', phone, phone);
+  await render('direct', other);
+  expect(links.snapshot()).toEqual(new Set(['pc', 'mac', phone.deviceId, other.deviceId]));
+  await render('connecting', other);
+  expect(links.snapshot()).toEqual(new Set(['mac', phone.deviceId]));
+  await act(async () => links.disconnect(phone.deviceId));
+  await render('relay', other);
+  expect(links.snapshot()).toEqual(new Set(['pc', 'mac', other.deviceId]));
+  expect(chooseHost).not.toHaveBeenCalled();
+  await render('offline');
+  expect(links.snapshot()).toEqual(new Set(['mac']));
+});
+
+it('forgets bindings on operator removal or account change even if the PC has the same ID', async () => {
+  let links!: DeviceConnections;
+  function Session({ active }: { active?: typeof phone }) {
+    const target = useChatTarget(true, active, pc.deviceId);
+    useRemoteDeviceConnection({ hostId: pc.deviceId, mode: 'direct', target, chooseHost: vi.fn() });
+    return null;
+  }
+  function Workspace({ account, mounted, active }: { account: string; mounted: boolean; active?: typeof phone }) {
+    links = useDeviceConnections(account, [pc]);
+    return <ChatConnections.Provider value={links}>{mounted && <Session active={active} />}</ChatConnections.Provider>;
+  }
+  const render = (account: string, mounted: boolean, active?: typeof phone) => act(async () => root.render(
+    <Workspace account={account} mounted={mounted} active={active} />,
+  ));
+  await render('first', true, phone);
+  await render('first', true);
+  expect(links.snapshot().has(phone.deviceId)).toBe(true);
+  await render('first', false);
+  await render('first', true);
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId]));
+  await render('first', true, phone);
+  await render('second', true);
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId]));
+});
+
 it('preserves order within connected and disconnected groups as phone and computer sessions change', async () => {
   const links = new DeviceConnections();
   const phones = [{ ...phone, deviceId: 'other-phone' }, phone];
@@ -94,7 +181,26 @@ it('detaches a phone from every operator without closing either host or another 
   expect(disconnect).not.toHaveBeenCalled();
   expect(unrelated).not.toHaveBeenCalled();
   remove();
+  expect(links.snapshot()).toEqual(new Set([pc.deviceId]));
+});
+
+it('publishes the phone only while at least one bound operator is online and connected', () => {
+  const links = new DeviceConnections();
+  const second = { ...pc, deviceId: 'second' };
+  const third = { ...pc, deviceId: 'unrelated' };
+  const binding = { phoneId: phone.deviceId, detachPhone: vi.fn() };
+  const closeFirst = links.register({ hostId: pc.deviceId, ...binding });
+  const closeSecond = links.register({ hostId: second.deviceId, ...binding });
+  links.register({ hostId: third.deviceId, detachPhone: vi.fn() });
+  links.updateDevices([pc, second, third]);
+  closeFirst();
   expect(links.snapshot().has(phone.deviceId)).toBe(true);
+  links.updateDevices([pc, { ...second, online: false }, third]);
+  expect(links.snapshot()).toEqual(new Set([third.deviceId]));
+  links.updateDevices([pc, second, third]);
+  expect(links.snapshot().has(phone.deviceId)).toBe(true);
+  closeSecond();
+  expect(links.snapshot()).toEqual(new Set([third.deviceId]));
 });
 
 it('keeps draft scopes on manual reconnect and releases them on device removal or account change', async () => {

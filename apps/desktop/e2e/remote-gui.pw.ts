@@ -1,7 +1,7 @@
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
-import { checkDeviceDisconnects, chooseHost } from './device-link-checks';
+import { checkDeviceDisconnects, checkRetainedPhone, chooseHost } from './device-link-checks';
 import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { test, expect, type Page } from '@playwright/test';
@@ -202,6 +202,8 @@ caretTest.describe('device picker', () => {
       await chooseHost(page, 'Office PC');
       await expect(page.getByText('电脑工作记录', { exact: true }).first()).toBeVisible({ timeout: 20_000 });
       await expect(title).toHaveCount(0);
+      await expect(draft).toHaveValue('办公电脑草稿');
+      await checkRetainedPhone(page, info, 'Office PC');
       await expect(draft).toHaveValue('办公电脑草稿');
       await checkAccountPhoneMenu(page, capture);
     });
