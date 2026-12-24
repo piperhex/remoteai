@@ -7,6 +7,7 @@ mod handshake;
 mod partial;
 mod recovery;
 mod relay;
+mod steering;
 mod transport;
 mod upstream;
 
@@ -15,14 +16,15 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use client::Client as Downstream;
 use conversation::{Conversation, Turn};
 use recovery::Recovery;
-use tungstenite::{handshake::derive_accept_key, protocol::Role, Message, WebSocket};
+use tungstenite::{handshake::derive_accept_key, protocol::Role, Message};
 
-pub(super) use transport::{active, forward, guard_replay, interrupted, Target};
+pub(crate) use steering::PendingSteer;
+pub(super) use steering::Registry;
+pub(super) use transport::{active, forward, guard_replay, interrupted, steered, Target};
 pub(super) use upstream::recoverable;
 
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const BETA: &str = "responses_websockets=2026-02-06";
-type ClientSocket = WebSocket<Box<dyn tiny_http::ReadWrite + Send>>;
 
 fn socket_config() -> tungstenite::protocol::WebSocketConfig {
     // A single CLI frame can include several images. Use the same bound for a
@@ -68,20 +70,21 @@ pub(super) fn serve<R: Runtime>(
     let Ok(header) = Header::from_bytes("Sec-WebSocket-Accept", accept) else {
         return respond_payload(request, error_payload(400, "invalid_websocket_handshake"));
     };
-    let stream = request.upgrade("websocket", Response::empty(101).with_header(header));
-    let socket = WebSocket::from_raw_socket(stream, Role::Server, Some(socket_config()));
+    let Ok(client) = Downstream::new(request, header) else {
+        return;
+    };
     call.method = Method::Post;
     call.upgraded = true;
     call.headers = post_headers(call.headers);
-    let connection = Connection {
-        client: Downstream::new(socket),
+    let mut connection = Connection {
+        client,
         key,
         listener,
     };
     let mut conversation = Conversation::default();
-    while let Ok(text) = connection.client.read() {
+    while let Ok(frame) = connection.client.read() {
         if connection.authorize(&call).is_err()
-            || process(&mut call, &connection, &mut conversation, &text).is_err()
+            || process(&mut call, &connection, &mut conversation, frame).is_err()
         {
             break;
         }
@@ -134,7 +137,7 @@ impl Connection {
             "event":"request_started", "method":"POST", "path":request_path(&call.url), "transport":"websocket"
         }));
         update_turn_headers(&mut call.headers, &turn.body);
-        transport.run(enabled, turn.previous.as_deref(), || {
+        transport.run(enabled.then_some(socket), turn.previous.as_deref(), || {
             let relay = relay::Relay {
                 socket,
                 url: &call.url,
@@ -176,12 +179,11 @@ fn process<R: Runtime>(
     call: &mut ProxyCall<'_, R>,
     connection: &Connection,
     conversation: &mut Conversation,
-    text: &str,
+    frame: client::Incoming,
 ) -> relay::Result<()> {
     let socket = &connection.client;
-    let mut turn = match conversation.prepare(text) {
-        Ok(Some(turn)) => turn,
-        Ok(None) => return Ok(()),
+    let turn = match conversation.prepare(frame) {
+        Ok(turn) => turn,
         Err(code) => return relay::reject(socket, 400, code),
     };
     if turn.prewarm {
@@ -192,6 +194,17 @@ fn process<R: Runtime>(
         conversation.commit(turn, id, Vec::new());
         return Ok(());
     }
+    generate(call, connection, conversation, turn)
+}
+
+fn generate<R: Runtime>(
+    call: &mut ProxyCall<'_, R>,
+    connection: &Connection,
+    conversation: &mut Conversation,
+    mut turn: Turn,
+) -> relay::Result<()> {
+    let socket = &connection.client;
+    let _registration = steering::register(call, &turn.body, &socket.control);
     let mut recovery = Recovery::default();
     loop {
         let _scope =
@@ -199,37 +212,54 @@ fn process<R: Runtime>(
         let delivery = connection.dispatch(call, &mut conversation.transport, &turn, &recovery)?;
         match delivery {
             relay::Delivery::Complete(id, output) => {
-                if recovery.recovering() {
+                if recovery.recovering() && !socket.control.steer.is_cancelled() {
                     diagnostic_event(json!({"event":"responses_recovery_completed"}));
                 }
                 conversation.commit(turn, id, output);
                 return Ok(());
             }
-            relay::Delivery::Reported => return Ok(()),
+            relay::Delivery::Reported => {
+                if socket.control.steer.is_cancelled() {
+                    // No trusted terminal exists for this interrupted wire.
+                    conversation.transport = transport::Transport::default();
+                }
+                return Ok(());
+            }
+            relay::Delivery::Stopped(stopped) => {
+                return conversation.stopped(socket, turn, stopped);
+            }
             relay::Delivery::Retry(retry) => {
                 let Some(delay) = recovery.prepare(&mut turn, retry) else {
                     return relay::interrupted(socket, &call.url);
                 };
-                // The synchronous worker owns only this connection during backoff.
                 // All session guards and history leases ended with dispatch.
-                thread::sleep(delay);
-                socket.confirm()?;
+                if let Err(error) = socket.wait(delay) {
+                    if socket.control.steer.is_cancelled() && !socket.control.closed.is_cancelled()
+                    {
+                        return conversation.stopped(socket, turn, relay::Stopped::default());
+                    }
+                    return Err(error);
+                }
             }
         }
     }
 }
+
+const TURN_METADATA: &str = "x-codex-turn-metadata";
+
+fn turn_metadata(body: &Value) -> Option<&str> {
+    body["client_metadata"][TURN_METADATA]
+        .as_str()
+        .filter(|raw| raw.len() <= 8192 && reqwest::header::HeaderValue::from_str(raw).is_ok())
+}
+
 // The upgrade belongs to the first turn. Later frames can be new user turns on
 // that same connection. Never use stale affinity or request IDs on an HTTP fallback.
 fn update_turn_headers(headers: &mut Vec<(String, String)>, body: &Value) {
-    const TURN: &str = "x-codex-turn-metadata";
     const REQUEST: &str = "x-client-request-id";
-    let metadata = &body["client_metadata"];
-    let supplied = metadata[TURN]
-        .as_str()
-        .filter(|raw| raw.len() <= 8192 && reqwest::header::HeaderValue::from_str(raw).is_ok());
-    headers.retain(|(name, _)| !name.eq_ignore_ascii_case(TURN));
-    if let Some(value) = supplied {
-        headers.push((TURN.into(), value.to_owned()));
+    headers.retain(|(name, _)| !name.eq_ignore_ascii_case(TURN_METADATA));
+    if let Some(value) = turn_metadata(body) {
+        headers.push((TURN_METADATA.into(), value.to_owned()));
     }
     if let Some((_, id)) = headers
         .iter_mut()

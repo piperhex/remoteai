@@ -16,6 +16,7 @@ pub(super) struct Route {
 pub(super) enum OpenFailure {
     Rejected,
     Disconnected,
+    Cancelled,
 }
 
 // Only per-turn metadata is allowed to vary on a reused socket. All provider
@@ -84,6 +85,7 @@ impl Route {
     pub(super) fn open(
         &self,
         affinity: Option<&official_affinity::Affinity>,
+        control: &client::Control,
     ) -> Result<upstream::Socket, OpenFailure> {
         let mut headers = self.identity.headers.clone();
         headers.extend(self.turn_headers.clone());
@@ -113,9 +115,11 @@ impl Route {
         let timeout = response_header_timeout::current();
         tauri::async_runtime::block_on(async {
             let open = self.upgrade(headers, &expected, tracker, affinity);
-            tokio::time::timeout(timeout, open)
-                .await
-                .map_err(|_| OpenFailure::Disconnected)?
+            tokio::select! {
+                biased;
+                _ = control.stopped() => Err(OpenFailure::Cancelled),
+                result = tokio::time::timeout(timeout, open) => result.map_err(|_| OpenFailure::Disconnected)?,
+            }
         })
     }
 

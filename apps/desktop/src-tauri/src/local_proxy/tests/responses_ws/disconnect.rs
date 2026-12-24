@@ -233,7 +233,7 @@ fn abort_upgrade(server: &Server) {
 }
 
 #[test]
-#[ignore = "exercises the real 31-second recovery budget"]
+#[ignore = "exercises all five backoffs, totaling 31 seconds before handshake and response waits"]
 fn retry_limit_is_shared_by_stream_disconnects_and_unsent_handshakes() {
     if run_gui_runtime_test_in_subprocess() {
         return;
@@ -313,13 +313,49 @@ fn cancelling_during_reconnect_does_not_send_the_model_input() {
     send(&mut client, create(None, question()));
     abort_upgrade(&server);
     confirm(&mut client);
-    client.close(None).unwrap();
     let mut socket = accept(&server, "sk-upstream");
+    // Stop after the new handshake but before answering its submission probe.
+    client.close(None).unwrap();
     assert!(socket.read().is_err());
     assert!(server
         .recv_timeout(Duration::from_millis(200))
         .unwrap()
         .is_none());
+}
+
+#[test]
+fn silent_client_without_pong_is_closed_before_or_after_the_recovery_upgrade() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let local = configure(&fixture);
+    for after_upgrade in [false, true] {
+        let mut client = connect(&local, GUI_TOKEN).unwrap();
+        send(&mut client, create(None, question()));
+        abort_upgrade(&server);
+        send(&mut client, create(None, follow_up()));
+        let upgraded = after_upgrade.then(|| {
+            confirm(&mut client);
+            accept(&server, "sk-upstream")
+        });
+        assert!(matches!(client.read().unwrap(), Message::Ping(_)));
+        let start = Instant::now();
+        // Another WebSocket read or flush would send tungstenite's automatic
+        // pong. Leave the TCP connection open and wait for the proxy to close it.
+        assert_eof(client.get_mut());
+        let elapsed = start.elapsed();
+        assert!(elapsed >= Duration::from_millis(4500) && elapsed < Duration::from_secs(8));
+        eprintln!("Silent client closed after {elapsed:?} (after upgrade: {after_upgrade})");
+        if let Some(mut socket) = upgraded {
+            assert_eof(&mut socket.get_mut().tcp);
+        }
+        assert!(server
+            .recv_timeout(Duration::from_millis(200))
+            .unwrap()
+            .is_none());
+    }
 }
 
 #[test]

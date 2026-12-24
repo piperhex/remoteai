@@ -1,6 +1,6 @@
-//! Only the latest completed response can anchor a delta. Never trust an ID from
+//! Only the latest completed or intentionally interrupted response can anchor a delta. Never trust an ID from
 //! another socket, and never trim an image or tool result to fit a memory budget.
-use super::{transport::Transport, Value, MAX_MESSAGE};
+use super::{client::Incoming, relay, transport::Transport, Downstream, Value, MAX_MESSAGE};
 use serde_json::json;
 
 #[derive(Default)]
@@ -22,15 +22,11 @@ pub(super) struct Turn {
 }
 
 impl Conversation {
-    pub(super) fn prepare(&self, text: &str) -> Result<Option<Turn>, &'static str> {
-        let mut body: Value = serde_json::from_str(text).map_err(|_| "invalid_json")?;
+    pub(super) fn prepare(&self, frame: Incoming) -> Result<Turn, &'static str> {
+        let mut body = frame.body?;
         let object = body.as_object_mut().ok_or("invalid_request")?;
-        match object.remove("type").as_ref().and_then(Value::as_str) {
-            Some("response.create") => {}
-            // The read loop finishes relaying each response before reading the next frame.
-            // A steering interrupt is already stale here. Replying would fail the next create.
-            Some("response.processed" | "response.interrupt") => return Ok(None),
-            _ => return Err("unsupported_event"),
+        if object.remove("type").as_ref().and_then(Value::as_str) != Some("response.create") {
+            return Err("unsupported_event");
         }
         let prewarm = match object.remove("generate") {
             Some(Value::Bool(generate)) => !generate,
@@ -48,15 +44,15 @@ impl Conversation {
             None => Vec::new(),
             _ => return Err("invalid_input"),
         };
-        let mut full = self.prefix(previous.as_deref(), text.len())?;
+        let mut full = self.prefix(previous.as_deref(), frame.bytes)?;
         full.extend(delta);
         object.insert("input".into(), Value::Array(full));
         object.insert("stream".into(), true.into());
-        Ok(Some(Turn {
+        Ok(Turn {
             body,
             previous,
             prewarm,
-        }))
+        })
     }
 
     fn prefix(&self, previous: Option<&str>, bytes: usize) -> Result<Vec<Value>, &'static str> {
@@ -85,5 +81,28 @@ impl Conversation {
             .map(|item| item.to_string().len() + 1)
             .sum::<usize>();
         self.history = (bytes <= MAX_MESSAGE).then_some(History { id, input, bytes });
+    }
+
+    /// If the old wire is gone, close the visible response locally. The next
+    /// create must rebuild its full input and cannot resume the old generation.
+    pub(super) fn stopped(
+        &mut self,
+        client: &Downstream,
+        turn: Turn,
+        stopped: relay::Stopped,
+    ) -> relay::Result<()> {
+        self.transport = Transport::default();
+        let id = client
+            .visible_id()?
+            .ok_or(tungstenite::Error::ConnectionClosed)?;
+        client.control.record("local");
+        if !stopped.acknowledged {
+            client.send(&json!({"type":"response.interrupt.accepted", "response_id":id}))?;
+        }
+        client.send(&json!({"type":"response.incomplete","response":{
+            "id":id, "status":"incomplete","incomplete_details":{"reason":"interrupted"}
+        }}))?;
+        self.commit(turn, id, stopped.items);
+        Ok(())
     }
 }

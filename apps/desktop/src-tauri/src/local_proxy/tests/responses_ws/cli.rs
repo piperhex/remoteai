@@ -4,6 +4,8 @@ use super::*;
 use std::{path::Path, process::Command};
 use toml_edit::{value, DocumentMut};
 
+mod steering;
+
 #[test]
 #[ignore = "requires the official Codex CLI and Node.js"]
 fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
@@ -14,6 +16,7 @@ fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
     let fixture = GuiRuntimeFixture::new(&upstream);
     let local = configure(&fixture);
     let gui = crate::codex_gui::prepare_test_home(fixture.app.handle());
+    steering::host(&gui, &upstream, "sk-upstream", fixture.app.handle());
     let external = external_home(&fixture, &local);
     for (home, provider) in [
         (gui.as_path(), crate::codex_gui::GUI_PROVIDER_ID),
@@ -32,9 +35,8 @@ fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
             Some(true)
         );
         run(home, "incremental", &upstream, incremental);
-        run(home, "steer", &upstream, |server| steer(server, home));
+        steering::exercise(home, &upstream, "sk-upstream");
         run(home, "partial-text", &upstream, partial_text);
-        run(home, "recover-steer", &upstream, recover_steer);
         run(home, "recover-tool", &upstream, recover_tool);
         run(home, "uncertain-tool", &upstream, uncertain_tool);
         run(home, "recover-failed", &upstream, recover_failed);
@@ -87,6 +89,8 @@ fn installed_cli_reuses_the_official_account_route_across_turn_metadata_changes(
         value(private.address.as_str());
     fs::write(config, doc.to_string()).unwrap();
     run(&gui, "official", &upstream, official);
+    steering::host(&gui, &upstream, "test-token-cli@example.test", app);
+    steering::exercise(&gui, &upstream, "test-token-cli@example.test");
     run(&gui, "recover-tool", &upstream, |server| {
         resume_tool(server, "test-token-cli@example.test")
     });
@@ -94,6 +98,7 @@ fn installed_cli_reuses_the_official_account_route_across_turn_metadata_changes(
     let local = routing::mock_official(&fixture, &upstream, RequestOrigin::External);
     let external = external_home(&fixture, &local.address);
     run(&external, "official", &upstream, official);
+    steering::exercise(&external, &upstream, "test-token-cli@example.test");
 }
 
 fn select_official_account(fixture: &GuiRuntimeFixture) {
@@ -127,7 +132,12 @@ fn external_home(fixture: &GuiRuntimeFixture, address: &str) -> std::path::PathB
     // The test executable writes config.toml. Let the real desktop binary serve
     // its generated --print-local-proxy-token command, as in an installed app.
     assert!(provider.get("experimental_bearer_token").is_none());
-    provider["auth"]["command"] = value(env!("CARGO_BIN_EXE_csw"));
+    // Clippy also compiles these sources as a library test. Only the integration
+    // test target gets Cargo's binary path. Require it when running this fixture.
+    let Some(binary) = option_env!("CARGO_BIN_EXE_csw") else {
+        panic!("Run the CLI fixture with cargo test --test codex_switch_lib_tests");
+    };
+    provider["auth"]["command"] = value(binary);
     provider["base_url"] = value(address);
     fs::write(&paths.current_config, config.to_string()).unwrap();
     paths.codex_home
@@ -270,31 +280,6 @@ fn partial_text(server: &Server) {
     reply(&mut next, 4);
 }
 
-fn recover_steer(server: &Server) {
-    let mut socket = accept(server, "sk-upstream");
-    let initial = read(&mut socket);
-    assert_full(&initial);
-    begin_text(&mut socket, "keep-before-steer");
-    drop(socket);
-    let mut next = accept(server, "sk-upstream");
-    let request = read(&mut next);
-    assert_full(&request);
-    let (partial, prefix) = request["input"].as_array().unwrap().split_last().unwrap();
-    assert_eq!(prefix, initial["input"].as_array().unwrap());
-    assert_eq!(partial["role"], "assistant");
-    assert_eq!(partial["content"][0]["text"], "keep-before-steer");
-    reply(&mut next, 2);
-    let queued = delta(&mut next, "resp_2");
-    let items = queued["input"].as_array().unwrap();
-    assert_eq!(items.len(), 2);
-    assert_eq!(items[0]["content"][0]["text"], "First addition");
-    assert_eq!(items[1]["content"][0]["text"], "Second addition");
-    reply(&mut next, 3);
-    let follow = delta(&mut next, "resp_3");
-    assert!(follow["input"].to_string().contains("Plain text follow-up"));
-    reply(&mut next, 4);
-}
-
 fn recover_tool(server: &Server) {
     resume_tool(server, "sk-upstream");
 }
@@ -359,33 +344,6 @@ fn recover_failed(server: &Server) {
         json!({"type":"response.failed","response":{"id":"resp_2","status":"failed",
             "error":{"type":"server_error","code":"server_error","message":"fixture"}}}),
     );
-}
-
-fn steer(server: &Server, home: &Path) {
-    let mut socket = accept(server, "sk-upstream");
-    assert_full(&read(&mut socket));
-    begin_text(&mut socket, "local-ok");
-    let ready = home.join("steered");
-    let start = Instant::now();
-    while !ready.exists() {
-        assert!(
-            start.elapsed() < TIMEOUT,
-            "missing turn/steer acknowledgement"
-        );
-        thread::sleep(Duration::from_millis(10));
-    }
-    for event in events(1, false).into_iter().skip(1) {
-        send(&mut socket, event);
-    }
-    let additions = delta(&mut socket, "resp_1");
-    let input = additions["input"].as_array().unwrap();
-    assert_eq!(input.len(), 2);
-    assert_eq!(input[0]["content"][0]["text"], "First addition");
-    assert_eq!(input[1]["content"][0]["text"], "Second addition");
-    reply(&mut socket, 2);
-    let follow = delta(&mut socket, "resp_2");
-    assert!(follow["input"].to_string().contains("Plain text follow-up"));
-    reply(&mut socket, 3);
 }
 
 fn fallback(server: &Server) {

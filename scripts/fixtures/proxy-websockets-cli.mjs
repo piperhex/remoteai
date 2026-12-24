@@ -1,10 +1,11 @@
 // Driven by the Rust loopback fixture. No user account or external model service is needed.
 import { strict as assert } from "node:assert";
-import { readFile, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { setTimeout as delay } from "node:timers/promises";
-import { connectAppServer } from "./codex-app-server-client.mjs";
+import { connectLoopbackAppServer } from "./codex-app-server-client.mjs";
 import { guiContextCatalog } from "./gui-context-catalog.mjs";
 
 const [home, scenario] = process.argv.slice(2);
@@ -12,37 +13,58 @@ const config = await readFile(join(home, "config.toml"), "utf8");
 const provider = config.match(/^model_provider\s*=\s*["']([^"']+)["']/m)?.[1];
 assert.ok(provider === "codex-switch-gui" || provider === "codex-switch-local");
 const executable = process.env.CODEX_GUI_TEST_CLI;
-const blocked = "http://127.0.0.1:1";
 const catalog = guiContextCatalog(null);
 catalog.models[0].input_modalities = ["text", "image"];
 // Codex 0.180 sends response.interrupt for steering on Responses Lite models.
-const steering = ["steer", "recover-steer"].includes(scenario);
-if (steering) catalog.models[0].use_responses_lite = true;
+const hostSteer = scenario === "host-steer";
+const steering = hostSteer || ["steer", "recover-steer", "resumed-steer"].includes(scenario);
+const countTool = hostSteer || scenario === "steer";
+if (steering) catalog.models[0].use_responses_lite = !hostSteer;
 const catalogPath = join(home, "fixture-models.json").replaceAll("\\", "/");
 await writeFile(catalogPath, JSON.stringify(catalog));
-const env = {
-  OPENAI_API_KEY: "", CODEX_API_KEY: "", OPENAI_BASE_URL: "",
-  HTTP_PROXY: blocked, HTTPS_PROXY: blocked, ALL_PROXY: blocked, NO_PROXY: "127.0.0.1",
-  USERPROFILE: home, HOME: home, APPDATA: home, LOCALAPPDATA: home,
-};
-const start = () => connectAppServer({
-  executable, home, cwd: tmpdir(), env,
+const start = () => connectLoopbackAppServer({
+  executable, home, cwd: tmpdir(),
   overrides: [`model_catalog_json=${JSON.stringify(catalogPath)}`, 'model="gpt-5.4"',
-    'cli_auth_credentials_store="file"', "check_for_update_on_startup=false", "analytics.enabled=false",
-    "features.plugins=false", "features.apps=false", "thread_unload_delay_secs=0"],
+    "thread_unload_delay_secs=0"],
 });
 let client = start();
 
+async function publish(stage, value) {
+  const path = join(home, scenario + "-" + stage);
+  await writeFile(path + ".tmp", JSON.stringify(value));
+  await rename(path + ".tmp", path);
+}
+
 async function steerDuringReply(threadId, turnId) {
-  await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId);
-  for (const text of ["First addition", "Second addition"]) {
-    const result = await client.rpc("turn/steer", {
-      threadId, expectedTurnId: turnId, input: [{ type: "text", text }],
-    });
-    assert.equal(result.turnId, turnId);
+  if (countTool) {
+    const call = await client.waitFor(event => event.method === "item/tool/call");
+    assert.equal(call.params.tool, "fixture_check");
+    assert.equal(call.params.callId, "call_1");
+    client.respond(call.id, { contentItems: [{ type: "inputText", text: "checked-once" }], success: true });
   }
-  // Let the upstream finish only once both messages have been accepted.
-  if (scenario === "steer") await writeFile(join(home, "steered"), "");
+  await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId
+    && (scenario !== "resumed-steer" || event.params.delta.includes("resumed-text")));
+  if (scenario === "recover-steer") {
+    await client.waitFor(event => event.method === "item/completed" && event.params.turnId === turnId
+      && event.params.item.text === "keep-before-steer");
+  }
+  const params = { threadId, expectedTurnId: turnId };
+  if (hostSteer) {
+    // Let the Rust host snapshot the active generation before either RPC is sent.
+    await publish("pending", params);
+    const deadline = Date.now() + 2000;
+    while (!existsSync(join(home, "host-steer-bound"))) {
+      assert.ok(Date.now() < deadline, "Host did not bind the running response");
+      await delay(5);
+    }
+  }
+  const results = await Promise.all(["First addition", "Second addition"].map(async text => {
+    const result = await client.rpc("turn/steer", { ...params, input: [{ type: "text", text }] });
+    assert.equal(result.turnId, turnId);
+    return result;
+  }));
+  // The upstream still requires a matching wire interrupt before it may end the stream.
+  if (scenario !== "recover-steer") await publish("accepted", results);
 }
 
 async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
@@ -81,13 +103,17 @@ try {
   await client.initialize();
   const { thread } = await client.rpc("thread/start", {
     cwd: home, sandbox: "read-only", approvalPolicy: "never",
+    ...(countTool ? { dynamicTools: [{
+      name: "fixture_check", description: "Count a local fixture action",
+      inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    }] } : {}),
   });
   assert.equal(thread.modelProvider, provider, "The CLI must load the isolated proxy provider");
   const mustStop = ["recover-failed", "uncertain-tool"].includes(scenario);
   await sendTurn(thread.id, "Look at this image", { image: true, fails: mustStop });
   // Keep the CLI alive beyond the first retry. Process exit must not mask a missed interrupt.
   if (scenario === "cancel") await delay(1400);
-  if (["partial-text", "recover-tool", "recover-steer", "recover-failed"].includes(scenario)) {
+  if (steering || ["partial-text", "recover-tool", "recover-failed"].includes(scenario)) {
     const history = await client.rpc("thread/read", { threadId: thread.id, includeTurns: true });
     assert.equal(history.thread.turns.length, 1);
     const { items } = history.thread.turns[0];
@@ -98,7 +124,13 @@ try {
     if (scenario === "partial-text") assert.deepEqual(messages, ["partial-" + "字".repeat(26), "local-ok"]);
     if (scenario === "recover-tool") assert.deepEqual(messages, ["local-ok"]);
     if (scenario === "recover-failed") assert.deepEqual(messages, ["kept-after-failure"]);
-    if (scenario === "recover-steer") assert.deepEqual(messages, ["keep-before-steer", "local-ok", "local-ok"]);
+    if (countTool) {
+      assert.deepEqual(messages, ["local-ok"]);
+      assert.equal(items.filter(item => item.type === "dynamicToolCall").length, 1);
+    }
+    if (scenario === "recover-steer" || scenario === "resumed-steer") {
+      assert.deepEqual(messages, ["keep-before-steer", "local-ok"]);
+    }
   }
   if (scenario === "resume") {
     await client.close();
@@ -117,6 +149,7 @@ try {
     await sendTurn(thread.id, "Confirm new anchor");
   }
   if (["resume", "partial-text"].includes(scenario)) await sendTurn(thread.id, "Continue incrementally");
+  if (countTool) assert.equal(client.events.filter(event => event.method === "item/tool/call").length, 1);
   if (scenario === "incremental") {
     await sendTurn(thread.id, "Reconstruct after disconnect");
     await sendTurn(thread.id, "Use the new anchor");

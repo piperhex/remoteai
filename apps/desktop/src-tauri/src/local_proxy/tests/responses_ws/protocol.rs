@@ -51,7 +51,7 @@ fn prewarm_is_free_and_expired_connection_rebuilds_the_entire_history() {
 }
 
 #[test]
-fn queued_steering_interrupts_do_not_reject_or_replay_the_next_create() {
+fn completion_racing_an_interrupt_and_late_controls_do_not_break_the_next_create() {
     if run_gui_runtime_test_in_subprocess() {
         return;
     }
@@ -73,9 +73,11 @@ fn queued_steering_interrupts_do_not_reject_or_replay_the_next_create() {
             "type":"response.interrupt", "response_id":"resp_1", "mode":"discard_partial_items"
         });
         send(&mut client, interrupt.clone());
+        assert_eq!(read(&mut upstream), interrupt);
         send(&mut upstream, completed.clone());
         assert_eq!(read(&mut client), completed);
         send(&mut client, interrupt);
+        send(&mut upstream, steer::accepted("resp_1"));
         let delta = json!([
             {"type":"function_call_output","call_id":"call_1","output":"ok"},
             {"role":"user","content":"first addition"},
@@ -86,6 +88,10 @@ fn queued_steering_interrupts_do_not_reject_or_replay_the_next_create() {
         assert_eq!(next["type"], "response.create");
         assert_eq!(next["previous_response_id"], "resp_1");
         assert_eq!(next["input"], delta);
+        send(
+            &mut upstream,
+            json!({"type":"response.interrupt.failed", "response_id":"resp_1"}),
+        );
         finish(&mut upstream, &mut client, 2);
         send(&mut client, create(Some("resp_2"), follow_up()));
         assert_eq!(read(&mut upstream)["previous_response_id"], "resp_2");
@@ -198,4 +204,41 @@ fn parallel_tool_results_keep_the_original_output_order_on_a_new_target() {
     for event in events(2, false) {
         assert_eq!(read(&mut client), event);
     }
+}
+
+#[test]
+fn upgrade_preserves_bytes_read_with_http_headers_and_flushes_close_reply() {
+    use tungstenite::protocol::frame::Frame;
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let local = configure(&fixture);
+    let url = reqwest::Url::parse(&local).unwrap();
+    let address = url.socket_addrs(|| None).unwrap()[0];
+    let mut peer = TcpStream::connect(address).unwrap();
+    peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    let mut packet = format!("GET {}/responses HTTP/1.1\r\nHost: {address}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
+        Authorization: Bearer {GUI_TOKEN}\r\nSec-WebSocket-Version: 13\r\n\
+        Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",url.path().trim_end_matches('/'))
+        .into_bytes();
+    let mut frame = Frame::ping(b"ahead".to_vec());
+    frame.header_mut().mask = Some([1, 2, 3, 4]);
+    frame.format(&mut packet).unwrap();
+    peer.write_all(&packet).unwrap();
+    let mut response = BufReader::new(peer);
+    let mut line = String::new();
+    while response.read_line(&mut line).unwrap() > 0 && !line.ends_with("\r\n\r\n") {}
+    assert!(line.starts_with("HTTP/1.1 101"));
+    let buffered = response.buffer().to_vec();
+    let mut socket =
+        WebSocket::from_partially_read(response.into_inner(), buffered, Role::Client, None);
+    assert_eq!(
+        socket.read().unwrap(),
+        Message::Pong(b"ahead".to_vec().into())
+    );
+    socket.close(None).unwrap();
+    assert!(matches!(socket.read(), Ok(Message::Close(_))));
+    assert!(server.try_recv().unwrap().is_none());
 }

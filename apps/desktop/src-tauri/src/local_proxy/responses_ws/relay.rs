@@ -8,8 +8,15 @@ type Completed = Option<(String, Vec<Value>)>;
 
 pub(super) enum Delivery {
     Complete(String, Vec<Value>),
+    Stopped(Stopped),
     Reported,
     Retry(Retry),
+}
+
+#[derive(Default)]
+pub(super) struct Stopped {
+    pub(super) items: Vec<Value>,
+    pub(super) acknowledged: bool,
 }
 
 pub(super) fn reject(socket: &Downstream, status: u16, code: &str) -> Result<()> {
@@ -68,11 +75,19 @@ impl Relay<'_> {
         payload: UpstreamPayload,
         session: Option<&ProxySessionRequestGuard>,
     ) -> Result<Delivery> {
+        if self.socket.control.closed.is_cancelled() {
+            return Err(tungstenite::Error::ConnectionClosed);
+        }
+        if matches!(transport::failure(), Some(upstream::SendFailure::Cancelled))
+            && self.socket.control.steer.is_cancelled()
+        {
+            return Ok(Delivery::Stopped(Stopped::default()));
+        }
         let payload = attach_first_response_capture(payload, session);
         let payload =
             attach_proxy_error_capture(attach_diagnostic_response(payload, self.url), self.url);
         if !status_ok(payload.status) {
-            if transport::unsent() {
+            if matches!(transport::failure(), Some(upstream::SendFailure::Unsent)) {
                 return Ok(Delivery::Retry(Retry::Unsent));
             }
             if self.recovery.recovering() && payload.status >= 500 {
@@ -94,20 +109,42 @@ impl Relay<'_> {
     }
 
     fn stream(&self, mut events: Events) -> Result<Delivery> {
+        let websocket = transport::streaming();
         let mut output = Output::default();
         loop {
             let mut event = match events.next() {
                 Ok(event) => event,
                 Err(error) => return self.disconnect(error, output),
             };
+            if websocket {
+                match event["type"].as_str() {
+                    Some("response.created") => self.created(&event)?,
+                    Some("response.interrupt.accepted") => {
+                        self.acknowledge(&mut output, event)?;
+                        continue;
+                    }
+                    Some("response.interrupt.failed") => return self.stop(output),
+                    Some("response.incomplete")
+                        if event["response"]["incomplete_details"]["reason"] == "interrupted"
+                            && self.socket.control.steer.is_cancelled() =>
+                    {
+                        return self.interrupted_response(event, output);
+                    }
+                    // A provider may continue emitting old text even after accepting
+                    // the interrupt. Keep observing finalized items and the terminal.
+                    Some("response.output_text.delta") if output.acknowledged => continue,
+                    _ => {}
+                }
+            }
             output.observe(&event);
             self.forward(&mut event)?;
             match event["type"].as_str() {
                 Some("response.completed" | "response.done") => {
+                    self.socket.control.record("completed");
                     return Ok(match complete(event, output.items) {
                         Some((id, items)) => Delivery::Complete(id, items),
                         None => Delivery::Reported,
-                    })
+                    });
                 }
                 Some(
                     "error" | "response.failed" | "response.incomplete" | "response.cancelled",
@@ -117,6 +154,52 @@ impl Relay<'_> {
         }
     }
 
+    fn created(&self, event: &Value) -> Result<()> {
+        let Some(id) = event["response"]["id"].as_str().filter(|id| !id.is_empty()) else {
+            return Ok(());
+        };
+        if !self.recovery.continuing() {
+            self.socket.bind(id)?;
+        }
+        transport::created(id);
+        Ok(())
+    }
+
+    fn acknowledge(&self, output: &mut Output, mut event: Value) -> Result<()> {
+        if output.acknowledged {
+            return Ok(());
+        }
+        output.acknowledged = true;
+        event["response_id"] = self.socket.visible_id()?.into();
+        self.forward(&mut event)
+    }
+
+    fn interrupted_response(&self, mut event: Value, output: Output) -> Result<Delivery> {
+        let id = self
+            .socket
+            .visible_id()?
+            .ok_or(tungstenite::Error::ConnectionClosed)?;
+        if !transport::steered(&event) {
+            interrupted(self.socket, self.url)?;
+            return Ok(Delivery::Reported);
+        }
+        event["response"]["id"] = id.clone().into();
+        self.socket.control.record("upstream");
+        self.forward(&mut event)?;
+        Ok(Delivery::Complete(id, output.finished()))
+    }
+
+    fn stop(&self, output: Output) -> Result<Delivery> {
+        if output.unsafe_event {
+            interrupted(self.socket, self.url)?;
+            return Ok(Delivery::Reported);
+        }
+        Ok(Delivery::Stopped(Stopped {
+            acknowledged: output.acknowledged,
+            items: output.finished(),
+        }))
+    }
+
     fn forward(&self, event: &mut Value) -> Result<()> {
         // The CLI treats server failures as permission to resubmit outside
         // our budget, and would lose the instructions for this continuation.
@@ -124,8 +207,7 @@ impl Relay<'_> {
             return interrupted(self.socket, self.url);
         }
         if self.recovery.continuing() {
-            // It is still the same CLI turn. Only the final, real completion
-            // establishes a new anchor for the next incremental request.
+            // The CLI still sees a single response during a continuation.
             if matches!(
                 event["type"].as_str(),
                 Some("response.created" | "response.in_progress")
@@ -140,6 +222,14 @@ impl Relay<'_> {
     }
 
     fn disconnect(&self, error: io::Error, mut output: Output) -> Result<Delivery> {
+        if self.socket.control.steer.is_cancelled() {
+            if upstream::recoverable(&error) {
+                return self.stop(output);
+            }
+            // Never finalize a discarded partial item after a protocol failure.
+            interrupted(self.socket, self.url)?;
+            return Ok(Delivery::Reported);
+        }
         let item = output.partial.interrupted();
         diagnostic_event(json!({
             "event":"responses_stream_interrupted","kind":format!("{:?}",error.kind()),
@@ -178,6 +268,7 @@ fn invites_replay(event: &Value) -> bool {
 #[derive(Default)]
 struct Output {
     items: Vec<(u64, Value)>,
+    acknowledged: bool,
     partial: partial::PartialText,
     next_index: u64,
     text_open: bool,
@@ -185,6 +276,20 @@ struct Output {
 }
 
 impl Output {
+    /// Only output_item.done reached the CLI as a usable item. Never infer
+    /// execution from a partial item in the terminal response's output list.
+    fn finished(mut self) -> Vec<Value> {
+        self.items.sort_by_key(|(index, _)| *index);
+        self.items
+            .into_iter()
+            .map(|(_, item)| item)
+            .filter(|item| {
+                item.get("status")
+                    .is_none_or(|status| status == "completed")
+            })
+            .collect()
+    }
+
     fn observe(&mut self, event: &Value) {
         self.unsafe_event |= !recovery::safe_event(event);
         self.partial.observe(event);

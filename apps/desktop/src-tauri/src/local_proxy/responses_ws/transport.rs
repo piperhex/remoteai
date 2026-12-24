@@ -2,6 +2,7 @@
 //! eligible for omission. Routing and all provider-specific transformations run first.
 use super::*;
 use std::cell::RefCell;
+use upstream::SendFailure;
 
 #[derive(Clone, Copy)]
 pub(in crate::local_proxy) enum Target<'a> {
@@ -16,8 +17,9 @@ pub(super) struct Transport {
     prefix: Option<Prefix>,
     previous: Option<String>,
     sent: Option<Prefix>,
+    control: client::Control,
     probe: Option<Downstream>,
-    unsent: bool,
+    failure: Option<SendFailure>,
 }
 
 thread_local! {
@@ -32,8 +34,50 @@ pub(in crate::local_proxy) fn active() -> bool {
 
 // Only a local pre-write failure can request this retry. Never trust a
 // provider's error code as evidence that it did not receive the request.
-pub(super) fn unsent() -> bool {
-    CURRENT.with_borrow(|state| state.as_ref().is_some_and(|transport| transport.unsent))
+pub(super) fn failure() -> Option<SendFailure> {
+    CURRENT.with_borrow(|state| state.as_ref().and_then(|transport| transport.failure))
+}
+
+pub(super) fn streaming() -> bool {
+    CURRENT.with_borrow(|state| {
+        state
+            .as_ref()
+            .is_some_and(|transport| transport.sent.is_some())
+    })
+}
+
+/// Track the wire ID before delivering response.created. Recovery can hide a
+/// replacement response from the CLI while it still owns the original ID.
+pub(super) fn created(wire_id: &str) {
+    CURRENT.with_borrow_mut(|state| {
+        if let Some(sent) = state.as_mut().and_then(|transport| transport.sent.as_mut()) {
+            sent.wire_id.get_or_insert_with(|| wire_id.to_owned());
+        }
+    });
+}
+
+/// A provider's incomplete reason alone cannot establish a client interruption.
+pub(in crate::local_proxy) fn steered(event: &Value) -> bool {
+    let response = &event["response"];
+    let Some(id) = response["id"].as_str() else {
+        return false;
+    };
+    if event["type"] != "response.incomplete"
+        || response["incomplete_details"]["reason"] != "interrupted"
+        || response
+            .get("status")
+            .is_some_and(|status| status != "incomplete")
+        || !event["error"].is_null()
+        || !response["error"].is_null()
+    {
+        return false;
+    }
+    CURRENT.with_borrow(|state| {
+        state.as_ref().is_some_and(|transport| {
+            transport.control.was_forwarded()
+                && transport.sent.as_ref().and_then(|p| p.wire_id.as_deref()) == Some(id)
+        })
+    })
 }
 
 pub(in crate::local_proxy) fn forward(
@@ -59,17 +103,18 @@ impl Transport {
 
     pub(super) fn run<T>(
         &mut self,
-        enabled: bool,
+        client: Option<&Downstream>,
         previous: Option<&str>,
         dispatch: impl FnOnce() -> T,
     ) -> T {
-        if !enabled {
+        let Some(client) = client else {
             *self = Self::default();
             return dispatch();
-        }
+        };
+        self.control = client.control.clone();
         self.previous = previous.map(str::to_owned);
         self.sent = None;
-        self.unsent = false;
+        self.failure = None;
         let outer = CURRENT.replace(Some(std::mem::take(self)));
         let result = dispatch();
         *self = CURRENT.replace(outer).unwrap_or_default();
@@ -104,27 +149,30 @@ impl Transport {
         self.prefix = None;
         self.socket = None;
         let Some(route) = &self.route else { return };
-        let result = route.open(affinity);
-        self.unsent = matches!(result, Err(handshake::OpenFailure::Disconnected));
+        let result = route.open(affinity, &self.control);
+        self.failure = match result {
+            Err(handshake::OpenFailure::Disconnected) => Some(SendFailure::Unsent),
+            Err(handshake::OpenFailure::Cancelled) => Some(SendFailure::Cancelled),
+            _ => None,
+        };
         self.socket = result.ok();
-        diagnostic_event(
-            json!({"event":"responses_upgrade","connected":self.socket.is_some(),"unsent":self.unsent}),
-        );
+        diagnostic_event(json!({
+            "event":"responses_upgrade","connected":self.socket.is_some(),
+            "unsent":matches!(self.failure, Some(SendFailure::Unsent))
+        }));
     }
 
-    fn send(
-        &self,
-        frame: String,
-    ) -> Option<Result<upstream::ResponseEvents, upstream::SendFailure>> {
+    fn send(&self, frame: String) -> Option<Result<upstream::ResponseEvents, SendFailure>> {
         let socket = self.socket.as_ref()?;
-        if self
-            .probe
-            .as_ref()
-            .is_some_and(|client| client.confirm().is_err())
+        if self.control.cancelled()
+            || self
+                .probe
+                .as_ref()
+                .is_some_and(|client| client.confirm().is_err())
         {
-            return Some(Err(upstream::SendFailure::Cancelled));
+            return Some(Err(SendFailure::Cancelled));
         }
-        Some(socket.send(frame))
+        Some(socket.send(frame, self.control.clone()))
     }
 
     fn prepare(&mut self, input: &[Value]) -> Option<(Prefix, Option<Prefix>)> {
@@ -148,7 +196,7 @@ impl Transport {
         affinity: Option<&official_affinity::Affinity>,
     ) -> Option<UpstreamPayload> {
         self.sent = None;
-        self.unsent = false;
+        self.failure = None;
         self.connect(route, affinity);
         if self.socket.is_none() {
             return self.unavailable();
@@ -181,22 +229,22 @@ impl Transport {
             Err(error) => {
                 self.route = None;
                 self.socket = None;
-                self.unsent = matches!(error, upstream::SendFailure::Unsent);
+                self.failure = Some(error);
                 Some(interrupted())
             }
         }
     }
 
     fn unavailable(&mut self) -> Option<UpstreamPayload> {
-        if self.unsent {
-            self.route = None;
-            return Some(interrupted());
-        }
         // Only a rejected upgrade may fall through to a full HTTP request.
-        self.probe
-            .as_ref()
-            .is_some_and(|client| client.confirm().is_err())
-            .then(interrupted)
+        if self.control.cancelled()
+            || (self.failure.is_none() && self.probe.as_ref().is_some_and(|c| c.confirm().is_err()))
+        {
+            self.failure = Some(SendFailure::Cancelled);
+        }
+        self.failure?;
+        self.route = None;
+        Some(interrupted())
     }
 }
 
@@ -217,7 +265,7 @@ fn create_frame(body: &Value, anchor: Option<&Prefix>) -> Option<String> {
     let offset = anchor.map_or(0, |p| p.len);
     let frame = Create {
         kind: "response.create",
-        previous_response_id: anchor.map(|p| p.id.as_str()),
+        previous_response_id: anchor.map(|p| p.wire_id.as_deref().unwrap_or(&p.id)),
         input: input.get(offset..)?,
         other: body
             .as_object()?
@@ -260,6 +308,7 @@ pub(in crate::local_proxy) fn interrupted() -> UpstreamPayload {
 #[derive(Default)]
 struct Prefix {
     id: String,
+    wire_id: Option<String>,
     len: usize,
     digest: Sha256,
 }

@@ -27,6 +27,10 @@ fn run_gui_runtime_test_in_subprocess() -> bool {
     if root.exists() {
         fs::remove_dir_all(&root).unwrap();
     }
+    // Forward fixture timings from the isolated process when the caller requests test output.
+    if result.status.success() && std::env::args_os().any(|arg| arg == "--nocapture") {
+        eprint!("{}", String::from_utf8_lossy(&result.stderr));
+    }
     assert!(
         result.status.success(),
         "{name}\n{}\n{}",

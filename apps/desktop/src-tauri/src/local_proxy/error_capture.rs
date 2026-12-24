@@ -270,7 +270,14 @@ impl ErrorCapture {
             value: value.as_ref(),
             truncated: self.buffer_bytes > self.buffer.len() as u64,
         });
-        let expected_incomplete = self.health_incomplete_is_terminal(event_type, value.as_ref());
+        // Only a matching interrupt on this live WebSocket is an intentional
+        // terminal for diagnostics and member health. Keep LAN billing unchanged.
+        let steered = event_type == "response.incomplete"
+            && self.http_status < 400
+            && self.purpose != CapturePurpose::Accounting
+            && value.as_ref().is_some_and(super::responses_ws::steered);
+        let expected_incomplete =
+            steered || self.health_incomplete_is_terminal(event_type, value.as_ref());
         let failure = if expected_incomplete {
             None
         } else {

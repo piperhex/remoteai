@@ -6,12 +6,35 @@ use tungstenite::{client::IntoClientRequest, protocol::Role, Message, WebSocket}
 
 mod cli;
 mod disconnect;
+mod host_steer;
 mod protocol;
 mod routing;
 mod settings;
+mod steer;
 
 type Downstream = WebSocket<TcpStream>;
-type Upstream = WebSocket<Box<dyn tiny_http::ReadWrite + Send>>;
+type Upstream = WebSocket<MockStream>;
+
+struct MockStream {
+    tcp: TcpStream,
+    _guard: Box<dyn tiny_http::ReadWrite + Send>,
+}
+
+impl Read for MockStream {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.tcp.read(bytes)
+    }
+}
+
+impl Write for MockStream {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.tcp.write(bytes)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.tcp.flush()
+    }
+}
 
 const GUI_TOKEN: &str = crate::codex_config::LOCAL_PROXY_TOKEN;
 const MODEL: &str = "gpt-5.6-sol";
@@ -93,11 +116,30 @@ fn accept(server: &Server, token: &str) -> Upstream {
     let accept = tungstenite::handshake::derive_accept_key(key.as_bytes());
     let response = Response::empty(101)
         .with_header(Header::from_bytes("Sec-WebSocket-Accept", accept).unwrap());
-    WebSocket::from_raw_socket(request.upgrade("websocket", response), Role::Server, None)
+    let (tcp, buffered, _guard) = request.upgrade_tcp("websocket", response).unwrap();
+    tcp.set_read_timeout(Some(TIMEOUT)).unwrap();
+    tcp.set_write_timeout(Some(TIMEOUT)).unwrap();
+    tcp.set_nodelay(true).unwrap();
+    WebSocket::from_partially_read(MockStream { tcp, _guard }, buffered, Role::Server, None)
 }
 
 fn send(socket: &mut WebSocket<impl Read + Write>, body: Value) {
     socket.send(Message::Text(body.to_string().into())).unwrap();
+}
+
+fn assert_eof(tcp: &mut TcpStream) {
+    tcp.set_read_timeout(Some(Duration::from_secs(8))).unwrap();
+    match tcp.read(&mut [0; 1]) {
+        Ok(0) => {}
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+            ) => {}
+        result => panic!(
+            "expected the proxy to close the socket without further messages, got {result:?}"
+        ),
+    }
 }
 
 fn read(socket: &mut WebSocket<impl Read + Write>) -> Value {

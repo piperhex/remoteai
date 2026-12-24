@@ -1,5 +1,6 @@
 //! Private GUI transport. External proxy lifecycle and speed never mutate this state.
 use super::gui_speed::GuiRequestSpeed;
+pub(crate) use super::responses_ws::PendingSteer;
 use super::*;
 use crate::codex_gui::{account_selection, GuiState};
 use std::sync::atomic::AtomicU8;
@@ -7,6 +8,7 @@ use std::sync::atomic::AtomicU8;
 #[derive(Default)]
 pub(crate) struct GuiProxyRuntime {
     listener: Mutex<Option<ProxyRuntime>>,
+    pub(super) steering: responses_ws::Registry,
     speed: AtomicU8,
     pub(super) image_errors: super::gui_image_errors::ImageErrors,
     pub(super) image_input_models: Mutex<HashMap<String, Vec<String>>>,

@@ -189,6 +189,8 @@ impl Client {
             pending.retain(|_, sender| !sender.is_closed());
             pending.insert(id, sender);
         }
+        let steer =
+            crate::local_proxy::gui_runtime::PendingSteer::capture(&self.app, method, &params);
         if let Err(error) = self
             .write(json!({"id": id, "method": method, "params": params}))
             .await
@@ -207,6 +209,9 @@ impl Client {
         let result = result
             .map_err(|_| GuiError::Timeout)?
             .map_err(|_| GuiError::Disconnected)??;
+        if let Some(steer) = steer {
+            steer.accepted(&result);
+        }
         self.idle_threads.response(method, &params, &result).await;
         self.context_capacity
             .response(method, &params, &result)

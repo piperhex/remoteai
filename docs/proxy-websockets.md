@@ -23,7 +23,7 @@ The managed providers are `codex-switch-gui` and `codex-switch-local`. The latte
 official compatibility configuration when the proxy stops. That configuration keeps its own transport
 policy. A manually managed CLI provider must enable `supports_websockets` independently.
 
-A CLI connection owns one latest completed response and at most one upstream connection. Before sending
+Each CLI connection keeps the latest usable response and at most one upstream connection. Before sending
 a continuation, the proxy reconstructs the full input for image routing, account selection, provider
 conversion, history and accounting. It forwards only the new input when the selected credentials,
 endpoint, model, proxy route and transformed input prefix still match the live socket. A fresh socket
@@ -36,12 +36,56 @@ protocol conversion continue through their existing HTTP adapters. An explicit o
 as `previous_response_not_found` can still be handled by rebuilding the full request.
 See the [Responses WebSocket guide](https://developers.openai.com/api/docs/guides/websocket-mode/).
 
+## Steering a running reply
+
+When the CLI sends a `response.interrupt` with the current response ID and
+`mode: "discard_partial_items"`, the host forwards it on the active upstream WebSocket.
+It reads control frames while a response is streaming, including during a pause in output.
+Stale IDs and duplicate interrupts have no effect. Each new `response.create` still goes
+through authorization, routing and usage capture in arrival order.
+
+The CLI supplies the actual additions in its next create. A matching `response.incomplete`
+with reason `interrupted` ends the old generation. The proxy retains finalized items,
+including completed tool calls, and discards unfinished items. If an upstream rejects that
+response ID later, the proxy rebuilds the input using the retained items and the new input.
+
+- During backoff or a pending upgrade, steering cancels the planned continuation. The next
+  create includes the new instructions and the progress already saved by the CLI.
+- During a resumed generation, the proxy translates the visible ID to the new upstream ID.
+- If the upstream rejects the interrupt or fails to end the response within two seconds,
+  the proxy retires that socket. It can finish the interruption locally when the stream is
+  safe to discard. Uncertain tool activity blocks automatic continuation.
+
+In the Codex 0.180.0 loopback tests, Lite models sent the interrupt frame and non-Lite
+models acknowledged `turn/steer` without sending it. For non-Lite Agent Hub requests, the
+host captures the unique active generation for the thread and expected turn before the RPC.
+It signals that generation only after a matching success and a WebSocket `response.created`.
+Two accepted messages can share one interrupt. A late acknowledgement cannot target a later
+generation, even within the same turn.
+
+External clients must send their own interrupt frame. An HTTP fallback has no WebSocket
+control channel. Messages left in the send queue do not interrupt a generation.
+
+Local diagnostics record `responses_interrupt` for matched steering requests. `forwardMs`
+measures the time from recognizing the frame or RPC confirmation to flushing the upstream frame. It is null
+when no frame was flushed. `finishMs` measures time to termination on the host. The outcome
+is `upstream`, `local` or `completed` when ordinary completion won the race. These durations
+exclude time spent in the UI before submission and in the CLI preparing the next request.
+
 ## Automatic recovery
 
 When WebSockets are enabled, the host handles transient upstream disconnects within the current Codex
-turn. Each client `response.create` has up to five retries, after 1, 2, 4, 8 and 16 seconds. Another
-disconnect during recovery consumes the same budget. Each attempt checks the listener, WebSocket
-setting, credentials and spending limits again, then uses the usual routing and accounting pipeline.
+turn. Each client `response.create` has up to five retries, after 1, 2, 4, 8 and 16 seconds. The
+delays total 31 seconds. Total recovery time also includes the liveness probes, connection
+handshakes, uploads and waits for upstream responses. Another disconnect during recovery
+consumes the same retry budget. Each attempt checks the listener, WebSocket setting, credentials
+and spending limits again, then uses the usual routing and accounting pipeline.
+
+After each backoff and again before submitting the recovered request, the proxy sends a ping
+with a fresh nonce. Each probe has five seconds to send the ping and receive the matching pong.
+If the client stays silent, the host cancels the socket reader, closes the connection and releases
+queued messages. A matching steering request during the probe stops recovery and keeps the client
+connection available for the new instructions.
 
 | Progress at disconnect | Action |
 | --- | --- |
@@ -53,8 +97,8 @@ setting, credentials and spending limits again, then uses the usual routing and 
 
 The continuation uses a temporary model instruction. It adds no user message and never finalizes a
 partial tool call. Codex keeps messages added during recovery in order. Rebuilding the context may
-incur additional usage. The model may repeat some wording at the boundary. Only a completed response
-on the new socket can anchor a later delta.
+incur additional usage. The model may repeat some wording at the boundary. A continued reply can
+anchor a later delta after completion or a confirmed steering interruption.
 
 The proxy ignores blank frames without extending the response deadline. It can preserve a single
 identified plain-text part up to 1 MiB as an incomplete assistant item. Invalid frames, policy closes
@@ -72,7 +116,7 @@ executable (tested with 0.180.0). Run from the project root with Node.js install
 ```powershell
 $env:CARGO_PROFILE_DEV_DEBUG = "0"
 $env:CARGO_PROFILE_TEST_DEBUG = "0"
-cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests responses_ws -- --include-ignored --test-threads=1
+cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests responses_ws -- --include-ignored --test-threads=1 --nocapture
 ```
 
 The CLI tests use isolated homes, temporary listeners, test credentials and a synthetic image.
@@ -80,6 +124,11 @@ Both proxies exercise a custom provider and a simulated official account. In eac
 receives the image once, then only the tool result and the new question on the same connection.
 Additional cases cover steering, reconnection, CLI restart, rejected upgrades and ambiguous disconnects.
 The partial-text case disconnects after 27 deltas, checks the CLI transcript and exercises a new user turn.
-Other cases exercise two additions during recovery, cancellation, tool results and the full 31-second wait.
+The steering fixture streams until a matching interrupt arrives, with a one-second limit.
+It checks two additions in order, one dynamic tool invocation, one result and a later follow-up.
+The same fixture steers during backoff and resumed output. Non-Lite Agent Hub tests pass
+the CLI's actual RPC parameters and acknowledgements through the host's capture and confirmation
+steps. Additional cases cover silent clients at both probes, cancellation, tool results and all
+five backoff delays.
 The external CLI runs the managed token command using the desktop binary built by Cargo.
 All upstreams run on loopback. These tests do not access a live account.

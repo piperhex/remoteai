@@ -130,6 +130,8 @@ default-features = false
 # hyper-util 0.1.20 writes two USERID terminators and breaks SOCKS4/4a tunnels.
 # See vendor/hyper-util/CODEX_SWITCH_PATCH.md for the narrow patch and removal criteria.
 [patch.crates-io]
+# Preserve read-ahead bytes when handing a plain TCP upgrade to tokio-tungstenite.
+tiny_http = { path = "vendor/tiny_http" }
 hyper-util = { path = "vendor/hyper-util" }
 # Release ICE sockets on shutdown and keep STUN/TURN when sharing host ports.
 webrtc-ice = { path = "vendor/webrtc-ice" }

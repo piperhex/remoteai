@@ -6,12 +6,14 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::WebSocketStream;
 
 type Wire = WebSocketStream<reqwest::Upgraded>;
+type Inbound<'a> = futures_util::stream::SplitStream<&'a mut Wire>;
 type Events = mpsc::Receiver<io::Result<Value>>;
 
 pub(super) struct Socket(mpsc::Sender<RequestFrame>);
 
 // A socket can report NotConnected even after the writer accepted the request.
 // Only the handoff, never the OS error kind, can establish that a fallback is safe.
+#[derive(Clone, Copy)]
 pub(super) enum SendFailure {
     Unsent,
     Cancelled,
@@ -21,6 +23,11 @@ pub(super) enum SendFailure {
 struct RequestFrame {
     message: Message,
     accepted: oneshot::Sender<()>,
+    response: Exchange,
+}
+
+struct Exchange {
+    control: client::Control,
     first_timeout: Duration,
     idle: Option<Duration>,
     events: mpsc::Sender<io::Result<Value>>,
@@ -39,7 +46,7 @@ impl Socket {
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {
                             if socket.flush().await.is_err() { break; }
                         }
-                        Some(Ok(frame)) if blank(&frame) => {}
+                        Some(Ok(frame)) if blank(&frame) || late_ack(&frame) => {}
                         _ => break,
                     },
                     request = requests.recv() => {
@@ -56,15 +63,22 @@ impl Socket {
         self.0.is_closed()
     }
 
-    pub(super) fn send(&self, body: String) -> Result<ResponseEvents, SendFailure> {
+    pub(super) fn send(
+        &self,
+        body: String,
+        control: client::Control,
+    ) -> Result<ResponseEvents, SendFailure> {
         let (events, mut rx) = mpsc::channel(2);
         let (accepted, receipt) = oneshot::channel();
         let request = RequestFrame {
             message: Message::Text(body.into()),
             accepted,
-            first_timeout: response_header_timeout::current(),
-            idle: sse_idle_timeout::current(),
-            events,
+            response: Exchange {
+                control,
+                first_timeout: response_header_timeout::current(),
+                idle: sse_idle_timeout::current(),
+                events,
+            },
         };
         self.0
             .blocking_send(request)
@@ -103,40 +117,120 @@ async fn exchange(socket: &mut Wire, request: RequestFrame) -> bool {
     if request.accepted.send(()).is_err() {
         return false;
     }
-    let send = tokio::time::timeout(UPSTREAM_UPLOAD_IDLE_TIMEOUT, socket.send(request.message))
-        .await
-        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ws_upload_timeout"))
-        .and_then(|sent| sent.map_err(socket_error));
-    if let Err(error) = send {
-        let _ = request.events.send(Err(error)).await;
+    let response = request.response;
+    let upload = tokio::time::timeout(UPSTREAM_UPLOAD_IDLE_TIMEOUT, socket.send(request.message));
+    let sent = tokio::select! {
+        biased;
+        _ = response.control.stopped() => return false,
+        result = upload => result.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ws_upload_timeout"))
+            .and_then(|sent| sent.map_err(socket_error)),
+    };
+    if let Err(error) = sent {
+        drop(response.events.send(Err(error)).await);
         return false;
     }
-    let mut timeout = Some(request.first_timeout);
+    let (sink, stream) = socket.split();
+    let (identified, target) = oneshot::channel();
+    let relay = relay_events(stream, identified, &response);
+    let terminal = tokio::select! {
+        biased;
+        _ = response.control.closed.cancelled() => return false,
+        _ = response.events.closed() => return false,
+        error = steer(sink, target, &response.control) => Err(error),
+        event = relay => event,
+    };
+    let reusable = terminal.is_ok();
+    response.events.send(terminal).await.is_ok() && reusable
+}
+
+/// Race this future against the whole exchange, including a blocked event send.
+/// The deadline covers waiting for the real response ID, sending, and termination.
+/// A stream of deltas or an acknowledgement alone cannot keep the old turn alive.
+async fn steer(
+    mut sink: futures_util::stream::SplitSink<&mut Wire, Message>,
+    target: oneshot::Receiver<String>,
+    control: &client::Control,
+) -> io::Error {
+    const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(2);
+    control.steer.cancelled().await;
+    let deadline = tokio::time::Instant::now() + INTERRUPT_TIMEOUT;
+    let send = async {
+        let id = target
+            .await
+            .map_err(|_| io::Error::from(io::ErrorKind::BrokenPipe))?;
+        let event =
+            json!({"type":"response.interrupt","response_id":id,"mode":"discard_partial_items"});
+        sink.send(Message::Text(event.to_string().into()))
+            .await
+            .map_err(socket_error)?;
+        control.forwarded();
+        Ok(())
+    };
+    if let Ok(Err(error)) = tokio::time::timeout_at(deadline, send).await {
+        return error;
+    }
+    tokio::time::sleep_until(deadline).await;
+    io::Error::new(io::ErrorKind::TimedOut, "ws_interrupt_timeout")
+}
+
+async fn relay_events(
+    mut stream: Inbound<'_>,
+    identified: oneshot::Sender<String>,
+    response: &Exchange,
+) -> io::Result<Value> {
+    let mut identified = Some(identified);
+    let mut response_id = None;
+    let mut timeout = Some(response.first_timeout);
     let mut phase = "ws_first_event_timeout";
     loop {
-        let next = async {
-            match timeout {
-                Some(duration) => tokio::time::timeout(duration, receive(socket))
-                    .await
-                    .unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, phase))),
-                None => receive(socket).await,
+        let next = receive(&mut stream, response_id.as_deref(), &response.control);
+        let value = match timeout {
+            Some(duration) => tokio::time::timeout(duration, next)
+                .await
+                .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, phase))??,
+            None => next.await?,
+        };
+        if terminal(&value) {
+            return Ok(value);
+        }
+        if let Some(id) = created_id(&value) {
+            if let Some(sender) = identified.take() {
+                response_id = Some(id.to_owned());
+                // The control future is dropped when a response ends.
+                drop(sender.send(id.to_owned()));
             }
-        };
-        let value = tokio::select! {
-            result = next => result,
-            _ = request.events.closed() => return false,
-        };
-        timeout = request.idle;
+        }
+        response
+            .events
+            .send(Ok(value))
+            .await
+            .map_err(|_| io::ErrorKind::BrokenPipe)?;
+        timeout = response.idle;
         phase = "ws_event_idle_timeout";
-        let failed = value.is_err();
-        let finished = value.as_ref().is_ok_and(terminal);
-        if request.events.send(value).await.is_err() || failed {
-            return false;
-        }
-        if finished {
-            return true;
-        }
     }
+}
+
+fn created_id(value: &Value) -> Option<&str> {
+    if value["type"] != "response.created" {
+        return None;
+    }
+    value["response"]["id"].as_str().filter(|id| !id.is_empty())
+}
+
+fn is_ack(value: &Value) -> bool {
+    matches!(
+        value["type"].as_str(),
+        Some("response.interrupt.accepted" | "response.interrupt.failed")
+    )
+}
+
+fn late_ack(frame: &Message) -> bool {
+    let bytes = match frame {
+        Message::Text(text) => text.as_bytes(),
+        Message::Binary(bytes) => bytes.as_ref(),
+        _ => return false,
+    };
+    serde_json::from_slice::<Value>(bytes).is_ok_and(|value| is_ack(&value))
 }
 
 fn blank(frame: &Message) -> bool {
@@ -147,7 +241,11 @@ fn blank(frame: &Message) -> bool {
     }
 }
 
-async fn receive(socket: &mut Wire) -> io::Result<Value> {
+async fn receive(
+    socket: &mut Inbound<'_>,
+    id: Option<&str>,
+    control: &client::Control,
+) -> io::Result<Value> {
     loop {
         let frame = socket
             .next()
@@ -161,10 +259,7 @@ async fn receive(socket: &mut Wire) -> io::Result<Value> {
         let data: &[u8] = match &frame {
             Message::Text(text) => text.as_bytes(),
             Message::Binary(bytes) => bytes,
-            Message::Ping(_) | Message::Pong(_) => {
-                socket.flush().await.map_err(socket_error)?;
-                continue;
-            }
+            Message::Ping(_) | Message::Pong(_) => continue,
             Message::Close(close) => {
                 let code = close.as_ref().map_or(1005, |close| u16::from(close.code));
                 return Err(io::Error::new(
@@ -176,9 +271,43 @@ async fn receive(socket: &mut Wire) -> io::Result<Value> {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "ws_frame"))
             }
         };
-        return serde_json::from_slice(data)
-            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "ws_invalid_json"));
+        let event: Value = serde_json::from_slice(data)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "ws_invalid_json"))?;
+        if is_ack(&event)
+            && (!control.was_forwarded() || id.is_none() || event["response_id"].as_str() != id)
+        {
+            continue;
+        }
+        return validate_event(event, id, control);
     }
+}
+
+fn validate_event(event: Value, id: Option<&str>, control: &client::Control) -> io::Result<Value> {
+    let Some(id) = id else { return Ok(event) };
+    if matches!(
+        event["type"].as_str(),
+        Some("response.created" | "response.completed" | "response.done")
+    ) && event["response"]["id"]
+        .as_str()
+        .is_some_and(|actual| actual != id)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "ws_mismatched_response",
+        ));
+    }
+    // Some compatible providers reject unknown commands with a generic 400.
+    // Only an explicit unsupported event after the interrupt write is attributable
+    // to that command. Preserve all ordinary provider errors and opening rejections.
+    if event["type"] == "error"
+        && event["status"] == 400
+        && event["error"]["code"] == "unsupported_event"
+        && event.get("response_id").is_none_or(|actual| actual == id)
+        && control.was_forwarded()
+    {
+        return Ok(json!({"type":"response.interrupt.failed","response_id":id}));
+    }
+    Ok(event)
 }
 
 fn socket_error(error: tungstenite::Error) -> io::Error {
