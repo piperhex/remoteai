@@ -10,6 +10,14 @@ pub(super) struct Route {
     turn_headers: HeaderMap,
 }
 
+/// A rejected upgrade keeps the existing HTTP fallback. A lost connection
+/// during the handshake has only carried a GET, so no generation can have run.
+#[derive(Debug)]
+pub(super) enum OpenFailure {
+    Rejected,
+    Disconnected,
+}
+
 // Only per-turn metadata is allowed to vary on a reused socket. All provider
 // headers, including credentials, are part of the identity.
 #[derive(PartialEq, Eq)]
@@ -76,7 +84,7 @@ impl Route {
     pub(super) fn open(
         &self,
         affinity: Option<&official_affinity::Affinity>,
-    ) -> Option<upstream::Socket> {
+    ) -> Result<upstream::Socket, OpenFailure> {
         let mut headers = self.identity.headers.clone();
         headers.extend(self.turn_headers.clone());
         if let Some(affinity) = affinity {
@@ -96,13 +104,18 @@ impl Route {
             header::SEC_WEBSOCKET_VERSION,
             header::HeaderValue::from_static("13"),
         );
-        headers.insert(header::SEC_WEBSOCKET_KEY, key.parse().ok()?);
+        headers.insert(
+            header::SEC_WEBSOCKET_KEY,
+            key.parse().map_err(|_| OpenFailure::Rejected)?,
+        );
         headers.append("openai-beta", header::HeaderValue::from_static(BETA));
         let tracker = session_http::Tracker::current();
         let timeout = response_header_timeout::current();
         tauri::async_runtime::block_on(async {
             let open = self.upgrade(headers, &expected, tracker, affinity);
-            tokio::time::timeout(timeout, open).await.ok().flatten()
+            tokio::time::timeout(timeout, open)
+                .await
+                .map_err(|_| OpenFailure::Disconnected)?
         })
     }
 
@@ -112,7 +125,7 @@ impl Route {
         expected: &str,
         tracker: Option<session_http::Tracker>,
         affinity: Option<&official_affinity::Affinity>,
-    ) -> Option<upstream::Socket> {
+    ) -> Result<upstream::Socket, OpenFailure> {
         let client = self
             .identity
             .proxy
@@ -124,7 +137,7 @@ impl Route {
             .redirect(reqwest::redirect::Policy::none())
             .connect_timeout(UPSTREAM_CONNECT_TIMEOUT)
             .build()
-            .ok()?;
+            .map_err(|_| OpenFailure::Rejected)?;
         if let Some(tracker) = tracker.as_ref() {
             tracker.upstream_request(&headers);
         }
@@ -133,12 +146,12 @@ impl Route {
             .headers(headers)
             .send()
             .await
-            .ok()?;
+            .map_err(classify_failure)?;
         if let Some(tracker) = tracker {
             tracker.upstream_response(&response);
         }
         if !valid_upgrade(&response, expected) {
-            return None;
+            return Err(OpenFailure::Rejected);
         }
         if let Some(affinity) = affinity {
             affinity.observe(
@@ -148,8 +161,32 @@ impl Route {
                 response.headers(),
             );
         }
-        let stream = response.upgrade().await.ok()?;
-        Some(upstream::Socket::start(stream).await)
+        let stream = response
+            .upgrade()
+            .await
+            .map_err(|_| OpenFailure::Disconnected)?;
+        Ok(upstream::Socket::start(stream).await)
+    }
+}
+
+fn classify_failure(error: reqwest::Error) -> OpenFailure {
+    use std::error::Error;
+    let mut source = error.source();
+    while let Some(cause) = source {
+        if let Some(io) = cause.downcast_ref::<io::Error>() {
+            return match io.kind() {
+                io::ErrorKind::InvalidData
+                | io::ErrorKind::InvalidInput
+                | io::ErrorKind::PermissionDenied => OpenFailure::Rejected,
+                _ => OpenFailure::Disconnected,
+            };
+        }
+        source = cause.source();
+    }
+    if error.is_timeout() || error.is_connect() || error.is_request() {
+        OpenFailure::Disconnected
+    } else {
+        OpenFailure::Rejected
     }
 }
 

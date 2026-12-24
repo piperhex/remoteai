@@ -34,6 +34,11 @@ fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
         run(home, "incremental", &upstream, incremental);
         run(home, "steer", &upstream, |server| steer(server, home));
         run(home, "partial-text", &upstream, partial_text);
+        run(home, "recover-steer", &upstream, recover_steer);
+        run(home, "recover-tool", &upstream, recover_tool);
+        run(home, "uncertain-tool", &upstream, uncertain_tool);
+        run(home, "recover-failed", &upstream, recover_failed);
+        run(home, "cancel", &upstream, cancel);
         run(home, "resume", &upstream, resume);
         run(home, "fallback", &upstream, fallback);
         run(
@@ -82,6 +87,9 @@ fn installed_cli_reuses_the_official_account_route_across_turn_metadata_changes(
         value(private.address.as_str());
     fs::write(config, doc.to_string()).unwrap();
     run(&gui, "official", &upstream, official);
+    run(&gui, "recover-tool", &upstream, |server| {
+        resume_tool(server, "test-token-cli@example.test")
+    });
 
     let local = routing::mock_official(&fixture, &upstream, RequestOrigin::External);
     let external = external_home(&fixture, &local.address);
@@ -229,21 +237,24 @@ fn begin_text(socket: &mut Upstream, text: &str) {
 fn partial_text(server: &Server) {
     let mut socket = accept(server, "sk-upstream");
     assert_full(&read(&mut socket));
-    begin_text(&mut socket, "partial-");
-    for _ in 0..26 {
-        send(
-            &mut socket,
-            json!({"type":"response.output_text.delta","item_id":"msg_1",
-            "output_index":0,"content_index":0,"delta":"字"}),
-        );
+    // Reproduce the observed 35-event stream, including the completed reasoning item.
+    let mut fragments = ["字"; 27];
+    fragments[0] = "partial-";
+    for event in disconnect::text_events(1, &fragments) {
+        send(&mut socket, event);
     }
     drop(socket);
-    // The CLI must wait for a new user turn and reconstruct it without an incomplete anchor.
+    // Resume inside this turn, without synthesizing another user message.
     let mut next = accept(server, "sk-upstream");
     let restored = read(&mut next);
     assert_full(&restored);
     let input = restored["input"].to_string();
-    assert!(input.contains("Plain text follow-up"));
+    assert!(!input.contains("Plain text follow-up"));
+    assert_eq!(input.matches("Look at this image").count(), 1);
+    assert_eq!(
+        restored["input"].as_array().unwrap().last().unwrap()["role"],
+        "assistant"
+    );
     assert_eq!(
         input
             .matches(&format!("partial-{}", "字".repeat(26)))
@@ -251,8 +262,103 @@ fn partial_text(server: &Server) {
         1
     );
     reply(&mut next, 2);
-    delta(&mut next, "resp_2");
+    let follow = delta(&mut next, "resp_2");
+    assert!(follow["input"].to_string().contains("Plain text follow-up"));
+    assert!(!follow["input"].to_string().contains("partial-"));
     reply(&mut next, 3);
+    delta(&mut next, "resp_3");
+    reply(&mut next, 4);
+}
+
+fn recover_steer(server: &Server) {
+    let mut socket = accept(server, "sk-upstream");
+    let initial = read(&mut socket);
+    assert_full(&initial);
+    begin_text(&mut socket, "keep-before-steer");
+    drop(socket);
+    let mut next = accept(server, "sk-upstream");
+    let request = read(&mut next);
+    assert_full(&request);
+    let (partial, prefix) = request["input"].as_array().unwrap().split_last().unwrap();
+    assert_eq!(prefix, initial["input"].as_array().unwrap());
+    assert_eq!(partial["role"], "assistant");
+    assert_eq!(partial["content"][0]["text"], "keep-before-steer");
+    reply(&mut next, 2);
+    let queued = delta(&mut next, "resp_2");
+    let items = queued["input"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["content"][0]["text"], "First addition");
+    assert_eq!(items[1]["content"][0]["text"], "Second addition");
+    reply(&mut next, 3);
+    let follow = delta(&mut next, "resp_3");
+    assert!(follow["input"].to_string().contains("Plain text follow-up"));
+    reply(&mut next, 4);
+}
+
+fn recover_tool(server: &Server) {
+    resume_tool(server, "sk-upstream");
+}
+
+fn uncertain_tool(server: &Server) {
+    let mut socket = accept(server, "sk-upstream");
+    assert_full(&read(&mut socket));
+    for event in events(1, true).into_iter().take(2) {
+        send(&mut socket, event);
+    }
+    // No response.completed or matching result has been received by the proxy.
+}
+
+fn resume_tool(server: &Server, token: &str) {
+    let mut socket = accept(server, token);
+    assert_full(&read(&mut socket));
+    reply(&mut socket, 1);
+    let tool = delta(&mut socket, "resp_1");
+    assert_eq!(tool["input"][0]["type"], "function_call_output");
+    send(&mut socket, events(2, false)[0].clone());
+    drop(socket);
+    let mut next = accept(server, token);
+    let restored = read(&mut next);
+    assert_full(&restored);
+    let input = restored["input"].as_array().unwrap();
+    assert_eq!(
+        input
+            .iter()
+            .filter(|item| item["call_id"] == "call_1")
+            .count(),
+        2
+    );
+    assert_eq!(input.last().unwrap(), &tool["input"][0]);
+    reply(&mut next, 3);
+    let follow = delta(&mut next, "resp_3");
+    assert!(follow["input"].to_string().contains("Plain text follow-up"));
+    reply(&mut next, 4);
+}
+
+fn cancel(server: &Server) {
+    let mut socket = accept(server, "sk-upstream");
+    assert_full(&read(&mut socket));
+    begin_text(&mut socket, "stop-here");
+    drop(socket);
+    assert!(server
+        .recv_timeout(Duration::from_millis(1600))
+        .unwrap()
+        .is_none());
+}
+
+fn recover_failed(server: &Server) {
+    let mut socket = accept(server, "sk-upstream");
+    assert_full(&read(&mut socket));
+    begin_text(&mut socket, "kept-after-failure");
+    drop(socket);
+    let mut next = accept(server, "sk-upstream");
+    let resumed = read(&mut next);
+    assert!(resumed["input"].to_string().contains("kept-after-failure"));
+    send(&mut next, events(2, false)[0].clone());
+    send(
+        &mut next,
+        json!({"type":"response.failed","response":{"id":"resp_2","status":"failed",
+            "error":{"type":"server_error","code":"server_error","message":"fixture"}}}),
+    );
 }
 
 fn steer(server: &Server, home: &Path) {

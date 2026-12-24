@@ -14,6 +14,7 @@ pub(super) struct Socket(mpsc::Sender<RequestFrame>);
 // Only the handoff, never the OS error kind, can establish that a fallback is safe.
 pub(super) enum SendFailure {
     Unsent,
+    Cancelled,
     Ambiguous,
 }
 
@@ -168,7 +169,7 @@ async fn receive(socket: &mut Wire) -> io::Result<Value> {
                 let code = close.as_ref().map_or(1005, |close| u16::from(close.code));
                 return Err(io::Error::new(
                     io::ErrorKind::ConnectionAborted,
-                    format!("ws_close_{code}"),
+                    Closed(code),
                 ));
             }
             Message::Frame(_) => {
@@ -193,10 +194,48 @@ fn socket_error(error: tungstenite::Error) -> io::Error {
         Error::Protocol(_) => (ErrorKind::InvalidData, "ws_protocol"),
         Error::Capacity(_) => (ErrorKind::InvalidData, "ws_capacity"),
         Error::Utf8(_) => (ErrorKind::InvalidData, "ws_utf8"),
-        Error::Tls(_) => (ErrorKind::ConnectionAborted, "ws_tls"),
+        Error::Tls(_) => (ErrorKind::InvalidData, "ws_tls"),
         _ => (ErrorKind::Other, "ws_transport"),
     };
     io::Error::new(kind, cause)
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("ws_close_{0}")]
+struct Closed(u16);
+
+#[derive(Debug, thiserror::Error)]
+#[error("{0}")]
+struct Disconnected(io::Error);
+
+fn stream_error(error: io::Error) -> io::Error {
+    use io::ErrorKind;
+    let transient = match error.get_ref().and_then(|e| e.downcast_ref::<Closed>()) {
+        Some(Closed(code)) => {
+            matches!(*code, 1000 | 1001 | 1005 | 1006 | 1011 | 1012 | 1013 | 1014)
+        }
+        None => matches!(
+            error.kind(),
+            ErrorKind::UnexpectedEof
+                | ErrorKind::ConnectionReset
+                | ErrorKind::ConnectionAborted
+                | ErrorKind::BrokenPipe
+                | ErrorKind::TimedOut
+                | ErrorKind::NotConnected
+        ),
+    };
+    if transient {
+        io::Error::new(error.kind(), Disconnected(error))
+    } else {
+        error
+    }
+}
+
+/// HTTP fallback errors and protocol failures do not authorize WS continuation.
+pub(in crate::local_proxy) fn recoverable(error: &io::Error) -> bool {
+    error
+        .get_ref()
+        .is_some_and(|cause| cause.is::<Disconnected>())
 }
 
 fn terminal(value: &Value) -> bool {
@@ -251,7 +290,7 @@ impl Read for ResponseEvents {
             }
             let event = match self.first.take() {
                 Some(event) => event,
-                None => next_event(&mut self.rx)?,
+                None => next_event(&mut self.rx).map_err(stream_error)?,
             };
             self.done = terminal(&event);
             self.buffer = io::Cursor::new(format!("data: {event}\n\n").into_bytes());

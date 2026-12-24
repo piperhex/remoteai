@@ -16,6 +16,8 @@ pub(super) struct Transport {
     prefix: Option<Prefix>,
     previous: Option<String>,
     sent: Option<Prefix>,
+    probe: Option<Downstream>,
+    unsent: bool,
 }
 
 thread_local! {
@@ -26,6 +28,12 @@ thread_local! {
 
 pub(in crate::local_proxy) fn active() -> bool {
     CURRENT.with_borrow(Option::is_some)
+}
+
+// Only a local pre-write failure can request this retry. Never trust a
+// provider's error code as evidence that it did not receive the request.
+pub(super) fn unsent() -> bool {
+    CURRENT.with_borrow(|state| state.as_ref().is_some_and(|transport| transport.unsent))
 }
 
 pub(in crate::local_proxy) fn forward(
@@ -42,6 +50,13 @@ pub(in crate::local_proxy) fn forward(
 }
 
 impl Transport {
+    pub(super) fn reconnect(&mut self, client: &Downstream) {
+        *self = Self {
+            probe: Some(client.clone()),
+            ..Self::default()
+        };
+    }
+
     pub(super) fn run<T>(
         &mut self,
         enabled: bool,
@@ -54,9 +69,11 @@ impl Transport {
         }
         self.previous = previous.map(str::to_owned);
         self.sent = None;
+        self.unsent = false;
         let outer = CURRENT.replace(Some(std::mem::take(self)));
         let result = dispatch();
         *self = CURRENT.replace(outer).unwrap_or_default();
+        self.probe = None;
         result
     }
 
@@ -79,11 +96,35 @@ impl Transport {
             self.route = Some(route);
             return;
         }
-        self.socket = None;
-        self.prefix = None;
-        self.socket = route.open(affinity);
-        diagnostic_event(json!({"event":"responses_upgrade","connected":self.socket.is_some()}));
         self.route = Some(route);
+        self.open(affinity);
+    }
+
+    fn open(&mut self, affinity: Option<&official_affinity::Affinity>) {
+        self.prefix = None;
+        self.socket = None;
+        let Some(route) = &self.route else { return };
+        let result = route.open(affinity);
+        self.unsent = matches!(result, Err(handshake::OpenFailure::Disconnected));
+        self.socket = result.ok();
+        diagnostic_event(
+            json!({"event":"responses_upgrade","connected":self.socket.is_some(),"unsent":self.unsent}),
+        );
+    }
+
+    fn send(
+        &self,
+        frame: String,
+    ) -> Option<Result<upstream::ResponseEvents, upstream::SendFailure>> {
+        let socket = self.socket.as_ref()?;
+        if self
+            .probe
+            .as_ref()
+            .is_some_and(|client| client.confirm().is_err())
+        {
+            return Some(Err(upstream::SendFailure::Cancelled));
+        }
+        Some(socket.send(frame))
     }
 
     fn prepare(&mut self, input: &[Value]) -> Option<(Prefix, Option<Prefix>)> {
@@ -107,23 +148,29 @@ impl Transport {
         affinity: Option<&official_affinity::Affinity>,
     ) -> Option<UpstreamPayload> {
         self.sent = None;
+        self.unsent = false;
         self.connect(route, affinity);
-        self.socket.as_ref()?;
+        if self.socket.is_none() {
+            return self.unavailable();
+        }
         let (sent, anchor) = self.prepare(body["input"].as_array()?)?;
         let frame = create_frame(body, anchor.as_ref())?;
         diagnostic_event(json!({"event":"responses_create","incremental":anchor.is_some()}));
         // A definitive opening rejection is the only time we rebuild after writing.
-        let mut response = self.socket.as_ref()?.send(frame);
+        let mut response = self.send(frame)?;
         let rejected = |code| {
             response
                 .as_ref()
                 .is_ok_and(|events| opening_rejection(events, code))
         };
         if rejected("websocket_connection_limit_reached") {
-            self.socket = self.route.as_ref()?.open(affinity);
-            response = self.socket.as_ref()?.send(create_frame(body, None)?);
+            self.open(affinity);
+            if self.socket.is_none() {
+                return self.unavailable();
+            }
+            response = self.send(create_frame(body, None)?)?;
         } else if anchor.is_some() && rejected("previous_response_not_found") {
-            response = self.socket.as_ref()?.send(create_frame(body, None)?);
+            response = self.send(create_frame(body, None)?)?;
         }
         match response {
             Ok(events) => {
@@ -134,10 +181,22 @@ impl Transport {
             Err(error) => {
                 self.route = None;
                 self.socket = None;
-                // None sends the original complete body through the HTTP pipeline.
-                matches!(error, upstream::SendFailure::Ambiguous).then(interrupted)
+                self.unsent = matches!(error, upstream::SendFailure::Unsent);
+                Some(interrupted())
             }
         }
+    }
+
+    fn unavailable(&mut self) -> Option<UpstreamPayload> {
+        if self.unsent {
+            self.route = None;
+            return Some(interrupted());
+        }
+        // Only a rejected upgrade may fall through to a full HTTP request.
+        self.probe
+            .as_ref()
+            .is_some_and(|client| client.confirm().is_err())
+            .then(interrupted)
     }
 }
 

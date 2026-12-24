@@ -21,6 +21,13 @@ impl PartialText {
         match event["type"].as_str() {
             Some("response.output_item.added") => self.0 = Message::start(event),
             Some("response.output_item.done" | "response.created") => self.0 = None,
+            Some("response.content_part.added" | "response.content_part.done") => {
+                if event["part"]["type"] != "output_text"
+                    || self.0.as_ref().is_some_and(|item| !item.matches(event))
+                {
+                    self.0 = None;
+                }
+            }
             Some("response.output_text.delta") => {
                 let Some(item) = &mut self.0 else { return };
                 if item.append(event).is_none() {
@@ -31,8 +38,8 @@ impl PartialText {
         }
     }
 
-    // This item belongs only to the downstream transcript. It must never become
-    // a successful response, an upstream prefix, or an executable tool call.
+    // The transcript and a safe continuation can retain this text, but the
+    // interrupted response itself can never anchor a delta or complete a tool.
     pub(super) fn interrupted(self) -> Option<Value> {
         let message = self.0.filter(|item| !item.text.is_empty())?;
         let mut item = json!({
@@ -49,7 +56,7 @@ impl PartialText {
 impl Message {
     fn start(event: &Value) -> Option<Self> {
         let item = &event["item"];
-        if item["type"] != "message" || item["role"] != "assistant" {
+        if !super::recovery::plain_message(item, true) {
             return None;
         }
         let id = item["id"]
@@ -66,11 +73,14 @@ impl Message {
         })
     }
 
+    fn matches(&self, event: &Value) -> bool {
+        event["item_id"] == self.id
+            && event["output_index"] == self.index
+            && event["content_index"] == 0
+    }
+
     fn append(&mut self, event: &Value) -> Option<()> {
-        if event["item_id"] != self.id
-            || event["output_index"] != self.index
-            || event["content_index"] != 0
-        {
+        if !self.matches(event) {
             return None;
         }
         let delta = event["delta"].as_str()?;
@@ -126,5 +136,11 @@ mod tests {
             text.observe(&delta());
             assert!(text.interrupted().is_none());
         }
+        let mut text = partial("message");
+        text.observe(
+            &json!({"type":"response.content_part.added", "item_id":"one", "output_index":0,
+            "content_index":1, "part":{"type":"output_text","text":""}}),
+        );
+        assert!(text.interrupted().is_none());
     }
 }

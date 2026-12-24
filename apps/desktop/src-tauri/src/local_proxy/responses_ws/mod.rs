@@ -1,19 +1,24 @@
 //! One CLI connection owns one conversation history and at most one upstream socket.
 //! Every create goes through the existing POST pipeline before deciding what can be elided.
+mod client;
 mod conversation;
 mod copy;
 mod handshake;
 mod partial;
+mod recovery;
 mod relay;
 mod transport;
 mod upstream;
 
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
-use conversation::Conversation;
+use client::Client as Downstream;
+use conversation::{Conversation, Turn};
+use recovery::Recovery;
 use tungstenite::{handshake::derive_accept_key, protocol::Role, Message, WebSocket};
 
 pub(super) use transport::{active, forward, guard_replay, interrupted, Target};
+pub(super) use upstream::recoverable;
 
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const BETA: &str = "responses_websockets=2026-02-06";
@@ -64,41 +69,79 @@ pub(super) fn serve<R: Runtime>(
         return respond_payload(request, error_payload(400, "invalid_websocket_handshake"));
     };
     let stream = request.upgrade("websocket", Response::empty(101).with_header(header));
-    let mut socket = WebSocket::from_raw_socket(stream, Role::Server, Some(socket_config()));
+    let socket = WebSocket::from_raw_socket(stream, Role::Server, Some(socket_config()));
     call.method = Method::Post;
     call.upgraded = true;
     call.headers = post_headers(call.headers);
+    let connection = Connection {
+        client: Downstream::new(socket),
+        key,
+        listener,
+    };
     let mut conversation = Conversation::default();
-    while let Ok(message) = socket.read() {
-        let Message::Text(text) = message else {
-            if matches!(message, Message::Close(_)) || socket.flush().is_err() {
-                break;
-            }
-            continue;
-        };
-        if listener.strong_count() == 0 {
+    while let Ok(text) = connection.client.read() {
+        if connection.authorize(&call).is_err()
+            || process(&mut call, &connection, &mut conversation, &text).is_err()
+        {
             break;
         }
-        let current = match call.authorize(false) {
-            Ok(current) if current == key => current,
-            Ok(_) => {
-                // The peer may have already closed. Either way, stop serving this socket.
-                if relay::reject(&mut socket, 401, "invalid_api_key").is_err() {
-                    return;
-                }
-                break;
-            }
-            Err(payload) => {
-                if relay::reject_payload(&mut socket, *payload, &call.url).is_err() {
-                    return;
-                }
-                break;
-            }
-        };
-        let _scope = lan_keys::RequestKeyScope::enter(current);
-        if process(&mut call, &mut socket, &mut conversation, &text).is_err() {
-            break;
+    }
+}
+
+struct Connection {
+    client: Downstream,
+    key: Option<String>,
+    listener: std::sync::Weak<Server>,
+}
+
+impl Connection {
+    fn authorize<R: Runtime>(&self, call: &ProxyCall<'_, R>) -> relay::Result<()> {
+        if self.listener.strong_count() == 0 {
+            return Err(tungstenite::Error::ConnectionClosed);
         }
+        match call.authorize(false) {
+            Ok(current) if current == self.key => return Ok(()),
+            Ok(_) => relay::reject(&self.client, 401, "invalid_api_key")?,
+            Err(payload) => relay::reject_payload(&self.client, *payload, &call.url)?,
+        }
+        Err(tungstenite::Error::ConnectionClosed)
+    }
+
+    fn dispatch<R: Runtime>(
+        &self,
+        call: &mut ProxyCall<'_, R>,
+        transport: &mut transport::Transport,
+        turn: &Turn,
+        recovery: &Recovery,
+    ) -> relay::Result<relay::Delivery> {
+        let socket = &self.client;
+        let enabled = websocket_settings::enabled(call.app, call.origin);
+        let body = turn.body.to_string().into_bytes();
+        if recovery.recovering() {
+            self.authorize(call)?;
+            if !enabled {
+                relay::interrupted(socket, &call.url)?;
+                return Ok(relay::Delivery::Reported);
+            }
+            if body.len() > MAX_MESSAGE {
+                relay::reject(socket, 400, "context_length_exceeded")?;
+                return Ok(relay::Delivery::Reported);
+            }
+            transport.reconnect(socket);
+        }
+        let _key = lan_keys::RequestKeyScope::enter(self.key.clone());
+        diagnostic_event(json!({
+            "event":"request_started", "method":"POST", "path":request_path(&call.url), "transport":"websocket"
+        }));
+        update_turn_headers(&mut call.headers, &turn.body);
+        transport.run(enabled, turn.previous.as_deref(), || {
+            let relay = relay::Relay {
+                socket,
+                url: &call.url,
+                recovery,
+            };
+            call.dispatch(body, |payload, session| relay.deliver(payload, session))
+        })
     }
 }
 
@@ -131,11 +174,12 @@ fn post_headers(headers: Vec<(String, String)>) -> Vec<(String, String)> {
 
 fn process<R: Runtime>(
     call: &mut ProxyCall<'_, R>,
-    socket: &mut ClientSocket,
+    connection: &Connection,
     conversation: &mut Conversation,
     text: &str,
 ) -> relay::Result<()> {
-    let turn = match conversation.prepare(text) {
+    let socket = &connection.client;
+    let mut turn = match conversation.prepare(text) {
         Ok(Some(turn)) => turn,
         Ok(None) => return Ok(()),
         Err(code) => return relay::reject(socket, 400, code),
@@ -148,25 +192,32 @@ fn process<R: Runtime>(
         conversation.commit(turn, id, Vec::new());
         return Ok(());
     }
-    let _scope = current_diagnostic_context().map(|current| DiagnosticScope::enter(current.path));
-    diagnostic_event(json!({
-        "event":"request_started", "method":"POST", "path":request_path(&call.url), "transport":"websocket"
-    }));
-    update_turn_headers(&mut call.headers, &turn.body);
-    let enabled = websocket_settings::enabled(call.app, call.origin);
-    let result = conversation
-        .transport
-        .run(enabled, turn.previous.as_deref(), || {
-            call.dispatch(turn.body.to_string().into_bytes(), |payload, session| {
-                relay::deliver(socket, &call.url, payload, session)
-            })
-        })?;
-    if let Some((id, output)) = result {
-        conversation.commit(turn, id, output);
+    let mut recovery = Recovery::default();
+    loop {
+        let _scope =
+            current_diagnostic_context().map(|current| DiagnosticScope::enter(current.path));
+        let delivery = connection.dispatch(call, &mut conversation.transport, &turn, &recovery)?;
+        match delivery {
+            relay::Delivery::Complete(id, output) => {
+                if recovery.recovering() {
+                    diagnostic_event(json!({"event":"responses_recovery_completed"}));
+                }
+                conversation.commit(turn, id, output);
+                return Ok(());
+            }
+            relay::Delivery::Reported => return Ok(()),
+            relay::Delivery::Retry(retry) => {
+                let Some(delay) = recovery.prepare(&mut turn, retry) else {
+                    return relay::interrupted(socket, &call.url);
+                };
+                // The synchronous worker owns only this connection during backoff.
+                // All session guards and history leases ended with dispatch.
+                thread::sleep(delay);
+                socket.confirm()?;
+            }
+        }
     }
-    Ok(())
 }
-
 // The upgrade belongs to the first turn. Later frames can be new user turns on
 // that same connection. Never use stale affinity or request IDs on an HTTP fallback.
 fn update_turn_headers(headers: &mut Vec<(String, String)>, body: &Value) {

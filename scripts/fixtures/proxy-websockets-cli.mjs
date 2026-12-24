@@ -3,6 +3,7 @@ import { strict as assert } from "node:assert";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { setTimeout as delay } from "node:timers/promises";
 import { connectAppServer } from "./codex-app-server-client.mjs";
 import { guiContextCatalog } from "./gui-context-catalog.mjs";
 
@@ -15,7 +16,8 @@ const blocked = "http://127.0.0.1:1";
 const catalog = guiContextCatalog(null);
 catalog.models[0].input_modalities = ["text", "image"];
 // Codex 0.180 sends response.interrupt for steering on Responses Lite models.
-if (scenario === "steer") catalog.models[0].use_responses_lite = true;
+const steering = ["steer", "recover-steer"].includes(scenario);
+if (steering) catalog.models[0].use_responses_lite = true;
 const catalogPath = join(home, "fixture-models.json").replaceAll("\\", "/");
 await writeFile(catalogPath, JSON.stringify(catalog));
 const env = {
@@ -40,7 +42,7 @@ async function steerDuringReply(threadId, turnId) {
     assert.equal(result.turnId, turnId);
   }
   // Let the upstream finish only once both messages have been accepted.
-  await writeFile(join(home, "steered"), "");
+  if (scenario === "steer") await writeFile(join(home, "steered"), "");
 }
 
 async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
@@ -50,10 +52,15 @@ async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
     url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   });
   const { turn } = await client.rpc("turn/start", { threadId, input });
-  if (scenario === "steer" && image) await steerDuringReply(threadId, turn.id);
+  if (steering && image) await steerDuringReply(threadId, turn.id);
+  if (scenario === "cancel") {
+    await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turn.id);
+    await client.rpc("turn/interrupt", { threadId, turnId: turn.id });
+  }
   const { params } = await client.waitFor((event) =>
     event.method === "turn/completed" && event.params.turn.id === turn.id);
-  assert.equal(params.turn.status, fails ? "failed" : "completed", params.turn.error?.message);
+  const expected = scenario === "cancel" ? "interrupted" : fails ? "failed" : "completed";
+  assert.equal(params.turn.status, expected, params.turn.error?.message);
   if (fails) {
     const failure = JSON.stringify(params.turn.error);
     if (provider === "codex-switch-gui") assert.match(failure, /client\.proxyWebSocket\.interrupted/);
@@ -76,11 +83,22 @@ try {
     cwd: home, sandbox: "read-only", approvalPolicy: "never",
   });
   assert.equal(thread.modelProvider, provider, "The CLI must load the isolated proxy provider");
-  await sendTurn(thread.id, "Look at this image", { image: true, fails: scenario === "partial-text" });
-  if (scenario === "partial-text") {
+  const mustStop = ["recover-failed", "uncertain-tool"].includes(scenario);
+  await sendTurn(thread.id, "Look at this image", { image: true, fails: mustStop });
+  // Keep the CLI alive beyond the first retry. Process exit must not mask a missed interrupt.
+  if (scenario === "cancel") await delay(1400);
+  if (["partial-text", "recover-tool", "recover-steer", "recover-failed"].includes(scenario)) {
     const history = await client.rpc("thread/read", { threadId: thread.id, includeTurns: true });
-    const items = history.thread.turns[0].items.filter(item => item.type === "agentMessage");
-    assert.deepEqual(items.map(item => item.text), ["partial-" + "字".repeat(26)]);
+    assert.equal(history.thread.turns.length, 1);
+    const { items } = history.thread.turns[0];
+    const users = items.filter(item => item.type === "userMessage").map(item => item.content[0].text);
+    const additions = steering ? ["First addition", "Second addition"] : [];
+    assert.deepEqual(users, ["Look at this image", ...additions]);
+    const messages = items.filter(item => item.type === "agentMessage").map(item => item.text);
+    if (scenario === "partial-text") assert.deepEqual(messages, ["partial-" + "字".repeat(26), "local-ok"]);
+    if (scenario === "recover-tool") assert.deepEqual(messages, ["local-ok"]);
+    if (scenario === "recover-failed") assert.deepEqual(messages, ["kept-after-failure"]);
+    if (scenario === "recover-steer") assert.deepEqual(messages, ["keep-before-steer", "local-ok", "local-ok"]);
   }
   if (scenario === "resume") {
     await client.close();
@@ -90,7 +108,9 @@ try {
       sandbox: "read-only", approvalPolicy: "never" });
   }
   if (scenario === "toggle") await rejoin(thread.id);
-  await sendTurn(thread.id, "Plain text follow-up", { fails: scenario === "interrupted-fallback" });
+  if (scenario !== "cancel" && !mustStop) {
+    await sendTurn(thread.id, "Plain text follow-up", { fails: scenario === "interrupted-fallback" });
+  }
   if (scenario === "toggle") {
     await rejoin(thread.id);
     await sendTurn(thread.id, "Continue incrementally");

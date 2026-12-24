@@ -1,42 +1,39 @@
 //! Feed the existing stream observers before writing each Responses event to the CLI.
 use super::*;
+use recovery::{Checkpoint, Retry};
 use std::io::Cursor;
 
 pub(super) type Result<T> = std::result::Result<T, tungstenite::Error>;
 type Completed = Option<(String, Vec<Value>)>;
 
-fn send(socket: &mut ClientSocket, event: &Value) -> Result<()> {
-    socket.send(Message::Text(event.to_string().into()))
+pub(super) enum Delivery {
+    Complete(String, Vec<Value>),
+    Reported,
+    Retry(Retry),
 }
 
-pub(super) fn reject(socket: &mut ClientSocket, status: u16, code: &str) -> Result<()> {
-    send(
-        socket,
-        &json!({
-            "type":"error", "status":status,
-            "error":{"type":"invalid_request_error", "code":code, "message":code}
-        }),
-    )
+pub(super) fn reject(socket: &Downstream, status: u16, code: &str) -> Result<()> {
+    socket.send(&json!({
+        "type":"error", "status":status,
+        "error":{"type":"invalid_request_error", "code":code, "message":code}
+    }))
 }
 
-fn interrupted(socket: &mut ClientSocket, url: &str) -> Result<()> {
+pub(super) fn interrupted(socket: &Downstream, url: &str) -> Result<()> {
     let message = if gui_routing::upstream_path(url).is_some() {
         "client.proxyWebSocket.interrupted"
     } else {
         copy::interrupted()
     };
-    send(
-        socket,
-        &json!({
-            "type":"error", "status":400, "error":{
-                "type":"invalid_request_error", "code":"upstream_disconnected", "message":message
-            }
-        }),
-    )
+    socket.send(&json!({
+        "type":"error", "status":400, "error":{
+            "type":"invalid_request_error", "code":"upstream_disconnected", "message":message
+        }
+    }))
 }
 
 pub(super) fn reject_payload(
-    socket: &mut ClientSocket,
+    socket: &Downstream,
     payload: UpstreamPayload,
     url: &str,
 ) -> Result<()> {
@@ -50,76 +47,161 @@ pub(super) fn reject_payload(
     if error["code"] == "upstream_disconnected" {
         return interrupted(socket, url);
     }
-    send(
-        socket,
-        &json!({"type":"error","status":payload.status,"error":error.take()}),
-    )
+    socket.send(&json!({"type":"error","status":payload.status,"error":error.take()}))
 }
 
-pub(super) fn prewarm(socket: &mut ClientSocket, id: &str) -> Result<()> {
-    send(
-        socket,
-        &json!({"type":"response.created","response":{"id":id,"status":"in_progress"}}),
-    )?;
-    send(
-        socket,
-        &json!({"type":"response.completed",
-        "response":{"id":id,"status":"completed","output":[]}}),
-    )
+pub(super) fn prewarm(socket: &Downstream, id: &str) -> Result<()> {
+    socket.send(&json!({"type":"response.created","response":{"id":id,"status":"in_progress"}}))?;
+    socket.send(&json!({"type":"response.completed",
+        "response":{"id":id,"status":"completed","output":[]}}))
 }
 
-pub(super) fn deliver(
-    socket: &mut ClientSocket,
-    url: &str,
-    payload: UpstreamPayload,
-    session: Option<&ProxySessionRequestGuard>,
-) -> Result<Completed> {
-    let payload = attach_first_response_capture(payload, session);
-    let payload = attach_proxy_error_capture(attach_diagnostic_response(payload, url), url);
-    if !status_ok(payload.status) {
-        reject_payload(socket, payload, url)?;
-        return Ok(None);
-    }
-    let stream = payload
-        .content_type
-        .as_deref()
-        .is_none_or(|kind| is_event_stream(Some(kind)));
-    let source: Box<dyn Read + Send> = match payload.body {
-        UpstreamBody::Buffered(bytes) => Box::new(Cursor::new(bytes)),
-        UpstreamBody::Streaming(reader) => reader,
-    };
-    let mut events = Events::new(source, stream);
-    let mut output = Vec::new();
-    let mut partial = partial::PartialText::default();
-    loop {
-        let event = match events.next() {
-            Ok(event) => event,
-            Err(error) => {
-                // No synthetic retryable 5xx after a possibly executed request.
-                let item = partial.interrupted();
-                diagnostic_event(json!({
-                    "event":"responses_stream_interrupted","kind":format!("{:?}",error.kind()),
-                    "partialText":item.is_some()
-                }));
-                if let Some(item) = item {
-                    send(socket, &item)?;
-                }
-                interrupted(socket, url)?;
-                return Ok(None);
+pub(super) struct Relay<'a> {
+    pub(super) socket: &'a Downstream,
+    pub(super) url: &'a str,
+    pub(super) recovery: &'a Recovery,
+}
+
+impl Relay<'_> {
+    pub(super) fn deliver(
+        &self,
+        payload: UpstreamPayload,
+        session: Option<&ProxySessionRequestGuard>,
+    ) -> Result<Delivery> {
+        let payload = attach_first_response_capture(payload, session);
+        let payload =
+            attach_proxy_error_capture(attach_diagnostic_response(payload, self.url), self.url);
+        if !status_ok(payload.status) {
+            if transport::unsent() {
+                return Ok(Delivery::Retry(Retry::Unsent));
             }
+            if self.recovery.recovering() && payload.status >= 500 {
+                interrupted(self.socket, self.url)?;
+                return Ok(Delivery::Reported);
+            }
+            reject_payload(self.socket, payload, self.url)?;
+            return Ok(Delivery::Reported);
+        }
+        let stream = payload
+            .content_type
+            .as_deref()
+            .is_none_or(|kind| is_event_stream(Some(kind)));
+        let source: Box<dyn Read + Send> = match payload.body {
+            UpstreamBody::Buffered(bytes) => Box::new(Cursor::new(bytes)),
+            UpstreamBody::Streaming(reader) => reader,
         };
-        send(socket, &event)?;
-        partial.observe(&event);
-        match event["type"].as_str() {
-            Some("response.output_item.done") if event["item"].is_object() => {
-                let index = event["output_index"]
-                    .as_u64()
-                    .unwrap_or(output.len() as u64);
-                output.push((index, event["item"].clone()));
+        self.stream(Events::new(source, stream))
+    }
+
+    fn stream(&self, mut events: Events) -> Result<Delivery> {
+        let mut output = Output::default();
+        loop {
+            let mut event = match events.next() {
+                Ok(event) => event,
+                Err(error) => return self.disconnect(error, output),
+            };
+            output.observe(&event);
+            self.forward(&mut event)?;
+            match event["type"].as_str() {
+                Some("response.completed" | "response.done") => {
+                    return Ok(match complete(event, output.items) {
+                        Some((id, items)) => Delivery::Complete(id, items),
+                        None => Delivery::Reported,
+                    })
+                }
+                Some(
+                    "error" | "response.failed" | "response.incomplete" | "response.cancelled",
+                ) => return Ok(Delivery::Reported),
+                _ => {}
             }
-            Some("response.completed" | "response.done") => return Ok(complete(event, output)),
-            Some("error" | "response.failed" | "response.incomplete" | "response.cancelled") => {
-                return Ok(None)
+        }
+    }
+
+    fn forward(&self, event: &mut Value) -> Result<()> {
+        // The CLI treats server failures as permission to resubmit outside
+        // our budget, and would lose the instructions for this continuation.
+        if self.recovery.recovering() && invites_replay(event) {
+            return interrupted(self.socket, self.url);
+        }
+        if self.recovery.continuing() {
+            // It is still the same CLI turn. Only the final, real completion
+            // establishes a new anchor for the next incremental request.
+            if matches!(
+                event["type"].as_str(),
+                Some("response.created" | "response.in_progress")
+            ) {
+                return Ok(());
+            }
+            if let Some(index) = event["output_index"].as_u64() {
+                event["output_index"] = index.saturating_add(self.recovery.offset()).into();
+            }
+        }
+        self.socket.send(event)
+    }
+
+    fn disconnect(&self, error: io::Error, mut output: Output) -> Result<Delivery> {
+        let item = output.partial.interrupted();
+        diagnostic_event(json!({
+            "event":"responses_stream_interrupted","kind":format!("{:?}",error.kind()),
+            "partialText":item.is_some()
+        }));
+        let partial = item.is_some();
+        if let Some(mut event) = item {
+            let index = event["output_index"].as_u64().unwrap_or_default();
+            self.forward(&mut event)?;
+            output.items.push((index, event["item"].take()));
+        }
+        if output.unsafe_event || (output.text_open && !partial) || !upstream::recoverable(&error) {
+            interrupted(self.socket, self.url)?;
+            return Ok(Delivery::Reported);
+        }
+        output.items.sort_by_key(|(index, _)| *index);
+        Ok(Delivery::Retry(Retry::Stream(Checkpoint {
+            partial,
+            items: output.items.into_iter().map(|(_, item)| item).collect(),
+            next_index: output.next_index,
+        })))
+    }
+}
+
+fn invites_replay(event: &Value) -> bool {
+    match event["type"].as_str() {
+        Some("error") => event["status"].as_u64().is_some_and(|status| status >= 500),
+        Some("response.failed") => {
+            let error = &event["response"]["error"];
+            error["code"] == "server_error" || error["type"] == "server_error"
+        }
+        _ => false,
+    }
+}
+
+#[derive(Default)]
+struct Output {
+    items: Vec<(u64, Value)>,
+    partial: partial::PartialText,
+    next_index: u64,
+    text_open: bool,
+    unsafe_event: bool,
+}
+
+impl Output {
+    fn observe(&mut self, event: &Value) {
+        self.unsafe_event |= !recovery::safe_event(event);
+        self.partial.observe(event);
+        let index = event["output_index"]
+            .as_u64()
+            .unwrap_or(self.items.len() as u64);
+        match event["type"].as_str() {
+            Some("response.output_item.added") => {
+                self.unsafe_event |= self.text_open;
+                self.text_open = event["item"]["type"] == "message";
+                self.next_index = self.next_index.max(index.saturating_add(1));
+            }
+            Some("response.output_text.delta") => self.text_open = true,
+            Some("response.output_item.done") if event["item"].is_object() => {
+                self.text_open = false;
+                self.items.push((index, event["item"].clone()));
+                self.next_index = self.next_index.max(index.saturating_add(1));
             }
             _ => {}
         }
