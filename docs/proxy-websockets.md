@@ -38,6 +38,16 @@ reached the provider. Check the result before retrying manually. Rebuilding afte
 an explicit opening rejection such as `previous_response_not_found`.
 See the [Responses WebSocket guide](https://developers.openai.com/api/docs/guides/websocket-mode/).
 
+The proxy ignores blank WebSocket frames without extending the response deadline. On a stream that
+ends before a terminal event, it reports the interruption and discards the broken socket. When possible,
+it first marks the current assistant text item as incomplete so Codex can keep the text in the transcript.
+This applies to one identified plain-text part up to 1 MiB. Partial tool calls are never finalized.
+The next user request rebuilds context on a fresh connection. Only completed responses can anchor a delta.
+
+In the local proxy diagnostics, check `responses_socket_error` for the transport cause, including a
+numeric close code when available. The proxy omits remote close reasons and frame bodies.
+`responses_stream_interrupted.partialText` indicates whether a partial item was available for the client.
+
 To run the optional end-to-end regression in PowerShell, set `CODEX_GUI_TEST_CLI` to a local Codex
 executable (tested with 0.180.0). Run from the project root with Node.js installed.
 
@@ -50,6 +60,7 @@ cargo test --locked --manifest-path apps/desktop/src-tauri/Cargo.toml --test cod
 The CLI tests use isolated homes, temporary listeners, test credentials and a synthetic image.
 Both proxies exercise a custom provider and a simulated official account. In each case the upstream
 receives the image once, then only the tool result and the new question on the same connection.
-Additional cases cover reconnection, CLI restart, rejected upgrades and ambiguous disconnects.
+Additional cases cover steering, reconnection, CLI restart, rejected upgrades and ambiguous disconnects.
+The partial-text case disconnects after 27 deltas, checks the CLI transcript and exercises a new user turn.
 The external CLI runs the managed token command using the desktop binary built by Cargo.
 All upstreams run on loopback. These tests do not access a live account.

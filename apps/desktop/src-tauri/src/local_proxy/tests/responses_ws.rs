@@ -5,6 +5,7 @@ use crate::local_proxy::websocket_settings::{proxy_websockets, set_proxy_websock
 use tungstenite::{client::IntoClientRequest, protocol::Role, Message, WebSocket};
 
 mod cli;
+mod disconnect;
 mod protocol;
 mod routing;
 mod settings;

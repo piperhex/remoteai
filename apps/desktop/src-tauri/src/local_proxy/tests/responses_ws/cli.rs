@@ -33,6 +33,7 @@ fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
         );
         run(home, "incremental", &upstream, incremental);
         run(home, "steer", &upstream, |server| steer(server, home));
+        run(home, "partial-text", &upstream, partial_text);
         run(home, "resume", &upstream, resume);
         run(home, "fallback", &upstream, fallback);
         run(
@@ -211,21 +212,53 @@ fn incremental(server: &Server) {
     // Close after accepting the final request. Neither proxy nor CLI may replay this turn.
 }
 
-fn steer(server: &Server, home: &Path) {
-    let mut socket = accept(server, "sk-upstream");
-    assert_full(&read(&mut socket));
-    let mut stream = events(1, false).into_iter();
-    send(&mut socket, stream.next().unwrap());
+fn begin_text(socket: &mut Upstream, text: &str) {
+    send(socket, events(1, false)[0].clone());
     send(
-        &mut socket,
+        socket,
         json!({"type":"response.output_item.added","output_index":0,
             "item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}),
     );
     send(
-        &mut socket,
+        socket,
         json!({"type":"response.output_text.delta","item_id":"msg_1",
-            "output_index":0,"content_index":0,"delta":"local-ok"}),
+            "output_index":0,"content_index":0,"delta":text}),
     );
+}
+
+fn partial_text(server: &Server) {
+    let mut socket = accept(server, "sk-upstream");
+    assert_full(&read(&mut socket));
+    begin_text(&mut socket, "partial-");
+    for _ in 0..26 {
+        send(
+            &mut socket,
+            json!({"type":"response.output_text.delta","item_id":"msg_1",
+            "output_index":0,"content_index":0,"delta":"字"}),
+        );
+    }
+    drop(socket);
+    // The CLI must wait for a new user turn and reconstruct it without an incomplete anchor.
+    let mut next = accept(server, "sk-upstream");
+    let restored = read(&mut next);
+    assert_full(&restored);
+    let input = restored["input"].to_string();
+    assert!(input.contains("Plain text follow-up"));
+    assert_eq!(
+        input
+            .matches(&format!("partial-{}", "字".repeat(26)))
+            .count(),
+        1
+    );
+    reply(&mut next, 2);
+    delta(&mut next, "resp_2");
+    reply(&mut next, 3);
+}
+
+fn steer(server: &Server, home: &Path) {
+    let mut socket = accept(server, "sk-upstream");
+    assert_full(&read(&mut socket));
+    begin_text(&mut socket, "local-ok");
     let ready = home.join("steered");
     let start = Instant::now();
     while !ready.exists() {
@@ -235,7 +268,7 @@ fn steer(server: &Server, home: &Path) {
         );
         thread::sleep(Duration::from_millis(10));
     }
-    for event in stream {
+    for event in events(1, false).into_iter().skip(1) {
         send(&mut socket, event);
     }
     let additions = delta(&mut socket, "resp_1");

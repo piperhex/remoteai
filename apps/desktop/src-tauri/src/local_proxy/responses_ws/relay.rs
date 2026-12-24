@@ -90,19 +90,26 @@ pub(super) fn deliver(
     };
     let mut events = Events::new(source, stream);
     let mut output = Vec::new();
+    let mut partial = partial::PartialText::default();
     loop {
         let event = match events.next() {
             Ok(event) => event,
             Err(error) => {
                 // No synthetic retryable 5xx after a possibly executed request.
-                diagnostic_event(
-                    json!({"event":"responses_stream_interrupted","kind":format!("{:?}",error.kind())}),
-                );
+                let item = partial.interrupted();
+                diagnostic_event(json!({
+                    "event":"responses_stream_interrupted","kind":format!("{:?}",error.kind()),
+                    "partialText":item.is_some()
+                }));
+                if let Some(item) = item {
+                    send(socket, &item)?;
+                }
                 interrupted(socket, url)?;
                 return Ok(None);
             }
         };
         send(socket, &event)?;
+        partial.observe(&event);
         match event["type"].as_str() {
             Some("response.output_item.done") if event["item"].is_object() => {
                 let index = event["output_index"]

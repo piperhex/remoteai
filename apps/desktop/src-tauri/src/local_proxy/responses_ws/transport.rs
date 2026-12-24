@@ -134,9 +134,8 @@ impl Transport {
             Err(error) => {
                 self.route = None;
                 self.socket = None;
-                // Only NotConnected proves the writer never took the frame. Returning
                 // None sends the original complete body through the HTTP pipeline.
-                (error.kind() != io::ErrorKind::NotConnected).then(interrupted)
+                matches!(error, upstream::SendFailure::Ambiguous).then(interrupted)
             }
         }
     }

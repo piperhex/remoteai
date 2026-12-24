@@ -6,16 +6,23 @@ use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::WebSocketStream;
 
 type Wire = WebSocketStream<reqwest::Upgraded>;
-type Events = mpsc::Receiver<Value>;
+type Events = mpsc::Receiver<io::Result<Value>>;
 
 pub(super) struct Socket(mpsc::Sender<RequestFrame>);
+
+// A socket can report NotConnected even after the writer accepted the request.
+// Only the handoff, never the OS error kind, can establish that a fallback is safe.
+pub(super) enum SendFailure {
+    Unsent,
+    Ambiguous,
+}
 
 struct RequestFrame {
     message: Message,
     accepted: oneshot::Sender<()>,
     first_timeout: Duration,
     idle: Option<Duration>,
-    events: mpsc::Sender<Value>,
+    events: mpsc::Sender<io::Result<Value>>,
 }
 
 impl Socket {
@@ -31,6 +38,7 @@ impl Socket {
                         Some(Ok(Message::Ping(_) | Message::Pong(_))) => {
                             if socket.flush().await.is_err() { break; }
                         }
+                        Some(Ok(frame)) if blank(&frame) => {}
                         _ => break,
                     },
                     request = requests.recv() => {
@@ -47,7 +55,7 @@ impl Socket {
         self.0.is_closed()
     }
 
-    pub(super) fn send(&self, body: String) -> io::Result<ResponseEvents> {
+    pub(super) fn send(&self, body: String) -> Result<ResponseEvents, SendFailure> {
         let (events, mut rx) = mpsc::channel(2);
         let (accepted, receipt) = oneshot::channel();
         let request = RequestFrame {
@@ -59,13 +67,11 @@ impl Socket {
         };
         self.0
             .blocking_send(request)
-            .map_err(|_| io::ErrorKind::NotConnected)?;
+            .map_err(|_| SendFailure::Unsent)?;
         // An idle close may also win the select after enqueueing but before the first write.
-        receipt
-            .blocking_recv()
-            .map_err(|_| io::ErrorKind::NotConnected)?;
+        receipt.blocking_recv().map_err(|_| SendFailure::Unsent)?;
         // Past this point an error cannot establish whether the server ran the request.
-        let first = rx.blocking_recv().ok_or(io::ErrorKind::UnexpectedEof)?;
+        let first = next_event(&mut rx).map_err(|_| SendFailure::Ambiguous)?;
         Ok(ResponseEvents {
             first: Some(first),
             rx,
@@ -75,22 +81,43 @@ impl Socket {
     }
 }
 
+fn next_event(rx: &mut Events) -> io::Result<Value> {
+    rx.blocking_recv()
+        .unwrap_or_else(|| {
+            Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "ws_worker_stopped",
+            ))
+        })
+        .inspect_err(|error| {
+            // This runs on the request worker, where the per-turn diagnostic scope is available.
+            diagnostic_event(json!({
+                "event":"responses_socket_error", "kind":format!("{:?}",error.kind()),
+                "cause":error.to_string()
+            }));
+        })
+}
+
 async fn exchange(socket: &mut Wire, request: RequestFrame) -> bool {
     if request.accepted.send(()).is_err() {
         return false;
     }
-    let send = tokio::time::timeout(UPSTREAM_UPLOAD_IDLE_TIMEOUT, socket.send(request.message));
-    if !matches!(send.await, Ok(Ok(()))) {
+    let send = tokio::time::timeout(UPSTREAM_UPLOAD_IDLE_TIMEOUT, socket.send(request.message))
+        .await
+        .map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ws_upload_timeout"))
+        .and_then(|sent| sent.map_err(socket_error));
+    if let Err(error) = send {
+        let _ = request.events.send(Err(error)).await;
         return false;
     }
     let mut timeout = Some(request.first_timeout);
+    let mut phase = "ws_first_event_timeout";
     loop {
         let next = async {
             match timeout {
                 Some(duration) => tokio::time::timeout(duration, receive(socket))
                     .await
-                    .ok()
-                    .flatten(),
+                    .unwrap_or_else(|_| Err(io::Error::new(io::ErrorKind::TimedOut, phase))),
                 None => receive(socket).await,
             }
         };
@@ -98,10 +125,11 @@ async fn exchange(socket: &mut Wire, request: RequestFrame) -> bool {
             result = next => result,
             _ = request.events.closed() => return false,
         };
-        let Some(value) = value else { return false };
         timeout = request.idle;
-        let finished = terminal(&value);
-        if request.events.send(value).await.is_err() {
+        phase = "ws_event_idle_timeout";
+        let failed = value.is_err();
+        let finished = value.as_ref().is_ok_and(terminal);
+        if request.events.send(value).await.is_err() || failed {
             return false;
         }
         if finished {
@@ -110,15 +138,65 @@ async fn exchange(socket: &mut Wire, request: RequestFrame) -> bool {
     }
 }
 
-async fn receive(socket: &mut Wire) -> Option<Value> {
-    loop {
-        match socket.next().await?.ok()? {
-            Message::Text(text) => return serde_json::from_str(&text).ok(),
-            Message::Binary(bytes) => return serde_json::from_slice(&bytes).ok(),
-            Message::Ping(_) | Message::Pong(_) => socket.flush().await.ok()?,
-            _ => return None,
-        }
+fn blank(frame: &Message) -> bool {
+    match frame {
+        Message::Text(text) => text.as_bytes().iter().all(u8::is_ascii_whitespace),
+        Message::Binary(bytes) => bytes.iter().all(u8::is_ascii_whitespace),
+        _ => false,
     }
+}
+
+async fn receive(socket: &mut Wire) -> io::Result<Value> {
+    loop {
+        let frame = socket
+            .next()
+            .await
+            .ok_or_else(|| io::Error::new(io::ErrorKind::UnexpectedEof, "ws_no_terminal_event"))?
+            .map_err(socket_error)?;
+        // An empty keepalive is not a response and must not extend the event deadline.
+        if blank(&frame) {
+            continue;
+        }
+        let data: &[u8] = match &frame {
+            Message::Text(text) => text.as_bytes(),
+            Message::Binary(bytes) => bytes,
+            Message::Ping(_) | Message::Pong(_) => {
+                socket.flush().await.map_err(socket_error)?;
+                continue;
+            }
+            Message::Close(close) => {
+                let code = close.as_ref().map_or(1005, |close| u16::from(close.code));
+                return Err(io::Error::new(
+                    io::ErrorKind::ConnectionAborted,
+                    format!("ws_close_{code}"),
+                ));
+            }
+            Message::Frame(_) => {
+                return Err(io::Error::new(io::ErrorKind::InvalidData, "ws_frame"))
+            }
+        };
+        return serde_json::from_slice(data)
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "ws_invalid_json"));
+    }
+}
+
+fn socket_error(error: tungstenite::Error) -> io::Error {
+    use io::ErrorKind;
+    use tungstenite::{error::ProtocolError, Error};
+    // Keep peer-controlled close reasons, frame contents and transport details out of logs.
+    let (kind, cause) = match error {
+        Error::Io(error) => (error.kind(), "ws_io"),
+        Error::ConnectionClosed | Error::AlreadyClosed => (ErrorKind::BrokenPipe, "ws_closed"),
+        Error::Protocol(ProtocolError::ResetWithoutClosingHandshake) => {
+            (ErrorKind::ConnectionReset, "ws_reset_without_close")
+        }
+        Error::Protocol(_) => (ErrorKind::InvalidData, "ws_protocol"),
+        Error::Capacity(_) => (ErrorKind::InvalidData, "ws_capacity"),
+        Error::Utf8(_) => (ErrorKind::InvalidData, "ws_utf8"),
+        Error::Tls(_) => (ErrorKind::ConnectionAborted, "ws_tls"),
+        _ => (ErrorKind::Other, "ws_transport"),
+    };
+    io::Error::new(kind, cause)
 }
 
 fn terminal(value: &Value) -> bool {
@@ -171,11 +249,10 @@ impl Read for ResponseEvents {
             if self.done {
                 return Ok(0);
             }
-            let event = self
-                .first
-                .take()
-                .or_else(|| self.rx.blocking_recv())
-                .ok_or(io::ErrorKind::UnexpectedEof)?;
+            let event = match self.first.take() {
+                Some(event) => event,
+                None => next_event(&mut self.rx)?,
+            };
             self.done = terminal(&event);
             self.buffer = io::Cursor::new(format!("data: {event}\n\n").into_bytes());
         }

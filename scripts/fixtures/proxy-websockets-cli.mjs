@@ -76,7 +76,12 @@ try {
     cwd: home, sandbox: "read-only", approvalPolicy: "never",
   });
   assert.equal(thread.modelProvider, provider, "The CLI must load the isolated proxy provider");
-  await sendTurn(thread.id, "Look at this image", { image: true });
+  await sendTurn(thread.id, "Look at this image", { image: true, fails: scenario === "partial-text" });
+  if (scenario === "partial-text") {
+    const history = await client.rpc("thread/read", { threadId: thread.id, includeTurns: true });
+    const items = history.thread.turns[0].items.filter(item => item.type === "agentMessage");
+    assert.deepEqual(items.map(item => item.text), ["partial-" + "字".repeat(26)]);
+  }
   if (scenario === "resume") {
     await client.close();
     client = start();
@@ -91,7 +96,7 @@ try {
     await sendTurn(thread.id, "Continue incrementally");
     await sendTurn(thread.id, "Confirm new anchor");
   }
-  if (scenario === "resume") await sendTurn(thread.id, "Continue incrementally");
+  if (["resume", "partial-text"].includes(scenario)) await sendTurn(thread.id, "Continue incrementally");
   if (scenario === "incremental") {
     await sendTurn(thread.id, "Reconstruct after disconnect");
     await sendTurn(thread.id, "Use the new anchor");

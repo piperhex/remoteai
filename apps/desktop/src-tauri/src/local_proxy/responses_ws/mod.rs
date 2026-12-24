@@ -3,6 +3,7 @@
 mod conversation;
 mod copy;
 mod handshake;
+mod partial;
 mod relay;
 mod transport;
 mod upstream;
