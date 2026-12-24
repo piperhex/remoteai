@@ -18,6 +18,9 @@ pub(crate) enum Scope {
 
 const READ_ERROR: &str = "client.workspaceActions.couldNotLoadSettingsPleaseTryAgain";
 const WRITE_ERROR: &str = "client.configEditor.couldNotSavePleaseTryAgain";
+pub(crate) const DEFAULT_IDLE_MINUTES: u16 = 5;
+const IDLE_FILE: &str = "agent-hub-websocket-idle-minutes.json";
+const INVALID_IDLE: &str = "client.proxyWebSocket.idleInvalid";
 
 /// Serialize read-modify-write with both provider generators, including account switches.
 pub(crate) fn config_guard() -> Result<MutexGuard<'static, ()>, String> {
@@ -61,7 +64,7 @@ impl Scope {
 fn read(path: &Path) -> Result<bool, String> {
     match fs::read(path) {
         Ok(data) => serde_json::from_slice(&data).map_err(|_| READ_ERROR.to_owned()),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(true),
         Err(_) => Err(READ_ERROR.to_owned()),
     }
 }
@@ -79,6 +82,51 @@ pub(crate) fn local_enabled(paths: &storage::Paths) -> Result<bool, String> {
 
 pub(crate) fn gui_enabled<R: Runtime>(app: &AppHandle<R>) -> Result<bool, String> {
     read(&location(app, Scope::AgentHub)?)
+}
+
+fn validate_minutes(minutes: u16) -> Result<u16, String> {
+    if (1..=60).contains(&minutes) {
+        Ok(minutes)
+    } else {
+        Err(INVALID_IDLE.into())
+    }
+}
+
+#[tauri::command]
+pub(crate) async fn agent_hub_websocket_idle_minutes<R: Runtime>(
+    app: AppHandle<R>,
+) -> Result<u16, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = config_guard().map_err(|_| READ_ERROR)?;
+        let path = location(&app, Scope::AgentHub)?.with_file_name(IDLE_FILE);
+        match fs::read(path) {
+            Ok(data) => validate_minutes(serde_json::from_slice(&data).map_err(|_| READ_ERROR)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(DEFAULT_IDLE_MINUTES),
+            Err(_) => Err(READ_ERROR.into()),
+        }
+    })
+    .await
+    .map_err(|_| READ_ERROR.to_owned())?
+}
+
+#[tauri::command]
+pub(crate) async fn set_agent_hub_websocket_idle_minutes<R: Runtime>(
+    app: AppHandle<R>,
+    minutes: u16,
+) -> Result<u16, String> {
+    validate_minutes(minutes)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _guard = config_guard()?;
+        let path = location(&app, Scope::AgentHub)?;
+        if !read(&path)? {
+            return Err(WRITE_ERROR.into());
+        }
+        storage::write_json_atomic(&path.with_file_name(IDLE_FILE), &minutes.into())
+            .map_err(|_| WRITE_ERROR)?;
+        Ok(minutes)
+    })
+    .await
+    .map_err(|_| WRITE_ERROR.to_owned())?
 }
 
 pub(super) fn enabled<R: Runtime>(app: &AppHandle<R>, origin: super::RequestOrigin) -> bool {

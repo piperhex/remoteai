@@ -36,6 +36,8 @@ it('routes every settings request through the selected authenticated connection 
   vi.mocked(invoke).mockResolvedValue({});
   await client.webSockets.read('agentHub');
   await client.webSockets.write('agentHub', true);
+  await client.webSocketIdleMinutes.read();
+  await client.webSocketIdleMinutes.write(12);
   await client.webSockets.read('local');
   await client.webSockets.write('local', false);
   await client.imageReuse.read('agentHub');
@@ -58,6 +60,8 @@ it('routes every settings request through the selected authenticated connection 
   expect(vi.mocked(invoke).mock.calls).toEqual([
     ['proxy_websockets', { scope: 'agentHub' }],
     ['set_proxy_websockets', { scope: 'agentHub', enabled: true }],
+    ['agent_hub_websocket_idle_minutes'],
+    ['set_agent_hub_websocket_idle_minutes', { minutes: 12 }],
     ['proxy_websockets', { scope: 'local' }],
     ['set_proxy_websockets', { scope: 'local', enabled: false }],
     ['proxy_image_reuse', { scope: 'agentHub' }],
@@ -80,6 +84,9 @@ it('routes every settings request through the selected authenticated connection 
 });
 
 it('rejects unrecognized proxy scopes and non-boolean values before dispatch', async () => {
+  for (const minutes of [0, -1, 1.5, 61, '5', undefined, null]) {
+    await expect(guiToolRequest({ operation: 'agentHubWebSocketIdleWrite', minutes })).rejects.toThrow();
+  }
   await expect(guiToolRequest({ operation: 'proxyImageReuseRead', scope: 'other' })).rejects.toThrow();
   await expect(guiToolRequest({ operation: 'proxyImageReuseWrite', scope: 'local', enabled: 1 })).rejects.toThrow();
   await expect(guiToolRequest({ operation: 'proxyWebSocketsRead', scope: 'other' })).rejects.toThrow();

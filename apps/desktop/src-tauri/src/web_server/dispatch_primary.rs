@@ -146,6 +146,14 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
                 app, argument(&args, "scope")?, argument(&args, "enabled")?,
             ),
         )),
+        "agent_hub_websocket_idle_minutes" => serialize(block_on(
+            crate::local_proxy::websocket_settings::agent_hub_websocket_idle_minutes(app),
+        )),
+        "set_agent_hub_websocket_idle_minutes" => serialize(block_on(
+            crate::local_proxy::websocket_settings::set_agent_hub_websocket_idle_minutes(
+                app, argument(&args, "minutes")?,
+            ),
+        )),
         "set_proxy_transport" => serialize(block_on(
             crate::local_proxy::transport_settings::set_proxy_transport(
                 app, argument(&args, "settings")?,

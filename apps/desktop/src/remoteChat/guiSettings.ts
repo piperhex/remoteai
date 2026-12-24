@@ -2,7 +2,8 @@ import { invoke } from '../api/backend';
 import { agentHubCodexConfig } from '../api/codexConfig';
 import type { ConfigValue } from '../../../../shared/codex-config/client';
 import type { Account, Provider, UsageWindow } from '../types';
-import type { GuiSettingsAccounts, GuiSettingsUsage } from '../../../../shared/remote-chat/guiSettings';
+import { validWebSocketIdleMinutes, type GuiSettingsAccounts, type GuiSettingsUsage }
+  from '../../../../shared/remote-chat/guiSettings';
 
 function usageWindow(value?: UsageWindow | null): GuiSettingsUsage | null {
   return value ? { usedPercent: value.usedPercent, remainingPercent: value.remainingPercent,
@@ -47,6 +48,12 @@ function writeGuiConfig({ operation, content, expectedRevision, path, value }: R
 /** The authenticated connection can access only these GUI settings, never arbitrary host commands. */
 export function guiSettingsRequest(body: Record<string, unknown>): Promise<unknown> {
   switch (body.operation) {
+    case 'agentHubWebSocketIdleRead': return invoke('agent_hub_websocket_idle_minutes');
+    case 'agentHubWebSocketIdleWrite':
+      if (!validWebSocketIdleMinutes(body.minutes)) {
+        return Promise.reject(new Error('client.proxyWebSocket.idleInvalid'));
+      }
+      return invoke('set_agent_hub_websocket_idle_minutes', { minutes: body.minutes });
     case 'proxyImageReuseRead':
     case 'proxyImageReuseWrite':
     case 'proxyWebSocketsRead':

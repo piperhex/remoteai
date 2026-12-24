@@ -42,6 +42,7 @@ beforeEach(() => {
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
     imageReuse: { read: vi.fn().mockResolvedValue(true), write: vi.fn(async (_scope, value: boolean) => value) },
     webSockets: { read: vi.fn().mockResolvedValue(false), write: vi.fn(async (_scope, value: boolean) => value) },
+    webSocketIdleMinutes: { read: vi.fn().mockResolvedValue(5), write: vi.fn(async value => value) },
     p2p: { read: vi.fn(), mappings: vi.fn(), change: vi.fn() },
     images: { read: vi.fn(), write: vi.fn(), writeInput: vi.fn(), inputModels: vi.fn() },
     autoSwitch: { read: vi.fn().mockResolvedValue(settings), write: vi.fn().mockResolvedValue(settings) },
@@ -72,11 +73,16 @@ it('changes each proxy on the selected computer without writing local settings',
   expect(reuse('local').getAttribute('aria-checked')).toBe('false');
   expect(client.imageReuse.write).toHaveBeenCalledExactlyOnceWith('local', false);
   expect(vi.mocked(client.webSockets.read).mock.calls).toEqual([['agentHub'], ['local']]);
+  expect(client.webSocketIdleMinutes.read).not.toHaveBeenCalled();
   await click(control('agentHub'));
+  const minutes = () => document.querySelector<HTMLInputElement>('input[inputmode="numeric"]');
+  expect(minutes()?.value).toBe('5');
   expect(control('agentHub').getAttribute('aria-checked')).toBe('true');
   expect(control('local').getAttribute('aria-checked')).toBe('false');
   await click(control('local'));
   await click(control('agentHub'));
+  expect(minutes()).toBeNull();
+  expect(client.webSocketIdleMinutes.read).toHaveBeenCalledTimes(1);
   expect(vi.mocked(client.webSockets.write).mock.calls).toEqual([['agentHub', true], ['local', true], ['agentHub', false]]);
   expect(invoke).not.toHaveBeenCalled();
   for (const language of ['en', 'ja', 'ru', 'zh'] as const) {

@@ -7,7 +7,8 @@ import type { ImageSelection } from '../../../shared/remote-chat/imageChoices';
 
 const images = imageSettingsStore();
 const imageReuse = { agentHub: true, local: true };
-const webSockets = { agentHub: false, local: false };
+const webSockets = { agentHub: true, local: true };
+let idleMinutes = 5;
 
 const accounts: GuiSettingsAccounts = {
   accounts: [{ id: 'first', email: 'remote@example.com', expiresAt: '2027-02-28', localProxyCompatible: true,
@@ -30,6 +31,11 @@ export function demoGuiSettings(input: Record<string, unknown>) {
   if (!GUI_SETTINGS_OPERATIONS.has(String(input.operation))) return undefined;
   if (String(input.operation).startsWith('guiCodexConfig')) return { value: demoGuiConfig(input) };
   switch (input.operation) {
+    case 'agentHubWebSocketIdleRead': return { value: idleMinutes };
+    case 'agentHubWebSocketIdleWrite':
+      if (!webSockets.agentHub || typeof input.minutes !== 'number') return undefined;
+      idleMinutes = input.minutes;
+      return { value: idleMinutes };
     case 'proxyImageReuseRead':
     case 'proxyImageReuseWrite':
     case 'proxyWebSocketsRead':

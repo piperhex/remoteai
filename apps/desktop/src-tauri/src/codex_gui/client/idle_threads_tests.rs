@@ -60,6 +60,19 @@ async fn cli_update_accepts_only_idle_sessions_without_goals_terminals_or_queued
     }
 }
 
+#[tokio::test]
+async fn websocket_delay_changes_apply_to_idle_threads_without_extending_http() {
+    let thread = Subscription::default();
+    *thread.last_activity.lock().await = Some(Instant::now() - Duration::from_secs(299));
+    assert_eq!(DEFAULT_IDLE_MINUTES, 5);
+    assert!(!thread.expired(idle_delay(true, DEFAULT_IDLE_MINUTES)).await);
+    assert!(thread.expired(idle_delay(false, 60)).await);
+    assert!(thread.expired(idle_delay(true, 1)).await);
+    *thread.last_activity.lock().await = Some(Instant::now() - Duration::from_secs(300));
+    assert!(thread.expired(idle_delay(true, DEFAULT_IDLE_MINUTES)).await);
+    assert!(!thread.expired(idle_delay(true, 6)).await);
+}
+
 fn old_activity() -> Instant {
     Instant::now() - IDLE_DELAY - Duration::from_secs(1)
 }
@@ -84,7 +97,7 @@ async fn only_loaded_subscriptions_expire_and_resuming_renews_them() {
     idle.response("thread/resume", &params, &response).await;
     assert!(Arc::ptr_eq(&thread, &idle.thread("one").await));
     assert!(thread.last_activity.lock().await.is_some());
-    assert!(!thread.expired().await);
+    assert!(!thread.expired(IDLE_DELAY).await);
 }
 
 #[tokio::test]
@@ -106,10 +119,13 @@ async fn reads_do_not_extend_lifetime_but_turn_completion_does() {
         assert!(idle.deletion_guard("one").await.is_err());
         drop(guard);
         idle.response(method, &params, &json!({})).await;
-        assert!(thread.expired().await, "{method} renewed the idle lifetime");
+        assert!(
+            thread.expired(IDLE_DELAY).await,
+            "{method} renewed the idle lifetime"
+        );
     }
     idle.event("turn/completed", &params).await;
-    assert!(!thread.expired().await);
+    assert!(!thread.expired(IDLE_DELAY).await);
     idle.event("thread/closed", &params).await;
     idle.event("turn/completed", &params).await;
     assert!(thread.last_activity.lock().await.is_none());
@@ -137,7 +153,7 @@ async fn mutation_guard_prevents_cleanup_until_acknowledged_or_cancelled() {
         .is_ok());
     drop(cleanup);
     let _next = idle.protect("one").await;
-    assert!(!thread.expired().await);
+    assert!(!thread.expired(IDLE_DELAY).await);
 }
 
 #[tokio::test]
@@ -151,7 +167,7 @@ async fn unrecognized_unsubscribe_response_leaves_cleanup_retryable() {
         &json!({}),
     )
     .await;
-    assert!(thread.expired().await);
+    assert!(thread.expired(IDLE_DELAY).await);
 }
 
 async fn inspect(responses: Vec<(&'static str, Result<Value>)>) -> Result<ReleaseDecision> {

@@ -1,13 +1,23 @@
 # Responses WebSockets
 
-Agent Hub and the local proxy have independent, machine-local WebSocket preferences. Both start off when
-no preference exists. The existing HTTP and SSE endpoints remain usable in either state.
+Agent Hub and the local proxy have independent WebSocket preferences on each computer. Both default to
+on. Saved choices, including explicit opt-outs, survive upgrades. HTTP and SSE remain available in either state.
 
 | Client | Setting on the selected computer | When a change takes effect |
 | --- | --- | --- |
 | Agent Hub | Agent Hub settings → Proxy settings | On the next idle send. An active reply continues. |
 | External Codex CLI | Account management → Proxy settings | Restart open CLI sessions after changing the setting. |
 | Remote desktop mode and desktop Web | Agent Hub settings → Proxy settings | Both switches control the connected computer. |
+
+With Agent Hub WebSockets enabled, **Disconnect when idle** accepts 1–60 whole minutes and defaults to
+5 minutes. Press Enter or leave the field to save. Turning WebSockets off hides the field and preserves
+the saved value. The external CLI manages its own connection lifetime.
+
+Agent Hub checks idle conversations every 30 seconds. After a reply finishes, an idle WebSocket session
+normally closes at the first check after its configured delay. Changes apply at the next check, including
+for conversations already idle. HTTP sessions keep their one-minute idle delay. Active turns, approvals,
+active goals, background terminals and queued work defer cleanup. An upstream service or a network failure
+can close a connection earlier. Disconnecting leaves the conversation history intact.
 
 The managed providers are `codex-switch-gui` and `codex-switch-local`. The latter also has a direct
 official compatibility configuration when the proxy stops. That configuration keeps its own transport

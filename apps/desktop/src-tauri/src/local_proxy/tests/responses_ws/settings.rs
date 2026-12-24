@@ -29,6 +29,9 @@ fn managed_files_survive_restart_repair_and_independent_toggles_without_touching
     fs::create_dir_all(&paths.codex_home).unwrap();
     fs::write(local, "notify = [\"keep-me\"]\n").unwrap();
     providers::apply_local_proxy_config_for_paths(&paths).unwrap();
+    assert!(flag(&gui, gui_id) && flag(local, local_id));
+    set(&fixture, Scope::AgentHub, false);
+    set(&fixture, Scope::Local, false);
     assert!(!flag(&gui, gui_id) && !flag(local, local_id));
     set(&fixture, Scope::Local, true);
     assert!(flag(local, local_id) && !flag(&gui, gui_id));
@@ -57,6 +60,38 @@ fn managed_files_survive_restart_repair_and_independent_toggles_without_touching
     set(&fixture, Scope::Local, false);
     assert_eq!(fs::read_to_string(local).unwrap(), official);
     assert!(flag(local, local_id));
+}
+
+#[test]
+fn agent_hub_idle_minutes_require_websockets_and_survive_restart_and_toggles() {
+    use crate::local_proxy::websocket_settings::{
+        agent_hub_websocket_idle_minutes, set_agent_hub_websocket_idle_minutes,
+    };
+    use tauri::async_runtime::block_on;
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let app = fixture.app.handle();
+    let get = || block_on(agent_hub_websocket_idle_minutes(app.clone())).unwrap();
+    let save = |n| block_on(set_agent_hub_websocket_idle_minutes(app.clone(), n));
+    assert_eq!(get(), 5);
+    for minutes in [1, 60, 12] {
+        assert_eq!(save(minutes), Ok(minutes));
+        assert_eq!(get(), minutes);
+    }
+    assert!(save(0).is_err() && save(61).is_err());
+    set(&fixture, Scope::Local, false);
+    assert_eq!(save(8), Ok(8));
+    set(&fixture, Scope::AgentHub, false);
+    assert!(save(6).is_err());
+    let restarted = gui_runtime_test_app();
+    let handle = restarted.handle().clone();
+    assert!(!block_on(proxy_websockets(handle.clone(), Scope::AgentHub)).unwrap());
+    assert_eq!(block_on(agent_hub_websocket_idle_minutes(handle)), Ok(8));
+    set(&fixture, Scope::AgentHub, true);
+    assert_eq!(get(), 8);
 }
 
 #[test]

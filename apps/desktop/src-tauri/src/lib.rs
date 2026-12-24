@@ -776,6 +776,8 @@ pub fn run() {
             local_proxy::official_image_settings::set_proxy_image_reuse,
             local_proxy::websocket_settings::proxy_websockets,
             local_proxy::websocket_settings::set_proxy_websockets,
+            local_proxy::websocket_settings::agent_hub_websocket_idle_minutes,
+            local_proxy::websocket_settings::set_agent_hub_websocket_idle_minutes,
             local_proxy::sse_idle_timeout::set_sse_idle_timeout,
             local_proxy::response_header_timeout::set_response_header_timeout,
             local_proxy::list_proxy_sessions,

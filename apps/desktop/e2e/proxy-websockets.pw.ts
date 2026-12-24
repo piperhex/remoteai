@@ -67,6 +67,9 @@ for (const running of [true, false]) for (const dark of [false, true]) {
     const local = dialog.getByRole('switch', { name: testText('client.proxyWebSocket.local') });
     await expect(local).toBeEnabled();
     await expect(local).toBeInViewport();
+    await expect(local).toBeChecked();
+    await expect(dialog.getByLabel(testText('client.proxyWebSocket.idleDisconnect'))).toHaveCount(0);
+    await local.click();
     await expect(local).not.toBeChecked();
     await expect(local).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
     await expect(dialog.getByRole('switch', { name: testText('client.proxyWebSocket.agentHub') })).toHaveCount(0);
@@ -97,15 +100,18 @@ for (const running of [true, false]) for (const dark of [false, true]) {
 }
 
 test('WebSocket read and write failures preserve the other remote proxy and allow retry', async ({ page }) => {
-  const failures = new Set(['proxy_websockets', 'set_proxy_websockets']);
+  const failures = new Set(['proxy_websockets', 'set_proxy_websockets',
+    'agent_hub_websocket_idle_minutes', 'set_agent_hub_websocket_idle_minutes']);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args } = route.request().postDataJSON();
     const respond = (result: unknown) => route.fulfill({ json: { ok: true, result } });
-    if (args?.scope === 'agentHub' && failures.delete(command)) {
+    if ((args?.scope === 'agentHub' || command.endsWith('websocket_idle_minutes')) && failures.delete(command)) {
       return route.fulfill({ json: { ok: false, error: 'fixture-host-private-data' } });
     }
     if (command === 'proxy_image_reuse') return respond(true);
     if (command === 'proxy_websockets') return respond(args.scope === 'local');
+    if (command === 'agent_hub_websocket_idle_minutes') return respond(5);
+    if (command === 'set_agent_hub_websocket_idle_minutes') return respond(args.minutes);
     if (command === 'set_proxy_websockets') return respond(args.enabled);
     if (command === 'list_accounts' || command === 'list_providers') return respond([]);
     return respond({ enabled: false, mode: 'sequential', accounts: [] });
@@ -129,16 +135,32 @@ test('WebSocket read and write failures preserve the other remote proxy and allo
   await proxyCapture(page, 'remote-write-error');
   await hub.click();
   await expect(hub).toBeChecked();
+  const idle = page.getByLabel(testText('client.proxyWebSocket.idleDisconnect'), { exact: true });
+  await expect(alert).toContainText(testText('client.workspaceActions.couldNotLoadSettingsPleaseTryAgain'));
+  await expect(idle).toBeDisabled();
+  await alert.getByRole('button').click();
+  await expect(idle).toHaveValue('5');
+  await idle.fill('15');
+  await idle.press('Enter');
+  await expect(alert).toContainText(testText('client.configEditor.couldNotSavePleaseTryAgain'));
+  await expect(idle).toHaveValue('5');
+  await expect(page.getByRole('dialog')).not.toContainText('fixture-host-private-data');
+  await proxyCapture(page, 'remote-idle-save-error');
+  await idle.fill('15');
+  await idle.press('Enter');
+  await expect(idle).toBeEnabled();
+  await expect(idle).toHaveValue('15');
   await expect(alert).toHaveCount(0);
 });
 
 test('WebSocket settings use bundled translations and the device fallback', async ({ page }) => {
   test.setTimeout(100_000);
   await page.route('**/__codex_switch__/api/invoke', async route => {
-    const { command, args } = route.request().postDataJSON();
+    const { command } = route.request().postDataJSON();
     let result: unknown = { enabled: false, mode: 'sequential', accounts: [] };
     if (command === 'proxy_image_reuse') result = true;
-    if (command === 'proxy_websockets') result = args.scope === 'local';
+    if (command === 'proxy_websockets') result = true;
+    if (command === 'agent_hub_websocket_idle_minutes') result = 5;
     if (command === 'list_accounts' || command === 'list_providers') result = [];
     await route.fulfill({ json: { ok: true, result } });
   });
@@ -152,7 +174,9 @@ test('WebSocket settings use bundled translations and the device fallback', asyn
     const hub = modal.getByRole('switch', { name: translated('agentHub') });
     const local = modal.getByRole('switch', { name: translated('local') });
     await expect(hub).toBeEnabled();
-    await expect(hub).not.toBeChecked();
+    await expect(hub).toBeChecked();
+    await expect(modal.getByLabel(translated('idleDisconnect'))).toHaveValue('5');
+    await expect(modal).toContainText(translated('idleHint'));
     await expect(local).toBeChecked();
     const locale = language === 'unknown' ? 'zh' : language;
     await expect(modal).toContainText(testText('client.proxyImageReuse.description', {}, locale));

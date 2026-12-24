@@ -16,8 +16,30 @@ export async function checkProxySettings(page: Page, remote: boolean, dark: bool
   await open();
   const hub = page.getByRole('switch', { name: testText('client.proxyWebSocket.agentHub') });
   const local = page.getByRole('switch', { name: testText('client.proxyWebSocket.local') });
+  const idle = page.getByLabel(testText('client.proxyWebSocket.idleDisconnect'), { exact: true });
   await expect(hub).toBeEnabled();
+  await expect(hub).toBeChecked();
+  await expect(idle).toHaveValue('5');
+  await expect(idle).toBeInViewport();
+  if (remote) await expect(local).toBeChecked();
+  await proxyCapture(page, name + '-default');
+  await idle.fill('61');
+  await idle.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText(testText('client.proxyWebSocket.idleInvalid'));
+  await proxyCapture(page, name + '-invalid');
+  await idle.fill('12');
+  await expect(idle).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+  await idle.press('Enter');
+  await expect(idle).toBeEnabled();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await hub.click();
   await expect(hub).not.toBeChecked();
+  await expect(idle).toHaveCount(0);
+  if (remote) {
+    await expect(local).toBeChecked();
+    await local.click();
+    await expect(local).not.toBeChecked();
+  }
   await expect(hub).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   await expect(local).toHaveCount(remote ? 1 : 0);
   const title = page.getByRole('heading', { name: testText('client.proxyWebSocket.agentHub') });
@@ -35,6 +57,7 @@ export async function checkProxySettings(page: Page, remote: boolean, dark: bool
   if (remote) await expect(external).toBeChecked();
   await hub.click();
   await expect(hub).toBeChecked();
+  await expect(idle).toHaveValue('12');
   if (remote) {
     await expect(local).not.toBeChecked();
     await expect(local).toBeInViewport();
@@ -60,6 +83,7 @@ export async function checkProxySettings(page: Page, remote: boolean, dark: bool
     await external.click();
     await expect(external).not.toBeChecked();
   }
+  await expect(idle).toHaveValue('12');
   await proxyCapture(page, name + '-on');
   await reuse.click();
   await expect(reuse).toBeChecked();

@@ -181,6 +181,10 @@ fn switches_are_independent_reauthorize_live_connections_and_preserve_http() {
     let local = fixture.external_listener();
     let gui = &fixture.base_url;
     assert_eq!(connect(gui, "wrong").unwrap_err(), 403);
+    assert!(connect(gui, GUI_TOKEN).is_ok());
+    assert!(connect(&local, "external-key").is_ok());
+    set(&fixture, Scope::AgentHub, false);
+    set(&fixture, Scope::Local, false);
     assert_eq!(connect(gui, GUI_TOKEN).unwrap_err(), 426);
     assert_eq!(connect(&local, GUI_TOKEN).unwrap_err(), 426);
     set(&fixture, Scope::Local, true);
@@ -223,6 +227,8 @@ fn verify_active_request(fixture: &GuiRuntimeFixture) {
             .any(|s| s.id == "fixture-thread" && s.active_requests == 1));
         let settings = proxy_websockets(app.clone(), Scope::AgentHub);
         assert!(tauri::async_runtime::block_on(settings).unwrap());
+        let idle = websocket_settings::agent_hub_websocket_idle_minutes(app.clone());
+        assert_eq!(tauri::async_runtime::block_on(idle), Ok(5));
     }
     assert!(start.elapsed() < Duration::from_secs(5));
 }

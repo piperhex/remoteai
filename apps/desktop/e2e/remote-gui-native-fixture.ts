@@ -29,6 +29,8 @@ const ports = portFixture();
 const localSettingsOperations: Record<string, string> = {
   proxy_image_reuse: 'proxyImageReuseRead', set_proxy_image_reuse: 'proxyImageReuseWrite',
   proxy_websockets: 'proxyWebSocketsRead', set_proxy_websockets: 'proxyWebSocketsWrite',
+  agent_hub_websocket_idle_minutes: 'agentHubWebSocketIdleRead',
+  set_agent_hub_websocket_idle_minutes: 'agentHubWebSocketIdleWrite',
   agent_hub_home: 'guiHomeRead', change_agent_hub_home: 'guiHomeChange',
   codex_gui_image_settings: 'guiImageSettingsRead', codex_gui_set_image_account: 'guiImageAccountWrite',
   codex_gui_set_image_input_account: 'guiImageInputAccountWrite',
