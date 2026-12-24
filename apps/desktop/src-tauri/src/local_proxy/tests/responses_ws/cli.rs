@@ -32,6 +32,7 @@ fn installed_cli_uses_both_managed_providers_and_recovers_without_replaying() {
             Some(true)
         );
         run(home, "incremental", &upstream, incremental);
+        run(home, "steer", &upstream, |server| steer(server, home));
         run(home, "resume", &upstream, resume);
         run(home, "fallback", &upstream, fallback);
         run(
@@ -208,6 +209,44 @@ fn incremental(server: &Server) {
     reply(&mut socket, 5);
     delta(&mut socket, "resp_5");
     // Close after accepting the final request. Neither proxy nor CLI may replay this turn.
+}
+
+fn steer(server: &Server, home: &Path) {
+    let mut socket = accept(server, "sk-upstream");
+    assert_full(&read(&mut socket));
+    let mut stream = events(1, false).into_iter();
+    send(&mut socket, stream.next().unwrap());
+    send(
+        &mut socket,
+        json!({"type":"response.output_item.added","output_index":0,
+            "item":{"id":"msg_1","type":"message","role":"assistant","content":[]}}),
+    );
+    send(
+        &mut socket,
+        json!({"type":"response.output_text.delta","item_id":"msg_1",
+            "output_index":0,"content_index":0,"delta":"local-ok"}),
+    );
+    let ready = home.join("steered");
+    let start = Instant::now();
+    while !ready.exists() {
+        assert!(
+            start.elapsed() < TIMEOUT,
+            "missing turn/steer acknowledgement"
+        );
+        thread::sleep(Duration::from_millis(10));
+    }
+    for event in stream {
+        send(&mut socket, event);
+    }
+    let additions = delta(&mut socket, "resp_1");
+    let input = additions["input"].as_array().unwrap();
+    assert_eq!(input.len(), 2);
+    assert_eq!(input[0]["content"][0]["text"], "First addition");
+    assert_eq!(input[1]["content"][0]["text"], "Second addition");
+    reply(&mut socket, 2);
+    let follow = delta(&mut socket, "resp_2");
+    assert!(follow["input"].to_string().contains("Plain text follow-up"));
+    reply(&mut socket, 3);
 }
 
 fn fallback(server: &Server) {

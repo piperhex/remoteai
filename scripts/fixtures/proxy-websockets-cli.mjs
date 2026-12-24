@@ -14,6 +14,8 @@ const executable = process.env.CODEX_GUI_TEST_CLI;
 const blocked = "http://127.0.0.1:1";
 const catalog = guiContextCatalog(null);
 catalog.models[0].input_modalities = ["text", "image"];
+// Codex 0.180 sends response.interrupt for steering on Responses Lite models.
+if (scenario === "steer") catalog.models[0].use_responses_lite = true;
 const catalogPath = join(home, "fixture-models.json").replaceAll("\\", "/");
 await writeFile(catalogPath, JSON.stringify(catalog));
 const env = {
@@ -29,6 +31,18 @@ const start = () => connectAppServer({
 });
 let client = start();
 
+async function steerDuringReply(threadId, turnId) {
+  await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId);
+  for (const text of ["First addition", "Second addition"]) {
+    const result = await client.rpc("turn/steer", {
+      threadId, expectedTurnId: turnId, input: [{ type: "text", text }],
+    });
+    assert.equal(result.turnId, turnId);
+  }
+  // Let the upstream finish only once both messages have been accepted.
+  await writeFile(join(home, "steered"), "");
+}
+
 async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
   const input = [{ type: "text", text }];
   if (image) input.push({
@@ -36,6 +50,7 @@ async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
     url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   });
   const { turn } = await client.rpc("turn/start", { threadId, input });
+  if (scenario === "steer" && image) await steerDuringReply(threadId, turn.id);
   const { params } = await client.waitFor((event) =>
     event.method === "turn/completed" && event.params.turn.id === turn.id);
   assert.equal(params.turn.status, fails ? "failed" : "completed", params.turn.error?.message);

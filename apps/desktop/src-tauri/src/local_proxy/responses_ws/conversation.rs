@@ -27,7 +27,9 @@ impl Conversation {
         let object = body.as_object_mut().ok_or("invalid_request")?;
         match object.remove("type").as_ref().and_then(Value::as_str) {
             Some("response.create") => {}
-            Some("response.processed") => return Ok(None),
+            // The read loop finishes relaying each response before reading the next frame.
+            // A steering interrupt is already stale here. Replying would fail the next create.
+            Some("response.processed" | "response.interrupt") => return Ok(None),
             _ => return Err("unsupported_event"),
         }
         let prewarm = match object.remove("generate") {

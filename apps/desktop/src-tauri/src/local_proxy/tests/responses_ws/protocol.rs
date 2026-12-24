@@ -51,6 +51,49 @@ fn prewarm_is_free_and_expired_connection_rebuilds_the_entire_history() {
 }
 
 #[test]
+fn queued_steering_interrupts_do_not_reject_or_replay_the_next_create() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let local = configure(&fixture);
+    for url in [&fixture.base_url, &local] {
+        let mut client = connect(url, GUI_TOKEN).unwrap();
+        send(&mut client, create(None, question()));
+        let mut upstream = accept(&server, "sk-upstream");
+        assert_eq!(read(&mut upstream)["input"], question());
+        let mut reply = events(1, true);
+        let completed = reply.pop().unwrap();
+        for event in reply {
+            send(&mut upstream, event.clone());
+            assert_eq!(read(&mut client), event);
+        }
+        let interrupt = json!({
+            "type":"response.interrupt", "response_id":"resp_1", "mode":"discard_partial_items"
+        });
+        send(&mut client, interrupt.clone());
+        send(&mut upstream, completed.clone());
+        assert_eq!(read(&mut client), completed);
+        send(&mut client, interrupt);
+        let delta = json!([
+            {"type":"function_call_output","call_id":"call_1","output":"ok"},
+            {"role":"user","content":"first addition"},
+            {"role":"user","content":"second addition"}
+        ]);
+        send(&mut client, create(Some("resp_1"), delta.clone()));
+        let next = read(&mut upstream);
+        assert_eq!(next["type"], "response.create");
+        assert_eq!(next["previous_response_id"], "resp_1");
+        assert_eq!(next["input"], delta);
+        finish(&mut upstream, &mut client, 2);
+        send(&mut client, create(Some("resp_2"), follow_up()));
+        assert_eq!(read(&mut upstream)["previous_response_id"], "resp_2");
+        finish(&mut upstream, &mut client, 3);
+    }
+}
+
+#[test]
 fn already_streaming_responses_never_retry_or_switch_to_http() {
     if run_gui_runtime_test_in_subprocess() {
         return;
