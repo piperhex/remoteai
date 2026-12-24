@@ -37,6 +37,17 @@ fn steering_during_a_pong_probe_keeps_the_cli_connection_available() {
     finish(&mut fresh, &mut client, 3);
 }
 
+fn awaiting_first_event(url: &str, server: &Server) -> (Downstream, Upstream, Value) {
+    let (mut client, old) = open_stream(url, server);
+    drop(old);
+    assert_eq!(read(&mut client)["item"]["status"], "incomplete");
+    let mut next = disconnect::reconnect(server, &mut client);
+    let restored = read(&mut next);
+    assert!(restored.get("previous_response_id").is_none());
+    assert!(restored["input"].to_string().contains("old"));
+    (client, next, restored)
+}
+
 #[test]
 fn a_delayed_recovery_id_is_the_only_target_for_a_pending_interrupt() {
     if run_gui_runtime_test_in_subprocess() {
@@ -45,17 +56,7 @@ fn a_delayed_recovery_id_is_the_only_target_for_a_pending_interrupt() {
     let server = Server::http("127.0.0.1:0").unwrap();
     let fixture = GuiRuntimeFixture::new(&server);
     let local = configure(&fixture);
-    let (mut client, upstream) = open_stream(&local, &server);
-    drop(upstream);
-    assert_eq!(read(&mut client)["item"]["status"], "incomplete");
-    assert!(matches!(client.read().unwrap(), Message::Ping(_)));
-    client.flush().unwrap();
-    let mut next = accept(&server, "sk-upstream");
-    assert!(matches!(client.read().unwrap(), Message::Ping(_)));
-    client.flush().unwrap();
-    let restored = read(&mut next);
-    assert!(restored.get("previous_response_id").is_none());
-    assert!(restored["input"].to_string().contains("old"));
+    let (mut client, mut next, _) = awaiting_first_event(&local, &server);
     send(&mut client, interrupt("resp_1"));
     assert_quiet(&mut next);
     send(&mut next, events(2, false)[0].clone());
@@ -73,6 +74,64 @@ fn a_delayed_recovery_id_is_the_only_target_for_a_pending_interrupt() {
     assert_eq!(added["input"], follow_up());
     assert!(added.get("instructions").is_none());
     finish(&mut next, &mut client, 3);
+}
+
+#[test]
+fn steering_before_any_recovery_event_discards_the_silent_wire_without_replaying() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let local = configure(&fixture);
+    let (mut client, mut silent, resumed) = awaiting_first_event(&local, &server);
+    let start = Instant::now();
+    send(&mut client, interrupt("resp_1"));
+    send(&mut client, create(Some("resp_1"), follow_up()));
+    // No response.created ever arrives, so the old ID must not be sent here.
+    assert_eof(&mut silent.get_mut().tcp);
+    assert_eq!(read(&mut client), accepted("resp_1"));
+    let end = read(&mut client);
+    assert_eq!(end["type"], "response.incomplete");
+    assert_eq!(end["response"]["id"], "resp_1");
+    assert_eq!(
+        end["response"]["incomplete_details"]["reason"],
+        "interrupted"
+    );
+    assert!(start.elapsed() < Duration::from_secs(3));
+    let mut fresh = accept(&server, "sk-upstream");
+    let frame = read(&mut fresh);
+    assert!(frame.get("previous_response_id").is_none());
+    assert!(frame.get("instructions").is_none());
+    let (last, history) = frame["input"].as_array().unwrap().split_last().unwrap();
+    assert_eq!(history, resumed["input"].as_array().unwrap());
+    assert_eq!(last, &follow_up()[0]);
+    finish(&mut fresh, &mut client, 3);
+}
+
+#[test]
+fn a_lost_recovery_request_before_the_first_event_is_not_a_local_cancellation() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let local = configure(&fixture);
+    let (mut client, mut next, _) = awaiting_first_event(&local, &server);
+    send(&mut client, interrupt("resp_1"));
+    assert_quiet(&mut next);
+    // The upstream disappeared independently, before the proxy's own deadline.
+    drop(next);
+    assert_eq!(read(&mut client)["error"]["code"], "upstream_disconnected");
+    send(&mut client, create(Some("resp_1"), follow_up()));
+    assert_eq!(
+        read(&mut client)["error"]["code"],
+        "previous_response_not_found"
+    );
+    assert!(server
+        .recv_timeout(Duration::from_millis(200))
+        .unwrap()
+        .is_none());
 }
 
 #[test]

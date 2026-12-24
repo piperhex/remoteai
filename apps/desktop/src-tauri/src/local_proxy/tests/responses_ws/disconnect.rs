@@ -88,7 +88,7 @@ fn confirm(client: &mut Downstream) {
     client.flush().unwrap();
 }
 
-fn reconnect(server: &Server, client: &mut Downstream) -> Upstream {
+pub(super) fn reconnect(server: &Server, client: &mut Downstream) -> Upstream {
     confirm(client);
     let next = accept(server, "sk-upstream");
     confirm(client);

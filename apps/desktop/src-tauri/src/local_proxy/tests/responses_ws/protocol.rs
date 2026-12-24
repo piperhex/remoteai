@@ -219,10 +219,14 @@ fn upgrade_preserves_bytes_read_with_http_headers_and_flushes_close_reply() {
     let address = url.socket_addrs(|| None).unwrap()[0];
     let mut peer = TcpStream::connect(address).unwrap();
     peer.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    let mut packet = format!("GET {}/responses HTTP/1.1\r\nHost: {address}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\
-        Authorization: Bearer {GUI_TOKEN}\r\nSec-WebSocket-Version: 13\r\n\
-        Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",url.path().trim_end_matches('/'))
-        .into_bytes();
+    let path = url.path().trim_end_matches('/');
+    let mut packet = format!(
+        "GET {path}/responses HTTP/1.1\r\nHost: {address}\r\n\
+         Connection: Upgrade\r\nUpgrade: websocket\r\n\
+         Authorization: Bearer {GUI_TOKEN}\r\nSec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+    )
+    .into_bytes();
     let mut frame = Frame::ping(b"ahead".to_vec());
     frame.header_mut().mask = Some([1, 2, 3, 4]);
     frame.format(&mut packet).unwrap();

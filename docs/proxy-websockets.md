@@ -52,6 +52,10 @@ response ID later, the proxy rebuilds the input using the retained items and the
 - During backoff or a pending upgrade, steering cancels the planned continuation. The next
   create includes the new instructions and the progress already saved by the CLI.
 - During a resumed generation, the proxy translates the visible ID to the new upstream ID.
+  The two-second interrupt deadline includes waiting for that ID. If the new connection
+  stays silent, the proxy closes it and uses the last confirmed progress for the next create.
+  If the server disconnects independently before its first event, the request outcome is
+  uncertain and the proxy stops without replaying it.
 - If the upstream rejects the interrupt or fails to end the response within two seconds,
   the proxy retires that socket. It can finish the interruption locally when the stream is
   safe to discard. Uncertain tool activity blocks automatic continuation.

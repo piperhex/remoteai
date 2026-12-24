@@ -20,6 +20,16 @@ pub(super) enum SendFailure {
     Ambiguous,
 }
 
+/// Only the local control path can signal these stops. A peer disconnect or
+/// an ordinary request timeout after submission remains ambiguous.
+#[derive(Debug, thiserror::Error)]
+enum SteeringStop {
+    #[error("ws_upload_cancelled")]
+    Upload,
+    #[error("ws_interrupt_timeout")]
+    Timeout,
+}
+
 struct RequestFrame {
     message: Message,
     accepted: oneshot::Sender<()>,
@@ -85,8 +95,18 @@ impl Socket {
             .map_err(|_| SendFailure::Unsent)?;
         // An idle close may also win the select after enqueueing but before the first write.
         receipt.blocking_recv().map_err(|_| SendFailure::Unsent)?;
-        // Past this point an error cannot establish whether the server ran the request.
-        let first = next_event(&mut rx).map_err(|_| SendFailure::Ambiguous)?;
+        // A resumed generation can be interrupted using the original visible ID
+        // before the new wire returns even its first event. Never replay this create.
+        let first = next_event(&mut rx).map_err(|error| {
+            if error
+                .get_ref()
+                .is_some_and(|cause| cause.is::<SteeringStop>())
+            {
+                SendFailure::Cancelled
+            } else {
+                SendFailure::Ambiguous
+            }
+        })?;
         Ok(ResponseEvents {
             first: Some(first),
             rx,
@@ -121,7 +141,10 @@ async fn exchange(socket: &mut Wire, request: RequestFrame) -> bool {
     let upload = tokio::time::timeout(UPSTREAM_UPLOAD_IDLE_TIMEOUT, socket.send(request.message));
     let sent = tokio::select! {
         biased;
-        _ = response.control.stopped() => return false,
+        _ = response.control.closed.cancelled() => return false,
+        _ = response.control.steer.cancelled() => {
+            Err(io::Error::new(io::ErrorKind::ConnectionAborted, SteeringStop::Upload))
+        }
         result = upload => result.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "ws_upload_timeout"))
             .and_then(|sent| sent.map_err(socket_error)),
     };
@@ -170,7 +193,7 @@ async fn steer(
         return error;
     }
     tokio::time::sleep_until(deadline).await;
-    io::Error::new(io::ErrorKind::TimedOut, "ws_interrupt_timeout")
+    io::Error::new(io::ErrorKind::TimedOut, SteeringStop::Timeout)
 }
 
 async fn relay_events(

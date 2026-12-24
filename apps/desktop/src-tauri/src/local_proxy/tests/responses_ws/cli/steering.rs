@@ -9,7 +9,10 @@ pub(super) fn exercise(home: &Path, upstream: &Server, token: &str) {
         active(server, home, token, "resumed-steer")
     });
     run(home, "recover-steer", upstream, |server| {
-        backoff(server, token)
+        recovering(server, token, None)
+    });
+    run(home, "silent-steer", upstream, |server| {
+        recovering(server, token, Some(home))
     });
 }
 
@@ -49,16 +52,34 @@ fn marker(home: &Path, name: &str, timeout: Duration) -> Value {
     serde_json::from_slice(&fs::read(path).unwrap()).unwrap()
 }
 
-fn backoff(server: &Server, token: &str) {
+fn recovering(server: &Server, token: &str, silent: Option<&Path>) {
     let mut socket = accept(server, token);
     let initial = read(&mut socket);
     assert_full(&initial);
     begin_text(&mut socket, "keep-before-steer");
     drop(socket);
+    if let Some(home) = silent {
+        let mut pending = accept(server, token);
+        let continuation = read(&mut pending);
+        assert_full(&continuation);
+        assert_ne!(continuation["instructions"], initial["instructions"]);
+        assert!(continuation["input"]
+            .to_string()
+            .contains("keep-before-steer"));
+        let start = Instant::now();
+        fs::write(home.join("silent-steer-bound"), []).unwrap();
+        assert_eof(&mut pending.get_mut().tcp);
+        let elapsed = start.elapsed();
+        assert!(
+            elapsed < Duration::from_secs(3),
+            "steering took {elapsed:?}"
+        );
+        eprintln!("Silent resumed socket closed after {elapsed:?}");
+    }
     let mut next = accept(server, token);
     let request = read(&mut next);
     assert_full(&request);
-    // Steering during backoff must cancel the automatic continuation itself.
+    // The next request must contain both additions and no recovery instruction.
     let input = request["input"].as_array().unwrap();
     let count = initial["input"].as_array().unwrap().len();
     assert_eq!(&input[..count], initial["input"].as_array().unwrap());

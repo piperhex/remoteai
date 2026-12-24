@@ -17,7 +17,8 @@ const catalog = guiContextCatalog(null);
 catalog.models[0].input_modalities = ["text", "image"];
 // Codex 0.180 sends response.interrupt for steering on Responses Lite models.
 const hostSteer = scenario === "host-steer";
-const steering = hostSteer || ["steer", "recover-steer", "resumed-steer"].includes(scenario);
+const silentSteer = scenario === "silent-steer";
+const steering = hostSteer || silentSteer || ["steer", "recover-steer", "resumed-steer"].includes(scenario);
 const countTool = hostSteer || scenario === "steer";
 if (steering) catalog.models[0].use_responses_lite = !hostSteer;
 const catalogPath = join(home, "fixture-models.json").replaceAll("\\", "/");
@@ -44,7 +45,7 @@ async function steerDuringReply(threadId, turnId) {
   }
   await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId
     && (scenario !== "resumed-steer" || event.params.delta.includes("resumed-text")));
-  if (scenario === "recover-steer") {
+  if (scenario === "recover-steer" || silentSteer) {
     await client.waitFor(event => event.method === "item/completed" && event.params.turnId === turnId
       && event.params.item.text === "keep-before-steer");
   }
@@ -52,9 +53,12 @@ async function steerDuringReply(threadId, turnId) {
   if (hostSteer) {
     // Let the Rust host snapshot the active generation before either RPC is sent.
     await publish("pending", params);
-    const deadline = Date.now() + 2000;
-    while (!existsSync(join(home, "host-steer-bound"))) {
-      assert.ok(Date.now() < deadline, "Host did not bind the running response");
+  }
+  if (hostSteer || silentSteer) {
+    // A silent recovery must already have sent its create before these additions.
+    const deadline = Date.now() + (silentSteer ? 5000 : 2000);
+    while (!existsSync(join(home, scenario + "-bound"))) {
+      assert.ok(Date.now() < deadline, "Host did not reach the steering checkpoint");
       await delay(5);
     }
   }
@@ -63,8 +67,8 @@ async function steerDuringReply(threadId, turnId) {
     assert.equal(result.turnId, turnId);
     return result;
   }));
-  // The upstream still requires a matching wire interrupt before it may end the stream.
-  if (scenario !== "recover-steer") await publish("accepted", results);
+  // The streaming fixtures wait for both RPCs before ending the interrupted reply.
+  if (countTool || scenario === "resumed-steer") await publish("accepted", results);
 }
 
 async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
@@ -128,7 +132,7 @@ try {
       assert.deepEqual(messages, ["local-ok"]);
       assert.equal(items.filter(item => item.type === "dynamicToolCall").length, 1);
     }
-    if (scenario === "recover-steer" || scenario === "resumed-steer") {
+    if (scenario === "recover-steer" || scenario === "resumed-steer" || silentSteer) {
       assert.deepEqual(messages, ["keep-before-steer", "local-ok"]);
     }
   }
