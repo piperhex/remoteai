@@ -5,6 +5,24 @@ import { join } from "node:path";
 
 const TIMEOUT_MS = 30000;
 
+/** Keep loopback proxy tests independent of personal credentials and background Git fetches. */
+export function connectLoopbackAppServer({ executable, home, cwd, overrides = [] }) {
+  const blocked = "http://127.0.0.1:1";
+  return connectAppServer({
+    executable, home, cwd,
+    env: {
+      OPENAI_API_KEY: "", CODEX_API_KEY: "", OPENAI_BASE_URL: "",
+      HTTP_PROXY: blocked, HTTPS_PROXY: blocked, ALL_PROXY: blocked, NO_PROXY: "127.0.0.1",
+      GIT_ALLOW_PROTOCOL: "file",
+      USERPROFILE: home, HOME: home, APPDATA: home, LOCALAPPDATA: home,
+    },
+    overrides: [
+      'cli_auth_credentials_store="file"', "check_for_update_on_startup=false", "analytics.enabled=false",
+      "features.plugins=false", "features.apps=false", ...overrides,
+    ],
+  });
+}
+
 export function connectAppServer({ executable, home, cwd, overrides = [], env = {}, onDiagnostic }) {
   const quotePath = (path) => JSON.stringify(path.replaceAll("\\", "/"));
   const child = spawn(executable, ["app-server", ...overrides.flatMap((value) => ["-c", value]),
