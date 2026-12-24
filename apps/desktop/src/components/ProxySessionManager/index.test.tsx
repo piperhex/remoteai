@@ -162,7 +162,9 @@ function tableHeaders(scope: Element) {
 
 it("reads unmasked fields only for the inspected request, including repeated and upstream fields", async () => {
   const pending = { ...request, http: { ...request.http!, headerRevision: 1 } };
-  const completed = { ...pending, statusCode: 200, http: { ...pending.http, headerRevision: 4 } };
+  const completed: ProxySessionRequest = {
+    ...pending, statusCode: 200, http: { ...pending.http, headerRevision: 4, protocol: "HTTP" },
+  };
   const legacy = { ...request, id: 40, responseTimeMs: 10 };
   const headers: ProxySessionHeaders = {
     requestHeaders: [["Authorization", "Bearer fixture-client"], ["Cookie", "a=1; b=2"]],
@@ -194,6 +196,7 @@ it("reads unmasked fields only for the inspected request, including repeated and
   expect(read).toHaveBeenCalledTimes(2);
   const cookies = [...panel.querySelectorAll("dt")].filter(item => item.textContent === "Set-Cookie");
   expect(cookies.map(item => item.nextElementSibling?.textContent)).toEqual(["a=one", "b=two"]);
+  expect(panel.textContent).toContain("providers.proxy.sessionsRequestUpstreamProtocolHTTP");
   expect(panel.textContent).toContain("chunked");
   expect(panel.textContent).toContain("providers.proxy.sessionsHttpUpstreamResponseHeaders#2");
   expect(panel.textContent).toContain("<script>test</script>");
@@ -268,9 +271,9 @@ it("keeps the selected request live and restores the user's columns after closin
   expect(document.querySelector('[role="dialog"]')).toBeNull();
   expect(tableHeaders(container.querySelector(".ant-table")!)).toEqual(["sessionsConversation", "sessionsActivity"]);
   expect(tableHeaders(panel)).toEqual([
-    "sessionsRequestNumber", "sessionsRequestStartedAt", "sessionsRequestStatusCode", "sessionsRequestModel",
-    "sessionsRequestSpeed", "sessionsRequestReasoning", "sessionsRequestFirstResponseTime",
-    "sessionsRequestResponseTime", "sessionsRequestTokens",
+    "sessionsRequestNumber", "sessionsRequestStartedAt", "sessionsRequestStatusCode", "sessionsRequestProtocol",
+    "sessionsRequestModel", "sessionsRequestSpeed", "sessionsRequestReasoning", "sessionsRequestFirstResponseTime",
+    "sessionsRequestFirstTokenTime", "sessionsRequestResponseTime", "sessionsRequestTokens",
   ]);
   expect(panel.querySelector("tbody tr:first-child td:nth-child(3)")?.textContent).toContain("sessionsRequestPending");
   expect(panel.querySelector("tbody tr:last-child td:nth-child(3)")?.textContent).toBe("—");
@@ -287,7 +290,7 @@ it("keeps the selected request live and restores the user's columns after closin
   await act(async () => button("#41").click());
   expect(panel.querySelector("pre")?.textContent).toBe(legacy.response);
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
-  expect(tableHeaders(panel)).toHaveLength(9);
+  expect(tableHeaders(panel)).toHaveLength(11);
   expect(panel.textContent).toContain("429");
   await act(async () => { window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
   expect(container.querySelector("aside")).toBeNull();

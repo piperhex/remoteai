@@ -3,8 +3,10 @@ import { Alert, Button, Spin, Tabs } from "antd";
 import { X } from "lucide-react";
 import { RequestContent } from "./RequestContent";
 import { useRequestHeaders } from "./useRequestHeaders";
-import { formatResponseTime, RequestSpeed } from "./sessionCells";
-import { FirstResponseTime, RequestReasoning, RequestStatus, ResponseTime, type RequestProps } from "./requestValues";
+import { RequestSpeed } from "./sessionCells";
+import {
+  FirstResponseTime, FirstTokenTime, RequestReasoning, RequestStatus, ResponseTime, type RequestProps,
+} from "./requestValues";
 import styles from "./requests.module.less";
 
 type Field = [string, ReactNode];
@@ -57,6 +59,7 @@ function RequestHeaders({ sessionId, request, t }: RequestProps & { sessionId: s
   if (http) {
     general.push([t("providers.proxy.sessionsRequestPath"), <code>{http.path}</code>]);
     general.push([t("providers.proxy.sessionsRequestMethod"), http.method]);
+    general.push([t("providers.proxy.sessionsRequestUpstreamProtocol"), http.protocol ?? "—"]);
   }
   general.push([t("providers.proxy.sessionsRequestStatusCode"), <RequestStatus request={request} t={t} showReason />]);
   if (http?.clientAddress) general.push([t("providers.proxy.sessionsRequestClientAddress"), http.clientAddress]);
@@ -73,13 +76,12 @@ function RequestHeaders({ sessionId, request, t }: RequestProps & { sessionId: s
 }
 
 function Timing({ request, t }: RequestProps) {
-  const firstToken = request.firstTokenTimeMs;
   const number = (value?: number | null) => value?.toLocaleString() ?? "—";
   return <div className={styles.scroll}>
     <Section title={t("providers.proxy.sessionsRequestTiming")} fields={[
       [t("providers.proxy.sessionsRequestStartedAt"), new Date(request.startedAt * 1_000).toLocaleString()],
       [t("providers.proxy.sessionsRequestFirstResponseTime"), <FirstResponseTime request={request} t={t} />],
-      [t("providers.proxy.sessionsRequestFirstTokenTime"), firstToken == null ? "—" : formatResponseTime(firstToken)],
+      [t("providers.proxy.sessionsRequestFirstTokenTime"), <FirstTokenTime request={request} t={t} />],
       [t("providers.proxy.sessionsRequestResponseTime"), <ResponseTime request={request} t={t} />],
     ]} />
     <Section title={t("providers.proxy.sessionsRequestTokensTooltip")} fields={[

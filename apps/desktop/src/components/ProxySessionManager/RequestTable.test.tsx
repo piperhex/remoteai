@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import type { ProxySessionRequest } from "../../types";
 import { RequestTable } from "./RequestTable";
 
 const height = 29.375;
@@ -33,7 +34,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function render(rows = requests, selectedId?: number) {
+function render(rows: ProxySessionRequest[] = requests, selectedId?: number) {
   act(() => root.render(<RequestTable requests={rows} selectedId={selectedId} t={translate} onSelect={select} />));
 }
 
@@ -55,6 +56,35 @@ function scroll(viewport: HTMLElement, top: number) {
 }
 
 const button = (id: number) => container.querySelector<HTMLButtonElement>(`button[data-request-id="${id}"]`);
+
+it("keeps protocol and first token separate from the POST method and first response across polls", () => {
+  const http = { method: "POST", path: "/v1/responses", requestHeaders: [], responseHeaders: [] };
+  const row = { ...requests[0], http, firstResponseTimeMs: 292, responseTimeMs: 3249 };
+  const cell = (index: number) => container.querySelectorAll("tbody td")[index];
+  render([row]);
+  expect([cell(3).textContent, cell(8).textContent]).toEqual(["—", "—"]);
+  const upgraded = { ...row, http: { ...http, protocol: "WebSocket" as const } };
+  render([upgraded]);
+  expect(cell(3).textContent).toBe("WebSocket");
+  render([{ ...upgraded, firstTokenTimeMs: 3061 }]);
+  expect([cell(7).textContent, cell(8).textContent, cell(9).textContent]).toEqual(["292 ms", "3.06 s", "3.2 s"]);
+  expect(cell(8).querySelector("span")?.title).toBe("3061 ms");
+  render([{ ...row, firstTokenTimeMs: 3061, http: { ...http, protocol: "HTTP" } }]);
+  expect(cell(3).textContent).toBe("HTTP");
+});
+
+it("shows pending until output arrives and retains measured time after an interruption", () => {
+  const row = { id: 9, startedAt: 10, firstResponseTimeMs: 100 };
+  const firstToken = () => container.querySelector("tbody td:nth-child(9)")?.textContent;
+  render([row]);
+  expect(firstToken()).toBe("providers.proxy.sessionsRequestPending");
+  render([{ ...row, interrupted: true }]);
+  expect(firstToken()).toBe("—");
+  render([{ ...row, interrupted: true, firstTokenTimeMs: 817 }]);
+  expect(firstToken()).toBe("817 ms");
+  render([{ ...row, firstResponseTimeMs: 0, firstTokenTimeMs: 0 }]);
+  expect(firstToken()).toBe("0 ms");
+});
 
 it("limits the initial mount even before measurement and preserves a fractional offset on live inserts", () => {
   render();
@@ -91,5 +121,5 @@ it("navigates by request order across gaps and restores a selection after its bu
   expect(button(1400)).toBeNull();
   render(requests);
   expect(document.activeElement).toBe(button(1400));
-  expect(container.querySelectorAll("th")).toHaveLength(9);
+  expect(container.querySelectorAll("th")).toHaveLength(11);
 });

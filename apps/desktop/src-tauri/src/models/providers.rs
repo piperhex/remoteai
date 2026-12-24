@@ -172,12 +172,22 @@ pub(crate) struct ProxySessionSummary {
     pub(crate) reasoning_tokens: u64,
     pub(crate) cached_tokens: u64,
 }
+/// Transport used by the latest upstream attempt, including HTTP after a rejected upgrade.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) enum ProxyRequestProtocol {
+    #[serde(rename = "HTTP")]
+    Http,
+    WebSocket,
+}
+
 /// Bulk history and polling carry only non-credential metadata and a revision for on-demand reads.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ProxySessionHttpInfo {
     pub(crate) method: String,
     pub(crate) path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) protocol: Option<ProxyRequestProtocol>,
     pub(crate) client_address: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) header_revision: Option<u64>,

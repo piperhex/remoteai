@@ -1,6 +1,7 @@
 //! Reuse reqwest's certificate validation and the application's per-target HTTP/SOCKS routing.
 //! A handshake is only a GET. No model input is sent until every upgrade check has passed.
 use super::*;
+use crate::models::ProxyRequestProtocol;
 use crate::system_proxy::{resolve_target, ResolvedProxy};
 use reqwest::{header, header::HeaderMap, Method as HttpMethod, Url};
 use tungstenite::handshake::client::generate_key;
@@ -143,7 +144,7 @@ impl Route {
             .build()
             .map_err(|_| OpenFailure::Rejected)?;
         if let Some(tracker) = tracker.as_ref() {
-            tracker.upstream_request(&headers);
+            tracker.upstream_request(ProxyRequestProtocol::WebSocket, &headers);
         }
         let response = client
             .get(self.identity.url.clone())

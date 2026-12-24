@@ -246,6 +246,7 @@ fn switches_are_independent_reauthorize_live_connections_and_preserve_http() {
     let next = read(&mut socket);
     assert_eq!(next["input"], follow_up());
     assert_eq!(next["previous_response_id"], "resp_1");
+    assert_protocols(&["WebSocket", "WebSocket"]);
     finish(&mut socket, &mut client, 2);
     set(&fixture, Scope::Local, false);
     assert_eq!(connect(&local, GUI_TOKEN).unwrap_err(), 426);
@@ -257,7 +258,20 @@ fn switches_are_independent_reauthorize_live_connections_and_preserve_http() {
     for event in events(3, false) {
         assert_eq!(read(&mut client), event);
     }
+    assert_protocols(&["HTTP", "WebSocket", "WebSocket"]);
     verify_usage_and_revoke(&fixture, &mut client);
+}
+
+fn assert_protocols(expected: &[&str]) {
+    let requests = proxy_session_request_view("fixture-thread", ProxyHistoryView::Summary).unwrap();
+    let wire = serde_json::to_value(requests).unwrap();
+    let protocols = wire
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["http"]["protocol"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(protocols, expected);
 }
 
 fn verify_active_request(fixture: &GuiRuntimeFixture) {
@@ -268,6 +282,7 @@ fn verify_active_request(fixture: &GuiRuntimeFixture) {
         assert!(sessions
             .iter()
             .any(|s| s.id == "fixture-thread" && s.active_requests == 1));
+        assert_protocols(&["WebSocket"]);
         let settings = proxy_websockets(app.clone(), Scope::AgentHub);
         assert!(tauri::async_runtime::block_on(settings).unwrap());
         let idle = websocket_settings::agent_hub_websocket_idle_minutes(app.clone());
@@ -322,6 +337,7 @@ fn failed_upgrade_uses_sse_with_full_history_and_never_forwards_an_unknown_ancho
             assert_eq!(read(&mut client), event);
         }
     }
+    assert_protocols(&["HTTP", "HTTP", "HTTP", "HTTP"]);
 }
 
 #[test]

@@ -139,6 +139,11 @@ impl Transport {
         {
             // Refresh metadata for a possible reconnect, retaining any refused upgrade.
             self.route = Some(route);
+            if self.socket.is_some() {
+                if let Some(tracker) = session_http::Tracker::current() {
+                    tracker.reused_websocket();
+                }
+            }
             return;
         }
         self.route = Some(route);

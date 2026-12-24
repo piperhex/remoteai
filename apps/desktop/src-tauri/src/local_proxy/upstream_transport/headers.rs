@@ -1,6 +1,7 @@
 //! Observe each hop inside the streaming decompression layer. Observing after reqwest's built-in
 //! decoder would lose the original Content-Encoding and Content-Length on compressed responses.
 use crate::local_proxy::session_http::Tracker;
+use crate::models::ProxyRequestProtocol;
 use reqwest::{header, Body, RequestBuilder};
 use tauri::http;
 use tower::{service_fn, ServiceExt};
@@ -27,7 +28,7 @@ pub(super) async fn send(
         let mut request = reqwest::Request::try_from(request)?;
         if let Some(tracker) = tracker {
             set_http_defaults(&mut request);
-            tracker.upstream_request(request.headers());
+            tracker.upstream_request(ProxyRequestProtocol::Http, request.headers());
         }
         let response = client.execute(request).await?;
         if let Some(tracker) = tracker {

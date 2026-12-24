@@ -15,12 +15,18 @@ const session = {
 
 function request(id: number) {
   const pending = id === limit;
+  const protocol = id % 2 ? 'WebSocket' : 'HTTP';
+  const legacy = id === 1;
+  const firstTokenTimeMs = protocol === 'WebSocket' ? 3061 : 410;
   return {
-    id, startedAt: now - (limit - id + 4) * 3, statusCode: pending ? null : id % 17 ? 200 : 502,
-    responseTimeMs: pending ? null : 950, firstResponseTimeMs: pending ? null : 182,
+    // Keep the active row at three-digit elapsed seconds to exercise column sizing on every run.
+    id, startedAt: now - 120 - (limit - id) * 3, statusCode: pending ? null : id % 17 ? 200 : 502,
+    responseTimeMs: pending ? null : 3249, firstResponseTimeMs: pending ? null : 292,
+    firstTokenTimeMs: pending || legacy ? null : firstTokenTimeMs,
     serviceTier: id % 7 ? 'default' : 'priority', reasoningEffort: id % 3 ? 'high' : 'medium',
     totalTokens: 3012, model: id === 250 ? 'long-model-name-for-windowing-regression' : 'gpt-5.6-sol',
-    http: { method: 'POST', path: '/v1/responses', headerRevision: 1, requestHeaders: [], responseHeaders: [] },
+    http: { method: 'POST', protocol: legacy ? undefined : protocol, path: '/v1/responses',
+      headerRevision: 1, requestHeaders: [], responseHeaders: [] },
   };
 }
 
@@ -92,6 +98,7 @@ async function checkList(view: History, info: TestInfo) {
   await expect(button(1)).toHaveCount(0);
   await expect(button(500)).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   const top = await capture(info, 'top', view);
+  if (page.viewportSize()!.width >= 1440) expect(top.overflow).toBe(0);
   expect(Math.abs(top.scrollHeight - top.height * (limit + 1))).toBeLessThan(2);
   await viewport.hover();
   await page.mouse.wheel(0, Math.round(top.height * 246));
@@ -106,6 +113,17 @@ async function checkList(view: History, info: TestInfo) {
   expect(bottom.widths).toEqual(top.widths);
   expect(Math.abs(bottom.horizontal - bottom.overflow)).toBeLessThan(2);
   expect(bottom.scrollHeight).toBe(top.scrollHeight);
+  // A partially covered number can look like a different measurement, e.g. 292 ms becomes 92 ms.
+  const visibleTimes = await button(3).evaluate(element => {
+    const cells = [...element.closest('tr')!.cells];
+    const stickyEdge = cells[0].getBoundingClientRect().right;
+    return cells.slice(-4, -1).filter(cell => {
+      const range = document.createRange();
+      range.selectNodeContents(cell);
+      return range.getBoundingClientRect().left >= stickyEdge;
+    }).map(cell => cell.textContent);
+  });
+  expect(visibleTimes).toEqual(['292 ms', '3.06 s', '3.2 s']);
   expect(reads).toEqual([]);
 }
 
@@ -160,7 +178,7 @@ async function checkRefresh(view: History, info: TestInfo) {
   await expect(button(250)).toHaveAttribute('aria-current', 'true');
   setCount(3);
   await expect(table).toHaveAttribute('aria-rowcount', '4', { timeout: 8000 });
-  await expect(table.locator('th')).toHaveCount(9);
+  await expect(table.locator('th')).toHaveCount(11);
   await expect(button(3)).toBeInViewport();
   await expect(button(1)).toBeInViewport();
   await expect(view.panel.locator('footer')).toContainText('3 次请求');
@@ -199,6 +217,57 @@ test('hosted-web-resize preserves the selected request across font and viewport 
   await resizeHistory(view, info, 18);
   await expect(view.panel.getByText('demo-1', { exact: true })).toBeVisible();
 });
+
+async function checkColumnLanguages(page: Page, host: Host) {
+  const table = page.getByRole('table').filter({ has: page.getByRole('button', { name: '#3', exact: true }) });
+  await page.context().setOffline(true);
+  const labels = new Set<string>();
+  for (const language of ['en', 'ja', 'ru', 'zh']) {
+    await page.evaluate(({ host, language }) => {
+      const prefix = host === 'hosted-web' ? '' : 'fixture-';
+      window.dispatchEvent(new CustomEvent(prefix + 'codex-switch:language-changed', { detail: language }));
+    }, { host, language });
+    await expect(page.locator('html')).toHaveAttribute('lang', new RegExp('^' + language));
+    await expect(table).not.toContainText('providers.proxy.');
+    const protocol = table.locator('th').nth(3);
+    labels.add(await protocol.innerText());
+    expect(await protocol.getAttribute('title')).toBeTruthy();
+    await expect(table.getByText('WebSocket', { exact: true })).toBeVisible();
+  }
+  expect(labels.size).toBe(4);
+}
+
+for (const host of ['local', 'remote', 'hosted-web'] as const) {
+  test(host + ' compares protocol and first token time in the list and inspector', async ({ page }, info) => {
+    await page.setViewportSize({ width: 1760, height: 820 });
+    await preferences(page, 14, false);
+    const view = await history(page, host);
+    const { table, panel, button, reads } = view;
+    view.setCount(3);
+    await expect(table).toHaveAttribute('aria-rowcount', '4', { timeout: 8000 });
+    await expect(table.getByRole('columnheader', { name: '协议', exact: true })).toBeInViewport();
+    await expect(table.getByRole('columnheader', { name: '首个 Token 时间' })).toBeInViewport();
+    const row = (id: number) => button(id).locator('../..');
+    await expect(row(3)).toContainText('WebSocket');
+    await expect(row(3).locator('td').filter({ hasText: / (ms|s)$/ })).toHaveText(['292 ms', '3.06 s', '3.2 s']);
+    await expect(row(3).getByText('3.06 s')).toHaveAttribute('title', '3061 ms');
+    await expect(row(2)).toContainText('HTTP');
+    await expect(row(2)).toContainText('410 ms');
+    await expect(row(1).getByText('—', { exact: true })).toHaveCount(2);
+    expect(reads).toEqual([]);
+    await capture(info, 'columns', view);
+    await button(3).click();
+    await expect(panel.getByText('上游协议', { exact: true })).toBeVisible();
+    await expect(panel.getByText('WebSocket', { exact: true })).toBeVisible();
+    await capture(info, 'protocol', view);
+    await panel.getByRole('tab', { name: '耗时' }).click();
+    await expect(panel.getByText('3.06 s', { exact: true })).toBeVisible();
+    await capture(info, 'timing', view);
+    await page.keyboard.press('Escape');
+    await expect(table.locator('th')).toHaveCount(11);
+    await checkColumnLanguages(page, host);
+  });
+}
 
 const appearances = [
   { dark: false, size: 14 }, { dark: true, size: 18 },

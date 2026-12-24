@@ -58,6 +58,7 @@ pub(super) fn request_info(request: &ProxySessionRequest<'_>) -> ProxySessionHtt
     ProxySessionHttpInfo {
         method: request.method.as_str().to_owned(),
         path: super::request_path(request.path).to_owned(),
+        protocol: None,
         client_address: request.remote_address.clone(),
         header_revision: Some(1),
         request_headers: headers,

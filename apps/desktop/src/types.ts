@@ -376,6 +376,7 @@ export interface ProxySessionRequest {
     http?: ProxyHeaderFields & {
       method: string;
       path: string;
+      protocol?: "HTTP" | "WebSocket" | null;
       clientAddress?: string | null;
       headerRevision?: number;
     } | null;

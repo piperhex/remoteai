@@ -130,6 +130,35 @@ fn history_reopens_full_request_and_response_text_without_a_retention_setting() 
 }
 
 #[test]
+fn history_keeps_upstream_protocol_and_leaves_legacy_post_requests_unknown() {
+    let directory = HistoryTestDirectory::new();
+    let store = ProxyHistoryStore::open(&directory.0).unwrap();
+    let legacy = json!({
+        "method": "POST", "path": "/v1/responses", "requestHeaders": [], "responseHeaders": []
+    });
+    let mut first = history_test_request(1);
+    first.http = Some(serde_json::from_value(legacy).unwrap());
+    let mut next = history_test_request(2);
+    next.http = first.http.clone();
+    next.http.as_mut().unwrap().protocol = Some(crate::models::ProxyRequestProtocol::WebSocket);
+    for request in [first, next] {
+        store
+            .save_with(|| Ok(Some(history_test_snapshot(request))))
+            .unwrap();
+    }
+    drop(store);
+    let reopened = ProxyHistoryStore::open(&directory.0).unwrap();
+    let rows = reopened
+        .read_requests("history-session", false, ProxyHistoryView::Summary)
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&rows[0].http).unwrap()["protocol"],
+        "WebSocket"
+    );
+    assert_eq!(rows[1].http.as_ref().unwrap().protocol, None);
+}
+
+#[test]
 fn history_reopens_session_details_and_image_files_without_memory_cache() {
     let directory = HistoryTestDirectory::new();
     let source = "data:image/png;base64,iVBORw0KGgo=";
