@@ -19,6 +19,9 @@ Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instan
 the first press opens Split view. The Markdown and its live preview appear side by side on desktop
 and one above the other on phones. The mode menu still lets you select any of the three views.
 
+In **WYSIWYG**, press **Shift+Alt+↑** or **Shift+Alt+↓** to move the current block up or down.
+Inside a list, the shortcut moves the current item within its list. Click a heading to edit its ID.
+
 Drag the divider left or right on desktop, or up or down on a phone. Press **Esc** during a drag
 to cancel it. Double-click or double-tap the divider to return to equal panes. The app remembers
 each layout's proportions on this device without creating a new note revision.
