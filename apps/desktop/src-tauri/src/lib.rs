@@ -5,6 +5,7 @@ mod aggregate_api;
 mod aggregate_failover;
 mod aggregate_scheduler;
 mod aggregate_sync;
+mod android_display;
 mod antigravity_accounts;
 mod antigravity_provider;
 mod auth;
@@ -218,6 +219,7 @@ pub fn run() {
         .manage(storage_cleanup::State::default())
         .manage(local_proxy::history_cleanup::State::default())
         .manage(native_rtc::State::default())
+        .manage(remoteai_android_display::Manager::default())
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
         .manage(remote_command::agent_hub::Actions::default())
@@ -490,6 +492,8 @@ pub fn run() {
             local_proxy::gui_system_prompts::codex_gui_set_system_prompt_settings,
             gui_terminal::workspace::agent_hub_terminal,
             port_manager::list_port_owners,
+            android_display::android_display,
+            android_display::android_display_read,
             port_manager::end_port_process,
             gui_terminal::workspace::agent_hub_peer_terminal,
             gui_terminal::codex_gui_terminal_open,

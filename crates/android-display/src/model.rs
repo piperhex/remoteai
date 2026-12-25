@@ -1,0 +1,236 @@
+use serde::{Deserialize, Serialize};
+use std::sync::Arc;
+use thiserror::Error;
+use uuid::Uuid;
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Only stable, localized error identifiers are passed back through the IPC bridge.
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum Error {
+    #[error("client.androidDisplay.adbMissing")]
+    AdbMissing,
+    #[error("client.androidDisplay.adbFailed")]
+    Adb,
+    #[error("client.androidDisplay.connectFailed")]
+    Connect,
+    #[error("client.androidDisplay.pairFailed")]
+    Pair,
+    #[error("client.androidDisplay.invalid")]
+    Invalid,
+    #[error("client.androidDisplay.unavailable")]
+    Unavailable,
+    #[error("client.androidDisplay.catalogFailed")]
+    Catalog,
+    #[error("client.androidDisplay.unsupported")]
+    Unsupported,
+    #[error("client.androidDisplay.startFailed")]
+    Start,
+    #[error("client.androidDisplay.closed")]
+    Closed,
+    #[error("client.androidDisplay.disconnected")]
+    Disconnected,
+    #[error("client.androidDisplay.replaced")]
+    Replaced,
+    #[error("client.androidDisplay.busy")]
+    Busy,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Codec {
+    H264,
+    Vp8,
+}
+
+impl Codec {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::H264 => "h264",
+            Self::Vp8 => "vp8",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Config {
+    pub width: u16,
+    pub height: u16,
+    pub dpi: u16,
+    pub fps: u16,
+    /// Bits per second.
+    pub bitrate: u32,
+    pub fit: bool,
+    pub codec: Codec,
+}
+
+impl Config {
+    pub(crate) fn validate(&self) -> Result<()> {
+        let valid = (240..=4096).contains(&self.width)
+            && (240..=4096).contains(&self.height)
+            && u32::from(self.width) * u32::from(self.height) <= 4096 * 2160
+            && (96..=640).contains(&self.dpi)
+            && (1..=120).contains(&self.fps)
+            && (250_000..=40_000_000).contains(&self.bitrate);
+        valid.then_some(()).ok_or(Error::Invalid)
+    }
+}
+
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum DeviceStatus {
+    Online,
+    Unauthorized,
+    Offline,
+}
+
+#[derive(Serialize, Debug, Clone)]
+pub struct Device {
+    pub serial: String,
+    pub name: String,
+    pub wifi: bool,
+    pub status: DeviceStatus,
+}
+
+#[derive(Clone, Serialize, Deserialize, Debug)]
+pub struct App {
+    pub package: String,
+    pub name: String,
+    pub version: String,
+    pub icon: String,
+    pub audio: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Tab {
+    pub id: Uuid,
+    pub serial: String,
+    pub app: Arc<App>,
+    pub display_id: u32,
+    pub config: Config,
+    pub connected: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct State {
+    pub devices: Vec<Device>,
+    pub sessions: Vec<Tab>,
+    pub device_error: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct Page {
+    pub apps: Vec<Arc<App>>,
+    pub total: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Input {
+    Key {
+        code: u32,
+        down: bool,
+        meta: u32,
+    },
+    Text {
+        text: String,
+    },
+    Touch {
+        action: u8,
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+    },
+    Scroll {
+        x: u16,
+        y: u16,
+        width: u16,
+        height: u16,
+        dx: i16,
+        dy: i16,
+    },
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct Reader {
+    pub id: Uuid,
+    pub binding: Uuid,
+    pub sequence: u64,
+}
+
+/// A closed set of operations. No path, shell fragment, arbitrary key code or ADB service is accepted.
+#[derive(Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+pub enum Request {
+    State,
+    Apps {
+        serial: String,
+        offset: usize,
+        refresh: bool,
+    },
+    Connect {
+        address: String,
+    },
+    Pair {
+        address: String,
+        code: String,
+    },
+    Disconnect {
+        serial: String,
+    },
+    Open {
+        serial: String,
+        package: String,
+        config: Config,
+    },
+    Close {
+        id: Uuid,
+    },
+    Restart {
+        id: Uuid,
+        config: Config,
+    },
+    Resize {
+        id: Uuid,
+        width: u16,
+        height: u16,
+        fit: bool,
+    },
+    Attach {
+        id: Uuid,
+        audio: bool,
+    },
+    Detach {
+        id: Uuid,
+        binding: Uuid,
+    },
+    Reset {
+        id: Uuid,
+        binding: Uuid,
+    },
+    Input {
+        id: Uuid,
+        binding: Uuid,
+        sequence: u64,
+        events: Vec<Input>,
+    },
+    Read {
+        reader: Reader,
+    },
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Reply {
+    State(State),
+    Apps(Page),
+    Tab(Tab),
+    Viewer { binding: Uuid },
+    Media { data: String },
+    Done,
+}

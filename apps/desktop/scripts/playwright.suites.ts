@@ -1,6 +1,7 @@
 import type { PlaywrightTestConfig } from '@playwright/test';
 import activityGroupsSuite from './playwright.activity-groups.config';
 import agentDraftsSuite from './playwright.agent-drafts.config';
+import androidDisplaySuite from './playwright.android-display.config';
 import antigravitySuite from './playwright.antigravity.config';
 import boardsSuite from './playwright.boards.config';
 import browserAnnotationSuite from './playwright.browser-annotation.config';
@@ -95,6 +96,7 @@ export const specializedSuites: Record<string, PlaywrightTestConfig> = {
   'playwright.browser-page-menu.config.ts': browserPageMenuSuite,
   'playwright.activity-groups.config.ts': activityGroupsSuite,
   'playwright.agent-drafts.config.ts': agentDraftsSuite,
+  'playwright.android-display.config.ts': androidDisplaySuite,
   'playwright.antigravity.config.ts': antigravitySuite,
   'playwright.boards.config.ts': boardsSuite,
   'playwright.browser-annotation.config.ts': browserAnnotationSuite,

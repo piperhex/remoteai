@@ -1,0 +1,197 @@
+use super::*;
+use crate::control::Controls;
+use crate::wire::{Event, Video};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+#[test]
+fn server_is_the_pinned_release() {
+    let bytes = include_bytes!("../assets/scrcpy-server-v5.2");
+    assert_eq!(
+        format!("{:x}", Sha256::digest(bytes)),
+        "24c077cb675b72adfa759e9d46a561585201a999fba172e196de85c71aae7e56"
+    );
+}
+
+#[test]
+fn parses_only_transport_rows_and_lan_endpoints() {
+    assert!(adb::parse_device("List of devices attached").is_none());
+    let device = adb::parse_device("usb123 device model:Test_Phone transport_id:2").unwrap();
+    assert_eq!(device.name, "Test Phone");
+    assert!(!device.wifi);
+    assert!(adb::parse_device("192.168.1.1:5555 offline").unwrap().wifi);
+    assert_eq!(
+        adb::parse_device("abc unauthorized").unwrap().status,
+        DeviceStatus::Unauthorized
+    );
+    assert!(adb::address("192.168.10.4:5555").is_ok());
+    for invalid in [
+        "8.8.8.8:5555",
+        "127.0.0.1:5555",
+        "192.168.1.4:0",
+        "--help",
+        "localhost",
+    ] {
+        assert!(adb::address(invalid).is_err());
+    }
+    for invalid in ["", "app; echo", "-s", "+org.example", "a/b"] {
+        assert!(!assets::valid_package(invalid));
+    }
+}
+
+#[test]
+fn scrcpy_video_restarts_with_new_size_and_configuration() {
+    let mut video = Video::default();
+    let mut input = &[
+        128, 0, 0, 1, 0, 0, 3, 0, 0, 0, 4, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 8, 9, 32, 0, 0,
+        0, 0, 0, 0, 5, 0, 0, 0, 1, 7, 128, 0, 0, 0, 0, 0, 4, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+        255, 255, 255, 255,
+    ][..];
+    assert!(matches!(video.next(&mut input), Ok(Event::Size)));
+    assert_eq!((video.width, video.height), (768, 1024));
+    assert!(matches!(video.next(&mut input), Ok(Event::Config)));
+    assert!(matches!(
+        video.next(&mut input),
+        Ok(Event::Frame { key: true, pts: 5 })
+    ));
+    assert_eq!(&video.packet(true, 5)[17..], &[8, 9, 7]);
+    assert_eq!(&video.packet(false, 6)[17..], &[7]);
+    assert!(matches!(video.next(&mut input), Ok(Event::Size)));
+    assert!(video.config.is_empty());
+    assert!(video.next(&mut input).is_err());
+}
+
+#[test]
+fn retries_stale_inputs_and_global_keys_cannot_cross_bindings() {
+    let mut controls = Controls::default();
+    let first = Uuid::new_v4();
+    let second = Uuid::new_v4();
+    let mut output = Vec::new();
+    let press = [Input::Key {
+        code: 4,
+        down: true,
+        meta: 0,
+    }];
+    controls.bind(&mut output, Some(first)).unwrap();
+    controls.input(&mut output, first, (1, &press)).unwrap();
+    controls.input(&mut output, first, (1, &press)).unwrap();
+    assert_eq!(output.len(), 14);
+    controls.bind(&mut output, Some(second)).unwrap();
+    assert_eq!(output[15], 1);
+    assert_eq!(
+        controls.input(&mut output, first, (2, &press)),
+        Err(Error::Replaced)
+    );
+    for code in [3, 24, 25, 26, 187] {
+        let global = [Input::Key {
+            code,
+            down: true,
+            meta: 0,
+        }];
+        assert_eq!(
+            controls.input(&mut output, second, (1, &global)),
+            Err(Error::Invalid)
+        );
+    }
+    assert_eq!(output.len(), 28);
+}
+
+#[test]
+fn media_retries_are_idempotent_and_rebinding_drops_old_audio() {
+    let stream = stream::Stream::default();
+    let reader = Reader {
+        id: Uuid::new_v4(),
+        binding: Uuid::new_v4(),
+        sequence: 1,
+    };
+    stream.bind(Some(reader.binding));
+    assert!(stream.pcm(reader.binding, &[1, 2]));
+    let batch = stream.read(reader).unwrap();
+    assert_eq!(stream.read(reader).unwrap(), batch);
+    stream.bind(Some(Uuid::new_v4()));
+    assert!(!stream.pcm(reader.binding, &[1, 2]));
+    assert_eq!(stream.read(reader), Err(Error::Replaced));
+    stream.end();
+    assert_eq!(stream.read(reader), Err(Error::Disconnected));
+}
+
+#[test]
+fn invalid_batches_are_atomic_and_rebinding_releases_a_held_touch() {
+    let mut control = Controls::default();
+    let id = Uuid::new_v4();
+    let mut data = Vec::new();
+    control.bind(&mut data, Some(id)).unwrap();
+    let touch = |x| Input::Touch {
+        action: 0,
+        x,
+        y: 20,
+        width: 720,
+        height: 1280,
+    };
+    assert_eq!(
+        control.input(&mut data, id, (1, &[touch(0), touch(720)])),
+        Err(Error::Invalid)
+    );
+    assert!(data.is_empty());
+    control.input(&mut data, id, (1, &[touch(400)])).unwrap();
+    assert_eq!(&data[..2], &[2, 0]);
+    assert_eq!(data.len(), 32);
+    control.bind(&mut data, None).unwrap();
+    assert_eq!(&data[32..34], &[2, 1]);
+    assert_eq!(&data[34..54], &data[2..22]);
+    assert_eq!(&data[54..56], &[0, 0]);
+}
+
+#[test]
+fn invalid_configuration_and_extra_commands_never_reach_adb() {
+    let config = Config {
+        width: 720,
+        height: 1280,
+        dpi: 300,
+        fps: 60,
+        bitrate: 6_000_000,
+        fit: false,
+        codec: Codec::H264,
+    };
+    for value in [
+        Config { width: 0, ..config },
+        Config {
+            width: 4096,
+            height: 4096,
+            ..config
+        },
+        Config { dpi: 900, ..config },
+        Config { fps: 0, ..config },
+        Config {
+            bitrate: u32::MAX,
+            ..config
+        },
+    ] {
+        assert_eq!(value.validate(), Err(Error::Invalid));
+    }
+    assert!(serde_json::from_str::<Request>(r#"{"action":"shell","command":"id"}"#).is_err());
+    assert!(serde_json::from_str::<Request>(
+        r#"{"action":"connect","address":"10.0.0.2:1","path":"a"}"#
+    )
+    .is_err());
+    let host = Manager::default();
+    host.shutdown();
+    assert!(matches!(host.request(Request::State), Err(Error::Closed)));
+}
+
+#[test]
+fn codec_mismatch_missing_size_and_truncated_config_fail_closed() {
+    assert_eq!(wire::handshake(&mut &b"\0vp8"[..], Codec::Vp8), Ok(()));
+    assert_eq!(
+        wire::handshake(&mut &b"h264"[..], Codec::Vp8),
+        Err(Error::Start)
+    );
+    let mut video = Video::default();
+    let mut frame = &[32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 5][..];
+    assert!(matches!(video.next(&mut frame), Err(Error::Disconnected)));
+    let mut input = &[
+        128, 0, 0, 0, 0, 0, 2, 208, 0, 0, 5, 0, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 3, 1,
+    ][..];
+    assert!(matches!(video.next(&mut input), Ok(Event::Size)));
+    assert!(matches!(video.next(&mut input), Err(Error::Disconnected)));
+}

@@ -28,7 +28,7 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   access.admit('helper', 'invitation');
   const base: RpcRequest = { kind: 'request', id: 'rpc', method: 'request', body: {} };
   for (const operation of ['list', 'read', 'send', 'guiTerminalOpen', 'downloadOpen', 'fileBulk', 'guiAccountsRead',
-    'guiPortList', 'guiPortProcessEnd']) {
+    'guiPortList', 'guiPortProcessEnd', 'guiAndroidDisplayV1']) {
     expect(access.denied('helper', { ...base, body: { operation } })?.error).toBeTruthy();
   }
   expect(access.denied('helper', { ...base, method: 'connect' })?.error).toBeTruthy();

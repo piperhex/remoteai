@@ -1,0 +1,197 @@
+//! Allowlisted scrcpy 5.2 input. No global clipboard, power, volume, launcher or task-switcher commands.
+use crate::model::{Error, Input, Result};
+use std::collections::BTreeSet;
+use std::io::Write;
+use std::net::TcpStream;
+use uuid::Uuid;
+
+pub(crate) const RESET_VIDEO: u8 = 17;
+const START_APP: u8 = 16;
+const RESIZE_DISPLAY: u8 = 21;
+
+pub(crate) fn send(writer: &mut impl Write, data: &[u8]) -> Result<()> {
+    writer.write_all(data).map_err(|_| Error::Disconnected)
+}
+
+pub(crate) fn launch(socket: &mut TcpStream, package: &str) -> Result<()> {
+    let mut command = vec![
+        START_APP,
+        u8::try_from(package.len()).map_err(|_| Error::Invalid)?,
+    ];
+    command.extend_from_slice(package.as_bytes());
+    send(socket, &command)
+}
+
+pub(crate) fn resize(socket: &mut TcpStream, width: u16, height: u16) -> Result<()> {
+    let mut command = vec![RESIZE_DISPLAY];
+    command.extend_from_slice(&width.to_be_bytes());
+    command.extend_from_slice(&height.to_be_bytes());
+    send(socket, &command)
+}
+
+#[derive(Clone, Copy)]
+struct Point {
+    x: u16,
+    y: u16,
+    width: u16,
+    height: u16,
+}
+
+impl Point {
+    fn write(self, bytes: &mut Vec<u8>) -> Result<()> {
+        if self.x >= self.width || self.y >= self.height || self.width > 8192 || self.height > 8192
+        {
+            return Err(Error::Invalid);
+        }
+        bytes.extend_from_slice(&u32::from(self.x).to_be_bytes());
+        bytes.extend_from_slice(&u32::from(self.y).to_be_bytes());
+        bytes.extend_from_slice(&self.width.to_be_bytes());
+        bytes.extend_from_slice(&self.height.to_be_bytes());
+        Ok(())
+    }
+
+    fn touch(self, action: u8, bytes: &mut Vec<u8>) -> Result<()> {
+        if action > 2 {
+            return Err(Error::Invalid);
+        }
+        bytes.extend_from_slice(&[2, action]);
+        bytes.extend_from_slice(&0_u64.to_be_bytes()); // Single finger, not a global mouse.
+        self.write(bytes)?;
+        let pressure = if action == 1 { 0 } else { u16::MAX };
+        bytes.extend_from_slice(&pressure.to_be_bytes());
+        bytes.extend_from_slice(&[0; 8]);
+        Ok(())
+    }
+}
+
+fn key(bytes: &mut Vec<u8>, code: u32, down: bool, meta: u32) -> Result<()> {
+    if !matches!(code, 4 | 7..=16 | 19..=23 | 29..=56 | 61 | 62 | 66..=77 | 81 | 92 | 93 | 111 | 112 | 122..=124)
+        || meta & !0x1003 != 0
+    {
+        return Err(Error::Invalid);
+    }
+    bytes.extend_from_slice(&[0, u8::from(!down)]);
+    bytes.extend_from_slice(&code.to_be_bytes());
+    bytes.extend_from_slice(&[0; 4]);
+    bytes.extend_from_slice(&meta.to_be_bytes());
+    Ok(())
+}
+
+#[derive(Default, Clone)]
+struct Held {
+    keys: BTreeSet<u32>,
+    touch: Option<Point>,
+}
+
+impl Held {
+    fn encode(&mut self, event: &Input, bytes: &mut Vec<u8>) -> Result<()> {
+        match *event {
+            Input::Key { code, down, meta } => {
+                key(bytes, code, down, meta)?;
+                if down {
+                    self.keys.insert(code);
+                } else {
+                    self.keys.remove(&code);
+                }
+            }
+            Input::Text { ref text } => {
+                if text.is_empty() || text.len() > 300 {
+                    return Err(Error::Invalid);
+                }
+                bytes.push(1);
+                bytes.extend_from_slice(&(text.len() as u32).to_be_bytes());
+                bytes.extend_from_slice(text.as_bytes());
+            }
+            Input::Touch {
+                action,
+                x,
+                y,
+                width,
+                height,
+            } => {
+                let point = Point {
+                    x,
+                    y,
+                    width,
+                    height,
+                };
+                point.touch(action, bytes)?;
+                self.touch = (action != 1).then_some(point);
+            }
+            Input::Scroll {
+                x,
+                y,
+                width,
+                height,
+                dx,
+                dy,
+            } => {
+                bytes.push(3);
+                Point {
+                    x,
+                    y,
+                    width,
+                    height,
+                }
+                .write(bytes)?;
+                bytes.extend_from_slice(&dx.to_be_bytes());
+                bytes.extend_from_slice(&dy.to_be_bytes());
+                bytes.extend_from_slice(&[0; 4]);
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Controls {
+    pub(crate) binding: Option<Uuid>,
+    sequence: u64,
+    held: Held,
+}
+
+impl Controls {
+    pub(crate) fn bind(&mut self, writer: &mut impl Write, binding: Option<Uuid>) -> Result<()> {
+        let mut bytes = Vec::new();
+        for code in &self.held.keys {
+            key(&mut bytes, *code, false, 0)?;
+        }
+        if let Some(point) = self.held.touch {
+            point.touch(1, &mut bytes)?;
+        }
+        send(writer, &bytes)?;
+        *self = Self {
+            binding,
+            ..Self::default()
+        };
+        Ok(())
+    }
+
+    pub(crate) fn input(
+        &mut self,
+        writer: &mut impl Write,
+        binding: Uuid,
+        batch: (u64, &[Input]),
+    ) -> Result<()> {
+        let (sequence, events) = batch;
+        if self.binding != Some(binding) {
+            return Err(Error::Replaced);
+        }
+        if sequence <= self.sequence {
+            return Ok(()); // A transport retry must not inject the same tap again.
+        }
+        if events.is_empty() || events.len() > 64 || self.sequence.checked_add(1) != Some(sequence)
+        {
+            return Err(Error::Invalid);
+        }
+        let mut bytes = Vec::new();
+        let mut next = self.held.clone();
+        for event in events {
+            next.encode(event, &mut bytes)?;
+        }
+        send(writer, &bytes)?;
+        self.sequence = sequence;
+        self.held = next;
+        Ok(())
+    }
+}

@@ -1,0 +1,22 @@
+[package]
+name = "remoteai-android-display"
+version = "0.1.0"
+license = "Apache-2.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+parking_lot = "0.12"
+serde = { version = "1", features = ["derive", "rc"] }
+serde_json = "1"
+tempfile = "3"
+thiserror = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+
+[dev-dependencies]
+sha2 = "0.10"
+
+[[example]]
+name = "test-host"
+path = "scripts/test-host.rs"

@@ -64,6 +64,19 @@ type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: strin
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (parameters.has('androidDisplay')) {
+    if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
+    if (command === 'android_display') return window.androidHost(args.request);
+    if (command === 'android_display_read') {
+      const reader: unknown = Reflect.get(args, 'reader');
+      const { data } = await window.androidHost({ action: 'read', reader }) as { data: string };
+      return Uint8Array.from(atob(data), c => c.charCodeAt(0)).buffer;
+    }
+    if (command === 'codex_gui_image_action') {
+      window.androidCapture = Reflect.get(args.request, 'source');
+      return { completed: true };
+    }
+  }
   if (command === 'agent_hub_local_agents') {
     if (typeof args.enabled === 'boolean') localStorage.setItem('test-local-agents', String(args.enabled));
     return localStorage.getItem('test-local-agents') === 'true';
@@ -161,7 +174,7 @@ async function invoke(command: string, args: NativeArgs) {
   throw new Error(`Unexpected native command: ${command}`);
 }
 
-Object.assign(window, { __TAURI_INTERNALS__: { invoke,
+Object.assign(window, { ...(parameters.has('androidDisplay') && { isTauri: true }), __TAURI_INTERNALS__: { invoke,
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
   transformCallback: (callback: (value: unknown) => void) => { callbacks.set(++callbackId, callback); return callbackId; },
   unregisterCallback: (id: number) => { callbacks.delete(id); } },

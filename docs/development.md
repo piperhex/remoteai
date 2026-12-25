@@ -16,6 +16,9 @@ Web is independently installed with `npm ci --prefix apps/web`, and its standalo
 initialize Web for Web development and cross-application tests, including desktop `test:typecheck`.
 See [the Web repository guide](web-submodule.md).
 
+See [Android secondary display](android-display.md) for device setup, session ownership,
+scrcpy server provenance and the optional hardware tests for the in-dashboard workspace.
+
 For installed Linux packages, headless servers, systemd, and proxy setup, see
 [Linux installation and usage (Chinese)](linux.md). The dependencies below are for building from source.
 

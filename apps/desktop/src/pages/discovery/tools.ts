@@ -1,5 +1,5 @@
 import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Network,
-  NotebookPen, Presentation, ShieldCheck } from 'lucide-react';
+  MonitorSmartphone, NotebookPen, Presentation, ShieldCheck } from 'lucide-react';
 import { RemoteDesktopMenuIcon } from '../../../../../shared/navigation/RemoteDesktopMenuIcon';
 import { SshIcon } from '../../../../../shared/terminal/SshIcon';
 import { displayText } from '../../../../../shared/localization/messages';
@@ -7,6 +7,7 @@ import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
 import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIcon';
 import type { Translate } from '../../i18n';
 import remoteDesktop from './art/remoteDesktop.webp';
+import androidDisplay from './art/android-display.svg';
 import portMappings from './art/portMappings.webp';
 import ports from './art/ports.webp';
 import ssh from './art/ssh.webp';
@@ -24,6 +25,8 @@ import boards from './art/boards.svg';
 const tools = [
   { page: 'remoteDesktop', icon: RemoteDesktopMenuIcon, image: remoteDesktop, backend: true,
     label: () => displayText('client.remoteDesktop.remoteDesktop') },
+  { page: 'android-display', icon: MonitorSmartphone, image: androidDisplay, backend: true,
+    label: () => displayText('client.androidDisplay.title') },
   { page: 'portMappings', icon: Cable, image: portMappings, backend: true,
     label: () => displayText('client.portForwarding.portMapping') },
   { page: 'ports', icon: EthernetPort, image: ports, backend: true,

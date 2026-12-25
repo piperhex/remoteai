@@ -17,7 +17,7 @@ import { RemoteGuiWorkspaces } from "./remote/RemoteGuiWorkspaces";
 import type { ThreadNavigation } from "./useNotificationNavigation";
 import { accountScopeOf } from '../../taskPet/targets';
 import type { ReportSshHost } from '../../../../../shared/terminal/workspace/useSshHosts';
-import type { ReportPortHost } from '../discovery/DesktopPorts';
+import type { ReportToolHost } from '../discovery/ToolHost';
 
 function localChatIsTextOnly() {
   const { models, settings } = getGuiController().getSnapshot();
@@ -35,7 +35,7 @@ export function GuiWorkspace(props: {
   acceptBrowserAnnotation?: boolean;
   computers: ReturnType<typeof useGuiComputers>;
   onSshHost?: ReportSshHost;
-  onPortHost?: ReportPortHost;
+  onToolHost?: ReportToolHost;
   sshDeviceId?: string;
   active: boolean; accounts: Account[]; providers: Provider[]; privacyMode: boolean;
   loading: boolean; windowControls?: ReactNode;
@@ -92,7 +92,7 @@ export function GuiWorkspace(props: {
         active={props.active} current={remote} identity={computers.identity} computers={computers}
         taskRequest={target?.deviceId && target.accountScope === accountScopeOf(computers.identity) ? target : undefined}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}
-        onPortHost={props.onPortHost}
+        onToolHost={props.onToolHost}
         privacyMode={props.privacyMode} focusMode={focusMode} windowControls={props.windowControls} />
     }
   </ChatConnections.Provider>;

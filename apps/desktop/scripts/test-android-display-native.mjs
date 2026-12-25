@@ -1,0 +1,208 @@
+// Windows production bundle and WebView2 smoke test. The only native host is the configured main window.
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdir, rm, rmdir } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { chromium, expect as baseExpect } from '@playwright/test';
+import { preview } from 'vite';
+import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
+
+const expect = baseExpect.configure({ timeout: 25_000 });
+const serial = process.env.REMOTEAI_ANDROID_SERIAL;
+const apps = [process.env.REMOTEAI_ANDROID_FIRST, process.env.REMOTEAI_ANDROID_SECOND];
+const emulator = /^emulator-\d+$/.test(serial ?? '');
+if (process.platform !== 'win32' || !process.argv[2] || !serial || !apps.every(app => /^[\w.]+$/.test(app ?? ''))) {
+  throw Error('Pass the Windows codex_switch_lib_tests executable and select the test phone and both test apps.');
+}
+const desktop = fileURLToPath(new URL('../', import.meta.url));
+const output = resolve(desktop, '../../.artifacts/android-display/webview2', emulator ? 'emulator' : '.');
+const id = randomUUID();
+const profile = join(output, id);
+await mkdir(output, { recursive: true });
+
+async function availablePort() {
+  const socket = createServer().listen(0, '127.0.0.1');
+  await once(socket, 'listening');
+  const { port } = socket.address();
+  socket.close();
+  await once(socket, 'close');
+  return port;
+}
+
+function state(page) {
+  return page.evaluate(() => window.__TAURI_INTERNALS__.invoke('android_display', { request: { action: 'state' } }));
+}
+
+async function languages(page) {
+  // Exercise the same native event as the settings page. The fixture has no account or translation server.
+  const headings = new Set();
+  for (const payload of ['en', 'ja', 'ru', 'zh']) {
+    await page.evaluate(payload => window.__TAURI_INTERNALS__.invoke('plugin:event|emit',
+      { event: 'codex-switch:language-changed', payload }), payload);
+    await expect.poll(() => page.evaluate(() => document.documentElement.lang.split('-')[0])).toBe(payload);
+    const title = page.locator('section[aria-label] > aside h1');
+    await expect(title).toBeVisible();
+    await expect(title).not.toContainText('client.');
+    headings.add(await title.textContent());
+    await expect(page.locator('canvas[data-ready=true]')).toBeVisible();
+    if (payload !== 'zh') await capture(page, payload);
+  }
+  expect(headings.size).toBe(4);
+}
+
+async function capture(page, name) {
+  // The isolated test host omits the file-open and deep-link queues. Let their startup notices expire.
+  await expect(page.locator('.toast, .ant-message-notice')).toHaveCount(0);
+  const list = page.locator('section[aria-label] > aside [role=list]');
+  await expect.poll(() => list.evaluate(el => {
+    const width = getComputedStyle(el, '::-webkit-scrollbar').width;
+    const buttons = getComputedStyle(el, '::-webkit-scrollbar-button').display;
+    const color = getComputedStyle(el).scrollbarColor;
+    const track = el.offsetWidth - el.clientWidth;
+    return { width, buttons, color, track, overflow: el.scrollHeight > el.clientHeight };
+  })).toEqual({ width: '8px', buttons: 'none', color: 'auto', track: 8, overflow: true });
+  await page.screenshot({ path: join(output, name + '.png'), animations: 'disabled', caret: 'initial' });
+}
+
+async function launchApps(panel, page) {
+  const tabs = panel.getByRole('tab');
+  const canvas = panel.locator('canvas[data-ready=true]');
+  const search = panel.getByRole('textbox', { name: '搜索应用' });
+  for (const [index, app] of apps.entries()) {
+    await search.fill(app);
+    await expect.poll(() => panel.getByRole('list').evaluate(el => el.offsetWidth - el.clientWidth)).toBe(0);
+    await panel.locator('[data-package="' + app + '"]').getByRole('button').first().click();
+    await search.clear();
+    await expect(tabs).toHaveCount(index + 1);
+    await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+    await expect(canvas).toBeVisible();
+    await expect.poll(() => canvas.evaluate(node => {
+      const context = node.getContext('2d');
+      const colors = new Set();
+      for (let y = 1; y < 20; y++) for (let x = 1; x < 20; x++) {
+        colors.add(context.getImageData(x * node.width / 20, y * node.height / 20, 1, 1).data[0]);
+      }
+      return colors.size;
+    })).toBeGreaterThan(3);
+    if (!index && app === 'com.google.android.calculator') {
+      await canvas.press('7');
+      await canvas.press('3');
+    }
+    // The emulator can decode the Android launch animation well before the app has finished starting.
+    await page.waitForTimeout(emulator ? 2_500 : 600);
+    await capture(page, index ? 'two' : 'portrait');
+  }
+}
+
+async function verify(page) {
+  // Verify the actual IPC endpoint before the app loads and automatically queries a phone's catalog.
+  const initial = await state(page);
+  const online = initial.devices.filter(d => d.status === 'online').map(d => d.serial);
+  if (emulator) expect(online).toContain(serial);
+  else expect(online).toEqual([serial]);
+  expect(initial.sessions).toEqual([]);
+  await page.evaluate(serial => {
+    localStorage.setItem('codex-switch:language', 'zh');
+    localStorage.setItem('codex-switch:theme-mode', 'light');
+    // Select the local test target before the first poll, even when a physical phone is also attached.
+    localStorage.setItem('remoteai.android-display.[null,null,null]/device', serial);
+  }, serial);
+  await page.goto(new URL('/', page.url()).href, { waitUntil: 'domcontentloaded' });
+  const button = name => page.getByRole('button', { name, exact: true });
+  const entry = button('Android 副屏');
+  await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
+  await entry.click();
+  const panel = page.getByRole('region', { name: 'Android 副屏', exact: true });
+  const tabs = panel.getByRole('tab');
+  const canvas = panel.locator('canvas[data-ready=true]');
+  await expect(button('选择 Android 设备')).toHaveAttribute('title', serial);
+  await launchApps(panel, page);
+  const running = (await state(page)).sessions;
+  expect(new Set(running.map(tab => tab.displayId)).size).toBe(2);
+  expect(running.every(tab => tab.serial === serial && tab.connected)).toBe(true);
+  await tabs.first().click();
+  await expect(canvas).toBeVisible();
+  await button('切换横竖屏').click();
+  await expect.poll(() => canvas.evaluate(node => node.width > node.height)).toBe(true);
+  await button('返回发现').click();
+  await expect(panel).toHaveCount(0);
+  await entry.click();
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(canvas).toBeVisible();
+  await expect.poll(() => canvas.evaluate(node => node.width > node.height)).toBe(true);
+  const resumed = (await state(page)).sessions;
+  expect(resumed.map(tab => tab.id)).toEqual(running.map(tab => tab.id));
+  expect(page.context().pages()).toHaveLength(1);
+  await capture(page, 'resumed');
+  await languages(page);
+  await page.evaluate(() => {
+    localStorage.setItem('codex-switch:theme-mode', 'dark');
+    localStorage.setItem('codex-switch:global-font-size', '18');
+  });
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
+  await entry.click();
+  await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
+  await expect(canvas).toBeVisible();
+  expect((await state(page)).sessions.map(tab => tab.id)).toEqual(running.map(tab => tab.id));
+  await capture(page, 'reload');
+  console.log('WebView2 resumed both native sessions. Display IDs:', running.map(tab => tab.displayId));
+}
+
+const port = await availablePort();
+const server = await preview({ configFile: false, root: desktop, build: { outDir: join(desktop, 'dist') },
+  preview: { host: '127.0.0.1', port, strictPort: true },
+  plugins: [{ name: 'display-startup', configurePreviewServer(vite) {
+    vite.middlewares.use('/display-test.html', (_req, res) => {
+      res.setHeader('Content-Type', 'text/html');
+      res.end('<!doctype html><title>Remote AI</title>');
+    });
+  } }],
+});
+const debug = await availablePort();
+const origin = 'http://127.0.0.1:' + debug;
+const child = spawn(resolve(process.argv[2]), ['--ignored', '--nocapture', '--exact',
+  'android_display::tests::windows_dashboard'], { windowsHide: true, stdio: ['pipe', 'inherit', 'inherit'],
+  env: { ...process.env, REMOTEAI_ANDROID_TEST_PORT: String(port), REMOTEAI_ANDROID_TEST_ID: id,
+    WEBVIEW2_USER_DATA_FOLDER: profile,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments(['--remote-debugging-port=' + debug]).join(' ') } });
+const exited = once(child, 'exit');
+let browser, page;
+try {
+  await expect.poll(async () => {
+    try { return (await fetch(origin + '/json/version')).ok; } catch { return false; }
+  }).toBe(true);
+  browser = await chromium.connectOverCDP(origin);
+  await expect.poll(() => {
+    page = browser.contexts()[0].pages().find(p => p.url().endsWith('/display-test.html'));
+    return Boolean(page);
+  }).toBe(true);
+  page.setDefaultTimeout(25_000);
+  page.on('pageerror', error => console.error(error.message));
+  await verify(page);
+} catch (error) {
+  if (page && !page.isClosed()) await page.screenshot({ path: join(output, 'failure.png') });
+  throw error;
+} finally {
+  // Disconnect CDP, then exit with two live sessions to exercise the production shutdown worker.
+  await browser?.close();
+  child.stdin.end();
+  const timeout = setTimeout(() => child.kill(), 40_000);
+  const [code] = await exited;
+  clearTimeout(timeout);
+  await server.close();
+  if (dirname(profile) !== output) throw Error('Unexpected WebView2 profile path.');
+  await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
+  // Tauri may create an empty per-identifier folder even with a separate WebView2 profile.
+  if (process.env.LOCALAPPDATA) {
+    const base = resolve(process.env.LOCALAPPDATA);
+    const empty = join(base, 'dev.codex.switch.display-test.' + id);
+    if (dirname(empty) !== base) throw Error('Unexpected Tauri test directory.');
+    await rmdir(empty).catch(error => { if (error.code !== 'ENOENT') throw error; });
+  }
+  expect(code).toBe(0);
+}

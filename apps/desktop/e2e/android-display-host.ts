@@ -1,0 +1,138 @@
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { createInterface } from 'node:readline';
+import { resolve } from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { WebSocket, WebSocketServer } from 'ws';
+import { expect, type BrowserContext, type Page } from '@playwright/test';
+import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
+import './chat-harness-types';
+import type { DisplayRequest, HostState } from '../../../shared/android-display/protocol';
+import { enterDiscovery, preferences, startWeb } from './mind-map-support';
+
+declare global {
+  interface Window {
+    androidHost: (request: object) => Promise<unknown>;
+    androidCapture?: string;
+  }
+}
+
+export type Mode = 'local' | 'remote' | 'web';
+interface Layout { dark: boolean; large: boolean }
+
+export function deviceBridge() {
+  const suffix = process.platform === 'win32' ? '.exe' : '';
+  const file = resolve('../../crates/android-display/target/debug/examples/test-host' + suffix);
+  const child = spawn(file, [], { windowsHide: true });
+  const lines = createInterface({ input: child.stdout });
+  child.stderr.pipe(process.stderr);
+  let next = 0;
+  const calls: DisplayRequest[] = [];
+  const pending = new Map<number, { resolve: (data: unknown) => void; reject: (error: Error) => void }>();
+  lines.on('line', line => {
+    const { id, data, error } = JSON.parse(line);
+    const waiter = pending.get(id);
+    pending.delete(id);
+    if (error) waiter?.reject(new Error(error));
+    else waiter?.resolve(data);
+  });
+  const exited = once(child, 'close');
+  const request = (request: DisplayRequest) => new Promise<unknown>((resolve, reject) => {
+    calls.push(request);
+    pending.set(++next, { resolve, reject });
+    child.stdin.write(JSON.stringify({ id: next, request }) + '\n');
+  });
+  return { calls, request, state: () => request({ action: 'state' }) as Promise<HostState>,
+    close: async () => { child.stdin.end(); expect((await exited)[0]).toBe(0); } };
+}
+
+export type Bridge = ReturnType<typeof deviceBridge>;
+
+export async function relay(context: BrowserContext) {
+  await context.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
+    contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
+  }));
+  await context.route('**/src/nativeRtc/connection.ts*', route => route.fulfill({
+    contentType: 'application/javascript',
+    body: 'export const createNativeRtcConnection = configuration => new RTCPeerConnection(configuration);',
+  }));
+  const sessions = new ChatSessionsFixture();
+  const server = new WebSocketServer({ port: 0, host: '127.0.0.1' });
+  await once(server, 'listening');
+  const endpoint = 'ws://127.0.0.1:' + (server.address() as AddressInfo).port;
+  server.on('connection', socket => {
+    let joined = false;
+    socket.on('message', raw => {
+      const frame = JSON.parse(raw.toString());
+      if (joined) return sessions.route(socket, frame);
+      joined = true;
+      sessions.join(socket, { role: frame.role, deviceId: frame.deviceId, ownerId: 'owner',
+        expiresAt: Date.now() + 300_000 }, frame, []);
+    });
+    socket.on('close', () => sessions.disconnect(socket));
+  });
+  return { endpoint, close: async () => {
+    for (const socket of server.clients) socket.terminate();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+  } };
+}
+
+async function remoteHost(page: Page, bridge: Bridge, endpoint: string) {
+  const host = await page.context().newPage();
+  await host.exposeFunction('androidHost', bridge.request);
+  await host.addInitScript(() => {
+    window.demoHostRequest = async (message, _owner, dispatch) => {
+      if (message.method === 'connect') return { ...dispatch(message) as object, androidDisplayV1: true };
+      const body = message.body as { operation?: string; request: object };
+      if (body?.operation === 'guiAndroidDisplayV1') return window.androidHost(body.request);
+      return dispatch(message);
+    };
+  });
+  await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true&socket='
+    + encodeURIComponent(endpoint));
+  await expect(host.locator('#status')).toHaveText('registered');
+  await page.bringToFront();
+}
+
+async function webDashboard(page: Page, endpoint: string) {
+  await startWeb(page);
+  const devices = [{ deviceId: 'computer-one', name: 'Office PC', platform: 'Windows', online: true,
+    capabilities: [], localProxyRunning: false, lastSeenAt: new Date().toISOString() }];
+  await page.route('**/devices', route => route.fulfill({ json: { devices } }));
+  await page.routeWebSocket('**/device-switch', socket => {
+    socket.onMessage(() => socket.send(JSON.stringify({ type: 'devices-snapshot', devices })));
+  });
+  await page.routeWebSocket('**/device-chat', socket => {
+    const link = new WebSocket(endpoint);
+    const open = once(link, 'open');
+    socket.onMessage(data => { void open.then(() => link.send(data)); });
+    link.on('message', data => socket.send(String(data)));
+    socket.onClose(() => link.close());
+  });
+  await enterDiscovery(page, 'web', 'http://127.0.0.1:15489/web/');
+}
+
+async function desktopDashboard(page: Page, endpoint: string, { dark, large }: Layout) {
+  await page.route('**/src/remoteChat/sessionCipher.ts*', async route => {
+    const response = await route.fetch();
+    const module = (await response.text()).replace(/import \{ isDesktopApp \} from [^;]+;/,
+      'const isDesktopApp = false;');
+    return route.fulfill({ response, body: module });
+  });
+  await page.routeWebSocket('wss://fixture.test/**', () => {});
+  await page.goto('/e2e/remote-gui-harness.html?ports&androidDisplay&socket=' + encodeURIComponent(endpoint)
+    + (dark ? '&dark' : '') + (large ? '&font=18' : ''));
+  await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click({ timeout: 45_000 });
+}
+
+export async function dashboard(page: Page, bridge: Bridge, endpoint: string, options: Layout & { mode: Mode }) {
+  const { mode, dark, large } = options;
+  page.on('pageerror', error => console.warn(error.message));
+  await page.setViewportSize(large ? { width: 960, height: 760 } : { width: 1360, height: 850 });
+  await preferences(page, large ? 18 : 14, dark);
+  if (mode !== 'local') await remoteHost(page, bridge, endpoint);
+  // In desktop remote mode use an empty local host so fallback cannot make the assertions pass.
+  await page.exposeFunction('androidHost', mode === 'local' ? bridge.request : () => ({ devices: [], sessions: [] }));
+  if (mode === 'web') await webDashboard(page, endpoint);
+  else await desktopDashboard(page, endpoint, options);
+}

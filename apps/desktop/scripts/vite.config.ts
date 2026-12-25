@@ -20,7 +20,7 @@ export default defineConfig({
   server: {
     // Cargo artifacts and test output are not frontend inputs. Avoid expensive
     // recursive watchers when browser fixtures run in a native build workspace.
-    watch: { ignored: ['**/src-tauri/target/**', '**/.codex-tmp/**', '**/.worktrees/**'] },
+    watch: { ignored: ['**/src-tauri/target/**', '**/src-tauri/.tmp*/**', '**/.codex-tmp/**', '**/.worktrees/**'] },
     port: 1420,
     strictPort: true,
     host: "127.0.0.1",

@@ -1,0 +1,146 @@
+use crate::adb::{self, Process};
+use crate::model::{App, Error, Page, Result};
+use std::io::Write;
+use std::process::Command;
+use std::sync::Arc;
+use uuid::Uuid;
+
+const SERVER: &[u8] = include_bytes!("../assets/scrcpy-server-v5.2");
+const HELPER: &[u8] = include_bytes!("../assets/remoteai.dex");
+const BRIDGE: &str = "ai.remote.display.Bridge";
+const PAGE_BYTES: usize = 256 * 1024;
+
+pub(crate) struct Assets {
+    pub(crate) serial: String,
+    server: String,
+    helper: String,
+}
+
+impl Assets {
+    pub(crate) fn deploy(serial: &str) -> Result<Self> {
+        let stem = format!("/data/local/tmp/remoteai-{}", Uuid::new_v4().simple());
+        let assets = Self {
+            serial: serial.to_owned(),
+            server: format!("{stem}.jar"),
+            helper: format!("{stem}.dex"),
+        };
+        assets.push(SERVER, &assets.server)?;
+        assets.push(HELPER, &assets.helper)?;
+        Ok(assets)
+    }
+
+    fn push(&self, bytes: &[u8], name: &str) -> Result<()> {
+        let mut file = tempfile::NamedTempFile::new().map_err(|_| Error::Adb)?;
+        file.write_all(bytes).map_err(|_| Error::Adb)?;
+        adb::execute(
+            adb::target(&self.serial)
+                .arg("push")
+                .arg(file.path())
+                .arg(name),
+        )?;
+        Ok(())
+    }
+
+    fn classpath(&self) -> String {
+        format!("CLASSPATH={}:{}", self.server, self.helper)
+    }
+
+    pub(crate) fn process(&self, class: &str) -> Command {
+        let mut cmd = adb::target(&self.serial);
+        cmd.args(["shell", "-T", &self.classpath(), "app_process", "/", class]);
+        cmd
+    }
+
+    pub(crate) fn playback(&self, package: &str) -> Result<Process> {
+        if !valid_package(package) {
+            return Err(Error::Invalid);
+        }
+        // Windows adb shell translates 0x0a into CRLF even with -T, corrupting signed PCM samples.
+        // exec-out is binary-safe, but combines stderr with stdout. Keep diagnostics off this pipe.
+        Process::spawn(adb::target(&self.serial).args([
+            "exec-out",
+            &self.classpath(),
+            "app_process",
+            "/",
+            BRIDGE,
+            package,
+            "2>/dev/null",
+        ]))
+    }
+}
+
+impl Drop for Assets {
+    fn drop(&mut self) {
+        // Never remove another caller's server, including another session on this same phone.
+        if adb::cleanup(adb::target(&self.serial).args([
+            "shell",
+            "rm",
+            "-f",
+            &self.server,
+            &self.helper,
+        ]))
+        .is_err()
+        {
+            eprintln!(
+                "Android display temporary files could not be removed from a disconnected device"
+            );
+        }
+    }
+}
+
+pub(crate) fn valid_package(package: &str) -> bool {
+    !package.is_empty()
+        && package.len() <= 255
+        && package
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
+}
+
+pub(crate) struct Catalog(pub(crate) Vec<Arc<App>>);
+
+impl Catalog {
+    pub(crate) fn read(serial: &str) -> Result<Self> {
+        adb::online(serial)?;
+        let sdk =
+            adb::execute(adb::target(serial).args(["shell", "getprop", "ro.build.version.sdk"]))?;
+        if sdk.trim().parse::<u32>().unwrap_or(0) < 29 {
+            return Err(Error::Unsupported);
+        }
+        let assets = Assets::deploy(serial)?;
+        let text = adb::execute(&mut assets.process(BRIDGE)).map_err(|_| Error::Catalog)?;
+        if !text.lines().any(|line| line.starts_with("sdk=")) {
+            return Err(Error::Catalog);
+        }
+        let mut apps = Vec::new();
+        for line in text.lines().filter(|line| line.starts_with('{')) {
+            let app: App = serde_json::from_str(line).map_err(|_| Error::Catalog)?;
+            if valid_package(&app.package)
+                && app.icon.len() <= 32768
+                && app.name.len() <= 1024
+                && app.version.len() <= 1024
+            {
+                apps.push(Arc::new(app));
+            }
+        }
+        Ok(Self(apps))
+    }
+
+    pub(crate) fn page(&self, offset: usize) -> Page {
+        let mut size = 0;
+        let apps = self
+            .0
+            .iter()
+            .skip(offset)
+            .take_while(|app| {
+                size +=
+                    app.icon.len() + app.name.len() + app.version.len() + app.package.len() + 100;
+                size <= PAGE_BYTES
+            })
+            .cloned()
+            .collect();
+        Page {
+            apps,
+            total: self.0.len(),
+        }
+    }
+}

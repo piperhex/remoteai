@@ -20,7 +20,8 @@ import styles from './helpAssistant.module.less';
 
 export function HelpAssistant(props: { language: Language; page: DashboardPage; onOpenCodex: () => void }) {
   const { visible: enabled, setVisible } = useHelpAssistantVisibility();
-  const visible = enabled && !['codexGui', 'mind-map', 'notes', 'boards', 'workbooks', 'ports'].includes(props.page);
+  const visible = enabled && !['codexGui', 'mind-map', 'notes', 'boards', 'workbooks', 'ports', 'android-display']
+    .includes(props.page);
   const [expanded, setExpanded] = useState(false);
   const open = visible && expanded;
   const assistant = useHelpAssistant({ open, page: props.page });

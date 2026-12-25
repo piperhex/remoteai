@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" fill="none">
+  <defs>
+    <radialGradient id="backdrop" cx=".52" cy=".37" r=".76">
+      <stop stop-color="#328477"/><stop offset=".64" stop-color="#124752"/><stop offset="1" stop-color="#081c36"/>
+    </radialGradient>
+    <linearGradient id="glass" x2="1" y2=".8">
+      <stop stop-color="#abf5dc"/><stop offset=".38" stop-color="#479d95"/><stop offset="1" stop-color="#143a4a"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".3" y2="1">
+      <stop stop-color="#144356"/><stop offset="1" stop-color="#072135"/>
+    </linearGradient>
+    <linearGradient id="mint" x2=".8" y2="1">
+      <stop stop-color="#cbff92"/><stop offset="1" stop-color="#43e5a4"/>
+    </linearGradient>
+    <filter id="cast" x="-.5" y="-.5" width="2" height="2">
+      <feDropShadow dx="0" dy="18" stdDeviation="18" flood-color="#03151b" flood-opacity=".5"/>
+    </filter>
+    <g id="bot" fill="url(#mint)">
+      <path d="M0 63a78 78 0 0 1 154 0Z"/>
+      <path d="m32 12-15-25m105 25 15-25" stroke="#c0ff9b" stroke-width="7" stroke-linecap="round"/>
+      <circle cx="42" cy="36" r="7" fill="#143c46"/><circle cx="112" cy="36" r="7" fill="#143c46"/>
+    </g>
+  </defs>
+  <path fill="url(#backdrop)" d="M0 0H720V480H0z"/>
+  <g opacity=".3" stroke="#65e1ba">
+    <ellipse cx="352" cy="236" rx="429" ry="144" transform="rotate(-24 352 236)"/>
+    <ellipse cx="352" cy="236" rx="370" ry="125" transform="rotate(-24 352 236)"/>
+  </g>
+  <g filter="url(#cast)" transform="translate(165 78)">
+    <rect width="400" height="251" rx="24" fill="url(#glass)" stroke="#98dbce" stroke-width="3"/>
+    <rect x="11" y="11" width="378" height="229" rx="16" fill="url(#screen)"/>
+    <path d="M160 252h80l7 23h-94zM106 275h188a6 6 0 0 1 6 6H100a6 6 0 0 1 6-6" fill="url(#glass)"/>
+    <use href="#bot" transform="translate(91 88)"/>
+    <rect x="92" y="169" width="152" height="5" rx="2.5" fill="#4d818e"/>
+    <rect x="92" y="169" width="92" height="5" rx="2.5" fill="#8defca"/>
+  </g>
+  <g transform="translate(446 147) rotate(9 65 108)" filter="url(#cast)">
+    <rect width="133" height="226" rx="24" fill="#071d2e" stroke="url(#glass)" stroke-width="7"/>
+    <rect x="8" y="8" width="117" height="210" rx="18" fill="url(#screen)"/>
+    <rect x="46" y="10" width="40" height="6" rx="3" fill="#081b28"/>
+    <use href="#bot" transform="translate(20 77) scale(.6)"/>
+    <g fill="#7dd8c8"><rect x="24" y="144" width="22" height="22" rx="7"/>
+      <rect x="55" y="144" width="22" height="22" rx="7" fill="#f4b477"/>
+      <rect x="86" y="144" width="22" height="22" rx="7" fill="#9fb0ff"/></g>
+    <rect x="45" y="203" width="43" height="4" rx="2" fill="#d7f2ed"/>
+  </g>
+</svg>

@@ -1,0 +1,16 @@
+//! Host-owned Android application displays independent of the viewing page.
+mod adb;
+mod assets;
+mod control;
+mod manager;
+mod model;
+mod server;
+mod session;
+mod stream;
+mod wire;
+
+pub use manager::Manager;
+pub use model::*;
+
+#[cfg(test)]
+mod tests;

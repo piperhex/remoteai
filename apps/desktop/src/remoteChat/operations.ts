@@ -42,6 +42,7 @@ import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION } from '../../../../sha
 import { contextSettingsRequest } from './contextSettings';
 import { GUI_TOOL_OPERATIONS } from '../../../../shared/remote-chat/guiTools';
 import { LIST_PORTS } from '../../../../shared/port-manager/protocol';
+import { ANDROID_DISPLAY, transientAndroidRequest } from '../../../../shared/android-display/protocol';
 import { CODEX_STATUS_OPERATION } from '../../../../shared/codex-status/status';
 import { GUI_FILE_OPERATIONS } from '../../../../shared/remote-chat/files';
 import { RemoteFiles } from './files';
@@ -185,7 +186,7 @@ export class ChatOperations {
     const serialized = JSON.stringify([request.method, request.body]);
     // Retry matching must not retain SSH credentials or uploaded file contents in the response cache.
     const fingerprint = operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE
-      || operation === DICTATION_OPERATION || operation === SYNC_OPERATION
+      || operation === DICTATION_OPERATION || operation === SYNC_OPERATION || operation === ANDROID_DISPLAY
       || (typeof operation === 'string' && operation.startsWith('guiTerminalSsh'))
       ? bytesToHex(sha256(new TextEncoder().encode(serialized))) : serialized;
     const cacheKey = JSON.stringify([owner, request.id]);
@@ -227,6 +228,7 @@ export class ChatOperations {
       // Upload chunks retry fixed ranges; retaining every acknowledgement would cap large uploads at 512 requests.
       // Conversation tool writes have durable host receipts. Reads can be large and change between calls.
       if (operation === GUI_CONVERSATION_TOOL_OPERATION
+        || operation === ANDROID_DISPLAY && transientAndroidRequest(object(request.body).request)
         || operation === SYNC_OPERATION && ['read', 'write', 'list', 'homes']
         .includes(String(object(object(request.body).request).action))
         || operation === 'videoRead' || operation === 'fileRead' || operation === 'projectFileRead'
@@ -525,7 +527,8 @@ export class ChatOperations {
       const approvals = await guiApi.connect({ reuseExisting: true });
       this.titles.refreshSettings();
       return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
-        portStreamsV1: true, portManagerV1: true, conversationViewsV1: true, taskRecoveryV1: true,
+        portStreamsV1: true, portManagerV1: true, androidDisplayV1: true,
+        conversationViewsV1: true, taskRecoveryV1: true,
         runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }

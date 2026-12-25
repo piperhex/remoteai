@@ -1,5 +1,6 @@
 import { invoke } from '../api/backend';
 import { END_PORT_PROCESS, LIST_PORTS } from '../../../../shared/port-manager/protocol';
+import { ANDROID_DISPLAY } from '../../../../shared/android-display/protocol';
 import { CODEX_STATUS_OPERATION } from '../../../../shared/codex-status/status';
 import { readCodexServiceStatus } from '../api/codexServiceStatus';
 import type { CliRelease } from '../../../../shared/remote-chat/guiTools';
@@ -13,6 +14,7 @@ import { guiSettingsRequest } from './guiSettings';
 export async function guiToolRequest(body: Record<string, unknown>) {
   if (GUI_SETTINGS_OPERATIONS.has(String(body.operation))) return guiSettingsRequest(body);
   switch (body.operation) {
+    case ANDROID_DISPLAY: return invoke('android_display', { request: body.request });
     case LIST_PORTS: return invoke('list_port_owners');
     case END_PORT_PROCESS: return invoke('end_port_process', { target: body.target });
     case CODEX_STATUS_OPERATION: return readCodexServiceStatus();

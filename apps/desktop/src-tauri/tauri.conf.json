@@ -64,6 +64,7 @@
       "resources/dream-skin/assets/**/*",
       "resources/dream-skin/LICENSE",
       "resources/dream-skin/NOTICE.md",
+      "resources/android-display/scrcpy-LICENSE",
       "resources/remote-desktop/**/*",
       "resources/desktop-service/**/*",
       "resources/cli-gui/**/*",

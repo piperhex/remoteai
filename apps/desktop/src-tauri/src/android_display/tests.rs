@@ -1,0 +1,162 @@
+use super::*;
+use serde_json::{json, Value};
+use tauri::{
+    ipc::{CallbackFn, InvokeResponseBody},
+    test::{get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY},
+    webview::{InvokeRequest, WebviewBuilder},
+    LogicalPosition, LogicalSize, WebviewWindow, WebviewWindowBuilder,
+};
+
+fn request(command: &str, body: Value) -> InvokeRequest {
+    let origin = if cfg!(windows) {
+        "http://tauri.localhost"
+    } else {
+        "tauri://localhost"
+    };
+    InvokeRequest {
+        cmd: command.into(),
+        callback: CallbackFn(0),
+        error: CallbackFn(1),
+        url: origin.parse().unwrap(),
+        body: body.into(),
+        headers: Default::default(),
+        invoke_key: INVOKE_KEY.into(),
+    }
+}
+
+fn main_view(manager: Manager) -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
+    let app = mock_builder()
+        .manage(manager)
+        .invoke_handler(tauri::generate_handler![
+            android_display,
+            android_display_read
+        ])
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let main = WebviewWindowBuilder::new(&app, "main", Default::default())
+        .build()
+        .unwrap();
+    (app, main)
+}
+
+#[test]
+fn only_main_webview_can_dispatch_session_or_media_commands() {
+    let (_app, main) = main_view(Manager::default());
+    let child = main
+        .as_ref()
+        .window()
+        .add_child(
+            WebviewBuilder::new("browser-tab", Default::default()),
+            LogicalPosition::new(0., 0.),
+            LogicalSize::new(100., 100.),
+        )
+        .unwrap();
+    let child = Box::new(child);
+    let id = "20913509-e96c-4c6f-8313-f6d916678a81";
+    for (command, args) in [
+        (
+            "android_display",
+            json!({"request":{"action":"attach","id":id,"audio":false}}),
+        ),
+        (
+            "android_display_read",
+            json!({"reader":{"id":id,"binding":id,"sequence":1}}),
+        ),
+    ] {
+        let main_error = get_ipc_response(&main, request(command, args.clone())).unwrap_err();
+        assert_eq!(main_error, json!("client.androidDisplay.closed"));
+        let child_error = get_ipc_response(&child, request(command, args)).unwrap_err();
+        assert_eq!(child_error, json!("client.androidDisplay.unavailable"));
+    }
+}
+
+#[test]
+#[ignore = "requires an authorized Android phone and one explicitly selected launcher package"]
+fn physical_app_media_is_a_binary_tauri_response() {
+    let manager = Manager::default();
+    let (_app, main) = main_view(manager.clone());
+    let call = |body| {
+        get_ipc_response(&main, request("android_display", json!({"request":body})))
+            .unwrap()
+            .deserialize::<Value>()
+            .unwrap()
+    };
+    let tab = call(json!({
+        "action":"open","serial":std::env::var("REMOTEAI_ANDROID_SERIAL").unwrap(),
+        "package":std::env::var("REMOTEAI_ANDROID_FIRST").unwrap(),
+        "config":{"width":720,"height":1280,"dpi":300,"fps":60,"bitrate":6000000,"codec":"h264","fit":false}
+    }));
+    let id = &tab["id"];
+    let token = call(json!({"action":"attach","id":id,"audio":false}));
+    let result = get_ipc_response(
+        &main,
+        request(
+            "android_display_read",
+            json!({
+                "reader":{"id":id,"binding":token["binding"],"sequence":1}
+            }),
+        ),
+    )
+    .unwrap();
+    manager.shutdown();
+    let InvokeResponseBody::Raw(bytes) = result else {
+        panic!("expected raw IPC");
+    };
+    assert!(bytes.len() > 18);
+    assert_eq!(bytes[1], 1, "new viewers must receive a key frame first");
+}
+
+/// Use the configured main WebView and the actual exit worker, without starting account or tray services.
+#[cfg(windows)]
+#[test]
+#[ignore = "requires the isolated Windows driver in scripts/test-android-display-native.mjs"]
+fn windows_dashboard() {
+    use crate::gui_terminal;
+    use std::sync::Arc;
+    use tauri::Manager as _;
+
+    let id = std::env::var("REMOTEAI_ANDROID_TEST_ID").unwrap();
+    let id = uuid::Uuid::parse_str(&id).unwrap();
+    let port: u16 = std::env::var("REMOTEAI_ANDROID_TEST_PORT")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut context = tauri::generate_context!();
+    let config = context.config_mut();
+    config.identifier = format!("dev.codex.switch.display-test.{id}");
+    config.build.dev_url = Some(format!("http://127.0.0.1:{port}").parse().unwrap());
+    assert_eq!(config.app.windows.len(), 1);
+    let main = &mut config.app.windows[0];
+    assert_eq!(main.label, "main");
+    main.url = tauri::WebviewUrl::App("display-test.html".into());
+    main.center = false;
+    main.focus = false;
+    main.skip_taskbar = true;
+    main.x = Some(-30000.0);
+    main.y = Some(0.0);
+    tauri::Builder::default()
+        .any_thread()
+        .manage(Manager::default())
+        .manage(Arc::new(gui_terminal::TerminalState::default()))
+        .invoke_handler(tauri::generate_handler![
+            android_display,
+            android_display_read
+        ])
+        .setup(|app| {
+            assert_eq!(app.webview_windows().len(), 1);
+            let handle = app.handle().clone();
+            std::thread::spawn(move || {
+                // Also request orderly cleanup if the parent test driver closes the pipe unexpectedly.
+                let _ = std::io::stdin().read_line(&mut String::new());
+                handle.exit(0);
+            });
+            Ok(())
+        })
+        .build(context)
+        .unwrap()
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                gui_terminal::defer_exit(app, &api);
+            }
+        });
+}
