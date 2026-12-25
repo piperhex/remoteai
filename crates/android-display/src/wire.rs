@@ -41,12 +41,10 @@ impl Video {
         reader
             .read_exact(&mut bytes)
             .map_err(|_| Error::Disconnected)?;
-        let mut fields = bytes
-            .chunks_exact(4)
-            .map(|chunk| u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-        let high = fields.next().ok_or(Error::Disconnected)?;
-        let low = fields.next().ok_or(Error::Disconnected)?;
-        let length = fields.next().ok_or(Error::Disconnected)?;
+        let (words, _) = bytes.as_chunks::<4>();
+        let high = u32::from_be_bytes(words[0]);
+        let low = u32::from_be_bytes(words[1]);
+        let length = u32::from_be_bytes(words[2]);
         let flags = (u64::from(high) << 32) | u64::from(low);
         if flags & SESSION_FLAG != 0 {
             if !(1..=8192).contains(&low) || !(1..=8192).contains(&length) {

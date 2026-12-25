@@ -62,6 +62,30 @@ fn scrcpy_video_restarts_with_new_size_and_configuration() {
 }
 
 #[test]
+fn frame_header_preserves_high_timestamp_bits_and_requires_all_three_words() {
+    let mut video = Video {
+        width: 720,
+        height: 1280,
+        ..Video::default()
+    };
+    let pts = 0x0012_3456_789a_bcde_u64;
+    let mut bytes = (pts | (1 << 61)).to_be_bytes().to_vec();
+    bytes.extend_from_slice(&2_u32.to_be_bytes());
+    for count in 0..bytes.len() {
+        assert!(matches!(
+            video.next(&mut &bytes[..count]),
+            Err(Error::Disconnected)
+        ));
+    }
+    bytes.extend_from_slice(&[0x65, 0x81]);
+    assert!(matches!(
+        video.next(&mut bytes.as_slice()),
+        Ok(Event::Frame { key: true, pts: value }) if value == pts
+    ));
+    assert_eq!(video.data, [0x65, 0x81]);
+}
+
+#[test]
 fn retries_stale_inputs_and_global_keys_cannot_cross_bindings() {
     let mut controls = Controls::default();
     let first = Uuid::new_v4();

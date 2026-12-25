@@ -30,13 +30,18 @@ fn open(host: &Manager, serial: &str, package: &str) -> Tab {
 fn amplitude(pcm: &[u8], frequency: f64) -> f64 {
     let mut x = 0.0;
     let mut y = 0.0;
-    for (index, sample) in pcm.chunks_exact(4).enumerate() {
+    let (samples, remainder) = pcm.as_chunks::<4>();
+    assert!(
+        !samples.is_empty() && remainder.is_empty(),
+        "invalid stereo PCM block"
+    );
+    for (index, sample) in samples.iter().enumerate() {
         let value = i16::from_le_bytes([sample[0], sample[1]]) as f64;
         let phase = TAU * frequency * index as f64 / 48000.0;
         x += phase.cos() * value;
         y += phase.sin() * value;
     }
-    x.hypot(y) / (pcm.len() / 4) as f64
+    x.hypot(y) / samples.len() as f64
 }
 
 fn capture(host: &Manager, tab: &Tab, expected: f64, other: f64) {
