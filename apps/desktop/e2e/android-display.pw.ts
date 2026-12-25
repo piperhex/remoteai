@@ -1,21 +1,11 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dashboard, deviceBridge, relay, type Mode } from './android-display-host';
+import { dashboard, deviceBridge, layouts, relay, type Mode } from './android-display-host';
 import { first, second, capture, checkDevices, checkInput, checkList, checkReconfigure, checkReturn, checkToolbar,
-  frame, selectors } from './android-display-checks';
+  frame, openPanel, selectors } from './android-display-checks';
 
 const catalogOnly = process.env.REMOTEAI_ANDROID_CATALOG_ONLY === '1';
 test.skip(!process.env.REMOTEAI_ANDROID_SERIAL || !first || !second,
   'Requires explicitly selected Android hardware and two test applications');
-
-async function openPanel(page: Page, mode: Mode) {
-  const { entry, panel, button } = selectors(page);
-  await entry.click();
-  await expect(panel).toBeVisible({ timeout: 20_000 });
-  if (mode === 'local' || (await button('选择电脑').innerText()).includes('Office PC')) return;
-  await button('选择电脑').click();
-  await page.getByRole('button', { name: 'Office PC 在线' }).click({ timeout: 10_000 });
-  await expect(button('选择电脑')).toContainText('Office PC');
-}
 
 async function checkTabs(page: Page, shot: ReturnType<typeof capture>, muted: boolean) {
   const { button, row, search, panel, tabs } = selectors(page);
@@ -47,13 +37,6 @@ async function checkTabs(page: Page, shot: ReturnType<typeof capture>, muted: bo
   await frame(page);
   await shot('landscape');
 }
-
-const layouts = [
-  { suffix: 'light', dark: false, large: false },
-  { suffix: 'dark', dark: true, large: true },
-  { suffix: 'light-large', dark: false, large: true },
-  { suffix: 'dark-default', dark: true, large: false },
-];
 
 for (const mode of ['local', 'remote', 'web'] as Mode[]) for (const layout of layouts) {
   const prefix = (catalogOnly ? 'catalog-' : '') + mode + '-' + layout.suffix;

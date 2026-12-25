@@ -66,6 +66,47 @@ it('opens both apps on consecutive clicks while preserving a later selection dur
   } finally { await view.close(); }
 });
 
+it('keeps a disconnected tab available for restart without counting it as running', async () => {
+  const interrupted = { ...tabs[0], connected: false };
+  const otherPhone = { ...tabs[2], serial: 'other' };
+  const state = { ...snapshot, sessions: [interrupted, tabs[1], otherPhone] };
+  const view = await mount(async request => request.action === 'state' ? state : { apps: [], total: 0 });
+  try {
+    expect(view.current().tabs).toHaveLength(3);
+    expect(view.current().active).toEqual(interrupted);
+    expect(view.current().target(interrupted.app).session).toEqual(interrupted);
+    expect(view.current().running).toEqual([tabs[1]]);
+    state.sessions = [tabs[0], tabs[1], otherPhone];
+    await act(async () => view.current().refresh());
+    expect(view.current().running).toEqual(tabs.slice(0, 2));
+    expect(view.current().active?.id).toBe(interrupted.id);
+  } finally { await view.close(); }
+});
+
+it('only restarts an interrupted display on an explicit request and keeps the other tab alive', async () => {
+  const interrupted = { ...tabs[0], connected: false };
+  const restored = { ...tabs[0], id: 'restored', displayId: 4 };
+  const state = { ...snapshot, sessions: [tabs[1], interrupted] };
+  const calls: DisplayRequest[] = [];
+  const view = await mount(async request => {
+    if (request.action === 'state') return state;
+    if (request.action === 'apps') return { apps: [], total: 0 };
+    calls.push(request);
+    return restored;
+  });
+  try {
+    const selected = view.current().target(interrupted.app);
+    await act(async () => view.current().open(selected));
+    expect(view.current().active).toEqual(interrupted);
+    expect(calls).toEqual([]);
+    await act(async () => view.current().open(selected, DEFAULT_CONFIG));
+    expect(calls).toEqual([{ action: 'restart', id: interrupted.id, config: DEFAULT_CONFIG }]);
+    expect(view.current().running).toEqual([tabs[1], restored]);
+    expect(view.current().active).toEqual(restored);
+    expect(view.current().target(interrupted.app, 'other').session).toBeUndefined();
+  } finally { await view.close(); }
+});
+
 it('keeps device polling single-flight and stops it while hidden or unmounted', async () => {
   vi.useFakeTimers();
   let release!: () => void;

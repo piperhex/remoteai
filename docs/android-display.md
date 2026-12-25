@@ -21,9 +21,12 @@ No extra window, system shortcut, tray item, desktop scrcpy client or installed 
 4. Use the toolbar to rotate the selected display, fit or zoom the image, save a PNG, adjust playback,
    or expand the player. **More** contains display settings, statistics and restart. Drag the divider
    or use its arrow keys to resize the sidebar. Double-click restores its initial 264 CSS pixels.
-5. Close a tab to release the corresponding display. Close all tabs on a wireless device before
-   disconnecting it. Leaving Discover, switching tools and hiding the page preserve running apps.
-   Completely exiting the host releases all displays. Reopening the process starts a fresh session.
+5. Close a tab to release the corresponding display. If you close the selected tab, another live
+   app takes its place when available. An interrupted tab remains available for restart. The running
+   filter and count include only connected sessions on the selected device.
+6. Close all tabs on a wireless device before disconnecting it. Leaving Discover, switching tools and
+   hiding the page preserve running apps. Completely exiting the host releases all displays.
+   Reopening the process starts a fresh session.
 
 The device determines how many displays and encoders can run concurrently. Some applications prevent
 capture, restrict secondary displays, reuse a task on another display or force a particular orientation.
@@ -47,8 +50,11 @@ force-stops a package, changes the phone volume or enables phone debugging on be
   sequence number. A new attachment invalidates its predecessor and releases held keys and touch input.
   A late detach only affects its own token. A lost viewer expires after eight seconds, checked every two
   seconds. Expiration stops audio and input while keeping the app and display.
-- The host drains each Android encoder even in the background. An inactive tab has no frontend media
-  loop, decoder, Canvas draws or audio graph. The Android encoder may still use power and bandwidth.
+- The scrcpy 5.2 control channel supports display resizing and video reset. It has no encoder pause
+  or live frame-rate command. The encoder reads its frame-rate cap and bitrate at startup. Closing
+  its sockets would end the display. To preserve the running app, the host keeps reading video and
+  discards frames for inactive tabs. Those tabs have no frontend media loop, decoder, Canvas draws
+  or audio graph. Background encoding can still use phone power and USB or Wi-Fi bandwidth.
   Reattachment requests a video reset, skips dependent frames until a key frame and includes current
   codec configuration with each key frame. A queue reset discards incomplete packets on both ends.
   The decoder requests recovery after 1.8 seconds without the required frame, with up to three retries.
@@ -101,9 +107,17 @@ npm run build:desktop
 npm run check:web
 ```
 
+The connection-management suite covers missing platform tools, USB authorization, offline devices
+and wireless pairing with a simulated host. It never starts ADB. Initialize the Web submodule,
+install its dependencies and use [bundled Chromium](browser-tests.md).
+
+```powershell
+npm run test:android-display -w @codex-switch/desktop -- android-display-devices.pw.ts
+```
+
 For the opt-in hardware suite, use an authorized test phone with Google Calculator and Clock. The UI
 test clicks calculator keys and sends keyboard input. Use a device with no unsaved work in those apps.
-Initialize the Web submodule and install its dependencies. Use [bundled Chromium](browser-tests.md).
+Use the same browser setup as the connection-management suite.
 
 ```powershell
 $env:REMOTEAI_ANDROID_SERIAL = '<test phone serial>'
@@ -111,14 +125,15 @@ $env:REMOTEAI_ANDROID_FIRST = 'com.google.android.calculator'
 $env:REMOTEAI_ANDROID_SECOND = 'com.google.android.deskclock'
 cargo test --locked --manifest-path crates/android-display/Cargo.toml --test physical -- --ignored --nocapture
 cargo build --locked --manifest-path crates/android-display/Cargo.toml --example test-host
-npm run test:android-display -w @codex-switch/desktop
+npm run test:android-display -w @codex-switch/desktop -- android-display.pw.ts
 ```
 
 Set `REMOTEAI_ANDROID_VP8=1` to test VP8 in the Rust hardware test. The Playwright suite runs the
 dashboard with an IPC fixture and the Rust test host, plus the remote dashboard and desktop Web with a
 local encrypted relay fixture. It exercises actual phone video and sends mixed touch and keyboard
-input only to Google Calculator. Set `REMOTEAI_ANDROID_CATALOG_ONLY=1` for a catalog-only run without
-launching apps. Keep both package variables set and use a searchable installed app such as
+input only to Google Calculator. It also simulates one interrupted tab in the test host's state
+response, leaving the ADB connection intact. Set `REMOTEAI_ANDROID_CATALOG_ONLY=1` for a catalog-only
+run without launching apps. Keep both package variables set and use a searchable installed app such as
 `com.google.android.deskclock` for the first one. Screenshots are written under
 `.artifacts/android-display/screens/`. The separate ignored Tauri test
 `android_display::tests::physical_app_media_is_a_binary_tauri_response` checks the binary IPC response.

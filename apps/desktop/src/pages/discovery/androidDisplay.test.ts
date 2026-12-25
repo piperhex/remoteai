@@ -43,6 +43,15 @@ it('closes a background tab without moving selection and chooses a neighbor for 
   expect(selectedAfterClose([b], b.id, b.id)).toBe('');
 });
 
+it('skips interrupted tabs after a close and retains the nearest one when all displays have stopped', () => {
+  const interrupted = { ...b, connected: false };
+  const mixed = [a, interrupted, c];
+  expect(selectedAfterClose(mixed, a.id, a.id)).toBe(c.id);
+  expect(selectedAfterClose(mixed, c.id, c.id)).toBe(a.id);
+  expect(selectedAfterClose(mixed, b.id, a.id)).toBe(b.id);
+  expect(selectedAfterClose([a, interrupted], a.id, a.id)).toBe(b.id);
+});
+
 it('keeps pixel aspect at fit, original and enlarged sizes and only restarts static encoder options', () => {
   const narrow = { width: 450, height: 640 };
   expect(scaledSize(DEFAULT_CONFIG, narrow, 0)).toEqual({ width: 360, height: 640 });

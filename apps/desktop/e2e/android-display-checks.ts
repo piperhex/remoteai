@@ -17,6 +17,16 @@ export function selectors(page: Page) {
   return { entry, panel, button, search, list, row, canvas, tabs };
 }
 
+export async function openPanel(page: Page, mode: Mode) {
+  const { entry, panel, button } = selectors(page);
+  await entry.click();
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  if (mode === 'local' || (await button('选择电脑').innerText()).includes('Office PC')) return;
+  await button('选择电脑').click();
+  await page.getByRole('button', { name: 'Office PC 在线' }).click({ timeout: 10_000 });
+  await expect(button('选择电脑')).toContainText('Office PC');
+}
+
 export async function frame(page: Page) {
   const { canvas } = selectors(page);
   await expect(canvas).toBeVisible({ timeout: 18_000 });
@@ -55,7 +65,8 @@ async function waitForPopup(content: Locator) {
 export function capture(page: Page, prefix: string) {
   return async (state: string) => {
     const path = '../../.artifacts/android-display/screens/' + prefix + '-' + state + '.png';
-    if (['info', 'settings', 'restart', 'pair'].includes(state)) {
+    if (['info', 'interrupted-info', 'restored-info', 'settings', 'interrupted-settings', 'restart', 'pair', 'paired']
+      .includes(state)) {
       await waitForPopup(page.getByRole('dialog').locator('.ant-modal-content'));
     }
     if (['context', 'longpress', 'more'].includes(state)) await waitForPopup(page.getByRole('menu').last());
@@ -309,22 +320,84 @@ export async function checkReconfigure(page: Page, bridge: Bridge, shot: Shot) {
   expect(updated[1].id).toBe(original[1].id);
 }
 
-export async function checkReturn(page: Page, bridge: Bridge, shot: Shot) {
+async function checkInterruptedInfo(page: Page, bridge: Bridge, shot: Shot) {
+  const { button, row } = selectors(page);
+  const dialog = page.getByRole('dialog');
+  await button('更多操作').click();
+  await page.getByRole('menuitem', { name: '显示设置' }).click();
+  await expect(dialog).toContainText('画面连接已断开');
+  await expect(dialog.locator('.ant-btn-primary')).toHaveText('应用并重启');
+  await shot('interrupted-settings');
+  await dialog.locator('.ant-modal-close').click();
+  await expect(dialog).toHaveCount(0);
+  await button('全部').click();
+  await expect(row(second)).toHaveAttribute('data-active', 'true');
+  await row(second).getByRole('button').first().click({ button: 'right' });
+  await page.getByRole('menuitem', { name: '应用信息' }).click();
+  await expect(dialog).toContainText('画面连接已断开');
+  await expect(dialog).not.toContainText('运行中');
+  await expect(dialog).not.toContainText('虚拟屏幕');
+  await shot('interrupted-info');
+  bridge.reportInterruption();
+  // Polling should update the open dialog in place, without starting a new Android display.
+  await expect(dialog).toContainText('虚拟屏幕 ' + (await bridge.state()).sessions[1].displayId, { timeout: 12_000 });
+  await expect(dialog).not.toContainText('画面连接已断开');
+  await frame(page);
+  await shot('restored-info');
+  await dialog.locator('.ant-modal-close').click();
+  await expect(dialog).toHaveCount(0);
+  await button('运行中').click();
+}
+
+async function checkInterruption(page: Page, bridge: Bridge, shot: Shot, id: string) {
+  const { button, panel, tabs, row } = selectors(page);
+  const count = panel.locator('footer');
+  await expect(count).toHaveText('运行中 2');
+  bridge.reportInterruption(id);
+  await button('刷新设备和应用').click();
+  await expect(button('重启会话')).toBeVisible({ timeout: 10_000 });
+  await expect(tabs).toHaveCount(2);
+  await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+  await expect(count).toHaveText('运行中 1');
+  await expect(button('切换横竖屏')).toBeDisabled();
+  await expect(button('截图')).toBeDisabled();
+  await expect(row(first)).toBeVisible();
+  await expect(row(second)).toHaveCount(0);
+  await expect(button('刷新设备和应用')).toBeEnabled();
+  await page.mouse.move(0, 0);
+  await shot('interrupted');
+  await checkInterruptedInfo(page, bridge, shot);
+  await expect(count).toHaveText('运行中 2');
+  await expect(button('切换横竖屏')).toBeEnabled();
+  await expect(row(second)).toHaveAttribute('data-active', 'true');
+  expect((await bridge.state()).sessions[1].id).toBe(id);
+}
+
+async function checkPause(page: Page, bridge: Bridge, ids: string[], viaSettings: boolean) {
   const { button, entry, panel, tabs, row } = selectors(page);
-  const initial = (await bridge.state()).sessions;
-  const ids = initial.map(tab => tab.id);
-  await button('返回发现').click();
-  await expect(entry).toBeVisible();
+  const navigation = page.locator('.app-sidebar, .desktop-sidebar');
+  if (viaSettings) await navigation.getByRole('button', { name: '设置', exact: true }).click();
+  else await button('返回发现').click();
   await expect(panel).toHaveCount(0);
   const checkpoint = bridge.calls.length;
   await page.waitForTimeout(5200);
-  expect(bridge.calls.slice(checkpoint).filter(call => call.action === 'state' || call.action === 'read')).toEqual([]);
+  expect(bridge.calls.slice(checkpoint).filter(call => call.action !== 'detach')).toEqual([]);
+  if (viaSettings) await navigation.getByRole('button', { name: '发现', exact: true }).click();
+  await expect(entry).toBeVisible();
   await entry.click();
   await expect(tabs).toHaveCount(2, { timeout: 20_000 });
   await frame(page);
   await expect(tabs.first()).toHaveAttribute('aria-selected', 'true');
   expect((await bridge.state()).sessions.map(tab => tab.id)).toEqual(ids);
   await expect(row(first)).toHaveAttribute('data-active', 'true');
+}
+
+export async function checkReturn(page: Page, bridge: Bridge, shot: Shot) {
+  const { button, panel, tabs, row } = selectors(page);
+  const initial = (await bridge.state()).sessions;
+  const ids = initial.map(tab => tab.id);
+  await checkPause(page, bridge, ids, true);
+  await checkPause(page, bridge, ids, false);
   await shot('resumed');
   await button('最近').click();
   await expect(panel.getByRole('listitem').first()).toHaveAttribute('data-package', first);
@@ -332,6 +405,7 @@ export async function checkReturn(page: Page, bridge: Bridge, shot: Shot) {
   await row(second).getByRole('button').first().click();
   await frame(page);
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
+  await checkInterruption(page, bridge, shot, ids[1]);
   expect(bridge.calls.filter(call => call.action === 'open')).toHaveLength(2);
   await button('关闭' + initial[1].app.name).click();
   await expect(tabs).toHaveCount(1);

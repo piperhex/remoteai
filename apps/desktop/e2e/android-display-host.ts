@@ -19,6 +19,12 @@ declare global {
 
 export type Mode = 'local' | 'remote' | 'web';
 interface Layout { dark: boolean; large: boolean }
+export const layouts = [
+  { suffix: 'light', dark: false, large: false },
+  { suffix: 'dark', dark: true, large: true },
+  { suffix: 'light-large', dark: false, large: true },
+  { suffix: 'dark-default', dark: true, large: false },
+];
 
 export function deviceBridge() {
   const suffix = process.platform === 'win32' ? '.exe' : '';
@@ -42,11 +48,23 @@ export function deviceBridge() {
     pending.set(++next, { resolve, reject });
     child.stdin.write(JSON.stringify({ id: next, request }) + '\n');
   });
-  return { calls, request, state: () => request({ action: 'state' }) as Promise<HostState>,
+  // Simulate a single lost display in the dashboard without disconnecting the user's ADB transport.
+  let interrupted: string | undefined;
+  const present = async (input: DisplayRequest) => {
+    const data = await request(input);
+    if (interrupted && input.action === 'state') {
+      const tab = (data as HostState).sessions.find(item => item.id === interrupted);
+      if (tab) tab.connected = false;
+    }
+    return data;
+  };
+  return { calls, request: present, state: () => request({ action: 'state' }) as Promise<HostState>,
+    reportInterruption: (id?: string) => { interrupted = id; },
     close: async () => { child.stdin.end(); expect((await exited)[0]).toBe(0); } };
 }
 
 export type Bridge = ReturnType<typeof deviceBridge>;
+type DashboardBridge = Pick<Bridge, 'request'>;
 
 export async function relay(context: BrowserContext) {
   await context.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
@@ -77,7 +95,7 @@ export async function relay(context: BrowserContext) {
   } };
 }
 
-async function remoteHost(page: Page, bridge: Bridge, endpoint: string) {
+async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string) {
   const host = await page.context().newPage();
   await host.exposeFunction('androidHost', bridge.request);
   await host.addInitScript(() => {
@@ -125,7 +143,8 @@ async function desktopDashboard(page: Page, endpoint: string, { dark, large }: L
   await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click({ timeout: 45_000 });
 }
 
-export async function dashboard(page: Page, bridge: Bridge, endpoint: string, options: Layout & { mode: Mode }) {
+export async function dashboard(page: Page, bridge: DashboardBridge, endpoint: string,
+  options: Layout & { mode: Mode }) {
   const { mode, dark, large } = options;
   page.on('pageerror', error => console.warn(error.message));
   await page.setViewportSize(large ? { width: 960, height: 760 } : { width: 1360, height: 850 });
