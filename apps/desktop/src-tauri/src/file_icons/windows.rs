@@ -273,7 +273,8 @@ pub(super) fn download(path: &Path) -> Option<String> {
 fn png(icon: &Icon) -> Option<String> {
     let mut surface = Surface::new()?;
     let rgba = transparent_rgba(&surface.render(icon, 0)?, &surface.render(icon, 255)?);
-    if !rgba.chunks_exact(4).any(|pixel| pixel[3] != 0) {
+    let (pixels, _) = rgba.as_chunks::<4>();
+    if pixels.iter().all(|pixel| pixel[3] == 0) {
         return None;
     }
     let mut png = Vec::new();
