@@ -1,5 +1,6 @@
 use super::*;
 use serde_json::json;
+use std::io::ErrorKind;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, UdpSocket},
@@ -48,13 +49,30 @@ async fn serve_tcp(listener: &TcpListener, mapped: &str) {
     }
 }
 
+// Windows can assign consecutive ephemeral UDP ports that are reserved for TCP.
+// Keep both listeners bound to the same port throughout the test, without a probe/rebind gap.
+async fn dual_listeners() -> (UdpSocket, TcpListener) {
+    const MAX_ATTEMPTS: usize = 32;
+    const FIRST_UNPRIVILEGED_PORT: u16 = 1024;
+    let mut last = None;
+    for _ in 0..MAX_ATTEMPTS {
+        let port = rand::random_range(FIRST_UNPRIVILEGED_PORT..=u16::MAX);
+        let addr = (Ipv4Addr::LOCALHOST, port);
+        match tokio::try_join!(UdpSocket::bind(addr), TcpListener::bind(addr)) {
+            Ok(pair) => return pair,
+            Err(error) => match error.kind() {
+                ErrorKind::AddrInUse | ErrorKind::PermissionDenied => last = Some((port, error)),
+                _ => panic!("Unexpected bind error on port {port}: {error}"),
+            },
+        }
+    }
+    panic!("No shared UDP and TCP loopback port available. Last bind error: {last:?}");
+}
+
 #[tokio::test]
 async fn excluded_hosts_do_not_suppress_tcp_udp_or_additional_exits() {
-    let first = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+    let (first, tcp) = dual_listeners().await;
     let second = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let tcp = TcpListener::bind(first.local_addr().unwrap())
-        .await
-        .unwrap();
     let servers = Servers::parse(&json!({
         "iceServers":[{"urls":[format!("stun:{}",first.local_addr().unwrap()),
             format!("stun:{}",second.local_addr().unwrap()),format!("stun:{}",first.local_addr().unwrap())]}],
@@ -159,8 +177,7 @@ async fn global_filters_and_disabled_paths_do_not_probe_unselected_targets() {
 #[tokio::test]
 async fn invalid_replies_and_stalled_endpoints_preserve_other_results() {
     let bad = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let good = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-    let tcp = TcpListener::bind(good.local_addr().unwrap()).await.unwrap();
+    let (good, tcp) = dual_listeners().await;
     let settings = Settings::default();
     let servers = Servers::parse(&json!({
         "iceServers":[{"urls":[format!("stun:{}",bad.local_addr().unwrap()),
