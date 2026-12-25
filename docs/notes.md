@@ -19,7 +19,7 @@ Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instan
 the first press opens Split view. The Markdown and its live preview appear side by side on desktop
 and one above the other on phones. The mode menu still lets you select any of the three views.
 
-In **WYSIWYG**, press **Shift+Alt+↑** or **Shift+Alt+↓** to move the current block up or down.
+In **WYSIWYG**, the default shortcuts **Shift+Alt+↑** and **Shift+Alt+↓** move the current block up and down.
 Inside a list, the shortcut moves the current item within its list. Click a heading to edit its ID.
 
 Drag the divider left or right on desktop, or up or down on a phone. Press **Esc** during a drag
@@ -31,7 +31,8 @@ it to either limit. Press **Enter** to restore an even split.
 
 Open **Edit mode → Customize shortcuts** in the formatting toolbar. Select an action and press
 the new combination, or choose the modifier keys and the final key from the lists. Select **Save**
-to apply it to all notes on this device. You can also change the shortcuts for bold, italic,
+to apply it to all notes on this device. Set **Move up** and **Move down** independently with
+arrow keys, letters, digits or punctuation. You can also change the shortcuts for bold, italic,
 strikethrough, inserting a table and saving a note. To undo your changes, choose **Reset to defaults**
 and **Save**.
 

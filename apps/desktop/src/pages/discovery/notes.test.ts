@@ -170,17 +170,31 @@ it('keeps split proportions local, separate by orientation and bounded', () => {
   }
 });
 
-it('adds the table shortcut to old preferences without changing custom bindings', () => {
+it('adds table and movement shortcuts to older preferences without losing custom bindings', () => {
   const { saved, options: { preferences } } = fixture();
   const previous = { toggle: 'Ctrl+Shift+M', save: 'Ctrl+S', bold: 'Alt+B', italic: 'Alt+I', strike: 'Ctrl+D' };
   saved.set('remoteai:notes:shortcuts', JSON.stringify(previous));
-  expect(preferences.shortcuts()).toEqual({ ...previous, table: 'Ctrl+T' });
+  expect(preferences.shortcuts()).toEqual({ ...defaultShortcuts, ...previous });
   expect(isNoteShortcuts(previous)).toBe(false);
   expect(isNoteShortcuts({ ...previous, table: 'Alt+I' })).toBe(false);
-  preferences.saveShortcuts({ ...previous, table: 'Ctrl+Shift+T' });
-  expect(preferences.shortcuts().table).toBe('Ctrl+Shift+T');
+  const withTable = { ...previous, table: 'Ctrl+Shift+T' };
+  saved.set('remoteai:notes:shortcuts', JSON.stringify(withTable));
+  expect(preferences.shortcuts()).toEqual({
+    ...withTable, moveUp: 'Alt+Shift+ArrowUp', moveDown: 'Alt+Shift+ArrowDown',
+  });
   saved.set('remoteai:notes:shortcuts', JSON.stringify({ ...previous, table: 'Ctrl+S' }));
   expect(preferences.shortcuts()).toEqual(defaultShortcuts);
+});
+
+it('round-trips customized block shortcuts and rejects conflicts and malformed arrow bindings', () => {
+  const { preferences } = fixture().options;
+  const shortcuts = { ...defaultShortcuts, moveUp: 'Alt+ArrowUp', moveDown: 'Ctrl+Shift+D' };
+  expect(editorMessage({ type: 'shortcuts', shortcuts })).toEqual({ type: 'shortcuts', shortcuts });
+  preferences.saveShortcuts(shortcuts);
+  expect(preferences.shortcuts()).toEqual(shortcuts);
+  for (const moveDown of ['Alt+ArrowUp', 'ArrowDown', 'Shift+ArrowDown', 'Alt+Arrow', 'Ctrl+Z', 'Ctrl+B']) {
+    expect(isNoteShortcuts({ ...shortcuts, moveDown })).toBe(false);
+  }
 });
 
 it('accepts table clipboard requests and dialog state only with valid payloads', () => {

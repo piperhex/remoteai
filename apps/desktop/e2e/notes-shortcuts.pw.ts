@@ -1,6 +1,8 @@
 import { devices, expect, test, webkit, type Page } from '@playwright/test';
-import { body, capture, create, Directory, entry, frame, marker, rows, startNotes, title, visit,
-  type Mode } from './notes-support';
+import {
+  body, capture, create, Directory, entry, frame, marker, pasteMarkdown, rows, startNotes, switchMode, title, visit,
+  type Mode,
+} from './notes-support';
 
 const shortcut = 'Control+Slash';
 const alternate = 'Control+Shift+KeyM';
@@ -86,8 +88,85 @@ async function exercise(page: Page, mode: Mode, label: string) {
   expect(cloud.puts).toHaveLength(puts);
 }
 
+async function customizeMovement(page: Page, touch: boolean, label: string) {
+  await openSettings(page, touch);
+  const panel = dialog(page);
+  const up = panel.locator('[data-action=moveUp]');
+  const down = panel.locator('[data-action=moveDown]');
+  await expect(up).toContainText('上移');
+  await expect(down).toContainText('下移');
+  await expect(up.locator('kbd')).toHaveText('Alt+Shift+↑');
+  await expect(down.locator('kbd')).toHaveText('Alt+Shift+↓');
+  if (touch) await up.tap();
+  else await up.click();
+  const key = panel.getByLabel('按键', { exact: true });
+  const group = panel.getByLabel('组合键');
+  await expect(key).toHaveValue('ArrowUp');
+  await expect(group).toHaveValue('Alt+Shift');
+  await capture(page, label + '-default');
+  await page.keyboard.press('Shift+Alt+ArrowDown');
+  await expect(panel.getByRole('alert')).toContainText('已占用');
+  await expect(panel.getByRole('alert')).toBeInViewport({ ratio: .95 });
+  await expect(panel.getByRole('button', { name: '保存', exact: true })).toBeDisabled();
+  await capture(page, label + '-conflict');
+  if (touch) {
+    await key.selectOption('ArrowUp');
+    await group.selectOption('Alt');
+    await down.tap();
+    await group.selectOption('Alt');
+  } else {
+    await page.keyboard.press('Alt+ArrowUp');
+    await down.click();
+    await page.keyboard.press('Alt+ArrowDown');
+  }
+  await expect(up.locator('kbd')).toHaveText('Alt+↑');
+  await expect(down.locator('kbd')).toHaveText('Alt+↓');
+  await capture(page, label + '-custom');
+  await submit(page);
+}
+
+async function exerciseMovement(page: Page, mode: Mode, dark: boolean, label: string) {
+  const phone = mode === 'phone';
+  await page.setViewportSize(phone ? { width: 393, height: 834 } : { width: dark ? 994 : 1320, height: 850 });
+  await startNotes(page, { mode, cloud: new Directory(), dark, size: dark ? 18 : 14 });
+  await visit(page, mode);
+  await create(page);
+  await pasteMarkdown(page, '## 出行准备\n\n明早九点从南门出发。\n');
+  const heading = rich(page).locator('h2');
+  await expect(body(page).locator('h2')).toBeVisible();
+  await switchMode(page, 'wysiwyg', phone);
+  await customizeMovement(page, phone, label);
+  await rich(page).locator('p').first().click();
+  await page.keyboard.press('Shift+Alt+ArrowUp');
+  await expect(rich(page).locator('h2 + p')).toBeVisible();
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(rich(page).locator('p + h2')).toBeVisible();
+  await expect(frame(page).locator('.vditor-panel input[placeholder^="ID"]')).toBeHidden();
+  await capture(page, label + '-moved', true);
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('.notes-status')).toContainText('本机副本');
+  await visit(page, mode);
+  await expect(rich(page).locator('p + h2')).toBeVisible({ timeout: 15_000 });
+  await rich(page).locator('p').first().click();
+  await page.keyboard.press('Alt+ArrowDown');
+  await expect(rich(page).locator('h2 + p')).toBeVisible();
+  await openSettings(page, phone);
+  const up = dialog(page).locator('[data-action=moveUp]');
+  await expect(up.locator('kbd')).toHaveText('Alt+↑');
+  await dialog(page).getByRole('button', { name: '恢复默认' }).click();
+  await expect(up.locator('kbd')).toHaveText('Alt+Shift+↑');
+  await submit(page);
+  await heading.click();
+  await page.keyboard.press('Shift+Alt+ArrowDown');
+  await expect(rich(page).locator('p + h2')).toBeVisible();
+}
+
 test.use({ hasTouch: true });
 for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
+  test(mode + ' customizes both movement shortcuts, persists them and restores defaults', async ({ page }) => {
+    await exerciseMovement(page, mode, mode === 'remote', 'move-keys-' + mode);
+  });
+
   test(mode + ' switches views and saves a custom binding without editing the note', async ({ page }) => {
     const desktop = { width: mode === 'local' ? 1440 : 994, height: 732 };
     await page.setViewportSize(mode === 'phone' ? { width: 393, height: 810 } : desktop);
@@ -95,12 +174,44 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
   });
 }
 
-if (process.env.NOTES_WEBKIT) test('iPhone WebKit switches modes and saves a touch-selected shortcut', async () => {
+async function withIPhone(exerciseShortcuts: (page: Page) => Promise<void>) {
   const browser = await webkit.launch();
   try {
     const page = await browser.newPage({ ...devices['iPhone 13'], locale: 'zh-CN', deviceScaleFactor: 1 });
-    await exercise(page, 'phone', 'phone-webkit');
+    await exerciseShortcuts(page);
   } finally { await browser.close(); }
+}
+
+if (process.env.NOTES_WEBKIT) {
+  test('iPhone WebKit customizes movement with the touch selectors', async () => {
+    await withIPhone(page => exerciseMovement(page, 'phone', true, 'move-keys-webkit'));
+  });
+  test('iPhone WebKit switches modes and saves a touch-selected shortcut', async () => {
+    await withIPhone(page => exercise(page, 'phone', 'phone-webkit'));
+  });
+}
+
+test('explicitly binding the original letter shortcuts moves only the focused rich-text block', async ({ page }) => {
+  await startNotes(page, { mode: 'web', cloud: new Directory() });
+  await visit(page, 'web');
+  await create(page);
+  await pasteMarkdown(page, '## 出行准备\n\n明早九点从南门出发。\n');
+  await expect(body(page).locator('h2')).toBeVisible();
+  await switchMode(page, 'wysiwyg');
+  await openSettings(page, false);
+  await dialog(page).locator('[data-action=moveUp]').press('Enter');
+  await page.keyboard.press('Control+Shift+KeyU');
+  await dialog(page).locator('[data-action=moveDown]').click();
+  await page.keyboard.press('Control+Shift+KeyD');
+  await submit(page);
+  await rich(page).locator('h2').click();
+  await frame(page).locator('.vditor-panel input[placeholder^="ID"]').press('Control+Shift+KeyD');
+  await expect(rich(page).locator('h2 + p')).toBeVisible();
+  await rich(page).locator('h2').click();
+  await page.keyboard.press('Control+Shift+KeyD');
+  await expect(rich(page).locator('p + h2')).toBeVisible();
+  await page.keyboard.press('Control+Shift+KeyU');
+  await expect(rich(page).locator('h2 + p')).toBeVisible();
 });
 
 test('cancelling, IME composition, repeats and unrelated controls leave the current mode intact', async ({ page }) => {
