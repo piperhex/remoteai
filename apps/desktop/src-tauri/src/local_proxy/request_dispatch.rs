@@ -59,9 +59,17 @@ impl<'a, R: Runtime> ProxyCall<'a, R> {
         Ok(Some(key.id))
     }
 
+    fn tier_override(&self) -> Option<ProxyServiceTier> {
+        match self.origin {
+            RequestOrigin::External => external_speed::current().override_tier(),
+            RequestOrigin::Gui => Some(gui_runtime::service_tier(self.app)),
+        }
+    }
+
     fn dispatch<T>(
         &self,
         body: Vec<u8>,
+        tier_override: Option<ProxyServiceTier>,
         deliver: impl FnOnce(UpstreamPayload, Option<&ProxySessionRequestGuard>) -> T,
     ) -> T {
         diagnostic_event(json!({
@@ -79,11 +87,7 @@ impl<'a, R: Runtime> ProxyCall<'a, R> {
         } else {
             None
         };
-        let tier = match self.origin {
-            RequestOrigin::External => proxy_service_tier(),
-            RequestOrigin::Gui => gui_runtime::service_tier(self.app),
-        };
-        let body = snapshot_request_service_tier(&self.method, path, body, Some(tier));
+        let body = snapshot_request_service_tier(&self.method, path, body, tier_override);
         let session = match begin_tracked_proxy_session(ProxySessionRequest {
             method: &self.method,
             path,

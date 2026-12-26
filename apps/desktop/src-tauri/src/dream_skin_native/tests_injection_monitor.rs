@@ -1,5 +1,53 @@
 use super::*;
 
+#[test]
+fn cdp_port_prefers_the_first_available_port_including_the_upper_bound() {
+    for available in [9335, 9337, 9435] {
+        let mut attempted = Vec::new();
+        let port = select_port_with(|(host, port)| {
+            assert_eq!(host, Ipv4Addr::LOCALHOST);
+            attempted.push(port);
+            if port == available {
+                Ok(port)
+            } else {
+                Err(ErrorKind::AddrInUse.into())
+            }
+        })
+        .unwrap();
+        assert_eq!(port, available);
+        assert_eq!(attempted, (9335..=available).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn cdp_port_uses_a_real_ephemeral_loopback_port_when_windows_excludes_the_range() {
+    let mut attempted = Vec::new();
+    let port = select_port_with(|address| {
+        assert_eq!(address.0, Ipv4Addr::LOCALHOST);
+        attempted.push(address.1);
+        if address.1 != 0 {
+            return Err(ErrorKind::PermissionDenied.into());
+        }
+        probe_cdp_port(address)
+    })
+    .unwrap();
+    assert_eq!(attempted, (9335..=9435).chain([0]).collect::<Vec<_>>());
+    assert_ne!(port, 0);
+    let arguments = managed_runtime_arguments(port, Path::new("isolated-profile"));
+    assert_eq!(arguments[0], "--remote-debugging-address=127.0.0.1");
+    assert_eq!(arguments[1], format!("--remote-debugging-port={port}"));
+}
+
+#[test]
+fn cdp_port_reports_a_failed_system_allocation() {
+    let error = select_port_with(|(_, port)| match port {
+        0 => Err(ErrorKind::AddrNotAvailable.into()),
+        _ => Err(ErrorKind::PermissionDenied.into()),
+    })
+    .unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::AddrNotAvailable);
+}
+
 #[derive(Default)]
 struct RendererSimulation {
     ready: AtomicBool,

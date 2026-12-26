@@ -424,12 +424,13 @@ function previewLocalProxyStatus(): LocalProxyStatus {
     : 0;
   const running = port > 0 && window.localStorage.getItem(LOCAL_PROXY_PREVIEW_KEY) === "true";
   const storedTier = window.localStorage.getItem(LOCAL_PROXY_SERVICE_TIER_PREVIEW_KEY);
-  const serviceTier = running && (storedTier === "ultrafast" || storedTier === "priority") ? storedTier : "default";
+  const serviceTier = running && (storedTier === "follow" || storedTier === "ultrafast" || storedTier === "priority")
+    ? storedTier : "default";
   return {
     activeProviderGroup: window.localStorage.getItem(ACTIVE_GROUP_PREVIEW_KEY),
     running,
     serviceTier,
-    fastModeEnabled: serviceTier !== "default",
+    fastModeEnabled: serviceTier === "priority" || serviceTier === "ultrafast",
     fastModeAvailable: running,
     address: window.localStorage.getItem(LOCAL_PROXY_LISTEN_ALL_INTERFACES_PREVIEW_KEY) === "true" ? "0.0.0.0" : "127.0.0.1",
     port,

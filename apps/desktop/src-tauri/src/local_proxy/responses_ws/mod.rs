@@ -143,7 +143,9 @@ impl Connection {
                 url: &call.url,
                 recovery,
             };
-            call.dispatch(body, |payload, session| relay.deliver(payload, session))
+            call.dispatch(body, turn.tier_override, |payload, session| {
+                relay.deliver(payload, session)
+            })
         })
     }
 }
@@ -182,7 +184,7 @@ fn process<R: Runtime>(
     frame: client::Incoming,
 ) -> relay::Result<()> {
     let socket = &connection.client;
-    let turn = match conversation.prepare(frame) {
+    let turn = match conversation.prepare(frame, call.tier_override()) {
         Ok(turn) => turn,
         Err(code) => return relay::reject(socket, 400, code),
     };

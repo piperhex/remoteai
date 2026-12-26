@@ -14,6 +14,7 @@ fn standalone_interruption_guidance_is_available_offline_in_every_supported_lang
 
 fn turn(input: Value) -> Turn {
     Turn {
+        tier_override: None,
         body: json!({"input":input, "instructions":"keep-original"}),
         previous: Some("old".into()),
         prewarm: false,

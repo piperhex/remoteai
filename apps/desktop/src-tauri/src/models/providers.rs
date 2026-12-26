@@ -120,7 +120,7 @@ pub(crate) struct ProviderBalanceItem {
 pub(crate) struct LocalProxyStatus {
     pub(crate) active_provider_group: Option<String>,
     pub(crate) running: bool,
-    pub(crate) service_tier: crate::local_proxy::ProxyServiceTier,
+    pub(crate) service_tier: crate::local_proxy::ExternalProxySpeed,
     pub(crate) fast_mode_enabled: bool,
     pub(crate) fast_mode_available: bool,
     pub(crate) address: String,

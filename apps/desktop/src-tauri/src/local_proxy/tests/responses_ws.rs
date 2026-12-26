@@ -9,6 +9,7 @@ mod disconnect;
 mod host_steer;
 mod protocol;
 mod routing;
+mod service_tier;
 mod settings;
 mod steer;
 
@@ -100,7 +101,10 @@ fn header<'a>(request: &'a Request, name: &'static str) -> Option<&'a str> {
 }
 
 fn accept(server: &Server, token: &str) -> Upstream {
-    let request = receive(server);
+    accept_request(receive(server), token)
+}
+
+fn accept_request(request: Request, token: &str) -> Upstream {
     assert_eq!(request.method(), &Method::Get);
     assert!(request.url().ends_with("/responses"));
     assert_eq!(
