@@ -20,7 +20,7 @@ export async function capture(page: Page, name: string, showCaret = false) {
   await page.screenshot({
     path: '../../.codex-tmp/notes/screenshots/' + name + '.png', animations: 'disabled',
     caret: showCaret ? 'initial' : 'hide',
-    style: showCaret ? '[contenteditable], textarea { caret-animation: manual; }' : undefined,
+    style: showCaret ? '[contenteditable], textarea, input { caret-animation: manual; }' : undefined,
   });
 }
 

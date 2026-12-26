@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
+import { noteEditorSources } from '../shared/scripts/build-note-editor.mjs';
 import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
 import { exportEditor as exportBoardEditor } from '../packages/excalidraw/scripts/build.mjs';
 
@@ -20,12 +21,7 @@ const pending = new Set([
   'shared/localization/testLocale.ts', 'shared/project-browser/nativeEntry.tsx',
   'shared/lounge/nativeDocumentEntry.tsx', 'shared/file-preview/nativeHtmlPreparation.ts',
   'shared/remote-desktop/ime.ts', 'shared/chat/touchTextSelection.ts',
-  'shared/notes/editor.js', 'shared/notes/editor.css',
-  'shared/notes/editorShortcuts.js', 'shared/notes/editorFormatting.js',
-  'shared/notes/editorIndent.js', 'shared/notes/editorLinks.js',
-  'shared/notes/tableMarkdown.js', 'shared/notes/editorTables.js',
-  'shared/notes/tableToolbar.js', 'shared/notes/tableToolbar.css',
-  'shared/notes/tablePopup.js', 'shared/notes/tablePopup.css',
+  ...noteEditorSources,
   'shared/scripts/build-note-editor.mjs',
   'shared/terminal/theme.ts', 'shared/terminal/grid.ts', 'shared/terminal/webview.js', 'shared/terminal/webviewTouch.js',
 ]);
@@ -83,7 +79,8 @@ function copy(relative) {
   if (!contents.includes(0)) contents = Buffer.from(contents.toString('utf8').replaceAll('\r\n', '\n'));
   files[relative] = hash(contents);
   fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, contents);
+  // A note editor update should not invalidate the native Rust build by touching unchanged sources.
+  if (!fs.existsSync(target) || !contents.equals(fs.readFileSync(target))) fs.writeFileSync(target, contents);
   return contents.toString('utf8');
 }
 

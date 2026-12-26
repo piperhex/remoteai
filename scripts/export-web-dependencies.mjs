@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
+import { noteEditorSources } from '../shared/scripts/build-note-editor.mjs';
 import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
 import { exportEditor as exportBoardEditor } from '../packages/excalidraw/scripts/build.mjs';
 
@@ -22,12 +23,7 @@ const hash = contents => createHash('sha256').update(contents).digest('hex');
 const desktopConfig = 'apps/desktop/src-tauri/tauri.conf.json';
 const pending = new Set([
   'scripts/test-browser.mjs', 'scripts/test-browser.d.mts', 'scripts/i18n-fixture.mjs',
-  'shared/notes/editor.js', 'shared/notes/editor.css',
-  'shared/notes/editorShortcuts.js', 'shared/notes/editorFormatting.js',
-  'shared/notes/editorIndent.js', 'shared/notes/editorLinks.js',
-  'shared/notes/tableMarkdown.js', 'shared/notes/editorTables.js',
-  'shared/notes/tableToolbar.js', 'shared/notes/tableToolbar.css',
-  'shared/notes/tablePopup.js', 'shared/notes/tablePopup.css',
+  ...noteEditorSources,
   'apps/desktop/scripts/vite.config.ts', 'apps/desktop/e2e/chat-harness.html',
   'apps/desktop/e2e/chat-harness.ts', 'apps/desktop/e2e/mobile-fixture.mjs',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',

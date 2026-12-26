@@ -13,11 +13,44 @@ not create a new revision.
 
 See [Organizing files in Discover](discover-folders.md) for nested folders, dragging and search.
 
+## Reading and writing
+
+Choose **Outline** at the bottom of the editor to jump to a heading. The current section follows
+your position in the note. In a wide editor, you can keep the outline beside your text. In a
+narrow window or on a phone, choose a heading to close the panel and jump to that section.
+Use **↑**, **↓**, **Home** or **End** to move between headings and **Enter** to jump.
+In Split view, the outline also moves the Markdown pane to the heading.
+
+Use the magnifying glass at the bottom to **Find** text in the current note. On a keyboard,
+press **Ctrl+F** or **Cmd+F**. Select a phrase on one line to start searching at that occurrence.
+Use **Enter** for the next match, **Shift+Enter** for the previous one and **Aa** to match the
+exact case. **Esc** closes the search. On desktop it also selects the highlighted text for editing.
+Split view searches the Markdown source, including formatting marks.
+Custom shortcuts keep their assignments. The magnifying glass is always available.
+
+Choose **Copy code** on the right of a rendered code block to copy the code without its Markdown
+fences or language name. The button stays beside the code as you scroll horizontally. In Split
+view, use the button in the preview. You can also focus it and press **Enter** or **Space**.
+
+Select a passage to see its word count alongside the total. Open **Word count** for characters,
+lines and estimated reading time. Totals use the saved Markdown, including syntax, spaces and line
+breaks. A selection uses the text selected in the current view. Han, kana, full-width forms
+and arrows count individually. A dotted name such as `console.log` or a hyphenated date counts
+as one word. Checking a task does not change the word count. Characters are counted by Unicode
+code point. Reading time assumes 250 words per minute and rounds up to the next minute.
+
+Choose **Writing modes** in Instant rendering or WYSIWYG. **Focus mode** dims the surrounding
+paragraphs as you write. **Typewriter mode** keeps the current line near the middle of the
+editor from the first line onward. Both modes are off by default. You can enable either or both
+on this device. They pause in Split view and resume when you return to editing formatted text.
+
 ## Editor shortcuts
 
 Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instant rendering**,
 the first press opens Split view. The Markdown and its live preview appear side by side on desktop
 and one above the other on phones. The mode menu still lets you select any of the three views.
+When you change views, the editor follows the caret or selection. If you scrolled away from the
+caret to read another section, the editor keeps your place in the document.
 
 In **WYSIWYG**, the default shortcuts **Shift+Alt+↑** and **Shift+Alt+↓** move the current block up and down.
 Inside a list, the shortcut moves the current item within its list. Click a heading to edit its ID.
@@ -173,3 +206,9 @@ restores the original scale. It exports from the editor and the list, previews a
 imports it through the system document picker and checks download history after restarting.
 It verifies the test app owns the file before removing it and checks that the notes remain.
 It uses a local fixture account and no production service.
+
+For the separate outline and writing checks, start with an empty copy of the same isolated test app.
+Set `NOTES_READING_ANDROID_SERIAL` and run `notes-android.pw.ts`. The test transfers a short note and
+a 36-section note from the local Web fixture, then checks navigation, statistics, find and writing modes
+in both themes at font scales 1.0 and 1.3. It checks the exact text of a copied code block against
+an isolated clipboard, repeats the checks offline and restores the original scale.

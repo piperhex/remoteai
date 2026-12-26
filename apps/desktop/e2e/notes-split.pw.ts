@@ -83,6 +83,9 @@ async function checkLimits(page: Page, phone: boolean, label: string) {
   const bar = divider(page);
   await expect(preview(page).locator('mark')).toHaveText('九点');
   await source(page).press('Control+Home');
+  await expect(source(page)).toHaveJSProperty('selectionStart', 0);
+  await expect(source(page)).toHaveJSProperty('scrollTop', 0);
+  await expect(preview(page).locator('h2')).toBeInViewport();
   await bar.press('Home');
   await expect.poll(async () => (await dimensions(page)).ratio).toBeLessThan(.25);
   const min = (await dimensions(page)).ratio;
