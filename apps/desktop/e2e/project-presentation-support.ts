@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 
@@ -10,6 +10,24 @@ export const reader = (page: Page) => page.frameLocator('.office-preview iframe'
 export const save = (page: Page) => page.locator('.presentation-save');
 export const title = (page: Page, hasText: string) =>
   editor(page).locator('p.pptxv-para:visible').filter({ hasText }).last();
+
+/** Use real touch input across the sandbox boundary, including slide images and the surrounding canvas. */
+export async function swipeSlide(surface: Locator, direction: 'left' | 'right', height = 0.5) {
+  const page = surface.page();
+  const box = (await surface.boundingBox())!;
+  const session = await page.context().newCDPSession(page);
+  const point = (fraction: number) => ({
+    x: box.x + box.width * (direction === 'left' ? 1 - fraction : fraction),
+    y: box.y + box.height * height,
+  });
+  try {
+    await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point(.25)] });
+    for (const x of [.32, .47, .62, .75]) {
+      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [point(x)] });
+    }
+    await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  } finally { await session.detach(); }
+}
 
 export async function edit(page: Page, initial: string, text: string) {
   await title(page, initial).dblclick();

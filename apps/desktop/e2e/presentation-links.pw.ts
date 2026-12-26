@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { strFromU8, unzipSync } from 'fflate';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
-import { edit, title } from './project-presentation-support';
+import { edit, swipeSlide, title } from './project-presentation-support';
 
 const previewTest = test.extend({
   launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }),
@@ -112,8 +112,11 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) previewTest.describe(mo
       await expect(frame.getByText(first)).toBeVisible({ timeout: 25_000 });
       await expect(page.locator('.office-tools [role=status]')).toHaveText('1 / 2');
       await capture('preview');
-      await page.getByRole('button', { name: '下一页', exact: true }).click();
+      if (mode === 'mobile') await swipeSlide(frame.locator('#paper'), 'left');
+      else await page.getByRole('button', { name: '下一页', exact: true }).click();
       await expect(frame.getByText(next)).toBeVisible();
+      await expect(page.locator('.office-tools [role=status]')).toHaveText('2 / 2');
+      if (mode === 'mobile') await capture('swipe-left');
       await page.locator('.office-edit').click();
       const editor = page.locator('.presentation-editor');
       const iframe = editor.locator('iframe[title="milestones.pptx"]');
@@ -160,6 +163,17 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) previewTest.describe(mo
       JSON.stringify({ threadId: 'resource-thread', path: 'D:/attachments/review.pptx' }));
     await expect(body).toHaveAttribute('data-transfers', '0');
     await dismissNotice(page);
+    if (mode === 'mobile') {
+      const canvas = iframe.contentFrame().locator('.pptxv-viewport');
+      await swipeSlide(canvas, 'left', .15);
+      await expect(title(page, next)).toBeVisible();
+      await expect(editor.locator('.presentation-navigation span')).toHaveText('2 / 2');
+      await capture('attachment-swipe-left');
+      await swipeSlide(canvas, 'right', .15);
+      await expect(title(page, first)).toBeVisible();
+      await expect(editor.locator('.presentation-navigation span')).toHaveText('1 / 2');
+      await capture('attachment-swipe-right');
+    }
     const changed = '里程碑 / Q4';
     await edit(page, first, changed);
     await capture('attachment');

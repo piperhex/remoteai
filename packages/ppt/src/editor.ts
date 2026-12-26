@@ -9,6 +9,7 @@ import type {
   OpenPresentationFrame, PresentationCommand, PresentationEvent, PresentationSettings,
 } from '../../../shared/file-preview/office/presentationProtocol';
 import styles from './editor.less';
+import { listenForSlideSwipes } from './slideSwipe';
 
 const limits = {
   maxInputBytes: maxPresentationBytes, maxUncompressedBytes: 128 * 1024 * 1024,
@@ -120,7 +121,11 @@ function commands(viewer: PptxViewerInstance, port: MessagePort, inputVersion: (
       case 'next': viewer.next(); break;
     }
   };
-  window.addEventListener('pagehide', () => { port.close(); viewer.destroy(); }, { once: true });
+  const stopSwipes = listenForSlideSwipes('editor', step => {
+    if (step === 1) viewer.next();
+    else viewer.prev();
+  });
+  window.addEventListener('pagehide', () => { stopSwipes(); port.close(); viewer.destroy(); }, { once: true });
 }
 
 async function open(input: OpenPresentationFrame, port: MessagePort) {

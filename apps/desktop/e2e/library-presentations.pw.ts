@@ -5,6 +5,7 @@ import { node, row } from './library-gestures';
 import { launchOptions, modes, sample, start, startupTimeout, type Mode, type View }
   from './library-presentations-support';
 import { enterDiscovery, pressAndHold } from './mind-map-support';
+import { swipeSlide } from './project-presentation-support';
 
 test.use({ launchOptions });
 
@@ -38,7 +39,8 @@ async function navigate(view: View, mode: Mode) {
   const dismiss = frame.getByText('全部关闭', { exact: true }).first();
   if (await dismiss.isVisible()) await dismiss.click();
   await expect(count).toHaveText('1 / 2');
-  await host.getByRole('button', { name: '下一页' }).click();
+  if (view.phone) await swipeSlide(frame.locator('.pptxv-stage-wrap'), 'left', .89);
+  else await host.getByRole('button', { name: '下一页' }).click();
   await expect(count).toHaveText('2 / 2');
   await expect(review).toBeVisible();
   if (mode !== 'phone') {
@@ -59,8 +61,13 @@ async function navigate(view: View, mode: Mode) {
     await host.locator('.pf-fullscreen-toggle').click();
     await expect(host).toHaveAttribute('data-fullscreen', 'false');
   } else await capture('second');
-  await host.getByRole('button', { name: '上一页' }).click();
+  if (view.phone) await swipeSlide(frame.locator('.pptxv-viewport'), 'right', .15);
+  else await host.getByRole('button', { name: '上一页' }).click();
   await expect(count).toHaveText('1 / 2');
+  if (view.phone) {
+    await expect(host.locator('.presentation-bar [role=status]')).toHaveCount(0);
+    await capture('swipe-right');
+  }
 }
 
 async function saveCopy(page: Page, name: string) {

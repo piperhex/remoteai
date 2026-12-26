@@ -8,7 +8,7 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { longPress } from './project-browser-touch';
 import desktopConfig from '../src-tauri/tauri.conf.json' with { type: 'json' };
 import {
-  checkDeck, edit, editor, evidence, fixture, name, reader, save, start, title,
+  checkDeck, edit, editor, evidence, fixture, name, reader, save, start, swipeSlide, title,
 } from './project-presentation-support';
 
 const target = resolve('../../.codex-tmp/presentation-harness');
@@ -245,9 +245,22 @@ test.describe('mobile file browser', () => {
     await menu.tap();
     await expect(reader(page).getByText('项目进度 / Milestones')).toBeVisible({ timeout: 20_000 });
     await capture(page, 'mobile-files-preview');
-    await page.getByRole('button', { name: '下一页', exact: true }).tap();
+    const slides = page.locator('.office-preview iframe');
+    const position = page.locator('.office-tools [role=status]');
+    await swipeSlide(reader(page).locator('#paper'), 'left');
+    await expect(position).toHaveText('2 / 2');
     await expect(reader(page).getByText('交付清单 / Review')).toBeVisible();
+    await capture(page, 'mobile-files-swipe-left');
+    await page.locator('.pf-fullscreen-toggle:visible').click();
+    await swipeSlide(slides, 'right', .75);
+    await expect(position).toHaveText('1 / 2');
+    await expect(reader(page).getByText('项目进度 / Milestones')).toBeVisible();
+    await page.screenshot({ path: resolve(evidence, 'mobile-files-fullscreen-right.png'), caret: 'initial' });
+    await swipeSlide(slides, 'left');
+    await expect(position).toHaveText('2 / 2');
+    await page.locator('.pf-fullscreen-toggle:visible').click();
     await start(page);
+    await expect(page.locator('.presentation-navigation span')).toHaveText('2 / 2');
     await edit(page, '交付清单', '文件浏览 / Done');
     await save(page).tap();
     await expect(page.locator('.pf-status')).toContainText('已保存');

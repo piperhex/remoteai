@@ -1,4 +1,4 @@
-import { expect, test, webkit } from '@playwright/test';
+import { expect, test, webkit, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import { copyFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -18,6 +18,18 @@ const { createProjectBrowserClient } = require('../../../shared/project-browser/
 
 function slide(bytes: Uint8Array) {
   return strFromU8(unzipSync(bytes)['ppt/slides/slide1.xml']);
+}
+
+// Playwright WebKit has no touchscreen drag API. Dispatch the touch sequence inside the packaged frame.
+async function swipe(page: Page, from: number, to: number) {
+  const paper = reader(page).locator('#paper');
+  const send = (type: string, clientX: number) => {
+    const finger = { identifier: 1, clientX, clientY: 70 };
+    return paper.dispatchEvent(type, { touches: type === 'touchend' ? [] : [finger], changedTouches: [finger] });
+  };
+  await send('touchstart', from);
+  await send('touchmove', (from + to) / 2);
+  await send('touchend', to);
 }
 
 test('the packaged native browser can recover a draft offline, export a copy and save after reconnecting', async () => {
@@ -79,6 +91,14 @@ test('the packaged native browser can recover a draft offline, export a copy and
     await expect.poll(() => reader(page).locator('img').evaluateAll(images =>
       images.some(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true);
     await capture('preview');
+    await swipe(page, 310, 80);
+    await expect(page.locator('.office-tools [role=status]')).toHaveText('2 / 2');
+    await expect(reader(page).getByText('交付清单 / Review')).toBeVisible();
+    await capture('swipe-left');
+    await swipe(page, 80, 310);
+    await expect(page.locator('.office-tools [role=status]')).toHaveText('1 / 2');
+    await expect(reader(page).getByText('项目进度 / Milestones')).toBeVisible();
+    await capture('swipe-right');
     await start(page);
     const text = '项目状态 / WebKit';
     await edit(page, '项目进度', text);

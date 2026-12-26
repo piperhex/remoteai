@@ -51,6 +51,16 @@ The [legacy slide adapter](src/legacySlide.mjs) preserves an adjacent, zero-area
 alternative text. Its build hook checks the pinned writer's insertion point. Review that hook, licenses
 and the round-trip fixtures whenever the dependencies change.
 
+## Touch navigation
+
+Swipe left for the next slide and right for the previous slide. The preview accepts a swipe anywhere
+in the document frame, including below the slide. It sends a single step to the same navigation handler
+as the toolbar buttons, so the page indicator and the slide opened for editing stay in sync.
+
+In the editor, swipe on the slide background or the surrounding canvas. Objects, text, drawing tools
+and slide shows keep their own gestures. If the slide extends beyond the viewport horizontally, drag
+to pan and use the arrows to change slides.
+
 ## Discovery library
 
 The presentations page shares the workbooks file tree, search and folder controls. Desktop users can

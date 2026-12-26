@@ -13,6 +13,20 @@ const origin = 'http://tauri.localhost/';
 const config = JSON.parse(await readFile(new URL('../../../apps/desktop/src-tauri/tauri.conf.json', import.meta.url)));
 const csp = Object.entries(config.app.security.csp).map(([key, value]) => key + ' ' + value).join('; ');
 
+export async function touchInput(page) {
+  const session = await page.context().newCDPSession(page);
+  const touch = (type, ...points) => session.send('Input.dispatchTouchEvent', {
+    type: 'touch' + type, touchPoints: points.map(([x, y], id) => ({ x, y, id })),
+  });
+  const drag = async (from, to, finish = 'End') => {
+    await touch('Start', from);
+    await touch('Move', [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2]);
+    await touch('Move', to);
+    await touch(finish);
+  };
+  return { touch, drag };
+}
+
 /** Exercise the same opaque frame and CSP as the app. Never permit a network fallback. */
 export async function openFrame(t, { source, mobile = false, preview = false, file = sample }) {
   const args = ['--blink-settings=caretBrowsingEnabled=true'];
