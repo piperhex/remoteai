@@ -29,7 +29,7 @@ pub(super) fn request_once(permission: Permission) {
     }
     // Do not hold the settings/capture lock or the opening RPC while the system presents its prompt.
     tauri::async_runtime::spawn_blocking(move || {
-        if crate::computer_use::permissions::request(permission).is_err() {
+        if super::system_permissions::request_access(permission).is_err() {
             eprintln!("remote desktop: could not open Mac permission settings");
         }
     });

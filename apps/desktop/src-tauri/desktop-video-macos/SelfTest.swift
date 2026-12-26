@@ -4,8 +4,19 @@ import VideoToolbox
 func selfTest() throws {
     try framingSelfTest()
     try frameRateSelfTest()
+    try videoFramePacerSelfTest()
     try encoderSelfTest()
     print("macOS desktop framing, H.264 encoding, dropped-frame recovery and live frame rate control passed")
+}
+
+private func videoFramePacerSelfTest() throws {
+    var pacer = VideoFramePacer()
+    let accepted = (0..<60).filter { pacer.shouldEncode(at: UInt64($0) * 1_000_000_000 / 60, fps: 30) }
+    guard accepted.count == 30,
+          pacer.shouldEncode(at: 990_000_000, fps: 60),
+          !pacer.shouldEncode(at: 991_000_000, fps: 60),
+          pacer.shouldEncode(at: 5_000_000_000, fps: 60),
+          !pacer.shouldEncode(at: 5_000_010_000, fps: 60) else { throw DesktopVideoError.encoding }
 }
 
 private func frameRateSelfTest() throws {
@@ -76,7 +87,7 @@ private func encoderSelfTest() throws {
 private func makeTestPixelBuffer(_ options: CaptureOptions) throws -> CVPixelBuffer {
     var pixelBuffer: CVPixelBuffer?
     guard CVPixelBufferCreate(nil, options.width, options.height, kCVPixelFormatType_32BGRA,
-        [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &pixelBuffer) == kCVReturnSuccess,
+        [kCVPixelBufferIOSurfacePropertiesKey: [String: Any]()] as CFDictionary, &pixelBuffer) == kCVReturnSuccess,
         let pixelBuffer else { throw DesktopVideoError.encoding }
     guard CVPixelBufferLockBaseAddress(pixelBuffer, []) == kCVReturnSuccess else {
         throw DesktopVideoError.encoding

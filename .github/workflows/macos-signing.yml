@@ -6,11 +6,15 @@ on:
       - '.github/workflows/macos-signing.yml'
       - '.github/workflows/release.yml'
       - 'scripts/macos-signing/**'
+      - 'apps/desktop/src-tauri/desktop-video-macos/**'
+      - 'scripts/build-desktop-video-macos.mjs'
   pull_request:
     paths:
       - '.github/workflows/macos-signing.yml'
       - '.github/workflows/release.yml'
       - 'scripts/macos-signing/**'
+      - 'apps/desktop/src-tauri/desktop-video-macos/**'
+      - 'scripts/build-desktop-video-macos.mjs'
 
 permissions:
   contents: read
@@ -23,7 +27,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      - name: Verify signing tool checksum
+        run: bash scripts/macos-signing/prepare.sh
+      - name: Build the universal recorder without requesting access
+        run: node scripts/build-desktop-video-macos.mjs
       - name: Check standalone and host requirements with disposable certificates
-        env:
-          SIGNING_RUNNER: ${{ runner.environment }}
         run: bash scripts/macos-signing/test-identity.sh

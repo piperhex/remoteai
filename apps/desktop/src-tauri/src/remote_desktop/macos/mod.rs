@@ -1,4 +1,6 @@
-//! macOS uses Quartz coordinates for input and ScreenCaptureKit pixels for video.
+//! macOS uses Quartz coordinates for input and physical display pixels for video.
+mod capture_install;
+pub(super) mod capture_service;
 mod events;
 pub(super) mod input;
 pub(super) mod monitors;
@@ -21,7 +23,7 @@ pub(super) fn authorize_open(control: bool) -> Result<()> {
 }
 
 pub(super) fn authorize(control: bool) -> Result<()> {
-    let status = crate::computer_use::permissions::status().ok_or(DesktopError::MacVersion)?;
+    let status = super::system_permissions::status()?.ok_or(DesktopError::MacVersion)?;
     if !status.screen_recording {
         return Err(DesktopError::ScreenPermission);
     }

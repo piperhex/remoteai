@@ -7,6 +7,13 @@ use std::sync::{
 };
 
 const APP_BUNDLE_ID: &str = "dev.codex.switch";
+const CAPTURE_BUNDLE_ID: &str = "dev.codex.switch.desktop-video";
+
+pub(super) fn capture_reset_command() -> std::process::Command {
+    let mut command = std::process::Command::new("/usr/bin/tccutil");
+    command.args(["reset", "ScreenCapture", CAPTURE_BUNDLE_ID]);
+    command
+}
 
 pub(super) fn reset_command(permission: Permission) -> std::process::Command {
     let service = match permission {
@@ -80,6 +87,15 @@ impl RepairState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn independent_repair_only_resets_the_recorders_screen_grant() {
+        let command = capture_reset_command();
+        let args: Vec<_> = command.get_args().collect();
+        assert_eq!(args, ["reset", "ScreenCapture", CAPTURE_BUNDLE_ID]);
+        let plist = include_str!("../../../desktop-video-macos/Info.plist");
+        assert!(plist.contains(&format!("<string>{CAPTURE_BUNDLE_ID}</string>")));
+    }
 
     fn granted() -> Permissions {
         Permissions {

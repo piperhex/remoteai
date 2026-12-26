@@ -67,14 +67,16 @@ async fn wait_for_fixture_startup(encoder: &mut Encoder) {
 #[tokio::test]
 async fn high_frame_rate_updates_keep_the_same_helper_and_send_the_requested_controls() {
     let (directory, display, profile) = fixture();
-    let mut encoder = Encoder::spawn(&directory.path().join("encoder"), profile, &display).unwrap();
+    let mut encoder = Encoder::spawn(&directory.path().join("encoder"), profile, &display, false)
+        .await
+        .unwrap();
     wait_for_fixture_startup(&mut encoder).await;
     assert_eq!((encoder.width, encoder.height), (2560, 1440));
-    let process = encoder.child.id();
+    let process = host_pid(&encoder);
     for fps in [60, 90, 144, 30] {
         let changed = Profile { fps, ..profile };
         assert!(encoder.update(changed).await.unwrap());
-        assert_eq!(encoder.child.id(), process);
+        assert_eq!(host_pid(&encoder), process);
         let control = tokio::time::timeout(CONTROL_TIMEOUT, encoder.next())
             .await
             .expect("encoder fixture did not acknowledge a live control")
@@ -94,4 +96,25 @@ async fn high_frame_rate_updates_keep_the_same_helper_and_send_the_requested_con
         .unwrap());
     encoder.stop().await;
     assert!(!encoder.update(profile).await.unwrap());
+}
+
+fn host_pid(encoder: &Encoder) -> Option<u32> {
+    match &encoder.transport {
+        Transport::Host { child, .. } => child.id(),
+        _ => panic!("expected a host-owned helper"),
+    }
+}
+
+#[tokio::test]
+async fn a_denied_preflight_does_not_become_a_first_frame_failure() {
+    let (directory, display, profile) = fixture();
+    let path = directory.path().join("encoder");
+    std::fs::write(&path, "#!/bin/sh\nexit 77\n").unwrap();
+    let mut encoder = Encoder::spawn(&path, profile, &display, false)
+        .await
+        .unwrap();
+    assert!(matches!(
+        encoder.next().await,
+        Err(DesktopError::ScreenPermission)
+    ));
 }

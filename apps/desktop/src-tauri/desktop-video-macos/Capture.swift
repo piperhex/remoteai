@@ -9,6 +9,8 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private let options: CaptureOptions
     private var encoder: VideoEncoder?
     private var stream: SCStream?
+    private var videoOnly: AnyObject?
+    private var pacer = VideoFramePacer()
     private var configuration: SCStreamConfiguration?
     private var frameRate: CaptureFrameRate
     private var latest: CVPixelBuffer?
@@ -21,12 +23,30 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     func start() async throws {
+        guard CGPreflightScreenCaptureAccess() else { throw DesktopVideoError.screenPermission }
+        encoder = try VideoEncoder(options: options) { [weak self] frame in try self?.write(frame) }
+        try FileHandle.standardOutput.write(contentsOf: Wire.packet(Data("CSW2".utf8)))
+        if #available(macOS 14, *) {
+            try await startScreenCaptureKit()
+        } else {
+            videoOnly = try VideoOnlyCapture(options: options, queue: queue) { [weak self] image in
+                guard let self else { return }
+                // Keep the last change even if it falls between two scheduled frames.
+                latest = image
+                if pacer.shouldEncode(at: DispatchTime.now().uptimeNanoseconds, fps: frameRate.current) {
+                    encode(image)
+                }
+            }
+        }
+        startHeartbeat()
+        startControls()
+    }
+
+    private func startScreenCaptureKit() async throws {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         guard let display = content.displays.first(where: { $0.displayID == options.display }) else {
             throw DesktopVideoError.unavailableDisplay
         }
-        encoder = try VideoEncoder(options: options) { [weak self] frame in try self?.write(frame) }
-        try FileHandle.standardOutput.write(contentsOf: Wire.packet(Data("CSW2".utf8)))
         let configuration = SCStreamConfiguration()
         self.configuration = configuration
         configuration.width = options.width
@@ -41,8 +61,6 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
         self.stream = stream
         try await stream.startCapture()
-        startHeartbeat()
-        startControls()
     }
 
     private func write(_ frame: Data) throws {
@@ -82,9 +100,11 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .nanoseconds(interval), repeating: .nanoseconds(interval))
         timer.setEventHandler { [weak self] in
-            guard let self, let image = latest,
+            guard let self else { return }
+            if #unavailable(macOS 14), !VideoOnlyCapture.desktopAvailable(options.display) { exit(1) }
+            guard let image = latest,
                   DispatchTime.now().uptimeNanoseconds - lastFrame.uptimeNanoseconds >= UInt64(interval) else { return }
-            // ScreenCaptureKit may stop producing samples on a static desktop; keep recovery IDRs flowing.
+            // A static desktop may stop producing samples. Keep recovery IDRs flowing.
             encode(image)
         }
         self.timer = timer
@@ -122,7 +142,11 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     }
 
     private func updateFrameRate() {
-        guard let stream, let configuration, let fps = frameRate.beginUpdate() else { return }
+        guard let fps = frameRate.beginUpdate() else { return }
+        guard let stream, let configuration else {
+            frameRate.finishUpdate(succeeded: true)
+            return
+        }
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: Int32(fps))
         stream.updateConfiguration(configuration) { [weak self] error in
             guard let self else { return }

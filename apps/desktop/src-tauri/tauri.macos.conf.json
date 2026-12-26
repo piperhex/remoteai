@@ -9,6 +9,11 @@
     }
   },
   "bundle": {
+    "macOS": {
+      "files": {
+        "Helpers/Remote AI Capture.app": "target/desktop-video/Remote AI Capture.app"
+      }
+    },
     "fileAssociations": [
       { "ext": ["md"], "name": "Markdown", "rank": "Alternate" },
       {

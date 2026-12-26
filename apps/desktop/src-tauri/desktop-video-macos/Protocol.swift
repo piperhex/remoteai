@@ -1,7 +1,7 @@
 import Foundation
 
 enum DesktopVideoError: Error {
-    case invalidArguments, unavailableDisplay, encoding, invalidPacket
+    case invalidArguments, unavailableDisplay, screenPermission, encoding, invalidPacket
 }
 
 struct CaptureOptions {

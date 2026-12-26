@@ -1,5 +1,5 @@
 use super::{
-    repair::{reset_command, RepairState},
+    repair::{capture_reset_command, reset_command, RepairState},
     Permission, Permissions, RepairResult,
 };
 use crate::computer_use::{ComputerError, Result};
@@ -14,6 +14,7 @@ use std::{ffi::c_void, process::Command, sync::OnceLock};
 
 const MINIMUM_MACOS_MAJOR: u32 = 13;
 static REPAIRS: RepairState = RepairState::new();
+static CAPTURE_REPAIRS: RepairState = RepairState::new();
 const ACCESSIBILITY_SETTINGS: &str =
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";
 const SCREEN_RECORDING_SETTINGS: &str =
@@ -29,7 +30,7 @@ extern "C" {
 #[link(name = "CoreGraphics", kind = "framework")]
 extern "C" {}
 
-pub(in crate::computer_use) fn supported() -> bool {
+pub(crate) fn supported() -> bool {
     static SUPPORTED: OnceLock<bool> = OnceLock::new();
     *SUPPORTED.get_or_init(|| {
         sysinfo::System::os_version()
@@ -39,22 +40,48 @@ pub(in crate::computer_use) fn supported() -> bool {
 }
 
 pub(super) fn status() -> Permissions {
+    permission_status(screen_capture_access(false))
+}
+
+fn permission_status(screen_recording: bool) -> Permissions {
     let mut permissions = Permissions {
         // SAFETY: Apple's AX preflight API takes no pointers and is available on all supported hosts.
         accessibility: unsafe { AXIsProcessTrusted() },
-        screen_recording: screen_capture_access(false),
+        screen_recording,
         restart_required: Vec::new(),
     };
     REPAIRS.apply(&mut permissions);
     permissions
 }
 
-pub(super) fn repair(permission: Permission) -> Result<RepairResult> {
-    REPAIRS.repair(permission, || reset(permission), || request(permission))
+pub(crate) fn recorder_status(granted: bool) -> Permissions {
+    let mut permissions = permission_status(granted);
+    CAPTURE_REPAIRS.apply(&mut permissions);
+    permissions
 }
 
-fn reset(permission: Permission) -> Result<()> {
-    let result = reset_command(permission)
+pub(crate) fn repair_recorder(request: impl FnOnce() -> Result<()>) -> Result<RepairResult> {
+    CAPTURE_REPAIRS.repair(
+        Permission::ScreenRecording,
+        || reset(capture_reset_command()),
+        request,
+    )
+}
+
+pub(crate) fn open_screen_settings() -> Result<()> {
+    open_settings(SCREEN_RECORDING_SETTINGS)
+}
+
+pub(super) fn repair(permission: Permission) -> Result<RepairResult> {
+    REPAIRS.repair(
+        permission,
+        || reset(reset_command(permission)),
+        || request(permission),
+    )
+}
+
+fn reset(mut command: Command) -> Result<()> {
+    let result = command
         .output()
         .map_err(|_| ComputerError::PermissionReset)?;
     if !result.status.success() {
@@ -75,6 +102,10 @@ pub(super) fn request(permission: Permission) -> Result<()> {
             SCREEN_RECORDING_SETTINGS
         }
     };
+    open_settings(url)
+}
+
+fn open_settings(url: &str) -> Result<()> {
     let status = Command::new("/usr/bin/open")
         .arg(url)
         .status()
