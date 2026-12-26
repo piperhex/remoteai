@@ -41,15 +41,19 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
             app, argument(&args, "snapshot")?,
         ))),
         "codex_gui_request_settings" => serialize(block_on(
-            crate::local_proxy::gui_runtime::codex_gui_request_settings(app),
+            crate::local_proxy::gui_runtime::codex_gui_request_settings(app, argument(&args, "threadId")?),
         )),
         "codex_gui_set_fast_mode" => {
             use crate::local_proxy::gui_speed::GuiRequestSpeed;
             let speed = if argument(&args, "enabled")? { GuiRequestSpeed::Fast } else { GuiRequestSpeed::Normal };
-            serialize(block_on(crate::local_proxy::gui_runtime::codex_gui_set_request_speed(app, speed)))
+            serialize(block_on(crate::local_proxy::gui_runtime::codex_gui_set_request_speed(
+                app, speed, argument(&args, "threadId")?,
+            )))
         }
         "codex_gui_set_request_speed" => serialize(block_on(
-            crate::local_proxy::gui_runtime::codex_gui_set_request_speed(app, argument(&args, "speed")?),
+            crate::local_proxy::gui_runtime::codex_gui_set_request_speed(
+                app, argument(&args, "speed")?, argument(&args, "threadId")?,
+            ),
         )),
         "codex_gui_context_settings" => serialize(block_on(
             codex_gui::context_settings::codex_gui_context_settings(app, argument(&args, "threadId")?),

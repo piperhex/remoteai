@@ -322,6 +322,46 @@ for (const width of [1280, 800]) {
     });
 }
 
+test('remote desktop keeps speed with each conversation over relay', async ({ context, page }) => {
+  test.setTimeout(90_000);
+  const host = await context.newPage();
+  await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true&title=Office'
+    + `&socket=${encodeURIComponent(endpoint)}`);
+  await expect(host.locator('#status')).toHaveText('registered');
+  await host.evaluate(() => window.chatTest.setComposer({ scopedSpeed: true }));
+  await page.bringToFront();
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto(`/e2e/remote-gui-harness.html?socket=${encodeURIComponent(endpoint)}`);
+  await chooseHost(page, 'Office PC');
+  const select = (name: string) => page.getByRole('button', { name, exact: true }).click();
+  const trigger = page.getByRole('button', { name: /^模型与推理强度：/ });
+  const speed = page.locator('.request-speed-button:visible');
+  const check = async (mode: string, capture?: string) => {
+    await expect(speed).toBeEnabled();
+    await expect(speed).toHaveAttribute('data-speed', mode);
+    if (!capture) return;
+    await page.mouse.move(5, 5);
+    await page.screenshot({ path: `../../.codex-tmp/speed-remote-${capture}.png`,
+      animations: 'disabled', caret: 'initial' });
+  };
+  await select('Office');
+  await trigger.click(); await check('normal'); await speed.click(); await check('fast'); await trigger.click();
+  await select('新对话');
+  await trigger.click(); await check('normal'); await speed.click(); await check('fast');
+  await speed.click(); await check('ultrafast'); await trigger.click();
+  const input = page.getByRole('textbox', { name: '聊天消息', exact: true });
+  await input.fill('整理下周的工作安排');
+  await select('发送消息');
+  await expect(input).toHaveValue('');
+  const created = page.getByRole('region', { name: '最近' }).getByRole('button', { name: '手机新聊天', exact: true });
+  await expect(created).toBeVisible();
+  await trigger.click(); await check('ultrafast', 'b-ultrafast'); await trigger.click();
+  await select('Office');
+  await trigger.click(); await check('fast', 'a-fast'); await trigger.click();
+  await created.click();
+  await trigger.click(); await check('ultrafast');
+});
+
 test('remote desktop restarts model refresh during a pending relay request', async ({ context, page }) => {
   const host = await context.newPage();
   await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true'
@@ -671,7 +711,8 @@ for (const blocked of [false, true]) {
     await launcher.click();
     const desktop = page.getByRole('dialog', { name: '远程桌面', exact: true });
     await expect(desktop).toBeVisible();
-    await expect.poll(() => desktop.locator('video').evaluate(video => video.videoWidth), { timeout: 20_000 })
+    await expect.poll(() => desktop.locator('video').evaluate((video: HTMLVideoElement) => video.videoWidth),
+      { timeout: 20_000 })
       .toBeGreaterThan(0);
     await desktop.getByRole('button', { name: '显示桌面', exact: true }).click();
     await expect.poll(() => office.evaluate(() => window.desktopTest.inputs.at(-1)))

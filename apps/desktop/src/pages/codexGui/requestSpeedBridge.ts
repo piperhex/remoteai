@@ -1,26 +1,28 @@
-import { uiText } from "../../../../../shared/localization/uiText";
+import { uiText } from '../../../../../shared/localization/uiText';
 import { invoke } from '../../api/backend';
 import type { RequestSpeed } from '../../../../../shared/remote-chat/composer';
 import { subscribeGuiEvent } from '../../../../../shared/conversation/webEvents';
 
 const REFRESH_INTERVAL_MS = 5_000;
-export interface GuiRequestSettings { speed?: RequestSpeed; fastModeEnabled: boolean; fastModeAvailable: boolean }
+type Scope = string | null;
+type Listener = (speed: RequestSpeed, threadId: Scope, available: boolean) => void;
+export interface GuiRequestSettings {
+  threadId?: Scope; speed?: RequestSpeed; fastModeEnabled: boolean; fastModeAvailable: boolean;
+}
 export interface RequestSpeedSource {
-  read(): Promise<RequestSpeed>;
-  set(speed: RequestSpeed): Promise<RequestSpeed>;
-  subscribe(listener: (speed: RequestSpeed) => void): () => void;
+  read(threadId?: Scope): Promise<RequestSpeed>;
+  set(speed: RequestSpeed, threadId?: Scope): Promise<RequestSpeed>;
+  subscribe(listener: Listener, threadId?: Scope): () => void;
 }
 
-/** Shares the host GUI's independent speed without storing it as a per-conversation preference. */
+/** A slow poll or write serializes only subsequent operations for the same conversation. */
 export class RequestSpeedBridge implements RequestSpeedSource {
-  settings?: GuiRequestSettings;
-  private value?: RequestSpeed;
-  private pending?: Promise<RequestSpeed>;
-  private readonly listeners = new Set<(speed: RequestSpeed) => void>();
+  private pending = new Map<Scope, Promise<RequestSpeed>>();
+  private listeners = new Map<Listener, Scope | undefined>();
   private stopWatching?: () => void;
 
-  subscribe(listener: (speed: RequestSpeed) => void) {
-    this.listeners.add(listener);
+  subscribe(listener: Listener, threadId?: Scope) {
+    this.listeners.set(listener, threadId);
     if (this.listeners.size === 1) this.watch();
     return () => {
       this.listeners.delete(listener);
@@ -31,47 +33,55 @@ export class RequestSpeedBridge implements RequestSpeedSource {
   private watch() {
     let stopped = false;
     let unsubscribe: (() => void) | undefined;
-    const refresh = () => {
-      if (stopped) return;
-      // A transient status failure keeps the last confirmed mode; the next refresh retries it.
-      void this.read().catch(() => undefined);
+    const refresh = (id: Scope) => {
+      if (!stopped) void this.read(id).catch(() => { /* Keep the confirmed speed during transient failures. */ });
     };
-    const timer = setInterval(refresh, REFRESH_INTERVAL_MS);
-    void subscribeGuiEvent('codex-gui-request-settings-changed', refresh).then((stop) => {
+    // A remote host observes all events, but only visible pickers need periodic availability checks.
+    const timer = setInterval(() => {
+      for (const id of new Set(this.listeners.values())) if (id !== undefined) refresh(id);
+    }, REFRESH_INTERVAL_MS);
+    void subscribeGuiEvent<GuiRequestSettings>('codex-gui-request-settings-changed', (event) => {
+      const id = event.threadId ?? null;
+      if (![...this.listeners.values()].some(scope => scope === undefined || scope === id)) return;
+      // An event can arrive during a poll that still contains the old value.
+      const pending = this.pending.get(id);
+      if (pending) void pending.then(() => refresh(id), () => refresh(id));
+      else refresh(id);
+    }).then(stop => {
       if (stopped) stop(); else unsubscribe = stop;
     }).catch(() => { /* Polling also supports hosts without this event. */ });
-    refresh();
     this.stopWatching = () => { stopped = true; clearInterval(timer); unsubscribe?.(); };
   }
 
-  private request(operation: () => Promise<GuiRequestSettings>) {
-    // Serialize reads and writes so a slow poll cannot restore the mode preceding a phone change.
-    const result = (this.pending ?? Promise.resolve()).catch(() => undefined).then(operation).then((status) => {
+  private request(threadId: Scope, operation: () => Promise<GuiRequestSettings>) {
+    const previous = this.pending.get(threadId) ?? Promise.resolve();
+    const result = previous.catch(() => undefined).then(operation).then(status => {
+      if ((status.threadId ?? null) !== threadId) {
+        throw new Error(uiText('client.composer.updateTheDesktopAppBeforeChangingTheSpeedMode'));
+      }
       const speed = status.speed ?? (status.fastModeEnabled ? 'fast' : 'normal');
-      const changed = speed !== this.value || status.fastModeAvailable !== this.settings?.fastModeAvailable;
-      this.settings = status;
-      if (changed) {
-        this.value = speed;
-        for (const listener of this.listeners) listener(speed);
+      for (const [listener, scope] of this.listeners) {
+        if (scope === undefined || scope === threadId) listener(speed, threadId, status.fastModeAvailable);
       }
       return speed;
     });
-    this.pending = result;
-    const clear = () => { if (this.pending === result) this.pending = undefined; };
+    this.pending.set(threadId, result);
+    const clear = () => { if (this.pending.get(threadId) === result) this.pending.delete(threadId); };
     void result.then(clear, clear);
     return result;
   }
 
-  read() {
-    return this.pending ?? this.request(() => invoke<GuiRequestSettings>('codex_gui_request_settings'));
+  read(threadId: Scope = null) {
+    return this.pending.get(threadId) ?? this.request(threadId,
+      () => invoke<GuiRequestSettings>('codex_gui_request_settings', { threadId }));
   }
 
-  set(speed: RequestSpeed) {
-    return this.request(async () => {
+  set(speed: RequestSpeed, threadId: Scope = null) {
+    return this.request(threadId, async () => {
       try {
-        return await invoke<GuiRequestSettings>('codex_gui_set_request_speed', { speed });
+        return await invoke<GuiRequestSettings>('codex_gui_set_request_speed', { speed, threadId });
       } catch {
-        throw new Error(uiText("client.conversation.couldNotChangeTheSpeedModeCheckThatTheDesktop"));
+        throw new Error(uiText('client.conversation.couldNotChangeTheSpeedModeCheckThatTheDesktop'));
       }
     });
   }

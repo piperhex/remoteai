@@ -25,7 +25,7 @@ export class ComposerBridge {
 
   subscribe = (listener: (snapshot: ComposerSnapshot) => void) => {
     this.listeners.add(listener);
-    this.unsubscribeSpeed ??= this.speed?.subscribe((speed) => this.publishSpeed(speed));
+    this.unsubscribeSpeed ??= this.speed?.subscribe((speed, id) => this.publishSpeed(speed, id));
     return () => {
       this.listeners.delete(listener);
       if (!this.listeners.size) { this.unsubscribeSpeed?.(); this.unsubscribeSpeed = undefined; }
@@ -61,24 +61,27 @@ export class ComposerBridge {
     this.publishScopes();
   }
 
-  private publishSpeed(speed: RequestSpeed) {
-    if (speed === this.value.settings.speed) return;
-    this.value = { ...this.value, settings: { ...this.value.settings, speed }, revision: ++this.revision };
-    for (const listener of this.listeners) listener(this.value);
-    this.publishScopes();
+  private publishSpeed(speed: RequestSpeed, threadId: string | null = null) {
+    // Legacy clients without a thread ID share the draft, never the PC's currently selected thread.
+    if (threadId === null && speed !== this.value.settings.speed) {
+      this.value = { ...this.value, settings: { ...this.value.settings, speed }, revision: ++this.revision };
+      for (const listener of this.listeners) listener(this.value);
+    }
+    if (this.binding && this.scoped.has(threadId)) this.publishScope(threadId, speed);
   }
 
-  private publishScope(threadId: string | null): ComposerSnapshot {
-    const selection = this.binding!.modelSettings.selection(threadId);
-    const settings = { ...this.value.settings, ...selection };
-    const syncing = Boolean(this.value.syncing || this.binding!.modelSettings.loading(threadId));
+  private publishScope(threadId: string | null, speed?: RequestSpeed): ComposerSnapshot {
     const previous = this.scoped.get(threadId);
+    speed ??= previous?.settings.speed;
+    const selection = this.binding!.modelSettings.selection(threadId);
+    const settings = { ...selection, access: this.value.settings.access, ...(speed && { speed }) };
+    const syncing = Boolean(this.value.syncing || this.binding!.modelSettings.loading(threadId));
     const { catalogTimedOut } = this.value;
     if (previous && previous.models === this.value.models && previous.syncing === syncing
       && previous.catalogTimedOut === catalogTimedOut
       && Object.keys(settings).every((key) => settings[key as keyof ComposerSettings]
         === previous.settings[key as keyof ComposerSettings])) return previous;
-    const snapshot = { models: this.value.models, settings, syncing, catalogTimedOut,
+    const snapshot = { models: this.value.models, settings, syncing, catalogTimedOut, speedByThread: !!speed,
       threadId, revision: ++this.revision };
     this.scoped.set(threadId, snapshot);
     if (this.scoped.size > MAX_OBSERVED_CONVERSATIONS) this.scoped.delete(this.scoped.keys().next().value!);
@@ -115,14 +118,21 @@ export class ComposerBridge {
   }
 
   async read(threadId?: string | null): Promise<ComposerSnapshot> {
-    if (threadId !== undefined && !this.binding) throw new Error(uiText("client.composer.theComputerIsNotReadyYetPleaseTryAgainShortly"));
-    await this.binding?.modelCatalog.recover();
-    await Promise.all([this.readSelection(), this.speed?.read().then((speed) => this.publishSpeed(speed))
-      .catch(() => { /* Model selection stays usable if the host cannot report its speed yet. */ }),
-      threadId !== undefined ? this.binding!.modelSettings.ready(threadId) : undefined]);
-    if (threadId !== undefined && !this.binding) throw new Error(uiText("client.composer.theComputerIsNotReadyYetPleaseTryAgainShortly"));
-    await this.binding?.modelCatalog.ready();
-    return threadId === undefined ? this.value : this.publishScope(threadId);
+    const binding = this.binding;
+    if (threadId !== undefined && !binding) {
+      throw new Error(uiText("client.composer.theComputerIsNotReadyYetPleaseTryAgainShortly"));
+    }
+    await binding?.modelCatalog.recover();
+    await Promise.all([this.readSelection(),
+      threadId !== undefined ? binding?.modelSettings.ready(threadId) : undefined]);
+    await binding?.modelCatalog.ready();
+    // Model selection stays usable if the host cannot report its speed yet.
+    const speed = await this.speed?.read(threadId).catch(() => undefined);
+    if (threadId !== undefined && binding !== this.binding) {
+      throw new Error(uiText("client.composer.theComputerIsNotReadyYetPleaseTryAgainShortly"));
+    }
+    if (speed && threadId == null) this.publishSpeed(speed, null);
+    return threadId === undefined ? this.value : this.publishScope(threadId, speed);
   }
 
   /** Discovery is an explicit remote action, separate from passive reads and polling. */
@@ -149,8 +159,12 @@ export class ComposerBridge {
       ...(patch.model && patch.model !== current.settings.model && patch.effort === undefined ? { effort: '' } : {}) };
     const normalized = { ...resolveModelSelection(current.models, settings), access: settings.access };
     if (patch.speed !== undefined) {
-      if (!this.speed) throw new Error(uiText("client.composer.updateTheDesktopAppBeforeChangingTheSpeedMode"));
-      if (patch.speed !== current.settings.speed) this.publishSpeed(await this.speed.set(patch.speed));
+      if (!this.speed || current.settings.speed === undefined) {
+        throw new Error(uiText("client.composer.updateTheDesktopAppBeforeChangingTheSpeedMode"));
+      }
+      if (patch.speed !== current.settings.speed) {
+        this.publishSpeed(await this.speed.set(patch.speed, threadId), threadId);
+      }
     }
     if (patch.model !== undefined || patch.effort !== undefined || patch.access !== undefined) {
       if (currentCatalog && !currentCatalog()) throw new Error(uiText("client.composer.theModelHasChangedReviewItAndChooseAgain"));

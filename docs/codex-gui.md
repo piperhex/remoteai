@@ -70,8 +70,14 @@ failure handling and the loopback CLI regression.
 
 The **今日** cost is a daily estimate across recorded requests. For official Codex accounts, each request
 uses the speed selected when it was sent; Fast mode applies the configured multiplier (2.5 by default).
-GUI Fast mode is independent of the external proxy and affects subsequent GUI requests only. Both
-connections use the same Token usage database and accounting. A generic `default` tier in an official Codex response does
+Agent Hub saves Normal, Fast and Ultrafast separately for each conversation on the host. New conversations
+copy the new-chat draft's speed once, and forks copy their source's speed once. Changing a saved conversation
+does not change that draft, its forks or other conversations. Unconfigured conversations start at Normal.
+Clients connected to the same host share each conversation's choice. Claude and Gemini sessions that use
+the host's account also have independent speeds. Direct CLI accounts manage speed through their provider.
+Changes apply to subsequent requests, including the next request on an existing WebSocket connection.
+The external proxy keeps its own setting. Both connections use the same Token usage database and accounting.
+A generic `default` tier in an official Codex response does
 not remove that request's Fast-mode estimate. API Providers use the reported response tier when available,
 including a downgrade to normal speed. These estimates are not a statement of actual subscription charges.
 

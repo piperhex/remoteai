@@ -68,7 +68,10 @@ impl<'a, R: Runtime> ProxyCall<'a, R> {
     fn tier_override(&self) -> Option<ProxyServiceTier> {
         match self.origin {
             RequestOrigin::External => external_speed::current().override_tier(),
-            RequestOrigin::Gui => Some(gui_runtime::service_tier(self.app)),
+            RequestOrigin::Gui => {
+                let thread_id = proxy_session_id(&self.headers);
+                Some(gui_runtime::service_tier(self.app, thread_id.as_deref()))
+            }
         }
     }
 

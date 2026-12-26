@@ -43,7 +43,9 @@ export async function hierarchy(adb) {
   if (!result.includes('OK (1 test)') || result.includes('shortMsg=')) {
     throw new Error(`Hierarchy read failed: ${result}`);
   }
-  const xml = await adb('exec-out', 'cat', '/data/local/tmp/chat-live.xml');
+  // Some Android runners set ANDROID_DATA to /data/local/tmp before resolving "local/tmp".
+  let xml = await adb('exec-out', 'cat', '/data/local/tmp/chat-live.xml');
+  if (!xml.includes('<hierarchy')) xml = await adb('exec-out', 'cat', '/data/local/tmp/local/tmp/chat-live.xml');
   if (!xml.includes('<hierarchy')) throw new Error('Hierarchy read did not return XML.');
   return xml;
 }

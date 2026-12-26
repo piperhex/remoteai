@@ -125,7 +125,7 @@ fn following_is_available_without_fast_support_and_leaves_the_gui_independent() 
     let fixture = GuiRuntimeFixture::new(&server);
     configure(&fixture);
     let app = fixture.app.handle();
-    fixture.speed(GuiRequestSpeed::Ultrafast);
+    fixture.speed("fixture-thread", GuiRequestSpeed::Ultrafast);
     let paths = resolve_paths(app).unwrap();
     let mut state = read_state(&paths);
     state.active_provider_id = Some("missing-provider".into());
@@ -134,18 +134,52 @@ fn following_is_available_without_fast_support_and_leaves_the_gui_independent() 
     select(&fixture, Follow);
     assert!(update_external_service_tier(app, Force(Priority)).is_err());
     assert_eq!(external_speed::current(), Follow);
-    assert_eq!(gui_runtime::service_tier(app), Ultrafast);
+    assert_eq!(
+        gui_runtime::service_tier(app, Some("fixture-thread")),
+        Ultrafast
+    );
     let mut gui = connect(&fixture.base_url, GUI_TOKEN).unwrap();
     send(&mut gui, request(None, Some("default")));
     let mut socket = accept(&server, "sk-upstream");
     assert_tier(&read(&mut socket), Some("ultrafast"));
     finish(&mut socket, &mut gui, 1);
-    fixture.speed(GuiRequestSpeed::Normal);
+    fixture.speed("fixture-thread", GuiRequestSpeed::Normal);
     send(&mut gui, request(Some("resp_1"), Some("priority")));
     assert_tier(&read(&mut socket), Some("default"));
     finish(&mut socket, &mut gui, 2);
     assert_eq!(external_speed::current(), Follow);
     select(&fixture, Force(Normal));
+}
+
+#[test]
+fn gui_speed_stays_independent_on_two_active_websockets() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    configure(&fixture);
+    fixture.speed("first", GuiRequestSpeed::Fast);
+    fixture.speed("second", GuiRequestSpeed::Ultrafast);
+    let mut first = connect_thread(&fixture.base_url, GUI_TOKEN, "first").unwrap();
+    let mut second = connect_thread(&fixture.base_url, GUI_TOKEN, "second").unwrap();
+    send(&mut first, request(None, None));
+    let mut first_upstream = accept(&server, "sk-upstream");
+    assert_tier(&read(&mut first_upstream), Some("priority"));
+    send(&mut second, request(None, None));
+    let mut second_upstream = accept(&server, "sk-upstream");
+    assert_tier(&read(&mut second_upstream), Some("ultrafast"));
+
+    // Neither live response should be interrupted when only the first thread changes its speed.
+    fixture.speed("first", GuiRequestSpeed::Normal);
+    finish(&mut second_upstream, &mut second, 2);
+    finish(&mut first_upstream, &mut first, 1);
+    send(&mut first, request(Some("resp_1"), None));
+    send(&mut second, request(Some("resp_2"), None));
+    assert_tier(&read(&mut first_upstream), Some("default"));
+    assert_tier(&read(&mut second_upstream), Some("ultrafast"));
+    finish(&mut first_upstream, &mut first, 3);
+    finish(&mut second_upstream, &mut second, 4);
 }
 
 fn request(previous: Option<&str>, requested: Option<&str>) -> Value {

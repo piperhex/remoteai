@@ -12,7 +12,8 @@ import { portFixture } from '../../../shared/testing/portFixture';
 import type { ChatLink } from '../../../shared/remote-chat/link';
 import type { GuiEvent, Item, Thread, Turn } from '../../../shared/conversation/types';
 import previewImage from '../src-tauri/icons/32x32.png?inline';
-import { changeDemoComposer, composerErrors, demoComposer, refreshDemoModels } from './demo-composer';
+import { changeDemoComposer, composerErrors, demoComposer, refreshDemoModels, startDemoComposer }
+  from './demo-composer';
 import { guiSidebar } from '../src/pages/codexGui/sidebarBridge';
 import { SIDEBAR_EVENT } from '../../../shared/remote-chat/sidebar';
 import { readProjects, saveProject } from '../../../shared/conversation/projectCatalog';
@@ -162,15 +163,18 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     primaryRemainingPercent: 75, primaryRemainingAggregated: false, providerEstimatedCost: null };
   if (input.operation === 'tokenSummary') return demoTokenSummary(input);
   if (request.method === 'respond') return respond(input);
-  if (input.operation === 'models') return { data: demoComposer().models, nextCursor: null, composer: demoComposer() };
+  if (input.operation === 'models') {
+    const composer = demoComposer(input.threadId);
+    return { data: composer.models, nextCursor: null, composer };
+  }
   if (input.operation === 'modelsRefresh') {
-    const composer = refreshDemoModels(link);
+    const composer = refreshDemoModels(link, input.threadId);
     return { data: composer.models, nextCursor: null, composer };
   }
   if (input.operation === 'skills') return { ...demoSkills(), ...(input.includePlugins ? { plugins: demoPlugins } : {}) };
   if (input.operation === 'projectFiles') return demoProjectFiles(input);
   if (input.operation === 'projectDirectories') return demoProjectDirectories(input, deviceId);
-  if (input.operation === 'composerSet') return changeDemoComposer(input.settings, link);
+  if (input.operation === 'composerSet') return changeDemoComposer(input.settings, link, input.threadId);
   if (input.operation === 'threadRead') return guiSidebar.markRead(input);
   if (input.operation === 'queueRead') return demoQueueSnapshot();
   if (input.operation === 'guiAccountsRead' || input.operation === 'guiAccountSelect') return demoGuiAccounts(input);
@@ -185,6 +189,7 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     const phone = androidDeviceFixtures.find(item => item.deviceId ===
       (input.phone as { deviceId?: string })?.deviceId);
     if (phoneChats && phone) targets.set(thread.id, phone.deviceId);
+    startDemoComposer(thread.id);
     threads.set(thread.id, thread);
     notify(link, { method: 'thread/started', params: { thread } });
     return { thread };

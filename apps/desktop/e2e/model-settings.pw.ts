@@ -4,6 +4,87 @@ import { modelSettingsBackend } from "./model-settings-backend";
 const url = "/e2e/model-settings-harness.html";
 const trigger = (page: Page) => page.getByRole("button", { name: /^模型与推理强度/ });
 
+test('restores lightning speed in the local Agent Hub when switching conversations', async ({ page }) => {
+  const backend = modelSettingsBackend();
+  await backend.attach(page.context());
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const button = page.locator('.request-speed-button');
+  const select = async (name: string, mode: string, clicks: number, label?: string) => {
+    await page.getByRole('button', { name, exact: true }).click();
+    await trigger(page).click();
+    await expect(button).toBeEnabled();
+    if (clicks) await expect(button).toHaveAttribute('data-speed', 'normal');
+    for (let i = 0; i < clicks; i++) await button.click();
+    await expect(button).toHaveAttribute('data-speed', mode);
+    await expect(page.locator('.ant-popover').filter({ has: button })).toHaveCSS('opacity', '1');
+    await page.mouse.move(5, 5);
+    if (label) await page.screenshot({ path: '../../.codex-tmp/hub-' + label + '.png',
+      animations: 'disabled', caret: 'initial' });
+    await page.keyboard.press('Escape');
+  };
+  try {
+    await page.goto('/e2e/gui-features-harness.html');
+    const expand = page.getByRole('button', { name: '展开对话列表' });
+    if (await expand.isVisible()) await expand.click();
+    await select('本周工作计划', 'fast', 1);
+    await select('下周工作安排', 'ultrafast', 2);
+    await select('本周工作计划', 'fast', 0, 'local-a-fast');
+    await select('下周工作安排', 'ultrafast', 0, 'local-b-ultrafast');
+    await select('新对话', 'normal', 0, 'local-draft-normal');
+  } finally { backend.releaseUsage(); }
+});
+
+test('keeps lightning speed per thread across windows, navigation and reload', async ({ browser }) => {
+  const backend = modelSettingsBackend();
+  const left = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const right = await browser.newContext({ viewport: { width: 920, height: 800 } });
+  const [pc, other] = await Promise.all([left.newPage(), right.newPage()]);
+  const select = async (page: Page, id: string, expected: string) => {
+    await page.getByRole('button', { name: '对话 ' + id }).click();
+    await expect(page.getByLabel('当前对话', { exact: true })).toHaveText(id);
+    await trigger(page).click();
+    const button = page.locator('.request-speed-button');
+    await expect(button).toBeEnabled();
+    await expect(button).toHaveAttribute('data-speed', expected);
+    return button;
+  };
+  const capture = async (page: Page, label: string) => {
+    await page.mouse.move(10, 10);
+    await page.screenshot({ path: '../../.codex-tmp/speed-' + label + '.png',
+      animations: 'disabled', caret: 'initial' });
+  };
+  try {
+    await Promise.all([backend.attach(left), backend.attach(right)]);
+    await Promise.all([pc.goto(url), other.goto(url)]);
+    const a = await select(pc, 'a', 'normal');
+    const b = await select(other, 'b', 'normal');
+    await a.click();
+    await expect(a).toHaveAttribute('data-speed', 'fast');
+    await expect(b).toHaveAttribute('data-speed', 'normal');
+    await b.click();
+    await b.click();
+    await expect(b).toHaveAttribute('data-speed', 'ultrafast');
+    await expect(trigger(other).locator('[data-speed="ultrafast"] svg')).toHaveCount(2);
+    await expect(trigger(pc).locator('[data-speed="fast"] svg')).toHaveCount(1);
+    await capture(pc, 'local-a-fast');
+    await capture(other, 'local-b-ultrafast');
+    await select(other, 'a', 'fast');
+    await a.click();
+    await expect(b).toHaveAttribute('data-speed', 'ultrafast');
+    await a.click();
+    await expect(b).toHaveAttribute('data-speed', 'normal');
+    await other.reload();
+    await select(other, 'b', 'ultrafast');
+    await select(pc, 'b', 'ultrafast');
+    await select(pc, 'a', 'normal');
+    await capture(pc, 'local-a-normal');
+    await expect(b).toHaveAttribute('data-speed', 'ultrafast');
+  } finally {
+    backend.releaseUsage();
+    await Promise.all([left.close(), right.close()]);
+  }
+});
+
 test('cycles lightning speed across desktop clients while usage polling is pending', async ({ browser }) => {
   const backend = modelSettingsBackend();
   const pcContext = await browser.newContext(); const webContext = await browser.newContext();

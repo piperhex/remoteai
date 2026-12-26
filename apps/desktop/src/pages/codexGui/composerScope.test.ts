@@ -6,7 +6,7 @@ import { guiApi } from '../../../../../shared/conversation/api';
 import type { ModelSettingsApi, ModelSettingsSnapshot } from './threadModelSettings';
 import type { Model } from '../../../../../shared/conversation/types';
 import { ChatController } from '../../../../../shared/remote-chat/client/controller';
-import { COMPOSER_EVENT, composerThreadId } from '../../../../../shared/remote-chat/composer';
+import { COMPOSER_EVENT, composerThreadId, type RequestSpeed } from '../../../../../shared/remote-chat/composer';
 import { emptyQueue } from '../../../../../shared/remote-chat/queue';
 import { pagedHistoryDelta } from '../../../../../shared/remote-chat/testing/history';
 import { basicChatHandshake } from '../../../../../shared/remote-chat/testing/handshake';
@@ -18,6 +18,7 @@ const models: Model[] = [{ id: 'model', model: 'model', displayName: 'Model', is
     ({ reasoningEffort, description: '' })) }];
 let pc: GuiController;
 let bridge: ComposerBridge;
+let speeds: Map<string | null, RequestSpeed>;
 let saved: Map<string | null, ModelSettingsSnapshot>;
 let api: ModelSettingsApi;
 let cleanup: (() => void)[];
@@ -37,7 +38,13 @@ beforeEach(async () => {
     ? { thread: { id: request.threadId, cwd: '', preview: '', updatedAt: 1 } } : { data: models, nextCursor: null });
   pc = new GuiController(); await pc.setModels(models);
   cleanup.push(pc.modelSettings.start(api));
-  bridge = new ComposerBridge(); cleanup.push(bridge.attach(pc));
+  speeds = new Map();
+  bridge = new ComposerBridge({
+    read: async (id = null) => speeds.get(id) ?? 'normal',
+    set: async (speed, id = null) => { speeds.set(id, speed); return speed; },
+    subscribe: () => () => {},
+  });
+  cleanup.push(bridge.attach(pc));
   await pc.modelSettings.ready(null);
 });
 afterEach(() => { cleanup.forEach(stop => stop()); pc.dispose(); });
@@ -88,19 +95,60 @@ it('rejects a failed remote save while retaining the choice for a later retry', 
   await expect(bridge.update({ effort: 'xhigh' }, 'another')).resolves.toMatchObject({ threadId: 'another' });
 });
 
-async function connectPhone(request: <T>(method: string, body?: unknown) => Promise<T>) {
+async function connectPhone(request: <T>(method: string, body?: unknown) => Promise<T>,
+  offline?: ConstructorParameters<typeof ChatController>[1]) {
   let phoneEvents!: ConnectionEvents;
   const phone = new ChatController(events => {
     phoneEvents = events;
     return { request, start: () => { events.mode('relay'); events.ready(); }, stop: () => {} };
-  });
+  }, offline);
   cleanup.push(() => phone.stop());
   cleanup.push(bridge.subscribe(snapshot => phoneEvents.event({ method: COMPOSER_EVENT, params: snapshot })));
   phone.start(); await vi.waitFor(() => expect(phone.snapshot().ready).toBe(true));
-  return phone;
+  return { phone, phoneEvents };
 }
 
+it('uses only the matching cached speed when switching offline, including the new-chat draft', async () => {
+  speeds.set('a', 'fast');
+  speeds.set('b', 'ultrafast');
+  const thread = (id: string) => ({ id, cwd: '', preview: id, updatedAt: 1, turns: [] });
+  const request = vi.fn(async (method: string, body?: Record<string, unknown>) => {
+    if (method === 'connect') return basicChatHandshake;
+    if (body?.operation === 'models') {
+      const composer = await bridge.read(composerThreadId(body.threadId));
+      return { data: models, nextCursor: null, composer };
+    }
+    if (body?.operation === 'syncHistory') return pagedHistoryDelta(thread(String(body.threadId)));
+    if (body?.operation === 'queueRead') return emptyQueue();
+    return { data: [], nextCursor: null };
+  });
+  const { phone, phoneEvents } = await connectPhone(request as <T>(method: string, body?: unknown) => Promise<T>, {
+    list: async () => [], read: async id => ({ thread: thread(id), page: { hasMore: false }, archived: false }),
+    save: async () => {}, remove: async () => {}, readImage: async () => null, saveImage: async () => {},
+  });
+  await vi.waitFor(() => expect(phone.snapshot().settings.speed).toBe('normal'));
+  await phone.select(thread('a'));
+  await phone.select(thread('b'));
+  expect(phone.snapshot().settings.speed).toBe('ultrafast');
+  phoneEvents.mode('offline');
+  request.mockClear();
+  const selecting = phone.select(thread('a'));
+  expect(phone.snapshot().settings.speed).toBe('fast');
+  await selecting;
+  await phone.setSettings({ speed: 'normal' });
+  await phone.select(thread('unseen'));
+  expect(phone.snapshot().settings.speed).toBeUndefined();
+  await phone.select(thread('b'));
+  expect(phone.snapshot().settings.speed).toBe('ultrafast');
+  await phone.select(thread('a'));
+  expect(phone.snapshot().settings.speed).toBe('normal');
+  phone.back();
+  expect(phone.snapshot().settings.speed).toBe('normal');
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('persists the phone-created selection before sending and keeps it after PC navigation', async () => {
+  speeds.set('pc', 'ultrafast');
   const created = { id: 'phone-created', cwd: '', preview: '', updatedAt: 1, turns: [] };
   const request = vi.fn(async (method: string, body?: Record<string, unknown>) => {
     if (method === 'connect') return basicChatHandshake;
@@ -109,9 +157,15 @@ it('persists the phone-created selection before sending and keeps it after PC na
       return { data: models, nextCursor: null, composer };
     }
     if (body?.operation === 'composerSet') return bridge.update(body.settings, composerThreadId(body.threadId));
-    if (body?.operation === 'start') return { thread: created };
+    if (body?.operation === 'start') {
+      // A second device can edit the draft while the host is allocating this conversation.
+      speeds.set(null, 'normal');
+      return { thread: created };
+    }
     if (body?.operation === 'send') {
       expect(saved.get(created.id)?.selection?.effort).toBe('high');
+      expect(speeds.get(created.id)).toBe('fast');
+      expect(speeds.get('pc')).toBe('ultrafast');
       expect(body.effort).toBe('high');
       return {};
     }
@@ -119,8 +173,8 @@ it('persists the phone-created selection before sending and keeps it after PC na
     if (body?.operation === 'queueRead' || body?.operation === 'queueEnqueue') return emptyQueue();
     return { data: [], nextCursor: null };
   });
-  const phone = await connectPhone(request as <T>(method: string, body?: unknown) => Promise<T>);
-  await phone.setSettings({ effort: 'high', access: 'danger-full-access' });
+  const { phone } = await connectPhone(request as <T>(method: string, body?: unknown) => Promise<T>);
+  await phone.setSettings({ effort: 'high', access: 'danger-full-access', speed: 'fast' });
   await vi.waitFor(() => expect(phone.snapshot().settingsBusy).toBe(false));
   await pc.select('pc');
   expect(pc.getSnapshot().settings.effort).toBe('low');
@@ -130,6 +184,8 @@ it('persists the phone-created selection before sending and keeps it after PC na
   }));
   pc.newConversation(); await pc.modelSettings.ready(null);
   expect(phone.snapshot().settings.effort).toBe('high');
+  expect(phone.snapshot().settings.speed).toBe('fast');
+  expect((await bridge.read(null)).settings.speed).toBe('normal');
   await pc.select(created.id);
   expect(pc.getSnapshot().settings.effort).toBe('high');
   expect(await phone.send({ text: 'follow up', access: phone.snapshot().settings.access })).toBe(true);
@@ -139,6 +195,7 @@ it('persists the phone-created selection before sending and keeps it after PC na
   phone.back();
   await vi.waitFor(() => expect(phone.snapshot().settingsBusy).toBe(false));
   expect(phone.snapshot().settings.access).toBe('danger-full-access');
+  expect(phone.snapshot().settings.speed).toBe('normal');
   expect(request).toHaveBeenCalledWith('request', expect.objectContaining({ operation: 'composerSet',
     threadId: null, settings: expect.objectContaining({ access: 'danger-full-access' }) }));
 });

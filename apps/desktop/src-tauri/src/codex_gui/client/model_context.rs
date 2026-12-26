@@ -5,7 +5,7 @@ use crate::codex_gui::{
     error::{GuiError, Result},
     model_context,
 };
-use crate::local_proxy::gui_images::ImageTool;
+use crate::local_proxy::{gui_images::ImageTool, gui_speed};
 use serde_json::{json, Value};
 
 fn selected_model(params: &Value) -> Option<&str> {
@@ -69,6 +69,7 @@ impl Client {
         method: &str,
         mut params: Value,
     ) -> Result<Value> {
+        let speed = gui_speed::initial(&self.app, params["threadId"].as_str()).await;
         // A fork gets its own account assignment rather than inheriting its parent's binding.
         let settings = ThreadConfig {
             context: self
@@ -80,6 +81,7 @@ impl Client {
         settings.apply(&mut params);
         let result = self.request_raw(method, params).await?;
         if let Some(id) = result.pointer("/thread/id").and_then(Value::as_str) {
+            gui_speed::created(&self.app, id, speed).await;
             *self.context_capacity.thread(id).await.applied.lock().await = settings;
         }
         Ok(result)

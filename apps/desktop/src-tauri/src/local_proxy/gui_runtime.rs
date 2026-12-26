@@ -3,14 +3,13 @@ use super::gui_speed::GuiRequestSpeed;
 pub(crate) use super::responses_ws::{PendingSteer, RetryBudget};
 use super::*;
 use crate::codex_gui::{account_selection, GuiState};
-use std::sync::atomic::AtomicU8;
 
 #[derive(Default)]
 pub(crate) struct GuiProxyRuntime {
     listener: Mutex<Option<ProxyRuntime>>,
     pub(super) steering: responses_ws::Registry,
     pub(crate) retry_budgets: responses_ws::LiveBudgets,
-    speed: AtomicU8,
+    pub(super) speeds: gui_speed::SpeedStore,
     pub(super) image_errors: super::gui_image_errors::ImageErrors,
     pub(super) image_input_models: Mutex<HashMap<String, Vec<String>>>,
     pub(super) image_input_refresh: tokio::sync::Mutex<()>,
@@ -27,6 +26,7 @@ pub(crate) enum GuiProxyError {
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GuiRequestSettings {
+    thread_id: Option<String>,
     speed: GuiRequestSpeed,
     fast_mode_enabled: bool,
     fast_mode_available: bool,
@@ -92,15 +92,20 @@ pub(crate) fn shutdown<R: Runtime>(app: &tauri::AppHandle<R>) {
     }
 }
 
-pub(super) fn service_tier<R: Runtime>(app: &tauri::AppHandle<R>) -> ProxyServiceTier {
-    speed(app).service_tier()
+pub(super) fn service_tier<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    thread_id: Option<&str>,
+) -> ProxyServiceTier {
+    // Anonymous traffic (for example a help request) must never use the new-chat draft.
+    let Some(id) = thread_id else {
+        return ProxyServiceTier::Default;
+    };
+    gui_speed::access(app, Some(id), None)
+        .unwrap_or_default()
+        .service_tier()
 }
 
-fn speed<R: Runtime>(app: &tauri::AppHandle<R>) -> GuiRequestSpeed {
-    GuiRequestSpeed::from_stored(app.state::<GuiState>().proxy.speed.load(Ordering::Relaxed))
-}
-
-fn settings<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<GuiRequestSettings, GuiProxyError> {
+fn fast_mode_available<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<bool, GuiProxyError> {
     use account_selection::GuiAccountSelection;
     let selection = account_selection::read(app).map_err(|_| GuiProxyError::Unavailable)?;
     let available = match selection {
@@ -120,37 +125,37 @@ fn settings<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<GuiRequestSettings,
         }
         GuiAccountSelection::None => false,
     };
-    let speed = speed(app);
-    Ok(GuiRequestSettings {
+    Ok(available)
+}
+
+fn settings<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    thread_id: Option<String>,
+    update: Option<GuiRequestSpeed>,
+) -> Result<GuiRequestSettings, GuiProxyError> {
+    let available = fast_mode_available(app)?;
+    if !available && update.is_some_and(|speed| speed != GuiRequestSpeed::Normal) {
+        return Err(GuiProxyError::FastModeUnavailable);
+    }
+    let speed = gui_speed::access(app, thread_id.as_deref(), update)?;
+    let current = GuiRequestSettings {
+        thread_id,
         speed,
         fast_mode_enabled: speed != GuiRequestSpeed::Normal,
         fast_mode_available: available,
-    })
-}
-
-fn set_speed<R: Runtime>(
-    app: &tauri::AppHandle<R>,
-    speed: GuiRequestSpeed,
-) -> Result<GuiRequestSettings, GuiProxyError> {
-    let mut current = settings(app)?;
-    if speed != GuiRequestSpeed::Normal && !current.fast_mode_available {
-        return Err(GuiProxyError::FastModeUnavailable);
+    };
+    if update.is_some() {
+        crate::codex_gui::web::publish(app, "codex-gui-request-settings-changed", &current);
     }
-    app.state::<GuiState>()
-        .proxy
-        .speed
-        .store(speed as u8, Ordering::Relaxed);
-    current.speed = speed;
-    current.fast_mode_enabled = speed != GuiRequestSpeed::Normal;
-    crate::codex_gui::web::publish(app, "codex-gui-request-settings-changed", &current);
     Ok(current)
 }
 
 #[tauri::command]
 pub(crate) async fn codex_gui_request_settings<R: Runtime>(
     app: tauri::AppHandle<R>,
+    thread_id: Option<String>,
 ) -> Result<GuiRequestSettings, String> {
-    tauri::async_runtime::spawn_blocking(move || settings(&app))
+    tauri::async_runtime::spawn_blocking(move || settings(&app, thread_id, None))
         .await
         .map_err(|_| GuiProxyError::Unavailable.to_string())?
         .map_err(|error| error.to_string())
@@ -160,8 +165,9 @@ pub(crate) async fn codex_gui_request_settings<R: Runtime>(
 pub(crate) async fn codex_gui_set_request_speed<R: Runtime>(
     app: tauri::AppHandle<R>,
     speed: GuiRequestSpeed,
+    thread_id: Option<String>,
 ) -> Result<GuiRequestSettings, String> {
-    tauri::async_runtime::spawn_blocking(move || set_speed(&app, speed))
+    tauri::async_runtime::spawn_blocking(move || settings(&app, thread_id, Some(speed)))
         .await
         .map_err(|_| GuiProxyError::Unavailable.to_string())?
         .map_err(|error| error.to_string())

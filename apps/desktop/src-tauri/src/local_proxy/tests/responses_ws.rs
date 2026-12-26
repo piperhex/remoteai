@@ -65,12 +65,16 @@ fn configure(fixture: &GuiRuntimeFixture) -> String {
 }
 
 fn connect(url: &str, token: &str) -> Result<Downstream, u16> {
+    connect_thread(url, token, "fixture-thread")
+}
+
+fn connect_thread(url: &str, token: &str, thread_id: &str) -> Result<Downstream, u16> {
     let mut request = format!("{}/responses", url.replace("http:", "ws:"))
         .into_client_request()
         .unwrap();
     let headers = request.headers_mut();
     headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
-    headers.insert("thread-id", "fixture-thread".parse().unwrap());
+    headers.insert("thread-id", thread_id.parse().unwrap());
     headers.insert(
         "openai-beta",
         "responses_websockets=2026-02-06".parse().unwrap(),

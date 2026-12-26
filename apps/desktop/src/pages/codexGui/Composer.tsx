@@ -1,6 +1,6 @@
 import { displayText } from '../../../../../shared/localization/uiText';
 import { localBrowserClient } from '../../../../../shared/file-preview/workspace/browserClient';
-import { hubServiceIds } from '../../../../../shared/cli-gui/hubSession';
+import { hubServiceIds, hubSpeedThreadId } from '../../../../../shared/cli-gui/hubSession';
 import { EngineSelector } from '../../../../../shared/cli-gui/EngineSelector';
 import { AgentAccess } from '../../../../../shared/cli-gui/CliModePicker';
 import { useQueueEditor } from '../../../../../shared/remote-chat/client/useQueueEditor';
@@ -34,7 +34,6 @@ import { IMAGE_TYPES, useComposerDraft } from "./useComposerDraft";
 import { ModelPicker } from "./ModelPicker";
 import { ChooseGuiAccount } from '../../../../../shared/conversation/GuiAccountPrompt';
 import { modelSelectionError } from "../../../../../shared/conversation/modelSelection";
-import { useGuiRequestSpeed } from "./useGuiRequestSpeed";
 import { UsageStatus } from "./UsageStatus";
 import { DesktopUsageContext } from '../../../../../shared/chat/DesktopUsageContext';
 import { useConversationMetrics } from '../../../../../shared/remote-chat/client/useConversationMetrics';
@@ -73,9 +72,9 @@ export const Composer = forwardRef<ComposerHandle, {
   const [dialog, setDialog] = useState<"files" | "goal" | null>(null);
   const [dictating, setDictating] = useState(false);
   const goalMode = useGoalMode(state.selected, Boolean(state.goalBusy));
-  const requestSpeed = useGuiRequestSpeed(active);
   const usageSnapshot = useContext(DesktopUsageContext);
   const { codexId, contextId, metricsId } = hubServiceIds(hub?.state, state.selected);
+  const speedThreadId = hubSpeedThreadId(hub?.state, state.selected);
   const codexActions = hub?.codexActions ?? true;
   const metrics = useConversationMetrics(loadConversationMetrics, metricsId, active && state.connection === 'ready');
   const workspaceBusy = Boolean(state.workspaceBusy);
@@ -210,7 +209,7 @@ export const Composer = forwardRef<ComposerHandle, {
           </div>
           {chooseAccount ? <ChooseGuiAccount onClick={chooseAccount} /> :
           <ModelPicker models={state.models} model={state.settings.model} effort={state.settings.effort}
-            speed={requestSpeed}
+            active={active} speedThreadId={speedThreadId}
             error={state.modelCatalogError}
             canRestart={state.connection === "ready" && (!hub?.external || hub.state.catalog?.usesGuiModels)}
             onRetry={() => hub?.external && !hub.state.catalog?.usesGuiModels ? hub.controller.loadCatalog()

@@ -231,6 +231,10 @@ fn directory(value: &str) -> Result<()> {
 }
 
 impl Request {
+    pub(super) fn creates_session(&self) -> bool {
+        matches!(self.action, Action::Create { .. })
+    }
+
     pub(super) async fn prepare(self, app: &tauri::AppHandle) -> Result<Self> {
         let host = app.clone();
         let (mut request, references) =

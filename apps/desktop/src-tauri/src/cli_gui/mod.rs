@@ -5,6 +5,7 @@ mod protocol;
 #[cfg(windows)]
 mod windows_job;
 
+use crate::local_proxy::gui_speed;
 use std::sync::Arc;
 use tauri::{AppHandle, State};
 use tokio::sync::Mutex;
@@ -48,9 +49,18 @@ async fn execute(
     let client = {
         let mut current = state.0.lock().await;
         if !current.as_ref().is_some_and(|client| client.alive()) {
-            *current = Some(process::Client::start(app).await?);
+            *current = Some(process::Client::start(app.clone()).await?);
         }
         Arc::clone(current.as_ref().ok_or(Error::Connection)?)
     };
-    client.request(request).await
+    if !request.creates_session() {
+        return client.request(request).await;
+    }
+    let speed = gui_speed::initial(&app, None).await;
+    let created = client.request(request).await?;
+    // Only proxy-backed agents have a route. The worker sends it as the session-id header.
+    if let Some(id) = created["metricsSessionId"].as_str() {
+        gui_speed::created(&app, id, speed).await;
+    }
+    Ok(created)
 }

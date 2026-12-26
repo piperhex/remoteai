@@ -69,7 +69,7 @@ fn both_http_listeners_honor_live_changes_keep_usage_and_poll_while_uploading() 
         assert!(sessions
             .iter()
             .any(|s| s.id == "gui-upload" && s.active_requests == 1));
-        block_on(gui_runtime::codex_gui_request_settings(app.clone())).unwrap();
+        block_on(gui_runtime::codex_gui_request_settings(app.clone(), None)).unwrap();
         let providers = block_on(providers::list_providers(app.clone())).unwrap();
         assert!(providers
             .iter()
