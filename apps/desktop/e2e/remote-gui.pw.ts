@@ -268,7 +268,7 @@ for (const dark of [false, true]) {
     });
 }
 
-test('remote PC clears the retry notice when the host resumes the same response', async ({ context, page }, info) => {
+test('remote PC keeps the recovered notice between reply fragments', async ({ context, page }, info) => {
   test.slow();
   const host = await context.newPage();
   await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true'
@@ -298,9 +298,20 @@ test('remote PC clears the retry notice when the host resumes the same response'
     threadId: window.chatTest.demoState().threads[0].id, turnId: 'checking', itemId: 'partial',
     delta: '连接已恢复，正在继续检查。',
   } }));
-  await expect(chat.getByText('正在检查连接。连接已恢复，正在继续检查。', { exact: true })).toBeVisible();
-  await expect(notice).toHaveCount(0);
-  await expect(page.getByText('报错详情', { exact: true })).toHaveCount(0);
+  await expect(notice).toHaveCount(1);
+  await expect(notice).toContainText('现已恢复');
+  await expect(notice).not.toContainText('正在重试');
+  const details = chat.getByRole('dialog', { name: '报错详情' });
+  await expect(details).toContainText('Upstream connection interrupted');
+  await details.getByRole('button', { name: '关闭', exact: true }).click();
+  await expect(details).toBeHidden();
+  const before = chat.locator('[data-message-id="partial"]');
+  const after = chat.locator('[data-message-id^="partial:after-error"]');
+  await expect(before).toHaveText('正在检查连接。');
+  await expect(after).toHaveText('连接已恢复，正在继续检查。');
+  const marker = (await notice.boundingBox())!;
+  expect((await before.boundingBox())!.y).toBeLessThan(marker.y);
+  expect((await after.boundingBox())!.y).toBeGreaterThan(marker.y);
   await page.screenshot({ path: info.outputPath('pc-remote-resumed.png') });
 });
 
