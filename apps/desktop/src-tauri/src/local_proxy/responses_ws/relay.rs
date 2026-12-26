@@ -11,6 +11,7 @@ pub(super) enum Delivery {
     Complete(String, Vec<Value>),
     Stopped(Stopped),
     Reported,
+    ClientRetry,
     Retry(Retry),
 }
 
@@ -81,6 +82,7 @@ pub(super) struct Relay<'a> {
     pub(super) socket: &'a Downstream,
     pub(super) url: &'a str,
     pub(super) recovery: &'a Recovery,
+    pub(super) turn: &'a Turn,
 }
 
 impl Relay<'_> {
@@ -98,32 +100,67 @@ impl Relay<'_> {
             return Ok(Delivery::Stopped(Stopped::default()));
         }
         let payload = attach_first_response_capture(payload, session);
-        let payload =
-            attach_proxy_error_capture(attach_diagnostic_response(payload, self.url), self.url);
+        let payload = attach_diagnostic_response(payload, self.url);
         if !status_ok(payload.status) {
-            if matches!(transport::failure(), Some(upstream::SendFailure::Unsent)) {
-                return Ok(Delivery::Retry(Retry::Unsent));
-            }
-            if self.recovery.recovering() && payload.status >= 500 {
-                interrupted(self.socket, self.url, self.recovery.last_disconnect())?;
-                return Ok(Delivery::Reported);
-            }
-            reject_payload(self.socket, payload, self.url)?;
-            return Ok(Delivery::Reported);
+            return self.rejected(payload);
         }
-        let stream = payload
-            .content_type
-            .as_deref()
-            .is_none_or(|kind| is_event_stream(Some(kind)));
+        let sse = is_event_stream(payload.content_type.as_deref());
+        if sse && transport::streaming() && cli_retry::supported(&self.turn.body) {
+            if let UpstreamBody::Streaming(inner) = payload.body {
+                return self.codex_stream(inner, payload.status);
+            }
+        }
+        let payload = attach_proxy_error_capture(payload, self.url);
         let source: Box<dyn Read + Send> = match payload.body {
             UpstreamBody::Buffered(bytes) => Box::new(Cursor::new(bytes)),
             UpstreamBody::Streaming(reader) => reader,
         };
-        self.stream(Events::new(source, stream))
+        self.stream(Events::new(source, sse || payload.content_type.is_none()))
     }
 
-    fn stream(&self, mut events: Events) -> Result<Delivery> {
+    fn codex_stream(&self, inner: Box<dyn Read + Send>, status: u16) -> Result<Delivery> {
+        // Wait for the relay decision before logging a terminal proxy failure.
+        // Diagnostics and accounting still observe the exact upstream bytes.
+        let mut errors = Vec::new();
+        let reader = ProxyErrorCaptureReader {
+            inner,
+            capture: error_capture::ErrorCapture::new(true, status).for_endpoint(self.url),
+            report: |captured| errors.extend(captured),
+        };
+        let outcome = self.stream(Events::new(reader, true));
+        if !matches!(outcome, Ok(Delivery::ClientRetry)) {
+            record_captured_proxy_errors(errors);
+        }
+        outcome
+    }
+
+    fn rejected(&self, payload: UpstreamPayload) -> Result<Delivery> {
+        use upstream::SendFailure;
+        // A raw reset after a write does not establish whether the request
+        // reached the server. Only explicit service closes opt in before data.
+        if let Some(SendFailure::Ambiguous(Some(
+            reason @ (DisconnectReason::ServiceRestart | DisconnectReason::TryLater),
+        ))) = transport::failure()
+        {
+            if self.can_restart() {
+                return self.close_for_retry(reason);
+            }
+        }
+        let payload = attach_proxy_error_capture(payload, self.url);
+        if matches!(transport::failure(), Some(SendFailure::Unsent)) {
+            return Ok(Delivery::Retry(Retry::Unsent));
+        }
+        if self.recovery.recovering() && payload.status >= 500 {
+            interrupted(self.socket, self.url, self.recovery.last_disconnect())?;
+            return Ok(Delivery::Reported);
+        }
+        reject_payload(self.socket, payload, self.url)?;
+        Ok(Delivery::Reported)
+    }
+
+    fn stream(&self, mut events: Events<impl Read>) -> Result<Delivery> {
         let websocket = transport::streaming();
+        let codex = websocket && cli_retry::supported(&self.turn.body);
         let mut output = Output::default();
         loop {
             let mut event = match events.next() {
@@ -132,6 +169,9 @@ impl Relay<'_> {
             };
             if websocket {
                 match event["type"].as_str() {
+                    Some("error") if codex && event["error"]["code"] == cli_retry::LIMIT => {
+                        return self.expired(&event, &output);
+                    }
                     Some("response.created") => self.created(&event)?,
                     Some("response.interrupt.accepted") => {
                         self.acknowledge(&mut output, event)?;
@@ -152,19 +192,20 @@ impl Relay<'_> {
             }
             output.observe(&event);
             self.forward(&mut event)?;
-            match event["type"].as_str() {
-                Some("response.completed" | "response.done") => {
-                    self.socket.control.record("completed");
-                    return Ok(match complete(event, output.items) {
-                        Some((id, items)) => Delivery::Complete(id, items),
-                        None => Delivery::Reported,
-                    });
-                }
-                Some(
-                    "error" | "response.failed" | "response.incomplete" | "response.cancelled",
-                ) => return Ok(Delivery::Reported),
-                _ => {}
+            if !terminal(&event) {
+                continue;
             }
+            if !matches!(
+                event["type"].as_str(),
+                Some("response.completed" | "response.done")
+            ) {
+                return Ok(Delivery::Reported);
+            }
+            self.socket.control.record("completed");
+            return Ok(match complete(event, output.items) {
+                Some((id, items)) => Delivery::Complete(id, items),
+                None => Delivery::Reported,
+            });
         }
     }
 
@@ -204,7 +245,7 @@ impl Relay<'_> {
     }
 
     fn stop(&self, output: Output) -> Result<Delivery> {
-        if output.unsafe_event {
+        if !output.progress.can_continue() {
             interrupted(self.socket, self.url, None)?;
             return Ok(Delivery::Reported);
         }
@@ -251,7 +292,7 @@ impl Relay<'_> {
         diagnostic_event(json!({
             "event":"responses_stream_interrupted","kind":format!("{:?}",error.kind()),
             "partialText":item.is_some(), "openText":output.text_open, "bareOpening":bare_opening,
-            "unsafeEvent":output.unsafe_event, "recoverableTransport":recoverable
+            "unsafeEvent":!output.progress.can_continue(), "recoverableTransport":recoverable
         }));
         let partial = item.is_some();
         if let Some(mut event) = item {
@@ -260,7 +301,17 @@ impl Relay<'_> {
             output.items.push((index, event["item"].take()));
         }
         let lost_text = output.text_open && !partial && !bare_opening;
-        if output.unsafe_event || lost_text || !recoverable {
+        if recoverable
+            && !partial
+            && !lost_text
+            && output.progress.can_restart()
+            && self.can_restart()
+        {
+            if let Some(reason) = reason {
+                return self.close_for_retry(reason);
+            }
+        }
+        if !output.progress.can_continue() || lost_text || !recoverable {
             interrupted(self.socket, self.url, reason)?;
             return Ok(Delivery::Reported);
         }
@@ -271,6 +322,29 @@ impl Relay<'_> {
             next_index: output.next_index,
             reason,
         })))
+    }
+
+    fn can_restart(&self) -> bool {
+        !self.recovery.recovering()
+            && !self.socket.control.cancelled()
+            && cli_retry::can_restart(&self.turn.body)
+    }
+
+    fn close_for_retry(&self, reason: DisconnectReason) -> Result<Delivery> {
+        self.socket.close_for_retry(reason)?;
+        diagnostic_event(json!({"event":"responses_cli_retry", "reason":reason}));
+        Ok(Delivery::ClientRetry)
+    }
+
+    fn expired(&self, event: &Value, output: &Output) -> Result<Delivery> {
+        if !output.progress.can_restart() || !self.can_restart() {
+            interrupted(self.socket, self.url, self.recovery.last_disconnect())?;
+            return Ok(Delivery::Reported);
+        }
+        // Forward the original error and Retry-After even after metadata or response.created.
+        self.socket.send(event)?;
+        diagnostic_event(json!({"event":"responses_cli_retry", "reason":cli_retry::LIMIT}));
+        Ok(Delivery::ClientRetry)
     }
 }
 
@@ -292,7 +366,7 @@ struct Output {
     partial: partial::PartialText,
     next_index: u64,
     text_open: bool,
-    unsafe_event: bool,
+    progress: cli_retry::Progress,
 }
 
 impl Output {
@@ -311,14 +385,13 @@ impl Output {
     }
 
     fn observe(&mut self, event: &Value) {
-        self.unsafe_event |= !recovery::safe_event(event);
+        self.progress.observe(event, self.text_open);
         self.partial.observe(event);
         let index = event["output_index"]
             .as_u64()
             .unwrap_or(self.items.len() as u64);
         match event["type"].as_str() {
             Some("response.output_item.added") => {
-                self.unsafe_event |= self.text_open;
                 self.text_open = event["item"]["type"] == "message";
                 self.next_index = self.next_index.max(index.saturating_add(1));
             }
@@ -354,14 +427,14 @@ fn complete(mut event: Value, mut items: Vec<(u64, Value)>) -> Completed {
     Some((id, items.into_iter().map(|(_, item)| item).collect()))
 }
 
-struct Events {
-    reader: BufReader<Box<dyn Read + Send>>,
+struct Events<R> {
+    reader: BufReader<R>,
     stream: bool,
     pending: VecDeque<Value>,
 }
 
-impl Events {
-    fn new(reader: Box<dyn Read + Send>, stream: bool) -> Self {
+impl<R: Read> Events<R> {
+    fn new(reader: R, stream: bool) -> Self {
         Self {
             reader: BufReader::new(reader),
             stream,

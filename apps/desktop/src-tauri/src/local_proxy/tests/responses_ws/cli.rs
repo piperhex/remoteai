@@ -4,6 +4,7 @@ use super::*;
 use std::{path::Path, process::Command};
 use toml_edit::{value, DocumentMut};
 
+mod reconnect;
 mod steering;
 
 #[test]
@@ -99,6 +100,11 @@ fn installed_cli_reuses_the_official_account_route_across_turn_metadata_changes(
     let external = external_home(&fixture, &local.address);
     run(&external, "official", &upstream, official);
     steering::exercise(&external, &upstream, "test-token-cli@example.test");
+    for home in [gui, external] {
+        run(&home, "cli-restart", &upstream, |server| {
+            reconnect::restart(server, "test-token-cli@example.test")
+        });
+    }
 }
 
 fn select_official_account(fixture: &GuiRuntimeFixture) {

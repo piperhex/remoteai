@@ -212,7 +212,25 @@ impl Client {
     }
 
     pub(super) fn send(&self, event: &Value) -> relay::Result<()> {
-        let message = Message::Text(event.to_string().into());
+        self.write(Message::Text(event.to_string().into()))
+    }
+
+    /// A close lets Codex retry the same turn with its own full history.
+    /// Never forward a provider's free-form close reason to the client.
+    pub(super) fn close_for_retry(&self, reason: upstream::DisconnectReason) -> relay::Result<()> {
+        use tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
+        let code = match reason {
+            upstream::DisconnectReason::ServiceRestart => CloseCode::Restart,
+            upstream::DisconnectReason::TryLater => CloseCode::Again,
+            _ => CloseCode::Error,
+        };
+        self.write(Message::Close(Some(CloseFrame {
+            code,
+            reason: Utf8Bytes::default(),
+        })))
+    }
+
+    fn write(&self, message: Message) -> relay::Result<()> {
         let mut sink = self.peer.sink.borrow_mut();
         tauri::async_runtime::block_on(async {
             tokio::select! {

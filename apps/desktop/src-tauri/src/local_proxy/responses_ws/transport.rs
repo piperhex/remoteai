@@ -20,6 +20,7 @@ pub(super) struct Transport {
     control: client::Control,
     probe: Option<Downstream>,
     failure: Option<SendFailure>,
+    codex: bool,
 }
 
 thread_local! {
@@ -104,7 +105,7 @@ impl Transport {
     pub(super) fn run<T>(
         &mut self,
         client: Option<&Downstream>,
-        previous: Option<&str>,
+        turn: &Turn,
         dispatch: impl FnOnce() -> T,
     ) -> T {
         let Some(client) = client else {
@@ -112,7 +113,8 @@ impl Transport {
             return dispatch();
         };
         self.control = client.control.clone();
-        self.previous = previous.map(str::to_owned);
+        self.previous.clone_from(&turn.previous);
+        self.codex = cli_retry::supported(&turn.body);
         self.sent = None;
         self.failure = None;
         let outer = CURRENT.replace(Some(std::mem::take(self)));
@@ -135,7 +137,10 @@ impl Transport {
             .route
             .as_ref()
             .is_some_and(|last| last.identity == route.identity)
-            && !self.socket.as_ref().is_some_and(upstream::Socket::closed)
+            && !self
+                .socket
+                .as_ref()
+                .is_some_and(|socket| socket.needs_reconnect(Instant::now()))
         {
             // Refresh metadata for a possible reconnect, retaining any refused upgrade.
             self.route = Some(route);
@@ -216,7 +221,9 @@ impl Transport {
                 .as_ref()
                 .is_ok_and(|events| opening_rejection(events, code))
         };
-        if rejected("websocket_connection_limit_reached") {
+        // Codex owns its backoff, Retry-After and HTTP fallback budget. Other
+        // clients still get the existing single transparent opening retry.
+        if !self.codex && rejected(cli_retry::LIMIT) {
             self.open(affinity);
             if self.socket.is_none() {
                 return self.unavailable();
@@ -229,7 +236,7 @@ impl Transport {
             Ok(events) => {
                 failover_transport::record(None);
                 self.sent = Some(sent);
-                Some(events.payload())
+                Some(events.payload(self.codex))
             }
             Err(error) => {
                 self.route = None;

@@ -1,5 +1,6 @@
 //! One CLI connection owns one conversation history and at most one upstream socket.
 //! Every create goes through the existing POST pipeline before deciding what can be elided.
+mod cli_retry;
 mod client;
 mod conversation;
 mod copy;
@@ -24,7 +25,22 @@ pub(super) use transport::{active, forward, guard_replay, interrupted, steered, 
 pub(super) use upstream::recoverable;
 
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;
+const MAX_ITEM_ID_BYTES: usize = 256;
 const BETA: &str = "responses_websockets=2026-02-06";
+
+fn terminal(value: &Value) -> bool {
+    matches!(
+        value["type"].as_str(),
+        Some(
+            "response.completed"
+                | "response.done"
+                | "error"
+                | "response.failed"
+                | "response.incomplete"
+                | "response.cancelled"
+        )
+    )
+}
 
 fn socket_config() -> tungstenite::protocol::WebSocketConfig {
     // A single CLI frame can include several images. Use the same bound for a
@@ -137,11 +153,12 @@ impl Connection {
             "event":"request_started", "method":"POST", "path":request_path(&call.url), "transport":"websocket"
         }));
         update_turn_headers(&mut call.headers, &turn.body);
-        transport.run(enabled.then_some(socket), turn.previous.as_deref(), || {
+        transport.run(enabled.then_some(socket), turn, || {
             let relay = relay::Relay {
                 socket,
                 url: &call.url,
                 recovery,
+                turn,
             };
             call.dispatch(body, turn.tier_override, |payload, session| {
                 relay.deliver(payload, session)
@@ -213,6 +230,8 @@ fn generate<R: Runtime>(
             current_diagnostic_context().map(|current| DiagnosticScope::enter(current.path));
         let delivery = connection.dispatch(call, &mut conversation.transport, &turn, &recovery)?;
         match delivery {
+            // Never process a queued create on the retired client connection.
+            relay::Delivery::ClientRetry => return Err(tungstenite::Error::ConnectionClosed),
             relay::Delivery::Complete(id, output) => {
                 if recovery.recovering() && !socket.control.steer.is_cancelled() {
                     diagnostic_event(json!({"event":"responses_recovery_completed"}));

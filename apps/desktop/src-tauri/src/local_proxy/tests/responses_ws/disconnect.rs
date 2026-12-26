@@ -1,6 +1,7 @@
 use super::*;
 use tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
 
+mod codex;
 mod restart;
 
 #[test]

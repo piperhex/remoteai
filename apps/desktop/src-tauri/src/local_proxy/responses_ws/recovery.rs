@@ -108,7 +108,7 @@ impl Recovery {
 
 /// None means a tool may still be running. A result is a fresh checkpoint
 /// only at the end of the input, never across a later user request.
-fn confirmed_results(input: &[Value]) -> Option<bool> {
+pub(super) fn confirmed_results(input: &[Value]) -> Option<bool> {
     let mut pending = HashMap::new();
     let mut result = false;
     for item in input {

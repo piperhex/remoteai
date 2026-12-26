@@ -4,7 +4,6 @@ use serde_json::{json, Value};
 
 // This is a best-effort copy. Large or multipart messages still stream unchanged.
 const MAX_PARTIAL_BYTES: usize = 1024 * 1024;
-const MAX_ITEM_ID_BYTES: usize = 256;
 
 #[derive(Default)]
 pub(super) struct PartialText(Option<Message>);
@@ -71,7 +70,7 @@ impl Message {
         }
         let id = item["id"]
             .as_str()
-            .filter(|id| !id.is_empty() && id.len() <= MAX_ITEM_ID_BYTES)?;
+            .filter(|id| !id.is_empty() && id.len() <= super::MAX_ITEM_ID_BYTES)?;
         Some(Self {
             index: event["output_index"].as_u64()?,
             id: id.to_owned(),

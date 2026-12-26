@@ -36,18 +36,23 @@ fn attach_proxy_error_capture(mut payload: UpstreamPayload, endpoint: &str) -> U
             UpstreamBody::Buffered(body)
         }
         UpstreamBody::Streaming(inner) => {
-            UpstreamBody::Streaming(Box::new(ProxyErrorCaptureReader { inner, capture }))
+            UpstreamBody::Streaming(Box::new(ProxyErrorCaptureReader {
+                inner,
+                capture,
+                report: record_captured_proxy_errors,
+            }))
         }
     };
     payload
 }
 
-struct ProxyErrorCaptureReader {
+struct ProxyErrorCaptureReader<F> {
     inner: Box<dyn Read + Send>,
     capture: error_capture::ErrorCapture,
+    report: F,
 }
 
-impl Read for ProxyErrorCaptureReader {
+impl<F: FnMut(Vec<error_capture::ProxyCapturedError>)> Read for ProxyErrorCaptureReader<F> {
     fn read(&mut self, target: &mut [u8]) -> std::io::Result<usize> {
         if target.is_empty() {
             return Ok(0);
@@ -56,7 +61,7 @@ impl Read for ProxyErrorCaptureReader {
         let count = match self.inner.read(target) {
             Ok(count) => count,
             Err(error) => {
-                record_captured_proxy_errors(self.capture.finish_with_error(&error));
+                (self.report)(self.capture.finish_with_error(&error));
                 return Err(error);
             }
         };
@@ -65,7 +70,9 @@ impl Read for ProxyErrorCaptureReader {
         } else {
             self.capture.observe(&target[..count])
         };
-        record_captured_proxy_errors(errors);
+        if !errors.is_empty() {
+            (self.report)(errors);
+        }
         Ok(count)
     }
 }

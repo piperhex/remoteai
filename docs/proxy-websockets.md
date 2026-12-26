@@ -31,6 +31,10 @@ or changed route gets the full context. A missing response ID on another client 
 The proxy acknowledges `generate: false` locally and preserves its initial developer instructions.
 A continuation that exceeds the 64 MiB context limit is rejected. No images are stripped to fit.
 
+Before reusing an upstream socket, the host checks its age. At 59 minutes it opens a new socket and
+sends the full context without `previous_response_id`. This leaves a minute before the service's
+one-hour limit. The check runs between requests and never interrupts a reply in progress.
+
 An explicitly refused upstream upgrade falls back to HTTP with the full input. Providers requiring
 protocol conversion continue through their existing HTTP adapters. An explicit opening rejection such
 as `previous_response_not_found` can still be handled by rebuilding the full request.
@@ -78,8 +82,35 @@ exclude time spent in the UI before submission and in the CLI preparing the next
 
 ## Automatic recovery
 
-When WebSockets are enabled, the host handles transient upstream disconnects within the current Codex
-turn. Each client `response.create` has up to five retries, after 1, 2, 4, 8 and 16 seconds. The
+### Codex CLI retries
+
+Codex CLI stamps each WebSocket create with `client_metadata.x-codex-ws-stream-request-start-ms`.
+Both listeners use this timestamp to select the CLI retry behavior. Authorization still runs for
+every create. A client without this marker keeps the existing proxy recovery behavior, including
+one transparent reconnect for an opening HTTP 400 `websocket_connection_limit_reached`.
+
+For a safe CLI retry the proxy retires the client connection. Codex rebuilds the request from
+its history, including the original instructions, images and confirmed tool results. It owns the
+retry delay and the decision to switch to HTTP. In tests with Codex 0.180.0, repeated connection
+expiry caused five WebSocket retries followed by HTTP streaming.
+
+| Upstream signal | What Codex receives |
+| --- | --- |
+| `websocket_connection_limit_reached` at any point | The original error event with any `Retry-After` headers. |
+| Close 1012 or 1013, even before the first event | The same close code and an empty reason. |
+| Another transient transport failure after a safe opening | Close code 1011 with an empty reason. |
+| Raw reset after submission and before the first event | A terminal interruption because delivery is uncertain. |
+
+Codex dispatches a local function or custom tool when it receives `response.output_item.done`.
+It can discard an unfinished call when only its opening and matching argument deltas arrived.
+The host never completes or runs that draft. A completed call without a result, hosted tool
+activity, mismatched deltas, unknown events, policy failures and invalid frames block this retry.
+The proxy also prevents a second CLI retry loop during host recovery or steering.
+
+### Host recovery
+
+The host still handles confirmed unsent requests and continues partial text after a transport
+disconnect. Each client `response.create` has up to five host retries, after 1, 2, 4, 8 and 16 seconds. The
 delays total 31 seconds. Total recovery time also includes the liveness probes, connection
 handshakes, uploads and waits for upstream responses. Another disconnect during recovery
 consumes the same retry budget. Each attempt checks the listener, WebSocket setting, credentials
@@ -95,7 +126,7 @@ connection available for the new instructions.
 | --- | --- |
 | Lost handshake or frame confirmed unsent | Reconnect and send the original input. |
 | Assistant text in progress | Keep the available text in the transcript and request a continuation with the full context. |
-| A tool result is available and all calls are accounted for | Include the results once and ask the model to continue from them. |
+| All tool results are confirmed | Include the results once and continue from them if Codex did not take over. |
 | Tool activity with an unknown outcome, ambiguous submission without a checkpoint, or exhausted retries | Stop and ask the user to check the conversation before retrying. |
 | User presses Stop | The CLI closes its socket. The host checks for a fresh pong before sending another request. |
 
@@ -113,6 +144,9 @@ In the local proxy diagnostics, check `responses_socket_error` for the transport
 numeric close code when available. The proxy omits remote close reasons and frame bodies.
 `responses_stream_interrupted.partialText` indicates whether a partial item was available for the client.
 `responses_recovery_scheduled` records the attempt, delay and whether the request is a continuation.
+`responses_cli_retry` records when Codex takes over. The proxy keeps that attempt in diagnostics
+without adding it to the proxy error list. A handoff alone cannot confirm the outcome of the next
+request. Terminal errors continue to appear in the error list.
 
 To run the optional end-to-end regression in PowerShell, set `CODEX_GUI_TEST_CLI` to a local Codex
 executable (tested with 0.180.0). Run from the project root with Node.js installed.
@@ -127,6 +161,9 @@ The CLI tests use isolated homes, temporary listeners, test credentials and a sy
 Both proxies exercise a custom provider and a simulated official account. In each case the upstream
 receives the image once, then only the tool result and the new question on the same connection.
 Additional cases cover steering, reconnection, CLI restart, rejected upgrades and ambiguous disconnects.
+The service restart case closes with 1012 after 178 custom tool input deltas, expires the next
+connection after opening metadata and checks that the completed tool ran once. A separate case
+exhausts the CLI retry budget and checks the HTTP fallback and follow-up request.
 The partial-text case disconnects after 27 deltas, checks the CLI transcript and exercises a new user turn.
 The steering fixture streams until a matching interrupt arrives, with a one-second limit.
 It checks two additions in order, one dynamic tool invocation, one result and a later follow-up.

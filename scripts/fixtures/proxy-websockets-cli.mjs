@@ -19,7 +19,8 @@ catalog.models[0].input_modalities = ["text", "image"];
 const hostSteer = scenario === "host-steer";
 const silentSteer = scenario === "silent-steer";
 const steering = hostSteer || silentSteer || ["steer", "recover-steer", "resumed-steer"].includes(scenario);
-const countTool = hostSteer || scenario === "steer";
+const restart = scenario === "cli-restart";
+const countTool = hostSteer || scenario === "steer" || restart;
 if (steering) catalog.models[0].use_responses_lite = !hostSteer;
 const catalogPath = join(home, "fixture-models.json").replaceAll("\\", "/");
 await writeFile(catalogPath, JSON.stringify(catalog));
@@ -36,13 +37,14 @@ async function publish(stage, value) {
   await rename(path + ".tmp", path);
 }
 
+async function completeFixtureTool() {
+  const call = await client.waitFor(event => event.method === "item/tool/call");
+  assert.equal(call.params.tool, "fixture_check");
+  assert.equal(call.params.callId, "call_1");
+  client.respond(call.id, { contentItems: [{ type: "inputText", text: "checked-once" }], success: true });
+}
+
 async function steerDuringReply(threadId, turnId) {
-  if (countTool) {
-    const call = await client.waitFor(event => event.method === "item/tool/call");
-    assert.equal(call.params.tool, "fixture_check");
-    assert.equal(call.params.callId, "call_1");
-    client.respond(call.id, { contentItems: [{ type: "inputText", text: "checked-once" }], success: true });
-  }
   await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId
     && (scenario !== "resumed-steer" || event.params.delta.includes("resumed-text")));
   if (scenario === "recover-steer" || silentSteer) {
@@ -78,6 +80,7 @@ async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
     url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
   });
   const { turn } = await client.rpc("turn/start", { threadId, input });
+  if (countTool && image) await completeFixtureTool();
   if (steering && image) await steerDuringReply(threadId, turn.id);
   if (scenario === "cancel") {
     await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turn.id);
@@ -125,7 +128,7 @@ try {
   await sendTurn(thread.id, "Look at this image", { image: true, fails: mustStop });
   // Keep the CLI alive beyond the first retry. Process exit must not mask a missed interrupt.
   if (scenario === "cancel") await delay(1400);
-  if (steering || ["partial-text", "recover-tool", "recover-failed"].includes(scenario)) {
+  if (steering || restart || ["partial-text", "recover-tool", "recover-failed"].includes(scenario)) {
     const history = await client.rpc("thread/read", { threadId: thread.id, includeTurns: true });
     assert.equal(history.thread.turns.length, 1);
     const { items } = history.thread.turns[0];

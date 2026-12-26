@@ -5,11 +5,17 @@ use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot};
 use tokio_tungstenite::WebSocketStream;
 
+#[cfg(test)]
+mod tests;
+
 type Wire = WebSocketStream<reqwest::Upgraded>;
 type Inbound<'a> = futures_util::stream::SplitStream<&'a mut Wire>;
 type Events = mpsc::Receiver<io::Result<Value>>;
 
-pub(super) struct Socket(mpsc::Sender<RequestFrame>);
+pub(super) struct Socket {
+    requests: mpsc::Sender<RequestFrame>,
+    opened: Instant,
+}
 
 // A socket can report NotConnected even after the writer accepted the request.
 // Only the handoff, never the OS error kind, can establish that a fallback is safe.
@@ -58,7 +64,8 @@ struct Exchange {
 impl Socket {
     pub(super) async fn start(stream: reqwest::Upgraded) -> Self {
         let mut socket = Wire::from_raw_socket(stream, Role::Client, Some(socket_config())).await;
-        let (sender, mut requests) = mpsc::channel(1);
+        let (requests, mut incoming) = mpsc::channel(1);
+        let opened = Instant::now();
         tokio::spawn(async move {
             loop {
                 tokio::select! {
@@ -71,18 +78,21 @@ impl Socket {
                         Some(Ok(frame)) if blank(&frame) || late_ack(&frame) => {}
                         _ => break,
                     },
-                    request = requests.recv() => {
+                    request = incoming.recv() => {
                         let Some(request) = request else { break };
                         if !exchange(&mut socket, request).await { break; }
                     }
                 }
             }
         });
-        Self(sender)
+        Self { requests, opened }
     }
 
-    pub(super) fn closed(&self) -> bool {
-        self.0.is_closed()
+    /// Leave a minute before the service's one-hour limit. Only check at a
+    /// create boundary: never interrupt an active response to rotate a socket.
+    pub(super) fn needs_reconnect(&self, now: Instant) -> bool {
+        const MAX_REUSE: Duration = Duration::from_secs(59 * 60);
+        self.requests.is_closed() || now.duration_since(self.opened) >= MAX_REUSE
     }
 
     pub(super) fn send(
@@ -102,7 +112,7 @@ impl Socket {
                 events,
             },
         };
-        self.0
+        self.requests
             .blocking_send(request)
             .map_err(|_| SendFailure::Unsent)?;
         // An idle close may also win the select after enqueueing but before the first write.
@@ -428,20 +438,6 @@ pub(in crate::local_proxy) fn recoverable(error: &io::Error) -> bool {
         .is_some_and(|cause| cause.is::<Disconnected>())
 }
 
-fn terminal(value: &Value) -> bool {
-    matches!(
-        value["type"].as_str(),
-        Some(
-            "response.completed"
-                | "response.done"
-                | "error"
-                | "response.failed"
-                | "response.incomplete"
-                | "response.cancelled"
-        )
-    )
-}
-
 pub(super) struct ResponseEvents {
     pub(super) first: Option<Value>,
     rx: Events,
@@ -450,10 +446,12 @@ pub(super) struct ResponseEvents {
 }
 
 impl ResponseEvents {
-    pub(super) fn payload(mut self) -> UpstreamPayload {
-        // Explicit opening authentication/quota rejections participate in the same account
-        // rotation as HTTP. A failure after output starts must only be streamed to the CLI.
-        if let Some(event) = self.first.as_mut().filter(|event| event["type"] == "error") {
+    pub(super) fn payload(mut self, codex: bool) -> UpstreamPayload {
+        // Codex checks the connection limit code before the HTTP status. Preserve
+        // its Retry-After headers while keeping normal auth and quota rotation.
+        if let Some(event) = self.first.as_mut().filter(|event| {
+            event["type"] == "error" && !(codex && event["error"]["code"] == cli_retry::LIMIT)
+        }) {
             if let Some(status @ (401 | 403 | 429)) = event["status"].as_u64() {
                 return json_payload(status as u16, event.take());
             }
