@@ -102,7 +102,11 @@ const controller = new ChatController(events => ({ start() {
     }
     if (body?.operation === 'guiGitChanges') return { root: 'F:/projects/remoteai', branch: 'main',
       head: null, files: [] } as T;
-    if (body?.operation === 'queueRead') return { revision: 0, threads: {} } as T;
+    if (body?.operation === 'queueRead' || (!runningThreads && body?.operation === 'queueEnqueue')) {
+      // This host completes each turn immediately, so follow-ups drain the queue on arrival.
+      if (body.operation === 'queueEnqueue') fixture.codex({ ...body, operation: 'send' });
+      return { revision: fixture.codexPrompts.length, threads: {} } as T;
+    }
     if (body?.operation === 'list') return {
       data: runningThreads ? (body.archived ? [] : runningThreads.slice(0, 3)) : fixture.codexThreads,
       sidebar: runningThreads ? runningFixtureSidebar(runningThreads) : undefined, nextCursor: null } as T;

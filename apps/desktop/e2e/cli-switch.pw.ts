@@ -174,6 +174,7 @@ for (const mode of ['local', 'remote', 'web']) {
       await input.fill(text);
       await panel.getByRole('button', { name: mode === 'local' ? '加入待发送' : '发送消息', exact: true }).click();
       await expect.poll(() => draftText(input)).toBe('');
+      await expect(input).toBeFocused();
       await expect(panel).toContainText(text);
     }
     expect((await read()).calls.filter(call => call.action === 'send' && call.enqueue)).toHaveLength(2);

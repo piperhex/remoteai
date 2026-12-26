@@ -39,7 +39,7 @@ export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, g
   return <Tooltip title={label} styles={{ root: { maxWidth: 400 } }}>
     <Button type="primary" shape="circle" className={styles.button}
       icon={continuing ? <Play className={styles.play} size={17} fill="currentColor" /> : <ArrowUp size={19} />}
-      aria-label={label} loading={state.sending}
+      aria-label={label} loading={state.sending} onPointerDown={event => event.preventDefault()}
       disabled={disabled || (!hasDraft && !continuing)} onClick={() => void submit()} />
   </Tooltip>;
 }

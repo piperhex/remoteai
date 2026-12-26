@@ -48,7 +48,8 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
       const thread = { ...sidebarCodexThread, id: 'codex-' + codexThreads.length,
         name: 'Codex', turns: [], cwd: input.cwd ?? '' };
       codexThreads.push(thread);
-      return { thread };
+      // A later send must not mutate the client's copy before it synchronizes history.
+      return { thread: structuredClone(thread) };
     }
     const thread = codexThreads.find(entry => entry.id === input.threadId) ?? codexThreads[0];
     if (input.operation !== 'send') return { thread: structuredClone(thread) };

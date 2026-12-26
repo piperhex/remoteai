@@ -207,7 +207,9 @@ export const SkillInput = forwardRef<SkillInputHandle, {
         onPointerDown={event => event.preventDefault()} onClick={ghost.accept}><kbd>Tab</kbd></button>
     </div>}
     <ComposerContextMenu scope={`${draftKey}:${cwd}`} active={active} translate={uiText}>
-    <div ref={editor} role="textbox" aria-label={editing ? uiText("client.conversation.editMessage") : uiText("client.conversation.message")}
+    {/* Without tabIndex, turning off contentEditable during a send blurs the editor. */}
+    <div ref={editor} role="textbox" tabIndex={disabled ? -1 : 0}
+      aria-label={editing ? uiText("client.conversation.editMessage") : uiText("client.conversation.message")}
       aria-multiline="true" aria-disabled={disabled}
       aria-autocomplete="list" aria-controls={open ? listId : undefined}
       aria-activedescendant={open && options.length ? `${listId}-${selectedIndex}` : undefined}
