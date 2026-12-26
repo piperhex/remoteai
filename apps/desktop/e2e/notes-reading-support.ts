@@ -52,6 +52,7 @@ interface ReadingSetup {
   markdown?: string;
   width?: number;
   offline?: boolean;
+  desktopEvents?: boolean;
 }
 
 export async function readNote(page: Page, settings: ReadingSetup) {
@@ -61,7 +62,9 @@ export async function readNote(page: Page, settings: ReadingSetup) {
   page.on('pageerror', error => errors.push(error.message));
   await page.setViewportSize(mode === 'phone' ? { width: width ?? 393, height: 810 }
     : { width: width ?? 1360, height: 890 });
-  const storage = await startNotes(page, { mode, dark, size, cloud });
+  // The account host also listens for Tauri events such as a language change from Settings.
+  const accountHost = settings.desktopEvents ? () => undefined : undefined;
+  const storage = await startNotes(page, { mode, dark, size, cloud, accountHost });
   await visit(page, mode);
   await importReadingSample(page, '散步', markdown);
   const writes = cloud.puts.length;

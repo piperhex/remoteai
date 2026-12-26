@@ -124,6 +124,36 @@ test('a docked outline adapts to resizing and does not erase manual reading prog
   verify();
 });
 
+for (const size of [14, 24]) {
+  test('web keeps the sidebar toggle clear and the current paragraph visible at ' + size + 'px', async ({ page }) => {
+    const verify = await readNote(page, { mode: 'web', width: 1000, size, dark: size === 24, markdown: chapters(40) });
+    const heading = page.locator('.desktop-sidebar-heading');
+    const toggle = heading.getByRole('button');
+    const brand = heading.locator('.brand-lockup b');
+    const paragraph = body(page).locator('p').nth(44);
+    await paragraph.evaluate(el => el.scrollIntoView({ block: 'center' }));
+    await expect(paragraph).toBeInViewport();
+    const editor = page.locator('.notes-editor');
+    const width = () => editor.evaluate(el => el.clientWidth);
+    const initial = await width();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    await expect(toggle).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+    await expectFits(brand);
+    const text = (await brand.boundingBox())!;
+    expect(text.x + text.width).toBeLessThan((await toggle.boundingBox())!.x);
+    await capture(page, 'sidebar-web-' + size + '-open', true);
+    await toggle.click();
+    await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await expect.poll(width).toBeGreaterThan(initial);
+    await expect(paragraph).toBeInViewport();
+    await capture(page, 'sidebar-web-' + size + '-collapsed', true);
+    await toggle.press('Enter');
+    await expect.poll(width).toBe(initial);
+    await expect(paragraph).toBeInViewport();
+    verify();
+  });
+}
+
 function lineDistance(input: Locator) {
   return input.evaluate(el => {
     const view = el.parentElement!.getBoundingClientRect();

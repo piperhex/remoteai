@@ -57,7 +57,10 @@ export function replicaRecords<K extends keyof LocalRecords>(page: Page, kind: K
   }), kind);
 }
 
-export interface Options { mode: Mode; cloud: Directory; dark?: boolean; size?: number; peers?: AttachmentBroker }
+export interface Options {
+  mode: Mode; cloud: Directory; dark?: boolean; size?: number; peers?: AttachmentBroker;
+  accountHost?: ReturnType<typeof cloudStorage>['accountHost'];
+}
 export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page: Page, options: Options) {
   const { mode, cloud, dark = false, size = 14, peers } = options;
   const storage = cloudStorage();
@@ -88,6 +91,7 @@ export async function startLibrary(kind: 'boards' | 'notes' | 'workbooks', page:
       expect(Object.keys(input).sort()).toEqual(['change', 'id', 'operation']);
       return cloud.put(input.id, input.change);
     };
+    storage.accountHost = options.accountHost;
     await startDesktop(page, storage, () => ({}), !!peers);
   }
   return storage;

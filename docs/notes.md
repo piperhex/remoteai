@@ -68,6 +68,12 @@ and one above the other on phones. The mode menu still lets you select any of th
 When you change views, the editor follows the caret or selection. If you scrolled away from the
 caret to read another section, the editor keeps your place in the document.
 
+Changing the interface language or resizing the Web window between desktop and phone layouts
+also keeps your place. You can continue typing in the same paragraph or replace the same
+selection, even when the same word appears more than once. If you are composing text with an
+input method, the change waits until you finish. If you move to the title, typing stays there.
+These positions are temporary and apply only to the open copy of that note.
+
 In **WYSIWYG**, the default shortcuts **Shift+Alt+↑** and **Shift+Alt+↓** move the current block up and down.
 Inside a list, the shortcut moves the current item within its list. Click a heading to edit its ID.
 
