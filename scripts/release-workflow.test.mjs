@@ -123,7 +123,10 @@ test("only signed macOS packages reach updater generation and release publicatio
   assert.match(signing, /pattern: unsigned-macos-\*/);
   assert.match(signing, /for arch in aarch64 x64/);
   assert.match(signing, /Remote\.AI_\$\{GITHUB_REF_NAME#v\}_macos-\$arch/);
-  const order = ["stage.py", "sign-release.sh", "package.sh", "signer sign", "test -s \"$archive.sig\"",
+  const updater = readFileSync(new URL("macos-signing/sign-updates.sh", import.meta.url), "utf8");
+  assert.match(updater, /signer sign --password '' "\$archive" <\/dev\/null/);
+  assert.match(updater, /test -s "\$archive.sig"/);
+  const order = ["stage.py", "sign-release.sh", "package.sh", "sign-updates.sh",
     "select(.draft) | .tag_name", "gh release upload"];
   let last = -1;
   for (const step of order) {

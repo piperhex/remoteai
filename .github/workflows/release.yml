@@ -333,11 +333,9 @@ jobs:
       - name: Sign updater archives with the existing Tauri key
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-        run: |
-          for archive in "$RUNNER_TEMP"/packages/*.app.tar.gz; do
-            node "$RUNNER_TEMP/updater-cli/node_modules/@tauri-apps/cli/tauri.js" signer sign "$archive"
-            test -s "$archive.sig"
-          done
+        run: >-
+          bash scripts/macos-signing/sign-updates.sh
+          "$RUNNER_TEMP/updater-cli/node_modules/@tauri-apps/cli/tauri.js" "$RUNNER_TEMP/packages"
       - name: Upload verified macOS packages to the release draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

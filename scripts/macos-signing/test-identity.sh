@@ -101,10 +101,7 @@ package_pair() {
 
 test_updater() {
   node "$cli" signer generate --ci --write-keys "$work/updater.key" >/dev/null
-  for archive in "$work"/packages/*.app.tar.gz; do
-    TAURI_SIGNING_PRIVATE_KEY=$(cat "$work/updater.key") node "$cli" signer sign "$archive" >/dev/null
-    test -s "$archive.sig"
-  done
+  TAURI_SIGNING_PRIVATE_KEY=$(cat "$work/updater.key") bash "$scripts/sign-updates.sh" "$cli" "$work/packages"
   echo "Signed both final updater archives with a disposable Tauri key."
 }
 
