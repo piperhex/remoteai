@@ -142,8 +142,7 @@ async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string)
   await page.bringToFront();
 }
 
-async function webDashboard(page: Page, endpoint: string) {
-  await startWeb(page);
+export async function connectWebComputer(page: Page, endpoint: string) {
   const devices = [{ deviceId: 'computer-one', name: 'Office PC', platform: 'Windows', online: true,
     capabilities: [], localProxyRunning: false, lastSeenAt: new Date().toISOString() }];
   await page.route('**/devices', route => route.fulfill({ json: { devices } }));
@@ -157,6 +156,11 @@ async function webDashboard(page: Page, endpoint: string) {
     link.on('message', data => socket.send(String(data)));
     socket.onClose(() => link.close());
   });
+}
+
+async function webDashboard(page: Page, endpoint: string) {
+  await startWeb(page);
+  await connectWebComputer(page, endpoint);
   await enterDiscovery(page, 'web', 'http://127.0.0.1:15489/web/');
 }
 

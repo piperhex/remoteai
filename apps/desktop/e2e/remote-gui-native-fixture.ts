@@ -87,6 +87,10 @@ async function invoke(command: string, args: NativeArgs) {
   if (command === 'agent_hub_p2p_paths') return { webRtc: true, easyTier: false };
   const config = localGuiConfig(command, args ?? {});
   if (config) return config.value;
+  if (parameters.has('ports') && command === 'cloud_pull_totp') return { modifiedAt: null };
+  if (parameters.has('references') && /^(cloud_|codex_gui_)/.test(command) && command !== 'codex_gui_devices') {
+    return window.referenceCommand(command, args ?? {});
+  }
   if (parameters.has('ports')) {
     if (command === 'list_port_owners') return ports({ operation: 'guiPortList' });
     if (command === 'end_port_process') return ports({ ...args, operation: 'guiPortProcessEnd' });
@@ -100,7 +104,6 @@ async function invoke(command: string, args: NativeArgs) {
     if (command === 'get_chatgpt_launch_path') return { manualPath: null, detectedPath: 'C:/Apps/ChatGPT.exe' };
     if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
     if (command === 'get_app_settings') return { language: 'zh', privacyMode: true };
-    if (command === 'cloud_pull_totp') return { modifiedAt: null };
     if (command.startsWith('list_') || command.startsWith('fetch_cloud_')) return [];
     if (!command.startsWith('gui_remote_') && !command.startsWith('plugin:event|')
       && command !== 'codex_gui_devices') return null;
@@ -174,7 +177,8 @@ async function invoke(command: string, args: NativeArgs) {
   throw new Error(`Unexpected native command: ${command}`);
 }
 
-Object.assign(window, { ...(parameters.has('androidDisplay') && { isTauri: true }), __TAURI_INTERNALS__: { invoke,
+const nativeDashboard = parameters.has('androidDisplay') || parameters.has('references');
+Object.assign(window, { ...(nativeDashboard && { isTauri: true }), __TAURI_INTERNALS__: { invoke,
   metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
   transformCallback: (callback: (value: unknown) => void) => { callbacks.set(++callbackId, callback); return callbackId; },
   unregisterCallback: (id: number) => { callbacks.delete(id); } },
@@ -201,6 +205,7 @@ else await import('./remote-gui-harness');
 
 declare global {
   interface Window {
+    referenceCommand: (command: string, args: unknown) => Promise<unknown>;
     runAgentCommand: (request: object) => Promise<void>;
     remoteGuiFixture: {
     commands: string[]; beats: () => number; pauseDirectory: () => void; releaseDirectory: () => void;

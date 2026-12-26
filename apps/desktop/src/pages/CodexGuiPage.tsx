@@ -74,6 +74,7 @@ const TerminalPanel = lazy(() => import("../../../../shared/terminal/views/Termi
 type CodexGuiPageProps = {
   phone?: import('../../../../shared/remote-chat/devices').ChatComputer;
   acceptBrowserAnnotation?: boolean;
+  acceptReference?: boolean;
   active: boolean; accountPicker: ReactNode; providers: Provider[]; aggregateApis: AggregateApi[];
   windowControls?: ReactNode; plugins: Omit<SkillsMarketPageProps, "active">;
   hostPicker?: ReactNode; accountRequired?: boolean;
@@ -94,7 +95,8 @@ export function CodexGuiPage(props: CodexGuiPageProps) {
   </CliGuiProvider>;
 }
 
-function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowControls, plugins, hostPicker, notificationTarget, syncComputers,
+function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPicker, windowControls, plugins,
+  hostPicker, notificationTarget, syncComputers,
   focused, onToggleFocus, accountRequired: missingAccount = false }: CodexGuiPageProps & GuiFocusMode) {
   const language = useGuiLanguage();
   const cli = useCliGui()!;
@@ -103,7 +105,8 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
   const skinStyle = useDreamSkin(active);
   const [controller] = useState(getGuiController);
   const [view, setView] = useState<GuiView>("conversation");
-  const { state, visible } = useVisibleGuiState(controller, active, acceptBrowserAnnotation);
+  const observeDraft = acceptBrowserAnnotation || acceptReference;
+  const { state, visible } = useVisibleGuiState(controller, active, observeDraft);
   const hub = useLocalAgentHub(state, controller);
   const external = hub.external && view === "conversation";
   const conversationActive = visible && view === "conversation";
@@ -127,9 +130,9 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
   useTitleSettings(active, controller.titles.settings);
   useEffect(() => {
     if (isDesktopApp || !installer.version) return;
-    if (active || acceptBrowserAnnotation) void controller.connect();
+    if (active || observeDraft) void controller.connect();
     else controller.suspend();
-  }, [active, acceptBrowserAnnotation, controller, installer.version]);
+  }, [active, observeDraft, controller, installer.version]);
   const { visible: current, project, cwd: workspaceProject } = hub;
   const thread = hub.thread;
   const { codexActions } = hub;
@@ -256,6 +259,7 @@ function Workspace({ active, acceptBrowserAnnotation, accountPicker, windowContr
               || Boolean(state.deleting) || state.compacting === state.selected} />
           <Composer ref={composer} hub={hub} state={hub.view} controller={controller} active={conversationActive}
             acceptBrowserAnnotation={acceptBrowserAnnotation}
+            acceptReference={acceptReference && view === 'conversation'}
             hostPicker={hostPicker} cliVersion={installer.version}
             chooseAccount={accountRequired && !external ? accounts.open : undefined} />
         </>} /></ConversationRetryProvider>}

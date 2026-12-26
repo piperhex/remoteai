@@ -31,6 +31,23 @@ function setup(write: WorkbookStore['write']) {
 const dirty = { key: 'current', type: 'dirty' } as const;
 const snapshot = { key: 'current', type: 'snapshot', revision: 1, bytes: changed, sheet: 0 } as const;
 
+it('references the selected workbook row without downloading or opening it and flushes current edits', async () => {
+  const disk = files('Budget.xlsx');
+  const library = new WorkbookLibrary({ store: storage(async () => true), randomId: () => 'new', files: disk });
+  await library.refresh();
+  expect(await library.copyForReference('a')).toEqual({ name: 'Budget.xlsx', bytes: original });
+  expect(library.current).toBeUndefined();
+  await library.open('a');
+  library.attach(message => {
+    if (message.type === 'flush') library.receive({ ...snapshot, key: message.key, request: message.request });
+  });
+  library.receive({ type: 'opened', key: '1', sheet: 1 });
+  library.receive({ ...dirty, key: '1' });
+  expect(await library.copyForReference('a')).toEqual({ name: 'Budget.xlsx', bytes: changed });
+  expect(disk.save).not.toHaveBeenCalled();
+  expect(library.current?.id).toBe('a');
+});
+
 it('serializes writes, waits for the last input and deduplicates concurrent navigation flushes', async () => {
   let release!: () => void;
   const waiting = new Promise<boolean>(resolve => { release = () => resolve(true); });
@@ -99,6 +116,7 @@ it('does not switch away from a validation error, and never stores an invalid im
     }
   });
   library.receive({ type: 'opened', key: '1', sheet: 1 });
+  expect(await library.copyForReference('a')).toBeUndefined();
   await library.create();
   await library.leave();
   expect(library.current?.id).toBe('a');

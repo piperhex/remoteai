@@ -113,6 +113,9 @@ it('never writes previews or untrusted frame mutations to the editable store and
   await library.refresh();
   await library.recents!.remember(original, 1);
   const [row] = library.recents!.rows;
+  expect(await library.copyForReference(row.id)).toEqual({ name: original.name, bytes: original.bytes });
+  expect(files.save).not.toHaveBeenCalled();
+  expect(library.current).toBeUndefined();
   await library.open(row.id);
   const { key, input } = library.session!;
   expect(input).toMatchObject({ preview: 'recent', bytes: original.bytes, sheet: 1 });

@@ -119,6 +119,9 @@ it('exports an uncached package and preserves its key when renamed before transf
   await other.library.refresh();
   expect(entries.get(id)).toMatchObject({ title: '预算', versionKey: entry.versionKey, revision: 2 });
   expect(other.peers.openReader).not.toHaveBeenCalled();
+  expect(await other.library.copyForReference(id)).toEqual({ name: '预算.xlsx', bytes: book() });
+  expect(other.files.save).not.toHaveBeenCalled();
+  expect(other.library.current).toBeUndefined();
   await other.library.exportFile(id);
   expect(other.files.save).toHaveBeenCalledWith('预算.xlsx', book());
   expect(other.library.current).toBeUndefined();

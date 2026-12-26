@@ -33,6 +33,7 @@ function LocalPhoneConnection({ phoneId, detachPhone }: { phoneId?: string; deta
 
 export function GuiWorkspace(props: {
   acceptBrowserAnnotation?: boolean;
+  acceptReference?: boolean;
   computers: ReturnType<typeof useGuiComputers>;
   onSshHost?: ReportSshHost;
   onToolHost?: ReportToolHost;
@@ -75,6 +76,7 @@ export function GuiWorkspace(props: {
     }} />}
     <div hidden={Boolean(remote)} style={{ height: '100%' }}>
     <CodexGuiPage acceptBrowserAnnotation={props.acceptBrowserAnnotation && !remote} active={localActive}
+    acceptReference={props.acceptReference && !remote}
     phone={phone} notificationTarget={target?.deviceId ? undefined : target}
     syncComputers={computers} accountRequired={selection.accountRequired}
     focusMode={focusMode} providers={selection.providers} aggregateApis={selection.aggregateApis ?? []}
@@ -89,6 +91,7 @@ export function GuiWorkspace(props: {
     } /></div>
     {hasLocalBackend && computers.identity &&
       <RemoteGuiWorkspaces key={scope} acceptBrowserAnnotation={props.acceptBrowserAnnotation}
+        acceptReference={props.acceptReference}
         active={props.active} current={remote} identity={computers.identity} computers={computers}
         taskRequest={target?.deviceId && target.accountScope === accountScopeOf(computers.identity) ? target : undefined}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}

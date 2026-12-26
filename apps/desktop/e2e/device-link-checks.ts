@@ -5,7 +5,8 @@ import { checkDeviceLinks, checkUnlinkedDevice, openDeviceDisconnect, waitForPic
 export async function chooseHost(page: Page, name: string) {
   await page.getByRole('button', { name: /^切换主机：/ }).click();
   await page.getByRole('menu', { name: '主机列表' }).getByRole('menuitemradio', { name: new RegExp(name) }).click();
-  await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
+  // Retained workspaces can briefly show both popovers during the host transition.
+  await expect(page.getByRole('menu', { name: '主机列表' }).filter({ visible: true })).toHaveCount(0);
 }
 
 export async function checkRetainedPhone(page: Page, info: TestInfo, host: string) {

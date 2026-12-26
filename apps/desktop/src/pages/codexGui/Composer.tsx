@@ -45,6 +45,7 @@ import { GuiToolbox } from "../../../../../shared/conversation/GuiToolbox";
 import { useLocalGitDownloads } from '../../downloads/localGitDownloads';
 import { LocalProjectBrowser } from './LocalProjectBrowser';
 import { useComposerFileReferences } from '../../../../../shared/chat/ChatFileReferences';
+import { draftUpload, useDownloadedFileReceiver } from '../../../../../shared/chat/DownloadedFileContext';
 import { useComposerImageAnnotations } from '../../../../../shared/chat/ImageAnnotations';
 import { localGitClient } from "./localGitClient";
 import { SkillInput, type SkillInputHandle } from "./SkillInput";
@@ -57,9 +58,10 @@ import styles from "../../../../../shared/conversation/styles.module.less";
 export interface ComposerHandle { addQuote: (quote: ReplyQuote) => boolean }
 
 export const Composer = forwardRef<ComposerHandle, {
+  acceptReference?: boolean;
   state: GuiState; controller: GuiController; active: boolean; acceptBrowserAnnotation?: boolean; hostPicker?: ReactNode;
   cliVersion?: string | null; chooseAccount?: () => void; hub?: AgentHub;
-}>(function Composer({ state, controller, active, acceptBrowserAnnotation,
+}>(function Composer({ state, controller, active, acceptBrowserAnnotation, acceptReference,
   hostPicker, cliVersion, chooseAccount, hub }, ref) {
   useLocalGitDownloads();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -97,6 +99,11 @@ export const Composer = forwardRef<ComposerHandle, {
     disabled: disabled || draftReading || !!dialog, addAttachments, addImages,
     setProject: controller.setProject, report: controller.report, focus: () => skillInput.current?.focus() });
   const reading = draftReading || drop.reading || dictating;
+  useDownloadedFileReceiver({
+    scope: JSON.stringify([key, project]),
+    mode: acceptReference && !disabled && !reading && !dialog && !goalMode.enabled ? 'relay' : undefined,
+    add: file => addAttachments([draftUpload(draft.attachments ?? [], file)]),
+  });
   useComposerImageAnnotations({ scope: `${key}:${project}`, mode: 'direct',
     browser: { client: localBrowserClient, threadId: state.selected, add: addQuote },
     enabled: !!(active || acceptBrowserAnnotation) && !disabled && !reading && !goalMode.enabled,

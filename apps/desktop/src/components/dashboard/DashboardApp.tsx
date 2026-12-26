@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RetainedView } from '../../../../../shared/RetainedView';
+import { DiscoveryReferenceProvider, isReferencePage } from '../../../../../shared/chat/DiscoveryReferences';
 import { HelpAssistant } from "../helpAssistant/HelpAssistant";
 import { HostedNotificationCenter } from '../../pages/codexGui/HostedNotificationCenter';
 import { Button, ConfigProvider, Dropdown, Modal, theme as antdTheme } from "antd";
@@ -391,6 +392,7 @@ export function DashboardApp() {
   const cloud = useCloudAuth(notify, t);
   const lounge = useDesktopLounge(cloud.state);
   const downloadOwner = authenticatedDownloadOwner(cloud.state);
+  const acceptReference = isReferencePage(page);
   const { notes, boards, workbooks } = useDesktopLibraries(cloud.state,
     lounge.controller.attachments, downloadOwner || LOCAL_DOWNLOAD_OWNER);
   const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
@@ -1413,6 +1415,8 @@ export function DashboardApp() {
       },
     }}>
       <HostedNotificationCenter />
+      <DiscoveryReferenceProvider owner={downloadOwner || LOCAL_DOWNLOAD_OWNER} page={page}
+        openChat={() => setPage('codexGui')} report={notify}>
       <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
         if (page === 'lounge' || page === 'notes') setBrowserReturnPage(page);
         setPage('browser');
@@ -1775,11 +1779,13 @@ export function DashboardApp() {
           </section>
           <CozeTab active={page === "coze"} />
           <section className={codexGuiStyles.panel} hidden={page !== "codexGui"}>
-            <RetainedView active={page === "codexGui" || (page === "ssh" && !!sshHosts.requestedId)
+            <RetainedView active={page === "codexGui" || acceptReference
               || ((page === "ports" || page === "android-display") && !!computers.current)}
               scope={JSON.stringify([cloud.state.authenticated, cloud.state.baseUrl, cloud.state.userId,
                 manager.info?.codexHome])}>
-            <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"} active={page === "codexGui"} computers={computers} onSshHost={sshHosts.report}
+            <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"}
+              acceptReference={acceptReference} active={page === "codexGui"} computers={computers}
+              onSshHost={sshHosts.report}
               sshDeviceId={sshHosts.requestedId} notificationTarget={notificationTarget}
               onToolHost={page === "ports" || page === "android-display" ? setToolHost : undefined}
               plugins={{ baseUrl: cloud.state.baseUrl, authenticated: cloud.state.authenticated,
@@ -1991,6 +1997,7 @@ export function DashboardApp() {
       </MappingSessions>
       </DesktopOpenProvider>
       </BrowserNavigationProvider>
+      </DiscoveryReferenceProvider>
     </ConfigProvider>
     </BookmarkProvider></RecentWorkbooksContext.Provider></ExtensionMarketContext.Provider>
   );

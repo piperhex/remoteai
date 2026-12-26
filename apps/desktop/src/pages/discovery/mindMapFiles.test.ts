@@ -6,7 +6,7 @@ import { workbookKey } from '../../../../../shared/mind-map/controller';
 import { MapLibrary } from '../../../../../shared/mind-map/library';
 import { librarySession } from '../../../../../shared/mind-map/librarySession';
 import { MapFileSession } from '../../../../../shared/mind-map/fileSession';
-import { checkMapFile, exportRmind, importRmind, maxRmindBytes,
+import { checkMapFile, exportRmind, importRmind, mapReferenceFile, maxRmindBytes,
   storeOriginals } from '../../../../../shared/mind-map/rmind';
 import { digest } from '../../../../../shared/mind-map/transfer';
 import { editorLabels, mapFiles, MiB, type MapAssets } from '../../../../../shared/mind-map/model';
@@ -48,6 +48,24 @@ function setup() {
   });
   return { library, data, originals, assets, write, download, send, session };
 }
+
+it('references all map sheets with attachment metadata but no linked originals or sync state', () => {
+  const { library, assets } = setup();
+  const read = vi.spyOn(assets, 'read');
+  library.create('项目规划');
+  const file = library.current()!;
+  file.editBook(slides, 'budget');
+  read.mockClear();
+  const copy = mapReferenceFile(file.tree, library.displayName(file));
+  expect(copy.name).toBe('项目规划.json');
+  const { sheets } = JSON.parse(copy.bytes);
+  expect(sheets.map((sheet: { name: string }) => sheet.name)).toEqual(['路线图', '预算']);
+  expect(sheets[0].root.children[0].files).toEqual([attachment]);
+  expect(sheets[1].root.topic).toBe('予算 🧮');
+  expect(copy.bytes).not.toMatch(/private-device|private-scope|replicas|revision|dirty/);
+  expect(read).not.toHaveBeenCalled();
+  file.close();
+});
 
 async function exported() {
   const { library, originals } = setup();
