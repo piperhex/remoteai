@@ -20,7 +20,7 @@ export function DiscoveryPage({ pins, onOpen, t }: DiscoveryPageProps) {
   const openCard = (card: DiscoveryTool) => {
     onOpen(card);
     // The discovery analytics contract only accepts its published list of card IDs.
-    if (!hasLocalBackend || card === 'android-display') return;
+    if (!hasLocalBackend || card === 'android-display' || card === 'presentations') return;
     const args = isHostedWebApp ? { card, mobile: !window.matchMedia(DESKTOP_QUERY).matches } : { card };
     // Reporting must never delay navigation, even if the server is offline or still on an older version.
     void invoke('report_discovery_click', args).catch(() => undefined);

@@ -42,6 +42,16 @@ async function render(image: Content) {
   </ImageThreadContext.Provider>));
 }
 
+it('makes a quoted presentation path actionable while keeping user text literal', async () => {
+  const text = '请查看 “C:/项目/项目 计划.pptx”，保留 **原文**。';
+  await act(async () => root.render(<UserMessage item={{ id: 'user', type: 'userMessage', text }} />));
+  const file = container.querySelector('button[aria-haspopup=menu]');
+  expect(file?.textContent).toBe('C:/项目/项目 计划.pptx');
+  expect(container.textContent).toContain(text);
+  expect(container.querySelector('strong')).toBeNull();
+  expect(guiApi.request).not.toHaveBeenCalled();
+});
+
 it.each(["C:\\images\\copied.jpg", "D:/截图.png"])(
   "shows a sent local image thumbnail and opens its original: %s", async (path) => {
     vi.mocked(guiApi.request).mockResolvedValueOnce({ url: thumbnail }).mockResolvedValue({ url: original });

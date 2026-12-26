@@ -1,0 +1,31 @@
+{
+  "name": "@remoteai/ppt",
+  "private": true,
+  "version": "1.0.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.3"
+  },
+  "exports": {
+    "./build": "./scripts/build.mjs"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test scripts/ppt.test.mjs"
+  },
+  "dependencies": {
+    "@aiden0z/pptx-renderer": "1.4.0",
+    "ooxml-core": "3.5.0",
+    "ooxml-ui": "3.5.0",
+    "pptx-vanilla-viewer": "4.25.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "esbuild": "0.25.12",
+    "fflate": "0.8.4",
+    "less": "^4.9.0",
+    "typescript": "~5.9.3"
+  }
+}

@@ -17,6 +17,7 @@ import { useInboxUnread } from '../../../../../shared/mailbox/useInboxUnread';
 import { BoardsPage } from '../../../../../shared/boards/BoardsPage';
 import { NotesPage } from '../../../../../shared/notes/NotesPage';
 import { WorkbooksPage } from '../../../../../shared/workbooks/WorkbooksPage';
+import { PresentationPage } from '../../../../../shared/presentation/PresentationPage';
 import { RecentWorkbooksContext } from '../../../../../shared/workbooks/useWorkbookPreview';
 import { maxNoteBytes } from '../../../../../shared/notes/model';
 import { useDesktopLibraries } from '../../pages/discovery/useDesktopLibraries';
@@ -1450,7 +1451,7 @@ export function DashboardApp() {
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
           ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "android-display",
-            "ssh", "discovery", "mind-map", "notes", "boards", "workbooks"].includes(page)}>
+            "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
               aria-label={t("help.github")} title={t("help.github")}>
@@ -1459,7 +1460,7 @@ export function DashboardApp() {
             </button>
           )}
           {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "android-display",
-            "ssh", "discovery", "mind-map", "notes", "boards", "workbooks"].includes(page)
+            "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
@@ -1476,7 +1477,7 @@ export function DashboardApp() {
             || page === "android-display"
             ? "browser-desktop-main"
           : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
-            || page === "boards" || page === "workbooks"
+            || page === "boards" || page === "workbooks" || page === "presentations"
             ? "lounge-desktop-main"
           : page === "codexGui" ? codexGuiStyles.main
           : page === "coze" ? cozeStyles.main
@@ -1489,7 +1490,7 @@ export function DashboardApp() {
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['settings', 'tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
             'remoteDesktop', 'portMappings', 'ports', 'android-display', 'ssh', 'discovery', 'mailbox', 'mind-map',
-            'notes', 'boards', 'workbooks']
+            'notes', 'boards', 'workbooks', 'presentations']
             .includes(page) && (
           <>
           {isAccountManagementPage(page) ? (
@@ -1574,6 +1575,9 @@ export function DashboardApp() {
           <RetainedView active={page === 'workbooks'} key={'workbooks:' + notes.options.scope}>
             <WorkbooksPage library={workbooks}
               onBack={() => setPage('discovery')} />
+          </RetainedView>
+          <RetainedView active={page === 'presentations'} key={'presentations:' + notes.options.scope}>
+            <PresentationPage onBack={() => setPage('discovery')} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}

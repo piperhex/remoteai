@@ -11,7 +11,7 @@ afterEach(() => marker.remove());
 
 it('adds the response nonce to bundled frame scripts while keeping the child policies intact', () => {
   const map = browserDocument('/assets/mind-map/runtime-0_a-b.js');
-  const office = ['docx', 'pptx'].map(type => frameDocument({
+  const office = ['docx', 'pptx', 'presentation'].map(type => frameDocument({
     url: location.origin + '/assets/office/office-' + type + '-a_bc-D.js',
   }));
   for (const html of [map, ...office]) expect(hostedFrame(html)).toBe(html);

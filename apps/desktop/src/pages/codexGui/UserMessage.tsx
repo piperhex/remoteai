@@ -10,6 +10,8 @@ import { MessageImage } from "../../../../../shared/conversation/MessageImage";
 import { MessageQuotes } from "./MessageQuotes";
 import { quotedMessage } from "../../../../../shared/chat/quotedMessage";
 import { FileMenu } from "../../../../../shared/conversation/FileMenu";
+import { MessageLink } from "../../../../../shared/conversation/MessageLink";
+import { presentationReferences } from "../../../../../shared/chat/presentationReferences";
 import { messageAttachments } from "../../../../../shared/chat/messageAttachments";
 import { MessageAttachments } from "../../../../../shared/chat/SentMessageAttachments";
 import { AttachmentMetadataProvider } from './AttachmentMetadataProvider';
@@ -66,7 +68,8 @@ export function UserMessage({ item, startedAt, onEdit, onDelete, editDisabled = 
         <MessageQuotes key={text} quotes={message.quotes} />
         <AttachmentMetadataProvider><MessageAttachments key={`files-${text}`} attachments={files.attachments} t={uiText}
           renderFile={file => <FileMenu path={file.path} preview>{file.name}</FileMenu>} /></AttachmentMetadataProvider>
-        {files.text && <div>{files.text}</div>}
+        {files.text && <div>{presentationReferences(files.text)?.map(({ text, href }, index) => href
+          ? <MessageLink key={index} href={href}>{text}</MessageLink> : text) ?? files.text}</div>}
       </>}
     </div>}
     {!editing && <div className={styles.userMessageActions}>

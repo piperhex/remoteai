@@ -13,7 +13,7 @@ it('limits macOS sandbox exceptions to the packaged mind map, notes, Office and 
   const result = await build({
     configFile: false, publicDir: false, logLevel: 'silent',
     plugins: [
-      notesPlugin(), officeAssetsPlugin(),
+      notesPlugin(), officeAssetsPlugin(new URL('../../../packages/ppt/', import.meta.url)),
       workbookPlugin(new URL('../../../packages/xlsx-viewer/', import.meta.url)),
     ],
     build: { write: false, rollupOptions: {
@@ -34,6 +34,7 @@ it('limits macOS sandbox exceptions to the packaged mind map, notes, Office and 
     expect.stringMatching(/^assets\/notes\/editor-[0-9a-f]{16}\.js$/),
     expect.stringMatching(/^assets\/office\/office-docx-[\w-]+\.js$/),
     expect.stringMatching(/^assets\/office\/office-pptx-[\w-]+\.js$/),
+    expect.stringMatching(/^assets\/office\/office-presentation-[\w-]+\.js$/),
     expect.stringMatching(/^assets\/workbooks\/editor-[0-9a-f]{16}\.js$/),
   ]);
   expect(assets).toContainEqual(expect.stringMatching(/^assets\/browser-[\w-]+\.js$/));

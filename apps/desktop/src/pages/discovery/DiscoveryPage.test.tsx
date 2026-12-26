@@ -22,6 +22,16 @@ it('offers drawing boards only on hosts with a board entry and keeps their share
   expect(primaryNavigationPage('boards')).toBe('discover');
 });
 
+it('places presentations beside workbooks on supported hosts and preserves the legacy list', () => {
+  const icons = { presentations: true, workbooks: true, 'mind-map': true };
+  for (const layout of ['desktop', 'mobile'] as const) {
+    expect(discoveryEntriesFor(icons, layout).map(entry => entry.page))
+      .toEqual(['workbooks', 'presentations', 'mind-map']);
+  }
+  expect(discoveryEntries.map(entry => entry.page)).not.toContain('presentations');
+  expect(primaryNavigationPage('presentations')).toBe('discover');
+});
+
 it('identifies hosted browser layouts at click time and keeps previews local', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
@@ -60,7 +70,7 @@ it('opens each tool from the card and toggles only its shortcut from the pin', a
   const open = vi.fn();
   const toggle = vi.fn();
   const pages = ['remoteDesktop', 'android-display', 'portMappings', 'ports', 'ssh', 'logDiagnostics', 'coze',
-    'sessions', 'tokens', 'totp', 'mailbox', 'notes', 'workbooks', 'mind-map', 'boards'];
+    'sessions', 'tokens', 'totp', 'mailbox', 'notes', 'workbooks', 'presentations', 'mind-map', 'boards'];
   try {
     await act(async () => root.render(<DiscoveryPage onOpen={open} pins={{ pinned: ['ssh'], toggle }}
       t={(key, values) => translate('en', key, values)} />));
@@ -70,7 +80,7 @@ it('opens each tool from the card and toggles only its shortcut from the pin', a
       const targets = host.querySelectorAll<HTMLElement>(`button ${target}`);
       await act(async () => targets.forEach(element => element.click()));
       expect(open.mock.calls.map(([page]) => page)).toEqual(pages);
-      expect(invoke.mock.calls).toEqual(pages.filter(page => page !== 'android-display')
+      expect(invoke.mock.calls).toEqual(pages.filter(page => page !== 'android-display' && page !== 'presentations')
         .map(card => ['report_discovery_click', { card }]));
     }
     expect(toggle).not.toHaveBeenCalled();

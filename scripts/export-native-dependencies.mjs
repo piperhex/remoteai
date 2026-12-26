@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { inspectSourceBoundaries } from '../shared/scripts/source-boundaries.mjs';
 import { noteEditorSources } from '../shared/scripts/build-note-editor.mjs';
 import { exportEditor } from '../packages/xlsx-viewer/scripts/build.mjs';
+import { exportPpt } from '../packages/ppt/scripts/build.mjs';
 import { exportEditor as exportBoardEditor } from '../packages/excalidraw/scripts/build.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -108,11 +109,12 @@ writeJson(path.join(vendor, 'package.json'), {
     .filter(([name]) => name.startsWith('@types/'))),
 });
 const workbookEditor = await exportEditor(vendor, files);
+const ppt = await exportPpt(vendor, files);
 const excalidraw = await exportBoardEditor(vendor, files);
 writeJson(path.join(vendor, 'source-lock.json'), {
   repository: 'https://github.com/piperhex/remoteai.git', revision: git(['rev-parse', 'HEAD']),
   sharedSource: { repository: 'https://github.com/piperhex/remoteai-shared.git',
-    revision: git(['rev-parse', 'HEAD'], path.join(root, 'shared')) }, i18n, workbookEditor, excalidraw, files,
+    revision: git(['rev-parse', 'HEAD'], path.join(root, 'shared')) }, i18n, workbookEditor, ppt, excalidraw, files,
 });
 for (const relative of Object.keys(previous)) {
   const target = path.resolve(vendor, relative);

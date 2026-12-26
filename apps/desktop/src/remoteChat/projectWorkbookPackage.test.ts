@@ -158,13 +158,13 @@ it('restores the last complete draft after a lost frame and never persists incom
   frame.view.receive({ type: 'draft', key, editing: true });
   const interrupted = JSON.parse(JSON.stringify(store.getSnapshot()));
   const recovered = new ProjectDocuments(client, file.cwd, interrupted);
-  expect(await recovered.flushWorkbooks()).toBe(true);
+  expect(await recovered.flushEditors()).toBe(true);
   expect(recovered.get(file.path)?.workbook).toMatchObject({ dirty: true, editing: false });
   expect(recovered.get(file.path)?.error).toContain('unableToSave');
-  const flush = store.flushWorkbooks();
+  const flush = store.flushEditors();
   frame.detach();
   expect(await flush).toBe(false);
-  expect(await store.flushWorkbooks()).toBe(true);
+  expect(await store.flushEditors()).toBe(true);
   expect(store.get(file.path)?.workbook).toEqual(recovered.get(file.path)?.workbook);
   expect(client.saveWorkbook).not.toHaveBeenCalled();
   expect(await recovered.save(file.path)).toBe(true);

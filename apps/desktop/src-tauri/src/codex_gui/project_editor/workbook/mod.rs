@@ -1,4 +1,5 @@
 //! Full workbook transfers and legacy cell patches share the same guarded commit path.
+use super::office::{self, Archive};
 use super::{
     execution_path, locks, resolve, stream, GuiError, GuiResponse, Result, Target, INLINE_BYTES,
 };
@@ -7,10 +8,10 @@ use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs,
-    io::{Cursor, Read, Write},
+    io::{Read, Write},
     path::Path,
 };
-use zip::{write::SimpleFileOptions, ZipArchive, ZipWriter};
+use zip::{write::SimpleFileOptions, ZipWriter};
 
 mod cells;
 mod package;
@@ -20,10 +21,8 @@ pub(super) use transfer::{validate_original, validate_saved};
 
 pub(super) const MAX_FILE: u64 = 32 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 64 * 1024 * 1024;
-const MAX_PART: u64 = 8 * 1024 * 1024;
 const MAX_ENTRIES: usize = 2048;
 const MAX_EDITS: usize = 1024;
-type Archive<'a> = ZipArchive<Cursor<&'a [u8]>>;
 type Parts = BTreeMap<String, String>;
 
 #[derive(Debug, Deserialize)]
@@ -71,42 +70,11 @@ pub(super) fn is_xlsx(path: &Path) -> bool {
 }
 
 fn file_bytes(path: &Path) -> Result<Vec<u8>> {
-    let file = fs::File::open(path).map_err(|_| GuiError::FileRead)?;
-    if file.metadata().map_err(|_| GuiError::FileRead)?.len() > MAX_FILE {
-        return Err(GuiError::FileTooLarge);
-    }
-    let mut bytes = Vec::new();
-    file.take(MAX_FILE + 1)
-        .read_to_end(&mut bytes)
-        .map_err(|_| GuiError::FileRead)?;
-    if bytes.len() as u64 > MAX_FILE {
-        return Err(GuiError::FileTooLarge);
-    }
-    Ok(bytes)
+    office::file_bytes(path, MAX_FILE)
 }
 
 fn open(bytes: &[u8]) -> Result<Archive<'_>> {
-    let archive = ZipArchive::new(Cursor::new(bytes)).map_err(|_| GuiError::FileRead)?;
-    if archive.len() > MAX_ENTRIES
-        || archive
-            .decompressed_size()
-            .is_none_or(|size| size > MAX_EXPANDED.into())
-    {
-        return Err(GuiError::FileTooLarge);
-    }
-    // The ZIP reader indexes entries by name. Reject ambiguous duplicate names and multipart/ZIP64 packages.
-    let end = bytes
-        .len()
-        .checked_sub(22 + archive.comment().len())
-        .ok_or(GuiError::FileRead)?;
-    let header = &bytes[end..];
-    if !header.starts_with(b"PK\x05\x06\0\0\0\0")
-        || usize::from(u16::from_le_bytes([header[10], header[11]])) != archive.len()
-        || header[8..10] != header[10..12]
-    {
-        return Err(GuiError::FileRead);
-    }
-    Ok(archive)
+    office::open(bytes, MAX_ENTRIES, MAX_EXPANDED)
 }
 
 fn document(path: &Path, bytes: &[u8], book: &Book, readonly: bool) -> Result<GuiResponse> {

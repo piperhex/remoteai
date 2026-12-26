@@ -9,6 +9,7 @@
     "apps/website",
     "packages/i18n",
     "packages/excalidraw",
+    "packages/ppt",
     "packages/xlsx-viewer"
   ],
   "scripts": {

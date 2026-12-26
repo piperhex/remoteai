@@ -7,6 +7,7 @@ on:
       - 'shared'
       - 'packages/i18n'
       - 'packages/excalidraw/**'
+      - 'packages/ppt/**'
       - 'packages/xlsx-viewer/**'
       - '.gitmodules'
       - 'scripts/export-admin-ui-dependencies.mjs'
@@ -24,6 +25,7 @@ on:
       - 'shared'
       - 'packages/i18n'
       - 'packages/excalidraw/**'
+      - 'packages/ppt/**'
       - 'packages/xlsx-viewer/**'
       - '.gitmodules'
       - 'scripts/export-admin-ui-dependencies.mjs'
@@ -67,4 +69,10 @@ jobs:
         run: npm run check -w @remoteai/excalidraw && npm run build -w @remoteai/excalidraw
       - name: Verify and build the vendored spreadsheet editor
         run: npm run check -w xlsx-viewer && npm run build -w xlsx-viewer
+      - name: Verify the offline presentation preview and editor
+        run: |
+          npm run check -w @remoteai/ppt
+          npm run build -w @remoteai/ppt
+          npx playwright install --with-deps chromium
+          npm test -w @remoteai/ppt
       - run: npm run check:i18n

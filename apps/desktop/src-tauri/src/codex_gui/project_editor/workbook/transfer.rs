@@ -4,30 +4,7 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 
 fn inspect(bytes: &[u8]) -> Result<bool> {
     let mut archive = open(bytes)?;
-    if !bytes.starts_with(b"PK\x03\x04") || archive.offset() != 0 {
-        return Err(GuiError::FileRead);
-    }
-    // Check the real decompressed length and CRC of every entry, including opaque media, before
-    // handing a package to the editor or installing an upload. Never extract parts to the filesystem.
-    for index in 0..archive.len() {
-        let entry = archive.by_index(index).map_err(|_| GuiError::FileRead)?;
-        if entry.enclosed_name().is_none()
-            || entry.name().contains(['\\', ':'])
-            || entry.name().split('/').any(|part| part == "..")
-            || entry
-                .name()
-                .to_ascii_lowercase()
-                .ends_with("vbaproject.bin")
-        {
-            return Err(GuiError::FileRead);
-        }
-        let expected = entry.size();
-        let size = std::io::copy(&mut entry.take(expected + 1), &mut std::io::sink())
-            .map_err(|_| GuiError::FileRead)?;
-        if size != expected {
-            return Err(GuiError::FileRead);
-        }
-    }
+    office::verify(bytes, &mut archive)?;
     package::inspect(&mut archive)
 }
 

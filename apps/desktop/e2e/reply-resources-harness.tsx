@@ -30,6 +30,7 @@ import { PdfDownloads } from '../../../shared/downloads/PdfDownloads';
 import { downloadManager } from '../../../shared/downloads/manager';
 import { verifiedDownloadContent } from '../../../shared/downloads/openDownload';
 import { filePreviewKind } from '../../../shared/file-preview/kinds';
+import { isPresentation } from '../../../shared/file-preview/office/format';
 import type { FileClient } from '../../../shared/remote-chat/fileDownload';
 import { readHtmlDocument } from '../../../shared/remote-chat/htmlDocument';
 import type { PreviewLoadOptions } from '../../../shared/remote-chat/previewProgress';
@@ -67,7 +68,7 @@ filePreviewApi.open = async target => {
   if (mode === 'lan') return null;
   if (params.has('previewUnavailable')) throw new Error('Preview tunnel unavailable');
   const response = await fetch(address(target.path));
-  const kind = filePreviewKind(target.path) ?? 'text';
+  const kind = isPresentation(target.path) ? 'presentation' : filePreviewKind(target.path) ?? 'text';
   return { ...target, kind, name: target.path.split('/').at(-1)!, sessionId: crypto.randomUUID(),
     url: params.get('previewUrl') ?? response.url,
     size: params.has('previewSize') ? Number(params.get('previewSize')) : undefined,
@@ -79,6 +80,12 @@ filePreviewApi.close = async id => { document.body.dataset.closed = id; };
 fileApi.applications = async () => [{ id: 'vscode', name: 'VS Code', kind: 'editor' }];
 fileApi.perform = async (target, action) => {
   document.body.dataset.action = JSON.stringify({ target, action });
+  if (params.has('pptAttachment') && action.type === 'metadata') {
+    const content = await (await fetch(address(target.path))).blob();
+    return { path: target.path, saved: false, metadata: {
+      name: target.path.split('/').at(-1)!, path: target.path, directory: false, size: content.size,
+    } };
+  }
   return { path: target.path, saved: true };
 };
 const environment: FileEnvironment = { remote: true, previews: filePreviewApi, actions: fileApi,
@@ -128,6 +135,8 @@ function PdfEntries({ threadId }: { threadId: string }) {
 }
 
 function Workspace({ threadId, children }: { threadId: string; children: ReactNode }) {
+  if (fixture && params.has('mobile')) return <fixture.PhoneWorkspace threadId={threadId}>
+    {children}</fixture.PhoneWorkspace>;
   if (params.has('standalone')) return <DetailsWorkspace selected={threadId} active enabled={false}>
     {children}</DetailsWorkspace>;
   if (mode === 'local') return <DetailsWorkspace selected={threadId} active>{children}</DetailsWorkspace>;
@@ -139,11 +148,16 @@ function Workspace({ threadId, children }: { threadId: string; children: ReactNo
       context={{ client, threadId, ready: true, load }} />}>{children}</DetailsWorkspace>;
 }
 
+const fixture = params.has('presentation') ? await import('./presentation-project-fixture') : null;
+const project = fixture?.presentationTools(mode);
+
 function ReplyConversation({ threadId, text }: { threadId: string; text: string }) {
   const fontSize = useGuiFontSize();
-  const thread: Thread = { id: threadId, cwd: '', preview: '', updatedAt: 1,
+  const thread: Thread = { id: threadId, cwd: project ? 'C:/project' : '', preview: '', updatedAt: 1,
     turns: [{ id: 'turn', status: 'completed', items: [
-      { id: 'question', type: 'userMessage', content: [{ type: 'text', text: '请根据周报生成 12 月绩效表。' }] },
+      { id: 'question', type: 'userMessage', content: [{ type: 'text',
+        text: params.has('pptAttachment') ? '请更新去年整理的项目进度。\n文件：D:/attachments/legacy.ppt'
+          : project ? '请把项目进度和交付清单整理成演示文稿。' : '请根据周报生成 12 月绩效表。' }] },
       { id: 'answer', type: 'agentMessage', phase: 'final_answer', text },
     ] }] };
   const host = mode === 'remote' ? 'chat-page gui-remote-workspace' : 'chat-page';
@@ -193,7 +207,11 @@ function Harness() {
         </div>}
         <div className={mode === 'web' && reply ? 'chat-page' : undefined}
           style={{ height: '100vh', display: discover ? 'none' : undefined }}>
-          <Workspace threadId={threadId}>{content}</Workspace>
+          <Workspace threadId={threadId}>{project ? <div className="chat-conversation"
+            style={{ height: '100%', background: 'var(--bg, var(--chat-background))' }}>
+            <div style={{ flex: 1, minHeight: 0 }}>{content}</div>
+            <div style={{ display: 'flex', alignItems: 'center', padding: 12 }}>{project}</div>
+          </div> : content}</Workspace>
         </div>
       </PdfDownloads>
       </RecentWorkbooksContext.Provider>

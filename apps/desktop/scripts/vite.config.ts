@@ -12,7 +12,7 @@ import { officeAssetsPlugin } from '../../../shared/file-preview/office/officeAs
 export default defineConfig({
   plugins: [react(), notesPlugin(), workbookPlugin(new URL('../../../packages/xlsx-viewer/', import.meta.url)),
     boardsPlugin(new URL('../../../packages/excalidraw/', import.meta.url)),
-    imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin()],
+    imageEditorPlugin(), pdfAssetsPlugin(), officeAssetsPlugin(new URL('../../../packages/ppt/', import.meta.url))],
   css: { postcss: { plugins: [fontSizePlugin()] } },
   clearScreen: false,
   resolve: { alias: [workspaceI18nAlias], dedupe: ['react', 'react-dom', 'antd', 'antd-mobile', '@ant-design/cssinjs'] },
@@ -42,7 +42,7 @@ export default defineConfig({
           if (originalFileNames.some(name => name.endsWith("/@remoteai/mind-elixir/runtime.js"))) {
             return "assets/mind-map/[name]-[hash].[ext]";
           }
-          if (names.some(name => name === "office-docx.js" || name === "office-pptx.js")) {
+          if (names.some(name => /^office-(docx|pptx|presentation)\.js$/.test(name))) {
             return "assets/office/[name]-[hash].[ext]";
           }
           return "assets/[name]-[hash].[ext]";

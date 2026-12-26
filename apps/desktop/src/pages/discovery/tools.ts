@@ -1,5 +1,5 @@
 import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Network,
-  MonitorSmartphone, NotebookPen, Presentation, ShieldCheck } from 'lucide-react';
+  MonitorSmartphone, NotebookPen, Presentation, Projector, ShieldCheck } from 'lucide-react';
 import { RemoteDesktopMenuIcon } from '../../../../../shared/navigation/RemoteDesktopMenuIcon';
 import { SshIcon } from '../../../../../shared/terminal/SshIcon';
 import { displayText } from '../../../../../shared/localization/messages';
@@ -20,6 +20,7 @@ import mailbox from './art/mailbox.webp';
 import mindMap from './art/mind-map.webp';
 import notes from './art/notes.webp';
 import workbooks from './art/workbooks.webp';
+import presentations from './art/presentations.svg';
 import boards from './art/boards.svg';
 
 const tools = [
@@ -42,6 +43,8 @@ const tools = [
   { page: 'notes', icon: NotebookPen, image: notes, backend: false, label: () => displayText('client.notes.title') },
   { page: 'workbooks', icon: FileSpreadsheet, image: workbooks, backend: false,
     label: () => displayText('client.workbooks.title') },
+  { page: 'presentations', icon: Projector, image: presentations, backend: false,
+    label: () => displayText('client.presentations.title') },
   { page: 'mind-map', icon: Network, image: mindMap, backend: false, label: () => displayText('client.mindMap.title') },
   { page: 'boards', icon: Presentation, image: boards, backend: false,
     label: () => displayText('client.boards.title') },
