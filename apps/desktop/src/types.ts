@@ -265,7 +265,7 @@ export interface LocalProxyLanApiKeyInput {
   usageReviewThreshold?: number;
 }
 
-export type ProxyServiceTier = "default" | "priority" | "ultrafast";
+export type ProxyServiceTier = "follow" | "default" | "priority" | "ultrafast";
 
 export interface LocalProxyStatus {
   activeProviderGroup?: string | null;

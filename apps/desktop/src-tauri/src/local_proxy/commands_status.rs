@@ -80,15 +80,15 @@ fn status<R: Runtime>(app: &tauri::AppHandle<R>) -> LocalProxyStatus {
     let running = listener.is_some();
     let port = listener.unwrap_or(LOCAL_PROXY_PORT);
     let service_tier = if running {
-        proxy_service_tier()
+        external_speed::current()
     } else {
-        ProxyServiceTier::Default
+        ExternalProxySpeed::NORMAL
     };
     LocalProxyStatus {
         active_provider_group,
         running,
         service_tier,
-        fast_mode_enabled: service_tier != ProxyServiceTier::Default,
+        fast_mode_enabled: service_tier.is_fast(),
         fast_mode_available: running
             && resolve_paths(app)
                 .is_ok_and(|paths| providers::current_target_supports_fast_mode(&paths)),

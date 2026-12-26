@@ -1,5 +1,34 @@
 const SERVICE_TIER_TEST_MODEL: &str = "gpt-5.6-sol";
 
+#[test]
+fn service_tier_decoding_only_normalizes_supported_json_requests() {
+    let json = br#" {"model":"m","service_tier":"priority"} "#;
+    let compressed = responses_lite::encode(json, "zstd").unwrap();
+    let endpoint = "/v1/responses?test=1";
+    for (method, url, encoding, body) in [
+        (Method::Post, endpoint, "zstd", b"corrupt".to_vec()),
+        (Method::Post, endpoint, "gzip", responses_lite::encode(b"[]", "gzip").unwrap()),
+        (Method::Post, endpoint, "br", compressed.clone()),
+        (Method::Get, endpoint, "zstd", compressed.clone()),
+        (Method::Post, "/v1/files", "zstd", compressed.clone()),
+    ] {
+        let mut headers = vec![
+            ("Content-Encoding".into(), encoding.into()),
+            ("content-length".into(), body.len().to_string()),
+        ];
+        let before = headers.clone();
+        assert_eq!(decode_tier_request(&method, url, &mut headers, body.clone()), body);
+        assert_eq!(headers, before);
+    }
+    let mut headers = vec![
+        ("Content-Encoding".into(), "Zstd".into()),
+        ("Content-Length".into(), compressed.len().to_string()),
+        ("thread-id".into(), "thread".into()),
+    ];
+    assert_eq!(decode_tier_request(&Method::Post, endpoint, &mut headers, compressed), json);
+    assert_eq!(headers, vec![("thread-id".into(), "thread".into())]);
+}
+
 fn assert_proxy_speed_matches_forwarded_requests(expected: &str) {
     assert_eq!(proxy_service_tier_name(), expected);
     for api_format in [
@@ -20,7 +49,7 @@ fn assert_proxy_speed_matches_forwarded_requests(expected: &str) {
                 &Method::Post,
                 "/v1/responses",
                 serde_json::to_vec(&request).unwrap(),
-                Some(proxy_service_tier()),
+                external_speed::current().override_tier(),
             );
             let payload =
                 forward_provider_request(&Method::Post, "/v1/responses", &[], snapshot, &provider)

@@ -2,7 +2,7 @@
 #[tauri::command]
 pub(crate) async fn set_local_proxy_service_tier<R: Runtime + 'static>(
     app: tauri::AppHandle<R>,
-    service_tier: ProxyServiceTier,
+    service_tier: ExternalProxySpeed,
 ) -> Result<LocalProxyStatus, String> {
     tauri::async_runtime::spawn_blocking(move || update_external_service_tier(&app, service_tier))
         .await
@@ -16,26 +16,26 @@ enum ExternalSpeedError {
     Stopped,
     #[error("Fast mode is not available for the current provider")]
     Unavailable,
-    #[error("Request speed settings could not be loaded")]
+    #[error("client.workspaceActions.couldNotLoadSettingsPleaseTryAgain")]
     Settings,
+    #[error("client.configEditor.couldNotSavePleaseTryAgain")]
+    Save,
     #[error("Request speed changed, but its status could not be refreshed")]
     Notify,
 }
 
 fn update_external_service_tier<R: Runtime>(
     app: &tauri::AppHandle<R>,
-    service_tier: ProxyServiceTier,
+    service_tier: ExternalProxySpeed,
 ) -> Result<LocalProxyStatus, ExternalSpeedError> {
     if !is_running() {
         return Err(ExternalSpeedError::Stopped);
     }
     let paths = resolve_paths(app).map_err(|_| ExternalSpeedError::Settings)?;
-    if service_tier != ProxyServiceTier::Default
-        && !providers::current_target_supports_fast_mode(&paths)
-    {
+    if service_tier.is_fast() && !providers::current_target_supports_fast_mode(&paths) {
         return Err(ExternalSpeedError::Unavailable);
     }
-    set_proxy_service_tier(service_tier);
+    external_speed::save(&paths, service_tier)?;
     providers::refresh_codex_models_for_current_target(&paths);
     app.emit("providers-changed", ())
         .map_err(|_| ExternalSpeedError::Notify)?;

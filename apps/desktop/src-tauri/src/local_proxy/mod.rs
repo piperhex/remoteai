@@ -25,6 +25,7 @@ pub(crate) mod endpoints;
 mod error_capture;
 mod error_capture_diagnostics;
 mod error_messages;
+mod external_speed;
 mod failover_transport;
 mod first_token;
 mod gemini_upstream;
@@ -81,6 +82,10 @@ mod upstream_transport;
 mod usage_service_tier;
 pub(crate) mod websocket_settings;
 
+use external_speed::update_proxy_service_tier_for_openai_auth;
+pub(crate) use external_speed::{
+    proxy_service_tier_name, set_proxy_service_tier_by_name, ExternalProxySpeed,
+};
 pub(crate) use lan_keys::{
     delete_local_proxy_lan_api_key, list_local_proxy_lan_api_keys, save_local_proxy_lan_api_key,
 };

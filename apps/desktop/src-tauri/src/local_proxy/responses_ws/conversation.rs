@@ -17,12 +17,18 @@ struct History {
 
 pub(super) struct Turn {
     pub(super) body: Value,
+    // Reconnects can dispatch this turn again after the user changes speed.
+    pub(super) tier_override: Option<super::ProxyServiceTier>,
     pub(super) previous: Option<String>,
     pub(super) prewarm: bool,
 }
 
 impl Conversation {
-    pub(super) fn prepare(&self, frame: Incoming) -> Result<Turn, &'static str> {
+    pub(super) fn prepare(
+        &self,
+        frame: Incoming,
+        tier_override: Option<super::ProxyServiceTier>,
+    ) -> Result<Turn, &'static str> {
         let mut body = frame.body?;
         let object = body.as_object_mut().ok_or("invalid_request")?;
         if object.remove("type").as_ref().and_then(Value::as_str) != Some("response.create") {
@@ -50,6 +56,7 @@ impl Conversation {
         object.insert("stream".into(), true.into());
         Ok(Turn {
             body,
+            tier_override,
             previous,
             prewarm,
         })

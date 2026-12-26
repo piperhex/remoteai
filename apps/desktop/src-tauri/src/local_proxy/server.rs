@@ -4,7 +4,7 @@ fn set_local_proxy_enabled(paths: &Paths, enabled: bool) -> Result<(), String> {
     write_state(paths, &state)
 }
 
-/// Wire values shared by external proxy settings and upstream request bodies.
+/// Concrete tiers only. A forwarding policy must never be written to an upstream request.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum ProxyServiceTier {
@@ -21,29 +21,6 @@ impl ProxyServiceTier {
             Self::Priority => "priority",
             Self::Ultrafast => "ultrafast",
         }
-    }
-}
-
-static PROXY_SERVICE_TIER: OnceLock<RwLock<ProxyServiceTier>> = OnceLock::new();
-
-fn proxy_service_tier() -> ProxyServiceTier {
-    PROXY_SERVICE_TIER
-        .get_or_init(|| RwLock::new(ProxyServiceTier::default()))
-        .read()
-        .map(|tier| *tier)
-        .unwrap_or_default()
-}
-
-pub(crate) fn proxy_service_tier_name() -> &'static str {
-    proxy_service_tier().as_str()
-}
-
-fn set_proxy_service_tier(tier: ProxyServiceTier) {
-    if let Ok(mut current) = PROXY_SERVICE_TIER
-        .get_or_init(|| RwLock::new(ProxyServiceTier::default()))
-        .write()
-    {
-        *current = tier;
     }
 }
 
@@ -77,32 +54,20 @@ fn effective_proxy_service_tier(
     }
 }
 
-pub(crate) fn set_proxy_service_tier_by_name(value: &str) -> bool {
-    let Ok(tier) = parse_proxy_service_tier_name(Some(value)) else {
-        return false;
-    };
-    set_proxy_service_tier(tier);
-    true
-}
-
-fn update_proxy_service_tier_for_openai_auth(account_id: Option<&str>) -> bool {
-    if account_id.is_none() || proxy_service_tier() == ProxyServiceTier::Default {
-        return false;
-    }
-    set_proxy_service_tier(ProxyServiceTier::Default);
-    true
-}
-
 fn start_server<R: Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
+    start_server_on_port(app, LOCAL_PROXY_PORT)
+}
+
+fn start_server_on_port<R: Runtime>(app: tauri::AppHandle<R>, port: u16) -> Result<bool, String> {
     let mut guard = runtime()
         .lock()
         .map_err(|_| "Local proxy runtime lock is poisoned".to_string())?;
     if guard.is_some() {
         return Ok(false);
     }
-    set_proxy_service_tier(ProxyServiceTier::default());
-
-    let state = read_state(&resolve_paths(&app)?);
+    let paths = resolve_paths(&app)?;
+    external_speed::restore(&paths).map_err(|error| error.to_string())?;
+    let state = read_state(&paths);
     set_system_prompt_filter_runtime_config(
         state.system_prompt_filter_enabled,
         state.system_prompt_filter_rules.clone(),
@@ -111,10 +76,7 @@ fn start_server<R: Runtime>(app: tauri::AppHandle<R>) -> Result<bool, String> {
         state.system_prompt_injection_enabled,
         state.system_prompt_injection_prompts.clone(),
     );
-    let bind_addr = format!(
-        "{}:{LOCAL_PROXY_PORT}",
-        proxy_bind_host(lan_listening_enabled(&state))
-    );
+    let bind_addr = format!("{}:{port}", proxy_bind_host(lan_listening_enabled(&state)));
     let server = Arc::new(bind_http_server(&bind_addr)?);
     let server_for_thread = server.clone();
     let handle = thread::Builder::new()
@@ -299,7 +261,10 @@ fn serve_request<R: Runtime>(
         return;
     }
 
-    call.dispatch(body, |payload, session| respond_session_payload(request, payload, session));
+    let mut call = call;
+    let tier = call.tier_override();
+    let body = decode_tier_request(&call.method, &call.url, &mut call.headers, body);
+    call.dispatch(body, tier, |payload, session| respond_session_payload(request, payload, session));
 }
 
 fn request_origin_allowed(

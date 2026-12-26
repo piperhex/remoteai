@@ -6,7 +6,7 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
     const usageRequestTimeoutMs = 15000;
     const usageStaleMs = 30000;
     const initialTier = __CODEX_SWITCH_SERVICE_TIER__;
-    const fastModeAllowed = window.__CODEX_SWITCH_FAST_MODE_ALLOWED__ === true;
+    const fastModeAllowed = initialTier !== "follow" && window.__CODEX_SWITCH_FAST_MODE_ALLOWED__ === true;
     const existing = window[stateKey];
     const removeSelectors = (installed = existing) => {
       window.__CODEX_SWITCH_USAGE_STATUSLINE__?.dispose();
@@ -26,6 +26,10 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       return;
     }
     if (existing?.installed && existing.version === overlayVersion) {
+      if (initialTier === "follow") {
+        existing.pendingTier = existing.previousTier = null;
+        existing.selectionError = false;
+      }
       if (!existing.pendingTier) existing.tier = initialTier;
       existing.fastModeAllowed = fastModeAllowed;
       existing.syncAll?.();

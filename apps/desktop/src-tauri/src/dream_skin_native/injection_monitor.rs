@@ -434,12 +434,24 @@ fn wait_for_verified(
 }
 
 fn select_port() -> Result<u16, String> {
-    for port in DEFAULT_CDP_PORT..=DEFAULT_CDP_PORT + 100 {
-        if TcpListener::bind((Ipv4Addr::LOCALHOST, port)).is_ok() {
-            return Ok(port);
+    select_port_with(probe_cdp_port).map_err(|error| error.to_string())
+}
+
+fn probe_cdp_port(address: (Ipv4Addr, u16)) -> std::io::Result<u16> {
+    Ok(TcpListener::bind(address)?.local_addr()?.port())
+}
+
+fn select_port_with(
+    mut probe: impl FnMut((Ipv4Addr, u16)) -> std::io::Result<u16>,
+) -> std::io::Result<u16> {
+    const LAST_PREFERRED_PORT: u16 = 9435;
+    for port in DEFAULT_CDP_PORT..=LAST_PREFERRED_PORT {
+        if let Ok(bound) = probe((Ipv4Addr::LOCALHOST, port)) {
+            return Ok(bound);
         }
     }
-    Err("No free local CDP port was found between 9335 and 9435.".to_string())
+    // Windows can exclude the entire preferred range. Ask the OS on the same loopback interface.
+    probe((Ipv4Addr::LOCALHOST, 0))
 }
 
 fn path_eq(left: &Path, right: &Path) -> bool {
