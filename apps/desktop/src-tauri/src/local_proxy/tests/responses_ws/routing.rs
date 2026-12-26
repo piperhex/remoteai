@@ -47,6 +47,16 @@ pub(super) struct OfficialListener {
     runtime: Option<ProxyRuntime>,
 }
 
+impl OfficialListener {
+    /// Register the ephemeral port just like the regular listener. The fixture owns shutdown.
+    pub(super) fn install(mut self) -> String {
+        let mut current = runtime().lock().unwrap();
+        assert!(current.is_none());
+        *current = self.runtime.take();
+        self.address.clone()
+    }
+}
+
 impl Drop for OfficialListener {
     fn drop(&mut self) {
         if let Some(runtime) = self.runtime.take() {

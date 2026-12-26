@@ -157,7 +157,7 @@ pub(super) fn apply_remote_provider_deletion<R: Runtime>(
     let paths = resolve_paths(app)?;
     let existed = crate::providers::read_provider(&paths, provider_id).is_ok();
     if existed {
-        crate::providers::delete_provider(app.clone(), provider_id.to_string())?;
+        crate::providers::delete_provider_blocking(app.clone(), provider_id.to_string())?;
     }
     Ok(existed)
 }

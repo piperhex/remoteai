@@ -55,6 +55,7 @@ mod official_context_models;
 mod official_context_startup;
 pub(crate) mod official_image_settings;
 mod official_input;
+pub(crate) mod official_login;
 mod official_model_cache;
 mod official_responses;
 mod provider_reasoning;

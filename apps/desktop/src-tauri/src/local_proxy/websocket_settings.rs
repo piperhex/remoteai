@@ -152,6 +152,10 @@ fn prepare(path: PathBuf, scope: Scope, enabled: bool) -> Result<Option<Edit>, S
         Err(_) => return Err(READ_ERROR.to_owned()),
     };
     let mut doc = before.parse::<DocumentMut>().map_err(|_| WRITE_ERROR)?;
+    if scope == Scope::Local && !codex_config::managed_alias(&doc) {
+        // The stopped compatibility provider and user-defined aliases share this ID.
+        return Ok(None);
+    }
     let Some(provider) = doc
         .get_mut("model_providers")
         .and_then(|table| table.get_mut(scope.provider()))
@@ -160,13 +164,6 @@ fn prepare(path: PathBuf, scope: Scope, enabled: bool) -> Result<Option<Edit>, S
         // First startup will create the managed provider from the saved preference.
         return Ok(None);
     };
-    if scope == Scope::Local
-        && provider.get("base_url").and_then(Item::as_str)
-            != Some(codex_config::LOCAL_PROXY_BASE_URL)
-    {
-        // The direct-official compatibility provider shares this ID when the proxy is stopped.
-        return Ok(None);
-    }
     provider.insert("supports_websockets", value(enabled));
     Ok(Some(Edit {
         path,

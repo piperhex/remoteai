@@ -103,6 +103,7 @@ fn isolated_config(
     let mut document = config
         .parse::<DocumentMut>()
         .map_err(|_| GuiError::Startup)?;
+    crate::codex_config::remove_imported_proxy_base(&mut document);
     document["sqlite_home"] = value(target.to_string_lossy().as_ref());
     document["log_dir"] = value(target.join("log").to_string_lossy().as_ref());
     document["cli_auth_credentials_store"] = value("file");
@@ -170,6 +171,25 @@ mod tests {
     use super::isolated_config;
     use crate::codex_config::{LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER, LOCAL_PROXY_TOKEN};
     use toml_edit::DocumentMut;
+
+    #[test]
+    fn gui_ignores_external_official_loopback_but_preserves_unrelated_settings() {
+        let base = "http://127.0.0.1:42123/codex-gui/v1";
+        let external = "model_provider = 'openai'\n\
+            openai_base_url = 'http://127.0.0.1:42000/codex-switch-official/v1'\n";
+        let config = isolated_config(external, &std::env::temp_dir(), base, false).unwrap();
+        let doc = config.parse::<DocumentMut>().unwrap();
+        assert_eq!(doc["model_provider"].as_str(), Some("codex-switch-gui"));
+        assert_eq!(
+            doc["model_providers"]["codex-switch-gui"]["base_url"].as_str(),
+            Some(base)
+        );
+        assert!(doc.get("openai_base_url").is_none());
+        let edited = "openai_base_url = 'https://custom.example/v1'\n";
+        assert!(isolated_config(edited, &std::env::temp_dir(), base, true)
+            .unwrap()
+            .contains(edited));
+    }
 
     #[test]
     fn repairs_existing_gui_provider_without_changing_model_or_routing() {

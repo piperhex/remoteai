@@ -7,6 +7,7 @@ use tungstenite::{client::IntoClientRequest, protocol::Role, Message, WebSocket}
 mod cli;
 mod disconnect;
 mod host_steer;
+mod predictions;
 mod protocol;
 mod routing;
 mod settings;

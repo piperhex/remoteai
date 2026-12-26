@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { after, before, test } from "node:test";
 import { chromium, expect } from "@playwright/test";
 import { composerUsageOverlay } from "./fixtures/usage-statusline-source.mjs";
+import { testBrowserLaunchOptions } from "./test-browser.mjs";
 
 const root = new URL("../apps/desktop/src-tauri/src/dream_skin_native/", import.meta.url);
 const [sync, queryClient, status] = await Promise.all([
@@ -22,7 +23,7 @@ const restore = (proxyRunning = true) => template.replace(/\{\{|\}\}|\{([a-z_]+)
   return substitutions[key];
 });
 let browser;
-before(async () => { browser = await chromium.launch({ headless: true }); });
+before(async () => { browser = await chromium.launch(testBrowserLaunchOptions({ headless: true })); });
 after(async () => { await browser?.close(); });
 
 async function loadComposer(page, options = {}) {
@@ -34,7 +35,7 @@ async function loadComposer(page, options = {}) {
     const query = { queryKey: ["models", "list", host, authMethod, 100, provider], isActive: () => active };
     window.modelQuery = query;
     const cache = {
-      getAll: () => [query],
+      getAll: () => [query, ...(window.localConfigs ?? [])],
       subscribe: listener => {
         window.subscriptions.add(listener);
         return () => window.subscriptions.delete(listener);
@@ -88,6 +89,75 @@ test("logged-in proxy usage survives reattachment and reload without duplicate s
         assert.equal(await page.evaluate(() => window.subscriptions.size), 1);
       }
     }
+  } finally { await page.close(); }
+});
+
+test("logged-in OpenAI usage follows the effective local route, including port changes", async () => {
+  const page = await browser.newPage();
+  const usage = page.locator("[data-today-usage]");
+  const change = options => page.evaluate(({ port = 16234, base, active = true, host = "local" }) => {
+    const config = {
+      model_provider: "openai",
+      openai_base_url: base ?? `http://127.0.0.1:${port}/codex-switch-official/v1`,
+      model_providers: { "codex-switch-local": {
+        requires_openai_auth: true,
+        base_url: `http://127.0.0.1:${port}/v1`,
+      } },
+    };
+    const query = { queryKey: ["config", "read-response", host], isActive: () => active, state: { data: { config } } };
+    window.localConfigs = [query];
+    for (const listener of window.subscriptions) listener({ query });
+  }, options);
+  try {
+    await page.clock.install();
+    await loadComposer(page, { authMethod: "chatgpt", provider: "openai" });
+    await page.evaluate(restore());
+    await expect(usage).toHaveCount(0);
+    for (const options of [
+      { base: "https://api.openai.com/v1" }, { base: "http://127.0.0.1:16234/v1" },
+      { base: "http://127.0.0.1:15722/codex-switch-official/v1" },
+      { host: "remote" }, { active: false }, { port: 65536 },
+    ]) {
+      await change(options);
+      await page.clock.runFor(1000);
+      await expect(usage).toHaveCount(0);
+    }
+    assert.equal(await page.evaluate(() => window.usageRequests), 0);
+    for (const port of [15722, 16234]) {
+      await change({ port });
+      await page.evaluate(restore());
+      await expect(page.locator("[data-today-tokens]")).toHaveText("4.79M");
+      await expect(page.locator("[data-speed-controls]")).toBeHidden();
+      assert.equal(await page.evaluate(() => window.subscriptions.size), 1);
+    }
+    await page.evaluate(() => {
+      const [read] = window.localConfigs;
+      const effective = { queryKey: ["config", "effective", "local", null], isActive: () => true,
+        state: { data: { ...read.state.data.config } } };
+      window.localConfigs.push(effective);
+      window.modelQuery.queryKey.length = 5;
+      for (const listener of window.subscriptions) listener({ query: window.modelQuery });
+    });
+    await expect(usage).toBeVisible();
+    for (const modelProvider of ["acme", "openai"]) {
+      await page.evaluate(modelProvider => {
+        window.modelQuery.queryKey[5] = { modelProvider };
+        for (const listener of window.subscriptions) listener({ query: window.modelQuery });
+      }, modelProvider);
+      await expect(usage).toHaveCount(modelProvider === "openai" ? 1 : 0);
+    }
+    await page.evaluate(() => {
+      const effective = window.localConfigs[1];
+      delete effective.state.data.openai_base_url;
+      for (const listener of window.subscriptions) listener({ query: effective });
+    });
+    await expect(usage).toHaveCount(0);
+    await change({ base: "" });
+    await expect(usage).toHaveCount(0);
+    await change({});
+    await expect(usage).toBeVisible();
+    await page.evaluate(restore(false));
+    await expect(usage).toHaveCount(0);
   } finally { await page.close(); }
 });
 

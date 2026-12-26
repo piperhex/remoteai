@@ -340,28 +340,6 @@ fn set_provider_model_control_blocking<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) fn set_provider_auto_switch_enabled<R: Runtime>(
-    app: tauri::AppHandle<R>,
-    id: String,
-    enabled: bool,
-) -> Result<(), String> {
-    let paths = resolve_paths(&app)?;
-    let provider = read_provider(&paths, &id)?;
-    if provider.kind != ProviderKind::Custom {
-        return Err("Automatic fallback is only available for third-party Providers".to_string());
-    }
-
-    let mut state = try_read_state(&paths)?;
-    let next_provider_id = if enabled { Some(id.clone()) } else { None };
-    if enabled || state.auto_switch_provider_id.as_deref() == Some(&id) {
-        state.auto_switch_provider_id = next_provider_id;
-        write_state(&paths, &state)?;
-        emit_providers_changed(&app)?;
-    }
-    Ok(())
-}
-
-#[tauri::command]
 pub(crate) async fn disable_provider<R: Runtime + 'static>(
     app: tauri::AppHandle<R>,
 ) -> Result<(), String> {
@@ -414,7 +392,16 @@ pub(crate) fn disable_provider_blocking<R: Runtime>(
 }
 
 #[tauri::command]
-pub(crate) fn delete_provider<R: Runtime>(
+pub(crate) async fn delete_provider<R: Runtime>(
+    app: tauri::AppHandle<R>,
+    id: String,
+) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || delete_provider_blocking(app, id))
+        .await
+        .map_err(|error| format!("Provider switch task failed: {error}"))?
+}
+
+pub(crate) fn delete_provider_blocking<R: Runtime>(
     app: tauri::AppHandle<R>,
     id: String,
 ) -> Result<(), String> {
@@ -472,6 +459,9 @@ pub(crate) fn delete_provider<R: Runtime>(
     }
     if cleared_image_input || cleared_image_output {
         write_state(&paths, &image_state)?;
+    }
+    if was_auto_switch_provider || cleared_image_input || cleared_image_output {
+        refresh_official_route(&app, &paths, &original_state, &image_state)?;
     }
     let path = provider_path(&paths, &id);
     if path.exists() {

@@ -46,8 +46,7 @@ use crate::{
     },
     provider_api_cache,
     providers::{
-        self, LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER, LOCAL_PROXY_BASE_URL, LOCAL_PROXY_HOST,
-        LOCAL_PROXY_PORT,
+        self, LOCAL_PROXY_ACTOR_AUTHORIZATION_HEADER, LOCAL_PROXY_HOST, LOCAL_PROXY_PORT,
     },
     storage::{
         account_group_path, auto_switch_priority_path, auto_switch_threshold_path,

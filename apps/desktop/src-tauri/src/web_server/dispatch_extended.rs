@@ -122,9 +122,9 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
                 argument(&args, "threshold")?,
             ),
         )),
-        "set_image_generation_account" => serialize(
+        "set_image_generation_account" => serialize(block_on(
             crate::local_proxy::set_image_generation_account(app, argument(&args, "accountId")?),
-        ),
+        )),
         "set_image_model_target" => {
             serialize(block_on(crate::local_proxy::set_image_model_target(
                 app,

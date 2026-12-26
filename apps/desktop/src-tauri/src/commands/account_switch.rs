@@ -123,7 +123,13 @@ fn deactivate_account_unlocked<R: Runtime>(
         Ok(())
     } else if proxy_running {
         resolve_enabled_paths(app)?.iter().try_for_each(|target| {
-            crate::providers::sync_local_proxy_openai_auth(target)
+            // Losing the inference account also revokes the native OpenAI route,
+            // even when the user keeps a separate ChatGPT login selected.
+            if crate::local_proxy::official_login::eligible(target, &original_state) {
+                crate::providers::write_official_local_proxy_config(target)
+            } else {
+                crate::providers::sync_local_proxy_openai_auth(target)
+            }
         })
     } else {
         resolve_enabled_paths(app)?

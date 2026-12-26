@@ -278,62 +278,51 @@ pub(crate) fn model_catalog_for_provider_group_with_image_route(
 
 fn write_local_proxy_config(
     paths: &Paths,
-    name: &str,
+    target: LocalProxyConfigTarget<'_>,
     model: Option<&str>,
     include_model_catalog: bool,
 ) -> Result<(), String> {
     let _guard = crate::local_proxy::websocket_settings::config_guard()?;
-    let state = read_state(paths);
-    let existing = if paths.current_config.exists() {
-        fs::read_to_string(&paths.current_config)
-            .map_err(|error| format!("Failed to read Codex config: {error}"))?
-    } else {
-        String::new()
-    };
-    let requires_openai_auth = state.local_proxy_openai_auth_account_id.is_some();
+    let state = try_read_state(paths)?;
+    let existing = read_config_if_present(&paths.current_config)?.unwrap_or_default();
+    backup_codex_config_if_needed(paths, true)?;
+    let backup = read_config_if_present(&paths.config_backup)?;
+    let listener = crate::local_proxy::listener_port();
+    let use_openai = matches!(target, LocalProxyConfigTarget::Official)
+        && listener.is_some()
+        && crate::local_proxy::official_login::eligible(paths, &state);
     let token_command = std::env::current_exe()
         .map_err(|error| format!("Failed to locate Remote AI for local proxy auth: {error}"))?
         .display()
         .to_string();
-    let options = LocalProxyConfigOptions {
-        name,
+    let options = LocalProxyConfig {
+        route: codex_config::ProxyRoute {
+            port: listener.unwrap_or(LOCAL_PROXY_PORT),
+            use_openai,
+            backup: backup.as_deref(),
+        },
+        name: match target {
+            LocalProxyConfigTarget::Official => LOCAL_PROXY_PROVIDER_NAME,
+            LocalProxyConfigTarget::Provider(name) => name,
+        },
         model,
-        include_model_catalog,
-        requires_openai_auth,
+        model_catalog_filename: include_model_catalog.then_some(MODEL_CATALOG_FILENAME),
+        requires_openai_auth: state.local_proxy_openai_auth_account_id.is_some(),
         supports_websockets: crate::local_proxy::websocket_settings::local_enabled(paths)?,
         token_command: &token_command,
     };
-    let merged = merge_local_proxy_config(&existing, &options)?;
-    write_text_if_changed(&paths.current_config, &merged).map(|_| ())
+    let merged = codex_config::apply_local_proxy(&existing, &options)
+        .map_err(|error| error.to_string())?;
+    sync_local_proxy_auth_before_config_write(paths, target, &state)?;
+    commit_proxy_config(paths, &existing, &merged, state.local_proxy_enabled)
 }
 
-struct LocalProxyConfigOptions<'a> {
-    name: &'a str,
-    model: Option<&'a str>,
-    include_model_catalog: bool,
-    requires_openai_auth: bool,
-    supports_websockets: bool,
-    token_command: &'a str,
-}
-
-fn merge_local_proxy_config(
-    existing: &str,
-    options: &LocalProxyConfigOptions<'_>,
-) -> Result<String, String> {
-    codex_config::apply_local_proxy(
-        existing,
-        &LocalProxyConfig {
-            name: options.name,
-            model: options.model,
-            model_catalog_filename: options
-                .include_model_catalog
-                .then_some(MODEL_CATALOG_FILENAME),
-            requires_openai_auth: options.requires_openai_auth,
-            supports_websockets: options.supports_websockets,
-            token_command: options.token_command,
-        },
-    )
-    .map_err(|error| error.to_string())
+fn read_config_if_present(path: &Path) -> Result<Option<String>, String> {
+    match fs::read_to_string(path) {
+        Ok(content) => Ok(Some(content)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(format!("Failed to read Codex config: {error}")),
+    }
 }
 
 fn config_contains_local_proxy(config: &str) -> bool {

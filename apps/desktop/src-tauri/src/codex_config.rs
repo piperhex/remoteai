@@ -3,9 +3,14 @@ use std::fmt;
 use toml_edit::{value, Array, DocumentMut, InlineTable, Item, Table, Value};
 
 mod official_compatibility;
+mod proxy_route;
 pub(crate) use official_compatibility::ensure_official_provider_compatibility;
 use official_compatibility::{
     is_official_compatibility_provider, set_official_compatibility_provider,
+};
+pub(crate) use proxy_route::{
+    local_base_url, managed_alias, remove_imported_proxy_base, uses_official_proxy, ProxyRoute,
+    OFFICIAL_PROXY_PREFIX,
 };
 
 pub(crate) const LOCAL_PROXY_HOST: &str = "127.0.0.1";
@@ -33,6 +38,7 @@ const MANAGED_ROOT_KEYS: [&str; 4] = [
 ];
 
 pub(crate) struct LocalProxyConfig<'a> {
+    pub(crate) route: ProxyRoute<'a>,
     pub(crate) name: &'a str,
     pub(crate) model: Option<&'a str>,
     pub(crate) model_catalog_filename: Option<&'a str>,
@@ -65,6 +71,7 @@ pub(crate) fn apply_local_proxy(
     options: &LocalProxyConfig<'_>,
 ) -> Result<String, ConfigError> {
     let mut document = parse_document(content)?;
+    proxy_route::select_provider(&mut document, options)?;
     set_proxy_root(&mut document, options);
     replace_local_proxy_table(&mut document, options)?;
     Ok(document.to_string())
@@ -76,23 +83,56 @@ pub(crate) fn restore_official(
     model: Option<&str>,
 ) -> Result<String, ConfigError> {
     let mut document = parse_document(current)?;
+    let backup = backup.map(parse_document).transpose()?;
+    let preserve_model = proxy_route::managed_base(&document)
+        || local_proxy_table(&document)
+            .and_then(|provider| provider.get("requires_openai_auth"))
+            .and_then(Item::as_bool)
+            == Some(true)
+        || backup
+            .as_ref()
+            .is_some_and(|doc| doc.contains_key("openai_base_url"));
+    proxy_route::release_base(&mut document, backup.as_ref());
     remove_managed_root(&mut document);
     remove_local_proxy_table(&mut document)?;
 
-    if let Some(backup) = backup {
-        let backup = parse_document(backup)?;
-        restore_managed_root(&mut document, &backup);
-        restore_custom_provider_if_missing(&mut document, &backup)?;
+    if let Some(backup) = backup.as_ref() {
+        restore_managed_root(&mut document, backup);
+        restore_custom_provider_if_missing(&mut document, backup)?;
+    }
+    // Restore even a user-defined table that happened to share the historical ID.
+    if let Some(alias) = backup
+        .as_ref()
+        .filter(|doc| !proxy_route::managed_alias(doc))
+        .and_then(local_proxy_table)
+    {
+        model_providers_mut(&mut document)?
+            .insert(LOCAL_PROXY_PROVIDER_ID, Item::Table(alias.clone()));
+    } else {
+        set_official_compatibility_provider(&mut document)?;
+    }
+    // Do not activate OpenAI with another provider's URL or replace its saved model.
+    if document
+        .get("model_provider")
+        .and_then(Item::as_str)
+        .is_some_and(|id| {
+            id != OFFICIAL_PROVIDER_ID
+                && (id != LOCAL_PROXY_PROVIDER_ID || !is_official_compatibility_provider(&document))
+        })
+    {
+        return Ok(document.to_string());
     }
     set_root_value(
         &mut document,
         "model_provider",
         Value::from(OFFICIAL_PROVIDER_ID),
     );
-    if let Some(model) = model.map(str::trim).filter(|model| !model.is_empty()) {
+    if let Some(model) = model
+        .map(str::trim)
+        .filter(|model| !(model.is_empty() || preserve_model && document.contains_key("model")))
+    {
         set_root_value(&mut document, "model", Value::from(model));
     }
-    set_official_compatibility_provider(&mut document)?;
     Ok(document.to_string())
 }
 
@@ -109,14 +149,12 @@ pub(crate) fn default_official(model: &str, reasoning_effort: &str) -> String {
 
 pub(crate) fn contains_local_proxy(content: &str) -> bool {
     content.parse::<DocumentMut>().is_ok_and(|document| {
-        let has_proxy_reference = document
-            .get("model_provider")
-            .and_then(Item::as_str)
-            .is_some_and(|provider| provider == LOCAL_PROXY_PROVIDER_ID)
-            || local_proxy_table(&document).is_some();
-        has_proxy_reference && !is_official_compatibility_provider(&document)
-    }) || content.contains(LOCAL_PROXY_BASE_URL)
-        || content.contains(LOCAL_PROXY_TOKEN)
+        proxy_route::managed_base(&document)
+            || proxy_route::managed_alias(&document)
+            || (document.get("model_provider").and_then(Item::as_str)
+                == Some(LOCAL_PROXY_PROVIDER_ID)
+                && local_proxy_table(&document).is_none())
+    })
 }
 
 /// Reads the saved model without changing unrelated configuration.
@@ -148,11 +186,6 @@ mod default_official_tests {
 }
 
 fn set_proxy_root(document: &mut DocumentMut, options: &LocalProxyConfig<'_>) {
-    set_root_value(
-        document,
-        "model_provider",
-        Value::from(LOCAL_PROXY_PROVIDER_ID),
-    );
     if let Some(model) = options
         .model
         .map(str::trim)
@@ -185,7 +218,7 @@ fn replace_local_proxy_table(
 ) -> Result<(), ConfigError> {
     let mut provider = Table::new();
     provider["name"] = value(options.name);
-    provider["base_url"] = value(LOCAL_PROXY_BASE_URL);
+    provider["base_url"] = value(local_base_url(options.route.port));
     provider["wire_api"] = value("responses");
     provider["supports_websockets"] = value(options.supports_websockets);
     provider["requires_openai_auth"] = value(options.requires_openai_auth);
@@ -296,6 +329,11 @@ mod tests {
 
     pub(super) fn proxy_options<'a>() -> LocalProxyConfig<'a> {
         LocalProxyConfig {
+            route: ProxyRoute {
+                port: LOCAL_PROXY_PORT,
+                use_openai: false,
+                backup: None,
+            },
             name: "DeepSeek",
             model: Some("deepseek-chat"),
             model_catalog_filename: Some("codex-switch-model-catalog.json"),

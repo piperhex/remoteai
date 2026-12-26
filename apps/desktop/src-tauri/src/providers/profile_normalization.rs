@@ -341,7 +341,9 @@ fn is_local_proxy_url(url: &Url) -> bool {
     }
     let host = url.host_str().unwrap_or_default().to_ascii_lowercase();
     matches!(host.as_str(), LOCAL_PROXY_HOST | "localhost" | "::1")
-        && url.port_or_known_default() == Some(LOCAL_PROXY_PORT)
+        && url.port_or_known_default().is_some_and(|port| {
+            port == LOCAL_PROXY_PORT || Some(port) == crate::local_proxy::listener_port()
+        })
 }
 
 pub(crate) fn validate_local_proxy_openai_auth_account(

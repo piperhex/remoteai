@@ -291,20 +291,20 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
             argument(&args, "groups")?,
         ))),
         "set_provider_auto_switch_enabled" => {
-            serialize(crate::providers::set_provider_auto_switch_enabled(
+            serialize(block_on(crate::providers::set_provider_auto_switch_enabled(
                 app,
                 argument(&args, "id")?,
                 argument(&args, "enabled")?,
-            ))
+            )))
         }
         "repair_codex_config" => {
             serialize(block_on(crate::providers::repair_codex_config(app)))
         }
         "disable_provider" => serialize(block_on(crate::providers::disable_provider(app))),
-        "delete_provider" => serialize(crate::providers::delete_provider(
+        "delete_provider" => serialize(block_on(crate::providers::delete_provider(
             app,
             argument(&args, "id")?,
-        )),
+        ))),
         "get_local_proxy_status" => {
             serialize(block_on(crate::local_proxy::get_local_proxy_status(app)))
         }

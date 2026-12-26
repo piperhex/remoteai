@@ -1,3 +1,21 @@
+fn commit_proxy_config(
+    paths: &Paths,
+    existing: &str,
+    merged: &str,
+    live: bool,
+) -> Result<(), String> {
+    write_text_if_changed(&paths.current_config, merged)?;
+    let use_openai = codex_config::uses_official_proxy(merged);
+    if !live || use_openai == codex_config::uses_official_proxy(existing) {
+        return Ok(());
+    }
+    if let Err(error) = crate::commands::sync_live_proxy_provider(&paths.codex_home, use_openai) {
+        write_text_if_changed(&paths.current_config, existing)?;
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn backup_codex_config_if_needed(paths: &Paths, entering_provider: bool) -> Result<(), String> {
     if !entering_provider {
         return Ok(());
@@ -16,17 +34,20 @@ fn backup_codex_config_if_needed(paths: &Paths, entering_provider: bool) -> Resu
     }
     let backup = fs::read_to_string(&paths.current_config)
         .map_err(|error| format!("Failed to read Codex config: {error}"))?;
-    if backup.trim().is_empty() {
+    if backup.trim().is_empty() || codex_config::contains_local_proxy(&backup) {
         return Ok(());
     }
+    // Never seed a persistent backup from a partial edit. A broken backup
+    // would also prevent reapplying the proxy after the user fixes the file.
+    backup.parse::<toml_edit::DocumentMut>()
+        .map_err(|_| "client.workspaceActions.couldNotLoadSettingsPleaseTryAgain".to_owned())?;
     write_text_atomic(&paths.config_backup, &backup)
 }
 
 pub(crate) fn write_official_local_proxy_config(paths: &Paths) -> Result<(), String> {
-    sync_local_proxy_auth_before_config_write(paths, LocalProxyConfigTarget::Official)?;
     write_local_proxy_config(
         paths,
-        LOCAL_PROXY_PROVIDER_NAME,
+        LocalProxyConfigTarget::Official,
         Some(DEFAULT_OFFICIAL_MODEL),
         false,
     )
@@ -36,23 +57,22 @@ fn write_provider_local_proxy_config(
     paths: &Paths,
     provider: &ProviderProfile,
 ) -> Result<(), String> {
-    sync_local_proxy_auth_before_config_write(paths, LocalProxyConfigTarget::Provider)?;
     let uses_local_catalog = !uses_upstream_official_models(provider);
     if uses_local_catalog {
         write_provider_model_catalog(paths, provider)?;
     }
     write_local_proxy_config(
         paths,
-        &provider.name,
+        LocalProxyConfigTarget::Provider(&provider.name),
         Some(codex_model_for_provider(provider)),
         uses_local_catalog,
     )
 }
 
 #[derive(Clone, Copy)]
-enum LocalProxyConfigTarget {
+enum LocalProxyConfigTarget<'a> {
     Official,
-    Provider,
+    Provider(&'a str),
 }
 
 // Provider requests read their official credentials from the managed account store, so the live
@@ -60,13 +80,13 @@ enum LocalProxyConfigTarget {
 // prevents Codex's background account polling from treating an old OAuth credential as current.
 fn sync_local_proxy_auth_before_config_write(
     paths: &Paths,
-    target: LocalProxyConfigTarget,
+    target: LocalProxyConfigTarget<'_>,
+    state: &ManagerStateFile,
 ) -> Result<(), String> {
-    let state = read_state(paths);
     if matches!(target, LocalProxyConfigTarget::Official)
         || state.local_proxy_openai_auth_account_id.is_none()
     {
-        sync_local_proxy_openai_auth_for_state(paths, &state)?;
+        sync_local_proxy_openai_auth_for_state(paths, state)?;
     }
     Ok(())
 }
@@ -132,7 +152,6 @@ fn write_provider_group_local_proxy_config(
     group: &str,
     providers: &[ProviderProfile],
 ) -> Result<(), String> {
-    sync_local_proxy_auth_before_config_write(paths, LocalProxyConfigTarget::Provider)?;
     let catalog = model_catalog_for_provider_group_with_image_route(
         providers,
         image_input_route_enabled(paths),
@@ -143,7 +162,7 @@ fn write_provider_group_local_proxy_config(
         .into_iter()
         .next()
         .ok_or_else(|| "Provider group does not contain any models".to_string())?;
-    write_local_proxy_config(paths, group, Some(&selected_model), true)
+    write_local_proxy_config(paths, LocalProxyConfigTarget::Provider(group), Some(&selected_model), true)
 }
 
 struct ProviderGroupCatalogData {

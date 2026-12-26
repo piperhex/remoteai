@@ -60,6 +60,12 @@ fn managed_files_survive_restart_repair_and_independent_toggles_without_touching
     set(&fixture, Scope::Local, false);
     assert_eq!(fs::read_to_string(local).unwrap(), official);
     assert!(flag(local, local_id));
+
+    let custom =
+        "[model_providers.codex-switch-local]\nname='Mine'\nbase_url='http://127.0.0.1:15722/v1'\n";
+    fs::write(local, custom).unwrap();
+    set(&fixture, Scope::Local, true);
+    assert_eq!(fs::read_to_string(local).unwrap(), custom);
 }
 
 #[test]

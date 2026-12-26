@@ -14,7 +14,9 @@
         let paths = test_paths();
         let official_config = "model = \"gpt-5.5\"\n";
         write_text_atomic(&paths.config_backup, official_config).unwrap();
-        write_local_proxy_config(&paths, "Test provider", Some("gpt-4.1"), false).unwrap();
+        write_local_proxy_config(
+            &paths, LocalProxyConfigTarget::Provider("Test provider"), Some("gpt-4.1"), false,
+        ).unwrap();
         write_state(
             &paths,
             &crate::models::ManagerStateFile {
@@ -36,6 +38,36 @@
         let state = read_state(&paths);
         assert_eq!(state.active_account_id.as_deref(), Some("official-account"));
         assert!(state.active_provider_id.is_none());
+        fs::remove_dir_all(paths.codex_home.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn invalid_config_does_not_replace_auth_or_poison_the_backup() {
+        let paths = test_paths();
+        let auth = test_auth();
+        write_json_atomic(&paths.current_auth, &auth).unwrap();
+        write_text_atomic(&paths.current_config, "[broken").unwrap();
+        assert!(apply_local_proxy_config_for_paths(&paths).is_err());
+        assert_eq!(read_json(&paths.current_auth).unwrap(), auth);
+        assert!(!paths.config_backup.exists());
+        write_text_atomic(&paths.current_config, "model='fixed'\n").unwrap();
+        apply_local_proxy_config_for_paths(&paths).unwrap();
+        assert_eq!(fs::read_to_string(&paths.config_backup).unwrap(), "model='fixed'\n");
+        fs::remove_dir_all(paths.codex_home.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn failed_live_history_switch_rolls_back_config_without_losing_the_backup() {
+        let paths = test_paths();
+        let original = "openai_base_url='https://example.test/v1'\n";
+        let previous = "model_provider='codex-switch-local'\n";
+        let next = "model_provider='openai'\nopenai_base_url='http://127.0.0.1:19876/codex-switch-official/v1'\n";
+        write_text_atomic(&paths.config_backup, original).unwrap();
+        write_text_atomic(&paths.current_config, previous).unwrap();
+        fs::write(paths.codex_home.join("state_5.sqlite"), b"not a database").unwrap();
+        assert!(commit_proxy_config(&paths, previous, next, true).is_err());
+        assert_eq!(fs::read_to_string(&paths.current_config).unwrap(), previous);
+        assert_eq!(fs::read_to_string(&paths.config_backup).unwrap(), original);
         fs::remove_dir_all(paths.codex_home.parent().unwrap()).unwrap();
     }
 
@@ -163,15 +195,16 @@
     #[test]
     fn restoring_official_config_preserves_current_non_provider_settings() {
         let paths = test_paths();
-        let options = LocalProxyConfigOptions {
+        let options = LocalProxyConfig {
+            route: codex_config::ProxyRoute { port: LOCAL_PROXY_PORT, use_openai: false, backup: None },
             name: "Proxy",
             model: Some("deepseek-chat"),
-            include_model_catalog: true,
+            model_catalog_filename: Some(MODEL_CATALOG_FILENAME),
             requires_openai_auth: false,
             supports_websockets: false,
             token_command: "csw",
         };
-        let current = merge_local_proxy_config(STALE_OFFICIAL_CONFIG, &options)
+        let current = codex_config::apply_local_proxy(STALE_OFFICIAL_CONFIG, &options)
             .unwrap()
             .replace("js_repl = true", "js_repl = false")
             .replace(
@@ -196,7 +229,7 @@
         assert!(restored.contains("NODE_REPL_TRUSTED_CODE_PATHS = 'C:\\Users\\Test\\.codex"));
         assert!(restored.contains("sandbox = \"elevated\""));
         assert!(restored.contains("https://custom.example.com/v1"));
-        assert!(!restored.contains(LOCAL_PROXY_BASE_URL));
+        assert!(!restored.contains(codex_config::LOCAL_PROXY_BASE_URL));
         restored.parse::<toml_edit::DocumentMut>().unwrap();
         assert!(!paths.config_backup.exists());
         fs::remove_dir_all(paths.codex_home.parent().unwrap()).unwrap();
@@ -298,15 +331,16 @@
 
     #[test]
     fn local_proxy_config_points_codex_to_local_responses() {
-        let options = LocalProxyConfigOptions {
+        let options = LocalProxyConfig {
+            route: codex_config::ProxyRoute { port: LOCAL_PROXY_PORT, use_openai: false, backup: None },
             name: "Proxy",
             model: Some("deepseek-chat"),
-            include_model_catalog: true,
+            model_catalog_filename: Some(MODEL_CATALOG_FILENAME),
             requires_openai_auth: false,
             supports_websockets: false,
             token_command: r"C:\Program Files\Remote AI\csw.exe",
         };
-        let merged = merge_local_proxy_config("model = \"old\"", &options).unwrap();
+        let merged = codex_config::apply_local_proxy("model = \"old\"", &options).unwrap();
         assert!(merged.contains("model_provider = \"codex-switch-local\""));
         assert!(merged.contains("model = \"deepseek-chat\""));
         assert!(merged.contains("model_catalog_json = \"codex-switch-model-catalog.json\""));
@@ -328,25 +362,27 @@
 
     #[test]
     fn switching_provider_replaces_the_previous_proxy_model() {
-        let first = LocalProxyConfigOptions {
+        let first = LocalProxyConfig {
+            route: codex_config::ProxyRoute { port: LOCAL_PROXY_PORT, use_openai: false, backup: None },
             name: "First",
             model: Some("first-model"),
-            include_model_catalog: true,
+            model_catalog_filename: Some(MODEL_CATALOG_FILENAME),
             requires_openai_auth: false,
             supports_websockets: false,
             token_command: "csw",
         };
-        let second = LocalProxyConfigOptions {
+        let second = LocalProxyConfig {
+            route: codex_config::ProxyRoute { port: LOCAL_PROXY_PORT, use_openai: false, backup: None },
             name: "Second",
             model: Some("second-model"),
-            include_model_catalog: true,
+            model_catalog_filename: Some(MODEL_CATALOG_FILENAME),
             requires_openai_auth: false,
             supports_websockets: false,
             token_command: "csw",
         };
 
-        let first_config = merge_local_proxy_config("", &first).unwrap();
-        let second_config = merge_local_proxy_config(&first_config, &second).unwrap();
+        let first_config = codex_config::apply_local_proxy("", &first).unwrap();
+        let second_config = codex_config::apply_local_proxy(&first_config, &second).unwrap();
 
         assert_eq!(
             codex_config::root_model(&second_config).as_deref(),

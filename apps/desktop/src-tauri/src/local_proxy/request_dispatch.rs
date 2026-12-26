@@ -5,6 +5,7 @@ struct ProxyCall<'a, R: Runtime> {
     origin: RequestOrigin,
     method: Method,
     url: String,
+    login: Option<official_login::Login>,
     headers: Vec<(String, String)>,
     remote: Option<SocketAddr>,
     upgraded: bool,
@@ -12,16 +13,18 @@ struct ProxyCall<'a, R: Runtime> {
 
 impl<'a, R: Runtime> ProxyCall<'a, R> {
     fn new(app: &'a tauri::AppHandle<R>, request: &Request, origin: RequestOrigin) -> Self {
+        let mut headers = request
+            .headers()
+            .iter()
+            .map(|header| (header.field.to_string(), header.value.to_string()))
+            .collect();
         Self {
             app,
             origin,
             method: request.method().clone(),
             url: request.url().to_owned(),
-            headers: request
-                .headers()
-                .iter()
-                .map(|header| (header.field.to_string(), header.value.to_string()))
-                .collect(),
+            login: official_login::Login::extract(request.url(), &mut headers),
+            headers,
             remote: request.remote_addr().copied(),
             upgraded: false,
         }
@@ -36,6 +39,9 @@ impl<'a, R: Runtime> ProxyCall<'a, R> {
                 403,
                 "This endpoint is not available on this connection.",
             )));
+        }
+        if let Some(login) = &self.login {
+            return login.authorize(self.app, is_loopback);
         }
         let quota = !upgrade
             && self.method == Method::Get

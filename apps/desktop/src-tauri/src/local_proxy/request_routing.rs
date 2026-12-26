@@ -151,6 +151,9 @@ fn handle_proxy_request<R: Runtime>(
                         ProxyDiagnosticRoute::LocalModels,
                     );
                 }
+                if !official_login::permits(url, &target) {
+                    return Ok(error_payload(403, "official_proxy_unavailable"));
+                }
                 models_payload(app, url, headers, &target)
             },
             |response, event| {
@@ -225,6 +228,9 @@ fn handle_proxy_request<R: Runtime>(
                 diagnostic =
                     proxy_diagnostic_entry(method, url, headers, &body, Some(&target), route);
                 usage_context = make_usage_context(&target);
+            }
+            if !official_login::permits(url, &target) {
+                return Ok(error_payload(403, "official_proxy_unavailable"));
             }
             let account_id_override = image_account_pool
                 .as_ref()

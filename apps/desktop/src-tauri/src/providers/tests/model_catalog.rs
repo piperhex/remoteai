@@ -246,15 +246,16 @@
 model = "gpt-5.5"
 model_reasoning_effort = "xhigh"
 "#;
-        let provider_options = LocalProxyConfigOptions {
+        let provider_options = LocalProxyConfig {
+            route: codex_config::ProxyRoute { port: LOCAL_PROXY_PORT, use_openai: false, backup: None },
             name: "DeepSeek",
             model: Some("deepseek-v4-flash"),
-            include_model_catalog: true,
+            model_catalog_filename: Some(MODEL_CATALOG_FILENAME),
             requires_openai_auth: false,
             supports_websockets: false,
             token_command: "csw",
         };
-        let provider_proxy = merge_local_proxy_config(backup, &provider_options).unwrap();
+        let provider_proxy = codex_config::apply_local_proxy(backup, &provider_options).unwrap();
         write_text_atomic(&paths.config_backup, backup).unwrap();
         write_text_atomic(&paths.current_config, &provider_proxy).unwrap();
 
@@ -272,15 +273,16 @@ model_reasoning_effort = "xhigh"
     fn restoring_default_official_config_replaces_the_backed_up_model() {
         let paths = test_paths();
         let backup = "model = \"gpt-5.5\"\n";
-        let provider_options = LocalProxyConfigOptions {
+        let provider_options = LocalProxyConfig {
+            route: codex_config::ProxyRoute { port: LOCAL_PROXY_PORT, use_openai: false, backup: None },
             name: "DeepSeek",
             model: Some("deepseek-v4-flash"),
-            include_model_catalog: true,
+            model_catalog_filename: Some(MODEL_CATALOG_FILENAME),
             requires_openai_auth: false,
             supports_websockets: false,
             token_command: "csw",
         };
-        let provider_proxy = merge_local_proxy_config(backup, &provider_options).unwrap();
+        let provider_proxy = codex_config::apply_local_proxy(backup, &provider_options).unwrap();
         write_text_atomic(&paths.config_backup, backup).unwrap();
         write_text_atomic(&paths.current_config, &provider_proxy).unwrap();
 

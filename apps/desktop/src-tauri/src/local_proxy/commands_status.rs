@@ -1,3 +1,9 @@
+/// Always advertise loopback to Codex, even for a listener bound to all interfaces.
+pub(crate) fn listener_port() -> Option<u16> {
+    let listener = runtime().lock().ok()?;
+    listener.as_ref()?.server.server_addr().to_ip().map(|addr| addr.port())
+}
+
 pub(crate) fn is_running() -> bool {
     runtime()
         .lock()
@@ -70,7 +76,9 @@ fn status<R: Runtime>(app: &tauri::AppHandle<R>) -> LocalProxyStatus {
             None,
             None,
         ));
-    let running = is_running();
+    let listener = listener_port();
+    let running = listener.is_some();
+    let port = listener.unwrap_or(LOCAL_PROXY_PORT);
     let service_tier = if running {
         proxy_service_tier()
     } else {
@@ -85,8 +93,8 @@ fn status<R: Runtime>(app: &tauri::AppHandle<R>) -> LocalProxyStatus {
             && resolve_paths(app)
                 .is_ok_and(|paths| providers::current_target_supports_fast_mode(&paths)),
         address: proxy_bind_host(listen_on_all_interfaces).to_string(),
-        port: LOCAL_PROXY_PORT,
-        base_url: LOCAL_PROXY_BASE_URL.to_string(),
+        port,
+        base_url: crate::codex_config::local_base_url(port),
         auto_switch_on_quota_exhaustion,
         concurrent_account_routing_enabled,
         concurrent_account_group,
