@@ -1,6 +1,56 @@
 import { readFileSync } from 'node:fs';
 import { expect, type Locator, type Page } from '@playwright/test';
 
+export async function checkOfficePlacement(page: Page, assistant: Locator,
+  kind: 'workbooks' | 'presentations', fullscreen: boolean) {
+  const editor = page.locator(kind === 'workbooks' ? '.workbook-space:visible' : '.presentation-page:visible');
+  const beside = async () => {
+    const bounds = (await assistant.boundingBox())!;
+    return bounds.x + bounds.width < (await editor.boundingBox())!.x;
+  };
+  const onRight = () => expect.poll(async () => (await assistant.boundingBox())!.x)
+    .toBeGreaterThan(page.viewportSize()!.width / 2);
+  const expand = editor.locator('.pf-fullscreen-toggle');
+  if (fullscreen) {
+    await onRight();
+    await expand.click();
+  }
+  await expect.poll(beside).toBe(true);
+  if (kind === 'workbooks') return;
+  const toggle = editor.locator('.presentation-bar button[aria-expanded]');
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await onRight();
+  await toggle.click();
+  await expect.poll(beside).toBe(true);
+  if (fullscreen) {
+    await expand.click();
+    await onRight();
+  }
+  // A deliberate move takes precedence over automatic placement, including across fullscreen changes.
+  const move = assistant.getByRole('button', { name: '移动对话窗口' });
+  const before = (await assistant.boundingBox())!;
+  await move.press('ArrowUp');
+  const moved = { ...before, y: before.y - 8 };
+  await expect.poll(() => assistant.boundingBox()).toEqual(moved);
+  for (const active of [!fullscreen, fullscreen]) {
+    await expand.click();
+    await expect(editor).toHaveAttribute('data-fullscreen', String(active));
+    await expect.poll(() => assistant.boundingBox()).toEqual(moved);
+  }
+  await move.press('ArrowDown');
+}
+
+export async function checkSlideImage(deck: Locator) {
+  const frame = deck.frameLocator('iframe');
+  // The fixture has an embedded chart as well as an intentionally blocked external image.
+  const chart = frame.locator('.pptxv-stage-wrap img[src^="blob:"]:visible').first();
+  await expect(chart).toBeVisible();
+  await expect.poll(() => chart.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  const dismiss = frame.getByText('全部关闭', { exact: true }).first();
+  if (await dismiss.isVisible()) await dismiss.click();
+}
+
 interface Gesture { touch: boolean; dx?: number; dy?: number; menu?: string }
 
 export async function pointer(page: Page, node: Locator, { touch, dx = 0, dy = 0, menu }: Gesture) {

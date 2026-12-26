@@ -2,7 +2,8 @@ import { expect, test, type Page } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { testText } from '../../../scripts/i18n-fixture.mjs';
 import { digest, operation, readOriginal } from './library-document-operations';
-import { answer, checkFrame, checkMenu, pointer } from './library-agent-interactions';
+import { answer, checkFrame, checkMenu, checkOfficePlacement, checkSlideImage, pointer }
+  from './library-agent-interactions';
 import { navigation, withChat } from './library-reference-host';
 import type { Mode } from './replica-support';
 import * as notes from './notes-support';
@@ -134,9 +135,7 @@ async function create(page: Page, mode: Mode, kind: Module) {
     await (await picker).setFiles(sample);
     const deck = page.locator('.presentation-page:visible');
     await expect(deck.locator('.presentation-save')).toBeEnabled({ timeout: 55_000 });
-    const frame = deck.frameLocator('iframe');
-    const dismiss = frame.getByText('全部关闭', { exact: true }).first();
-    if (await dismiss.isVisible()) await dismiss.click();
+    await checkSlideImage(deck);
     const title = deck.getByRole('textbox', { name: '文件名' });
     await title.fill('进度报告.pptx');
     await title.press('Enter');
@@ -223,6 +222,9 @@ async function checkDocument(page: Page, host: Page, mode: Mode, kind: Module) {
     if (mode === 'phone') expect(center.y + center.height).toBeLessThan(chat.y);
     else expect(chat.x + chat.width).toBeLessThan(center.x);
   }
+  if (mode !== 'phone' && (kind === 'workbooks' || kind === 'presentations')) {
+    await checkOfficePlacement(page, panel(page), kind, kind === 'presentations' && mode === 'local');
+  }
   if (kind === 'workbooks' && mode === 'phone') {
     const bar = (await books.frame(page).locator('.xfb').first().boundingBox())!;
     // Leave room below the formula bar for the column headings and the first rows.
@@ -255,6 +257,7 @@ async function checkDocument(page: Page, host: Page, mode: Mode, kind: Module) {
   }
   await panel(page).getByRole('button', { name: '关闭', exact: true }).click();
   await expect(launcher(page)).toBeVisible();
+  if (kind === 'presentations') await checkSlideImage(page.locator('.presentation-page:visible'));
   await capture(page, mode + '-' + kind + '-saved');
   await checkEditorReturn(page, host, mode, name);
   return 'sent' as const;

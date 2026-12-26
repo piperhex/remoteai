@@ -80,6 +80,19 @@ it('leaves the center of the canvas accessible until the user chooses another la
   expect(windowBounds(phone, undefined, 'presentations').top).toBeGreaterThan(phone.height / 2);
 });
 
+it('keeps a large enough editor fully visible without overriding a moved or resized window', () => {
+  const desktop = { width: 1360, height: 890 };
+  const layout = { ...desktop, editorLeft: 428 };
+  const custom = { width: 500, height: 502, left: 615, top: 133 };
+  for (const module of ['workbooks', 'presentations'] as const) {
+    const start = windowBounds(layout, undefined, module);
+    expect(start.left + start.width).toBeLessThan(layout.editorLeft);
+    expect(windowBounds(layout, custom, module)).toEqual(custom);
+    expect(windowBounds({ ...desktop, editorLeft: 210 }, undefined, module).left).toBeGreaterThan(680);
+    expect(windowBounds({ ...desktop, editorLeft: 0 }, undefined, module).left).toBeGreaterThan(680);
+  }
+});
+
 it.each([[1280, 720], [393, 852], [320, 260], [220, 170], [0, 0]])(
   'keeps the window and both resize handles inside a %i × %i viewport', (width, height) => {
     const size = { width, height };
