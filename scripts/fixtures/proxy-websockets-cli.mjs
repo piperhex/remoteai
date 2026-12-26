@@ -89,8 +89,16 @@ async function sendTurn(threadId, text, { image = false, fails = false } = {}) {
   assert.equal(params.turn.status, expected, params.turn.error?.message);
   if (fails) {
     const failure = JSON.stringify(params.turn.error);
-    if (provider === "codex-switch-gui") assert.match(failure, /client\.proxyWebSocket\.interrupted/);
-    else assert.doesNotMatch(failure, /client\.proxyWebSocket\.interrupted/);
+    assert.doesNotMatch(failure, /private-close-text/);
+    if (provider === "codex-switch-gui") {
+      assert.match(failure, /client\.proxyWebSocket\.interrupted/);
+      if (scenario === "uncertain-tool" || scenario === "recover-failed") {
+        const reason = JSON.parse(params.turn.error.message).error.proxy_reason;
+        assert.equal(reason, scenario === "uncertain-tool" ? "service_restart" : "connection_closed");
+      }
+    } else {
+      assert.doesNotMatch(failure, /client\.proxyWebSocket\.interrupted|proxy_reason/);
+    }
   }
 }
 

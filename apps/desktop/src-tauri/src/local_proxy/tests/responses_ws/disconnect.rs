@@ -1,6 +1,8 @@
 use super::*;
 use tungstenite::protocol::{frame::coding::CloseCode, CloseFrame};
 
+mod restart;
+
 #[test]
 fn empty_keepalives_do_not_end_a_response_or_force_a_new_connection() {
     if run_gui_runtime_test_in_subprocess() {
@@ -240,8 +242,8 @@ fn retry_limit_is_shared_by_stream_disconnects_and_unsent_handshakes() {
     }
     let server = Server::http("127.0.0.1:0").unwrap();
     let fixture = GuiRuntimeFixture::new(&server);
-    let local = configure(&fixture);
-    let mut client = connect(&local, GUI_TOKEN).unwrap();
+    configure(&fixture);
+    let mut client = connect(&fixture.base_url, GUI_TOKEN).unwrap();
     client
         .get_mut()
         .set_read_timeout(Some(Duration::from_secs(25)))
@@ -257,7 +259,9 @@ fn retry_limit_is_shared_by_stream_disconnects_and_unsent_handshakes() {
         assert!(start.elapsed() + Duration::from_millis(250) >= Duration::from_secs(seconds));
         abort_upgrade(&server);
     }
-    assert_eq!(read(&mut client)["error"]["code"], "upstream_disconnected");
+    let failure = read(&mut client);
+    assert_eq!(failure["error"]["code"], "upstream_disconnected");
+    assert_eq!(failure["error"]["proxy_reason"], "connection_closed");
     let logs = fs::read_to_string(diagnostic_log_path(fixture.app.handle()).unwrap()).unwrap();
     assert_eq!(logs.matches("responses_recovery_scheduled").count(), 5);
     assert!(server
@@ -406,7 +410,7 @@ fn bad_frames_and_timeouts_are_distinct_and_never_trigger_replay() {
     }
     let server = Server::http("127.0.0.1:0").unwrap();
     let fixture = GuiRuntimeFixture::new(&server);
-    let local = configure(&fixture);
+    configure(&fixture);
     let app = fixture.app.handle();
     let mut settings = read_app_settings(app).unwrap();
     settings.sse_idle_timeout = crate::models::SseIdleTimeoutSettings {
@@ -414,14 +418,16 @@ fn bad_frames_and_timeouts_are_distinct_and_never_trigger_replay() {
         timeout_seconds: 1,
     };
     crate::storage::write_app_settings(app, &settings).unwrap();
-    let mut client = connect(&local, GUI_TOKEN).unwrap();
+    let mut client = connect(&fixture.base_url, GUI_TOKEN).unwrap();
     send(&mut client, create(None, follow_up()));
     let mut socket = accept(&server, "sk-upstream");
     read(&mut socket);
     socket
         .send(Message::Text("not-json-private".into()))
         .unwrap();
-    assert_eq!(read(&mut client)["error"]["code"], "upstream_disconnected");
+    let malformed = read(&mut client);
+    assert_eq!(malformed["error"]["code"], "upstream_disconnected");
+    assert_eq!(malformed["error"]["proxy_reason"], "invalid_reply");
     send(&mut client, create(None, follow_up()));
     let mut fresh = accept(&server, "sk-upstream");
     read(&mut fresh);
@@ -429,7 +435,9 @@ fn bad_frames_and_timeouts_are_distinct_and_never_trigger_replay() {
         send(&mut fresh, event.clone());
         assert_eq!(read(&mut client), event);
     }
-    assert_eq!(read(&mut client)["error"]["code"], "upstream_disconnected");
+    let timeout = read(&mut client);
+    assert_eq!(timeout["error"]["code"], "upstream_disconnected");
+    assert_eq!(timeout["error"]["proxy_reason"], "timeout");
     assert!(server
         .recv_timeout(Duration::from_millis(150))
         .unwrap()

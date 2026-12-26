@@ -1,7 +1,8 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { CircleAlert, ChevronDown } from "lucide-react";
 import type { Turn } from "../../../../../shared/conversation/types";
-import { isModelCapacityError, requestErrorDetails } from "../../../../../shared/conversation/requestError";
+import { isModelCapacityError, proxyRequestInterrupted, requestErrorDetails }
+  from "../../../../../shared/conversation/requestError";
 import { CapacityErrorNotice, type CapacityRetryControl } from "../../../../../shared/conversation/CapacityErrorNotice";
 import { DeferredDetails } from "./DeferredDetails";
 import { errorTime, requestErrorActions, requestErrorLabel, type TurnRequestError }
@@ -21,10 +22,11 @@ export function RequestErrorNotice({ turn, record, historical = false, retry, on
     time={time} action={action} stream={stream} />;
   const details = error ? requestErrorDetails(error) : "";
   const message = uiText(requestErrorLabel(turn, record));
+  const interrupted = proxyRequestInterrupted(error);
   if (!details) return <div className={styles.notice} data-request-error={record.id}>
     <span role="status">{message}</span>{time && <time>{time}</time>}{action}{stream && <StreamRetryButton {...stream} />}
   </div>;
-  return <div className={styles.notice} data-request-error={record.id}>
+  return <div className={styles.notice} data-request-error={record.id} data-interrupted={interrupted || undefined}>
     <DeferredDetails className={styles.errorRow} summary={
       <summary className={styles.summary} aria-label={uiText("client.chat.viewErrorDetails")}>
         <CircleAlert size={15} aria-hidden="true" />
@@ -33,7 +35,7 @@ export function RequestErrorNotice({ turn, record, historical = false, retry, on
         <ChevronDown className={styles.toggle} size={15} aria-hidden="true" />
       </summary>}>
       {() => <div className={styles.details}>
-        {message !== details && <div>{message}</div>}
+        {message !== details && !interrupted && <div>{message}</div>}
         <pre>{details}</pre>
       </div>}
     </DeferredDetails>{action}{stream && <StreamRetryButton {...stream} />}

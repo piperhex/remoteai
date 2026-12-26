@@ -124,6 +124,10 @@ fn already_streaming_responses_never_retry_or_switch_to_http() {
             end["error"]["message"] == "client.proxyWebSocket.interrupted",
             url == &fixture.base_url
         );
+        assert_eq!(
+            end["error"].get("proxy_reason").is_some(),
+            url == &fixture.base_url
+        );
         assert!(server
             .recv_timeout(Duration::from_millis(150))
             .unwrap()

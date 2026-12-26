@@ -2,6 +2,7 @@
 use super::*;
 use recovery::{Checkpoint, Retry};
 use std::io::Cursor;
+use upstream::DisconnectReason;
 
 pub(super) type Result<T> = std::result::Result<T, tungstenite::Error>;
 type Completed = Option<(String, Vec<Value>)>;
@@ -26,17 +27,26 @@ pub(super) fn reject(socket: &Downstream, status: u16, code: &str) -> Result<()>
     }))
 }
 
-pub(super) fn interrupted(socket: &Downstream, url: &str) -> Result<()> {
-    let message = if gui_routing::upstream_path(url).is_some() {
+pub(super) fn interrupted(
+    socket: &Downstream,
+    url: &str,
+    reason: Option<DisconnectReason>,
+) -> Result<()> {
+    let gui = gui_routing::upstream_path(url).is_some();
+    let message = if gui {
         "client.proxyWebSocket.interrupted"
     } else {
         copy::interrupted()
     };
-    socket.send(&json!({
+    let mut event = json!({
         "type":"error", "status":400, "error":{
             "type":"invalid_request_error", "code":"upstream_disconnected", "message":message
         }
-    }))
+    });
+    if let (true, Some(reason)) = (gui, reason) {
+        event["error"]["proxy_reason"] = json!(reason);
+    }
+    socket.send(&event)
 }
 
 pub(super) fn reject_payload(
@@ -52,7 +62,11 @@ pub(super) fn reject_payload(
         return reject(socket, payload.status, "upstream_error");
     };
     if error["code"] == "upstream_disconnected" {
-        return interrupted(socket, url);
+        let reason = match transport::failure() {
+            Some(upstream::SendFailure::Ambiguous(reason)) => reason,
+            _ => None,
+        };
+        return interrupted(socket, url, reason);
     }
     socket.send(&json!({"type":"error","status":payload.status,"error":error.take()}))
 }
@@ -91,7 +105,7 @@ impl Relay<'_> {
                 return Ok(Delivery::Retry(Retry::Unsent));
             }
             if self.recovery.recovering() && payload.status >= 500 {
-                interrupted(self.socket, self.url)?;
+                interrupted(self.socket, self.url, self.recovery.last_disconnect())?;
                 return Ok(Delivery::Reported);
             }
             reject_payload(self.socket, payload, self.url)?;
@@ -180,7 +194,7 @@ impl Relay<'_> {
             .visible_id()?
             .ok_or(tungstenite::Error::ConnectionClosed)?;
         if !transport::steered(&event) {
-            interrupted(self.socket, self.url)?;
+            interrupted(self.socket, self.url, None)?;
             return Ok(Delivery::Reported);
         }
         event["response"]["id"] = id.clone().into();
@@ -191,7 +205,7 @@ impl Relay<'_> {
 
     fn stop(&self, output: Output) -> Result<Delivery> {
         if output.unsafe_event {
-            interrupted(self.socket, self.url)?;
+            interrupted(self.socket, self.url, None)?;
             return Ok(Delivery::Reported);
         }
         Ok(Delivery::Stopped(Stopped {
@@ -204,7 +218,7 @@ impl Relay<'_> {
         // The CLI treats server failures as permission to resubmit outside
         // our budget, and would lose the instructions for this continuation.
         if self.recovery.recovering() && invites_replay(event) {
-            return interrupted(self.socket, self.url);
+            return interrupted(self.socket, self.url, self.recovery.last_disconnect());
         }
         if self.recovery.continuing() {
             // The CLI still sees a single response during a continuation.
@@ -222,18 +236,22 @@ impl Relay<'_> {
     }
 
     fn disconnect(&self, error: io::Error, mut output: Output) -> Result<Delivery> {
+        let reason = upstream::disconnect_reason(&error);
+        let recoverable = upstream::recoverable(&error);
         if self.socket.control.steer.is_cancelled() {
-            if upstream::recoverable(&error) {
+            if recoverable {
                 return self.stop(output);
             }
             // Never finalize a discarded partial item after a protocol failure.
-            interrupted(self.socket, self.url)?;
+            interrupted(self.socket, self.url, reason)?;
             return Ok(Delivery::Reported);
         }
+        let bare_opening = output.partial.bare_opening();
         let item = output.partial.interrupted();
         diagnostic_event(json!({
             "event":"responses_stream_interrupted","kind":format!("{:?}",error.kind()),
-            "partialText":item.is_some()
+            "partialText":item.is_some(), "openText":output.text_open, "bareOpening":bare_opening,
+            "unsafeEvent":output.unsafe_event, "recoverableTransport":recoverable
         }));
         let partial = item.is_some();
         if let Some(mut event) = item {
@@ -241,8 +259,9 @@ impl Relay<'_> {
             self.forward(&mut event)?;
             output.items.push((index, event["item"].take()));
         }
-        if output.unsafe_event || (output.text_open && !partial) || !upstream::recoverable(&error) {
-            interrupted(self.socket, self.url)?;
+        let lost_text = output.text_open && !partial && !bare_opening;
+        if output.unsafe_event || lost_text || !recoverable {
+            interrupted(self.socket, self.url, reason)?;
             return Ok(Delivery::Reported);
         }
         output.items.sort_by_key(|(index, _)| *index);
@@ -250,6 +269,7 @@ impl Relay<'_> {
             partial,
             items: output.items.into_iter().map(|(_, item)| item).collect(),
             next_index: output.next_index,
+            reason,
         })))
     }
 }

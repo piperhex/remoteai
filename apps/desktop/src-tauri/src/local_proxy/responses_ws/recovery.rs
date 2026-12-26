@@ -5,13 +5,15 @@ use super::{conversation::Turn, *};
 const RETRY_SECONDS: [u64; 5] = [1, 2, 4, 8, 16];
 // Model protocol only. Never insert a user/developer item into conversation history.
 const CONTINUE: &str = "The response stream was interrupted. Continue the existing task from the last \
-    assistant text or tool result in the input. Do not repeat text already shown or rerun completed actions.";
+    assistant text or tool result in the input. Do not repeat text already shown or rerun completed actions. \
+    Check existing command sessions instead of starting their commands again.";
 
 #[derive(Default)]
 pub(super) struct Recovery {
     attempts: usize,
     offset: u64,
     continuing: bool,
+    last_disconnect: Option<upstream::DisconnectReason>,
 }
 
 pub(super) enum Retry {
@@ -23,6 +25,7 @@ pub(super) struct Checkpoint {
     pub(super) items: Vec<Value>,
     pub(super) next_index: u64,
     pub(super) partial: bool,
+    pub(super) reason: Option<upstream::DisconnectReason>,
 }
 
 impl Recovery {
@@ -38,9 +41,18 @@ impl Recovery {
         self.continuing
     }
 
+    pub(super) fn last_disconnect(&self) -> Option<upstream::DisconnectReason> {
+        self.last_disconnect
+    }
+
     /// A retry consumes the same budget even if reconnecting fails before
     /// writing, or the next generation is interrupted a second time.
     pub(super) fn prepare(&mut self, turn: &mut Turn, retry: Retry) -> Option<Duration> {
+        // A failed reconnect never started a new stream. Keep the reason why
+        // this response was interrupted, even if the retry budget runs out.
+        if let Retry::Stream(checkpoint) = &retry {
+            self.last_disconnect = checkpoint.reason;
+        }
         let seconds = *RETRY_SECONDS.get(self.attempts)?;
         if let Retry::Stream(checkpoint) = retry {
             self.resume(turn, checkpoint)?;
@@ -117,11 +129,60 @@ fn confirmed_results(input: &[Value]) -> Option<bool> {
                 result = true;
             }
             "reasoning" => {}
+            "message" if result && runtime_status(item) => {}
             _ if kind.ends_with("_call") && item["status"] != "completed" => return None,
             _ => result = false,
         }
     }
     pending.is_empty().then_some(result)
+}
+
+/// The CLI appends these status updates after tool results. Keep them in the
+/// continuation, but never let an ordinary instruction inherit a checkpoint.
+fn runtime_status(item: &Value) -> bool {
+    if item["role"] != "developer"
+        || !item["tool_calls"].is_null()
+        || !item["function_call"].is_null()
+        || item
+            .get("status")
+            .is_some_and(|status| status != "completed")
+    {
+        return false;
+    }
+    let Some([part]) = item["content"].as_array().map(Vec::as_slice) else {
+        return false;
+    };
+    let Some(text) = part["text"]
+        .as_str()
+        .filter(|_| part["type"] == "input_text")
+    else {
+        return false;
+    };
+    if let Some(time) = text
+        .strip_prefix("<current_time_reminder>It is ")
+        .and_then(|t| t.strip_suffix(" UTC.</current_time_reminder>"))
+    {
+        return time.len() == "YYYY-MM-DD HH:MM:SS".len()
+            && chrono::NaiveDateTime::parse_from_str(time, "%Y-%m-%d %H:%M:%S").is_ok();
+    }
+    text.strip_prefix("<command_sessions>")
+        .and_then(|t| t.strip_suffix("</command_sessions>"))
+        .is_some_and(command_status)
+}
+
+fn command_status(text: &str) -> bool {
+    const EXITED: &str = "exited; poll to collect ";
+    let ids = |list: &str| {
+        list.split(' ')
+            .all(|id| !id.is_empty() && id.bytes().all(|byte| byte.is_ascii_digit()))
+    };
+    if let Some(running) = text.strip_prefix("running ") {
+        return match running.split_once(" | ") {
+            Some((active, done)) => ids(active) && done.strip_prefix(EXITED).is_some_and(ids),
+            None => ids(running),
+        };
+    }
+    text == "none" || text.strip_prefix(EXITED).is_some_and(ids)
 }
 
 fn valid_result(call: &str, kind: &str, item: &Value) -> bool {

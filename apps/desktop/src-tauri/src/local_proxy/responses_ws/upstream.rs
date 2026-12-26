@@ -17,7 +17,19 @@ pub(super) struct Socket(mpsc::Sender<RequestFrame>);
 pub(super) enum SendFailure {
     Unsent,
     Cancelled,
-    Ambiguous,
+    Ambiguous(Option<DisconnectReason>),
+}
+
+/// Only a local classification may cross the GUI boundary. A peer's close
+/// reason can include arbitrary text, credentials or private request data.
+#[derive(Clone, Copy, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum DisconnectReason {
+    ServiceRestart,
+    TryLater,
+    Timeout,
+    InvalidReply,
+    ConnectionClosed,
 }
 
 /// Only the local control path can signal these stops. A peer disconnect or
@@ -104,7 +116,7 @@ impl Socket {
             {
                 SendFailure::Cancelled
             } else {
-                SendFailure::Ambiguous
+                SendFailure::Ambiguous(disconnect_reason(&error))
             }
         })?;
         Ok(ResponseEvents {
@@ -359,6 +371,32 @@ struct Closed(u16);
 #[derive(Debug, thiserror::Error)]
 #[error("{0}")]
 struct Disconnected(io::Error);
+
+pub(super) fn disconnect_reason(error: &io::Error) -> Option<DisconnectReason> {
+    use io::ErrorKind;
+    let error = error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<Disconnected>())
+        .map_or(error, |inner| &inner.0);
+    match error
+        .get_ref()
+        .and_then(|cause| cause.downcast_ref::<Closed>())
+    {
+        Some(Closed(1012)) => return Some(DisconnectReason::ServiceRestart),
+        Some(Closed(1013)) => return Some(DisconnectReason::TryLater),
+        _ => {}
+    }
+    match error.kind() {
+        ErrorKind::TimedOut => Some(DisconnectReason::Timeout),
+        ErrorKind::InvalidData => Some(DisconnectReason::InvalidReply),
+        ErrorKind::UnexpectedEof
+        | ErrorKind::ConnectionReset
+        | ErrorKind::ConnectionAborted
+        | ErrorKind::BrokenPipe
+        | ErrorKind::NotConnected => Some(DisconnectReason::ConnectionClosed),
+        _ => None,
+    }
+}
 
 fn stream_error(error: io::Error) -> io::Error {
     use io::ErrorKind;

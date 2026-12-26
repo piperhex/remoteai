@@ -3,7 +3,7 @@ import { conversation, reduceConversation, reduceEvent } from "../../../../../sh
 import { initialState } from "./preferences";
 import type { GuiEvent, Thread } from "../../../../../shared/conversation/types";
 import { requestErrorDetails } from "../../../../../shared/conversation/requestError";
-import { uiText } from "../../../../../shared/localization/uiText";
+import { guiLanguage, setGuiLanguage, uiText } from "../../../../../shared/localization/uiText";
 import { turnMessageGroups } from "./turnMessageGroups";
 import { requestErrorLabel, requestErrorPosition, visibleTurnRequestErrors }
   from "../../../../../shared/conversation/turnRequestErrors";
@@ -16,10 +16,55 @@ const retry = (turnId = "first"): GuiEvent => ({ method: "error", params: { thre
 describe("request errors belong to their turn", () => {
   it("shows an ambiguous proxy submission without suggesting a pending retry", () => {
     const error = { message: "HTTP 400", additionalDetails: "error: client.proxyWebSocket.interrupted" };
-    expect(requestErrorDetails(error)).toBe(uiText("client.proxyWebSocket.interrupted"));
+    expect(requestErrorDetails(error)).toBe(uiText("client.proxyWebSocket.unknownReason"));
     const record = { id: "proxy", error, willRetry: false, afterItemId: null, itemCount: 0 };
     expect(requestErrorLabel({ id: "first", status: "failed", items: [] }, record))
       .toBe("client.proxyWebSocket.interrupted");
+  });
+
+  it.each([
+    ["service_restart", "client.proxyWebSocket.serviceRestart"],
+    ["try_later", "client.proxyWebSocket.tryLater"],
+    ["timeout", "client.proxyWebSocket.timeout"],
+    ["connection_closed", "client.proxyWebSocket.connectionClosed"],
+    ["invalid_reply", "client.proxyWebSocket.invalidReply"],
+    ["Bearer private-value", "client.proxyWebSocket.unknownReason"],
+    ["constructor", "client.proxyWebSocket.unknownReason"],
+  ] as const)("explains a proxy interruption (%s) without echoing raw details", (reason, key) => {
+    const envelope = JSON.stringify({ type: "error", status: 400, error: {
+      message: "client.proxyWebSocket.interrupted", code: "upstream_disconnected", proxy_reason: reason,
+      debug: "private-value",
+    } });
+    expect(requestErrorDetails({ message: envelope })).toBe(uiText(key));
+    expect(requestErrorDetails({ message: "HTTP 400", additionalDetails: "error: " + envelope })).toBe(uiText(key));
+  });
+
+  it("does not infer a cause from an unrelated or incomplete error", () => {
+    const message = "client.proxyWebSocket.interrupted";
+    const raw = JSON.stringify({ error: { message, code: "other", proxy_reason: "service_restart" } });
+    for (const text of [raw, raw.slice(0, -2), message + " ws_close_1012 Bearer private"]) {
+      expect(requestErrorDetails({ message: text })).toBe(uiText("client.proxyWebSocket.unknownReason"));
+    }
+  });
+
+  it("translates a saved interruption offline when the language changes", () => {
+    const message = JSON.stringify({ error: {
+      code: "upstream_disconnected", message: "client.proxyWebSocket.interrupted", proxy_reason: "service_restart",
+    } });
+    const previous = guiLanguage();
+    const details = new Set<string>();
+    try {
+      for (const locale of ["zh", "en", "ru", "ja"] as const) {
+        setGuiLanguage(locale);
+        const text = requestErrorDetails({ message });
+        expect(text).toBe(uiText("client.proxyWebSocket.serviceRestart", {}, locale));
+        expect(text).not.toContain("client.proxyWebSocket");
+        details.add(text);
+      }
+      expect(details.size).toBe(4);
+    } finally {
+      setGuiLanguage(previous);
+    }
   });
 
   it("keeps upstream reasons while hiding echoed credentials", () => {
