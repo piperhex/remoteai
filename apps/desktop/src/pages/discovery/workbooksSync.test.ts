@@ -335,6 +335,31 @@ it('publishes legacy files in order after restarting offline without opening the
   } finally { vi.useRealTimers(); }
 });
 
+it('opens the full list when a background sync finishes during the first disk read', async () => {
+  vi.useFakeTimers();
+  try {
+    const { publish, device } = account();
+    const saved = await publish();
+    saved.detach();
+    const pending = info();
+    await saved.store.write(pending, book(2));
+    const snapshot = await saved.db.list();
+    const { db, library } = device(saved);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    vi.spyOn(db, 'list').mockImplementationOnce(async () => { await gate; return snapshot; });
+    const opening = library.refresh();
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.waitFor(() => expect(library.rows[0]?.sync?.remote?.id).toBe(pending.id));
+    release();
+    await opening;
+    expect(library.loaded).toBe(true);
+    expect(library.rows.map(row => row.sync?.remote?.id).sort()).toEqual([saved.id, pending.id].sort());
+    await library.open(saved.id);
+    expect(library.current?.id).toBe(saved.id);
+  } finally { vi.useRealTimers(); }
+});
+
 it('uses one version key when two windows publish the same legacy package at once', async () => {
   const { device, entries, directory } = account();
   const disk = storage(), row = info();
