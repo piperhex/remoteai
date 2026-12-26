@@ -184,7 +184,9 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
       .map(({ turns: _turns, ...thread }) => thread), nextCursor: null,
     sidebar: guiSidebar.observe([...threads.values()]) };
   if (input.operation === 'start') {
-    const thread: Thread = { id: uniqueId('chat'), name: '手机新聊天', preview: '', cwd: String(input.cwd ?? ''),
+    // Android's managed file preview requires a real conversation UUID.
+    const id = window.discoveryAgent ? crypto.randomUUID() : uniqueId('chat');
+    const thread: Thread = { id, name: '手机新聊天', preview: '', cwd: String(input.cwd ?? ''),
       updatedAt: Math.floor(Date.now() / 1000), turns: [] };
     const phone = androidDeviceFixtures.find(item => item.deviceId ===
       (input.phone as { deviceId?: string })?.deviceId);

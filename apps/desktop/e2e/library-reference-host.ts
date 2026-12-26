@@ -39,6 +39,7 @@ function commands(submissions: string[]) {
   const kinds: Record<string, Library> = {
     cloud_note_directory: 'notes', cloud_board_directory: 'boards', cloud_workbook_directory: 'workbooks',
   };
+  let nextThread = 0;
   const thread = { id: 'plan', name: '发布准备', preview: '', cwd: '', updatedAt: 1, turns: [] };
   return (command: string, { request, snapshot, tree }: Args) => {
     const directory = cloud[kinds[command]];
@@ -62,7 +63,12 @@ function commands(submissions: string[]) {
     const { operation } = request;
     if (['send', 'steer', 'queueEnqueue'].includes(operation)) submissions.push(operation);
     if (operation === 'list') return { data: { data: [thread], nextCursor: null } };
-    if (operation === 'read' || operation === 'resume') return { data: { thread } };
+    if (operation === 'start') return { data: { thread: { ...thread, id: 'document-' + ++nextThread } } };
+    if (operation === 'read' || operation === 'resume') {
+      const { threadId } = request as typeof request & { threadId: string };
+      return { data: { thread: { ...thread, id: threadId } } };
+    }
+    if (operation === 'textPreview') return { data: { path: '/tmp/report.md', text: 'const value = 2;' } };
     if (operation === 'recoveryList') return { data: { batchId: '', candidates: [] } };
     if (operation === 'goals') return { data: { goals: [] } };
     if (operation === 'models') return { data: { data: [{ id: 'test', model: 'test', displayName: 'GPT-6',
@@ -102,7 +108,7 @@ export async function withChat(page: Page, mode: Mode, dark: boolean,
     }
     await preferences(page, dark ? 18 : 14, dark);
     const errors: Error[] = [];
-    page.on('pageerror', error => errors.push(error));
+    page.on('pageerror', error => { console.error(error.stack); errors.push(error); });
     if (desktop(mode)) await dashboard(page, connection.endpoint, submissions);
     else await web(page, connection.endpoint);
     if (mode === 'remote') {

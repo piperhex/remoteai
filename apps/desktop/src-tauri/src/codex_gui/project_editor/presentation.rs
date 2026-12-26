@@ -103,7 +103,7 @@ fn protected_package(archive: &mut Archive<'_>) -> Result<bool> {
             .any(|name| name.to_ascii_lowercase().starts_with("_xmlsignatures/")))
 }
 
-fn inspect(bytes: &[u8]) -> Result<bool> {
+pub(super) fn inspect(bytes: &[u8]) -> Result<bool> {
     let mut archive = office::open(bytes, MAX_ENTRIES, MAX_EXPANDED)?;
     office::verify(bytes, &mut archive)?;
     let protected = protected_package(&mut archive)?;

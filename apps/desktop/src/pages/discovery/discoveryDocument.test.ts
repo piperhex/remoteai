@@ -76,6 +76,16 @@ it('reads the current original, validates its revision and refuses to overwrite 
   expect(await execute()).toEqual({ status: 'read', data: '' });
 });
 
+it('claims a broadcast once even with the main chat and a floating conversation connected', async () => {
+  const { execute, event, requests, replace } = fixture();
+  const challenge = event();
+  const save = { action: 'save', revision: hash('原文'), data: encode('更新') };
+  await Promise.all([execute(save, challenge), execute(save, challenge)]);
+  await execute(save, challenge);
+  expect(requests.map(request => request.action)).toEqual(['claim', 'finish']);
+  expect(replace).toHaveBeenCalledTimes(1);
+});
+
 it('never reads or writes a different document, or sends data past the byte limit', async () => {
   const { execute, replace, source, requests, event } = fixture();
   expect(await execute({}, event(randomUUID()))).toBeUndefined();

@@ -27,20 +27,24 @@ vi.mock('../../../remoteChat/fileSocket', () => ({ NativeFileSocket: class {} })
 
 beforeEach(() => { vi.clearAllMocks(); });
 
-it('shares interactive connections within the same host and keeps tools and hosted sessions separate', () => {
+it('keeps document and tool connections separate from the main chat on every host', () => {
   const identity = { baseUrl: 'https://cloud.test', userId: 'owner' };
   const events = { mode: vi.fn(), ready: vi.fn(), event: vi.fn(), error: vi.fn() };
-  const scope = (hosted: boolean, purpose?: 'tools') => {
+  const scope = (hosted: boolean, target?: Parameters<typeof desktopChatConnection>[3]) => {
     setup.hosted = hosted;
-    desktopChatConnection(identity, 'peer', events, purpose);
+    desktopChatConnection(identity, 'peer', events, target);
     return (setup.options as ConstructorParameters<typeof ChatConnection>[0]).reuse;
   };
   const first = scope(false);
   expect(first).toMatchObject({ baseUrl: identity.baseUrl, account: identity.userId });
   expect(scope(false)?.scope).toBe(first?.scope);
   expect(scope(true)?.scope).not.toBe(first?.scope);
-  expect(scope(false, 'tools')).toBeUndefined();
-  expect(scope(true, 'tools')).toBeUndefined();
+  for (const hosted of [true, false]) {
+    expect(scope(hosted, 'tools')).toBeUndefined();
+    expect(scope(hosted, { documentChat: true })).toBeUndefined();
+    expect(scope(hosted, { localAgent: true, documentChat: true })).toBeUndefined();
+    expect(scope(hosted, { localAgent: true })?.scope).toBe(scope(hosted)?.scope);
+  }
 });
 
 it.each([true, false])('retains all negotiated traversal paths with hosted=%s', async hosted => {

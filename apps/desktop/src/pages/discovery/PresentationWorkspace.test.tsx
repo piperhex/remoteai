@@ -58,7 +58,7 @@ it('protects a new deck across tab changes and hardware back until a discard is 
   expect(editor.name).toBe('未命名演示文稿.pptx');
   expect(editor.saveCopy).toBe(false);
   await act(async () => editor.onDirty?.(true));
-  expect(dirty).toHaveBeenLastCalledWith(true);
+  expect(dirty).toHaveBeenLastCalledWith(true, '未命名演示文稿.pptx');
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   await act(async () => ref.current!.back());
   expect(host.querySelector('dialog[open]')).not.toBeNull();
@@ -103,7 +103,7 @@ it('waits for a successful save before allowing a file switch', async () => {
   await act(async () => ref.current!.guard(next));
   await click('dialog .presentation-confirm');
   expect(next).not.toHaveBeenCalled();
-  expect(dirty).toHaveBeenLastCalledWith(true);
+  expect(dirty).toHaveBeenLastCalledWith(true, '未命名演示文稿.pptx');
   await act(async () => ref.current!.guard(next));
   await click('dialog .presentation-confirm');
   expect(next).toHaveBeenCalledOnce();
@@ -131,7 +131,7 @@ it('exports a copy independently and saves a converted deck with its new extensi
   await act(async () => { await editor.onSaveCopy!(bytes); });
   expect(save).toHaveBeenCalledWith(file.name, bytes);
   expect(store).not.toHaveBeenCalled();
-  expect(dirty).toHaveBeenLastCalledWith(true);
+  expect(dirty).toHaveBeenLastCalledWith(true, file.name);
   store.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
   await act(async () => { await editor.onSave(bytes); });
   expect(editor.name).toBe(file.name);
@@ -153,12 +153,12 @@ it('lets the current save finish before leaving a directly opened attachment', a
   await act(async () => { editor.onSavingChange?.(true); pending = editor.onSave(bytes); });
   expect(saving).toHaveBeenLastCalledWith(true);
   expect(save).toHaveBeenCalledExactlyOnceWith(file.name, bytes);
-  expect(dirty).toHaveBeenLastCalledWith(true);
+  expect(dirty).toHaveBeenLastCalledWith(true, file.name);
   await act(async () => ref.current!.back());
   expect(back).not.toHaveBeenCalled();
   await act(async () => { complete(true); await pending; editor.onSavingChange?.(false); });
   expect(saving).toHaveBeenLastCalledWith(false);
-  expect(dirty).toHaveBeenLastCalledWith(false);
+  expect(dirty).toHaveBeenLastCalledWith(false, file.name);
   await act(async () => ref.current!.back());
   expect(back).toHaveBeenCalledOnce();
 });

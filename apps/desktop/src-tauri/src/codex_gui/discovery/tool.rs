@@ -57,6 +57,7 @@ fn byte_limit(grant: &Grant, policy: UploadLimits) -> usize {
         Module::Notes | Module::Boards => 16 * MIB,
         Module::MindMap => 4 * MIB,
         Module::Workbooks => 50 * MIB,
+        Module::Presentations => 64 * MIB,
     };
     if grant.direct {
         limit

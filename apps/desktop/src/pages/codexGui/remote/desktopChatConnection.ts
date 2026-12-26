@@ -18,7 +18,7 @@ const desktopScope = {};
 const hostedScope = {};
 
 export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: string, events: ConnectionEvents,
-  purpose: 'interactive' | 'tools' | 'localAgent' = 'interactive') {
+  target: 'tools' | { localAgent?: boolean; documentChat?: boolean } = {}) {
   let socket: HostedGuiSocket | undefined;
   const parent = () => {
     if (!socket) throw new Error('PATH_UNAVAILABLE');
@@ -27,8 +27,8 @@ export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: stri
   const options: ConstructorParameters<typeof ChatConnection>[0] = {
     ...events, ...desktopSessionCrypto, deviceId, managePolicyMode: false,
     loadDirectPaths: loadDesktopPaths,
-    // A tools-only handshake disables host event delivery for the whole session.
-    reuse: purpose === 'tools' ? undefined : {
+    // Tools disable events, and a document chat needs its own foreground thread subscription.
+    reuse: target === 'tools' || target.documentChat ? undefined : {
       scope: isHostedWebApp ? hostedScope : desktopScope, baseUrl: identity.baseUrl, account: identity.userId,
     },
     verifyHostKey: trustedHost(browserTrustStore, trustScope(identity.baseUrl, deviceId)),
@@ -41,5 +41,6 @@ export function desktopChatConnection(identity: GuiCloudIdentity, deviceId: stri
     createPacketCompression: isHostedWebApp ? undefined : createDesktopPacketCompression,
     registerMappingStream: isHostedWebApp ? undefined : registerDesktopMappingStream,
   };
-  return purpose === 'localAgent' ? new AgentCommandConnection(options, identity) : new ChatConnection(options);
+  return target !== 'tools' && target.localAgent
+    ? new AgentCommandConnection(options, identity) : new ChatConnection(options);
 }

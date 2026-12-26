@@ -15,6 +15,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new(writable: bool) -> Self {
+        Self::with_module(writable, Module::Notes).await
+    }
+
+    async fn with_module(writable: bool, module: Module) -> Self {
         let docs = Documents::default();
         let binding = Uuid::new_v4();
         let reference = Uuid::new_v4();
@@ -28,7 +32,7 @@ impl Fixture {
             vec![Grant {
                 reference,
                 thread: "chat".into(),
-                module: Module::Notes,
+                module,
                 id: Uuid::new_v4().to_string(),
                 binding,
                 direct: false,
@@ -165,6 +169,39 @@ async fn original_can_be_read_and_saved_once_through_the_gui_protocol() {
     assert_eq!(reply.unwrap()["status"], "saved");
     assert!(!path.exists());
     assert!(matches!(f.rejected(save()).await, Failure::Changed));
+}
+
+#[tokio::test]
+async fn presentation_saves_require_an_editable_binary_package() {
+    let f = Fixture::with_module(true, Module::Presentations).await;
+    let data = include_bytes!("../../../../e2e/fixtures/milestones.pptx");
+    let read = || f.call("read", None);
+    let (reply, command) = f
+        .run(
+            read(),
+            json!({"status":"read","data":STANDARD.encode(data)}),
+        )
+        .await;
+    let reply = reply.unwrap();
+    assert_eq!(command["module"], "presentations");
+    assert_eq!(reply["canSave"], true);
+    assert!(reply.get("text").is_none());
+    let path = Path::new(reply["workingPath"].as_str().unwrap());
+    assert_eq!(path.extension().unwrap(), "pptx");
+    let revision = serde_json::from_value(reply["revision"].clone()).unwrap();
+    let save = || f.call("save", Some(revision));
+    let mut inline = save();
+    inline.text = Some("invalid".into());
+    assert!(matches!(f.rejected(inline).await, Failure::Invalid));
+    std::fs::write(path, b"PK\x03\x04bogus").unwrap();
+    assert!(matches!(f.rejected(save()).await, Failure::Invalid));
+    std::fs::write(path, data).unwrap();
+    let (reply, change) = f.run(save(), json!({"status":"saved"})).await;
+    assert_eq!(change["module"], "presentations");
+    assert_eq!(change["data"], STANDARD.encode(data));
+    assert_eq!(reply.unwrap()["status"], "saved");
+    let (reply, _) = f.run(read(), json!({"status":"read","data":"e30="})).await;
+    assert_eq!(reply.unwrap()["canSave"], false);
 }
 
 #[tokio::test]

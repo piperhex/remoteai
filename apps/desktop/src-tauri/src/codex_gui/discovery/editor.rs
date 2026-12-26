@@ -43,6 +43,7 @@ pub(super) struct WorkingCopy {
 fn valid(module: Module, bytes: &[u8]) -> bool {
     match module {
         Module::Workbooks => project_editor::workbook_editable(bytes),
+        Module::Presentations => project_editor::presentation_editable(bytes),
         Module::Notes => std::str::from_utf8(bytes).is_ok_and(|text| !text.contains('\0')),
         Module::Boards | Module::MindMap => std::str::from_utf8(bytes).is_ok(),
     }
@@ -76,7 +77,7 @@ impl WorkingCopy {
             "referenceId":grant.reference, "revision":revision, "canSave":writable,
             "workingPath":execution_path(file.path()), "size":bytes.len()
         });
-        if grant.module != Module::Workbooks && bytes.len() <= INLINE_TEXT {
+        if !grant.module.binary() && bytes.len() <= INLINE_TEXT {
             result["text"] = json!(std::str::from_utf8(&bytes).map_err(|_| Failure::Invalid)?);
         }
         let digest = format!("{:x}", Sha256::digest(&bytes));
@@ -105,7 +106,7 @@ impl WorkingCopy {
             return Err(Failure::Changed);
         }
         let bytes = match text {
-            Some(_) if grant.module == Module::Workbooks => return Err(Failure::Invalid),
+            Some(_) if grant.module.binary() => return Err(Failure::Invalid),
             Some(value) => value.into_bytes(),
             None => self.read(limit)?,
         };

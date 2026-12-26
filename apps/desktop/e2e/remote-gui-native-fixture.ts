@@ -91,12 +91,15 @@ async function invoke(command: string, args: NativeArgs) {
   if (parameters.has('ports') && command === 'cloud_pull_totp') return { modifiedAt: null };
   if (parameters.has('references') && /^(cloud_|codex_gui_)/.test(command) && command !== 'codex_gui_devices') {
     if (command === 'codex_gui_request') {
+      if (Reflect.get(args.request, 'operation') === 'imagePreview') return { data: { url: previewImage } };
       const reply = documentResponse(args.request);
       if (reply) return { data: reply };
     }
     return window.referenceCommand(command, args ?? {});
   }
   if (parameters.has('ports')) {
+    if (command === 'browser_inspector') return { open: false, mobile: false };
+    if (command === 'browser_downloads') return [];
     if (command === 'list_port_owners') return ports({ operation: 'guiPortList' });
     if (command === 'end_port_process') return ports({ ...args, operation: 'guiPortProcessEnd' });
     if (command === 'get_cloud_auth_state') {
@@ -189,9 +192,16 @@ Object.assign(window, { ...(nativeDashboard && { isTauri: true }), __TAURI_INTER
   unregisterCallback: (id: number) => { callbacks.delete(id); } },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (_event: string, id: number) => { listeners.delete(id); } },
   remoteGuiFixture: { commands, beats: () => beats, setFontSize: saveGuiFontSize, setThemeMode: applyThemeMode,
+    emitLanguage(payload: string) {
+      for (const [id, event] of listeners) {
+        if (event === 'codex-switch:language-changed') callbacks.get(id)?.({ event, id, payload });
+      }
+    },
     emitGuiEvent(payload: unknown) {
       for (const [id, event] of listeners) {
-        if (event === 'codex-gui-event') callbacks.get(id)?.({ event, id, payload });
+        if (event === 'codex-gui-event' || (parameters.has('references') && event === 'codex-gui-transport-event')) {
+          callbacks.get(id)?.({ event, id, payload });
+        }
       }
     },
     pauseDirectory: () => { holdDirectory = true; },
@@ -218,6 +228,7 @@ declare global {
     referenceCommand: (command: string, args: unknown) => Promise<unknown>;
     runAgentCommand: (request: object) => Promise<void>;
     remoteGuiFixture: {
+    emitLanguage(payload: string): void;
     emitGuiEvent(payload: unknown): void;
     commands: string[]; beats: () => number; pauseDirectory: () => void; releaseDirectory: () => void;
     setFontSize: (size: number) => boolean;

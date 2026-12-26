@@ -46,6 +46,7 @@ fn source_is_explicit_bounded_and_separate_from_visible_history() {
         ("notes", "note.md"),
         ("boards", "drawing.excalidraw"),
         ("workbooks", "plan.xlsx"),
+        ("presentations", "release.pptx"),
     ] {
         let selected = file(module, name);
         let (grants, params) = materialize(send(json!([selected])), &root).unwrap();

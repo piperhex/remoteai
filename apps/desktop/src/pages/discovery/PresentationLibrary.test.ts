@@ -31,6 +31,62 @@ function fixture() {
   return { documents, store, start, library: start() };
 }
 
+it.each(['new', 'legacy', 'dirty'])('flushes the %s presentation before sending a live reference', async kind => {
+  const { library } = fixture();
+  await library.refresh();
+  if (kind === 'new') await library.create();
+  else if (kind === 'legacy') await library.importFile('Report.ppt', legacy);
+  else {
+    await library.importFile('Report.pptx', original);
+    library.editorChanged(true, 'Review.pptx');
+  }
+  const { id } = library.current!.info;
+  const { signal } = new AbortController();
+  const flush = vi.fn(async () => {
+    const saved = await library.save(changed, 'Review.pptx');
+    library.editorChanged(false);
+    return saved;
+  });
+  expect(await library.copyForAgent(id, signal, async () => false)).toBeUndefined();
+  const sent = await library.copyForAgent(id, signal, flush);
+  expect(flush).toHaveBeenCalledOnce();
+  expect(sent).toMatchObject({ name: 'Review.pptx', bytes: changed, source: { id } });
+  expect((await library.copyForAgent(id, signal, flush))?.bytes).toEqual(changed);
+  expect(flush).toHaveBeenCalledOnce();
+  const snapshot = await sent!.source.read(signal);
+  expect(await snapshot?.replace(legacy)).toBe('invalid');
+  expect(await snapshot?.replace(original)).toBe('saved');
+  expect(library.current?.bytes).toEqual(original);
+  expect(library.editorKey).toBe(1);
+  expect(await snapshot?.replace(changed)).toBe('changed');
+});
+
+it('protects unsaved edits, aborted reads and other open presentations from a late reply', async () => {
+  const { library, documents } = fixture();
+  await library.refresh();
+  await library.importFile('A.pptx', original);
+  const id = library.current!.info.id;
+  const request = new AbortController();
+  const source = library.documentSource(id);
+  const snapshot = await source.read(request.signal);
+  library.editorChanged(true, 'Pending');
+  expect(await source.read(request.signal)).toBeUndefined();
+  expect(await snapshot?.replace(changed)).toBe('changed');
+  request.abort();
+  library.editorChanged(false);
+  expect(await snapshot?.replace(changed)).toBe('changed');
+  expect(await library.copyForAgent(id, request.signal)).toBeUndefined();
+  const { signal } = new AbortController();
+  library.editorChanged(true);
+  expect(await library.copyForAgent(id, signal, () => library.create())).toBeUndefined();
+  const other = library.current;
+  expect(library.editorDirty).toBe(false);
+  expect(await (await source.read(signal))?.replace(changed)).toBe('saved');
+  expect(documents.get(id)?.bytes).toEqual(changed);
+  expect(library.current).toBe(other);
+  expect(library.editorKey).toBe(0);
+});
+
 it('creates persistent, uniquely named blank decks without reading every file on startup', async () => {
   const { library, store, start } = fixture();
   const read = vi.spyOn(store, 'read');

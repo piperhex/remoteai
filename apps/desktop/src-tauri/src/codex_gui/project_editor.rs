@@ -33,6 +33,10 @@ pub(super) fn workbook_editable(bytes: &[u8]) -> bool {
     matches!(workbook::inspect(bytes), Ok(false))
 }
 
+pub(super) fn presentation_editable(bytes: &[u8]) -> bool {
+    matches!(presentation::inspect(bytes), Ok(false))
+}
+
 #[derive(Debug, Deserialize, Clone)]
 pub(crate) struct Target {
     cwd: String,

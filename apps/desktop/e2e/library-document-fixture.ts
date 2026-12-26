@@ -4,6 +4,7 @@ import type { DiscoveryRequest } from '../../../shared/conversation/discoveryDoc
 declare global {
   interface Window {
     discoveryAgent?: {
+      threadId?: string;
       attachments?: AttachmentReference[];
       requestId?: string;
       command?: Record<string, unknown>;
@@ -20,6 +21,7 @@ export function documentResponse(request: unknown) {
     operation: string; attachments?: AttachmentReference[]; messages?: { attachments?: AttachmentReference[] }[];
   };
   if (operation === 'send' || operation === 'sendBatch' || operation === 'queueEnqueue') {
+    agent.threadId = (request as { threadId: string }).threadId;
     agent.attachments = attachments ?? messages?.[0].attachments;
     if (operation === 'queueEnqueue') return { threads: {}, revision: 1 };
     return { turn: { id: 'example', status: 'inProgress', items: [] } };

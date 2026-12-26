@@ -1,6 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createHash, randomUUID } from 'node:crypto';
-import type { DocumentModule } from '../../../shared/conversation/discoveryDocument';
+import { digest, operation, readOriginal } from './library-document-operations';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { chooseHost } from './device-link-checks';
 import { menu, row } from './library-gestures';
@@ -140,25 +139,6 @@ async function exercise(page: Page, mode: Mode, prefix: string) {
   else await expect(input).toHaveValue(draft);
 }
 
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
-
-async function operation(host: Page, module: DocumentModule, command: Record<string, unknown>) {
-  const file = await host.evaluate(kind =>
-    window.discoveryAgent?.attachments?.find(item => item.discovery?.module === kind), module);
-  expect(file?.discovery?.binding, module).toBeTruthy();
-  const requestId = randomUUID();
-  const challenge = digest(requestId + ':' + file!.discovery!.binding);
-  const input = { ...command, module, id: file!.discovery!.id, limit: 2 * 1024 * 1024 };
-  await host.evaluate(async ({ requestId, input, challenge }) => {
-    Object.assign(window.discoveryAgent!, { requestId, command: input, result: undefined });
-    const event = { method: 'discovery/document', params: { requestId, challenge } };
-    if (window.remoteGuiFixture) window.remoteGuiFixture.emitGuiEvent(event);
-    else await window.chatTest.emitEvent(event);
-  }, { requestId, input, challenge });
-  await host.waitForFunction(() => !!window.discoveryAgent?.result, undefined, { timeout: 12_000 });
-  return host.evaluate(() => window.discoveryAgent!.result!);
-}
-
 async function sendReferences(page: Page, mode: Mode, host: Page) {
   const input = await openDraft(page, mode);
   await input.fill('核对这些文档，把思维导图的中心主题改成发布准备。');
@@ -177,12 +157,6 @@ async function sendReferences(page: Page, mode: Mode, host: Page) {
   expect(files.find(file => file.discovery?.module === 'mind-map')?.name)
     .toBe('[思维导图] ' + documents[3].attachment);
   expect(new Set(files.flatMap(file => file.discovery ? [file.discovery.binding] : [])).size).toBe(4);
-}
-
-async function readOriginal(host: Page, module: DocumentModule) {
-  const read = await operation(host, module, { action: 'read' });
-  expect(read.status, module).toBe('read');
-  return Buffer.from(read.data!, 'base64');
 }
 
 async function verifySave(page: Page, mode: Mode, host: Page) {

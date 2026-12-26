@@ -1,5 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RetainedView } from '../../../../../shared/RetainedView';
+import { isDocumentModule, type DocumentModule } from '../../../../../shared/conversation/discoveryDocument';
 import { DiscoveryReferenceProvider, isReferencePage } from '../../../../../shared/chat/DiscoveryReferences';
 import { HelpAssistant } from "../helpAssistant/HelpAssistant";
 import { HostedNotificationCenter } from '../../pages/codexGui/HostedNotificationCenter';
@@ -79,6 +80,7 @@ import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
 import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
 import { useSshHosts } from "../../../../../shared/terminal/workspace/useSshHosts";
 import { MappingSessions } from "../../pages/portMappings/MappingSessions";
+import { DesktopAgent } from "../../pages/discovery/DesktopAgent";
 import { useGuiComputers } from "../../pages/codexGui/remote/useGuiComputers";
 import { useLocalAgentSetting } from "../../pages/codexGui/remote/useLocalAgentSetting";
 import { useBrowserDownloads } from '../../downloads/useBrowserDownloads';
@@ -337,7 +339,7 @@ export function DashboardApp() {
   const [page, setPage] = useState<DashboardPage>("codexGui");
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
-  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | 'notes'>();
+  const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | DocumentModule>();
   useEffect(() => { if (page !== 'browser') setBrowserReturnPage(undefined); }, [page]);
   const [chatGptUpdate, setChatGptUpdate] = useState<ChatGptUpdate | null>(null);
   const discoveryPins = useDiscoveryPins();
@@ -1418,13 +1420,14 @@ export function DashboardApp() {
       <DiscoveryReferenceProvider owner={downloadOwner || LOCAL_DOWNLOAD_OWNER} page={page}
         openChat={() => setPage('codexGui')} report={notify}>
       <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
-        if (page === 'lounge' || page === 'notes') setBrowserReturnPage(page);
+        if (page === 'lounge' || isDocumentModule(page)) setBrowserReturnPage(page);
         setPage('browser');
       }}>
       <DesktopOpenProvider page={page} select={setPage} ready={!cloud.loading} t={t}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
       {browserDownloadMessages}
       <BrowserPdfPreviews />
+      <DesktopAgent computers={computers} />
       <div className={`app-shell${NATIVE_WINDOW_CONTROLS_ENABLED ? " custom-titlebar-shell" : ""}${
         sidebarNavigationEnabled ? " sidebar-navigation-shell" : ""
       }${sidebarNavigationEnabled && navigationStyle.sidebarCollapsed ? " sidebar-collapsed" : ""}${
@@ -1583,7 +1586,8 @@ export function DashboardApp() {
           <RetainedView active={page === 'presentations'} key={'presentations:' + notes.options.scope}>
             <PresentationPage scope={notes.options.scope} onBack={() => setPage('discovery')} />
           </RetainedView>
-          {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
+          {(page === 'mind-map' || (page === 'browser' && browserReturnPage === 'mind-map')) &&
+            <MindMapPage key={mindMap.options.scope} library={mindMap} active={page === 'mind-map'}
             downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}
             nativeDrop={isDesktopApp ? desktopMapDrop : undefined}
             originalImages={!computers.current} html={browserDocument(mapScriptUrl)}
