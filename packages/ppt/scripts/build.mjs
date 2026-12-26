@@ -92,8 +92,10 @@ export async function buildScript(kind) {
   if (kind === 'editor' && !result.metafile.inputs['src/legacySlide.mjs']) {
     throw new Error('Missing legacy slide writer integration');
   }
-  const licenses = (await notices(result.metafile.inputs)).replaceAll('\r\n', '\n').replace(/[ \t]+$/gm, '');
-  return result.outputFiles[0].text + '\n' + licenses + '\n';
+  // esbuild also retains license comments inside the bundle. Normalize both sets of notices for Git.
+  const licenses = await notices(result.metafile.inputs);
+  const source = result.outputFiles[0].text + '\n' + licenses + '\n';
+  return source.replaceAll('\r\n', '\n').replace(/[ \t]+$/gm, '');
 }
 
 async function writeScripts(destination, extension, record) {

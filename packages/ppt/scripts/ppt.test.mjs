@@ -9,6 +9,7 @@ const preview = await buildScript('preview');
 const editor = await buildScript('editor');
 
 test('keeps the editor out of the initial preview and ships redistribution notices', async () => {
+  for (const source of [preview, editor]) assert.equal(/[ \t]+$/m.test(source), false);
   for (const source of ['@aiden0z/pptx-renderer', 'echarts', 'zrender', 'jszip']) {
     assert.ok(preview.includes('/*! ' + source + '@'));
   }
