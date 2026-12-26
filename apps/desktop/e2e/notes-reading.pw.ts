@@ -157,6 +157,23 @@ if (process.env.NOTES_WEBKIT) test('iPhone WebKit opens the reading panels and j
   } finally { await browser.close(); }
 });
 
+async function checkSelectedCode(page: Page, label: string) {
+  const editor = frame(page);
+  const dialog = editor.getByRole('dialog', { name: '字数统计' });
+  await editor.getByRole('button', { name: '查找', exact: true }).tap();
+  await expect(editor.locator('#note-find output')).toHaveText('1 / 2');
+  await editor.getByRole('searchbox').press('Escape');
+  await expect(stats(page).locator('bdi')).toHaveText('1 / 170');
+  await expect(editor.locator('.vditor-tip--show')).toHaveCount(0);
+  expect(await body(page).evaluate(() => getSelection()?.toString())).toBe('stops');
+  await capture(page, label + '-selection', true);
+  await stats(page).tap();
+  await expect(dialog.locator('tbody td')).toHaveText(['1', '170', '5', '365', '1', '31', '1 分钟', '1 分钟']);
+  await expect(editor.locator('#note-current-section')).toHaveText('路上随想');
+  await capture(page, label + '-selected-stats', true);
+  await dialog.getByRole('button', { name: '关闭' }).tap();
+}
+
 // Follow the same touch sequence and network conditions as notes-android-reading.mjs.
 for (const dark of [false, true]) for (const size of [14, 18]) {
   const label = 'phone-reading-' + (dark ? 'dark-' : 'light-') + size;
@@ -204,6 +221,7 @@ for (const dark of [false, true]) for (const size of [14, 18]) {
     await capture(page, label + '-copied', true);
     expect(await copies()).toEqual([walk.split('```js\n')[1].split('\n```')[0]]);
     await expect(stats(page).locator('bdi')).toHaveText('170');
+    await checkSelectedCode(page, label);
     verify();
   });
 }

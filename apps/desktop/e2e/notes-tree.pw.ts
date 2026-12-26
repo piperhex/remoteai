@@ -2,6 +2,7 @@ import { devices, expect, test, webkit, type Locator, type Page } from '@playwri
 import { readFile } from 'node:fs/promises';
 import JSZip from 'jszip';
 import { cloudStorage, preferences, startDesktop } from './mind-map-support';
+import { replicaRecords } from './replica-support';
 import { back, body, capture, Directory, startNotes, sync, title, visit, type Mode } from './notes-support';
 
 test.use({ hasTouch: true });
@@ -351,6 +352,8 @@ test('signed-out desktop persists a tree, checks duplicates and deletes an open 
   await capture(page, 'tree-local-offline-delete');
   await dialog(page).getByRole('button', { name: '删除文件夹' }).click();
   await expect(page.locator('.notes-editor')).toHaveCount(0);
+  // The tree updates immediately. Verify the note deletion on disk before forcing a page reload.
+  await expect.poll(() => replicaRecords(page, 'notes')).toMatchObject([{ draft: { deleted: true } }]);
   await visit(page, 'local');
   await expect(page.getByRole('treeitem')).toHaveCount(0);
 });

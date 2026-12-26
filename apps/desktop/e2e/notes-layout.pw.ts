@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 import { enterDiscovery } from './mind-map-support';
 import {
-  back, body, capture, create, Directory, entry, expectNoteInsets, frame, rows, startNotes, sync, visit,
+  back, body, capture, create, Directory, entry, expectNoteInsets, frame, noteMenuItems, rows, startNotes, sync, visit,
 } from './notes-support';
 
 test.use({ hasTouch: true });
@@ -92,7 +92,7 @@ for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
       await capture(page, label + '-fits');
       await rows(page).first().click({ button: 'right' });
       const actions = page.locator('.notes-file-menu').getByRole('menuitem');
-      await expect(actions).toHaveText(['重命名', '导入 Markdown', '导出 Markdown', '删除']);
+      await expect(actions).toHaveText(noteMenuItems);
       await actions.last().click({ trial: true, timeout: 5000 });
       for (const action of await actions.all()) {
         await expect(action).toBeInViewport({ ratio: .99 });

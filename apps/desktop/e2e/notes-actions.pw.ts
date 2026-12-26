@@ -2,7 +2,8 @@ import { devices, expect, test, webkit, type Page } from '@playwright/test';
 import { replicaRecords } from './replica-support';
 import { cloudStorage, preferences, startDesktop } from './mind-map-support';
 import {
-  back, body, capture, create, Directory, longPressNote, marker, name, rows, startNotes, sync, title, visit,
+  back, body, capture, create, Directory, longPressNote, marker, name, noteMenuItems as choices, rows, startNotes,
+  sync, title, visit,
 } from './notes-support';
 
 test.use({ hasTouch: true });
@@ -14,14 +15,15 @@ const dialog = (page: Page) => page.getByRole('dialog');
 const actions = (page: Page) => page.locator('.notes-file-menu').getByRole('menuitem');
 const input = (page: Page) => dialog(page).getByRole('textbox', { name: '笔记标题' });
 const save = (page: Page) => dialog(page).getByRole('button', { name: /保\s*存/ });
-const choices = ['重命名', '导入 Markdown', '导出 Markdown', '删除'];
+const action = (page: Page, name: string) =>
+  page.locator('.notes-file-menu').getByRole('menuitem', { name, exact: true });
 
 async function renameOther(page: Page, label: string) {
   await row(page, original).click({ button: 'right' });
   await expect(actions(page)).toHaveText(choices);
-  await actions(page).first().click({ trial: true });
+  await action(page, '重命名').click({ trial: true });
   await capture(page, label + '-right-click');
-  await actions(page).first().click();
+  await action(page, '重命名').click();
   await expect(input(page)).toBeFocused();
   await expect(input(page)).toHaveValue(original);
   expect(await input(page).evaluate((el: HTMLInputElement) => [el.selectionStart, el.selectionEnd]))
@@ -34,7 +36,7 @@ async function renameOther(page: Page, label: string) {
   await longPressNote(page, row(page, original));
   await expect(actions(page)).toHaveText(choices);
   await capture(page, label + '-long-press');
-  await actions(page).first().click();
+  await action(page, '重命名').click();
   await expect(input(page)).toBeFocused();
   await input(page).fill(' ' + renamed + ' ');
   await input(page).dispatchEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, isComposing: true });
@@ -50,12 +52,12 @@ async function renameOther(page: Page, label: string) {
 async function deleteOther(page: Page, label: string) {
   await row(page, renamed).press('Shift+F10');
   await expect(actions(page)).toHaveText(choices);
-  await actions(page).last().click();
+  await action(page, '删除').click();
   await expect(dialog(page)).toContainText(renamed);
   await dialog(page).getByRole('button', { name: /取\s*消/ }).click();
   await expect(row(page, renamed)).toBeVisible();
   await longPressNote(page, row(page, renamed));
-  await actions(page).last().click();
+  await action(page, '删除').click();
   await expect(dialog(page)).toContainText(renamed);
   await expect(dialog(page)).not.toHaveClass(/-appear|-enter/);
   await expect(dialog(page)).toHaveCSS('opacity', '1');
@@ -114,7 +116,7 @@ test('edits the selected title offline and closes its editor only after confirmi
   await create(page);
   storage.offline = true;
   await row(page, name).click({ button: 'right' });
-  await actions(page).first().click();
+  await action(page, '重命名').click();
   await input(page).fill(renamed);
   await save(page).click();
   await expect(title(page)).toHaveValue(renamed);
@@ -138,7 +140,7 @@ test('signed-out desktop can name an untitled note and remove it with a local wa
   await page.keyboard.insertText(marker);
   await expect(body(page)).toContainText(marker);
   await rows(page).first().click({ button: 'right' });
-  await actions(page).first().click();
+  await action(page, '重命名').click();
   await expect(input(page)).toBeFocused();
   await expect(input(page)).toHaveValue('未命名笔记');
   await page.keyboard.insertText(renamed);
@@ -149,7 +151,7 @@ test('signed-out desktop can name an untitled note and remove it with a local wa
   await expect(title(page)).toHaveValue(renamed);
   await expect(body(page)).toContainText(marker);
   await row(page, renamed).press('Shift+F10');
-  await actions(page).last().click();
+  await action(page, '删除').click();
   await expect(dialog(page)).toContainText('删除这篇笔记后将无法恢复');
   await expect(dialog(page)).not.toHaveClass(/-appear|-enter/);
   await capture(page, 'local-offline-delete');
@@ -163,7 +165,7 @@ test('signed-out desktop can name an untitled note and remove it with a local wa
 
 async function deleteSelected(page: Page) {
   await row(page, renamed).click({ button: 'right' });
-  await actions(page).last().click();
+  await action(page, '删除').click();
   await expect(dialog(page)).toContainText(renamed);
   await dialog(page).getByRole('button', { name: '删除笔记' }).click();
   await expect(rows(page)).toHaveCount(0);
@@ -177,7 +179,7 @@ test('renames a remote-only note without a peer and preserves the original versi
   const storage = await startNotes(page, { mode: 'web', cloud });
   await visit(page, 'web');
   await row(page, entry.title).click({ button: 'right' });
-  await actions(page).first().click();
+  await action(page, '重命名').click();
   await input(page).fill(renamed);
   storage.offline = true;
   await save(page).click();
@@ -204,7 +206,7 @@ test('a background sync of the same draft keeps its rename dialog valid', async 
   await page.keyboard.insertText(marker);
   await expect(body(page)).toContainText(marker);
   await row(page, original).click({ button: 'right' });
-  await actions(page).first().click();
+  await action(page, '重命名').click();
   await expect(input(page)).toBeFocused();
   await input(page).fill(renamed);
   expect(cloud.entries.size).toBe(0);
@@ -231,7 +233,7 @@ test('an open confirmation cannot rename or delete a newer version from another 
   for (const deleting of [false, true]) {
     const current = cloud.entries.get(entry.id)!;
     await row(page, current.title).click({ button: 'right' });
-    await (deleting ? actions(page).last() : actions(page).first()).click();
+    await action(page, deleting ? '删除' : '重命名').click();
     await expect(dialog(page)).toBeVisible();
     if (!deleting) await input(page).fill(renamed);
     const incoming = { ...current, revision: current.revision + 1, title: current.title + ' · 更新' };
@@ -258,9 +260,9 @@ if (process.env.NOTES_WEBKIT) test('iPhone WebKit can rename and confirm a long 
     const target = rows(page).first();
     await target.click({ button: 'right' });
     await expect(actions(page)).toHaveText(choices);
-    await actions(page).first().tap({ trial: true });
+    await action(page, '重命名').tap({ trial: true });
     await capture(page, 'actions-webkit-menu');
-    await actions(page).first().tap();
+    await action(page, '重命名').tap();
     await expect(input(page)).toBeFocused();
     const longTitle = '外出采风 · ' + '随身物品及路线'.repeat(17);
     await input(page).fill(longTitle);
@@ -271,7 +273,7 @@ if (process.env.NOTES_WEBKIT) test('iPhone WebKit can rename and confirm a long 
     await expect(target).toContainText(longTitle);
     await target.press('Shift+F10');
     await expect(actions(page)).toHaveText(choices);
-    await actions(page).last().tap();
+    await action(page, '删除').tap();
     await expect(dialog(page)).toContainText(longTitle);
     await expect(dialog(page)).not.toHaveClass(/-appear|-enter/);
     await expect(dialog(page)).toBeInViewport({ ratio: .99 });

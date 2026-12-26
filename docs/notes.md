@@ -24,7 +24,12 @@ In Split view, the outline also moves the Markdown pane to the heading.
 Use the magnifying glass at the bottom to **Find** text in the current note. On a keyboard,
 press **Ctrl+F** or **Cmd+F**. Select a phrase on one line to start searching at that occurrence.
 Use **Enter** for the next match, **Shift+Enter** for the previous one and **Aa** to match the
-exact case. **Esc** closes the search. On desktop it also selects the highlighted text for editing.
+exact case. **Esc** closes the search and selects the highlighted text for editing, including on
+phones with an external keyboard. Tap the close button on a phone to dismiss the on-screen keyboard.
+Press **F3** for the next match or **Shift+F3** to go back. After closing Find, use the same
+keys to resume from the current selection or caret.
+In the search field, **Ctrl+G** (**Cmd+G** on Mac) also advances to the next match. Hold **Shift**
+to go back. In the desktop editor, **Ctrl+G** or **Cmd+G** still toggles inline code.
 Split view searches the Markdown source, including formatting marks.
 Custom shortcuts keep their assignments. The magnifying glass is always available.
 
@@ -43,8 +48,19 @@ Choose **Writing modes** in Instant rendering or WYSIWYG. **Focus mode** dims th
 paragraphs as you write. **Typewriter mode** keeps the current line near the middle of the
 editor from the first line onward. Both modes are off by default. You can enable either or both
 on this device. They pause in Split view and resume when you return to editing formatted text.
+While writing or in the writing modes panel, press **F8** to toggle Focus mode and **F9** to
+toggle Typewriter mode.
+
+You can check **Word count** or **Writing modes** while editing a selection, even in a code
+block. Press **Esc** to return to the same passage with the text still selected. Start typing
+to replace it, or use the arrow keys to move the caret.
 
 ## Editor shortcuts
+
+Use **Ctrl+Z** to undo an edit and **Ctrl+Y** or **Ctrl+Shift+Z** to redo it. On Mac use
+**Cmd+Z** and **Cmd+Shift+Z**. When you replace selected text, Undo selects the original text
+again so you can keep editing in place. Undoing all edits made since entering the current view restores
+the original Markdown for saving and export, including line endings, task markers and table spacing.
 
 Press **Ctrl+/** to switch between **Split view** and **WYSIWYG**. From **Instant rendering**,
 the first press opens Split view. The Markdown and its live preview appear side by side on desktop

@@ -50,8 +50,92 @@ test('table formatting preserves other tables, fenced samples and Windows line e
   await tables.last().locator('th').first().click({ button: 'right' });
   await frame(page).getByRole('menuitem', { name: '格式化表格源码' }).click();
   await expect(frame(page).locator('.vditor-tip--show')).toContainText('表格源码已格式化');
+  await body(page).locator('strong').click();
+  await page.keyboard.insertText('新');
+  await expect(body(page).locator('strong')).toContainText('新');
+  await body(page).press('Control+z');
+  await expect(body(page).locator('strong')).toHaveText('收据');
   await exported(page, action(page, 'button', '导出'), '清单.md', start + formatted + end);
 });
+
+// Exercise the very first edit without waiting for the editor's delayed typing snapshot.
+function editAsSoonAsReady() {
+  if (window === window.top) return;
+  const observer = new MutationObserver(() => {
+    if (!document.querySelector('#note-word-count')) return;
+    observer.disconnect();
+    const target = Array.from(document.querySelectorAll<HTMLElement>('#editor [role=textbox]'))
+      .find(element => element.getClientRects().length)!;
+    const content = () => target instanceof HTMLTextAreaElement ? target.value : target.textContent;
+    function replace(text: string) {
+      target.focus();
+      if (target instanceof HTMLTextAreaElement) {
+        const start = target.value.indexOf('七点');
+        target.setSelectionRange(start, start + 2);
+      } else getSelection()!.selectAllChildren(target.querySelector('strong')!);
+      document.execCommand('insertText', false, text);
+    }
+    const undo = document.querySelector<HTMLButtonElement>('[data-type=undo]')!;
+    const redo = document.querySelector<HTMLButtonElement>('[data-type=redo]')!;
+    replace('八点');
+    const steps = [content()];
+    undo.click();
+    steps.push(content());
+    redo.click();
+    steps.push(content());
+    undo.click();
+    replace('九点');
+    redo.click();
+    steps.push(content());
+    undo.click();
+    steps.push(content());
+    Reflect.set(window, 'firstEdits', steps);
+  });
+  observer.observe(document, { childList: true, subtree: true });
+}
+
+for (const mode of ['ir', 'wysiwyg', 'sv'] as const) {
+  test(mode + ' keeps the first keystroke undoable and discards stale redo after a new edit', async ({ page }) => {
+    const storage = await startNotes(page, { mode: 'web', cloud: new Directory() });
+    storage.offline = true;
+    await visit(page, 'web');
+    await page.evaluate(value => localStorage.setItem('remoteai:notes:editor-mode', value), mode);
+    await page.addInitScript(editAsSoonAsReady);
+    await pick(page, action(page, 'button', '导入'), [files[0]]);
+    const editor = frame(page);
+    const field = editor.locator(mode === 'sv' ? '.vditor-sv' : '.vditor-' + mode + ' [contenteditable=true]').first();
+    await expect(field).toBeVisible();
+    expect(await field.evaluate(() => Reflect.get(window, 'firstEdits'))).toEqual(
+      ['八点', '七点', '八点', '九点', '七点'].map(text => expect.stringContaining(text)));
+    await exported(page, action(page, 'button', '导出'), '周日安排.md', original);
+  });
+
+  test(mode + ' exports the exact imported source after undoing the last edit', async ({ page }) => {
+    const storage = await startNotes(page, { mode: 'web', cloud: new Directory() });
+    storage.offline = true;
+    await visit(page, 'web');
+    await pick(page, action(page, 'button', '导入'), [files[0]]);
+    await expect(body(page).locator('strong')).toHaveText('七点');
+    if (mode !== 'ir') await switchMode(page, mode);
+    const editor = frame(page);
+    const field = editor.locator(mode === 'sv' ? '.vditor-sv' : '.vditor-' + mode + ' [contenteditable=true]').first();
+    await field.press('Control+f');
+    const query = editor.getByRole('searchbox');
+    await query.fill('七点');
+    await expect(editor.locator('#note-find output')).toHaveText('1 / 1');
+    await query.press('Escape');
+    await page.keyboard.insertText('八点');
+    if (mode === 'sv') await expect(field).toHaveValue(/八点/);
+    else await expect(field).toContainText('八点');
+    await editor.locator('.vditor-toolbar [data-type=undo]').click();
+    if (mode === 'sv') await expect(field).toHaveValue(/七点/);
+    else await expect(field).toContainText('七点');
+    await exported(page, action(page, 'button', '导出'), '周日安排.md', original);
+    await field.press('Control+Shift+z');
+    if (mode === 'sv') await expect(field).toHaveValue(/八点/);
+    else await expect(field).toContainText('八点');
+  });
+}
 
 async function roundTrip(page: Page, phone: boolean) {
   const mode = phone ? 'phone' : 'web';

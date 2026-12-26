@@ -35,6 +35,14 @@ async function submit(page: Page, save = true) {
   await expect(dialog(page)).toHaveCount(0);
 }
 
+async function expectSavedToggle(page: Page, expected: string) {
+  // The title reads the page preference, which arrives asynchronously from the editor frame.
+  await expect.poll(() => page.evaluate(() => {
+    const saved = localStorage.getItem('remoteai:notes:shortcuts');
+    return saved && JSON.parse(saved).toggle;
+  })).toBe(expected);
+}
+
 async function setBinding(page: Page, touch: boolean, label: string) {
   await openSettings(page, touch, label);
   const panel = dialog(page);
@@ -53,6 +61,7 @@ async function setBinding(page: Page, touch: boolean, label: string) {
   await capture(page, label + '-shortcut-custom');
   expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await submit(page);
+  await expectSavedToggle(page, 'Ctrl+Shift+M');
 }
 
 async function exercise(page: Page, mode: Mode, label: string) {
@@ -83,6 +92,7 @@ async function exercise(page: Page, mode: Mode, label: string) {
   await expect(dialog(page).locator('[data-action=toggle] kbd')).toHaveText('Ctrl+Shift+M');
   await dialog(page).getByRole('button', { name: '恢复默认' }).click();
   await submit(page);
+  await expectSavedToggle(page, 'Ctrl+/');
   await rich(page).press(shortcut);
   await expectMode(page, 'sv');
   expect(cloud.puts).toHaveLength(puts);
