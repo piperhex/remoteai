@@ -34,6 +34,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         main: "index.html", quickMenu: "quick-menu.html", loungeTray: "lounge-tray.html", taskPet: "task-pet.html",
+        androidDisplay: "android-display.html",
       },
       output: {
         // Only these classic scripts run in sandboxed documents with an opaque origin.

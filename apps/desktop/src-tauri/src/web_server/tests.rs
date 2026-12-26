@@ -21,6 +21,16 @@ mod tests {
     }
 
     #[test]
+    fn hosted_player_uses_the_dashboard_entry_policy_and_immutable_bundles() {
+        for url in ["/", "/discover", "/android-display.html#android-display/tab"] {
+            assert!(hosted_entry(&asset_path(url).unwrap()));
+        }
+        for url in ["/assets/android-display-abcd.js", "/assets/styles-abcd.css"] {
+            assert!(!hosted_entry(&asset_path(url).unwrap()));
+        }
+    }
+
+    #[test]
     fn asset_paths_reject_traversal_and_backslashes() {
         assert_eq!(asset_path("/../settings.json"), None);
         assert_eq!(asset_path("/assets\\index.js"), None);

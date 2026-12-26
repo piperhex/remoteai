@@ -128,6 +128,10 @@ impl Session {
         Ok(())
     }
 
+    pub(crate) fn bound(&self, binding: Uuid) -> bool {
+        self.stream.bound(binding)
+    }
+
     pub(crate) fn read(&self, reader: Reader) -> Result<Vec<u8>> {
         let (batch, request_key) = self.stream.read(reader)?;
         if request_key {

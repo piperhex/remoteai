@@ -6,6 +6,9 @@ import { DEFAULT_CONFIG } from '../../../../../shared/android-display/model';
 import { androidClient, type AndroidClient, type DisplayRequest, type Session }
   from '../../../../../shared/android-display/protocol';
 import { useWorkspace, type Workspace } from '../../../../../shared/android-display/useWorkspace';
+import { usePlaybackVolume, useSessionVolume } from '../../../../../shared/android-display/useVideo';
+import { BrowserDriver } from '../../../../../shared/android-display/windows/browser';
+import { NEW } from '../../../../../shared/android-display/windows/types';
 
 const tabs: Session[] = ['a', 'b', 'c'].map((name, index) => ({
   id: 'session-' + name, serial: 'usb', displayId: index + 1, config: DEFAULT_CONFIG, connected: true,
@@ -26,6 +29,59 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it('restores separate volume and mute settings without remounting the detached player', async () => {
+  const root = createRoot(document.createElement('div'));
+  let sound!: ReturnType<typeof useSessionVolume>;
+  function Probe({ account }: { account: string }) {
+    sound = useSessionVolume(account);
+    return null;
+  }
+  const show = (account: string) => act(async () => root.render(<Probe account={account} />));
+  try {
+    await show('first');
+    await act(async () => sound.setVolume(.35));
+    await act(async () => sound.toggleMute());
+    await show('second');
+    expect(sound.volume).toBe(.8);
+    await act(async () => sound.setVolume(.61));
+    await show('first');
+    expect(sound.volume).toBe(0);
+    await act(async () => sound.toggleMute());
+    expect(sound.volume).toBe(.35);
+    await show('second');
+    expect(sound.volume).toBe(.61);
+  } finally { await act(async () => root.unmount()); }
+});
+
+it('only plays the foreground tab across windows and preserves the selected volume', async () => {
+  const focused = vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+  const root = createRoot(document.createElement('div'));
+  let heard = 0;
+  function Probe({ level, multiple }: { level: number; multiple: boolean }) {
+    heard = usePlaybackVolume(level, multiple);
+    return null;
+  }
+  const focus = async (value: boolean) => {
+    focused.mockReturnValue(value);
+    await act(async () => { window.dispatchEvent(new Event(value ? 'focus' : 'blur')); });
+  };
+  try {
+    await act(async () => root.render(<Probe level={.42} multiple />));
+    expect(heard).toBe(.42);
+    await focus(false);
+    expect(heard).toBe(0);
+    await focus(true);
+    expect(heard).toBe(.42);
+    await act(async () => root.render(<Probe level={0} multiple />));
+    await focus(false);
+    await focus(true);
+    expect(heard).toBe(0);
+    await focus(false);
+    await act(async () => root.render(<Probe level={.42} multiple={false} />));
+    expect(heard).toBe(.42);
+  } finally { await act(async () => root.unmount()); }
+});
+
 async function mount(call: (req: DisplayRequest) => Promise<unknown>) {
   const client = androidClient(call as AndroidClient['call']);
   let workspace!: Workspace;
@@ -37,6 +93,46 @@ async function mount(call: (req: DisplayRequest) => Promise<unknown>) {
   await act(async () => root.render(<Probe />));
   return { current: () => workspace, close: () => act(async () => root.unmount()) };
 }
+
+it('keeps one local coordinator through a sign-in during tear-off and isolates account preferences', async () => {
+  const root = createRoot(document.createElement('div'));
+  const close = vi.fn();
+  vi.spyOn(window, 'open').mockReturnValue({ focus: vi.fn(), closed: false, close } as unknown as Window);
+  const driver = vi.fn(() => new BrowserDriver('/', vi.fn()));
+  const windows = { group: 'local', driver };
+  const client = androidClient((async request => request.action === 'state'
+    ? { ...snapshot, sessions: tabs } : { apps: [], total: 0 }) as AndroidClient['call']);
+  let current!: Workspace;
+  function Probe({ scope }: { scope: string }) {
+    current = useWorkspace(scope, client, windows);
+    return null;
+  }
+  const show = (scope: string) => act(async () => root.render(<Probe key={scope} scope={scope} />));
+  await show('signed-out');
+  const port = current.port!;
+  const tab = tabs[0];
+  try {
+    await act(async () => current.prefs.favorite(tab.app.package));
+    expect(current.prefs.favorites).toContain(tab.app.package);
+    await act(async () => port.act({ kind: 'move', target: NEW, id: tab.id, all: false }));
+    const moving = current.layout.pending!;
+    expect(moving.active).toBe(tab.id);
+    await show('signed-in');
+    expect(driver).toHaveBeenCalledOnce();
+    expect(current.port).toBe(port);
+    expect(current.port?.scope).toBe('signed-in');
+    expect(current.layout.pending).toEqual(moving);
+    expect(current.prefs.favorites).toEqual([]);
+    await act(async () => port.act({ kind: 'cancel', token: moving.token }));
+    expect(current.layout.windows).toHaveLength(1);
+    expect(current.tabs).toEqual(tabs);
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    const plan = port.snapshot().layout.pending;
+    if (plan) await act(async () => port.act({ kind: 'cancel', token: plan.token }));
+    await act(async () => root.unmount());
+  }
+});
 
 it('opens both apps on consecutive clicks while preserving a later selection during a slow launch', async () => {
   const launched: string[] = [];

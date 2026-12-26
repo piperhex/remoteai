@@ -1,24 +1,31 @@
-// Windows production bundle and WebView2 smoke test. The only native host is the configured main window.
+// Windows production bundle and WebView2 smoke test. Start with just the configured main window.
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, rm, rmdir } from 'node:fs/promises';
+import { mkdir, readdir, rm, rmdir, unlink } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { preview } from 'vite';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
+import { checkEndAll, checkSecondDevice, checkWindows } from './android-window-checks.mjs';
+import { observeServers, verifyShutdown } from './android-server-checks.mjs';
+import { rendererChecks } from './android-renderer-checks.mjs';
 
 const expect = baseExpect.configure({ timeout: 25_000 });
 const serial = process.env.REMOTEAI_ANDROID_SERIAL;
 const apps = [process.env.REMOTEAI_ANDROID_FIRST, process.env.REMOTEAI_ANDROID_SECOND];
 const emulator = /^emulator-\d+$/.test(serial ?? '');
+const secondDevice = process.env.REMOTEAI_ANDROID_SECOND_DEVICE;
+if (secondDevice && (!/^emulator-\d+$/.test(secondDevice) || secondDevice === serial)) {
+  throw Error('The second test device must be a separate emulator.');
+}
 if (process.platform !== 'win32' || !process.argv[2] || !serial || !apps.every(app => /^[\w.]+$/.test(app ?? ''))) {
   throw Error('Pass the Windows codex_switch_lib_tests executable and select the test phone and both test apps.');
 }
 const desktop = fileURLToPath(new URL('../', import.meta.url));
-const output = resolve(desktop, '../../.artifacts/android-display/webview2', emulator ? 'emulator' : '.');
+const output = resolve(desktop, '../../.artifacts/android-tabs/webview2', emulator ? 'emulator' : '.');
 const id = randomUUID();
 const profile = join(output, id);
 await mkdir(output, { recursive: true });
@@ -97,11 +104,12 @@ async function launchApps(panel, page) {
   }
 }
 
-async function verify(page) {
+async function verify(page, measurements) {
   // Verify the actual IPC endpoint before the app loads and automatically queries a phone's catalog.
   const initial = await state(page);
   const online = initial.devices.filter(d => d.status === 'online').map(d => d.serial);
-  if (emulator) expect(online).toContain(serial);
+  if (secondDevice) expect(online.sort()).toEqual([serial, secondDevice].sort());
+  else if (emulator) expect(online).toContain(serial);
   else expect(online).toEqual([serial]);
   expect(initial.sessions).toEqual([]);
   await page.evaluate(serial => {
@@ -138,6 +146,15 @@ async function verify(page) {
   expect(resumed.map(tab => tab.id)).toEqual(running.map(tab => tab.id));
   expect(page.context().pages()).toHaveLength(1);
   await capture(page, 'resumed');
+  const sameServers = await observeServers(serial);
+  await checkWindows(page, output, id, measurements);
+  expect((await state(page)).sessions).toEqual(resumed);
+  if (secondDevice) {
+    await checkSecondDevice(page, output, { serial: secondDevice, app: apps[1] }, state);
+    expect((await state(page)).sessions).toEqual(resumed);
+    await verifyShutdown(secondDevice);
+  }
+  await sameServers();
   await languages(page);
   await page.evaluate(() => {
     localStorage.setItem('codex-switch:theme-mode', 'dark');
@@ -151,6 +168,11 @@ async function verify(page) {
   expect((await state(page)).sessions.map(tab => tab.id)).toEqual(running.map(tab => tab.id));
   await capture(page, 'reload');
   console.log('WebView2 resumed both native sessions. Display IDs:', running.map(tab => tab.displayId));
+  if (process.env.REMOTEAI_ANDROID_CLOSE_SESSIONS === '1') {
+    await checkEndAll(page, output);
+    expect((await state(page)).sessions).toEqual([]);
+    console.log('Confirmed native close ended only the two selected test sessions.');
+  }
 }
 
 const port = await availablePort();
@@ -183,12 +205,12 @@ try {
   }).toBe(true);
   page.setDefaultTimeout(25_000);
   page.on('pageerror', error => console.error(error.message));
-  await verify(page);
+  await verify(page, await rendererChecks(page, child.pid));
 } catch (error) {
   if (page && !page.isClosed()) await page.screenshot({ path: join(output, 'failure.png') });
   throw error;
 } finally {
-  // Disconnect CDP, then exit with two live sessions to exercise the production shutdown worker.
+  // Default exit keeps both sessions live to exercise the production shutdown worker.
   await browser?.close();
   child.stdin.end();
   const timeout = setTimeout(() => child.kill(), 40_000);
@@ -197,12 +219,15 @@ try {
   await server.close();
   if (dirname(profile) !== output) throw Error('Unexpected WebView2 profile path.');
   await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
-  // Tauri may create an empty per-identifier folder even with a separate WebView2 profile.
+  // Remove only the test window bounds in this run's per-identifier folder.
   if (process.env.LOCALAPPDATA) {
     const base = resolve(process.env.LOCALAPPDATA);
     const empty = join(base, 'dev.codex.switch.display-test.' + id);
     if (dirname(empty) !== base) throw Error('Unexpected Tauri test directory.');
+    const files = await readdir(empty).catch(error => { if (error.code !== 'ENOENT') throw error; return []; });
+    for (const name of files) if (/^android-display-\d+\.json$/.test(name)) await unlink(join(empty, name));
     await rmdir(empty).catch(error => { if (error.code !== 'ENOENT') throw error; });
   }
   expect(code).toBe(0);
+  await verifyShutdown(serial);
 }

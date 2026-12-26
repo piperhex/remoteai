@@ -77,6 +77,7 @@ for (const mode of ['local', 'remote', 'web'] as Mode[]) for (const layout of la
       }
       expect(context.pages()).toHaveLength(mode === 'local' ? 1 : 2);
     } catch (error) {
+      bridge.report();
       if (!page.isClosed()) await shot('failure');
       throw error;
     } finally {

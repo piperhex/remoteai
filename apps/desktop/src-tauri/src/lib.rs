@@ -220,6 +220,7 @@ pub fn run() {
         .manage(local_proxy::history_cleanup::State::default())
         .manage(native_rtc::State::default())
         .manage(remoteai_android_display::Manager::default())
+        .manage(android_display::workspaces::Registry::default())
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
         .manage(remote_command::agent_hub::Actions::default())
@@ -494,6 +495,7 @@ pub fn run() {
             port_manager::list_port_owners,
             android_display::android_display,
             android_display::android_display_read,
+            android_display::workspaces::android_workspace,
             port_manager::end_port_process,
             gui_terminal::workspace::agent_hub_peer_terminal,
             gui_terminal::codex_gui_terminal_open,

@@ -1,9 +1,9 @@
 # Android secondary display
 
-Open **Discover → Android display** in the existing dashboard. The app list, active canvas,
-tabs and connection controls share the main WebView. The desktop client can use this computer or a
-connected computer. Desktop Web uses the selected computer. The desktop layout owns this feature.
-No extra window, system shortcut, tray item, desktop scrcpy client or installed phone app is needed.
+Open **Discover → Android display** in the existing dashboard. Apps open in tabs next to the
+device and app list. The desktop client can use this computer or a connected computer.
+Desktop Web uses the selected computer. No system shortcut, tray item, desktop scrcpy client
+or installed phone app is needed.
 
 ## Connecting a device
 
@@ -34,6 +34,38 @@ Protected content may appear blank. A transport failure can terminate an Android
 tab stays available for an explicit restart. A restart may discard unsaved state. Remote AI never
 force-stops a package, changes the phone volume or enables phone debugging on behalf of a user.
 
+## Moving tabs
+
+- Drag a tab along its strip to reorder it. Hold it near either edge to reveal more tabs in an
+  overflowing strip, or use the mouse wheel. Drag it away to make a new window. Drag over another
+  Android display strip to preview the insertion point and release to join that window. The empty
+  strip on the main page also accepts tabs. Press Escape to cancel. Even a window with one app
+  keeps its tab and controls.
+- Right-click or touch and hold a tab for the same destinations. From a detached window, **Open
+  main page** brings back the original workspace. Picking a running app in the list activates the
+  window that owns it. Windows are grouped by computer. Tabs from different phones on that computer
+  can share a window. Signing in or switching cloud accounts keeps local tabs in their current
+  windows. Favorites, recent apps, playback levels and saved tab order follow the selected account.
+  Connecting to a different computer never moves the apps to that host.
+- Close the window to choose between moving all its tabs back, ending its sessions, or cancelling.
+  Moving the last tab away closes the empty window automatically. Closing the tab itself ends that
+  app's session. An interrupted tab can also return to the main page without restarting the app
+  or waiting for video from the unavailable device. Desktop remembers window size, position and
+  maximization by window number. It preserves the normal size when reopening a maximized window.
+  Positions are clamped to available monitors where the system permits placement. Tab order uses
+  the device and package.
+  Startup never launches apps or opens windows merely because their past ordering or placement is known.
+- Windows uses native screen coordinates, including negative monitor origins and per-monitor DPI.
+  Captured pointer events drive movement. There is no global mouse polling loop. macOS and X11 use
+  a shared logical desktop for positioning and the target window's backing scale for hit testing.
+  On Wayland the compositor controls placement, so drag within a strip
+  and use the tab menu to detach or merge across windows.
+- Desktop Web needs pop-up permission and a secure context with WebCodecs. Browser window positions
+  are approximate. Focus, cross-screen placement and moving windows depend on the browser. Use the
+  menu when a destination cannot be reached by dragging. Always-on-top is desktop only. The in-page
+  close button offers the full choice. Closing a pop-up from the browser returns its tabs to the
+  main page. Keep the opener available for an authenticated connection to the selected computer.
+
 ## Session ownership and media
 
 - `crates/android-display` owns a process-wide Rust manager shared by the desktop commands and hosted
@@ -45,11 +77,35 @@ force-stops a package, changes the phone volume or enables phone debugging on be
   caches the catalog and pages the response. The sidebar renders only visible rows plus a small overscan.
   The UI remembers the device, selected session, favorites, recent apps and volume locally. It retrieves
   live sessions from the host. The visible page polls devices every five seconds, one request at a time.
-- `shared/android-display` mounts one player for the active tab. The host issues a fresh viewer token on
-  attachment. Every media read and input batch carries the session ID, token and monotonically increasing
-  sequence number. A new attachment invalidates its predecessor and releases held keys and touch input.
+- Each visible workspace in `shared/android-display` mounts one player for its selected tab. The host
+  issues a fresh viewer token on attachment. Every media read and input batch carries the session ID,
+  token and monotonically increasing sequence number. A new attachment invalidates its predecessor
+  and releases held keys and touch input.
   A late detach only affects its own token. A lost viewer expires after eight seconds, checked every two
   seconds. Expiration stops audio and input while keeping the app and display.
+- The desktop Rust workspace manager tracks ownership, selection, drag and renderer bindings separately
+  from the session manager. Only an explicit tear-off opens a Tauri WebView. The separate desktop
+  entry `android-display.html#android-display/<workspace-id>` loads the player without starting a second
+  dashboard. It creates its own Canvas, decoder and input mapping. The main WebView handles session
+  operations for the group.
+  A registered local guest can read compressed binary media directly with its own binding. Remote
+  guests use a per-window BroadcastChannel to the authenticated client. No video is re-encoded.
+- While dragging an active tab, a provisional window can receive a single copy of the painted pixels,
+  scaled to at most 640 pixels on the longer side. This still does not count as a decoded frame and
+  cannot enable input. Dragging a background app uses its icon and name without waking its decoder.
+- A move reserves the destination and freezes the source picture. The target can read media before
+  it has input control. A paint of its first decodable frame and a matching transfer and viewer token
+  commit the move. On failure, the source obtains a fresh binding. Cancellation, stale tokens, a lost
+  window and app disconnection never trigger an app launch or close. A lost source's tabs return
+  to the main workspace. If a hovered strip disappears before release, the gesture is cancelled.
+  A late release cannot open an unintended window. An abandoned native drag expires after 90 seconds
+  and a pending first frame after 18 seconds, even if JavaScript can no longer finish the transfer.
+- If a native window cannot display its close dialog within five seconds, the desktop host recovers
+  its tabs in the main workspace. Once the dialog opens there is no deadline for a decision.
+  If a local media read was still active, the host hides that window, revokes its specific viewer
+  token and allows its last response to drain before destroying the window.
+  A full-screen detached window keeps that state across a WebView reload. Escape restores its normal
+  layout. Hidden tab strips cannot receive drops.
 - The scrcpy 5.2 control channel supports display resizing and video reset. It has no encoder pause
   or live frame-rate command. The encoder reads its frame-rate cap and bitrate at startup. Closing
   its sockets would end the display. To preserve the running app, the host keeps reading video and
@@ -61,7 +117,9 @@ force-stops a package, changes the phone volume or enables phone debugging on be
 - The host bounds a viewer queue at 36 packets or 3 MiB, allowing a single larger key frame. Video
   overload restarts the dependency chain and excess PCM can be dropped. Reads return at most 256 KiB,
   including a reset flag, with an 850 ms idle timeout. A 17-byte big-endian header carries type, size,
-  dimensions and timestamp. Packets may span reads. Local Tauri uses a binary response. Remote requests
+  dimensions and timestamp. Packets may span reads. When a burst fills six WebCodecs input slots,
+  the viewer stops reading and waits up to 200 ms for a dequeue event before requesting recovery.
+  Closing or suspending that viewer cancels the wait. Local Tauri uses a binary response. Remote requests
   use the existing authenticated GUI channel with base64 batches and the `androidDisplayV1` capability.
   An older remote host prompts for an update. It cannot silently redirect operations to a local device.
 - The viewer needs WebCodecs in a secure context. It prefers H.264 Annex B with the stream's actual
@@ -79,7 +137,9 @@ force-stops a package, changes the phone volume or enables phone debugging on be
   selected package's unique application UID. Capture is scoped to the UID, which can include another
   activity of the same package. Shared or system UIDs are ineligible. Firmware or application policies
   can prevent audio. Failure leaves video usable, with no device-wide capture fallback. Allowed playback
-  is stereo 48 kHz signed 16-bit PCM. The viewer controls its own gain.
+  is stereo 48 kHz signed 16-bit PCM. The viewer controls its own gain. When several windows share
+  one workspace group, only the focused window plays its selected tab's audio. Changing focus leaves
+  the saved playback volume intact.
 
 ## Dependencies and checks
 
@@ -126,15 +186,18 @@ $env:REMOTEAI_ANDROID_SECOND = 'com.google.android.deskclock'
 cargo test --locked --manifest-path crates/android-display/Cargo.toml --test physical -- --ignored --nocapture
 cargo build --locked --manifest-path crates/android-display/Cargo.toml --example test-host
 npm run test:android-display -w @codex-switch/desktop -- android-display.pw.ts
+npm run test:android-display -w @codex-switch/desktop -- android-display-tabs.pw.ts android-display-recovery.pw.ts
 ```
 
-Set `REMOTEAI_ANDROID_VP8=1` to test VP8 in the Rust hardware test. The Playwright suite runs the
+Set `REMOTEAI_ANDROID_VP8=1` to test VP8 in the Rust hardware test. Use
+`REMOTEAI_ANDROID_HANDOFF_ROUNDS=20` to exercise repeated viewer changes, late detaches, invalidated
+input tokens and key frame recovery while both virtual displays remain alive. The Playwright suite runs the
 dashboard with an IPC fixture and the Rust test host, plus the remote dashboard and desktop Web with a
 local encrypted relay fixture. It exercises actual phone video and sends mixed touch and keyboard
 input only to Google Calculator. It also simulates one interrupted tab in the test host's state
 response, leaving the ADB connection intact. Set `REMOTEAI_ANDROID_CATALOG_ONLY=1` for a catalog-only
-run without launching apps. Keep both package variables set and use a searchable installed app such as
-`com.google.android.deskclock` for the first one. Screenshots are written under
+run of `android-display.pw.ts` without launching apps. Keep both package variables set and use a searchable
+installed app such as `com.google.android.deskclock` for the first one. Screenshots are written under
 `.artifacts/android-display/screens/`. The separate ignored Tauri test
 `android_display::tests::physical_app_media_is_a_binary_tauri_response` checks the binary IPC response.
 On an isolated Android 13+ emulator, set `REMOTEAI_ANDROID_EMULATOR` to the emulator serial and run
@@ -153,9 +216,30 @@ node apps/desktop/scripts/test-android-display-native.mjs '<path-to-codex_switch
 ```
 
 The isolated test profile uses the configured main window and a loopback preview of the production bundle.
-It verifies native input and video, switches all four interface languages, reloads the WebView with enlarged
-text and exits with two running tabs through the application's shutdown worker. Account, tray and file
-opening services stay inactive. Inspect `.artifacts/android-display/webview2/` for screenshots. On Windows,
+It verifies native input, video, tab reordering, cross-window drops, cancellation, pinning and closing.
+It also checks invalid drops, minimizing a drop target, loss of the preview window, a missing decoder,
+native full screen, two consecutive maximized restores and recovery when the main WebView cannot show
+a close dialog. A second monitor
+enables cross-screen checks.
+It also switches all four interface languages, reloads the WebView with enlarged text and exits with
+two running tabs through the application's shutdown worker. Set `REMOTEAI_ANDROID_CLOSE_SESSIONS=1`
+to explicitly end the two test sessions from the grouped window instead. To test two devices, attach
+the phone and an isolated emulator with Clock, set `REMOTEAI_ANDROID_SECOND_DEVICE` to its
+`emulator-<port>` serial and use the same driver. It opens Clock on both devices, moves the emulator's
+tab and closes only that session before continuing the phone tests. On a dedicated test device where
+ADB can inspect `app_process` arguments, set `REMOTEAI_ANDROID_CHECK_PROCESSES=1` to check the original
+server PIDs and virtual display names after migration and verify cleanup of temporary files, servers
+and ADB forwards after shutdown. Account, tray and file opening
+services stay inactive.
+
+Set `REMOTEAI_ANDROID_WINDOW_ROUNDS=20` to repeat the native tear-off and merge test with resource
+checks. Only the isolated WebView2 test context counts decoder instances, queue depth and released
+video frames. The driver samples TCP connections and handle counts for its own test process using
+Windows PowerShell. It checks that each merge returns to one view and one decoder, and that leaving
+the page releases the main window's last decoder while the other window stays usable.
+
+Inspect `.artifacts/android-tabs/webview2/` for native screenshots and
+`.artifacts/android-tabs/screens/` for the three browser-based tab suites. On Windows,
 finish the hardware suite before rebuilding its Rust executables, which are locked while in use.
 
 Refresh Web dependencies using the [parent export tooling](web-submodule.md) after shared changes.

@@ -72,18 +72,19 @@ impl Assets {
 impl Drop for Assets {
     fn drop(&mut self) {
         // Never remove another caller's server, including another session on this same phone.
-        if adb::cleanup(adb::target(&self.serial).args([
-            "shell",
-            "rm",
-            "-f",
-            &self.server,
-            &self.helper,
-        ]))
-        .is_err()
-        {
-            eprintln!(
-                "Android display temporary files could not be removed from a disconnected device"
-            );
+        let remove = || {
+            adb::cleanup(adb::target(&self.serial).args([
+                "shell",
+                "rm",
+                "-f",
+                &self.server,
+                &self.helper,
+            ]))
+        };
+        // A busy ADB server can miss the short cleanup deadline even while online.
+        // Only removal of these UUID-scoped files is idempotent. Never replay a launch.
+        if remove().or_else(|_| remove()).is_err() {
+            eprintln!("Android display temporary files could not be removed");
         }
     }
 }

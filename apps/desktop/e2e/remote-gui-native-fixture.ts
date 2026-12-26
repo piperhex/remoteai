@@ -191,6 +191,11 @@ Object.assign(window, { ...(parameters.has('androidDisplay') && { isTauri: true 
     pauseClipboard: () => { holdClipboard = true; },
     releaseClipboard: () => { holdClipboard = false; pendingClipboard.splice(0).forEach(resolve => resolve()); },
     releaseDirectory: () => { holdDirectory = false; pendingDirectories.splice(0).forEach(resolve => resolve()); } } });
+if (parameters.has('androidDisplay')) {
+  // A Chromium page has no native window manager. Keep the same independent-window browser driver as Web.
+  const { androidWindows, browserAndroidDriver } = await import('../src/pages/discovery/androidWindows');
+  androidWindows.driver = (_group, openMain) => browserAndroidDriver(openMain);
+}
 if (parameters.has('ports')) await import('../src/main');
 else await import('./remote-gui-harness');
 

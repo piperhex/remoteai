@@ -5,7 +5,8 @@ const desktop = 'http://127.0.0.1:15488';
 const web = 'http://127.0.0.1:15489/web/';
 export default defineConfig({
   testDir: '../e2e', tsconfig: '../tsconfig.tests.json',
-  testMatch: ['android-display.pw.ts', 'android-display-devices.pw.ts'],
+  testMatch: ['android-display.pw.ts', 'android-display-devices.pw.ts',
+    'android-display-tabs.pw.ts', 'android-display-recovery.pw.ts'],
   timeout: 120_000, workers: 1, outputDir: '../../../.artifacts/android-display/results',
   use: { baseURL: desktop, launchOptions: testBrowserLaunchOptions({
     args: ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'],

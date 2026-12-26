@@ -160,6 +160,11 @@ impl Manager {
         }
     }
 
+    /// Verify the viewer still has a live video lease before a workspace commits a move.
+    pub fn bound(&self, id: Uuid, binding: Uuid) -> bool {
+        self.find(id).is_ok_and(|session| session.bound(binding))
+    }
+
     /// Binary local transport avoids base64 and JSON for the high-frequency media stream.
     pub fn read(&self, reader: Reader) -> Result<Vec<u8>> {
         self.find(reader.id)?.read(reader)

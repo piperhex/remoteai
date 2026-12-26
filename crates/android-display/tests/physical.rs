@@ -63,6 +63,41 @@ fn frame(manager: &Manager, reader: &mut Reader, portrait: bool) {
     panic!("no key frame");
 }
 
+/// Deliver an old viewer's release after its successor attaches. The stale token
+/// must neither detach the new controller nor admit input into the live display.
+fn repeat_handoffs(manager: &Manager, tab: &Tab, reader: &mut Reader) {
+    let Ok(value) = std::env::var("REMOTEAI_ANDROID_HANDOFF_ROUNDS") else {
+        return;
+    };
+    let rounds: u32 = value.parse().expect("expected a handoff count");
+    assert!((1..=100).contains(&rounds));
+    for _ in 0..rounds {
+        let stale = *reader;
+        *reader = viewer(manager, tab);
+        manager
+            .request(Request::Detach {
+                id: tab.id,
+                binding: stale.binding,
+            })
+            .unwrap();
+        assert_eq!(manager.read(stale), Err(Error::Replaced));
+        let late_input = Request::Input {
+            id: tab.id,
+            binding: stale.binding,
+            sequence: 1,
+            events: Vec::new(),
+        };
+        assert!(matches!(manager.request(late_input), Err(Error::Replaced)));
+        frame(manager, reader, true);
+    }
+    let Reply::State(state) = manager.request(Request::State).unwrap() else {
+        unreachable!()
+    };
+    assert!(state.sessions.iter().any(|entry| {
+        entry.connected && entry.id == tab.id && entry.display_id == tab.display_id
+    }));
+}
+
 #[test]
 #[ignore = "requires an authorized Android phone and two explicitly selected launcher packages"]
 fn independent_displays() {
@@ -109,6 +144,7 @@ fn independent_displays() {
     assert_eq!(open(&manager, &serial, &first, config).id, a.id);
     let mut resumed = viewer(&manager, &a);
     frame(&manager, &mut resumed, true);
+    repeat_handoffs(&manager, &a, &mut resumed);
     assert_eq!(manager.read(original), Err(Error::Replaced));
     manager.request(Request::Close { id: a.id }).unwrap();
     assert_eq!(manager.read(resumed), Err(Error::Closed));

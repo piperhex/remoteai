@@ -20,6 +20,8 @@ pub enum Error {
     Invalid,
     #[error("client.androidDisplay.unavailable")]
     Unavailable,
+    #[error("client.androidDisplay.dragUnavailable")]
+    DragUnavailable,
     #[error("client.androidDisplay.catalogFailed")]
     Catalog,
     #[error("client.androidDisplay.unsupported")]

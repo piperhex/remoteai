@@ -40,7 +40,7 @@ export async function frame(page: Page) {
   }), { timeout: 10_000 }).toBeGreaterThan(3);
 }
 
-async function waitForPopup(content: Locator) {
+export async function waitForPopup(content: Locator) {
   await expect(content).toBeVisible();
   // Ant Design mounts the overlay before the dialog/menu finishes entering.
   await content.evaluate(async node => {
@@ -75,13 +75,13 @@ export function capture(page: Page, prefix: string) {
   };
 }
 
-async function longPress(page: Page, target: Locator) {
+export async function longPress(page: Page, target: Locator, item = '添加收藏') {
   const box = (await target.boundingBox())!;
   const point = { x: box.x + box.width / 3, y: box.y + box.height / 2 };
   const client = await page.context().newCDPSession(page);
   try {
     await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [point] });
-    await expect(page.getByRole('menuitem', { name: '添加收藏' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: item })).toBeVisible();
     await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   } finally { await client.detach(); }
 }
@@ -156,7 +156,7 @@ export async function checkDevices(page: Page, shot: Shot) {
 }
 
 // Compare the actual expression drawn by Google Calculator. Ignore its blinking caret and codec noise.
-async function expression(canvas: Locator) {
+export async function expression(canvas: Locator) {
   return canvas.evaluate((node: HTMLCanvasElement) => {
     const { width, height } = node;
     const pixels = node.getContext('2d')!.getImageData(width * .70, height * .08, width * .24, height * .12);

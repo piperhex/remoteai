@@ -1,3 +1,9 @@
+// Both entry documents reference versioned bundles. Mark the hosted runtime and
+// revalidate the HTML after an upgrade, even when opening a detached player.
+fn hosted_entry(path: &str) -> bool {
+    matches!(path, "index.html" | "android-display.html") || !path.contains('.')
+}
+
 fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity) {
     if request.url().starts_with(file_transfers::PATH_PREFIX) {
         file_transfers::handle(app, request, &security);
@@ -29,7 +35,7 @@ fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity
         respond_text(request, StatusCode(400), "Invalid asset path");
         return;
     };
-    let is_index = path == "index.html" || !path.contains('.');
+    let is_entry = hosted_entry(&path);
     let asset = app.asset_resolver().get(path.clone()).or_else(|| {
         (!path.contains('.'))
             .then(|| app.asset_resolver().get("index.html".into()))
@@ -40,7 +46,7 @@ fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity
         return;
     };
 
-    let (bytes, policy) = if is_index {
+    let (bytes, policy) = if is_entry {
         hosted_index(&asset.bytes)
     } else {
         (asset.bytes, WEB_CONTENT_SECURITY_POLICY.to_owned())
@@ -53,7 +59,7 @@ fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity
     response.add_header(header("Referrer-Policy", "no-referrer"));
     response.add_header(header(
         "Cache-Control",
-        if is_index {
+        if is_entry {
             "no-cache"
         } else {
             "public, max-age=31536000, immutable"

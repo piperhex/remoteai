@@ -27,9 +27,11 @@ fn request(command: &str, body: Value) -> InvokeRequest {
 fn main_view(manager: Manager) -> (tauri::App<MockRuntime>, WebviewWindow<MockRuntime>) {
     let app = mock_builder()
         .manage(manager)
+        .manage(workspaces::Registry::default())
         .invoke_handler(tauri::generate_handler![
             android_display,
-            android_display_read
+            android_display_read,
+            workspaces::android_workspace
         ])
         .build(mock_context(noop_assets()))
         .unwrap();
@@ -40,7 +42,7 @@ fn main_view(manager: Manager) -> (tauri::App<MockRuntime>, WebviewWindow<MockRu
 }
 
 #[test]
-fn only_main_webview_can_dispatch_session_or_media_commands() {
+fn unregistered_webview_cannot_dispatch_android_commands_or_read_media() {
     let (_app, main) = main_view(Manager::default());
     let child = main
         .as_ref()
@@ -68,6 +70,40 @@ fn only_main_webview_can_dispatch_session_or_media_commands() {
         let child_error = get_ipc_response(&child, request(command, args)).unwrap_err();
         assert_eq!(child_error, json!("client.androidDisplay.unavailable"));
     }
+    let inspect = || {
+        request(
+            "android_workspace",
+            json!({"request":{
+                "scope":"local","actor":"main","action":{"kind":"inspect"}
+            }}),
+        )
+    };
+    let result = get_ipc_response(&main, inspect())
+        .unwrap()
+        .deserialize::<Value>()
+        .unwrap();
+    assert_eq!(result["windows"][0]["id"], json!("main"));
+    assert_eq!(
+        get_ipc_response(&child, inspect()).unwrap_err(),
+        json!("client.androidDisplay.unavailable")
+    );
+}
+
+#[test]
+fn missing_native_input_lease_is_rejected_before_session_dispatch() {
+    let (_app, main) = main_view(Manager::default());
+    let id = "20913509-e96c-4c6f-8313-f6d916678a81";
+    let input = request(
+        "android_display",
+        json!({"request":{
+            "action":"input","id":id,"binding":id,"sequence":1,
+            "events":[{"kind":"key","code":4,"down":true,"meta":0}]
+        }}),
+    );
+    assert_eq!(
+        get_ipc_response(&main, input).unwrap_err(),
+        json!("client.androidDisplay.replaced")
+    );
 }
 
 #[test]
@@ -137,10 +173,13 @@ fn windows_dashboard() {
     tauri::Builder::default()
         .any_thread()
         .manage(Manager::default())
+        .manage(workspaces::Registry::default())
         .manage(Arc::new(gui_terminal::TerminalState::default()))
         .invoke_handler(tauri::generate_handler![
             android_display,
-            android_display_read
+            android_display_read,
+            workspaces::android_workspace,
+            crate::floating_bubble::show_dashboard_from_bubble
         ])
         .setup(|app| {
             assert_eq!(app.webview_windows().len(), 1);

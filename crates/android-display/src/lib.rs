@@ -8,6 +8,7 @@ mod server;
 mod session;
 mod stream;
 mod wire;
+pub mod workspace;
 
 pub use manager::Manager;
 pub use model::*;

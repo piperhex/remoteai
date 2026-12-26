@@ -26,6 +26,28 @@ export const layouts = [
   { suffix: 'dark-default', dark: true, large: false },
 ];
 
+// Keep a small failure trace without recording input, device IDs, pairing
+// codes, media, application catalogs or viewer credentials.
+function hostTrace() {
+  const history: string[] = [];
+  const started = performance.now();
+  const note = (action: string, result: string) => {
+    history.push(Math.round(performance.now() - started) + 'ms ' + action + ' ' + result);
+    if (history.length > 32) history.shift();
+  };
+  return {
+    begin: (action: string) => {
+      const tracked = ['open', 'resize', 'restart', 'close', 'attach', 'reset'].includes(action);
+      if (tracked) note(action, 'requested');
+      return (error?: string) => {
+        if (error) note(action, /^client\.androidDisplay\.\w+$/.test(error) ? error : 'failed');
+        else if (tracked) note(action, 'completed');
+      };
+    },
+    report: () => console.log('Recent Android host operations', history),
+  };
+}
+
 export function deviceBridge() {
   const suffix = process.platform === 'win32' ? '.exe' : '';
   const file = resolve('../../crates/android-display/target/debug/examples/test-host' + suffix);
@@ -34,18 +56,24 @@ export function deviceBridge() {
   child.stderr.pipe(process.stderr);
   let next = 0;
   const calls: DisplayRequest[] = [];
-  const pending = new Map<number, { resolve: (data: unknown) => void; reject: (error: Error) => void }>();
+  const trace = hostTrace();
+  const pending = new Map<number, {
+    resolve: (data: unknown) => void;
+    reject: (error: Error) => void;
+    complete: (error?: string) => void;
+  }>();
   lines.on('line', line => {
     const { id, data, error } = JSON.parse(line);
     const waiter = pending.get(id);
     pending.delete(id);
+    waiter?.complete(error);
     if (error) waiter?.reject(new Error(error));
     else waiter?.resolve(data);
   });
   const exited = once(child, 'close');
   const request = (request: DisplayRequest) => new Promise<unknown>((resolve, reject) => {
     calls.push(request);
-    pending.set(++next, { resolve, reject });
+    pending.set(++next, { resolve, reject, complete: trace.begin(request.action) });
     child.stdin.write(JSON.stringify({ id: next, request }) + '\n');
   });
   // Simulate a single lost display in the dashboard without disconnecting the user's ADB transport.
@@ -58,7 +86,8 @@ export function deviceBridge() {
     }
     return data;
   };
-  return { calls, request: present, state: () => request({ action: 'state' }) as Promise<HostState>,
+  return { calls, request: present, report: trace.report,
+    state: () => request({ action: 'state' }) as Promise<HostState>,
     reportInterruption: (id?: string) => { interrupted = id; },
     close: async () => { child.stdin.end(); expect((await exited)[0]).toBe(0); } };
 }
@@ -67,9 +96,6 @@ export type Bridge = ReturnType<typeof deviceBridge>;
 type DashboardBridge = Pick<Bridge, 'request'>;
 
 export async function relay(context: BrowserContext) {
-  await context.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
-    contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
-  }));
   await context.route('**/src/nativeRtc/connection.ts*', route => route.fulfill({
     contentType: 'application/javascript',
     body: 'export const createNativeRtcConnection = configuration => new RTCPeerConnection(configuration);',
@@ -97,6 +123,10 @@ export async function relay(context: BrowserContext) {
 
 async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string) {
   const host = await page.context().newPage();
+  // Only the relay host uses this stub. Detached windows load the real desktop entry.
+  await host.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
+    contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
+  }));
   await host.exposeFunction('androidHost', bridge.request);
   await host.addInitScript(() => {
     window.demoHostRequest = async (message, _owner, dispatch) => {
@@ -146,6 +176,8 @@ async function desktopDashboard(page: Page, endpoint: string, { dark, large }: L
 export async function dashboard(page: Page, bridge: DashboardBridge, endpoint: string,
   options: Layout & { mode: Mode }) {
   const { mode, dark, large } = options;
+  // Cold Vite transforms can outlast the much shorter interaction and frame assertions.
+  page.setDefaultNavigationTimeout(60_000);
   page.on('pageerror', error => console.warn(error.message));
   await page.setViewportSize(large ? { width: 960, height: 760 } : { width: 1360, height: 850 });
   await preferences(page, large ? 18 : 14, dark);

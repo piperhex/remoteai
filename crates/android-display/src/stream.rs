@@ -109,6 +109,14 @@ impl Stream {
         self.ready.notify_all();
     }
 
+    pub(crate) fn bound(&self, binding: Uuid) -> bool {
+        let state = self.state.lock();
+        !state.ended
+            && state.viewer.as_ref().is_some_and(|viewer| {
+                viewer.binding == binding && viewer.last_read.elapsed() <= LEASE
+            })
+    }
+
     pub(crate) fn expired(&self) -> Option<Uuid> {
         self.state
             .lock()

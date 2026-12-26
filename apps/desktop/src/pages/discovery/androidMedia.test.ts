@@ -15,6 +15,10 @@ function pending<T>() {
   return { promise, resolve };
 }
 
+const keyFrame = new Uint8Array([
+  0, 1, 0, 0, 0, 8, 2, 208, 5, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 1, 103, 100, 0, 40,
+]);
+
 function viewer(client: AndroidClient, id: string) {
   const canvas = document.createElement('canvas');
   const context = { drawImage: vi.fn() };
@@ -73,11 +77,10 @@ it('re-arms key-frame recovery after a queue reset and ignores output from an ob
     close() {}
   });
   vi.stubGlobal('EncodedVideoChunk', class {});
-  const key = new Uint8Array([0, 1, 0, 0, 0, 8, 2, 208, 5, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 1, 103, 100, 0, 40]);
   const last = pending<Uint8Array>();
   const call = vi.fn(async () => ({ binding: 'current' }));
   const client = androidClient(call as AndroidClient['call'], async ({ sequence }) => {
-    if (sequence === 1) return key;
+    if (sequence === 1) return keyFrame;
     if (sequence === 2) return new Uint8Array([1]);
     return last.promise;
   });
@@ -91,8 +94,154 @@ it('re-arms key-frame recovery after a queue reset and ignores output from an ob
   await vi.advanceTimersByTimeAsync(1900);
   expect(call).toHaveBeenCalledWith({ action: 'reset', id: 'A', binding: 'current' });
   view.stop();
-  last.resolve(key);
+  last.resolve(keyFrame);
   await session;
   expect(host.error).not.toHaveBeenCalled();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+function observeDecoders() {
+  const counts = { open: 0, frames: 0, released: 0, late: () => {} };
+  vi.stubGlobal('EncodedVideoChunk', class {});
+  vi.stubGlobal('VideoDecoder', class {
+    constructor({ output }: VideoDecoderInit) {
+      counts.open++;
+      counts.late = () => {
+        counts.frames++;
+        output({ displayWidth: 720, displayHeight: 1280, close: () => { counts.released++; } } as VideoFrame);
+      };
+    }
+    configure() {}
+    decode() { counts.late(); }
+    close() { counts.open--; }
+  });
+  return counts;
+}
+
+it('releases frames, decoders, readers and timers across repeated handoffs of a static display', async () => {
+  vi.useFakeTimers();
+  const counts = observeDecoders();
+  const reads = new Map<string, ReturnType<typeof pending<Uint8Array>>>();
+  let serial = 0;
+  const call = async (req: DisplayRequest) => {
+    if (req.action === 'attach') {
+      const binding = 'lease-' + ++serial;
+      reads.set(binding, pending<Uint8Array>());
+      return { binding };
+    }
+    if (req.action !== 'detach') throw new Error(req.action);
+    reads.get(req.binding)!.resolve(keyFrame);
+    reads.delete(req.binding);
+  };
+  const client = androidClient(call as AndroidClient['call'], async ({ sequence, binding }) =>
+    sequence === 1 ? keyFrame : reads.get(binding)!.promise);
+  let previous: VideoView | undefined;
+  for (let i = 0; i < 64; i++) {
+    const { view, host, context } = viewer(client, 'static');
+    const running = view.start();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(host.ready).toHaveBeenCalledOnce();
+    expect(counts.open).toBe(previous ? 2 : 1);
+    previous?.stop();
+    view.suspend();
+    // The decoder can still complete work that was submitted before the freeze.
+    counts.late();
+    await running;
+    expect(context.drawImage).toHaveBeenCalledOnce();
+    expect(host.error).not.toHaveBeenCalled();
+    expect(reads.size).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    previous = view;
+  }
+  previous?.stop();
+  expect(counts.open).toBe(0);
+  expect(counts.frames).toBe(128);
+  expect(counts.released).toBe(counts.frames);
+});
+
+/** One host read can contain a key and many dependent frames after a slow window launch. */
+function burstPlayer() {
+  vi.useFakeTimers();
+  const key = keyFrame.slice(1);
+  const delta = key.slice();
+  delta[0] = 2;
+  const burst = new Uint8Array(1 + key.length * 20);
+  for (let i = 0; i < 20; i++) burst.set(i ? delta : key, 1 + i * key.length);
+  const received: EncodedVideoChunkType[] = [];
+  const closed = vi.fn();
+  const released = vi.fn();
+  let drain = () => {};
+  vi.stubGlobal('EncodedVideoChunk', class {
+    readonly type: EncodedVideoChunkType;
+    constructor(chunk: EncodedVideoChunkInit) { this.type = chunk.type; }
+  });
+  vi.stubGlobal('VideoDecoder', class {
+    decodeQueueSize = 0;
+    ondequeue?: () => void;
+    constructor({ output }: VideoDecoderInit) {
+      drain = () => {
+        while (this.decodeQueueSize > 0) {
+          this.decodeQueueSize--;
+          output({ displayWidth: 720, displayHeight: 1280, close: released } as unknown as VideoFrame);
+        }
+        this.ondequeue?.();
+      };
+    }
+    configure() {}
+    decode(chunk: EncodedVideoChunk) { received.push(chunk.type); this.decodeQueueSize++; }
+    close() { closed(); }
+  });
+  const last = pending<Uint8Array>();
+  const call = vi.fn(async () => ({ binding: 'burst' }));
+  const read = vi.fn<AndroidClient['read']>(async reader => reader.sequence === 1 ? burst : last.promise);
+  const { view, host } = viewer(androidClient(call as AndroidClient['call'], read), 'A');
+  const running = view.start();
+  const finish = async () => { view.stop(); last.resolve(burst); await running; };
+  return { view, host, call, read, received, released, closed, drain: () => drain(), finish };
+}
+
+it('decodes a burst in order without throwing away the first frame or accumulating more reads', async () => {
+  const player = burstPlayer();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(player.read).toHaveBeenCalledOnce();
+  expect(player.received.length).toBeLessThan(20);
+  expect(player.closed).not.toHaveBeenCalled();
+  for (let i = 0; i < 20; i++) {
+    player.drain();
+    await vi.advanceTimersByTimeAsync(1);
+  }
+  expect(player.host.ready).toHaveBeenCalledOnce();
+  expect(player.received).toEqual(['key', ...Array(19).fill('delta')]);
+  expect(player.released).toHaveBeenCalledTimes(20);
+  expect(player.read).toHaveBeenCalledTimes(2);
+  expect(player.call).toHaveBeenCalledOnce();
+  await player.finish();
+  expect(player.closed).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('cancels a pending decoder wait on migration and never submits the rest of the batch', async () => {
+  const player = burstPlayer();
+  await vi.advanceTimersByTimeAsync(1);
+  const accepted = player.received.length;
+  player.view.suspend();
+  expect(vi.getTimerCount()).toBe(0);
+  player.drain();
+  await player.finish();
+  expect(player.read).toHaveBeenCalledOnce();
+  expect(player.received).toHaveLength(accepted);
+  expect(player.host.ready).not.toHaveBeenCalled();
+  expect(player.host.error).not.toHaveBeenCalled();
+});
+
+it('still recovers from a decoder which never frees a slot', async () => {
+  const player = burstPlayer();
+  await vi.advanceTimersByTimeAsync(1);
+  expect(player.closed).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(player.closed).toHaveBeenCalledOnce();
+  expect(player.call).toHaveBeenCalledWith({ action: 'reset', id: 'A', binding: 'burst' });
+  expect(player.host.ready).not.toHaveBeenCalled();
+  await player.finish();
   expect(vi.getTimerCount()).toBe(0);
 });

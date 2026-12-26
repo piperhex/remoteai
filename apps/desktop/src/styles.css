@@ -1197,6 +1197,8 @@ main.providers-main .provider-page.provider-table-page { width: 100%; margin: 0;
 @keyframes fade { from { opacity: 0; } }
 @keyframes rise { from { opacity: 0; transform: translate(-50%, -8px); } }
 
+html.android-window-page body { min-width: 0; }
+
 html.token-usage-page,
 html.token-usage-page body,
 html.token-usage-page #root {

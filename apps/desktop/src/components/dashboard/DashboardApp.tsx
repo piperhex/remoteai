@@ -1600,7 +1600,8 @@ export function DashboardApp() {
           </RetainedView>
           {page === "portMappings" && <PortMappingsPage key={JSON.stringify(computers.identity)} computers={computers} />}
           {page === "android-display" && <Suspense fallback={null}>
-            <DesktopAndroid computers={computers} host={toolHost} onBack={() => setPage("discovery")} />
+            <DesktopAndroid computers={computers} host={toolHost} onBack={() => setPage("discovery")}
+              onActivate={() => setPage("android-display")} />
           </Suspense>}
           {page === "ports" && <DesktopPorts computers={computers} host={toolHost}
             onBack={() => setPage("discovery")} />}
