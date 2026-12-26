@@ -123,7 +123,7 @@ impl Connection {
         if recovery.recovering() {
             self.authorize(call)?;
             if !enabled {
-                relay::interrupted(socket, &call.url)?;
+                relay::interrupted(socket, &call.url, recovery.last_disconnect())?;
                 return Ok(relay::Delivery::Reported);
             }
             if body.len() > MAX_MESSAGE {
@@ -230,7 +230,7 @@ fn generate<R: Runtime>(
             }
             relay::Delivery::Retry(retry) => {
                 let Some(delay) = recovery.prepare(&mut turn, retry) else {
-                    return relay::interrupted(socket, &call.url);
+                    return relay::interrupted(socket, &call.url, recovery.last_disconnect());
                 };
                 // All session guards and history leases ended with dispatch.
                 if let Err(error) = socket.wait(delay) {

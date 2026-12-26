@@ -1,5 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { testText } from '../../../scripts/i18n-fixture.mjs';
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+
+test.use({ launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }) });
 
 const CONTINUE_MESSAGE = '请继续完成刚才中断的任务。';
 
@@ -45,37 +48,63 @@ for (const remote of [false, true]) {
   }
 }
 
-for (const remote of [false, true]) {
+const interruptionCases = [
+  { width: 990 }, { width: 870 }, { width: 720 }, { width: 990, legacy: true },
+];
+
+for (const remote of [false, true]) for (const { width, legacy } of interruptionCases) {
+  const dark = width !== 990;
   const mode = remote ? 'remote' : 'local';
-  test(`WebSocket interruption on ${mode} desktop never triggers an automatic retry`, async ({ page }) => {
+  const style = dark ? 'dark' : 'light';
+  const font = dark ? 20 : 14;
+  const scenario = legacy ? 'legacy interruption' : 'service restart';
+  test(`WebSocket ${scenario} on ${mode} desktop in ${style} at ${width}px does not replay`, async ({ page }) => {
     const notice = testText('client.proxyWebSocket.interrupted');
-    await page.setViewportSize({ width: 990, height: 720 });
-    const query = remote ? 'remote&desktop&interrupted' : 'interrupted';
+    const reason = testText(legacy ? 'client.proxyWebSocket.unknownReason' : 'client.proxyWebSocket.serviceRestart');
+    // The desktop window is at least 1200px wide. Its conversation pane can be narrower.
+    await page.setViewportSize({ width: dark ? 1200 : 1370, height: 720 });
+    await page.addInitScript(size => localStorage.setItem('codex-switch:global-font-size', String(size)), font);
+    const query = new URLSearchParams({ interrupted: '', panelWidth: String(width) });
+    if (remote) { query.set('remote', ''); query.set('desktop', ''); }
+    if (dark) query.set('dark', '');
+    if (legacy) query.set('legacy', '');
     await page.goto(`/e2e/turn-retry-harness.html?${query}`);
-    await expect(page.getByText(notice, { exact: true }).first()).toBeVisible();
+    await expect(page.locator('main')).toHaveCSS('width', `${width}px`);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const alert = page.getByText(notice, { exact: true }).first();
+    await expect(alert).toBeVisible();
+    expect(await alert.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+    await expect(page.getByText(reason, { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('发送次数')).toHaveText('0');
     await expect(page.locator('body')).not.toContainText('client.proxyWebSocket.interrupted');
     const capture = (state: string) => page.screenshot({
-      path: `../../.codex-tmp/proxy-websockets/desktop-${mode}-${state}.png`,
+      path: `../../.codex-tmp/proxy-websockets/desktop-${mode}-${style}-${font}-${width}-${state}.png`,
       animations: 'disabled', caret: 'initial',
     });
-    await capture('interrupted');
+    const draft = page.getByLabel('消息草稿');
+    await draft.fill('检查连接');
+    await draft.press('ArrowLeft');
+    await expect(draft).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+    if (!legacy) await capture('interrupted');
     const details = remote ? page.getByRole('button', { name: '查看报错详情' })
       : page.locator('summary[aria-label="查看报错详情"]');
+    await expect(details).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
     await details.click();
     const panel = page.locator(remote ? '.chat-detail-stack' : '[data-request-error] details pre');
     await expect(panel).toBeVisible();
-    await expect(panel).toContainText(notice);
+    await expect(panel).toContainText(reason);
+    await expect(panel).not.toContainText(notice);
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
     await expect(panel).toBeInViewport();
     if (remote) {
       await expect(page.getByRole('dialog')).toHaveCSS('transform', 'none');
       await expect(panel.getByRole('button', { name: testText('client.chat.copyErrorDetails') })).toBeVisible();
     } else {
       const content = page.locator('[data-request-error] details pre').locator('..');
-      await expect(content).toHaveText(notice);
+      await expect(content).toHaveText(reason);
     }
     await expect(page.locator('body')).not.toContainText('client.proxyWebSocket.interrupted');
-    await capture('details');
+    await capture(legacy ? 'legacy' : 'details');
     await expect(page.getByLabel('发送次数')).toHaveText('0');
   });
 }

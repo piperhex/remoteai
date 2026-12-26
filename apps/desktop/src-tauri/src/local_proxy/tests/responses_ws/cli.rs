@@ -92,7 +92,7 @@ fn installed_cli_reuses_the_official_account_route_across_turn_metadata_changes(
     steering::host(&gui, &upstream, "test-token-cli@example.test", app);
     steering::exercise(&gui, &upstream, "test-token-cli@example.test");
     run(&gui, "recover-tool", &upstream, |server| {
-        resume_tool(server, "test-token-cli@example.test")
+        resume_tool(server, "test-token-cli@example.test", false)
     });
 
     let local = routing::mock_official(&fixture, &upstream, RequestOrigin::External);
@@ -281,7 +281,7 @@ fn partial_text(server: &Server) {
 }
 
 fn recover_tool(server: &Server) {
-    resume_tool(server, "sk-upstream");
+    resume_tool(server, "sk-upstream", true);
 }
 
 fn uncertain_tool(server: &Server) {
@@ -291,15 +291,28 @@ fn uncertain_tool(server: &Server) {
         send(&mut socket, event);
     }
     // No response.completed or matching result has been received by the proxy.
+    socket
+        .close(Some(tungstenite::protocol::CloseFrame {
+            code: 1012.into(),
+            reason: "private-close-text".into(),
+        }))
+        .unwrap();
 }
 
-fn resume_tool(server: &Server, token: &str) {
+fn resume_tool(server: &Server, token: &str, open_message: bool) {
     let mut socket = accept(server, token);
     assert_full(&read(&mut socket));
     reply(&mut socket, 1);
     let tool = delta(&mut socket, "resp_1");
     assert_eq!(tool["input"][0]["type"], "function_call_output");
     send(&mut socket, events(2, false)[0].clone());
+    if open_message {
+        send(
+            &mut socket,
+            json!({"type":"response.output_item.added","output_index":0,
+            "item":{"type":"message","id":"msg_empty","role":"assistant","content":[]}}),
+        );
+    }
     drop(socket);
     let mut next = accept(server, token);
     let restored = read(&mut next);
