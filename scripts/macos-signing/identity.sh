@@ -13,8 +13,10 @@ identity() {
   printf '%s' "$key" | /usr/bin/base64 -D
 }
 
-actual=$(identity | /usr/bin/openssl x509 -outform der | shasum -a 256 | cut -d' ' -f1)
-if [[ "$actual" != "$pin" ]]; then
+fingerprint() {
+  identity | /usr/bin/openssl x509 -outform der | shasum -a "$1" | cut -d' ' -f1
+}
+if [[ "$(fingerprint 256)" != "$pin" || "$(fingerprint 1)" != "${REMOTEAI_MACOS_CERT_SHA1:?Missing host pin}" ]]; then
   echo "Unexpected macOS signing certificate" >&2
   exit 1
 fi

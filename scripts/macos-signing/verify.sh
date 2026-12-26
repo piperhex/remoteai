@@ -1,5 +1,5 @@
 #!/bin/bash
-# This check also runs after removing the build machine's signing trust.
+# Check each slice independently using Apple's native verifier, including after packaging.
 set -euo pipefail
 app=${1:?Missing application}
 pin=${MACOS_SIGNING_SHA256:?Missing expected certificate fingerprint}
@@ -23,7 +23,7 @@ verify_signed() {
       local hash
       hash=$(shasum "$directory/leaf0" | cut -d' ' -f1)
       [[ "$requirement" == *"identifier \"$id\""* && "$requirement" != *cdhash* ]]
-      printf '%s\n' "$requirement" | grep -iF "H\"$hash\""
+      printf '%s\n' "$requirement" | grep -qiF "H\"$hash\""
       codesign --verify --strict --arch "$arch" -R "=identifier \"$id\" and certificate leaf = H\"$hash\"" "$path"
     fi
   done

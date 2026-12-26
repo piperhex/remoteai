@@ -46,6 +46,16 @@ jobs:
       release_id: ${{ steps.release.outputs.result }}
       release_draft: ${{ steps.release.outputs.release_draft }}
     steps:
+      - name: Require the release tag for macOS signing
+        if: ${{ !inputs.linux_only }}
+        shell: bash
+        env:
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if [[ "$GITHUB_REF" != "refs/tags/$TAG" || ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?$ ]]; then
+            echo 'Select the existing release tag as both the workflow ref and the tag input.' >&2
+            exit 1
+          fi
       - name: Create or find release
         id: release
         uses: actions/github-script@v9
@@ -53,6 +63,7 @@ jobs:
           TAG_NAME: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           RELEASE_NAME: "Remote AI ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}"
           PRERELEASE: ${{ contains(github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name, '-') }}
+          REQUIRE_DRAFT: ${{ !inputs.linux_only }}
         with:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           result-encoding: string
@@ -70,6 +81,9 @@ jobs:
             const existingRelease = releases.find((release) => release.tag_name === tag);
             if (existingRelease) {
               const release = existingRelease;
+              if (process.env.REQUIRE_DRAFT === "true" && !release.draft) {
+                throw new Error("Refusing to replace a published macOS release. Use a new release tag.");
+              }
               const update = {};
               if (release.name !== process.env.RELEASE_NAME) {
                 update.name = process.env.RELEASE_NAME;
@@ -195,7 +209,34 @@ jobs:
         if: runner.os == 'macOS'
         run: node --test scripts/verify-tauri-assets.test.mjs
 
+      - name: Build the macOS application without release credentials
+        if: runner.os == 'macOS'
+        shell: bash
+        working-directory: apps/desktop
+        run: |
+          set -euo pipefail
+          pin=$(node -p "require('../../scripts/macos-signing/certificate.json').sha1")
+          [[ "$pin" =~ ^[a-f0-9]{40}$ ]]
+          export REMOTEAI_MACOS_CERT_SHA1="$pin"
+          node ../../node_modules/@tauri-apps/cli/tauri.js build --ci ${{ matrix.args }} \
+            --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          apps=(src-tauri/target/*-apple-darwin/release/bundle/macos/*.app)
+          test "${#apps[@]}" -eq 1
+          codesign --verify --strict --all-architectures "${apps[0]}"
+          COPYFILE_DISABLE=1 tar -cf "$RUNNER_TEMP/${{ matrix.name }}.tar" -C "$(dirname "${apps[0]}")" "Remote AI.app"
+
+      - name: Preserve macOS file modes for isolated signing
+        if: runner.os == 'macOS'
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-${{ matrix.name }}
+          path: ${{ runner.temp }}/${{ matrix.name }}.tar
+          overwrite: true
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Build and upload release assets
+        if: runner.os != 'macOS'
         uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -210,16 +251,6 @@ jobs:
           # complete updater manifest after every platform has finished.
           uploadUpdaterJson: false
           updaterJsonPreferNsis: true
-
-      - name: Verify packaged macOS signatures
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          set -euo pipefail
-          apps=(apps/desktop/src-tauri/target/*-apple-darwin/release/bundle/macos/*.app)
-          test "${#apps[@]}" -eq 1
-          codesign --verify --strict --all-architectures "${apps[0]}/Contents/MacOS/remoteai-home-migrator"
-          codesign --verify --strict --all-architectures "${apps[0]}"
 
       - name: Checkout current Windows package verifier
         if: matrix.name == 'windows-x86_64'
@@ -259,6 +290,62 @@ jobs:
           for appimage in apps/desktop/src-tauri/target/release/bundle/appimage/*.AppImage; do
             python3 scripts/verify-linux-appimage.py "$appimage"
           done
+
+  sign-macos:
+    if: ${{ !inputs.linux_only }}
+    name: Sign and verify both macOS packages
+    needs: [create-release, release]
+    runs-on: macos-15
+    environment: macos-release-signing
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/macos-signing
+            apps/desktop/src-tauri/Entitlements.plist
+            package-lock.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: unsigned-macos-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/incoming
+      - name: Verify release inputs and signing tools
+        run: |
+          bash scripts/macos-signing/prepare.sh
+          node scripts/macos-signing/prepare-updater.mjs
+          python3 scripts/macos-signing/stage.py
+      - name: Sign only the two prepared applications
+        env:
+          MACOS_SIGNING_PEM: ${{ secrets.REMOTEAI_MACOS_SIGNING_PEM }}
+        run: bash scripts/macos-signing/sign-release.sh
+      - name: Verify the application inside each DMG and updater archive
+        run: |
+          for arch in aarch64 x64; do
+            bash scripts/macos-signing/package.sh "$RUNNER_TEMP/$arch/Remote AI.app" \
+              "$RUNNER_TEMP/packages/Remote.AI_${GITHUB_REF_NAME#v}_macos-$arch"
+          done
+      - name: Sign updater archives with the existing Tauri key
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          for archive in "$RUNNER_TEMP"/packages/*.app.tar.gz; do
+            node "$RUNNER_TEMP/updater-cli/node_modules/@tauri-apps/cli/tauri.js" signer sign "$archive"
+            test -s "$archive.sig"
+          done
+      - name: Upload verified macOS packages to the release draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ needs.create-release.outputs.release_id }}
+        run: |
+          actual=$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" --jq 'select(.draft) | .tag_name')
+          test "$actual" = "$GITHUB_REF_NAME"
+          gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP"/packages/*
 
   validate:
     name: Validate release commit
@@ -306,6 +393,7 @@ jobs:
     needs:
       - create-release
       - release
+      - sign-macos
       - native-release-assets
       - dream-skin-resources
     runs-on: ubuntu-latest

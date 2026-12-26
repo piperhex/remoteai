@@ -12,6 +12,9 @@
 
 extern char **environ;
 
+// Simulate the public pin embedded in the release host by Cargo.
+__attribute__((used)) static const char recorder_pin[] = RECORDER_PIN;
+
 int main(int argc, char **argv) {
     assert(argc == 3);
     alarm(15);

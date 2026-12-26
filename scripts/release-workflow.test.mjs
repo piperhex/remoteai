@@ -30,7 +30,7 @@ function fixture(releases = []) {
   const core = { info() {}, setOutput(name, value) { outputs[name] = value; } };
   const process = { env: { TAG_NAME: TAG, RELEASE_NAME: NAME, PRERELEASE: "false" } };
   return {
-    calls, outputs, github,
+    calls, outputs, github, env: process.env,
     run: () => createRelease(github, { repo: { owner: "owner", repo: "repo" } }, core, process),
   };
 }
@@ -47,6 +47,13 @@ test("preserves published release state when rebuilding its artifacts", async ()
   const run = fixture([{ id: 8, tag_name: TAG, name: NAME, body: "Reviewed notes", draft: false }]);
   assert.equal(await run.run(), "8");
   assert.equal(run.outputs.release_draft, "false");
+  assert.deepEqual(run.calls, []);
+});
+
+test("a macOS rebuild refuses an already published version before changing any assets", async () => {
+  const run = fixture([{ id: 8, tag_name: TAG, draft: false }]);
+  run.env.REQUIRE_DRAFT = "true";
+  await assert.rejects(run.run(), /published macOS release/);
   assert.deepEqual(run.calls, []);
 });
 
@@ -83,4 +90,46 @@ test("full releases wait for verified Native packages without rebuilding Native"
   assert.doesNotMatch(mirror, /npm ci|apps\/native|submodules:|build:apk/);
   const publish = workflow.slice(workflow.indexOf('\n  publish-release:'));
   assert.match(publish, /needs:[\s\S]*?- native-release-assets/);
+});
+
+test("macOS credentials stay in the release environment and out of ordinary builds and tests", () => {
+  const checks = readFileSync(new URL("../.github/workflows/macos-signing.yml", import.meta.url), "utf8");
+  const secret = "secrets.REMOTEAI_MACOS_SIGNING_PEM";
+  const signing = workflow.split("\n  sign-macos:")[1].split("\n  validate:")[0];
+  assert.equal(workflow.split(secret).length, 2);
+  assert.match(signing, /environment: macos-release-signing/);
+  assert.match(signing, /needs: \[create-release, release\]/);
+  assert.match(signing, /if: \$\{\{ !inputs.linux_only \}\}/);
+  assert.match(workflow, /"\$GITHUB_REF" != "refs\/tags\/\$TAG"/);
+  assert.match(workflow, /REQUIRE_DRAFT: \$\{\{ !inputs.linux_only \}\}/);
+  const step = signing.split("\n      - ").find(part => part.includes(secret));
+  assert.match(step, /run: bash scripts\/macos-signing\/sign-release.sh\s*$/);
+  assert.doesNotMatch(step, /uses:|TAURI_SIGNING_PRIVATE_KEY|GH_TOKEN/);
+  assert.doesNotMatch(checks, /secrets\.|environment:|gh release/);
+  assert.match(checks, /test-identity\.sh/);
+  const pins = JSON.parse(readFileSync(new URL("macos-signing/certificate.json", import.meta.url), "utf8"));
+  assert.deepEqual(Object.keys(pins).sort(), ["expires", "sha1", "sha256"]);
+  assert.match(pins.sha1, /^[a-f0-9]{40}$/);
+  assert.match(pins.sha256, /^[a-f0-9]{64}$/);
+});
+
+test("only signed macOS packages reach updater generation and release publication", () => {
+  const build = workflow.split("\n  release:")[1].split("\n  sign-macos:")[0];
+  const signing = workflow.split("\n  sign-macos:")[1].split("\n  validate:")[0];
+  assert.match(build, /export REMOTEAI_MACOS_CERT_SHA1="\$pin"/);
+  assert.match(build, /--bundles app --config '.*"createUpdaterArtifacts":false/);
+  assert.match(build, /name: unsigned-\$\{\{ matrix.name \}\}/);
+  assert.match(build, /if: runner\.os != 'macOS'\s+uses: tauri-apps\/tauri-action@/);
+  assert.match(signing, /pattern: unsigned-macos-\*/);
+  assert.match(signing, /for arch in aarch64 x64/);
+  assert.match(signing, /Remote\.AI_\$\{GITHUB_REF_NAME#v\}_macos-\$arch/);
+  const order = ["stage.py", "sign-release.sh", "package.sh", "signer sign", "test -s \"$archive.sig\"",
+    "select(.draft) | .tag_name", "gh release upload"];
+  let last = -1;
+  for (const step of order) {
+    const current = signing.indexOf(step);
+    assert.ok(current > last, step);
+    last = current;
+  }
+  assert.match(workflow.split("\n  publish-release:")[1], /needs:[\s\S]*?- sign-macos/);
 });
