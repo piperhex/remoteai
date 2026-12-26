@@ -91,6 +91,9 @@ test('mobile text stays legible and Ctrl+S commits a live edit before serializin
 
 test('opens a new offline deck and changes language and theme without replacing it', async t => {
   const { page, frame, errors } = await openFrame(t, { source: editor, file: null });
+  const styles = await frame.locator('head > style').allTextContents();
+  const hostStyle = styles.find(css => css.includes('--presentation-background'));
+  assert.ok(hostStyle && !hostStyle.includes('\r'), 'Embedded styles should use LF on every platform');
   await page.evaluate(() => window.send({
     type: 'settings', settings: { language: 'ja', dark: true, accent: '#65d4b9', muted: '#aeb9bb', fontScale: 1.3 },
   }));

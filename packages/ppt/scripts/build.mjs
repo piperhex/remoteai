@@ -35,7 +35,8 @@ function presentationAssets() {
       });
       builder.onLoad({ filter: /editor\.less$/ }, async ({ path }) => {
         const style = await less.render(await readFile(path, 'utf8'), { filename: path, javascriptEnabled: false });
-        return { loader: 'text', contents: style.css };
+        // Less preserves the checkout's line endings in inline imports. Normalize before JS string escaping.
+        return { loader: 'text', contents: style.css.replaceAll('\r\n', '\n') };
       });
     },
   };
