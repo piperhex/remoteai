@@ -2,7 +2,7 @@
 use super::*;
 use gui_runtime::PendingSteer;
 
-fn request(thread: &str, kind: &str) -> Value {
+pub(super) fn request(thread: &str, kind: &str) -> Value {
     let mut request = create(None, question());
     request["client_metadata"] = json!({
         "x-codex-turn-metadata":json!({

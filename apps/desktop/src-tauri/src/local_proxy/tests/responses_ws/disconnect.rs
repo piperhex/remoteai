@@ -236,7 +236,7 @@ fn abort_upgrade(server: &Server) {
 }
 
 #[test]
-#[ignore = "exercises all five backoffs, totaling 31 seconds before handshake and response waits"]
+#[ignore = "exercises all five backoffs, totaling 26 seconds before handshake and response waits"]
 fn retry_limit_is_shared_by_stream_disconnects_and_unsent_handshakes() {
     if run_gui_runtime_test_in_subprocess() {
         return;
@@ -244,17 +244,24 @@ fn retry_limit_is_shared_by_stream_disconnects_and_unsent_handshakes() {
     let server = Server::http("127.0.0.1:0").unwrap();
     let fixture = GuiRuntimeFixture::new(&server);
     configure(&fixture);
+    let budget = gui_runtime::RetryBudget::default();
+    fixture
+        .app
+        .state::<crate::codex_gui::GuiState>()
+        .proxy
+        .retry_budgets
+        .bind("fixture-thread", "turn-1", &budget);
     let mut client = connect(&fixture.base_url, GUI_TOKEN).unwrap();
     client
         .get_mut()
         .set_read_timeout(Some(Duration::from_secs(25)))
         .unwrap();
-    send(&mut client, create(None, question()));
+    send(&mut client, host_steer::request("fixture-thread", "turn"));
     let mut socket = accept(&server, "sk-upstream");
     read(&mut socket);
     interrupt_text(&mut socket, &mut client);
     assert_eq!(read(&mut client)["item"]["status"], "incomplete");
-    for seconds in [1, 2, 4, 8, 16] {
+    for seconds in [1, 3, 5, 7, 10] {
         let start = Instant::now();
         confirm(&mut client);
         assert!(start.elapsed() + Duration::from_millis(250) >= Duration::from_secs(seconds));
@@ -263,6 +270,7 @@ fn retry_limit_is_shared_by_stream_disconnects_and_unsent_handshakes() {
     let failure = read(&mut client);
     assert_eq!(failure["error"]["code"], "upstream_disconnected");
     assert_eq!(failure["error"]["proxy_reason"], "connection_closed");
+    assert!(budget.reserve().is_none(), "no sixth attempt on the host");
     let logs = fs::read_to_string(diagnostic_log_path(fixture.app.handle()).unwrap()).unwrap();
     assert_eq!(logs.matches("responses_recovery_scheduled").count(), 5);
     assert!(server

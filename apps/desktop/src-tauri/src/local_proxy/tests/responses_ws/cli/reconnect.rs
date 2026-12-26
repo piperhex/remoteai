@@ -33,15 +33,7 @@ pub(super) fn restart(server: &Server, token: &str) {
     let mut first = accept(server, token);
     let initial = read(&mut first);
     assert_full(&initial);
-    let mut tool = events(1, true);
-    tool[1]["item"]["name"] = "fixture_check".into();
-    tool[1]["item"]["arguments"] = "{}".into();
-    for event in tool {
-        send(&mut first, event);
-    }
-    let result = delta(&mut first, "resp_1");
-    assert!(result["input"].to_string().contains("checked-once"));
-    unfinished_call(&mut first);
+    unfinished_call(&mut first, 178);
     first
         .close(Some(CloseFrame {
             code: 1012.into(),
@@ -106,7 +98,15 @@ fn fresh(server: &Server, token: &str, initial: &Value) -> Upstream {
     socket
 }
 
-fn unfinished_call(socket: &mut Upstream) {
+pub(super) fn unfinished_call(socket: &mut Upstream, deltas: usize) {
+    let mut tool = events(1, true);
+    tool[1]["item"]["name"] = "fixture_check".into();
+    tool[1]["item"]["arguments"] = "{}".into();
+    for event in tool {
+        send(socket, event);
+    }
+    let result = delta(socket, "resp_1");
+    assert!(result["input"].to_string().contains("checked-once"));
     for event in disconnect::text_events(2, &[]).into_iter().take(6) {
         send(socket, event);
     }
@@ -116,7 +116,11 @@ fn unfinished_call(socket: &mut Upstream) {
         "item":{"type":"custom_tool_call","id":"ct_2","call_id":"call_2",
             "name":"apply_patch","input":"","status":"in_progress"}}),
     );
-    for _ in 0..178 {
+    draft_deltas(socket, deltas);
+}
+
+pub(super) fn draft_deltas(socket: &mut Upstream, deltas: usize) {
+    for _ in 0..deltas {
         send(
             socket,
             json!({"type":"response.custom_tool_call_input.delta",

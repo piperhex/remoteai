@@ -10,6 +10,7 @@ impl Client {
     ) -> Result<Vec<OwnedRwLockWriteGuard<()>>> {
         let mut guards = Vec::new();
         for id in ids {
+            self.cancel_connection_retry(id).await;
             guards.push(self.idle_threads.deletion_guard(id).await?);
         }
         if self

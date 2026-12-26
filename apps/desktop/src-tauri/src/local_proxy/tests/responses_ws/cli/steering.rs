@@ -25,21 +25,77 @@ pub(super) fn host<R: Runtime>(
 ) {
     run(home, "host-steer", server, |server| {
         thread::scope(|scope| {
-            scope.spawn(|| {
-                let params = marker(home, "host-steer-pending", TIMEOUT);
-                let pending = [0, 1].map(|_| {
-                    gui_runtime::PendingSteer::capture(app, "turn/steer", &params)
-                        .expect("no matching non-Lite GUI generation")
-                });
-                fs::write(home.join("host-steer-bound"), []).unwrap();
-                let results = marker(home, "host-steer-accepted", Duration::from_secs(1));
-                for (index, request) in pending.into_iter().enumerate() {
-                    request.accepted(&results[index]);
-                }
-            });
+            scope.spawn(|| confirm_steer(home, "host-steer", app));
             active(server, home, token, "host-steer");
         });
     });
+}
+
+fn confirm_steer<R: Runtime>(home: &Path, scenario: &str, app: &tauri::AppHandle<R>) {
+    let params = marker(home, &format!("{scenario}-pending"), TIMEOUT);
+    let pending = [0, 1].map(|_| {
+        gui_runtime::PendingSteer::capture(app, "turn/steer", &params)
+            .expect("no matching non-Lite GUI generation")
+    });
+    fs::write(home.join(format!("{scenario}-bound")), []).unwrap();
+    let results = marker(
+        home,
+        &format!("{scenario}-accepted"),
+        Duration::from_secs(1),
+    );
+    for (index, request) in pending.into_iter().enumerate() {
+        request.accepted(&results[index]);
+    }
+}
+
+#[test]
+#[ignore = "requires CODEX_GUI_TEST_CLI (Codex 0.180.0) and Node.js"]
+fn installed_cli_continues_steering_after_a_discarded_tool_loses_its_terminal() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let upstream = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&upstream);
+    configure(&fixture);
+    let app = fixture.app.handle();
+    crate::error_logs::setup(app).unwrap();
+    let home = crate::codex_gui::prepare_test_home(app);
+    run(&home, "draft-steer", &upstream, |server| {
+        let mut first = accept(server, "sk-upstream");
+        let initial = read(&mut first);
+        assert_full(&initial);
+        reconnect::unfinished_call(&mut first, 16);
+        fs::write(home.join("draft-steer-draft"), []).unwrap();
+        confirm_steer(&home, "draft-steer", app);
+        assert_eq!(read(&mut first), steer::interrupt("resp_2"));
+        send(&mut first, steer::accepted("resp_2"));
+        reconnect::draft_deltas(&mut first, 16);
+        send(
+            &mut first,
+            json!({"type":"response.output_item.interrupted",
+            "output_index":1,"item_id":"ct_2"}),
+        );
+        send(&mut first, json!({"type":"response.metadata"}));
+        send(&mut first, json!({"type":"responsesapi.websocket_timing"}));
+        assert_eof(&mut first.get_mut().tcp);
+        let mut next = accept(server, "sk-upstream");
+        let rebuilt = read(&mut next);
+        assert_full(&rebuilt);
+        assert_eq!(rebuilt["instructions"], initial["instructions"]);
+        let items = rebuilt["input"].as_array().unwrap();
+        assert_additions(&items[items.len() - 2..]);
+        let input = rebuilt["input"].to_string();
+        assert_eq!(input.matches("checked-once").count(), 1);
+        assert!(!input.contains("draft-only") && !input.contains("call_2"));
+        reply(&mut next, 3);
+        assert!(delta(&mut next, "resp_3")["input"]
+            .to_string()
+            .contains("Plain text follow-up"));
+        reply(&mut next, 4);
+    });
+    let errors =
+        crate::error_logs::export_errors(crate::error_logs::ErrorLogSource::Proxy).unwrap();
+    assert!(errors.entries.is_empty(), "{:?}", errors.entries);
 }
 
 fn marker(home: &Path, name: &str, timeout: Duration) -> Value {

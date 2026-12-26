@@ -9,7 +9,7 @@ use std::sync::Weak;
 pub(in crate::local_proxy) struct Registry(Mutex<Vec<Arc<Generation>>>);
 
 #[derive(serde::Deserialize)]
-struct Metadata {
+pub(super) struct Metadata {
     request_kind: String,
     thread_id: String,
     turn_id: String,
@@ -18,6 +18,16 @@ struct Metadata {
 struct Generation {
     key: Metadata,
     control: client::Control,
+}
+
+impl Metadata {
+    pub(super) fn budget<R: Runtime>(&self, call: &ProxyCall<'_, R>) -> Option<RetryBudget> {
+        let state = call.app.try_state::<GuiState>()?;
+        state
+            .proxy
+            .retry_budgets
+            .get(&self.thread_id, &self.turn_id)
+    }
 }
 
 /// The registration spans a single create, including any internal recovery attempts.
@@ -34,12 +44,8 @@ impl Drop for Registration<'_> {
     }
 }
 
-pub(super) fn register<'a, R: Runtime>(
-    call: &ProxyCall<'a, R>,
-    body: &Value,
-    control: &client::Control,
-) -> Option<Registration<'a>> {
-    if !matches!(call.origin, RequestOrigin::Gui) || responses_lite::enabled(&call.headers) {
+pub(super) fn metadata<R: Runtime>(call: &ProxyCall<'_, R>, body: &Value) -> Option<Metadata> {
+    if !matches!(call.origin, RequestOrigin::Gui) {
         return None;
     }
     let key: Metadata = serde_json::from_str(turn_metadata(body)?).ok()?;
@@ -49,6 +55,18 @@ pub(super) fn register<'a, R: Runtime>(
             .iter()
             .any(|id| id.trim().is_empty() || id.len() > MAX_CONTINUATION_SCOPE_ID_BYTES)
     {
+        return None;
+    }
+    Some(key)
+}
+
+pub(super) fn register<'a, R: Runtime>(
+    call: &ProxyCall<'a, R>,
+    key: Option<Metadata>,
+    control: &client::Control,
+) -> Option<Registration<'a>> {
+    let key = key?;
+    if responses_lite::enabled(&call.headers) {
         return None;
     }
     let registry = &call.app.try_state::<GuiState>()?.inner().proxy.steering;

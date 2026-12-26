@@ -128,7 +128,7 @@ impl Relay<'_> {
             report: |captured| errors.extend(captured),
         };
         let outcome = self.stream(Events::new(reader, true));
-        if !matches!(outcome, Ok(Delivery::ClientRetry)) {
+        if !matches!(outcome, Ok(Delivery::ClientRetry | Delivery::Stopped(_))) {
             record_captured_proxy_errors(errors);
         }
         outcome
@@ -177,7 +177,13 @@ impl Relay<'_> {
                         self.acknowledge(&mut output, event)?;
                         continue;
                     }
-                    Some("response.interrupt.failed") => return self.stop(output),
+                    Some("response.interrupt.failed") => {
+                        if output.acknowledged {
+                            // A contradictory acknowledgement invalidates a local stop.
+                            output.progress = cli_retry::Progress::Blocked;
+                        }
+                        return self.stop(output);
+                    }
                     Some("response.incomplete")
                         if event["response"]["incomplete_details"]["reason"] == "interrupted"
                             && self.socket.control.steer.is_cancelled() =>
@@ -221,6 +227,9 @@ impl Relay<'_> {
     }
 
     fn acknowledge(&self, output: &mut Output, mut event: Value) -> Result<()> {
+        if !cli_retry::metadata_only(&event) {
+            output.progress = cli_retry::Progress::Blocked;
+        }
         if output.acknowledged {
             return Ok(());
         }
@@ -245,7 +254,7 @@ impl Relay<'_> {
     }
 
     fn stop(&self, output: Output) -> Result<Delivery> {
-        if !output.progress.can_continue() {
+        if !output.progress.can_stop(&self.turn.body) {
             interrupted(self.socket, self.url, None)?;
             return Ok(Delivery::Reported);
         }
@@ -258,7 +267,7 @@ impl Relay<'_> {
     fn forward(&self, event: &mut Value) -> Result<()> {
         // The CLI treats server failures as permission to resubmit outside
         // our budget, and would lose the instructions for this continuation.
-        if self.recovery.recovering() && invites_replay(event) {
+        if self.recovery.recovering() && cli_retry::invites_replay(event) {
             return interrupted(self.socket, self.url, self.recovery.last_disconnect());
         }
         if self.recovery.continuing() {
@@ -348,17 +357,6 @@ impl Relay<'_> {
     }
 }
 
-fn invites_replay(event: &Value) -> bool {
-    match event["type"].as_str() {
-        Some("error") => event["status"].as_u64().is_some_and(|status| status >= 500),
-        Some("response.failed") => {
-            let error = &event["response"]["error"];
-            error["code"] == "server_error" || error["type"] == "server_error"
-        }
-        _ => false,
-    }
-}
-
 #[derive(Default)]
 struct Output {
     items: Vec<(u64, Value)>,
@@ -385,7 +383,8 @@ impl Output {
     }
 
     fn observe(&mut self, event: &Value) {
-        self.progress.observe(event, self.text_open);
+        self.progress
+            .observe(event, self.text_open, self.acknowledged);
         self.partial.observe(event);
         let index = event["output_index"]
             .as_u64()

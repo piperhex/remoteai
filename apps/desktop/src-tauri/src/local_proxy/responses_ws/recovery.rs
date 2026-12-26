@@ -2,7 +2,6 @@
 //! can turn an interrupted submission into a new continuation.
 use super::{conversation::Turn, *};
 
-const RETRY_SECONDS: [u64; 5] = [1, 2, 4, 8, 16];
 // Model protocol only. Never insert a user/developer item into conversation history.
 const CONTINUE: &str = "The response stream was interrupted. Continue the existing task from the last \
     assistant text or tool result in the input. Do not repeat text already shown or rerun completed actions. \
@@ -10,7 +9,8 @@ const CONTINUE: &str = "The response stream was interrupted. Continue the existi
 
 #[derive(Default)]
 pub(super) struct Recovery {
-    attempts: usize,
+    budget: RetryBudget,
+    recovering: bool,
     offset: u64,
     continuing: bool,
     last_disconnect: Option<upstream::DisconnectReason>,
@@ -29,8 +29,15 @@ pub(super) struct Checkpoint {
 }
 
 impl Recovery {
+    pub(super) fn new(budget: Option<RetryBudget>) -> Self {
+        Self {
+            budget: budget.unwrap_or_default(),
+            ..Self::default()
+        }
+    }
+
     pub(super) fn recovering(&self) -> bool {
-        self.attempts > 0
+        self.recovering
     }
 
     pub(super) fn offset(&self) -> u64 {
@@ -53,17 +60,20 @@ impl Recovery {
         if let Retry::Stream(checkpoint) = &retry {
             self.last_disconnect = checkpoint.reason;
         }
-        let seconds = *RETRY_SECONDS.get(self.attempts)?;
+        if self.budget.exhausted() {
+            return None;
+        }
         if let Retry::Stream(checkpoint) = retry {
             self.resume(turn, checkpoint)?;
         }
+        let (attempt, delay) = self.budget.reserve()?;
         turn.previous = None;
-        self.attempts += 1;
+        self.recovering = true;
         diagnostic_event(json!({
-            "event":"responses_recovery_scheduled", "attempt":self.attempts,
-            "delayMs":seconds * 1000, "continuation":self.continuing
+            "event":"responses_recovery_scheduled", "attempt":attempt,
+            "delayMs":delay.as_millis(), "continuation":self.continuing
         }));
-        Some(Duration::from_secs(seconds))
+        Some(delay)
     }
 
     fn resume(&mut self, turn: &mut Turn, checkpoint: Checkpoint) -> Option<()> {
@@ -213,10 +223,7 @@ pub(super) fn safe_event(event: &Value) -> bool {
             | "codex.response.metadata"
             | "codex.rate_limits"
             | "rate_limits.updated",
-        ) => [event.get("output"), event.pointer("/response/output")]
-            .into_iter()
-            .flatten()
-            .all(|items| items.is_null() || items.as_array().is_some_and(Vec::is_empty)),
+        ) => empty_output(event),
         Some("response.output_item.added" | "response.output_item.done") => {
             let item = &event["item"];
             item["type"] == "reasoning"
@@ -237,6 +244,13 @@ pub(super) fn safe_event(event: &Value) -> bool {
         ) => true,
         _ => false,
     }
+}
+
+pub(super) fn empty_output(event: &Value) -> bool {
+    [event.get("output"), event.pointer("/response/output")]
+        .into_iter()
+        .flatten()
+        .all(|items| items.is_null() || items.as_array().is_some_and(Vec::is_empty))
 }
 
 pub(super) fn plain_message(item: &Value, opening: bool) -> bool {

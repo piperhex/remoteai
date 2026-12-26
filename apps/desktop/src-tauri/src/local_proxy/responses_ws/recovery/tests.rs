@@ -44,7 +44,7 @@ fn each_create_has_one_budget_and_one_private_instruction() {
         fragment("two"),
         Retry::Unsent,
     ];
-    for (retry, seconds) in retries.into_iter().zip([1, 2, 4, 8, 16]) {
+    for (retry, seconds) in retries.into_iter().zip([1, 3, 5, 7, 10]) {
         assert_eq!(
             recovery.prepare(&mut request, retry),
             Some(Duration::from_secs(seconds))
@@ -67,7 +67,7 @@ fn failed_reconnects_preserve_the_interruption_only_for_the_current_request() {
     let mut request = turn(json!([]));
     let mut recovery = Recovery::default();
     assert!(recovery.prepare(&mut request, fragment("one")).is_some());
-    for _ in 1..RETRY_SECONDS.len() {
+    for _ in 1..5 {
         assert!(recovery.prepare(&mut request, Retry::Unsent).is_some());
     }
     assert!(recovery.prepare(&mut request, Retry::Unsent).is_none());

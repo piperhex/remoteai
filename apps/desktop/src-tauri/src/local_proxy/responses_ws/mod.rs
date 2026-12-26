@@ -1,5 +1,6 @@
 //! One CLI connection owns one conversation history and at most one upstream socket.
 //! Every create goes through the existing POST pipeline before deciding what can be elided.
+mod budget;
 mod cli_retry;
 mod client;
 mod conversation;
@@ -19,6 +20,7 @@ use conversation::{Conversation, Turn};
 use recovery::Recovery;
 use tungstenite::{handshake::derive_accept_key, protocol::Role, Message};
 
+pub(crate) use budget::{LiveBudgets, RetryBudget};
 pub(crate) use steering::PendingSteer;
 pub(super) use steering::Registry;
 pub(super) use transport::{active, forward, guard_replay, interrupted, steered, Target};
@@ -223,8 +225,9 @@ fn generate<R: Runtime>(
     mut turn: Turn,
 ) -> relay::Result<()> {
     let socket = &connection.client;
-    let _registration = steering::register(call, &turn.body, &socket.control);
-    let mut recovery = Recovery::default();
+    let key = steering::metadata(call, &turn.body);
+    let mut recovery = Recovery::new(key.as_ref().and_then(|key| key.budget(call)));
+    let _registration = steering::register(call, key, &socket.control);
     loop {
         let _scope =
             current_diagnostic_context().map(|current| DiagnosticScope::enter(current.path));

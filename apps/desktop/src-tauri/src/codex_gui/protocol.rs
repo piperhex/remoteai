@@ -153,6 +153,8 @@ pub(crate) enum GuiRequest {
         thread_id: String,
         turn_id: String,
         error_id: String,
+        #[serde(default)]
+        cancel: bool,
     },
     RetryCapacity {
         thread_id: String,
@@ -417,13 +419,19 @@ impl GuiRequest {
                 thread_id,
                 turn_id,
                 error_id,
+                cancel,
             } => {
                 id(&turn_id)?;
                 id(&error_id)?;
                 let mut params = thread_params(thread_id)?;
                 params["turnId"] = turn_id.into();
                 params["errorId"] = error_id.into();
-                Ok(("gui/retryStream", params))
+                let method = if cancel {
+                    "gui/cancelConnectionRetry"
+                } else {
+                    "gui/retryStream"
+                };
+                Ok((method, params))
             }
             Self::RetryCapacity {
                 thread_id,

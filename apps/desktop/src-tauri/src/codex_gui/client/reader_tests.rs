@@ -2,6 +2,8 @@ use super::*;
 use crate::codex_gui::{git, web, GuiState};
 use std::{path::Path, process::Stdio};
 
+mod connection_retry;
+
 // One real pair of pipes carries the start acknowledgement, lifecycle, output, approval and RPC reply.
 const SERVER: &str = r#"
 const lines = require('node:readline').createInterface({input: process.stdin});
@@ -92,9 +94,21 @@ fn linked_checkout(root: &Path) -> PathBuf {
 }
 
 async fn attach(app: &AppHandle, home: &Path) -> Arc<Client> {
+    attach_server(app, home, SERVER).await
+}
+
+async fn attach_server(app: &AppHandle, home: &Path, fixture: &str) -> Arc<Client> {
     let mut command = tokio::process::Command::new("node");
+    command.args(["-e", fixture]);
+    attach_process(app, home, command).await
+}
+
+async fn attach_process(
+    app: &AppHandle,
+    home: &Path,
+    mut command: tokio::process::Command,
+) -> Arc<Client> {
     command
-        .args(["-e", SERVER])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

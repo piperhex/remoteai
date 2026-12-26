@@ -27,7 +27,7 @@ fn notice(event: &GuiEvent, session: &str) -> Option<Notice> {
         let turn = event.params.get("turn")?;
         let kind = match turn.get("status")?.as_str()? {
             "completed" => "completed",
-            "failed" => "failed",
+            "failed" if !turn["connectionRetry"].is_object() => "failed",
             _ => return None,
         };
         (turn.get("id")?.as_str()?.to_owned(), kind)

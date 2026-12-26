@@ -1,6 +1,7 @@
 mod capacity_retry;
 mod completion_notifications;
 mod computers;
+mod connection_retry;
 mod context_capacity;
 mod context_change;
 mod context_usage;
@@ -75,6 +76,7 @@ pub(super) struct Client {
     context_capacity: context_capacity::ContextCapacity,
     context_usage: Mutex<context_usage::UsageCache>,
     retry_schedules: retry_schedule::Schedules,
+    connection_retries: connection_retry::Retries,
     idle_threads: idle_threads::IdleThreads,
     plugin_revision: Mutex<Option<String>>,
     next_id: AtomicU64,
@@ -121,6 +123,9 @@ impl Client {
     }
 
     async fn request_internal(&self, method: &str, mut params: Value) -> Result<Value> {
+        if let Some(result) = self.connection_retry_request(method, &params).await {
+            return result;
+        }
         if method == "thread/name/set" {
             let _guard = self.title_writes.lock().await;
             return self.request_raw(method, params).await;
@@ -264,7 +269,6 @@ impl Client {
             );
             let submit_review = self.prepare_review(&event).await;
             workspaces::hide_project_paths(&mut event.params, &self.projectless_root);
-            super::push_notifications::identify(&mut event, &self.notification_session);
             if matches!(method, "turn/started" | "turn/completed") {
                 self.track_live_turn(&event).await;
             }
@@ -277,6 +281,8 @@ impl Client {
                         .retain(|_, approval| approval.params["turnId"] != id);
                 }
             }
+            self.observe_connection_retry(&mut event).await;
+            super::push_notifications::identify(&mut event, &self.notification_session);
             if let Some(id) = &event.id {
                 if !matches!(
                     method,
@@ -361,6 +367,7 @@ impl Client {
     pub(super) async fn is_running(&self) -> bool {
         self.reviews.busy()
             || !self.active_turns.lock().await.is_empty()
+            || self.connection_retries.pending().await
             || !self.pending.lock().await.is_empty()
     }
 
@@ -425,6 +432,7 @@ impl Client {
         if !self.alive.swap(false, Ordering::AcqRel) {
             return;
         }
+        self.connection_retries.clear().await;
         #[cfg(windows)]
         self.plugin_host.stop();
         for (_, sender) in self.pending.lock().await.drain() {

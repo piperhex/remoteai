@@ -34,10 +34,21 @@ const initial: Thread = { id: 'retry-thread', cwd: '', preview: '', updatedAt: 1
     { id: 'progress', type: 'agentMessage', text: '正在检查连接。', phase: 'commentary' }],
 }] };
 if (interrupted) {
-  initial.turns![0].error = { message: JSON.stringify({ type: 'error', status: 400, error: {
-    message: 'client.proxyWebSocket.interrupted', code: 'upstream_disconnected',
-    proxy_reason: query.has('legacy') ? undefined : 'service_restart',
-  } }) };
+  initial.turns![0].error = {
+    eventId: 'interruption',
+    occurredAtMs: new Date(2026, 11, 26, 23, 2, 41).getTime(),
+    message: JSON.stringify({ type: 'error', status: 400, error: {
+      message: 'client.proxyWebSocket.interrupted', code: 'upstream_disconnected',
+      proxy_reason: query.has('legacy') ? undefined : 'service_restart',
+    } }),
+  };
+  if (query.has('automatic')) initial.turns![0].connectionRetry = {
+    errorId: 'interruption', attempt: 5, retryAtMs: Date.now() + 10_000,
+  };
+  if (query.has('continued')) initial.turns!.push({ id: 'continued', status: 'inProgress', items: [
+    { id: 'continue', type: 'userMessage', content: [{ type: 'text', text: CONTINUE_MESSAGE }] },
+    { id: 'reply', type: 'agentMessage', text: '已继续检查项目。', phase: 'commentary' },
+  ] });
 }
 if (stream) {
   const turn = initial.turns![0];
@@ -62,12 +73,17 @@ function Harness() {
   const [thread, setThread] = useState(initial);
   const [attempts, setAttempts] = useState(0);
   const [unavailable, setUnavailable] = useState(false);
-  const retry = async (target: TurnRetryTarget) => {
+  const retry = async (target: TurnRetryTarget, cancel?: boolean) => {
     if (target.threadId !== thread.id || target.turnId !== thread.turns?.at(-1)?.id) return false;
+    if (cancel) {
+      setThread({ ...thread, turns: thread.turns.map(turn => ({ ...turn, connectionRetry: undefined })) });
+      return true;
+    }
     setAttempts(value => value + 1);
     await new Promise(resolve => setTimeout(resolve, ACK_DELAY_MS));
-    if (attempts === 0 && !stream) return false;
-    const previous = thread.turns!.map(turn => stream ? { ...turn, status: 'interrupted' } : turn);
+    if (attempts === 0 && !stream && !target.errorId) return false;
+    const previous = thread.turns!.map(turn => stream ? { ...turn, status: 'interrupted' }
+      : { ...turn, connectionRetry: undefined });
     setThread({ ...thread, turns: [...previous, { id: 'continued', status: 'inProgress', items: [
       { id: 'continue', type: 'userMessage', content: [{ type: 'text', text: CONTINUE_MESSAGE }] },
       { id: 'reply', type: 'agentMessage', text: '已继续检查项目。' },

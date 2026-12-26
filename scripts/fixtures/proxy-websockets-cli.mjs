@@ -16,7 +16,8 @@ const executable = process.env.CODEX_GUI_TEST_CLI;
 const catalog = guiContextCatalog(null);
 catalog.models[0].input_modalities = ["text", "image"];
 // Codex 0.180 sends response.interrupt for steering on Responses Lite models.
-const hostSteer = scenario === "host-steer";
+const draftSteer = scenario === "draft-steer";
+const hostSteer = scenario === "host-steer" || draftSteer;
 const silentSteer = scenario === "silent-steer";
 const steering = hostSteer || silentSteer || ["steer", "recover-steer", "resumed-steer"].includes(scenario);
 const restart = scenario === "cli-restart";
@@ -44,8 +45,17 @@ async function completeFixtureTool() {
   client.respond(call.id, { contentItems: [{ type: "inputText", text: "checked-once" }], success: true });
 }
 
+async function waitForMarker(stage, timeout) {
+  const deadline = Date.now() + timeout;
+  while (!existsSync(join(home, scenario + "-" + stage))) {
+    assert.ok(Date.now() < deadline, "Host did not reach the steering checkpoint");
+    await delay(5);
+  }
+}
+
 async function steerDuringReply(threadId, turnId) {
-  await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId
+  if (draftSteer) await waitForMarker("draft", 5000);
+  else await client.waitFor(event => event.method === "item/agentMessage/delta" && event.params.turnId === turnId
     && (scenario !== "resumed-steer" || event.params.delta.includes("resumed-text")));
   if (scenario === "recover-steer" || silentSteer) {
     await client.waitFor(event => event.method === "item/completed" && event.params.turnId === turnId
@@ -58,11 +68,7 @@ async function steerDuringReply(threadId, turnId) {
   }
   if (hostSteer || silentSteer) {
     // A silent recovery must already have sent its create before these additions.
-    const deadline = Date.now() + (silentSteer ? 5000 : 2000);
-    while (!existsSync(join(home, scenario + "-bound"))) {
-      assert.ok(Date.now() < deadline, "Host did not reach the steering checkpoint");
-      await delay(5);
-    }
+    await waitForMarker("bound", silentSteer ? 5000 : 2000);
   }
   const results = await Promise.all(["First addition", "Second addition"].map(async text => {
     const result = await client.rpc("turn/steer", { ...params, input: [{ type: "text", text }] });

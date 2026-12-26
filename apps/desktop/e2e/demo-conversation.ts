@@ -1,4 +1,5 @@
 import type { RpcRequest } from '../../../shared/remote-chat/protocol';
+import { CONTINUE_MESSAGE } from '../../../shared/remote-chat/composerAction';
 import { documentResponse } from './library-document-fixture';
 import { directoryScope, readDirectoryQuery, sidebarEntries, summaryEntry }
   from '../../../shared/chat/directory/documents';
@@ -233,6 +234,14 @@ function threadOperation(thread: Thread, input: Record<string, unknown>, link: D
     return { thread, turn: startTurn(thread, String(input.text), link) };
   }
   const turn = thread.turns?.find((entry) => entry.id === input.turnId);
+  if (input.operation === 'retryStream' && turn?.connectionRetry && input.errorId === turn.connectionRetry.errorId) {
+    const { errorId } = turn.connectionRetry;
+    delete turn.connectionRetry;
+    notify(link, { method: 'turn/connectionRetry/cleared',
+      params: { threadId: thread.id, turnId: turn.id, errorId } });
+    if (!input.cancel) startTurn(thread, CONTINUE_MESSAGE, link);
+    return true;
+  }
   if (input.operation === 'interrupt' && turn) {
     finish({ thread, turn, link }, 'interrupted');
     return {};

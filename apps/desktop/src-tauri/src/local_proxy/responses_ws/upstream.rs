@@ -329,13 +329,20 @@ async fn receive(
 
 fn validate_event(event: Value, id: Option<&str>, control: &client::Control) -> io::Result<Value> {
     let Some(id) = id else { return Ok(event) };
-    if matches!(
-        event["type"].as_str(),
-        Some("response.created" | "response.completed" | "response.done")
-    ) && event["response"]["id"]
-        .as_str()
-        .is_some_and(|actual| actual != id)
-    {
+    let response_id = event.pointer("/response/id");
+    let mismatched = match event["type"].as_str() {
+        Some("response.created" | "response.completed" | "response.done") => response_id
+            .and_then(Value::as_str)
+            .is_some_and(|actual| actual != id),
+        Some("response.output_item.interrupted" | "response.interrupt.accepted") => {
+            [event.get("response_id"), response_id]
+                .into_iter()
+                .flatten()
+                .any(|actual| actual != id)
+        }
+        _ => false,
+    };
+    if mismatched {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "ws_mismatched_response",

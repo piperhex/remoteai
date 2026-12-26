@@ -58,6 +58,36 @@ function fixture() {
   return { host, request };
 }
 
+it('only clears the exact conversation, turn and error even when two viewers share an event stream', () => {
+  const retry = { errorId: 'failure', attempt: 2, retryAtMs: Date.now() + 3000 };
+  const snapshot = { ...thread, turns: [{ id: 'turn', status: 'failed', items: [], connectionRetry: retry }] };
+  const local = conversation(snapshot);
+  const params = { threadId: thread.id, turnId: 'turn', errorId: retry.errorId };
+  const method = 'turn/connectionRetry/cleared';
+  for (const other of [{ threadId: 'other' }, { turnId: 'unloaded' }, { errorId: 'previous' }]) {
+    const event = { method, params: { ...params, ...other } };
+    expect(reduceConversation(local, event).turns).toBe(local.turns);
+    expect(updateThread(snapshot, event)).toBe(snapshot);
+  }
+  expect(reduceConversation(local, { method, params }).turns[0].connectionRetry).toBeUndefined();
+  expect(updateThread(snapshot, { method, params }).turns![0].connectionRetry).toBeUndefined();
+  expect(snapshot.turns[0].connectionRetry).toBe(retry);
+});
+
+it('relays a scoped retry cancellation and the matching notification to all active viewers', async () => {
+  const { host, request } = fixture();
+  const target = { threadId: thread.id, turnId: 'turn', errorId: 'connection-error' };
+  const cancel = { operation: 'retryStream', ...target, cancel: true };
+  vi.mocked(guiApi.request).mockResolvedValueOnce(true);
+  expect((await request('pc', cancel)).data).toBe(true);
+  expect(guiApi.request).toHaveBeenCalledWith(cancel);
+  const event = { method: 'turn/connectionRetry/cleared', params: target };
+  for (const session of ['pc', 'web', 'phone']) {
+    await request(session, { operation: 'viewThread', threadId: thread.id, deferToolDetails: true });
+    expect(host.views.event(session, host.prepareEvent(event))).toEqual(event);
+  }
+});
+
 it('preserves inline review data for legacy clients and pages reviews for capable viewers', async () => {
   const { request } = fixture();
   for (const [session, options] of [['desktop', { pagedTurnReviews: true }], ['phone', {}]] as const) {

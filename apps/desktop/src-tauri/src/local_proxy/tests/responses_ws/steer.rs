@@ -2,6 +2,7 @@
 use super::*;
 
 mod edge;
+mod interrupted_item;
 
 pub(super) fn interrupt(id: &str) -> Value {
     json!({"type":"response.interrupt","response_id":id,"mode":"discard_partial_items"})
