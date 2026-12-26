@@ -14,10 +14,20 @@ struct Message {
     id: String,
     phase: Option<String>,
     text: String,
+    bare_opening: bool,
 }
 
 impl PartialText {
+    /// Only a validated opening with no subsequent event can be discarded.
+    /// A failed capture (mismatched parts or oversized text) is not an empty message.
+    pub(super) fn bare_opening(&self) -> bool {
+        self.0.as_ref().is_some_and(|item| item.bare_opening)
+    }
+
     pub(super) fn observe(&mut self, event: &Value) {
+        if let Some(item) = &mut self.0 {
+            item.bare_opening = false;
+        }
         match event["type"].as_str() {
             Some("response.output_item.added") => self.0 = Message::start(event),
             Some("response.output_item.done" | "response.created") => self.0 = None,
@@ -70,6 +80,10 @@ impl Message {
                 .filter(|p| matches!(*p, "commentary" | "final_answer"))
                 .map(str::to_owned),
             text: String::new(),
+            bare_opening: item["content"].as_array().is_some_and(Vec::is_empty)
+                && item
+                    .get("status")
+                    .is_none_or(|status| status == "in_progress"),
         })
     }
 
@@ -112,6 +126,34 @@ mod tests {
     }
 
     #[test]
+    fn only_a_validated_message_before_any_content_is_a_bare_opening() {
+        let opening = json!({"type":"response.output_item.added","output_index":0,
+            "item":{"id":"one","type":"message","role":"assistant","content":[]}});
+        let mut text = PartialText::default();
+        text.observe(&opening);
+        assert!(text.bare_opening());
+        text.observe(
+            &json!({"type":"response.content_part.added","item_id":"one",
+            "output_index":0,"content_index":0,"part":{"type":"output_text","text":""}}),
+        );
+        assert!(!text.bare_opening());
+        for (key, value) in [
+            ("id", json!("")),
+            ("status", json!("completed")),
+            (
+                "content",
+                json!([{"type":"output_text","text":"already visible"}]),
+            ),
+            ("tool_calls", json!([{"id":"pending"}])),
+        ] {
+            let mut event = opening.clone();
+            event["item"][key] = value;
+            text.observe(&event);
+            assert!(!text.bare_opening());
+        }
+    }
+
+    #[test]
     fn never_finalize_tools_reasoning_or_completed_items_on_disconnect() {
         for kind in ["function_call", "custom_tool_call", "reasoning"] {
             assert!(partial(kind).interrupted().is_none());
@@ -134,6 +176,7 @@ mod tests {
             event[key] = value;
             text.observe(&event);
             text.observe(&delta());
+            assert!(!text.bare_opening());
             assert!(text.interrupted().is_none());
         }
         let mut text = partial("message");
