@@ -58,7 +58,9 @@ The function dialog owns inserting the call so confirming arguments cannot start
 It prefers an exact function name in search and uses the editor's translations for completion hints.
 On older WebKit versions the formula bar uses the fixed-position menu and skips the unsupported
 `:popover-open` selector when it closes, so pressing Enter still commits the formula.
-The build fails when an insertion point changes. Run the ribbon tests when updating these hooks.
+The [row height adapter](scripts/row-height-adaptations.mjs) uses the same line measurements for edits,
+the ribbon and divider double-clicks. It also connects touch and mouse resizing to the edit session.
+The build fails when an insertion point changes. Run the editor and ribbon tests when updating these hooks.
 
 ## Consumer snapshots
 

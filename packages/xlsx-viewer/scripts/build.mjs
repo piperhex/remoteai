@@ -49,6 +49,7 @@ export async function buildEditor() {
   });
   const inputs = Object.keys(result.metafile.inputs);
   if (!inputs.includes('src/insertFunction.ts')) throw new Error('Missing local function dialog integration');
+  if (!inputs.includes('src/rowResize.ts')) throw new Error('Missing spreadsheet row resize integration');
   for (const area of ['src/core/xlsx/formula/', 'src/core/xlsx/read/', 'src/core/xlsx/write/',
     'src/ui/src/xlsx/', 'viewers/xlsx/packages/react/', 'viewers/xlsx/packages/bindings/']) {
     if (!inputs.some(file => file.startsWith('upstream/' + area))) throw new Error('Missing local source ' + area);

@@ -33,6 +33,10 @@ discarding older entries first. Individual previews use the same 50 MiB limit as
 
 - Select a cell and type, double-click the cell, or use the formula bar. Enter a cell address in the name box
   to move to it. Use the check mark or Enter to accept a change. The cross cancels the current edit.
+- Press **Alt+Enter** to start a new line in a cell. When you confirm the edit, the row fits its tallest
+  cell. Turn on **Wrap Text** to break long lines at the column edge.
+- Drag the bottom edge of a row number to set a fixed height. Double-click or double-tap that edge to
+  fit the row again, or choose **Home → Format → AutoFit Row Height**. Future edits then resize it automatically.
 - Enter numbers in A1 and A2. In another cell, type `=SUM(`, drag from A1 to A2 and press Enter.
   Changing either number updates the sum. Type a function prefix to see suggestions.
 - Select **fx** to search for a function. Enter the arguments, for example `A1:A2`, then confirm.

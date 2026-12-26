@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises';
+import { adaptRowHeight } from './row-height-adaptations.mjs';
 
 // Remote AI changes to the pinned UI are applied in memory. The source import and its license
 // remain byte-for-byte comparable with upstream. Fail the build if an update moves a hook.
@@ -15,6 +16,13 @@ async function readSource(path) {
 export const editorAdaptations = {
   name: 'workbook-commands',
   setup(builder) {
+    adaptRowHeight((filter, ...edits) => {
+      builder.onLoad({ filter }, async ({ path }) => {
+        let contents = await readSource(path);
+        for (const [before, after] of edits) contents = replaceOnce(contents, before, after);
+        return { loader: 'ts', contents };
+      });
+    });
     builder.onLoad({ filter: /[\\/]ribbon[\\/]top-layer\.ts$/ }, async ({ path }) => {
       // Older WKWebViews use the fixed-position fallback. Even querying :popover-open throws there,
       // interrupting the formula bar before it commits the cell.
