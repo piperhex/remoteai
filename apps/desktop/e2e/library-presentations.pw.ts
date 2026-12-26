@@ -20,7 +20,7 @@ async function start(page: Page, mode: Mode, large: boolean) {
   if (desktop) await startDesktop(page, cloudStorage(), () => ({}));
   else await startWeb(page);
   await enterDiscovery(page, mode);
-  const entry = page.getByRole('button', { name: 'PPT 演示文稿', exact: true });
+  const entry = page.getByRole('button', { name: mode === 'phone' ? 'PPT' : 'PPT 演示文稿', exact: true });
   await entry.scrollIntoViewIfNeeded();
   const capture = async (state: string) => {
     await expect(page.locator('.adm-toast-mask')).toHaveCount(0);

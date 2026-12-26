@@ -22,12 +22,13 @@ it('offers drawing boards only on hosts with a board entry and keeps their share
   expect(primaryNavigationPage('boards')).toBe('discover');
 });
 
-it('places presentations beside workbooks on supported hosts and preserves the legacy list', () => {
+it('keeps presentations beside workbooks on desktop and preserves the legacy list', () => {
   const icons = { presentations: true, workbooks: true, 'mind-map': true };
-  for (const layout of ['desktop', 'mobile'] as const) {
-    expect(discoveryEntriesFor(icons, layout).map(entry => entry.page))
-      .toEqual(['workbooks', 'presentations', 'mind-map']);
-  }
+  expect(discoveryEntriesFor(icons).map(entry => entry.page)).toEqual(['workbooks', 'presentations', 'mind-map']);
+  expect(discoveryEntriesFor(icons, 'mobile').map(entry => entry.page))
+    .toEqual(['workbooks', 'mind-map', 'presentations']);
+  expect(discoveryEntriesFor(icons, 'mobile').at(-1)?.label).toBe('client.discovery.ppt');
+  expect(discoveryEntriesFor(icons)[1].label).toBe('client.presentations.title');
   expect(discoveryEntries.map(entry => entry.page)).not.toContain('presentations');
   expect(primaryNavigationPage('presentations')).toBe('discover');
 });
