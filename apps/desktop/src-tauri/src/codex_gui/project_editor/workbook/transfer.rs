@@ -2,7 +2,7 @@
 use super::*;
 use base64::{engine::general_purpose::STANDARD, Engine};
 
-fn inspect(bytes: &[u8]) -> Result<bool> {
+pub(crate) fn inspect(bytes: &[u8]) -> Result<bool> {
     let mut archive = open(bytes)?;
     office::verify(bytes, &mut archive)?;
     package::inspect(&mut archive)

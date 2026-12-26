@@ -15,7 +15,8 @@ import { systemLanguage } from '../../../../../shared/localization/language';
 import { displayText as t } from '../../../../../shared/localization/messages';
 import { composerSshProfiles } from '../../../../../shared/testing/sshProfiles';
 
-const note = { name: '计划.md', bytes: '## 下周计划\n' };
+const source = { id: '12345678-aaaa-4433-bbbb-000000000001', read: async () => undefined };
+const note = { name: '计划.md', bytes: '## 下周计划\n', source };
 const profile = { ...composerSshProfiles[0], password: 'not part of the reference', accountScope: 'private' };
 const upload = (name = note.name, data = 'QQ=='): AttachmentReference => ({ name, data, kind: 'file', path: '' });
 let root: ReturnType<typeof createRoot>;
@@ -57,7 +58,9 @@ it('offers one action on the active list and opens chat once the draft accepts t
   expect(actions().map(item => item.label)).toEqual([t('client.discovery.referenceInAgentHub')]);
   await click();
   expect(read).toHaveBeenCalledWith('clicked-row', expect.any(AbortSignal));
-  expect(add).toHaveBeenCalledWith(upload(note.name, Buffer.from(note.bytes).toString('base64')), 'relay');
+  expect(add).toHaveBeenCalledWith({ ...upload(`[${t('client.notes.title')}] ${note.name}`,
+    Buffer.from(note.bytes).toString('base64')),
+    discovery: { module: 'notes', id: source.id, binding: expect.stringMatching(/^[a-f0-9-]{36}$/) } }, 'relay');
   expect(add).toHaveBeenCalledBefore(openChat);
   expect(report).not.toHaveBeenCalled();
 });

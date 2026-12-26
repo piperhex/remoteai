@@ -31,6 +31,32 @@ function setup(write: WorkbookStore['write']) {
 const dirty = { key: 'current', type: 'dirty' } as const;
 const snapshot = { key: 'current', type: 'snapshot', revision: 1, bytes: changed, sheet: 0 } as const;
 
+it('uses the workbook store version guard and never writes a recent preview or an in-progress cell', async () => {
+  const write = vi.fn(async () => true);
+  const library = new WorkbookLibrary({ store: storage(write), randomId: () => 'new', files: files('Budget.xlsx') });
+  await library.refresh();
+  const signal = new AbortController().signal;
+  const source = library.documentSource('a');
+  const copy = await source.read(signal);
+  expect(copy?.bytes).toEqual(original);
+  expect(await library.documentSource('recent:path').read(signal)).toBeUndefined();
+  expect(await copy?.replace(new Uint8Array([1, 2]))).toBe('invalid');
+  expect(write).not.toHaveBeenCalled();
+  write.mockResolvedValueOnce(false);
+  expect(await copy?.replace(changed)).toBe('changed');
+  await library.open('a');
+  const key = library.session!.key;
+  library.receive({ type: 'opened', key, sheet: 1 });
+  library.receive({ type: 'draft', key, editing: true });
+  expect(await source.read(signal)).toBeUndefined();
+  expect(await copy?.replace(changed)).toBe('changed');
+  library.receive({ type: 'draft', key, editing: false });
+  expect(await copy?.replace(changed)).toBe('saved');
+  expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'a', name: 'Budget', version: 4 }), changed);
+  expect(library.session?.key).not.toBe(key);
+  expect(library.session?.backup).toEqual(changed);
+});
+
 it('references the selected workbook row without downloading or opening it and flushes current edits', async () => {
   const disk = files('Budget.xlsx');
   const library = new WorkbookLibrary({ store: storage(async () => true), randomId: () => 'new', files: disk });

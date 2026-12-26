@@ -95,6 +95,8 @@ struct Attachment {
     path: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     data: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    discovery: Option<super::discovery::Reference>,
 }
 
 fn identifier(value: &str) -> bool {

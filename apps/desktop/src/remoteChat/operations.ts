@@ -73,7 +73,7 @@ import { GUI_CONVERSATION_TOOL_OPERATION, isConversationToolsHandshake, type Con
   from './conversationToolProtocol';
 
 const OPERATIONS = new Set([
-  'recoveryList', 'recoveryDecide',
+  'recoveryList', 'recoveryDecide', 'discoveryDocument',
   'toolDetails', 'savedTurnReview',
   'processDetails', 'runningAgents',
   'projectFileRead', 'projectFileBlame', 'projectFileWrite', 'projectEntryAction',
@@ -182,10 +182,11 @@ export class ChatOperations {
   execute(request: RpcRequest, mode: ConnectionMode = 'relay', owner = 'default', terminalOwner = owner)
     : Promise<RpcResponse> {
     if (typeof request.id !== 'string' || request.id.length > 160) return Promise.reject(new Error('Invalid request'));
-    const operation = (request.body as { operation?: string } | undefined)?.operation;
+    const { operation, attachments } = (request.body ?? {}) as { operation?: string; attachments?: unknown };
     const serialized = JSON.stringify([request.method, request.body]);
     // Retry matching must not retain SSH credentials or uploaded file contents in the response cache.
     const fingerprint = operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE
+      || operation === 'discoveryDocument' || Array.isArray(attachments)
       || operation === DICTATION_OPERATION || operation === SYNC_OPERATION || operation === ANDROID_DISPLAY
       || (typeof operation === 'string' && operation.startsWith('guiTerminalSsh'))
       ? bytesToHex(sha256(new TextEncoder().encode(serialized))) : serialized;
@@ -227,7 +228,7 @@ export class ChatOperations {
       // Range reads are repeatable; caching their payloads would retain an entire file in memory.
       // Upload chunks retry fixed ranges; retaining every acknowledgement would cap large uploads at 512 requests.
       // Conversation tool writes have durable host receipts. Reads can be large and change between calls.
-      if (operation === GUI_CONVERSATION_TOOL_OPERATION
+      if (operation === GUI_CONVERSATION_TOOL_OPERATION || operation === 'discoveryDocument'
         || operation === ANDROID_DISPLAY && transientAndroidRequest(object(request.body).request)
         || operation === SYNC_OPERATION && ['read', 'write', 'list', 'homes']
         .includes(String(object(object(request.body).request).action))
@@ -500,7 +501,8 @@ export class ChatOperations {
       : await guiApi.request(body as unknown as Request);
     completeRemoteThreadListWrite(body, result);
     // File documents must stay byte-faithful; conversation image rewriting would corrupt embedded data URLs.
-    if (['projectFileRead', 'projectFileBlame', 'projectFileWrite', 'projectEntryAction', 'savedTurnReview']
+    if (['discoveryDocument', 'projectFileRead', 'projectFileBlame', 'projectFileWrite',
+      'projectEntryAction', 'savedTurnReview']
       .includes(String(body.operation))) return result;
     this.titles.completed(body, result);
     if (body.operation === 'skills') return composerCatalog(result as SkillsResponse, body);

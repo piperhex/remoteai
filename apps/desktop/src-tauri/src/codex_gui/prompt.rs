@@ -45,6 +45,8 @@ pub(crate) struct AttachmentInput {
     pub(super) path: String,
     #[serde(default, skip_serializing)]
     pub(super) data: Option<String>,
+    #[serde(default, skip_serializing)]
+    pub(super) discovery: Option<super::discovery::Reference>,
 }
 
 impl AttachmentInput {
@@ -112,9 +114,13 @@ impl AttachmentInput {
         } else {
             "文件"
         };
-        Ok(vec![
+        let mut parts = vec![
             json!({"type": "text", "text": format!("{label}：{}", self.path), "text_elements": []}),
-        ])
+        ];
+        if let Some(source) = self.discovery {
+            parts.push(source.context(&self.name, &self.path)?);
+        }
+        Ok(parts)
     }
 }
 

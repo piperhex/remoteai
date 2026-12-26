@@ -1,4 +1,6 @@
 import { useRetainedPhone } from '../../../../../shared/remote-chat/useChatTarget';
+import { useDiscoveryRequests } from '../../../../../shared/chat/DiscoveryReferences';
+import { guiApi } from '../../../../../shared/conversation/api';
 import { useEffect, useLayoutEffect, useRef, useSyncExternalStore, type ReactNode } from "react";
 import { ChatConnections, useDeviceConnections, useDeviceConnection }
   from '../../../../../shared/remote-chat/deviceConnections';
@@ -44,6 +46,7 @@ export function GuiWorkspace(props: {
   plugins: Omit<SkillsMarketPageProps, "active">;
 }) {
   const { computers } = props;
+  useDiscoveryRequests(hasLocalBackend ? guiApi : undefined);
   const { choose } = computers;
   const localAgent = computers.localAgents?.current;
   const target = props.notificationTarget;

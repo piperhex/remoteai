@@ -19,6 +19,7 @@ const PAGE_SIZE: u64 = 50;
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum GuiRequest {
+    DiscoveryDocument(super::discovery::Reply),
     RecoveryList,
     RecoveryDecide(super::recovery::Decision),
     ToolDetails(super::tool_details::Target),
@@ -261,7 +262,9 @@ impl GuiRequest {
     // Only this closed set of methods is exposed to the WebView.
     pub(super) fn into_rpc(self) -> Result<(&'static str, Value)> {
         match self {
-            Self::RecoveryList | Self::RecoveryDecide(_) => Err(GuiError::InvalidRequest),
+            Self::DiscoveryDocument(_) | Self::RecoveryList | Self::RecoveryDecide(_) => {
+                Err(GuiError::InvalidRequest)
+            }
             Self::ToolDetails(_) | Self::SavedTurnReview(_) => Err(GuiError::InvalidRequest),
             Self::ProcessDetails(_) | Self::RunningAgents { .. } => Err(GuiError::InvalidRequest),
             Self::GroupMembersPage(_)

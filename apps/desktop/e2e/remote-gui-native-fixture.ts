@@ -10,6 +10,7 @@ import { MapCatalog } from './mind-map-catalog';
 import type { MapUpdate } from '../../../shared/mind-map/model';
 import { conversationSyncFixture } from '../../../shared/testing/conversationSyncFixture';
 import { portFixture } from '../../../shared/testing/portFixture';
+import { documentResponse } from './library-document-fixture';
 import type { SyncRequest } from '../../../shared/conversation/sync/types';
 import { setNativeDesktopRuntime } from '../../../shared/remote-desktop/runtime';
 import { androidDeviceFixtures } from '../../../shared/testing/remoteComputers';
@@ -89,6 +90,10 @@ async function invoke(command: string, args: NativeArgs) {
   if (config) return config.value;
   if (parameters.has('ports') && command === 'cloud_pull_totp') return { modifiedAt: null };
   if (parameters.has('references') && /^(cloud_|codex_gui_)/.test(command) && command !== 'codex_gui_devices') {
+    if (command === 'codex_gui_request') {
+      const reply = documentResponse(args.request);
+      if (reply) return { data: reply };
+    }
     return window.referenceCommand(command, args ?? {});
   }
   if (parameters.has('ports')) {
@@ -184,6 +189,11 @@ Object.assign(window, { ...(nativeDashboard && { isTauri: true }), __TAURI_INTER
   unregisterCallback: (id: number) => { callbacks.delete(id); } },
   __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (_event: string, id: number) => { listeners.delete(id); } },
   remoteGuiFixture: { commands, beats: () => beats, setFontSize: saveGuiFontSize, setThemeMode: applyThemeMode,
+    emitGuiEvent(payload: unknown) {
+      for (const [id, event] of listeners) {
+        if (event === 'codex-gui-event') callbacks.get(id)?.({ event, id, payload });
+      }
+    },
     pauseDirectory: () => { holdDirectory = true; },
     copyImage: () => { clipboardImages = [{ mimeType: 'image/png', data: previewImage.split(',')[1] }]; },
     dropFiles: (position: { x: number; y: number }) => {
@@ -208,6 +218,7 @@ declare global {
     referenceCommand: (command: string, args: unknown) => Promise<unknown>;
     runAgentCommand: (request: object) => Promise<void>;
     remoteGuiFixture: {
+    emitGuiEvent(payload: unknown): void;
     commands: string[]; beats: () => number; pauseDirectory: () => void; releaseDirectory: () => void;
     setFontSize: (size: number) => boolean;
     setThemeMode: (mode: 'light' | 'dark') => void;

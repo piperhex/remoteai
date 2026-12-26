@@ -17,7 +17,7 @@ mod cells;
 mod package;
 mod sheet;
 mod transfer;
-pub(super) use transfer::{validate_original, validate_saved};
+pub(super) use transfer::{inspect, validate_original, validate_saved};
 
 pub(super) const MAX_FILE: u64 = 32 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 64 * 1024 * 1024;

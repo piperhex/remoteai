@@ -70,6 +70,22 @@ function account() {
   return { device, directory, entries, published, sources };
 }
 
+it('validates the full Excalidraw scene and refreshes the editor after a confirmed write', async () => {
+  const { library, id, disk } = await account().published();
+  const source = library.documentSource(id);
+  const signal = new AbortController().signal;
+  const copy = await source.read(signal);
+  expect(copy?.bytes).toBe(first);
+  expect(await copy?.replace(Buffer.from('{"type":"excalidraw"}'))).toBe('invalid');
+  expect(fromDisk(disk, id)?.scene).toBe(first);
+  const key = library.editorKey;
+  expect(await copy?.replace(Buffer.from(next))).toBe('saved');
+  expect(fromDisk(disk, id)?.scene).toBe(next);
+  expect(library.editorKey).toBeGreaterThan(key);
+  expect(await copy?.replace(Buffer.from(first))).toBe('changed');
+  expect((await source.read(signal))?.bytes).toBe(next);
+});
+
 it('rechecks nested board placements before deleting a folder from an older window', async () => {
   const { device } = account();
   const preferences = folderPreferences('boards');

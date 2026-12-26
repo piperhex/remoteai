@@ -85,7 +85,8 @@ async function dashboard(page: Page, endpoint: string, submissions: string[]) {
   await navigation(page, 'local', 'Agent Hub').click({ timeout: 45_000 });
 }
 
-export async function withChat(page: Page, mode: Mode, dark: boolean, exercise: () => Promise<void>) {
+export async function withChat(page: Page, mode: Mode, dark: boolean,
+  exercise: (host: Page) => Promise<'sent' | void>) {
   const connection = await relay(page.context());
   const submissions: string[] = [];
   const host = mode === 'local' ? undefined : await page.context().newPage();
@@ -110,8 +111,9 @@ export async function withChat(page: Page, mode: Mode, dark: boolean, exercise: 
       await page.getByRole('button', { name: '切换设备', exact: true }).click();
       await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: /Office PC/ }).click();
     }
-    await exercise();
+    const sentByTest = await exercise(host ?? page);
     expect(errors).toEqual([]);
+    if (sentByTest === 'sent') return;
     expect(submissions).toEqual([]);
     if (host) {
       const sent = await host.evaluate(() => window.chatTest.demoState().operations.filter(request =>

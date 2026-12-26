@@ -28,6 +28,10 @@ enum Context {
         note: String,
     },
     Ssh {
+        #[serde(default)]
+        module: String,
+        #[serde(default)]
+        tools: Vec<String>,
         id: String,
         name: String,
         note: String,
@@ -77,6 +81,10 @@ pub(super) fn computer(id: &str, name: &str) -> Result<Value> {
 
 pub(super) fn ssh(id: &str, name: &str) -> Result<Value> {
     input(Context::Ssh {
+        module: "ssh".into(),
+        tools: ["gui_ssh_profiles", "gui_ssh_execute", "gui_ssh_terminal"]
+            .map(String::from)
+            .into(),
         id: id.to_owned(),
         name: name.to_owned(),
         note: "The user selected this saved SSH connection. Use codex_gui gui_ssh_profiles to read its \
@@ -117,7 +125,11 @@ fn parse(part: &Value) -> Option<Context> {
 }
 
 fn input(context: Context) -> Result<Value> {
-    let data = serde_json::to_string(&context).map_err(|_| GuiError::InvalidRequest)?;
+    envelope(&context)
+}
+
+pub(super) fn envelope(context: &impl Serialize) -> Result<Value> {
+    let data = serde_json::to_string(context).map_err(|_| GuiError::InvalidRequest)?;
     Ok(
         json!({"type": "text", "text": format!("{CONTEXT_START}\n{data}\n{CONTEXT_END}"), "text_elements": []}),
     )

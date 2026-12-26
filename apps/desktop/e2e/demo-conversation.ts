@@ -1,4 +1,5 @@
 import type { RpcRequest } from '../../../shared/remote-chat/protocol';
+import { documentResponse } from './library-document-fixture';
 import { directoryScope, readDirectoryQuery, sidebarEntries, summaryEntry }
   from '../../../shared/chat/directory/documents';
 import { DIRECTORY_OPERATION, DIRECTORY_SCHEMA } from '../../../shared/chat/directory/protocol';
@@ -119,6 +120,8 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
       portManagerV1: deviceId !== 'laptop' };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
+  const document = documentResponse(input);
+  if (document) return document;
   if (input.operation === LIST_PORTS || input.operation === END_PORT_PROCESS) {
     operations.push({ ...input, method: request.method, deviceId });
     return ports(input);

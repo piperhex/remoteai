@@ -88,6 +88,33 @@ it('acknowledges a retried enqueue only once through the PC queue', async () => 
   enqueue.mockRestore();
 });
 
+it.each(['direct', 'relay'] as const)('forwards only the selected Discover binding and never replays a claim over %s',
+  async mode => {
+    const operations = new ChatOperations();
+    const discovery = { module: 'mind-map', id: 'main', binding: '106b776f-a93a-42ed-97f6-3e98d9169a6a' };
+    const file = { kind: 'file', name: '[思维导图] 测试.json', path: '', data: 'e30=', discovery };
+    const request = { kind: 'request' as const, id: 'reference', method: 'request' as const };
+    vi.mocked(guiApi.request).mockResolvedValueOnce({ turn: { id: 'turn' } });
+    const sent = await operations.execute({ ...request, body: { operation: 'send', threadId: 'chat',
+      attachments: [{ ...file, discovery: { ...discovery, actions: ['delete'] } }] } }, mode);
+    expect(sent.error).toBeUndefined();
+    expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({ transferMode: mode, attachments: [file] }));
+
+    const target = { operation: 'discoveryDocument', requestId: 'f88f5122-b96b-4787-80bd-b468a8df49e2',
+      binding: discovery.binding };
+    const claim = { ...request, id: 'claim', body: { ...target, action: 'claim' } };
+    const data = { action: 'save', module: discovery.module, id: discovery.id, limit: 100,
+      revision: 'old', data: 'e30=' };
+    vi.mocked(guiApi.request).mockResolvedValueOnce(data).mockRejectedValueOnce('expired');
+    expect(await operations.execute(claim, mode)).toMatchObject({ data });
+    expect(guiApi.request).toHaveBeenLastCalledWith(claim.body);
+    expect((await operations.execute(claim, mode)).error).toBeDefined();
+    const body = { ...target, action: 'finish', result: { status: 'saved' } };
+    vi.mocked(guiApi.request).mockResolvedValueOnce({ ok: true });
+    expect(await operations.execute({ ...request, id: 'finish', body }, mode)).toMatchObject({ data: { ok: true } });
+    expect(guiApi.request).toHaveBeenLastCalledWith(body);
+  });
+
 it('blocks arbitrary operations before reaching the desktop boundary', async () => {
   const result = await new ChatOperations().execute({ kind: 'request', id: 'invalid', method: 'request',
     body: { operation: 'execute_command', command: 'private operation' } });

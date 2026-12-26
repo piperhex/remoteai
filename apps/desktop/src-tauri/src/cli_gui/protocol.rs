@@ -258,12 +258,23 @@ impl Request {
         if let Action::Send {
             attachments,
             transfer_mode,
+            context,
             ..
         } = &mut request.action
         {
             if !attachments.is_empty() {
                 references = crate::codex_gui::prepare_cli_files(app, attachments, *transfer_mode)
                     .map_err(Error::Worker)?;
+                let documents = crate::codex_gui::cli_discovery_context(attachments)
+                    .map_err(|_| Error::Invalid)?;
+                if !documents.is_empty() {
+                    let value = context.get_or_insert_with(String::new);
+                    if !value.is_empty() {
+                        value.push('\n');
+                    }
+                    value.push_str(&documents);
+                    bounded(value, 128_000)?;
+                }
             }
         }
         Ok((request, references))

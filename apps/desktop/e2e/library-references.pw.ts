@@ -1,11 +1,13 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createHash, randomUUID } from 'node:crypto';
+import type { DocumentModule } from '../../../shared/conversation/discoveryDocument';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { chooseHost } from './device-link-checks';
 import { menu, row } from './library-gestures';
 import { closeLibraryFile } from './library-navigation';
 import { navigation, profile, withChat } from './library-reference-host';
 import { tools } from './library-support';
-import { newFile, pressAndHold } from './mind-map-support';
+import { editor, newFile, pressAndHold } from './mind-map-support';
 import type { Mode } from './replica-support';
 import * as boards from './boards-support';
 import * as books from './workbooks-support';
@@ -92,7 +94,7 @@ async function checkSshShortcuts(page: Page, mode: Mode, prefix: string, input: 
   }
 }
 
-async function exercise(page: Page, mode: Mode, prefix: string) {
+async function openDraft(page: Page, mode: Mode) {
   const input = page.locator(mode === 'local' ? '[role=textbox][contenteditable=true]:visible'
     : '.chat-composer textarea:visible').first();
   await expect(input).toBeEditable({ timeout: 35_000 });
@@ -102,6 +104,11 @@ async function exercise(page: Page, mode: Mode, prefix: string) {
   if (mode === 'phone') await page.getByRole('button', { name: '打开聊天列表' }).click();
   await page.getByText('发布准备', { exact: true }).filter({ visible: true }).first().click({ timeout: 20_000 });
   await expect(input).toBeEditable();
+  return input;
+}
+
+async function exercise(page: Page, mode: Mode, prefix: string) {
+  const input = await openDraft(page, mode);
   await expect(input).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   await input.fill(draft);
   await capture(page, prefix + '-before');
@@ -115,6 +122,7 @@ async function exercise(page: Page, mode: Mode, prefix: string) {
     for (const { attachment } of documents.slice(0, index + 1)) {
       await expect(chip(page, attachment)).toHaveCount(1);
     }
+    if (index > 0) await expect(chip(page, `[${item.page}] ${item.attachment}`)).toHaveCount(1);
     await capture(page, name + '-draft');
   }
   if (mode !== 'phone') await checkSshShortcuts(page, mode, prefix, input);
@@ -132,7 +140,83 @@ async function exercise(page: Page, mode: Mode, prefix: string) {
   else await expect(input).toHaveValue(draft);
 }
 
+const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
+
+async function operation(host: Page, module: DocumentModule, command: Record<string, unknown>) {
+  const file = await host.evaluate(kind =>
+    window.discoveryAgent?.attachments?.find(item => item.discovery?.module === kind), module);
+  expect(file?.discovery?.binding, module).toBeTruthy();
+  const requestId = randomUUID();
+  const challenge = digest(requestId + ':' + file!.discovery!.binding);
+  const input = { ...command, module, id: file!.discovery!.id, limit: 2 * 1024 * 1024 };
+  await host.evaluate(async ({ requestId, input, challenge }) => {
+    Object.assign(window.discoveryAgent!, { requestId, command: input, result: undefined });
+    const event = { method: 'discovery/document', params: { requestId, challenge } };
+    if (window.remoteGuiFixture) window.remoteGuiFixture.emitGuiEvent(event);
+    else await window.chatTest.emitEvent(event);
+  }, { requestId, input, challenge });
+  await host.waitForFunction(() => !!window.discoveryAgent?.result, undefined, { timeout: 12_000 });
+  return host.evaluate(() => window.discoveryAgent!.result!);
+}
+
+async function sendReferences(page: Page, mode: Mode, host: Page) {
+  const input = await openDraft(page, mode);
+  await input.fill('核对这些文档，把思维导图的中心主题改成发布准备。');
+  for (const item of documents) {
+    const target = await create(page, mode, item);
+    await target.click({ button: 'right' });
+    await menu(page).getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(chip(page, item.attachment)).toHaveCount(1);
+  }
+  await host.evaluate(() => { window.discoveryAgent = {}; });
+  await page.getByRole('button', { name: '发送消息', exact: true }).filter({ visible: true }).first().click();
+  await host.waitForFunction(() => !!window.discoveryAgent?.attachments?.length, undefined, { timeout: 15_000 });
+  const files = await host.evaluate(() => window.discoveryAgent!.attachments!);
+  expect(files).toHaveLength(documents.length);
+  expect(files.find(file => file.kind === 'ssh')).toMatchObject({ name: profile.name, path: 'ssh-profile://dev' });
+  expect(files.find(file => file.discovery?.module === 'mind-map')?.name)
+    .toBe('[思维导图] ' + documents[3].attachment);
+  expect(new Set(files.flatMap(file => file.discovery ? [file.discovery.binding] : [])).size).toBe(4);
+}
+
+async function readOriginal(host: Page, module: DocumentModule) {
+  const read = await operation(host, module, { action: 'read' });
+  expect(read.status, module).toBe('read');
+  return Buffer.from(read.data!, 'base64');
+}
+
+async function verifySave(page: Page, mode: Mode, host: Page) {
+  await sendReferences(page, mode, host);
+  expect((await readOriginal(host, 'notes')).toString('utf8')).toContain(notes.marker);
+  expect((await readOriginal(host, 'workbooks')).subarray(0, 2).toString()).toBe('PK');
+  const board = JSON.parse((await readOriginal(host, 'boards')).toString());
+  expect(board).toMatchObject({ type: 'excalidraw', version: 2 });
+  const bytes = await readOriginal(host, 'mind-map');
+  const book = JSON.parse(bytes.toString('utf8'));
+  book.sheets[0].root.topic = '发布准备';
+  const save = { action: 'save', data: Buffer.from(JSON.stringify(book)).toString('base64'), revision: digest(bytes) };
+  expect((await operation(host, 'mind-map', save)).status).toBe('saved');
+  expect((await operation(host, 'mind-map', save)).status).toBe('changed');
+  expect((await readOriginal(host, 'notes')).toString('utf8')).toContain(notes.marker);
+  await navigation(page, mode, '发现').click();
+  const panel = mode === 'phone' ? page : page.getByRole('group', { name: '思维导图', exact: true });
+  await panel.getByRole('button', { name: '思维导图', exact: true }).click();
+  if (mode === 'phone') await row(page, documents[3].name).click();
+  await expect(editor(page).locator('.me-root .me-tpc')).toHaveText('发布准备', { timeout: 20_000 });
+  await capture(page, mode + '-saved');
+  return 'sent' as const;
+}
+
 for (const mode of ['local', 'remote', 'web', 'phone'] as const) {
+  test.describe(mode + ' original', () => {
+    const mobile = mode === 'phone';
+    test.use({ hasTouch: true, isMobile: mobile,
+      viewport: mobile ? { width: 393, height: 852 } : { width: 1360, height: 890 } });
+    test('reads a mixed selection and edits only the referenced map through the connected client', async ({ page }) => {
+      test.slow();
+      await withChat(page, mode, false, host => verifySave(page, mode, host));
+    });
+  });
   for (const dark of [false, true]) test.describe(mode + (dark ? ' dark' : ' light'), () => {
     const viewport = mode === 'phone' ? { width: 393, height: 852 }
       : dark ? { width: 980, height: 780 } : { width: 1360, height: 890 };

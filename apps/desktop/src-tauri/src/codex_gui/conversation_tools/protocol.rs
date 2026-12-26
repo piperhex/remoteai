@@ -13,22 +13,17 @@ pub(super) const TOOLS: &str = include_str!("tools.json");
 
 pub(super) fn tools() -> Result<Value> {
     let mut tools: Value = serde_json::from_str(TOOLS)?;
-    let browser: Value = serde_json::from_str(include_str!("browser_tools.json"))?;
-    tools["tools"].as_array_mut().ok_or(Error::Invalid)?.extend(
-        browser["tools"]
-            .as_array()
+    for catalog in [
+        include_str!("browser_tools.json"),
+        include_str!("ssh_tools.json"),
+        include_str!("discovery_tools.json"),
+    ] {
+        let mut entries: Value = serde_json::from_str(catalog)?;
+        tools["tools"]
+            .as_array_mut()
             .ok_or(Error::Invalid)?
-            .iter()
-            .cloned(),
-    );
-    let ssh: Value = serde_json::from_str(include_str!("ssh_tools.json"))?;
-    tools["tools"].as_array_mut().ok_or(Error::Invalid)?.extend(
-        ssh["tools"]
-            .as_array()
-            .ok_or(Error::Invalid)?
-            .iter()
-            .cloned(),
-    );
+            .append(entries["tools"].as_array_mut().ok_or(Error::Invalid)?);
+    }
     Ok(tools)
 }
 

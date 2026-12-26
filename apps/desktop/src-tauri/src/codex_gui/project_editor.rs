@@ -28,6 +28,11 @@ mod transfer;
 mod windows;
 mod workbook;
 
+/// Apply the same package checks and protection rules to an Agent Hub workbook edit.
+pub(super) fn workbook_editable(bytes: &[u8]) -> bool {
+    matches!(workbook::inspect(bytes), Ok(false))
+}
+
 #[derive(Debug, Deserialize, Clone)]
 pub(crate) struct Target {
     cwd: String,

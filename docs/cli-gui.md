@@ -39,6 +39,56 @@ are shown as unavailable. Archived conversations are read-only.
   failed delivery, stop or worker restart. Check the transcript before explicitly resuming a paused queue.
   Live steering remains specific to providers that support it.
 
+## Discover references
+
+Choose **Reference in Agent Hub** on a Discover row to add it to the active draft. Sending the
+draft gives the agent the source module and the selected item. Documents also carry a named
+snapshot, so a reader can see what was selected even when the originating client is offline.
+Editing that attachment changes only the snapshot.
+
+| Module | What the agent receives | Operations on the original |
+| --- | --- | --- |
+| `ssh` | Connection name and ID, no credentials | `gui_ssh_profiles`, `gui_ssh_execute`, `gui_ssh_terminal` |
+| `notes` | UTF-8 Markdown | Read and replace the body |
+| `workbooks` | An Excel workbook | Read and save a supported, unprotected XLSX package |
+| `mind-map` | JSON with sheets, topics and file links | Read and save while preserving node-to-file associations |
+| `boards` | An Excalidraw v2 scene | Read and save a validated scene, including its files |
+
+### Document tool contract
+
+For a live Codex reference, the private context includes `module`, `documentId`, `threadId`,
+`referenceId`, `tool` and the permitted `actions`. Use the `codex_gui` server's
+`gui_discovery_document` tool with the supplied thread and reference. Filenames, paths and document
+IDs alone never select a target. A file uploaded directly, including one with a module prefix,
+has no access to the corresponding library. Recent workbook previews and external CLI providers
+without this tool receive snapshots only.
+
+1. Send `{"action":"read","threadId":"…","referenceId":"…"}`. The reply provides a fresh
+   `workingPath`, `revision` and `canSave`. Small text documents also include `text`.
+2. When the user requests an edit and `canSave` is true, edit the working file in place.
+   Preserve unrelated content, node IDs and the linked files on their original nodes. For small
+   Markdown and JSON documents, the save request can instead include the complete replacement `text`.
+3. Send `{"action":"save","threadId":"…","referenceId":"…","revision":"…"}`. A successful save
+   returns `status: saved` after the source library accepts the change. Normal device sync follows.
+   Each new read supersedes the previous working file. A dispatched save consumes its revision.
+
+On `documentChanged`, read the latest version and reconcile the edits. On `saveUnconfirmed`,
+check the original before trying another write. If the source is offline, the account changed,
+or the reference expired, request a fresh reference for live work. References are session-scoped,
+bounded in number and expire after eight hours at the latest. The agent has no operation to browse
+the library, delete a document or save an arbitrary path.
+
+### Verification
+
+Run `npm run test:library -w @codex-switch/desktop -- library-references.pw.ts` to check mixed
+drafts, read each selected document and edit a map on local desktop, remote desktop, desktop Web and phone Web.
+The browser tests use a simulated host and the real library and chat clients. The Rust
+`codex_gui::discovery` tests cover the host, including challenge ownership and revision checks.
+For Android, use the isolated `-PreferencesTest` app and the desktop `e2e/mobile-fixture.mjs`
+with `CHAT_TEST_DISCOVERY=1`. Run `node scripts/test-discovery-references-android.mjs` from Native
+with `ANDROID_SERIAL`, `LIBRARY_SCREENSHOTS` and `CHAT_TEST_API_PORT` set. Use a fresh fixture
+and add `--save-map` to edit and reopen a sample map through the phone's chat link.
+
 ## Setup
 
 Choose the account or third-party provider in the existing GUI account picker, select a CLI in the desktop composer

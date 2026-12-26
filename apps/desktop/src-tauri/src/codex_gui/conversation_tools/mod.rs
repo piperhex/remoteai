@@ -90,6 +90,9 @@ pub(super) fn shutdown(app: &AppHandle) {
 }
 
 async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
+    if params["name"] == "gui_discovery_document" {
+        return Ok(super::discovery::execute(app, params).await);
+    }
     if params["name"] == "gui_list_computers" {
         return remote::list(app, &params).await;
     }

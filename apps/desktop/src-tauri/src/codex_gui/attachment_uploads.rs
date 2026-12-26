@@ -67,6 +67,11 @@ fn prepare(
     limits: UploadLimits,
 ) -> Result<()> {
     // Bound the complete request before decoding or creating files.
+    for (item, _) in &attachments {
+        if let Some(source) = &item.discovery {
+            source.validate(item)?;
+        }
+    }
     let total: usize = attachments
         .iter()
         .filter(|(_, mode)| !mode.is_direct())

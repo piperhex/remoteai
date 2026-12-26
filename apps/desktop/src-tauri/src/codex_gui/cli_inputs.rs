@@ -4,6 +4,26 @@ use super::{
 };
 use tauri::{AppHandle, Manager};
 
+/// External engines receive source and snapshot details, without a live Codex MCP capability.
+pub(crate) fn cli_discovery_context(
+    items: &[AttachmentInput],
+) -> std::result::Result<String, String> {
+    let parts = items
+        .iter()
+        .filter_map(|item| {
+            item.discovery
+                .as_ref()
+                .map(|source| source.context(&item.name, &item.path))
+        })
+        .collect::<super::Result<Vec<_>>>()
+        .map_err(|error| error.to_string())?;
+    Ok(parts
+        .iter()
+        .filter_map(|part| part["text"].as_str())
+        .collect::<Vec<_>>()
+        .join("\n"))
+}
+
 /// Keep the same structured, host-generated target context when an Agent Hub chat switches engines.
 pub(crate) fn cli_phone_context(id: &str, name: &str) -> Option<String> {
     let path = format!("{}{id}", super::computer_reference::PREFIX);
