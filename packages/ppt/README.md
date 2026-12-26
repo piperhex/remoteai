@@ -51,12 +51,24 @@ The [legacy slide adapter](src/legacySlide.mjs) preserves an adjacent, zero-area
 alternative text. Its build hook checks the pinned writer's insertion point. Review that hook, licenses
 and the round-trip fixtures whenever the dependencies change.
 
+## Discovery library
+
+The presentations page shares the workbooks file tree, search and folder controls. Desktop users can
+collapse the list from the editor toolbar. Phones show the list and editor one at a time. Each open
+document owns its editor session, so resizing or hiding the list preserves the slide and undo history.
+
+The library stores files locally for the active account. Desktop and Web use IndexedDB, and Native
+uses SQLite. Imports are independent copies. Save writes to the library, converting a legacy import
+to `.pptx`. Save a copy exports the current slides without marking the library entry as saved.
+When switching files with unsaved edits, users can save, discard or cancel. A stale write from another
+window is rejected so the user can export their changes separately.
+
 ## Integration checks
 
 Run the following from `apps/desktop` with Web and Native checked out and their generated snapshots current.
 
 ```sh
-npx playwright test --config scripts/playwright.library.config.ts library-presentations.pw.ts
+npx playwright test --config scripts/playwright.library.config.ts library-presentations --workers=1
 npx playwright test --config scripts/playwright.chat.config.ts presentation-links.pw.ts
 npx playwright test --config scripts/playwright.file-preview.config.ts project-browser-presentation.pw.ts
 npx playwright test --config scripts/playwright.file-preview.config.ts project-presentation-webview.pw.ts

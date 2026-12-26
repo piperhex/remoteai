@@ -85,13 +85,17 @@ function preserveTextOverlay(event: FocusEvent) {
   observer.observe(stage, { childList: true, subtree: true });
 }
 
-async function snapshot(viewer: PptxViewerInstance, port: MessagePort, id: number) {
+async function snapshot(viewer: PptxViewerInstance, port: MessagePort, id: number, inputVersion: () => number) {
   try {
     // Commit any live inline text before taking the editor's revisioned snapshot (including Ctrl+S).
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     await Promise.resolve();
+    // Inline typing changes the slide revision only on blur. Protect text entered while the writer is busy.
+    const before = inputVersion();
     const { content, revision, keepOriginal } = await viewer.getSaveSnapshot();
-    if (revision !== viewer.getSaveRevision()) throw new Error('Presentation changed during serialization');
+    if (before !== inputVersion() || revision !== viewer.getSaveRevision()) {
+      throw new Error('Presentation changed during serialization');
+    }
     if (!content.length || content.length > maxPresentationBytes) throw new Error('Invalid presentation size');
     const copy = new Uint8Array(content);
     const event: PresentationEvent = { type: 'snapshot', id, revision, content: copy, keepOriginal: !!keepOriginal };
@@ -101,14 +105,14 @@ async function snapshot(viewer: PptxViewerInstance, port: MessagePort, id: numbe
   }
 }
 
-function commands(viewer: PptxViewerInstance, port: MessagePort) {
+function commands(viewer: PptxViewerInstance, port: MessagePort, inputVersion: () => number) {
   port.onmessage = ({ data }: MessageEvent<PresentationCommand>) => {
     switch (data.type) {
       case 'settings':
         viewer.setTheme(appearance(data.settings));
         viewer.setLocale(data.settings.language);
         break;
-      case 'snapshot': void snapshot(viewer, port, data.id); break;
+      case 'snapshot': void snapshot(viewer, port, data.id, inputVersion); break;
       case 'saved': viewer.acknowledgeSave(data.revision); break;
       case 'undo': viewer.undo(); break;
       case 'redo': viewer.redo(); break;
@@ -136,8 +140,11 @@ async function open(input: OpenPresentationFrame, port: MessagePort) {
     if (loaded) send({ type: 'slides', page: viewer.getCurrentSlide() + 1, count: viewer.getSlideCount() });
   };
   // Text edits reach the slide model on blur. A tab can be closed before that commit.
+  let inputVersion = 0;
   container.addEventListener('input', event => {
-    if (event.target instanceof HTMLElement && event.target.isContentEditable) changed();
+    if (!(event.target instanceof HTMLElement && event.target.isContentEditable)) return;
+    inputVersion++;
+    changed();
   }, true);
   const viewer = createPptxViewer(container, {
     fileName: input.name, editable: true, readOnly: false, autosave: false, limits, customization,
@@ -152,7 +159,7 @@ async function open(input: OpenPresentationFrame, port: MessagePort) {
     },
     onError() { if (!loaded) send({ type: 'failed' }); },
   });
-  commands(viewer, port);
+  commands(viewer, port, () => inputVersion);
   await viewer.loadFile(input.file ?? await backstagePresentationBytes('blank'));
 }
 

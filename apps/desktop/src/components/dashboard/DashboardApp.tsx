@@ -1581,7 +1581,7 @@ export function DashboardApp() {
               onBack={() => setPage('discovery')} />
           </RetainedView>
           <RetainedView active={page === 'presentations'} key={'presentations:' + notes.options.scope}>
-            <PresentationPage onBack={() => setPage('discovery')} />
+            <PresentationPage scope={notes.options.scope} onBack={() => setPage('discovery')} />
           </RetainedView>
           {page === 'mind-map' && <MindMapPage key={mindMap.options.scope} library={mindMap}
             downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER}

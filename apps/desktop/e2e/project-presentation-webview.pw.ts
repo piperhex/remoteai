@@ -75,6 +75,9 @@ test('the packaged native browser can recover a draft offline, export a copy and
     await page.getByRole('treeitem', { name }).tap();
     await expect(reader(page).getByText('项目进度 / Milestones')).toBeVisible({ timeout: 25_000 });
     await expect(page.locator('.office-tools .office-edit')).toBeEnabled();
+    // The embedded chart is decoded separately from the slide text in WebKit.
+    await expect.poll(() => reader(page).locator('img').evaluateAll(images =>
+      images.some(image => image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0))).toBe(true);
     await capture('preview');
     await start(page);
     const text = '项目状态 / WebKit';

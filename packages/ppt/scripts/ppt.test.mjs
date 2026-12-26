@@ -89,6 +89,28 @@ test('mobile text stays legible and Ctrl+S commits a live edit before serializin
   assert.deepEqual(errors, []);
 });
 
+test('rejects a snapshot when new inline input has not yet reached the slide model', async t => {
+  const { page, frame } = await openFrame(t, { source: editor });
+  await frame.locator('#surface').evaluate(container => {
+    const target = document.createElement('div');
+    target.contentEditable = 'true';
+    container.append(target);
+    target.focus();
+    // A second editor receives input after the snapshot blurs the first one, before the writer returns.
+    target.onblur = () => queueMicrotask(() => queueMicrotask(() => {
+      target.textContent = 'still typing';
+      target.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    }));
+  });
+  const save = async id => {
+    await page.evaluate(id => window.send({ type: 'snapshot', id }), id);
+    await page.waitForFunction(id => window.events.some(event => event.id === id), id);
+    return page.evaluate(id => window.events.find(event => event.id === id).type, id);
+  };
+  assert.equal(await save(1), 'snapshotError');
+  assert.equal(await save(2), 'snapshot');
+});
+
 test('opens a new offline deck and changes language and theme without replacing it', async t => {
   const { page, frame, errors } = await openFrame(t, { source: editor, file: null });
   const styles = await frame.locator('head > style').allTextContents();

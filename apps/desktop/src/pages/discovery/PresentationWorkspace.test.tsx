@@ -8,25 +8,29 @@ import { PresentationWorkspace, type PresentationHandle }
   from '../../../../../shared/presentation/PresentationWorkspace';
 
 let editor: PresentationEditorProps;
-vi.mock('../../../../../shared/file-preview/office/PresentationEditor', () => ({
-  PresentationEditor: (props: PresentationEditorProps) => {
+const write = vi.fn();
+vi.mock('../../../../../shared/file-preview/office/PresentationEditor', async () => {
+  const { forwardRef, useImperativeHandle } = await import('react');
+  return { PresentationEditor: forwardRef(function Editor(props: PresentationEditorProps, ref) {
     editor = props;
+    useImperativeHandle(ref, () => ({ save: write }));
     return <section data-active={props.active} />;
-  },
-}));
+  }) };
+});
 
 const ref = createRef<PresentationHandle>();
 let root: ReturnType<typeof createRoot>;
 let host: HTMLDivElement;
 const back = vi.fn();
 const save = vi.fn();
-const editing = vi.fn();
+const store = vi.fn();
 const dirty = vi.fn();
 const bytes = new Uint8Array([0x50, 0x4b, 3, 4]);
 
 async function render(props: Partial<ComponentProps<typeof PresentationWorkspace>> = {}) {
   await act(async () => root.render(<PresentationWorkspace ref={ref} active mobile loadFrame={vi.fn()}
-    onBack={back} saveCopy={save} onEditingChange={editing} onDirtyChange={dirty} {...props} />));
+    initial={{ name: '未命名演示文稿.pptx', file: null }}
+    onBack={back} saveCopy={save} onDirtyChange={dirty} {...props} />));
 }
 
 async function click(selector: string) {
@@ -48,40 +52,36 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it('returns to the start page from a new deck and protects edits across tab changes and hardware back', async () => {
-  await render();
-  await click('.presentation-actions button:last-child');
+it('protects a new deck across tab changes and hardware back until a discard is confirmed', async () => {
+  await render({ onSave: store });
   expect(editor.file).toBeNull();
   expect(editor.name).toBe('未命名演示文稿.pptx');
-  expect(editing).toHaveBeenLastCalledWith(true);
+  expect(editor.saveCopy).toBe(false);
   await act(async () => editor.onDirty?.(true));
   expect(dirty).toHaveBeenLastCalledWith(true);
   expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false);
   await act(async () => ref.current!.back());
   expect(host.querySelector('dialog[open]')).not.toBeNull();
-  await render({ active: false });
+  await render({ active: false, onSave: store });
   expect(host.querySelector('.presentation-page[hidden]')).not.toBeNull();
   expect(host.querySelector('dialog')).toBeNull();
   expect(editor.active).toBe(false);
-  await render();
+  await render({ onSave: store });
   expect(editor.active).toBe(true);
   await act(async () => ref.current!.back());
   await click('dialog button:first-child');
   expect(host.querySelector('dialog')).toBeNull();
-  await act(async () => ref.current!.back());
-  await click('dialog .presentation-discard');
-  expect(editing).toHaveBeenLastCalledWith(false);
-  expect(dirty).toHaveBeenLastCalledWith(false);
-  expect(host.querySelector('.presentation-welcome')).not.toBeNull();
-  expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
   expect(back).not.toHaveBeenCalled();
   await act(async () => ref.current!.back());
+  await click('dialog .presentation-discard');
   expect(back).toHaveBeenCalledOnce();
+  expect(store).not.toHaveBeenCalled();
 });
 
 it('changes language while preserving the selected file and pending edits', async () => {
   const file = new File([bytes], '计划.ppt');
   await render({ initial: { name: file.name, file } });
+  expect(editor.convertLegacyImport).toBe(false);
   await act(async () => editor.onDirty?.(true));
   await act(async () => setInterfaceLanguage('en'));
   expect(host.querySelector('.presentation-bar input')?.getAttribute('aria-label')).toBe('File name');
@@ -95,33 +95,69 @@ it('changes language while preserving the selected file and pending edits', asyn
   expect(back).not.toHaveBeenCalled();
 });
 
-it('keeps the picker available after cancellation or invalid input and accepts the next valid file', async () => {
+it('waits for a successful save before allowing a file switch', async () => {
+  await render({ onSave: store });
+  const next = vi.fn();
+  await act(async () => editor.onDirty?.(true));
+  write.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await act(async () => ref.current!.guard(next));
+  await click('dialog .presentation-confirm');
+  expect(next).not.toHaveBeenCalled();
+  expect(dirty).toHaveBeenLastCalledWith(true);
+  await act(async () => ref.current!.guard(next));
+  await click('dialog .presentation-confirm');
+  expect(next).toHaveBeenCalledOnce();
+});
+
+it('does not leave a retained workspace when an earlier visit finishes saving', async () => {
+  await render({ onSave: store });
+  await act(async () => editor.onDirty?.(true));
+  let finish!: (value: boolean) => void;
+  write.mockReturnValueOnce(new Promise<boolean>(resolve => { finish = resolve; }));
+  await act(async () => ref.current!.back());
+  await click('dialog .presentation-confirm');
+  await render({ active: false, onSave: store });
+  await render({ active: true, onSave: store });
+  await act(async () => finish(true));
+  expect(back).not.toHaveBeenCalled();
+});
+
+it('exports a copy independently and saves a converted deck with its new extension', async () => {
   const file = new File([bytes], 'slides.ppt');
-  const pick = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(new File([], 'empty.pptx'))
-    .mockResolvedValueOnce(file);
-  await render({ pick });
-  await click('.presentation-open');
-  expect(host.querySelector('[role=alert]')).toBeNull();
-  await click('.presentation-open');
-  expect(host.querySelector('[role=alert]')?.textContent).toContain('无法打开演示文稿');
-  await click('.presentation-open');
-  expect(editor.file).toBe(file);
+  await render({ initial: { name: file.name, file }, onSave: store });
+  expect(editor.convertLegacyImport).toBe(true);
+  await act(async () => editor.onDirty?.(true));
+  save.mockResolvedValueOnce(true);
+  await act(async () => { await editor.onSaveCopy!(bytes); });
+  expect(save).toHaveBeenCalledWith(file.name, bytes);
+  expect(store).not.toHaveBeenCalled();
+  expect(dirty).toHaveBeenLastCalledWith(true);
+  store.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await act(async () => { await editor.onSave(bytes); });
   expect(editor.name).toBe(file.name);
-  expect(editor.saveCopy).toBe(true);
+  await act(async () => { await editor.onSave(bytes); });
+  expect(store).toHaveBeenCalledWith('slides.pptx', bytes);
+  expect(editor.name).toBe('slides.pptx');
+  expect(editor.file).toBe(file);
 });
 
 it('lets the current save finish before leaving a directly opened attachment', async () => {
   const file = new File([bytes], 'brief.pptx');
-  await render({ initial: { name: file.name, file } });
+  const saving = vi.fn();
+  await render({ initial: { name: file.name, file }, onSavingChange: saving });
   let complete!: (ok: boolean) => void;
   save.mockReturnValueOnce(new Promise(resolve => { complete = resolve; }));
   let pending!: Promise<boolean>;
-  await act(async () => { pending = editor.onSave(bytes); });
+  expect(editor.saveCopy).toBe(true);
+  expect(editor.onSaveCopy).toBeUndefined();
+  await act(async () => { editor.onSavingChange?.(true); pending = editor.onSave(bytes); });
+  expect(saving).toHaveBeenLastCalledWith(true);
   expect(save).toHaveBeenCalledExactlyOnceWith(file.name, bytes);
   expect(dirty).toHaveBeenLastCalledWith(true);
   await act(async () => ref.current!.back());
   expect(back).not.toHaveBeenCalled();
-  await act(async () => { complete(true); await pending; });
+  await act(async () => { complete(true); await pending; editor.onSavingChange?.(false); });
+  expect(saving).toHaveBeenLastCalledWith(false);
   expect(dirty).toHaveBeenLastCalledWith(false);
   await act(async () => ref.current!.back());
   expect(back).toHaveBeenCalledOnce();

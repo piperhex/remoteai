@@ -40,10 +40,14 @@ it('saves a bounded .pptx basename with exactly the selected bytes and no author
 it('ships presentation actions and formatted feedback for every released client language', () => {
   for (const locale of ['en', 'zh', 'ru', 'ja'] as const) {
     for (const action of ['title', 'name', 'open', 'new', 'untitled', 'hint', 'invalid', 'tooLarge',
-      'discard', 'discardHint', 'discardAction', 'saveCopy'] as const) {
-      const label = translateMessage(locale, `client.presentations.${action}`, { size: presentationMiB });
-      expect(label).not.toMatch(/client\.presentations\.|\{size\}/);
+      'discard', 'discardHint', 'discardAction', 'saveCopy', 'import', 'search', 'empty', 'select',
+      'noResults', 'localOnly', 'confirmDelete', 'loadFailed', 'changed', 'saveChanges', 'saveChangesHint',
+      'export', 'exportFailed'] as const) {
+      const label = translateMessage(locale, `client.presentations.${action}`,
+        { size: presentationMiB, name: 'Plan.pptx' });
+      expect(label).not.toMatch(/client\.presentations\.|\{size\}|\{name\}/);
       if (action === 'tooLarge') expect(label).toContain(String(presentationMiB));
+      if (action === 'confirmDelete') expect(label).toContain('Plan.pptx');
     }
   }
 });
