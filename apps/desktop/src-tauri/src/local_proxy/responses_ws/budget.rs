@@ -20,7 +20,7 @@ impl RetryBudget {
     pub(crate) fn reserve(&self) -> Option<(usize, Duration)> {
         let index = self
             .0
-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
                 (n < DELAYS.len()).then_some(n + 1)
             })
             .ok()?;
