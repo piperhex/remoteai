@@ -25,12 +25,45 @@ Regression coverage includes prompt deduplication, host authentication and polic
 slow/late checks, disconnects, older hosts, cancellation, native iOS/Android copy and Web narrow/wide layouts.
 A real logged-in Mac is required to verify the OS dialog and restart behavior; Windows tests cannot validate TCC UI.
 
+## Independent Screen Recording
+
+By default, Remote AI keeps using the main app's Screen Recording grant. No existing grant is copied
+or reset when updating. A signed release can optionally keep remote desktop recording separate from
+changes to the main app. Only enable this on the Mac being shared, after installing a release with
+the [stable signing identity](macos-signing.md). Development builds lack the release identity.
+
+Quit Remote AI fully. In Terminal on that Mac, run the following command and reopen Remote AI.
+
+```sh
+defaults write dev.codex.switch IndependentScreenCapture -bool true
+```
+
+Open **Remote settings → Mac access permissions**. Request Screen Recording and allow **Remote AI Capture**
+in System Settings. If macOS asks for a restart, quit and reopen the app. Accessibility and Computer Use
+remain with **Remote AI**. View-only remote desktop does not require Accessibility. Viewers cannot
+switch the host's recording mode or transfer a grant. Denying one mode never starts the other.
+
+To return to the original mode, quit Remote AI fully, run the following command and reopen the app.
+
+```sh
+defaults write dev.codex.switch IndependentScreenCapture -bool false
+```
+
+Switching modes leaves both grants intact. You can revoke an unused grant in System Settings.
+When the independent mode first checks permission, the host verifies the signed recorder and places
+it in `~/Library/Application Support/dev.codex.switch/ScreenCapture/Remote AI Capture.app`. A nested app
+inside Remote AI can still be attributed to its parent by macOS. The separate location and Launch Services
+give the recorder its own identity. It only accepts an authenticated Remote AI host with the same
+certificate under the current user account. The host reuses a valid copy while its source revision is
+unchanged. A changed recorder is verified in staging before an atomic replacement.
+
 ## Repair after an app update or rename
 
 Mac access permissions offers a separate repair action for Screen Recording and Accessibility, even when
 the system reports the permission as enabled. Local confirmation explains that the chosen grant will be
 cleared and must be enabled again. The host runs `/usr/bin/tccutil reset ScreenCapture dev.codex.switch`
-or the corresponding `Accessibility` reset, then requests consent and opens System Settings.
+in the default mode. Independent mode targets `dev.codex.switch.desktop-video` for Screen Recording.
+An Accessibility reset always targets `dev.codex.switch`. The app then requests consent and opens System Settings.
 The app never resets permissions on installation, startup, polling, or a remote request. The repair command
 is restricted to the main desktop window and accepts only the two permission enum values.
 
@@ -48,9 +81,10 @@ and Web narrow/wide and native clients waiting during repair. Remove obsolete en
 and add the current app if the old name persists. Automatic updates preserve the existing app bundle path;
 manual DMG installation can leave a separately named older app in Applications.
 
-The current release uses ad-hoc signing. Repair is a recovery path; consistent Developer ID signing is
-still needed to improve permission continuity between builds. Updater artifact signing is separate from
-Apple code signing and does not provide a stable macOS privacy identity.
+The first update from an ad hoc build may require a new grant. Subsequent releases use stable application
+identifiers and one self-signed certificate. macOS still controls permission prompts. If access is
+already enabled but video times out, check for a locked or sleeping display, pending system dialogs
+and capture startup errors before resetting any permission.
 
 Native and Web viewers also show the Mac repair instructions when first-frame capture or capture startup
 timeouts persist after automatic retries, including when the preflight permission check reports access.

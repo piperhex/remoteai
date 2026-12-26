@@ -18,9 +18,11 @@ if the selected display was removed, it returns to the primary display and updat
 Older hosts without display discovery keep their existing single-screen controls.
 macOS 13 and later hosts also support video, display selection, mouse/keyboard control and clipboard
 copy/cut/paste (including files and images). Open **Remote settings → Mac access permissions** on the Mac
-and grant Screen Recording to Remote AI; grant Accessibility when mouse/keyboard control is enabled.
-These grants are shared with Computer Use, but that plugin does not need to be installed. Capture startup
-requests a missing grant once per permission per app run; reading permission status never prompts.
+and grant Screen Recording to Remote AI by default. If you have enabled the
+[independent recorder](remote-desktop-permissions.md#independent-screen-recording), grant it to
+Remote AI Capture instead. Grant Accessibility to Remote AI for mouse and keyboard control.
+Computer Use always uses Remote AI's permissions and is optional. Capture startup requests a missing
+grant once per permission per app run. Reading permission status never prompts.
 Native and Web viewers wait for grants without reopening capture, then connect automatically when access is available.
 The local permission buttons remain available; restart Remote AI if macOS requests it.
 See [Mac permission requests](remote-desktop-permissions.md). Keep the app running in a logged-in desktop session.
@@ -129,7 +131,11 @@ still show video without sound; the sound button is unavailable in that case. Li
 unsupported. macOS hosting currently sends video without system audio and does not offer the Windows
 unattended/secure-desktop service.
 
-macOS capture uses Apple's ScreenCaptureKit and VideoToolbox H.264 encoder in a bundled universal helper.
+Both Mac recording modes check Screen Recording before starting video. On macOS 13 the universal helper
+uses a video-only `CGDisplayStream` to avoid audio device initialization that can block `SCStream` startup
+even with audio turned off. On macOS 14 and newer it uses ScreenCaptureKit to avoid
+[additional consent alerts](https://developer.apple.com/documentation/macos-release-notes/macos-14-release-notes).
+Both paths use the VideoToolbox H.264 encoder. A denial stops capture without changing modes.
 The shared native WebRTC path handles ICE, TURN, direct upgrades, clipboard and authenticated session expiry.
 Video dimensions are physical pixels; Quartz input coordinates use each display's logical point bounds,
 so Retina scaling and displays positioned left of or above the primary screen do not shift pointer input.
@@ -141,8 +147,8 @@ changing mouse coordinates. This improves the source for Windows, Android and We
 the highest quality setting still scales displays wider than 2560 pixels to that existing limit.
 Closing, expiry and permission changes release held input. The helper stops on stdin EOF or host cancellation;
 bounded output buffers and periodic still-screen frames keep video responsive without unbounded backlog.
-Frame-rate and bitrate changes update the running ScreenCaptureKit stream and VideoToolbox encoder;
-they no longer terminate and relaunch the helper. Capture configuration changes stay single-flight,
+Frame-rate and bitrate changes update the running encoder. On macOS 13 the helper paces frames before
+encoding. Later versions update the running ScreenCaptureKit stream. Capture configuration changes stay single-flight,
 coalesce to the latest requested rate, and retain the working stream if a display refuses an update.
 Resolution changes still restart capture. A static desktop normally emits only two recovery frames per
 second; use a moving window or scrolling to measure frame throughput. The requested frame rate is an
@@ -150,7 +156,8 @@ upper limit and cannot make a 60 Hz source produce 90 or 144 distinct frames per
 
 On a Mac, run `node scripts/prepare-remote-desktop-runtime.mjs` before `tauri dev`; `build:app` and the release
 workflow prepare the helper automatically. The build compiles both Apple Silicon and Intel slices, signs the
-helper, and runs a synthetic H.264/keyframe/framing self-test that does not need Screen Recording access.
+helper and standalone recorder, and runs synthetic H.264 tests without Screen Recording access.
+The [release signing job](macos-signing.md) signs both with the same certificate as Remote AI.
 The macOS CI workflow checks Rust on both architectures. A real logged-in Mac is still required to verify
 the system permission prompts, Retina/secondary-screen clicks, dragging, text/Command shortcuts and live
 video received on the native and Web viewers.

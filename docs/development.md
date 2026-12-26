@@ -174,6 +174,10 @@ finds the GitHub Release, generates release notes when needed, and runs the rele
 x64 and ARM64, Ubuntu/Linux x64, and macOS Apple Silicon and Intel artifacts. Before publishing, the workflow
 adds a download section grouped by platform, architecture, and package format, with a link to Native releases.
 
+For a manual run including macOS, select the same version tag for the workflow ref and the tag input.
+The [macOS release signing guide](macos-signing.md) covers the protected environment, both architectures,
+updater signatures and permission continuity checks.
+
 The Native repository's own `v*` tags publish its Android APK and unsigned iOS `.app.zip`. Its version command
 updates the mobile version and Android `versionCode` independently. Android update checks use that repository;
 producing an installable iOS IPA still requires signing credentials and a provisioning profile.
