@@ -1,0 +1,29 @@
+name: macOS signing checks
+
+on:
+  push:
+    paths:
+      - '.github/workflows/macos-signing.yml'
+      - '.github/workflows/release.yml'
+      - 'scripts/macos-signing/**'
+  pull_request:
+    paths:
+      - '.github/workflows/macos-signing.yml'
+      - '.github/workflows/release.yml'
+      - 'scripts/macos-signing/**'
+
+permissions:
+  contents: read
+
+jobs:
+  identity:
+    runs-on: macos-15
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check standalone and host requirements with disposable certificates
+        env:
+          SIGNING_RUNNER: ${{ runner.environment }}
+        run: bash scripts/macos-signing/test-identity.sh
