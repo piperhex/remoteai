@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { textPatterns } from './text-patterns.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const admin = fileURLToPath(new URL('../../../admin/', import.meta.url));
@@ -71,6 +72,9 @@ function run(executable, fixture, mode) {
   for (const url of routes) {
     const env = { ...process.env, CSW_NATIVE_TEST_CA_BASE64: fixture.ca,
       CSW_NATIVE_TEST_ICE: JSON.stringify(url === 'direct' ? [] : [{ ...fixture.ice, urls: [url] }]) };
+    delete env.RTC_ADAPTIVE;
+    delete env.RTC_DELAY_TEST;
+    delete env.RTC_TEXT_SIZES;
     if (legacy) env.UNPACED_TEST = '1';
     else delete env.UNPACED_TEST;
     console.log(mode, url);
@@ -90,7 +94,32 @@ function run(executable, fixture, mode) {
 try {
   const executable = compile();
   const fixture = await setup();
-  if (webview === '--phone') {
+  if (webview === '--adaptive') {
+    const stress = process.argv.includes('--stress');
+    if (stress && process.argv.includes('--text')) throw Error('Use --text or --stress in separate runs');
+    const sizes = process.argv.includes('--text') ? textPatterns(local) : undefined;
+    const scenarios = sizes ? ['scroll'] : stress ? ['steady'] : ['steady', 'scroll'];
+    const paths = stress ? ['loss', 'limited'] : ['direct', 'turn', 'delayed'];
+    for (const scenario of scenarios) {
+      for (const path of paths) {
+        const servers = path === 'direct' ? [] : [{ ...fixture.ice, urls: ['turn:127.0.0.1:33479?transport=udp'] }];
+        const env = { ...process.env, CSW_NATIVE_TEST_ICE: JSON.stringify(servers),
+          RTC_ADAPTIVE: scenario, RTC_DELAY_TEST: path };
+        delete env.UNPACED_TEST;
+        if (sizes) env.RTC_TEXT_SIZES = sizes;
+        else delete env.RTC_TEXT_SIZES;
+        console.log(scenario, path);
+        execFileSync(executable, ['desktop_video_transport', '--ignored', '--nocapture'],
+          { ...options, env, timeout: 80_000, stdio: 'inherit' });
+      }
+    }
+  } else if (webview === '--web') {
+    const ice = [{ ...fixture.ice, urls: ['turn:127.0.0.1:33479?transport=udp'] }];
+    const env = { ...process.env, DESKTOP_RELAY_TEST_ICE: JSON.stringify(ice), DESKTOP_RELAY_TEST_PROTOCOL: 'udp' };
+    execFileSync(process.execPath, ['scripts/run.mjs', 'playwright', '--config',
+      'scripts/playwright.remote-desktop.config.ts', 'remote-desktop-stats.pw.ts'],
+      { ...options, cwd: join(here, '../../../web'), env, timeout: 380_000, stdio: 'inherit' });
+  } else if (webview === '--phone') {
     const ice = [{ ...fixture.ice, urls: ['turn:127.0.0.1:33479?transport=tcp'] }];
     const env = { ...process.env, RTC_FIXTURE_ICE: JSON.stringify(ice) };
     try {
@@ -106,6 +135,8 @@ try {
   if (status !== '0') throw Error('Accounting mismatch');
 } finally {
   for (const id of containers.reverse()) docker('rm', '-f', '-v', id);
-  for (const file of ['ready.json', 'finished', 'fixture', 'overlay.json']) rmSync(join(local, file), { force: true });
+  for (const file of ['ready.json', 'finished', 'fixture', 'overlay.json', 'scroll.txt', 'sizes.json']) {
+    rmSync(join(local, file), { force: true });
+  }
   rmdirSync(local);
 }

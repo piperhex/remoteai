@@ -54,6 +54,7 @@ mod signaling;
 mod stack_test;
 #[cfg(any(windows, target_os = "macos"))]
 mod turn_transport;
+mod video_profile;
 use super::{safe_error, DesktopError};
 pub(crate) use model::*;
 

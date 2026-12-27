@@ -1,11 +1,13 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { IceServer } from '../../../../shared/remote-chat/protocol';
-import type { DesktopDisplays, DesktopInputFocus, DesktopResolution, DesktopSettings, DesktopSignal, DesktopSignalReply }
-  from '../../../../shared/remote-desktop/protocol';
+import type {
+  DesktopDisplays, DesktopInputFocus, DesktopResolution, DesktopSettings, DesktopSignal, DesktopSignalReply, DesktopStats,
+} from '../../../../shared/remote-desktop/protocol';
 import { openDesktopCapture, type DesktopCaptureSettings } from './displays';
 import { desktopFailure } from '../../../../shared/remote-desktop/diagnostics';
 import type { ConnectionDiagnostic, DiagnosticFields } from '../../../../shared/remote-chat/diagnostics';
 import { desktopProfile } from '../../../../shared/remote-desktop/profiles';
+import { reportVideoSender } from '../../../../shared/remote-desktop/videoDiagnostics';
 import type { DesktopSecurity, DesktopSecurityChange } from '../../../../shared/remote-desktop/security';
 
 const STATUS_INTERVAL = 2000;
@@ -28,6 +30,7 @@ export class NativeDesktopSession {
   private displays: DesktopDisplays = {};
   private timer?: ReturnType<typeof setTimeout>;
   private lastDiagnostic = '';
+  private lastVideoSample?: number;
   private nativeOnly = false;
   private changingPrivacy = false;
   get allowsCaptureFallback() { return !this.nativeOnly; }
@@ -167,7 +170,7 @@ export class NativeDesktopSession {
     try {
       if (this.expiresAt !== undefined) await this.renew(this.expiresAt);
       stage = 'status';
-      const status = await invoke<{ closed: boolean; ice?: DiagnosticFields }>(
+      const status = await invoke<Partial<DesktopStats> & { closed: boolean; ice?: DiagnosticFields }>(
         'remote_desktop_stream_status', { id: this.id });
       if (this.stopped) return;
       const key = JSON.stringify(status.ice);
@@ -176,6 +179,9 @@ export class NativeDesktopSession {
         this.diagnostic?.('ice-summary', { ...status.ice, transport: 'rtc' });
       }
       if (status.closed) this.close();
+      else if (this.diagnostic) {
+        this.lastVideoSample = reportVideoSender(this.diagnostic, status, this.lastVideoSample, this.displays);
+      }
     } catch (error) {
       if (this.stopped) return;
       this.diagnostic?.('desktop-failed', { ...desktopFailure(error), stage }); this.close();

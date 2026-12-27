@@ -154,6 +154,53 @@ fn repaired_gaps_drain_in_sequence_and_idle_update_needs_no_next_packet() {
     immediate::<Hevc>(true);
 }
 
+#[test]
+fn buffered_damaged_frames_share_their_original_arrival_deadlines() {
+    let mut builder = Assembler::<H264Packet>::default();
+    let mut sequence = 1;
+    let now = Instant::now();
+    let expected = frame(false, true, 3200);
+    for index in 0..8 {
+        let mut damaged = packets(false, &expected, 1000 + index * 3000, &mut sequence);
+        damaged.remove(1);
+        let at = now + Duration::from_millis(u64::from(index) * 10);
+        assert!(push(&mut builder, damaged, at).is_empty());
+    }
+    let expired = now + MAX_REORDER_DELAY + Duration::from_millis(70);
+    for _ in 0..8 {
+        assert!(matches!(builder.pop(expired), Some(Assembly::Lost)));
+    }
+    assert!(builder.deadline().is_none());
+    let replacement = packets(false, &expected, 25000, &mut sequence);
+    expect_frame(&push(&mut builder, replacement, expired)[0], &expected);
+}
+
+#[test]
+fn relay_repair_can_cross_one_hundred_ms_without_delaying_complete_frames() {
+    let mut builder = Assembler::<Hevc>::default();
+    builder.set_relay(true);
+    let mut sequence = u16::MAX;
+    let now = Instant::now();
+    let expected = frame(true, true, 3200);
+    let mut damaged = packets(true, &expected, 1000, &mut sequence);
+    let repair = damaged.remove(1);
+    assert!(push(&mut builder, damaged, now).is_empty());
+    assert!(builder.pop(now + MAX_REORDER_DELAY).is_none());
+    let at = now + Duration::from_millis(135);
+    expect_frame(&push(&mut builder, vec![repair], at)[0], &expected);
+    let next = packets(true, &expected, 4000, &mut sequence);
+    expect_frame(&push(&mut builder, next, at)[0], &expected);
+    assert!(builder.deadline().is_none());
+    builder.set_relay(false);
+    let mut damaged = packets(true, &expected, 7000, &mut sequence);
+    damaged.remove(1);
+    assert!(push(&mut builder, damaged, at).is_empty());
+    assert!(matches!(
+        builder.pop(at + MAX_REORDER_DELAY),
+        Some(Assembly::Lost)
+    ));
+}
+
 fn loss<D: VideoPayload>(hevc: bool) {
     let mut builder = Assembler::<D>::default();
     let mut sequence = 1;

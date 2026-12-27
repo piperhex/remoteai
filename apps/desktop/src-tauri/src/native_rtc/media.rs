@@ -5,7 +5,7 @@ use recovery::Recovery;
 use std::{
     collections::{HashMap, HashSet},
     sync::{
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
         Arc, Weak,
     },
     time::Duration,
@@ -32,6 +32,7 @@ const MAX_REORDER_DELAY: Duration = Duration::from_millis(100);
 
 #[derive(Default)]
 pub(super) struct Media {
+    relay: AtomicBool,
     tracks: Mutex<HashSet<u32>>,
     video: Mutex<HashMap<u32, Recovery>>,
     video_packets: AtomicU64,
@@ -69,6 +70,21 @@ impl Media {
 }
 
 pub(super) fn bind(peer: &Arc<Peer>, enabled: bool) {
+    if enabled {
+        let weak = Arc::downgrade(peer);
+        let transport = peer.rtc.sctp().transport();
+        transport
+            .ice_transport()
+            .on_selected_candidate_pair_change(Box::new(move |pair| {
+                use webrtc::ice_transport::ice_candidate_type::RTCIceCandidateType::Relay;
+                if let Some(peer) = weak.upgrade() {
+                    peer.media
+                        .relay
+                        .store(pair.local.typ == Relay || pair.remote.typ == Relay, Relaxed);
+                }
+                Box::pin(async {})
+            }));
+    }
     let weak = Arc::downgrade(peer);
     peer.rtc.on_track(Box::new(move |track, _, _| {
         let weak = weak.clone();
@@ -233,6 +249,7 @@ async fn process<D: VideoPayload>(
         .filter(|peer| !peer.is_closed())
         .ok_or(Error::Closed)?;
     let media = &current.media;
+    builder.set_relay(media.relay.load(Relaxed));
     let now = Instant::now();
     let mut overflow = packet.and_then(|packet| {
         media.video_packets.fetch_add(1, Relaxed);

@@ -250,6 +250,31 @@ it('waits for failed encoder cleanup before allowing the fallback to open', asyn
   expect(events).toEqual(['closed', 'fallback']);
 });
 
+it('reports a native video interval only once per sender update', async () => {
+  const diagnostic = vi.fn();
+  const original = call.getMockImplementation()!;
+  call.mockImplementation(async (command, args) => command === 'remote_desktop_open'
+    ? { id: 'native-lease', displays: [{ id: 'private', name: 'private', width: 3840, height: 2160, primary: true }] }
+    : original(command, args));
+  const session = new NativeDesktopSession(DEFAULT_SETTINGS, [], undefined, diagnostic);
+  await session.open();
+  let sample = 2;
+  call.mockImplementation(async command => command === 'remote_desktop_stream_status'
+    ? { closed: false, bitrate: 2_520_000, connection: 'relay', videoSender: { sample, sentBps: 2_200_000 } }
+    : undefined);
+  await vi.advanceTimersByTimeAsync(4200);
+  sample++;
+  await vi.advanceTimersByTimeAsync(2000);
+  await session.close();
+  await vi.advanceTimersByTimeAsync(4000);
+  const samples = diagnostic.mock.calls.filter(([event]) => event === 'desktop-video');
+  expect(samples.map(([, fields]) => fields.videoSample)).toEqual([2, 3]);
+  expect(samples[0][1]).toMatchObject({
+    mode: 'relay', targetBps: 2_520_000, sentBps: 2_200_000, sourceWidth: 3840, sourceHeight: 2160,
+  });
+  expect(JSON.stringify(samples)).not.toContain('private');
+});
+
 it('passes authenticated TURN credentials and polls without overlap', async () => {
   const ice = [{ urls: 'turn:relay.test:3479', username: 'temporary', credential: 'test-only' }];
   const session = new NativeDesktopSession(DEFAULT_SETTINGS, ice);

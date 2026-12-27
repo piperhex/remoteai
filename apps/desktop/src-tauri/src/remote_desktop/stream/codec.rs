@@ -1,13 +1,7 @@
 //! Codec identity stays fixed across encoder restarts, direct upgrades and relay recovery.
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum VideoCodec {
-    #[default]
-    H264,
-    H265,
-}
+pub(crate) use super::video_profile::VideoCodec;
 
 impl VideoCodec {
     #[cfg(windows)]

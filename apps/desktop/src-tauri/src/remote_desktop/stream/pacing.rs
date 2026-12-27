@@ -37,6 +37,9 @@ pub(super) struct Receipt {
 
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Delivery {
+    /// Successfully written original video payload, excluding RTP headers and retries.
+    pub bytes: u64,
+    pub min_target_bps: Option<u32>,
     pub packets: u64,
     pub frames: u64,
     pub new_requests: u64,
@@ -49,6 +52,10 @@ pub(super) struct Delivery {
 
 impl Delivery {
     pub fn merge(&mut self, next: Self) {
+        self.bytes += next.bytes;
+        if let Some(target) = next.min_target_bps {
+            self.note_target(target);
+        }
         self.packets += next.packets;
         self.frames += next.frames;
         self.new_requests += next.new_requests;
@@ -57,6 +64,15 @@ impl Delivery {
         self.peak_write = self.peak_write.max(next.peak_write);
         self.peak_frame = self.peak_frame.max(next.peak_frame);
         self.occupied += next.occupied;
+    }
+
+    fn note_target(&mut self, target: u32) {
+        self.min_target_bps = Some(self.min_target_bps.unwrap_or(target).min(target));
+    }
+
+    pub fn bitrate(&self, elapsed: Duration) -> u32 {
+        (self.bytes.saturating_mul(8_000_000) / (elapsed.as_micros() as u64).max(1))
+            .min(u64::from(u32::MAX)) as u32
     }
 }
 
@@ -137,6 +153,7 @@ impl State {
             .classify(packet.header.sequence_number, now, self.bitrate, bytes)
         {
             repair::Action::Original => {
+                self.delivery.note_target(self.bitrate);
                 self.delivery.packets += 1;
                 self.schedule.next(bytes, now)
             }
@@ -152,7 +169,8 @@ impl State {
         }
     }
 
-    fn written(&mut self, started: Instant, marker: bool) {
+    fn written(&mut self, started: Instant, marker: bool, bytes: usize) {
+        self.delivery.bytes += bytes as u64;
         self.delivery.peak_write = self.delivery.peak_write.max(started.elapsed());
         if let Some(start) = self.schedule.start.filter(|_| marker) {
             self.delivery.frames += 1;
@@ -214,10 +232,12 @@ impl RTPWriter for PacedVideo {
         }
         let started = Instant::now();
         let result = self.next.write(packet, attrs).await;
+        let original = result.is_ok() && slot != Slot::Retry;
+        let bytes = if original { packet.payload.len() } else { 0 };
         state
             .lock()
             .unwrap()
-            .written(started, packet.header.marker && slot != Slot::Retry);
+            .written(started, original && packet.header.marker, bytes);
         result
     }
 }

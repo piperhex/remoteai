@@ -2,7 +2,7 @@
 //! never needs the next unit's timestamp to calculate a duration.
 use super::{MAX_BINARY_BYTES, MAX_BUFFERED_PACKETS, MAX_REORDER_DELAY};
 use bytes::Bytes;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, time::Duration};
 use tokio::time::Instant;
 use webrtc::rtp::packet::Packet;
 
@@ -30,6 +30,7 @@ struct Part {
 // At 1200-byte MTU a 4 MiB access unit uses over 3500 packets. Allow for the fragment
 // headers on the wire, then enforce the IPC bound again on the Annex B output.
 const MAX_WIRE_BYTES: usize = MAX_BINARY_BYTES + 3 * MAX_BUFFERED_PACKETS as usize;
+const RELAY_REPAIR_WINDOW: Duration = Duration::from_millis(170);
 
 #[derive(Default)]
 pub(super) struct Assembler<D> {
@@ -39,11 +40,24 @@ pub(super) struct Assembler<D> {
     incomplete: Option<u32>,
     missing_start: bool,
     cursor: Option<i64>,
+    relay: bool,
     deadline: Option<Instant>,
     decoder: std::marker::PhantomData<D>,
 }
 
 impl<D: VideoPayload> Assembler<D> {
+    pub fn set_relay(&mut self, relay: bool) {
+        self.relay = relay;
+    }
+
+    fn window(&self) -> Duration {
+        if self.relay {
+            RELAY_REPAIR_WINDOW
+        } else {
+            MAX_REORDER_DELAY
+        }
+    }
+
     pub fn deadline(&self) -> Option<Instant> {
         self.deadline
     }
@@ -88,7 +102,8 @@ impl<D: VideoPayload> Assembler<D> {
             self.cursor = None;
             self.missing_start = false;
         }
-        self.deadline.get_or_insert(now + MAX_REORDER_DELAY);
+        let window = self.window();
+        self.deadline.get_or_insert(now + window);
         self.bytes += packet.payload.len();
         self.packets.insert(
             seq,
@@ -112,7 +127,7 @@ impl<D: VideoPayload> Assembler<D> {
         self.deadline = self
             .packets
             .first_key_value()
-            .map(|(_, part)| part.arrived + MAX_REORDER_DELAY);
+            .map(|(_, part)| part.arrived + self.window());
         part
     }
 
@@ -157,7 +172,9 @@ impl<D: VideoPayload> Assembler<D> {
             seq += 1;
             self.cursor = Some(seq);
             if !hole {
-                self.deadline = Some(now + MAX_REORDER_DELAY);
+                // Queued frames age while waiting for earlier repairs. A gap
+                // cannot start another full timeout when it reaches the head.
+                self.deadline = self.deadline.max(Some(packet.arrived + self.window()));
             }
         }
         None

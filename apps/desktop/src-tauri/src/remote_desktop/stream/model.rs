@@ -2,20 +2,7 @@
 use super::super::{DesktopError, Result};
 use serde::{Deserialize, Serialize};
 
-/// Validated capture/encoder limits; no caller-supplied paths or process arguments cross IPC.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct Profile {
-    #[serde(default)]
-    pub codec: super::codec::VideoCodec,
-    #[serde(default)]
-    pub adaptive_fps: bool,
-    #[serde(default)]
-    pub adaptive_resolution: bool,
-    pub width: u32,
-    pub fps: u32,
-    pub bitrate: u32,
-}
+pub(crate) use super::video_profile::Profile;
 
 #[cfg(any(windows, target_os = "macos"))]
 impl Profile {
@@ -156,8 +143,34 @@ pub(crate) struct StreamStats {
     pub closed: bool,
     pub connection: Option<Connection>,
     pub audio: Option<AudioState>,
+    #[serde(
+        default,
+        rename = "videoSender",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub video_sender: Option<VideoSenderStats>,
     #[serde(default)]
     pub ice: IceDiagnostics,
+}
+
+/// One reporting interval, shared by status IPC and the viewer's control channel.
+#[derive(Clone, Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+pub(crate) struct VideoSenderStats {
+    pub sample: u32,
+    pub duration_ms: u64,
+    pub sent_bps: u32,
+    pub min_target_bps: Option<u32>,
+    pub packets: u64,
+    pub repair_requests: u64,
+    pub repairs: u64,
+    pub peak_write_ms: u64,
+    pub peak_frame_ms: u64,
+    pub rtt_ms: Option<u64>,
+    pub ack_lag_ms: Option<u64>,
+    pub pending_bytes: Option<u64>,
+    pub loss_basis_points: Option<u32>,
+    pub capacity_bps: Option<u32>,
 }
 
 /// Only bounded counters and fixed state names cross IPC; candidate addresses and SDP stay in WebRTC.
@@ -183,4 +196,32 @@ pub(crate) enum AudioState {
 pub(crate) enum Connection {
     Direct,
     Relay,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{StreamStats, VideoSenderStats};
+
+    #[test]
+    fn status_preserves_video_interval_and_accepts_legacy_workers() {
+        let stats = StreamStats {
+            video_sender: Some(VideoSenderStats {
+                sample: 53,
+                min_target_bps: Some(1_800_000),
+                sent_bps: 3_800_000,
+                loss_basis_points: Some(117),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        let mut value = serde_json::to_value(stats).unwrap();
+        assert_eq!(value["videoSender"]["sample"], 53);
+        assert_eq!(value["videoSender"]["sentBps"], 3_800_000);
+        assert_eq!(value["videoSender"]["minTargetBps"], 1_800_000);
+        assert_eq!(value["videoSender"]["lossBasisPoints"], 117);
+        assert!(value["videoSender"]["rttMs"].is_null());
+        value.as_object_mut().unwrap().remove("videoSender");
+        let old: StreamStats = serde_json::from_value(value).unwrap();
+        assert!(old.video_sender.is_none());
+    }
 }
