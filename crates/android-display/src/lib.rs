@@ -4,6 +4,7 @@ mod assets;
 mod control;
 mod manager;
 mod model;
+mod packages;
 mod server;
 mod session;
 mod stream;

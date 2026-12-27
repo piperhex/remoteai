@@ -279,6 +279,46 @@ it('only restarts an interrupted display on an explicit request and keeps the ot
   } finally { await view.close(); }
 });
 
+it('retries only the refreshed catalog once and drops preferences for the removed package', async () => {
+  vi.useFakeTimers();
+  let fail = false;
+  const reads = vi.fn(async (refresh: boolean) => {
+    if (refresh && fail) throw new Error('client.androidDisplay.adbFailed');
+    return { apps: tabs.map(tab => tab.app), total: tabs.length, packageUser: 0 };
+  });
+  const view = await mount(async request => {
+    if (request.action === 'state') return snapshot;
+    if (request.action === 'apps') return reads(request.refresh);
+    throw new Error('Unexpected side effect');
+  });
+  const id = tabs[0].app.package;
+  try {
+    expect(view.current().catalog.user).toBe(0);
+    await act(async () => {
+      view.current().prefs.favorite(id);
+      view.current().prefs.used(id);
+      view.current().prefs.favorite(tabs[1].app.package);
+    });
+    fail = true;
+    await act(async () => {
+      view.current().prefs.remove(id);
+      view.current().catalog.remove(id);
+      view.current().refresh();
+    });
+    expect(view.current().prefs.favorites).toEqual([tabs[1].app.package]);
+    expect(view.current().prefs.recent).toEqual([]);
+    expect(view.current().catalog.apps.map(item => item.package)).not.toContain(id);
+    expect(view.current().catalog.loading).toBe(true);
+    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
+    expect(reads.mock.calls).toEqual([[false], [true], [true]]);
+    expect(view.current().catalog.error).toBe('adbFailed');
+    fail = false;
+    await act(async () => view.current().refresh());
+    expect(view.current().catalog.apps).toHaveLength(3);
+    expect(view.current().catalog.error).toBeUndefined();
+  } finally { await view.close(); }
+});
+
 it('keeps device polling single-flight and stops it while hidden or unmounted', async () => {
   vi.useFakeTimers();
   let release!: () => void;

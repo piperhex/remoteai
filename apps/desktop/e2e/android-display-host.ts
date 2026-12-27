@@ -169,7 +169,7 @@ export async function connectWebComputer(page: Page, endpoint: string, manyHosts
 async function webDashboard(page: Page, endpoint: string, manyHosts?: boolean) {
   await startWeb(page);
   await connectWebComputer(page, endpoint, manyHosts);
-  await enterDiscovery(page, 'web', 'http://127.0.0.1:15489/web/');
+  await enterDiscovery(page, 'web', process.env.REMOTEAI_ANDROID_TEST_WEB || 'http://127.0.0.1:15489/web/');
 }
 
 async function desktopDashboard(page: Page, endpoint: string, { dark, large, manyHosts }: Layout) {

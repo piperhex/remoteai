@@ -125,7 +125,8 @@ async function checkAppMenu(page: Page, shot: Shot) {
   const item = row(first).getByRole('button').first();
   await item.click({ button: 'right' });
   const actions = page.getByRole('menuitem');
-  await expect(actions).toHaveCount(8);
+  await expect(actions).toHaveCount(9);
+  await expect(page.getByRole('menuitem', { name: '卸载应用' })).toBeVisible();
   const menu = await actions.allTextContents();
   await shot('context');
   await page.getByRole('menuitem', { name: '应用信息' }).click();

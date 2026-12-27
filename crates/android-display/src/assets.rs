@@ -1,5 +1,6 @@
 use crate::adb::{self, Process};
 use crate::model::{App, Error, Page, Result};
+use crate::packages;
 use std::io::Write;
 use std::process::Command;
 use std::sync::Arc;
@@ -97,7 +98,10 @@ pub(crate) fn valid_package(package: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'.')
 }
 
-pub(crate) struct Catalog(pub(crate) Vec<Arc<App>>);
+pub(crate) struct Catalog {
+    pub(crate) apps: Vec<Arc<App>>,
+    pub(crate) user: Option<u32>,
+}
 
 impl Catalog {
     pub(crate) fn read(serial: &str) -> Result<Self> {
@@ -112,9 +116,14 @@ impl Catalog {
         if !text.lines().any(|line| line.starts_with("sdk=")) {
             return Err(Error::Catalog);
         }
+        // A restricted package manager must not prevent the existing display-only workflow.
+        let profile = packages::profile(serial).ok();
         let mut apps = Vec::new();
         for line in text.lines().filter(|line| line.starts_with('{')) {
-            let app: App = serde_json::from_str(line).map_err(|_| Error::Catalog)?;
+            let mut app: App = serde_json::from_str(line).map_err(|_| Error::Catalog)?;
+            app.removable = profile
+                .as_ref()
+                .is_some_and(|(_, names)| names.contains(&app.package));
             if valid_package(&app.package)
                 && app.icon.len() <= 32768
                 && app.name.len() <= 1024
@@ -123,13 +132,16 @@ impl Catalog {
                 apps.push(Arc::new(app));
             }
         }
-        Ok(Self(apps))
+        Ok(Self {
+            apps,
+            user: profile.map(|(id, _)| id),
+        })
     }
 
     pub(crate) fn page(&self, offset: usize) -> Page {
         let mut size = 0;
         let apps = self
-            .0
+            .apps
             .iter()
             .skip(offset)
             .take_while(|app| {
@@ -141,7 +153,8 @@ impl Catalog {
             .collect();
         Page {
             apps,
-            total: self.0.len(),
+            total: self.apps.len(),
+            package_user: self.user,
         }
     }
 }

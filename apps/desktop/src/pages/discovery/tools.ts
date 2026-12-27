@@ -1,5 +1,6 @@
 import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Network,
-  MonitorSmartphone, NotebookPen, Presentation, Projector, ShieldCheck, Webhook } from 'lucide-react';
+  NotebookPen, Presentation, Projector, ShieldCheck, Webhook } from 'lucide-react';
+import { AndroidMenuIcon } from '../../../../../shared/navigation/AndroidMenuIcon';
 import { RemoteDesktopMenuIcon } from '../../../../../shared/navigation/RemoteDesktopMenuIcon';
 import { SshIcon } from '../../../../../shared/terminal/SshIcon';
 import { displayText } from '../../../../../shared/localization/messages';
@@ -27,7 +28,7 @@ import boards from './art/boards.svg';
 const tools = [
   { page: 'remoteDesktop', icon: RemoteDesktopMenuIcon, image: remoteDesktop, backend: true,
     label: () => displayText('client.remoteDesktop.remoteDesktop') },
-  { page: 'android-display', icon: MonitorSmartphone, image: androidDisplay, backend: true,
+  { page: 'android-display', icon: AndroidMenuIcon, image: androidDisplay, backend: true,
     label: () => displayText('client.androidDisplay.title') },
   { page: 'portMappings', icon: Cable, image: portMappings, backend: true,
     label: () => displayText('client.portForwarding.portMapping') },

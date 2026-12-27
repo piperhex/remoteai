@@ -143,14 +143,23 @@ async function verify(page, measurements) {
   else if (emulator) expect(online).toContain(serial);
   else expect(online).toEqual([serial]);
   expect(initial.sessions).toEqual([]);
-  await page.evaluate(serial => {
+  const apk = process.env.REMOTEAI_ANDROID_APK_FIXTURE;
+  if (apk && (!emulator || process.env.REMOTEAI_ANDROID_EMULATOR !== serial)) {
+    throw Error('Package checks require an isolated emulator.');
+  }
+  await page.evaluate(({ serial, pin }) => {
     localStorage.setItem('codex-switch:language', 'zh');
     localStorage.setItem('codex-switch:theme-mode', 'light');
+    if (pin) localStorage.setItem('codex-switch:discovery-sidebar-tools', JSON.stringify(['android-display']));
     // Select the local test target before the first poll, even when a physical phone is also attached.
     localStorage.setItem('remoteai.android-display.[null,null,null]/device', serial);
-  }, serial);
+  }, { serial, pin: !!apk });
   await page.goto(new URL('/', page.url()).href, { waitUntil: 'domcontentloaded' });
   const button = name => page.getByRole('button', { name, exact: true });
+  if (apk) {
+    const { verifyPackages } = await import('./android-package-checks.mjs');
+    return verifyPackages(page, { serial, apk, output, state });
+  }
   const entry = button('Android 副屏');
   await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
   await entry.click();

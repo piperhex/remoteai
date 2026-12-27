@@ -1,9 +1,10 @@
 use crate::assets::Catalog;
+use crate::packages::{self, Uploads};
 use crate::session::Session;
 use crate::{adb, model::*};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use parking_lot::Mutex;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -13,6 +14,8 @@ struct Registry {
     sessions: Mutex<Vec<Arc<Session>>>,
     catalogs: Mutex<HashMap<String, Arc<Catalog>>>,
     catalog_load: Mutex<()>,
+    uploads: Uploads,
+    managing: Mutex<HashSet<String>>,
     // Only lifecycle operations serialize. Reads, input and device polling never wait on ADB launch.
     lifecycle: Mutex<()>,
     stopping: AtomicBool,
@@ -86,6 +89,7 @@ impl Manager {
         config.validate()?;
         let _launch = self.0.lifecycle.lock();
         self.check_running()?;
+        self.ensure_idle(&serial)?;
         let existing = self
             .0
             .sessions
@@ -99,7 +103,7 @@ impl Manager {
         let device = adb::online(&serial)?;
         let catalog = self.catalog(&serial, false)?;
         let app = catalog
-            .0
+            .apps
             .iter()
             .find(|app| app.package == package)
             .ok_or(Error::Unavailable)?;
@@ -114,6 +118,7 @@ impl Manager {
         let _launch = self.0.lifecycle.lock();
         self.check_running()?;
         let original = self.find(id)?;
+        self.ensure_idle(&original.device.serial)?;
         let device = adb::online(&original.device.serial)?;
         original.stop();
         // Keep the disconnected tab available for retry if a new encoder cannot start.
@@ -138,6 +143,7 @@ impl Manager {
 
     fn disconnect(&self, serial: &str) -> Result<()> {
         let _launch = self.0.lifecycle.lock();
+        self.ensure_idle(serial)?;
         if self
             .0
             .sessions
@@ -150,6 +156,80 @@ impl Manager {
         adb::disconnect(serial)?;
         self.0.catalogs.lock().remove(serial);
         Ok(())
+    }
+
+    fn ensure_idle(&self, serial: &str) -> Result<()> {
+        if self.0.managing.lock().contains(serial) {
+            return Err(Error::Unavailable);
+        }
+        Ok(())
+    }
+
+    // Never hold the global lifecycle lock across a phone's installation confirmation.
+    fn manage(&self, serial: &str, work: impl FnOnce() -> Result<()>) -> Result<()> {
+        {
+            let _launch = self.0.lifecycle.lock();
+            self.check_running()?;
+            if !self.0.managing.lock().insert(serial.to_owned()) {
+                return Err(Error::Unavailable);
+            }
+        }
+        let result = work();
+        // A catalog read started during the operation must not repopulate an invalidated cache.
+        if matches!(
+            result,
+            Ok(()) | Err(Error::PackageUnknown | Error::Unavailable)
+        ) {
+            let _load = self.0.catalog_load.lock();
+            self.0.catalogs.lock().remove(serial);
+        }
+        self.0.managing.lock().remove(serial);
+        result
+    }
+
+    fn begin_install(&self, serial: String, user: u32, size: u64) -> Result<Reply> {
+        if self
+            .0
+            .catalogs
+            .lock()
+            .get(&serial)
+            .and_then(|catalog| catalog.user)
+            != Some(user)
+        {
+            return Err(Error::Unavailable);
+        }
+        packages::check_target(&serial, user)?;
+        let _launch = self.0.lifecycle.lock();
+        self.check_running()?;
+        self.ensure_idle(&serial)?;
+        let upload = self.0.uploads.begin(serial, user, size)?;
+        Ok(Reply::Upload { upload })
+    }
+
+    fn uninstall(&self, serial: &str, user: u32, package: &str) -> Result<()> {
+        let catalog = self
+            .0
+            .catalogs
+            .lock()
+            .get(serial)
+            .cloned()
+            .ok_or(Error::Unavailable)?;
+        packages::check_app(&catalog, user, package)?;
+        self.manage(serial, || {
+            packages::uninstall(serial, user, package)?;
+            // Preserve tabs, including detached ones, if Android refuses to uninstall.
+            let id = self
+                .0
+                .sessions
+                .lock()
+                .iter()
+                .find(|s| s.device.serial == serial && s.app.package == package)
+                .map(|s| s.id);
+            if let Some(id) = id {
+                self.close(id);
+            }
+            Ok(())
+        })
     }
 
     fn check_running(&self) -> Result<()> {
@@ -185,6 +265,24 @@ impl Manager {
                     .map(|catalog| Reply::Apps(catalog.page(offset)));
             }
             Request::Connect { address } => adb::connect(&address, None)?,
+            Request::BeginInstall { serial, user, size } => {
+                return self.begin_install(serial, user, size)
+            }
+            Request::WriteInstall {
+                upload,
+                offset,
+                data,
+            } => self.0.uploads.write(upload, offset, data)?,
+            Request::CancelInstall { upload } => self.0.uploads.cancel(upload),
+            Request::FinishInstall { upload } => {
+                let file = self.0.uploads.take(upload)?;
+                self.manage(&file.serial, || file.install())?;
+            }
+            Request::Uninstall {
+                serial,
+                user,
+                package,
+            } => self.uninstall(&serial, user, &package)?,
             Request::Pair { address, code } => adb::connect(&address, Some(&code))?,
             Request::Disconnect { serial } => self.disconnect(&serial)?,
             Request::Open {
@@ -233,6 +331,7 @@ impl Manager {
         // Let in-flight catalog helpers remove their unique device files before process exit.
         let _load = self.0.catalog_load.lock();
         self.0.catalogs.lock().clear();
+        self.0.uploads.clear();
         let sessions = std::mem::take(&mut *self.0.sessions.lock());
         std::thread::scope(|scope| {
             for session in sessions {

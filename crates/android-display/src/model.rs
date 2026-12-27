@@ -36,6 +36,20 @@ pub enum Error {
     Replaced,
     #[error("client.androidDisplay.busy")]
     Busy,
+    #[error("client.androidDisplay.invalidApk")]
+    InvalidApk,
+    #[error("client.androidDisplay.apkTooLarge")]
+    ApkTooLarge,
+    #[error("client.androidDisplay.transferFailed")]
+    Transfer,
+    #[error("client.androidDisplay.installFailed")]
+    Install,
+    #[error("client.androidDisplay.uninstallFailed")]
+    Uninstall,
+    #[error("client.androidDisplay.systemApp")]
+    SystemApp,
+    #[error("client.androidDisplay.packageUnknown")]
+    PackageUnknown,
 }
 
 #[derive(Clone, Copy, Serialize, Deserialize, Debug, PartialEq, Eq)]
@@ -102,6 +116,9 @@ pub struct App {
     pub version: String,
     pub icon: String,
     pub audio: bool,
+    /// Determined by the host for the active Android user, never supplied by the launcher helper.
+    #[serde(skip_deserializing)]
+    pub removable: bool,
 }
 
 #[derive(Serialize)]
@@ -127,6 +144,9 @@ pub struct State {
 pub struct Page {
     pub apps: Vec<Arc<App>>,
     pub total: usize,
+    /// An older host omits this field. Null means the active Android user could not be verified.
+    #[serde(rename = "packageUser")]
+    pub package_user: Option<u32>,
 }
 
 #[derive(Deserialize)]
@@ -174,6 +194,27 @@ pub enum Request {
         serial: String,
         offset: usize,
         refresh: bool,
+    },
+    BeginInstall {
+        serial: String,
+        user: u32,
+        size: u64,
+    },
+    WriteInstall {
+        upload: Uuid,
+        offset: u64,
+        data: String,
+    },
+    CancelInstall {
+        upload: Uuid,
+    },
+    FinishInstall {
+        upload: Uuid,
+    },
+    Uninstall {
+        serial: String,
+        user: u32,
+        package: String,
     },
     Connect {
         address: String,
@@ -231,6 +272,7 @@ pub enum Request {
 pub enum Reply {
     State(State),
     Apps(Page),
+    Upload { upload: Uuid },
     Tab(Tab),
     Viewer { binding: Uuid },
     Media { data: String },

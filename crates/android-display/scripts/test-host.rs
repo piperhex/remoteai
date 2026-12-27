@@ -16,12 +16,36 @@ struct Targets {
 }
 
 impl Targets {
+    fn apk_fixture(&self) -> bool {
+        self.device
+            .strip_prefix("emulator-")
+            .is_some_and(|port| port.parse::<u16>().is_ok())
+            && std::env::var("REMOTEAI_ANDROID_EMULATOR").as_ref() == Ok(&self.device)
+            && std::env::var_os("REMOTEAI_ANDROID_APK_FIXTURE").is_some()
+    }
+
     fn accepts(&self, request: &Request) -> bool {
         match request {
             Request::Open {
                 serial, package, ..
             } => serial == &self.device && self.packages.contains(package),
             Request::Apps { serial, .. } => serial == &self.device,
+            Request::BeginInstall { serial, user, .. } => {
+                self.apk_fixture() && serial == &self.device && *user == 0
+            }
+            Request::WriteInstall { .. }
+            | Request::CancelInstall { .. }
+            | Request::FinishInstall { .. } => self.apk_fixture(),
+            Request::Uninstall {
+                serial,
+                user,
+                package,
+            } => {
+                self.apk_fixture()
+                    && serial == &self.device
+                    && *user == 0
+                    && package == "ai.remote.display.test.notes"
+            }
             Request::Connect { .. } | Request::Pair { .. } | Request::Disconnect { .. } => false,
             _ => true,
         }

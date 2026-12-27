@@ -54,11 +54,33 @@ pub(crate) fn execute(cmd: &mut Command) -> Result<String> {
     run(cmd, None, TIMEOUT)
 }
 
+/// A device may wait for a confirmation dialog or verify a large APK before replying.
+pub(crate) fn package_command(cmd: &mut Command, failure: Error) -> Result<()> {
+    let (ok, text) = output(cmd, None, Duration::from_secs(180)).map_err(|error| match error {
+        Error::Adb => Error::PackageUnknown,
+        error => error,
+    })?;
+    if ok
+        && text
+            .lines()
+            .last()
+            .is_some_and(|line| line.trim() == "Success")
+    {
+        return Ok(());
+    }
+    Err(failure)
+}
+
 pub(crate) fn cleanup(cmd: &mut Command) -> Result<String> {
     run(cmd, None, Duration::from_secs(2))
 }
 
 fn run(cmd: &mut Command, input: Option<&str>, timeout: Duration) -> Result<String> {
+    let (ok, text) = output(cmd, input, timeout)?;
+    ok.then_some(text).ok_or(Error::Adb)
+}
+
+fn output(cmd: &mut Command, input: Option<&str>, timeout: Duration) -> Result<(bool, String)> {
     if input.is_some() {
         cmd.stdin(Stdio::piped());
     }
@@ -78,10 +100,8 @@ fn run(cmd: &mut Command, input: Option<&str>, timeout: Duration) -> Result<Stri
             .then_some(text)
             .ok_or(Error::Adb)
     });
-    if !child.wait(timeout)? {
-        return Err(Error::Adb);
-    }
-    reader.join().map_err(|_| Error::Adb)?
+    let success = child.wait(timeout)?;
+    Ok((success, reader.join().map_err(|_| Error::Adb)??))
 }
 
 /// Every adb shell process is reaped even if initialization fails between the socket handshakes.

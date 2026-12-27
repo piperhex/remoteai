@@ -17,7 +17,7 @@ or installed phone app is needed.
    can differ. Pairing codes are sent to adb over stdin and are never stored in the workspace.
 3. Select a device. Search by name or package. Click a row to start an app or return to its existing
    tab. Right-click, touch and hold, or open the row menu for orientation, favorites, app information,
-   configuration, restart and close. Refresh the catalog after installing or removing apps.
+   configuration, restart, close and uninstall. Refresh the catalog if you changed apps outside Remote AI.
 4. Choose **Switch to landscape** or **Switch to portrait** in the toolbar to resize just the selected
    Android display. The other tabs and phone screen keep their own orientation. You can also change
    direction under **More → Display settings** and preview the width and height before applying.
@@ -41,6 +41,29 @@ capture, restrict secondary displays, reuse a task on another display or force a
 Protected content may appear blank. A transport failure can terminate an Android display. The disconnected
 tab stays available for an explicit restart. A restart may discard unsaved state. Remote AI never
 force-stops a package, changes the phone volume or enables phone debugging on behalf of a user.
+
+## Installing and uninstalling apps
+
+Select the computer and Android device first. The robot icon in the sidebar opens the same app list
+as **Discover → Android display**. Local desktop, remote desktop and desktop Web use the same controls.
+
+- Choose **APK** next to the search field. Select a single trusted `.apk` file of up to 2 GB on the
+  computer running the client or browser. Verify the file name, size and target device before confirming.
+  Installing a compatible update replaces the existing version. You can cancel while the file transfers.
+  Once installation starts, watch the device for any approval prompt.
+- To uninstall a downloaded app, open its **…** menu, right-click or touch and hold the row. Choose
+  **Uninstall app** and check the app name, package and target. Confirming removes the app and its data
+  for the selected Android user. System apps cannot be uninstalled here. To end just the display,
+  choose **Close session** instead.
+- After success the list refreshes automatically. An uninstalled app loses its open display, favorite
+  and recent entry. Only apps with a launcher entry appear in the list. If the result is unclear,
+  refresh the list before trying again. A failed list read can retry once without repeating the operation.
+
+An older computer can still display apps. Update Remote AI on that computer to enable app management.
+If the active Android user cannot be verified, the controls stay disabled. APK transfers use the
+existing authenticated display connection and a temporary file on the selected host. A cancelled or
+expired transfer is discarded. The host rechecks the active user before applying a change and verifies
+the app is a third-party package again before uninstalling it.
 
 ## Moving tabs
 
@@ -181,7 +204,19 @@ install its dependencies and use [bundled Chromium](browser-tests.md).
 
 ```powershell
 npm run test:android-display -w @codex-switch/desktop -- android-display-devices.pw.ts
+npm run test:android-display -w @codex-switch/desktop -- android-display-packages.pw.ts
 ```
+
+The package tests cover the sidebar shortcut, confirmation, cancellation, failure and the refreshed list.
+For an actual installation and removal, boot an isolated test emulator as Android user 0. Set
+`REMOTEAI_ANDROID_EMULATOR` to its `emulator-<port>` serial and run
+`node crates/android-display/scripts/test-packages.mjs` with the SDK and JDK described above.
+It builds a disposable signed launcher APK, exercises all three clients and checks for removal.
+After building the Windows production frontend and Tauri test executable as described below,
+append `--webview2 <path-to-codex_switch_lib_tests.exe>` to the same command for a native run.
+That variant switches languages, launches the installed app and verifies that uninstalling the running
+app also closes its session. Its screenshots are in `.artifacts/android-tabs/webview2/emulator/`.
+If other tests are running, set `REMOTEAI_ANDROID_TEST_PORT` to the first of two free consecutive ports.
 
 For the opt-in hardware suite, use an authorized test phone with Google Calculator and Clock. The UI
 test clicks calculator keys and sends keyboard input. Use a device with no unsaved work in those apps.
