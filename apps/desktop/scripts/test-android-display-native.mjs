@@ -8,6 +8,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { preview } from 'vite';
+import { clientMessages } from '../../../scripts/i18n-fixture.mjs';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { checkEndAll, checkSecondDevice, checkWindows } from './android-window-checks.mjs';
 import { observeServers, verifyShutdown } from './android-server-checks.mjs';
@@ -43,6 +44,33 @@ function state(page) {
   return page.evaluate(() => window.__TAURI_INTERNALS__.invoke('android_display', { request: { action: 'state' } }));
 }
 
+async function checkLongOrientationLabel(page, messages) {
+  const fontSize = size => page.evaluate(size => {
+    localStorage.setItem('codex-switch:global-font-size', String(size));
+    window.dispatchEvent(new Event('codex-switch:gui-appearance-changed'));
+  }, size);
+  const button = (scope, key) => scope.getByRole('button', { name: messages[key], exact: true });
+  const dialog = page.getByRole('dialog');
+  await fontSize(24);
+  try {
+    await expect.poll(() => page.evaluate(() =>
+      Number(document.documentElement.style.getPropertyValue('--app-font-scale')))).toBeCloseTo(24 / 14);
+    await button(page, 'client.androidDisplay.more').click();
+    await page.getByRole('menuitem', { name: messages['client.androidDisplay.settings'] }).click();
+    await button(dialog, 'client.mobile.switchToPortrait').click();
+    const rotate = button(dialog, 'client.mobile.switchToLandscape');
+    await expect(rotate).toBeVisible();
+    const app = dialog.locator('strong');
+    expect(await app.evaluate(el => el.clientWidth > 0 && el.scrollWidth <= el.clientWidth)).toBe(true);
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.mouse.move(0, 0);
+    await capture(page, 'orientation-large');
+    await button(dialog, 'client.androidDisplay.cancel').click();
+    await expect(dialog).toHaveCount(0);
+    await expect(button(page, 'client.mobile.switchToPortrait')).toBeEnabled();
+  } finally { await fontSize(14); }
+}
+
 async function languages(page) {
   // Exercise the same native event as the settings page. The fixture has no account or translation server.
   const headings = new Set();
@@ -55,7 +83,10 @@ async function languages(page) {
     await expect(title).not.toContainText('client.');
     headings.add(await title.textContent());
     await expect(page.locator('canvas[data-ready=true]')).toBeVisible();
+    const messages = clientMessages(payload);
+    await expect(page.getByRole('button', { name: messages['client.mobile.switchToPortrait'] })).toBeEnabled();
     if (payload !== 'zh') await capture(page, payload);
+    if (payload === 'ru') await checkLongOrientationLabel(page, messages);
   }
   expect(headings.size).toBe(4);
 }
@@ -133,8 +164,9 @@ async function verify(page, measurements) {
   expect(running.every(tab => tab.serial === serial && tab.connected)).toBe(true);
   await tabs.first().click();
   await expect(canvas).toBeVisible();
-  await button('切换横竖屏').click();
+  await button('切换横屏').click();
   await expect.poll(() => canvas.evaluate(node => node.width > node.height)).toBe(true);
+  await expect(button('切换竖屏')).toBeEnabled();
   await button('返回发现').click();
   await expect(panel).toHaveCount(0);
   await entry.click();

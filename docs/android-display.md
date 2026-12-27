@@ -18,15 +18,23 @@ or installed phone app is needed.
 3. Select a device. Search by name or package. Click a row to start an app or return to its existing
    tab. Right-click, touch and hold, or open the row menu for orientation, favorites, app information,
    configuration, restart and close. Refresh the catalog after installing or removing apps.
-4. Use the toolbar to rotate the selected display, fit or zoom the image, save a PNG, adjust playback,
-   or expand the player. **More** contains display settings, statistics and restart. Drag the divider
-   or use its arrow keys to resize the sidebar. Double-click restores its initial 264 CSS pixels.
+4. Choose **Switch to landscape** or **Switch to portrait** in the toolbar to resize just the selected
+   Android display. The other tabs and phone screen keep their own orientation. You can also change
+   direction under **More → Display settings** and preview the width and height before applying.
+   Use the toolbar to fit or zoom the image, save a PNG, adjust playback or expand the player.
+   Drag the divider or use its arrow keys to resize the sidebar. Double-click restores its initial 264 CSS pixels.
 5. Close a tab to release the corresponding display. If you close the selected tab, another live
    app takes its place when available. An interrupted tab remains available for restart. The running
    filter and count include only connected sessions on the selected device.
 6. Close all tabs on a wireless device before disconnecting it. Leaving Discover, switching tools and
    hiding the page preserve running apps. Completely exiting the host releases all displays.
    Reopening the process starts a fresh session.
+
+Apps start in portrait the first time. To start directly in landscape, right-click or press and hold
+an app and choose **Open in landscape**. The client remembers the last applied orientation on this
+computer or browser, separately for each account, host, Android device and app. Reopening an app uses
+that direction with the default resolution. A running app keeps its own display settings. Automatic
+resolution follows the available space while keeping the selected orientation.
 
 The device determines how many displays and encoders can run concurrently. Some applications prevent
 capture, restrict secondary displays, reuse a task on another display or force a particular orientation.
@@ -194,7 +202,9 @@ Set `REMOTEAI_ANDROID_VP8=1` to test VP8 in the Rust hardware test. Use
 input tokens and key frame recovery while both virtual displays remain alive. The Playwright suite runs the
 dashboard with an IPC fixture and the Rust test host, plus the remote dashboard and desktop Web with a
 local encrypted relay fixture. It exercises actual phone video and sends mixed touch and keyboard
-input only to Google Calculator. It also simulates one interrupted tab in the test host's state
+input only to Google Calculator. It verifies the same calculation on both keypads, live resizing,
+orientation after reopening, and applying a change from display settings.
+It also simulates one interrupted tab in the test host's state
 response, leaving the ADB connection intact. Set `REMOTEAI_ANDROID_CATALOG_ONLY=1` for a catalog-only
 run of `android-display.pw.ts` without launching apps. Keep both package variables set and use a searchable
 installed app such as `com.google.android.deskclock` for the first one. Screenshots are written under

@@ -70,6 +70,21 @@ it('keeps pixel aspect at fit, original and enlarged sizes and only restarts sta
   }
 });
 
+it('switches the display axes without changing encoding or adaptive sizing preferences', () => {
+  const custom = { ...DEFAULT_CONFIG, width: 600, height: 960, fit: true, dpi: 240, fps: 30 };
+  const wide = oriented(custom, true);
+  expect(wide).toEqual({ ...custom, width: 960, height: 600 });
+  expect(oriented(wide, true)).toEqual(wide);
+  expect(oriented(wide, false)).toEqual(custom);
+  const square = { ...custom, width: 960 };
+  for (const landscape of [false, true]) {
+    const result = oriented(square, landscape);
+    expect(result.width).not.toBe(result.height);
+    expect(result.width > result.height).toBe(landscape);
+    expect(needsRestart(square, result)).toBe(false);
+  }
+});
+
 it('reads split frame headers, resets truncated frames and uses the actual H.264 SPS profile', () => {
   const decode = new Packets();
   const raw = new Uint8Array([1, 0, 0, 0, 8, 2, 208, 5, 0, 0, 0, 0, 0, 0, 0, 1, 2, 0, 0, 0, 1, 103, 100, 0, 40]);
@@ -97,6 +112,10 @@ it('maps only canvas pixels, clamps captured drags, and keeps platform shortcuts
   canvas.getBoundingClientRect = () => new DOMRect(100, 50, 360, 640);
   expect(position(canvas, { clientX: 280, clientY: 370 })).toMatchObject({ x: 360, y: 640 });
   expect(position(canvas, { clientX: -1, clientY: 900 })).toMatchObject({ x: 0, y: 1279 });
+  canvas.width = 1280;
+  canvas.height = 720;
+  canvas.getBoundingClientRect = () => new DOMRect(38, 122, 640, 360);
+  expect(position(canvas, { clientX: 518, clientY: 212 })).toEqual({ x: 960, y: 180, width: 1280, height: 720 });
   const key = (key: string, props = {}) => keyInput(new KeyboardEvent('keydown', { key, ...props }), true);
   expect(key('7')).toMatchObject({ code: 14, kind: 'key' });
   expect(key('a', { ctrlKey: true })).toMatchObject({ code: 29, meta: 4096 });

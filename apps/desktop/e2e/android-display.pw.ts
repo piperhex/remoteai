@@ -2,13 +2,14 @@ import { test, expect, type Page } from '@playwright/test';
 import { dashboard, deviceBridge, layouts, relay, type Mode } from './android-display-host';
 import { first, second, capture, checkDevices, checkInput, checkList, checkReconfigure, checkReturn, checkToolbar,
   frame, openPanel, selectors } from './android-display-checks';
+import { checkLandscape, checkReopen } from './android-display-orientation';
 
 const catalogOnly = process.env.REMOTEAI_ANDROID_CATALOG_ONLY === '1';
 test.skip(!process.env.REMOTEAI_ANDROID_SERIAL || !first || !second,
   'Requires explicitly selected Android hardware and two test applications');
 
 async function checkTabs(page: Page, shot: ReturnType<typeof capture>, muted: boolean) {
-  const { button, row, search, panel, tabs } = selectors(page);
+  const { button, row, search, tabs } = selectors(page);
   await search.fill(second);
   await row(second).getByRole('button').first().click();
   await expect(tabs).toHaveCount(2, { timeout: 18_000 });
@@ -30,12 +31,6 @@ async function checkTabs(page: Page, shot: ReturnType<typeof capture>, muted: bo
     await button('静音').hover();
     await expect(page.getByRole('slider', { name: '播放音量' })).toHaveAttribute('aria-valuenow', '0.79');
   }
-  await button('切换横竖屏').click();
-  await page.mouse.move(0, 0);
-  await expect.poll(() => panel.locator('canvas').evaluate((node: HTMLCanvasElement) => node.width > node.height),
-    { timeout: 12_000 }).toBe(true);
-  await frame(page);
-  await shot('landscape');
 }
 
 for (const mode of ['local', 'remote', 'web'] as Mode[]) for (const layout of layouts) {
@@ -63,11 +58,11 @@ for (const mode of ['local', 'remote', 'web'] as Mode[]) for (const layout of la
       await button('全部').click();
       const muted = await checkInput(page, bridge, shot);
       await checkTabs(page, shot, muted);
-      const state = await bridge.state();
-      expect(new Set(state.sessions.map(session => session.displayId)).size).toBe(2);
+      await checkLandscape(page, bridge, shot);
       await checkToolbar(page, mode, shot);
       if (!layout.large) await checkReconfigure(page, bridge, shot);
       await checkReturn(page, bridge, shot);
+      await checkReopen(page, bridge, shot);
       if (mode === 'web') {
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(selectors(page).panel).toHaveCount(0);

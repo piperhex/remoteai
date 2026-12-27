@@ -159,13 +159,22 @@ export async function checkDevices(page: Page, shot: Shot) {
 export async function expression(canvas: Locator) {
   return canvas.evaluate((node: HTMLCanvasElement) => {
     const { width, height } = node;
-    const pixels = node.getContext('2d')!.getImageData(width * .70, height * .08, width * .24, height * .12);
+    const ctx = node.getContext('2d')!;
+    const pixels = width > height
+      ? ctx.getImageData(width * .87, height * .15, width * .092, height * .18)
+      : ctx.getImageData(width * .70, height * .08, width * .24, height * .12);
     const ink: number[] = [];
     for (let i = 0; i < pixels.data.length; i += 4) {
       if (Math.abs(pixels.data[i + 1] - pixels.data[1]) > 110) ink.push(i);
     }
     return ink;
   });
+}
+
+export async function expressionMatch(canvas: Locator, reference: Set<number>) {
+  const ink = await expression(canvas);
+  const common = ink.filter(i => reference.has(i)).length;
+  return 2 * common / (ink.length + reference.size);
 }
 
 async function checkMixedInput(canvas: Locator, bridge: Bridge, sessionId: string) {
@@ -186,11 +195,8 @@ async function checkMixedInput(canvas: Locator, bridge: Bridge, sessionId: strin
     const start = bridge.calls.length;
     await tap(.59);
     await canvas.press('3');
-    await expect.poll(async () => {
-      const ink = await expression(canvas);
-      const common = ink.filter(i => reference.has(i)).length;
-      return 2 * common / (ink.length + reference.size);
-    }, { message: 'Tapping 7 then immediately typing 3 must render 73' }).toBeGreaterThan(.87);
+    await expect.poll(() => expressionMatch(canvas, reference),
+      { message: 'Tapping 7 then immediately typing 3 must render 73' }).toBeGreaterThan(.87);
     const inputs = bridge.calls.slice(start).filter(req => req.action === 'input');
     expect(inputs.every(req => req.id === sessionId)).toBe(true);
     expect(inputs.flatMap(req => req.events).map(event => event.kind)).toEqual(['touch', 'touch', 'key', 'key']);
@@ -299,6 +305,19 @@ export async function checkReconfigure(page: Page, bridge: Bridge, shot: Shot) {
   const dynamic = (await bridge.state()).sessions[0];
   expect(dynamic.id).toBe(original[0].id);
   expect(dynamic.config.fit).toBe(true);
+  const start = bridge.calls.length;
+  const dimensions = () => canvas.evaluate((el: HTMLCanvasElement) => [el.width, el.height]);
+  const wide = await dimensions();
+  expect(wide[0]).toBeGreaterThan(wide[1]);
+  await button('切换竖屏').click();
+  await expect.poll(async () => {
+    const [width, height] = await dimensions();
+    return width < height;
+  }, { timeout: 12_000 }).toBe(true);
+  await button('切换横屏').click();
+  await expect.poll(dimensions, { timeout: 12_000 }).toEqual(wide);
+  expect((await bridge.state()).sessions[0]).toEqual(dynamic);
+  expect(bridge.calls.slice(start).filter(request => request.action === 'resize')).toHaveLength(2);
   const settings = await open();
   await expect(settings.getByLabel('宽度', { exact: true })).toHaveValue(String(dynamic.config.width));
   await expect(settings.getByLabel('高度', { exact: true })).toHaveValue(String(dynamic.config.height));
@@ -359,7 +378,7 @@ async function checkInterruption(page: Page, bridge: Bridge, shot: Shot, id: str
   await expect(tabs).toHaveCount(2);
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
   await expect(count).toHaveText('运行中 1');
-  await expect(button('切换横竖屏')).toBeDisabled();
+  await expect(button('切换横屏')).toBeDisabled();
   await expect(button('截图')).toBeDisabled();
   await expect(row(first)).toBeVisible();
   await expect(row(second)).toHaveCount(0);
@@ -368,7 +387,7 @@ async function checkInterruption(page: Page, bridge: Bridge, shot: Shot, id: str
   await shot('interrupted');
   await checkInterruptedInfo(page, bridge, shot);
   await expect(count).toHaveText('运行中 2');
-  await expect(button('切换横竖屏')).toBeEnabled();
+  await expect(button('切换横屏')).toBeEnabled();
   await expect(row(second)).toHaveAttribute('data-active', 'true');
   expect((await bridge.state()).sessions[1].id).toBe(id);
 }

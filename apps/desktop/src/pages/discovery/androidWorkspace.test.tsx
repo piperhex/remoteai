@@ -2,7 +2,7 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { DEFAULT_CONFIG } from '../../../../../shared/android-display/model';
+import { DEFAULT_CONFIG, oriented } from '../../../../../shared/android-display/model';
 import { androidClient, type AndroidClient, type DisplayRequest, type Session }
   from '../../../../../shared/android-display/protocol';
 import { useWorkspace, type Workspace } from '../../../../../shared/android-display/useWorkspace';
@@ -82,17 +82,93 @@ it('only plays the foreground tab across windows and preserves the selected volu
   } finally { await act(async () => root.unmount()); }
 });
 
-async function mount(call: (req: DisplayRequest) => Promise<unknown>) {
+async function mount(call: (req: DisplayRequest) => Promise<unknown>, scope = 'testing') {
   const client = androidClient(call as AndroidClient['call']);
   let workspace!: Workspace;
   function Probe() {
-    workspace = useWorkspace('testing', client);
+    workspace = useWorkspace(scope, client);
     return null;
   }
   const root = createRoot(document.createElement('div'));
   await act(async () => root.render(<Probe />));
   return { current: () => workspace, close: () => act(async () => root.unmount()) };
 }
+
+it('remembers the last accepted orientation per account, phone and app and resizes the live tab', async () => {
+  const [tab, other] = tabs;
+  const commands: DisplayRequest[] = [];
+  const wide = oriented(DEFAULT_CONFIG, true);
+  const respond = async (request: DisplayRequest) => {
+    if (request.action === 'state') return snapshot;
+    if (request.action === 'apps') return { apps: [], total: 0 };
+    commands.push(request);
+    if (request.action === 'open') return { ...tab, config: request.config };
+    if (request.action === 'resize') return { ...tab, config: DEFAULT_CONFIG };
+    throw new Error('unexpected command');
+  };
+  const launch = await mount(respond);
+  try {
+    await act(async () => launch.current().open(tab, { ...wide, width: 960, height: 540 }));
+    expect(launch.current().configFor(launch.current().target(tab.app))).toMatchObject({ width: 960, height: 540 });
+    expect(launch.current().configFor(other)).toEqual(DEFAULT_CONFIG);
+    expect(launch.current().configFor({ ...tab, serial: 'other' })).toEqual(DEFAULT_CONFIG);
+  } finally { await launch.close(); }
+  const separate = await mount(respond, 'another-account');
+  try { expect(separate.current().configFor(tab)).toEqual(DEFAULT_CONFIG); }
+  finally { await separate.close(); }
+  const view = await mount(respond);
+  try {
+    await act(async () => view.current().open(tab));
+    expect(commands.at(-1)).toMatchObject({ action: 'open', config: wide });
+    await act(async () => view.current().open(view.current().target(tab.app), DEFAULT_CONFIG));
+    expect(commands.at(-1)).toEqual({ action: 'resize', id: tab.id, width: 720, height: 1280, fit: false });
+    expect(view.current().configFor(tab)).toEqual(DEFAULT_CONFIG);
+  } finally { await view.close(); }
+});
+
+it('does not remember a rejected landscape request', async () => {
+  const view = await mount(async request => {
+    if (request.action === 'state') return snapshot;
+    if (request.action === 'apps') return { apps: [], total: 0 };
+    throw new Error('client.androidDisplay.startFailed');
+  });
+  try {
+    await act(async () => view.current().open(tabs[0], oriented(DEFAULT_CONFIG, true)));
+    expect(view.current().error).toBe('startFailed');
+    expect(view.current().configFor(tabs[0])).toEqual(DEFAULT_CONFIG);
+  } finally { await view.close(); }
+});
+
+it('keeps the requested orientation when an earlier automatic resize takes longer', async () => {
+  const config = { ...DEFAULT_CONFIG, fit: true };
+  const tab = { ...tabs[0], config };
+  const requests: DisplayRequest[] = [];
+  let finish!: () => void;
+  const view = await mount(async request => {
+    if (request.action === 'state') return { ...snapshot, sessions: [tab] };
+    if (request.action === 'apps') return { apps: [], total: 0 };
+    if (request.action !== 'resize') throw new Error('unexpected command');
+    requests.push(request);
+    if (requests.length === 1) await new Promise<void>(resolve => { finish = resolve; });
+    const { width, height } = request;
+    return { ...tab, config: { ...config, width, height } };
+  });
+  try {
+    const small = { width: 360, height: 640 };
+    const wide = oriented(config, true);
+    await act(async () => {
+      void view.current().resizeToFit(tab.id, small);
+      view.current().open(view.current().target(tab.app), wide);
+    });
+    expect(requests).toHaveLength(1);
+    await act(async () => {
+      finish();
+      await view.current().resizeToFit(tab.id, small);
+    });
+    expect(requests).toHaveLength(2);
+    expect(view.current().active).toEqual({ ...tab, config: wide });
+  } finally { await view.close(); }
+});
 
 it('keeps one local coordinator through a sign-in during tear-off and isolates account preferences', async () => {
   const root = createRoot(document.createElement('div'));
