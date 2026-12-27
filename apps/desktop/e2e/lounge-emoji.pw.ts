@@ -10,7 +10,7 @@ for (const width of [320, 390]) {
       const relay = await setupLounge(page, true);
       await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
       await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).tap();
+      await page.getByRole('tab', { name: '发现', exact: true }).tap();
       await page.locator('.discovery-lounge').tap();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
       const input = page.getByRole('textbox', { name: '消息', exact: true });
@@ -35,7 +35,7 @@ for (const width of [320, 390]) {
       await page.screenshot({ path: `../../.codex-tmp/lounge-emoji-${width}-${theme}.png` });
       await page.getByRole('button', { name: '发送', exact: true }).tap();
       await expect(input).toHaveValue('');
-      expect(relay.sent[0].text).toBe('你😀😂❤️界');
+      await expect.poll(() => relay.sent[0]?.text).toBe('你😀😂❤️界');
       await expect(panel).toBeVisible();
       await panel.getByRole('button', { name: '😊', exact: true }).tap();
       await expect(input).toHaveValue('😊');
@@ -60,7 +60,7 @@ test('mobile emoji reserves the actual keyboard height as the visual viewport ex
   await page.setViewportSize({ width: 390, height: 844 });
   const relay = await setupLounge(page, true);
   await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
-  await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).tap();
+  await page.getByRole('tab', { name: '发现', exact: true }).tap();
   await page.locator('.discovery-lounge').tap();
   await page.getByRole('button', { name: '群聊', exact: true }).click();
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('keyboard');

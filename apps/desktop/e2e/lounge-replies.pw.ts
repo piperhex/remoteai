@@ -27,7 +27,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await page.goto(web ? 'http://127.0.0.1:1486/web/' : `/e2e/lounge-harness.html?mode=${mode}`);
     await relay.ready();
     if (mode === 'mobile') {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();
@@ -76,7 +76,8 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
       mimeType: 'image/png', buffer: Buffer.from(pixel.split(',')[1], 'base64') });
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(page.locator('.lounge-reply-draft')).toHaveCount(0);
-    expect(relay.sent.at(-1)?.reply).toMatchObject({ account: 'bob', text: 'quoted-original', imageCount: 1 });
+    await expect.poll(() => relay.sent.length).toBe(3);
+    expect(relay.sent[2].reply).toMatchObject({ account: 'bob', text: 'quoted-original', imageCount: 1 });
     const response = rows.filter({ hasText: 'reply-text' });
     await expect(response.locator('.lounge-reply')).toContainText('quoted-original');
     await aligned(response, true);
@@ -92,7 +93,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) {
     await expect(page.locator('.lounge-history-message .lounge-reply')).toContainText('quoted-original');
     await page.reload();
     if (mode === 'mobile') {
-      await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+      await page.getByRole('tab', { name: '发现', exact: true }).click();
       await page.locator('.discovery-lounge').click();
       await page.getByRole('button', { name: '群聊', exact: true }).click();
     } else await page.getByRole('button', { name: '在线交流', exact: true }).click();

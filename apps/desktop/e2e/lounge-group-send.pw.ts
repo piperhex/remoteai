@@ -23,10 +23,14 @@ for (const mode of ['local', 'remote', 'web', 'mobile-web']) {
       buffer: Buffer.from(pixel.split(',')[1], 'base64') });
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect.poll(() => relay.sent.length).toBe(1);
-    await expect(input).toHaveValue('群聊文字和图片');
+    await expect(input).toHaveValue('');
+    await expect(page.locator('.lounge-attachments img')).toHaveCount(0);
+    await expect(page.locator('.lounge-send')).toBeDisabled();
     await expect(page.locator('.lounge-message.is-own')).toHaveCount(0);
     relay.close();
     await expect(page.locator('.lounge-composer [role=alert]')).toBeVisible();
+    await expect(input).toHaveValue('群聊文字和图片');
+    await expect(page.locator('.lounge-attachments img')).toHaveCount(1);
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect.poll(() => relay.sent.length).toBe(2);
     expect(relay.sent[1].id).toBe(relay.sent[0].id);

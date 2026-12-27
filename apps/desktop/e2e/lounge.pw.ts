@@ -12,7 +12,7 @@ for (const width of [390, 320]) {
     await page.goto('http://127.0.0.1:1486/web/'); await relay.ready();
     relay.push('手机收到的新消息');
     await expect(page.locator('.mobile-lounge-badge')).toHaveText('1');
-    await page.locator('.mobile-tabbar').getByText('发现', { exact: true }).click();
+    await page.getByRole('tab', { name: '发现', exact: true }).click();
     const entry = page.locator('.discovery-lounge');
     await expect(entry.locator('.lounge-nav-badge')).toHaveText('1');
     await page.screenshot({ path: `../../.codex-tmp/lounge-mobile-discovery-${width}.png` });
@@ -28,7 +28,9 @@ for (const width of [390, 320]) {
     await page.locator('.lounge-composer input[type=file]').setInputFiles({ name: 'image.png', mimeType: 'image/png',
       buffer: Buffer.from(pixel.split(',')[1], 'base64') });
     await page.getByRole('button', { name: '发送', exact: true }).click();
-    await expect(input).toHaveValue(''); expect(relay.sent[0].images).toHaveLength(1);
+    await expect(input).toHaveValue('');
+    await expect.poll(() => relay.sent.length).toBe(1);
+    expect(relay.sent[0].images).toHaveLength(1);
     await input.fill('保留草稿');
     await openLoungeAction(page, '历史记录');
     await page.getByRole('textbox', { name: '搜索消息或账户' }).fill('Mobile');
@@ -82,6 +84,7 @@ for (const mode of ['local', 'remote', 'web']) {
     await expect(page.locator('.lounge-emoji-picker')).toBeHidden();
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(input).toHaveValue('');
+    await expect.poll(() => relay.sent.length).toBe(1);
     expect(relay.sent[0].images).toHaveLength(1);
     expect(relay.sent[0].text).toContain('😀');
     expect(relay.sent[0].text).toContain('文字和图片一起发送');

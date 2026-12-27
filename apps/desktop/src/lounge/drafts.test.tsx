@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { LoungeController } from '../../../../shared/lounge/controller';
 import { useComposerDraft, type ComposerDraftState } from '../../../../shared/lounge/useComposerDraft';
 import { useLoungeDrafts } from '../../../../shared/lounge/useLoungeDrafts';
-import type { LoungeSnapshot } from '../../../../shared/lounge/types';
+import type { LoungeDraft, LoungeSnapshot } from '../../../../shared/lounge/types';
 import { quoteMessage } from '../../../../shared/lounge/reply';
 
 let controller: LoungeController;
@@ -49,16 +49,96 @@ it('keeps independent text, images and quotes through group and private conversa
   select('carol'); expect(editor.text).toBe('carol draft');
 });
 
-it('clears only sent content from its original conversation after the composer remounts', () => {
+function deferredSend() {
+  let resolve!: () => void;
+  let reject!: () => void;
+  const pending = new Promise<void>((yes, no) => { resolve = yes; reject = no; });
+  const send = vi.fn((_message: LoungeDraft) => pending);
+  return { send, resolve, reject };
+}
+
+it('detaches a draft before confirmation and preserves even an identical edit after remounting', async () => {
   act(() => { editor.setText('submitted'); editor.setImages(['sent image']); });
   act(() => draftState.change(current => ({ ...current, reply })));
   const sent = draftState.draft;
-  const finish = editor.clearSent;
+  const delivery = deferredSend();
+  act(() => { void editor.submit(delivery.send); });
+  expect(delivery.send).toHaveBeenCalledWith(sent);
+  expect(editor.text).toBe(''); expect(editor.images).toEqual([]); expect(draftState.draft.reply).toBeUndefined();
   select('bob'); act(() => editor.setText('other conversation'));
-  select(''); act(() => editor.setText('new group edit'));
-  act(() => finish(sent));
-  expect(draftState.draft).toEqual({ text: 'new group edit', images: [], reply: undefined });
+  select(''); expect(editor.busy).toBe(true);
+  act(() => editor.setText('submitted'));
+  await act(async () => delivery.resolve());
+  expect(editor.busy).toBe(false);
+  expect(draftState.draft).toEqual({ text: 'submitted', images: [] });
   select('bob'); expect(editor.text).toBe('other conversation');
+});
+
+it('consumes one render only once even if a second event arrives after a fast send', async () => {
+  act(() => editor.setText('hello'));
+  const submit = editor.submit;
+  const send = vi.fn(async () => {});
+  await act(async () => {
+    const first = submit(send);
+    expect(await submit(send)).toBe(false);
+    expect(await first).toBe(true);
+    expect(await submit(send)).toBe(false);
+  });
+  expect(send).toHaveBeenCalledOnce();
+  act(() => editor.setText('hello'));
+  await act(async () => { expect(await editor.submit(send)).toBe(true); });
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('restores a rejected message in its original conversation with its images and quote', async () => {
+  act(() => draftState.change({ text: 'original', images: ['image'], reply }));
+  const delivery = deferredSend();
+  act(() => { void editor.submit(delivery.send); });
+  select('bob'); act(() => editor.setText('other conversation'));
+  await act(async () => delivery.reject());
+  expect(editor.text).toBe('other conversation');
+  select('');
+  expect(draftState.draft).toMatchObject({
+    text: 'original', images: ['image'], reply, error: 'client.lounge.sendFailed',
+  });
+  expect(editor.failed).toBeUndefined();
+});
+
+it('retries a failed snapshot separately from edits made during delivery', async () => {
+  const original = { text: 'original', images: ['image'], reply };
+  act(() => draftState.change(original));
+  const delivery = deferredSend();
+  act(() => { void editor.submit(delivery.send); });
+  act(() => editor.setText('new'));
+  await act(async () => delivery.reject());
+  expect(editor.text).toBe('new');
+  expect(editor.failed).toEqual(original);
+  select('bob'); select('');
+  const retry = deferredSend();
+  act(() => { void editor.submit(retry.send, true); });
+  expect(retry.send).toHaveBeenCalledExactlyOnceWith(original);
+  act(() => editor.setText('new draft'));
+  await act(async () => retry.resolve());
+  expect(editor.failed).toBeUndefined();
+  expect(editor.text).toBe('new draft');
+});
+
+it('keeps an edited draft intact when a retry fails and the previous message is dismissed', async () => {
+  act(() => editor.setText('original'));
+  const delivery = deferredSend();
+  act(() => { void editor.submit(delivery.send); });
+  act(() => { editor.setText('next'); editor.setImages(['new image']); });
+  act(() => draftState.change(current => ({ ...current, reply })));
+  await act(async () => delivery.reject());
+  const retry = deferredSend();
+  act(() => { void editor.submit(retry.send, true); });
+  expect(retry.send).toHaveBeenCalledExactlyOnceWith({ text: 'original', images: [], reply: undefined });
+  await act(async () => retry.reject());
+  expect(editor.failed?.text).toBe('original');
+  act(() => editor.dismiss());
+  expect(editor.error).toBeUndefined();
+  expect(editor.failed).toBeUndefined();
+  expect(draftState.draft).toMatchObject({ text: 'next', images: ['new image'], reply });
 });
 
 it('applies late image preparation to its original draft without losing edits made after returning', () => {
