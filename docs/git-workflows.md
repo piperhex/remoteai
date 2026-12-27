@@ -29,6 +29,10 @@ project scripts, publish branches or fetch remote changes.
   stores a named patch and can be renamed or removed. Restoring selected paths retains
   the original record. Use **Patches** for file or clipboard imports. The checked patch
   and target state must still match before applying it.
+- After staging a deletion or rename, check whether a local file has appeared at the old
+  path. An ignore rule can hide it from Git status. Move that file to a safe location
+  before shelving, stashing or rolling back the change. Restoring a stash also checks for
+  local files and staged paths that would be replaced by a file or directory.
 - Git stashes and update backups are retained after application. An ordinal such as
   `stash@{0}` can be reassigned by another process. See [safe updates](git-safe-update.md)
   for inspecting and managing retained backups.
@@ -52,6 +56,11 @@ local tracking refs. Fetch to refresh those refs. Publication checks the configu
 endpoint and remote tip again and never forces a push. A new branch can set its upstream as
 part of publication. A commit and push publishes required child commits before recording their
 references in ancestors. If a later repository fails, prior commits remain intact.
+
+Selecting an already staged submodule reference for a local commit records the staged commit ID.
+If the child checkout points to a different commit, publishing that checkout cannot satisfy the
+selected reference. Review and reconcile the two revisions before using **Commit and push**.
+Changing the parent reference after preview also invalidates the submission.
 
 Search in the history viewer by text, hash, author, branch, path or date. Use Ctrl/Cmd+F to
 focus search, Alt+Enter for details and F2 to edit a commit message where allowed. Open the

@@ -15,6 +15,7 @@ use uuid::Uuid;
 
 mod restore;
 mod scoped;
+pub(in crate::codex_gui::git::tool) use restore::protect_apply;
 
 const SHELF_DIR: &str = "remoteai-shelves";
 const MAX_SHELF: u64 = patch::LIMIT * 6;
@@ -297,6 +298,8 @@ pub(super) fn apply(
         if let Some(result) = restore::original_base(root, id, head, restore_index)? {
             return Ok(result);
         }
+        protect_apply(root, id, restore_index)?;
+        super::check_head(root, head)?;
         let mut args = vec!["stash", "apply"];
         if restore_index {
             args.push("--index");

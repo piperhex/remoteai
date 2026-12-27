@@ -4,6 +4,82 @@ use super::{integration, update, update_backup, GitError};
 use std::fs;
 
 #[test]
+fn incoming_ignored_files_block_integration_without_losing_other_local_changes() {
+    for (operation, strategy) in [("pull", "merge"), ("update", "rebase"), ("pull", "ffOnly")] {
+        let (remote, local) = remote_pair();
+        remote_commit(&remote, "config.txt");
+        let previous = output(&local.0, &["rev-parse", "HEAD"]).unwrap();
+        local.write(".git/info/exclude", "/config.txt\n");
+        local.write("config.txt", "local configuration\n");
+        local.write("one.txt", "staged\n");
+        local.git(&["add", "one.txt"]);
+        local.write("one.txt", "working\n");
+        assert!(matches!(
+            action(&local, operation, None, strategy),
+            Err(GitError::Workspace("client.gitExtras.keepLocal"))
+        ));
+        assert_eq!(output(&local.0, &["rev-parse", "HEAD"]).unwrap(), previous);
+        assert_eq!(output(&local.0, &["show", ":one.txt"]).unwrap(), "staged");
+        assert_eq!(
+            fs::read_to_string(local.0.join("one.txt")).unwrap(),
+            "working\n"
+        );
+        assert_eq!(
+            fs::read_to_string(local.0.join("config.txt")).unwrap(),
+            "local configuration\n"
+        );
+        assert!(update_backup::read(&local.0).unwrap().is_none());
+    }
+}
+
+#[test]
+fn update_does_not_stash_away_hidden_recreations() {
+    let (remote, local) = remote_pair();
+    remote_commit(&remote, "incoming.txt");
+    local.git(&["rm", "--cached", "one.txt"]);
+    local.write(".git/info/exclude", "/one.txt\n");
+    local.write("one.txt", "only copy\n");
+    assert!(matches!(
+        action(&local, "pull", None, "merge"),
+        Err(GitError::Workspace("client.gitExtras.keepLocal"))
+    ));
+    assert_eq!(
+        fs::read_to_string(local.0.join("one.txt")).unwrap(),
+        "only copy\n"
+    );
+    assert!(!local.0.join("incoming.txt").exists());
+    assert!(output(&local.0, &["stash", "list"]).unwrap().is_empty());
+    assert!(update_backup::read(&local.0).unwrap().is_none());
+}
+
+#[test]
+fn update_can_retry_a_saved_stash_when_an_ignored_obstruction_is_removed() {
+    let repo = super::tests::Repo::new(true);
+    repo.write("new.txt", "saved\n");
+    repo.git(&["add", "new.txt"]);
+    update_backup::save(&repo.0, false).unwrap();
+    repo.write(".git/info/exclude", "/new.txt\n");
+    repo.write("new.txt", "created after saving\n");
+    assert!(matches!(
+        update::finish(&repo.0),
+        Err(GitError::UpdateRestore)
+    ));
+    assert_eq!(
+        fs::read_to_string(repo.0.join("new.txt")).unwrap(),
+        "created after saving\n"
+    );
+    assert!(update_backup::read(&repo.0).unwrap().is_some());
+    fs::rename(repo.0.join("new.txt"), repo.0.join("local.txt")).unwrap();
+    update::resume(&repo.0).unwrap();
+    assert_eq!(output(&repo.0, &["show", ":new.txt"]).unwrap(), "saved");
+    assert_eq!(
+        fs::read_to_string(repo.0.join("local.txt")).unwrap(),
+        "created after saving\n"
+    );
+    assert!(update_backup::read(&repo.0).unwrap().is_none());
+}
+
+#[test]
 fn all_update_methods_restore_staged_unstaged_and_untracked_files() {
     for operation in ["pull", "update"] {
         for strategy in ["merge", "rebase"] {

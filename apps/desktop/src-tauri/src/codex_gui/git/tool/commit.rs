@@ -148,14 +148,14 @@ pub(super) fn selected_paths(
     if selected.is_empty() || selected.len() > current.files.len() {
         return Err(GitError::Selection);
     }
-    let current: HashMap<_, _> = current
+    let by_path: HashMap<_, _> = current
         .files
         .iter()
         .map(|file| (file.path.as_str(), file))
         .collect();
     let mut paths = Vec::new();
     for selected in selected {
-        let file = current
+        let file = by_path
             .get(selected.path.as_str())
             .filter(|file| file.version == selected.version)
             .ok_or(GitError::Changed)?;
@@ -169,6 +169,7 @@ pub(super) fn selected_paths(
     }
     paths.sort();
     paths.dedup();
+    super::file_actions::validate_scope(&current.files, &paths)?;
     Ok(paths)
 }
 
@@ -249,6 +250,14 @@ pub(super) fn create(
         return Err(GitError::Conflict);
     }
     let paths = selected_paths(&current, selected)?;
+    if current.files.iter().any(|file| {
+        file.submodule && !file.status.starts_with(' ') && paths.binary_search(&file.path).is_ok()
+    }) {
+        // git commit --only would read the child's checkout even for an explicitly staged link.
+        // The staged path revalidates the same snapshot when it acquires its own index lock.
+        drop(transaction);
+        return super::staging::commit_index_links(root, selected, &current, message);
+    }
     stage(&transaction, root, &paths)?;
     transaction.verify()?;
     let mut child = transaction

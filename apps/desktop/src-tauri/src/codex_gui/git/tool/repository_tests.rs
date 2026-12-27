@@ -133,6 +133,120 @@ fn selection(root: &Path, path: &str) -> (Option<String>, Vec<SelectedFile>) {
     )
 }
 
+fn staged_gitlink() -> (Repo, Repo, String, String) {
+    let source = Repo::new(true);
+    let parent = Repo::new(true);
+    add_child(&parent, &source, "child");
+    parent.git(&["config", "diff.submodule", "short"]);
+    parent.write("child/one.txt", "staged revision\n");
+    parent.git(&["-C", "child", "commit", "-am", "selected"]);
+    parent.git(&["add", "--", "child"]);
+    let index = output(&parent.0, &["rev-parse", ":child"]).unwrap();
+    parent.write("child/one.txt", "later revision\n");
+    parent.git(&["-C", "child", "commit", "-am", "later"]);
+    let checkout = changes::head(&parent.0.join("child")).unwrap();
+    assert_ne!(index, checkout);
+    (source, parent, index, checkout)
+}
+
+fn gitlink_request(
+    repo: &Repo,
+    action: &str,
+    selected: &SelectedFile,
+    selection: serde_json::Value,
+) -> super::Result<serde_json::Value> {
+    let mut input = serde_json::json!({
+        "action":action, "head":changes::head(&repo.0), "selection":selection,
+        "files":[{"path":selected.path, "version":selected.version}],
+    });
+    if action == "commit" {
+        input["message"] = "record child".into();
+        input["branch"] = "main".into();
+    }
+    let request = serde_json::from_value(input).unwrap();
+    super::staging::execute(&repo.0, request)
+        .map(|response| serde_json::to_value(response).unwrap())
+}
+
+#[test]
+fn explicitly_staged_gitlink_is_preserved_in_preview_ai_and_commit() {
+    let (_source, parent, index, checkout) = staged_gitlink();
+    let current = changes::read(&parent.0).unwrap();
+    let file = current
+        .files
+        .iter()
+        .find(|file| file.path == "child")
+        .unwrap();
+    assert_eq!(file.status, "MM");
+    assert_eq!(file.index_gitlink.as_ref(), Some(&index));
+    assert_eq!(file.worktree_gitlink.as_ref(), Some(&checkout));
+    let (head, selected) = selection(&parent.0, "child");
+    let empty = serde_json::json!({});
+    let preview = gitlink_request(&parent, "preview", &selected[0], empty.clone()).unwrap();
+    let text = preview["text"].as_str().unwrap();
+    assert!(text.contains(&index) && !text.contains(&checkout));
+    let context = super::message_context::scoped(
+        &parent.0,
+        head.as_deref(),
+        &selected,
+        &super::staging::Selection::default(),
+    )
+    .unwrap();
+    assert!(context.contains(&index) && !context.contains(&checkout));
+    gitlink_request(&parent, "commit", &selected[0], empty).unwrap();
+    assert_eq!(
+        output(&parent.0, &["rev-parse", "HEAD:child"]).unwrap(),
+        index
+    );
+    assert_eq!(output(&parent.0, &["rev-parse", ":child"]).unwrap(), index);
+    assert_eq!(changes::head(&parent.0.join("child")).unwrap(), checkout);
+}
+
+#[test]
+fn staged_gitlink_remains_visible_after_checkout_returns_to_parent_revision() {
+    let (_source, parent, index, _) = staged_gitlink();
+    let recorded = output(&parent.0, &["rev-parse", "HEAD:child"]).unwrap();
+    parent.git(&["-C", "child", "switch", "--detach", &recorded]);
+    let status = changes::read(&parent.0).unwrap();
+    assert_eq!(status.files[0].reference_changed, Some(true));
+    let (head, files) = selection(&parent.0, "child");
+    // A legacy commit request has no Selection payload. It must still respect the staged pointer.
+    commit::create(&parent.0, head.as_deref(), "selected link", &files).unwrap();
+    assert_eq!(
+        output(&parent.0, &["rev-parse", "HEAD:child"]).unwrap(),
+        index
+    );
+    assert_eq!(changes::head(&parent.0.join("child")).unwrap(), recorded);
+}
+
+#[test]
+fn automatic_reference_updates_are_pinned_to_both_index_and_child_revision() {
+    let (_source, parent, index, checkout) = staged_gitlink();
+    let (head, files) = selection(&parent.0, "child");
+    let generated = |original: &str, next: &str| {
+        serde_json::json!({
+            "generatedGitlinks":[{"path":"child","index":original,"head":next}]
+        })
+    };
+    for invalid in [generated(&checkout, &checkout), generated(&index, &index)] {
+        assert!(matches!(
+            gitlink_request(&parent, "commit", &files[0], invalid),
+            Err(GitError::Changed)
+        ));
+        assert_eq!(changes::head(&parent.0), head);
+        assert_eq!(output(&parent.0, &["rev-parse", ":child"]).unwrap(), index);
+    }
+    gitlink_request(&parent, "commit", &files[0], generated(&index, &checkout)).unwrap();
+    assert_eq!(
+        output(&parent.0, &["rev-parse", "HEAD:child"]).unwrap(),
+        checkout
+    );
+    assert_eq!(
+        output(&parent.0, &["rev-parse", ":child"]).unwrap(),
+        checkout
+    );
+}
+
 #[test]
 fn discovers_recursive_submodules_and_missing_checkouts_from_worktrees() {
     let grandchild = Repo::new(true);

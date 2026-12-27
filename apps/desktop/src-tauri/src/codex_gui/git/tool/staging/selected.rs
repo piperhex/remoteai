@@ -73,6 +73,42 @@ impl<'a> Prepared<'a> {
             .collect()
     }
 
+    fn stage_generated<'b>(
+        &self,
+        root: &Path,
+        selection: &'b Selection,
+        status: &BTreeMap<&str, &Change>,
+    ) -> Result<BTreeSet<&'b str>> {
+        let mut links = BTreeSet::new();
+        for link in &selection.generated_gitlinks {
+            let file = status.get(link.path.as_str()).ok_or(GitError::Changed)?;
+            if !file.submodule
+                || file.conflict
+                || !links.insert(link.path.as_str())
+                || !self.files.iter().any(|selected| selected.path == link.path)
+            {
+                return Err(GitError::Selection);
+            }
+            if file.index_gitlink.as_ref() != Some(&link.index)
+                || file.worktree_gitlink.as_ref() != Some(&link.head)
+            {
+                return Err(GitError::Changed);
+            }
+            // Pin exactly the child commit returned to this submission. A moving checkout cannot
+            // substitute a later revision, even between the status check and the index update.
+            super::super::commit_files::validate_commit(&link.head)?;
+            index::run(self.live.command(root).args([
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                "160000",
+                &link.head,
+                &link.path,
+            ]))?;
+        }
+        Ok(links)
+    }
+
     fn stage_working(&self, root: &Path, selection: &Selection) -> Result<()> {
         let status = self.by_path();
         let parts: BTreeMap<_, _> = selection
@@ -84,6 +120,7 @@ impl<'a> Prepared<'a> {
         if parts.len() != selection.parts.len() || parts.keys().any(|path| !chosen.contains(path)) {
             return Err(GitError::Selection);
         }
+        let generated = self.stage_generated(root, selection, &status)?;
         let mut paths = Vec::new();
         for selected in self.files {
             let file = status
@@ -106,8 +143,8 @@ impl<'a> Prepared<'a> {
                         (root, &self.live),
                     )?;
                 }
-            } else if !staged || file.submodule {
-                // Generated parent gitlinks always point at the child just committed.
+            } else if !staged && !generated.contains(file.path.as_str()) {
+                // An explicitly selected staged gitlink keeps its index OID even if the checkout moved.
                 paths.push(file.path.clone());
             }
         }

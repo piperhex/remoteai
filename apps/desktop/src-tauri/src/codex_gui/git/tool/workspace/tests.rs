@@ -3,6 +3,8 @@ use super::*;
 use serde_json::{json, Value};
 use std::fs;
 
+mod save_guards;
+
 fn dispatch(repo: &Repo, input: Value) -> Result<Value> {
     let request = serde_json::from_value(input).expect("test request");
     execute(&repo.0, request).map(|response| serde_json::to_value(response).expect("test response"))

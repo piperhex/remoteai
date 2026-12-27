@@ -1,15 +1,15 @@
 //! An index restore on a dirty checkout must never merge or reset unrelated staged entries.
 //! On the original base only, apply the exact WIP patch and copy selected index entries separately.
 use super::super::{
-    changes, check_head, commit::IndexTransaction, commit_files, file_actions, history, patch,
-    GitError, Response, Result, LARGE, STALE, WRITE_ERROR,
+    changes, check_head, commit::IndexTransaction, commit_files, file_actions, history,
+    integration, patch, validate_path, GitError, Response, Result, LARGE, STALE, WRITE_ERROR,
 };
 use super::{content, output, sections};
 use std::{collections::BTreeSet, path::Path};
 
 const LOCAL: GitError = GitError::Workspace("client.gitExtras.keepLocal");
 
-fn names(root: &Path, from: &str, cached: bool) -> Result<BTreeSet<String>> {
+fn names(root: &Path, from: &str, to: Option<&str>) -> Result<BTreeSet<String>> {
     let mut args = vec![
         "diff",
         "--no-renames",
@@ -18,13 +18,11 @@ fn names(root: &Path, from: &str, cached: bool) -> Result<BTreeSet<String>> {
         "--name-status",
         "-z",
     ];
-    if cached {
+    if to.is_none() {
         args.push("--cached");
     }
     args.push(from);
-    if !cached {
-        args.push("HEAD");
-    }
+    args.extend(to);
     args.push("--");
     let (data, too_large) = history::bounded(root, &args, patch::LIMIT)?;
     if too_large {
@@ -36,10 +34,44 @@ fn names(root: &Path, from: &str, cached: bool) -> Result<BTreeSet<String>> {
         .collect())
 }
 
+/// Git's normal stash merge may overwrite ignored files on a seemingly clean checkout.
+/// Check only the changes from the stash's own base and its optional untracked tree.
+pub(in crate::codex_gui::git::tool) fn protect_apply(
+    root: &Path,
+    id: &str,
+    restore_index: bool,
+) -> Result<()> {
+    let base = format!("{id}^1");
+    let mut targets = names(root, &base, Some(id))?;
+    if restore_index {
+        targets.extend(names(root, &base, Some(&format!("{id}^2")))?);
+    }
+    let parents = output(root, &["rev-list", "--parents", "--max-count=1", id])?;
+    if let Some(extra) = parents.split_whitespace().nth(3) {
+        commit_files::validate_commit(extra)?;
+        let (bytes, truncated) = history::bounded(
+            root,
+            &["ls-tree", "-r", "--name-only", "-z", extra],
+            patch::LIMIT,
+        )?;
+        if truncated {
+            return Err(LARGE);
+        }
+        for path in patch::text(bytes)?.split_terminator('\0') {
+            validate_path(path)?;
+            targets.insert(path.to_owned());
+        }
+    }
+    file_actions::validate_scope(&changes::read(root)?.files, &targets).map_err(|_| LOCAL)?;
+    integration::protect_paths(root, &targets.into_iter().collect::<Vec<_>>())
+}
+
 fn retained(root: &Path, index: &str, targets: &BTreeSet<String>) -> Result<BTreeSet<String>> {
-    let differences = names(root, index, true)?;
+    let differences = names(root, index, None)?;
     let mut kept = BTreeSet::new();
-    for file in changes::read(root)?.files {
+    let state = changes::read(root)?;
+    file_actions::validate_scope(&state.files, targets).map_err(|_| LOCAL)?;
+    for file in state.files {
         for path in std::iter::once(file.path).chain(file.original_path) {
             if !targets.contains(&path) {
                 continue;
@@ -129,7 +161,7 @@ pub(super) fn original_base(
     check_head(root, head)?;
     let index = format!("{id}^2");
     let data = content(root, id)?;
-    let staged = names(root, &index, false)?;
+    let staged = names(root, &index, Some("HEAD"))?;
     let mut targets = staged.clone();
     if !data.is_empty() {
         targets.extend(patch::paths(root, &data)?);
@@ -140,21 +172,23 @@ pub(super) fn original_base(
     if restore_index && !add.is_empty() {
         copy_staged(root, &tx, &index, &add)?;
     }
-    if !delta.is_empty() {
-        if patch::paths(root, &delta)?
-            .iter()
-            .any(|path| !targets.contains(path))
-        {
+    let affected = if delta.is_empty() {
+        Vec::new()
+    } else {
+        let paths = patch::paths(root, &delta)?;
+        if paths.iter().any(|path| !targets.contains(path)) {
             return Err(STALE);
         }
         patch::run(root, &delta, true)?;
-    }
+        paths
+    };
     check_head(root, head)?;
     if kept != retained(root, &index, &targets)? {
         return Err(STALE);
     }
     tx.verify()?;
     if !delta.is_empty() {
+        integration::protect_paths(root, &affected)?;
         patch::run(root, &delta, false)?;
     }
     if restore_index && !add.is_empty() {

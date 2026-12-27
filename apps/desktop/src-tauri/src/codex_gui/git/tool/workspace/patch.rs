@@ -5,7 +5,13 @@ use super::{
 };
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, io::Write, path::Path, process::Stdio};
+use std::{
+    collections::HashSet,
+    fs,
+    io::{ErrorKind, Read, Write},
+    path::Path,
+    process::Stdio,
+};
 
 pub(super) const LIMIT: u64 = 2 * 1024 * 1024;
 const INVALID: super::GitError = super::GitError::Workspace("client.gitExtras.patchInvalid");
@@ -50,6 +56,7 @@ pub(super) fn selected(root: &Path, head: &str, files: &[SelectedFile]) -> Resul
         return Err(LINK_ERROR);
     }
     let paths = commit::selected_paths(&state, files)?;
+    file_actions::validate_removed(root, &state.files, &paths)?;
     if state
         .files
         .iter()
@@ -159,12 +166,44 @@ pub(super) fn run(root: &Path, data: &str, dry_run: bool) -> Result<()> {
     Ok(())
 }
 
+/// A patch may still apply cleanly after a different part of a file changes. Pin the
+/// actual bytes when the user opens the preview, including files ignored by status.
+fn hash_targets(root: &Path, files: &[String], hash: &mut Sha256) -> Result<()> {
+    let mut remaining = super::snapshots::LIMIT;
+    for path in files {
+        hash.update(path.as_bytes());
+        hash.update([0]);
+        let file = root.join(path);
+        let meta = match file.symlink_metadata() {
+            Ok(meta) if meta.is_file() => meta,
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                hash.update([0]);
+                continue;
+            }
+            _ => return Err(LINK_ERROR),
+        };
+        remaining = remaining.checked_sub(meta.len()).ok_or(LARGE)?;
+        let mut contents = Sha256::new();
+        let mut stream = fs::File::open(file)
+            .map_err(|_| STALE)?
+            .take(meta.len() + 1);
+        let read = std::io::copy(&mut stream, &mut contents).map_err(|_| STALE)?;
+        if read != meta.len() {
+            return Err(STALE);
+        }
+        hash.update([1]);
+        hash.update(contents.finalize());
+    }
+    Ok(())
+}
+
 fn validate(root: &Path, data: &str) -> Result<(Vec<String>, String)> {
     super::validate_index(root)?;
     let files = paths(root, data)?;
     run(root, data, true)?;
     let mut hash = integration::fingerprint(root)?;
     hash.update(Sha256::digest(data.as_bytes()));
+    hash_targets(root, &files, &mut hash)?;
     for entry in changes::read(root)?.files {
         if files.contains(&entry.path) {
             hash.update(entry.version);
@@ -191,7 +230,9 @@ pub(super) fn apply_saved(root: &Path, data: &str, expected: &[String]) -> Resul
     if targets.len() != expected.len() || !expected.iter().all(|path| targets.contains(path)) {
         return Err(STALE);
     }
-    if changes::read(root)?.files.iter().any(|entry| {
+    let state = changes::read(root)?;
+    file_actions::validate_scope(&state.files, &targets)?;
+    if state.files.iter().any(|entry| {
         targets.contains(&entry.path)
             || entry
                 .original_path
@@ -200,6 +241,7 @@ pub(super) fn apply_saved(root: &Path, data: &str, expected: &[String]) -> Resul
     }) {
         return Err(super::GitError::Workspace("client.gitExtras.keepLocal"));
     }
+    integration::protect_paths(root, &targets)?;
     run(root, data, true)?;
     run(root, data, false)?;
     Ok(Response::Done)

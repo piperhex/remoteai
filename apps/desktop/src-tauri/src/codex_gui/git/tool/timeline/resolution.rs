@@ -5,7 +5,7 @@ use crate::codex_gui::git::{
     tool::{commit::IndexTransaction, file_actions, integration},
 };
 use serde::{Deserialize, Serialize};
-use sha2::Digest;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
     fs::{self, File},
@@ -88,17 +88,11 @@ fn records(root: &Path, resolved: bool) -> Result<BTreeMap<String, Stages>> {
     Ok(result)
 }
 
-fn selection(root: &Path, path: &str, stages: &Stages) -> Result<Selection> {
+/// Content, not just size and mtime, binds both the selected side and the aggregate
+/// abort/skip confirmation. Never follow a symlink while hashing a working copy.
+fn content_digest(root: &Path, path: &str) -> Result<[u8; 32]> {
     file_actions::validate_file(root, path)?;
-    if stages
-        .iter()
-        .flatten()
-        .any(|blob| !matches!(blob.mode.as_str(), "100644" | "100755"))
-    {
-        return Err(GitError::ConflictUnsupported);
-    }
-    let mut fingerprint = integration::fingerprint(root)?;
-    fingerprint.update(path);
+    let mut fingerprint = Sha256::new();
     let file = root.join(path);
     match fs::symlink_metadata(&file) {
         Ok(metadata) if metadata.is_file() && !metadata.file_type().is_symlink() => {
@@ -116,6 +110,20 @@ fn selection(root: &Path, path: &str, stages: &Stages) -> Result<Selection> {
         Err(e) if e.kind() == ErrorKind::NotFound => fingerprint.update([0]),
         _ => return Err(GitError::ConflictUnsupported),
     }
+    Ok(fingerprint.finalize().into())
+}
+
+fn selection(root: &Path, path: &str, stages: &Stages) -> Result<Selection> {
+    if stages
+        .iter()
+        .flatten()
+        .any(|blob| !matches!(blob.mode.as_str(), "100644" | "100755"))
+    {
+        return Err(GitError::ConflictUnsupported);
+    }
+    let mut fingerprint = integration::fingerprint(root)?;
+    fingerprint.update(path);
+    fingerprint.update(content_digest(root, path)?);
     Ok(Selection {
         path: path.to_owned(),
         ours: stages[1].is_some(),
@@ -145,15 +153,20 @@ pub(super) fn inspect(root: &Path, path: Option<&str>) -> Result<State> {
             selection(root, path, stages)
         })
         .transpose()?;
-    let affected = current
-        .files
-        .into_iter()
-        .filter(|file| file.status != "??")
-        .map(|file| {
-            fingerprint.update(&file.version);
-            file.path
-        })
-        .collect();
+    let mut affected = Vec::new();
+    for file in current.files.into_iter().filter(|file| file.status != "??") {
+        fingerprint.update(&file.version);
+        if !file.submodule && (file.conflict || !file.status.ends_with(' ')) {
+            match content_digest(root, &file.path) {
+                Ok(payload) => fingerprint.update(payload),
+                // Unsupported modes cannot use whole-file resolution. Keep the operation
+                // controls available and bind their metadata and original index entries.
+                Err(GitError::ConflictUnsupported) => fingerprint.update([2]),
+                Err(error) => return Err(error),
+            }
+        }
+        affected.push(file.path);
+    }
     if before != integration::fingerprint(root)?.finalize() {
         return Err(GitError::ConflictChanged);
     }
@@ -183,6 +196,11 @@ pub(super) fn control(root: &Path, version: &str, mode: Control) -> Result<()> {
         (Some(Kind::Revert), Control::Skip) => ["revert", "--skip"],
         _ => return Err(GitError::ConflictChanged),
     };
+    let kind = current.integration.ok_or(GitError::ConflictChanged)?;
+    integration::protect_recovery(root, kind, args[1])?;
+    if inspect(root, None)?.version != version {
+        return Err(GitError::ConflictChanged);
+    }
     integration::finish_command(root, args)
 }
 
@@ -308,6 +326,8 @@ fn backup(root: &Path, path: &str) -> Result<Option<tempfile::NamedTempFile>> {
 
 pub(super) fn update(root: &Path, path: &str, version: &str, side: Option<Side>) -> Result<()> {
     validate_path(path)?;
+    let _claim = crate::codex_gui::project_editor::locks::acquire(&root.join(path), false)
+        .map_err(|_| GitError::Locked)?;
     let tx = IndexTransaction::new(root)?;
     let records = records(root, side.is_none())?;
     let stages = records.get(path).ok_or(GitError::ConflictChanged)?;
@@ -315,6 +335,12 @@ pub(super) fn update(root: &Path, path: &str, version: &str, side: Option<Side>)
         return Err(GitError::ConflictChanged);
     }
     let saved = backup(root, path)?;
+    // Backing up a large binary can take time. On a mismatch, return without installing
+    // either the proposed side or our now stale backup over the new working file.
+    tx.verify()?;
+    if selection(root, path, stages)?.version != version {
+        return Err(GitError::ConflictChanged);
+    }
     let result = match side {
         Some(Side::Ours) => take(root, &tx, path, stages[1].as_ref()),
         Some(Side::Theirs) => take(root, &tx, path, stages[2].as_ref()),

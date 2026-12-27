@@ -3,7 +3,10 @@ use super::super::{repository, run};
 use super::{validate_path, GitError, Result};
 use crate::codex_gui::platform::execution_path;
 use serde::Serialize;
-use std::{collections::BTreeSet, path::Path};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
 
 const MAX_REPOSITORIES: usize = 256;
 
@@ -18,19 +21,28 @@ pub(crate) struct Entry {
 }
 
 pub(super) fn paths(root: &Path) -> Result<BTreeSet<String>> {
+    Ok(index_links(root)?.into_keys().collect())
+}
+
+/// Keep unmerged gitlinks discoverable without treating a conflict stage as a selected revision.
+pub(super) fn index_links(root: &Path) -> Result<BTreeMap<String, Option<String>>> {
     let result = run(root, &["ls-files", "--stage", "-z"])?;
     if !result.status.success() {
         return Err(GitError::Repository);
     }
     let text = std::str::from_utf8(&result.stdout).map_err(|_| GitError::File)?;
-    let mut paths = BTreeSet::new();
+    let mut paths = BTreeMap::new();
     for entry in text
         .split('\0')
         .filter(|entry| entry.starts_with("160000 "))
     {
-        let (_, path) = entry.split_once('\t').ok_or(GitError::File)?;
+        let (metadata, path) = entry.split_once('\t').ok_or(GitError::File)?;
         validate_path(path)?;
-        paths.insert(path.to_owned());
+        let (id, stage) = metadata["160000 ".len()..]
+            .split_once(' ')
+            .ok_or(GitError::File)?;
+        super::commit_files::validate_commit(id)?;
+        paths.insert(path.to_owned(), (stage == "0").then(|| id.to_owned()));
     }
     Ok(paths)
 }

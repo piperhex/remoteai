@@ -4,6 +4,11 @@ Pull and Update share Merge/Rebase selection and preserve local edits. Fetch hap
 changing the worktree; branch, HEAD and operation state are rechecked before integrating the pinned
 fetched commit. Failures in the fetch phase leave local files and the index untouched.
 
+Before integrating, the host checks whether incoming files would overwrite ignored local content.
+It also checks for files left on disk at staged deletion and rename sources. If an ignored file
+blocks restoration before it begins, move the local file somewhere safe and retry the saved restore.
+Once restoration has started, inspect the backup before acknowledging the result.
+
 ## Saving and restoring
 
 - Tracked, unstaged edits use Git's native `--autostash` when supported. A separate safety snapshot is

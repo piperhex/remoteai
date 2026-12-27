@@ -27,6 +27,10 @@ pub(crate) struct Change {
     pub submodule: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_changed: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub index_gitlink: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub worktree_gitlink: Option<String>,
 }
 
 pub(super) fn head(root: &Path) -> Option<String> {
@@ -57,12 +61,16 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
     )?;
     let index_stamp = stamp(Path::new(&index));
-    let submodules = super::repositories::paths(root)?;
+    let submodules = super::repositories::index_links(root)?;
     let files = parse(&result.stdout)?
         .into_iter()
         .map(|mut file| {
-            file.submodule = submodules.contains(&file.path);
+            file.submodule = submodules.contains_key(&file.path);
             let mut hash = Sha256::new();
+            if file.submodule {
+                file.index_gitlink = submodules.get(&file.path).cloned().flatten();
+                hash.update(format!("{:?}", file.index_gitlink));
+            }
             if file.submodule && super::repositories::initialized(root, &file.path) {
                 let child_head = self::head(&root.join(&file.path));
                 let recorded = output(
@@ -70,8 +78,12 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
                     &["rev-parse", "--verify", &format!("HEAD:{}", file.path)],
                 )
                 .ok();
-                file.reference_changed = Some(child_head != recorded);
+                // A checkout can return to the old parent revision while the index still pins a
+                // different one. Such a staged change must remain selectable and versioned.
+                file.reference_changed =
+                    Some(child_head != recorded || file.index_gitlink != recorded);
                 hash.update(format!("{child_head:?}"));
+                file.worktree_gitlink = child_head;
             }
             hash.update(format!(
                 "{head:?}:{branch:?}:{index_stamp}:{}:{}:{}",
@@ -140,6 +152,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Change>> {
             version: String::new(),
             submodule: false,
             reference_changed: None,
+            index_gitlink: None,
+            worktree_gitlink: None,
         });
     }
     Ok(files)

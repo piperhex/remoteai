@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{collections::HashSet, fs, io::Write, path::Path, process::Command};
 
-const LIMIT: u64 = 64 * 1024 * 1024;
+pub(super) const LIMIT: u64 = 64 * 1024 * 1024;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -121,6 +121,7 @@ impl Store {
         } else {
             commit::selected_paths(&current, &selected)?
         };
+        file_actions::validate_removed(path, &current.files, &paths)?;
         Ok((head.to_owned(), self.capture(path, head, &paths)?))
     }
 

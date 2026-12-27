@@ -146,6 +146,29 @@ fn rejects_unselected_recreated_rename_sources_and_external_paths() {
 }
 
 #[test]
+fn rollback_never_expands_a_deleted_path_over_an_unselected_index_entry() {
+    let repo = Repo::new(true);
+    repo.git(&["rm", "one.txt"]);
+    fs::create_dir(repo.0.join("one.txt")).unwrap();
+    repo.write("one.txt/child", "staged only\n");
+    repo.git(&["add", "one.txt/child"]);
+    fs::remove_file(repo.0.join("one.txt/child")).unwrap();
+    fs::remove_dir(repo.0.join("one.txt")).unwrap();
+    let (head, selected) = selection(&repo, &["one.txt"]);
+    let before = output(&repo.0, &["ls-files", "--stage"]).unwrap();
+    assert!(matches!(
+        file_actions::execute(&repo.0, head.as_deref(), Action::Rollback, &selected),
+        Err(GitError::Changed)
+    ));
+    assert!(matches!(
+        super::commit::selected_paths(&changes::read(&repo.0).unwrap(), &selected),
+        Err(GitError::Changed)
+    ));
+    assert_eq!(output(&repo.0, &["ls-files", "--stage"]).unwrap(), before);
+    assert!(!repo.0.join("one.txt").exists());
+}
+
+#[test]
 fn rejects_busy_index_and_unfinished_merge() {
     let repo = Repo::new(true);
     repo.write("one.txt", "keep\n");

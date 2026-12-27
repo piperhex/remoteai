@@ -44,6 +44,16 @@ pub(crate) struct Selection {
     author: Option<String>,
     sign_off: bool,
     sign: bool,
+    generated_gitlinks: Vec<GeneratedGitlink>,
+}
+
+/// Only a just-committed child may replace a staged parent link. Never infer that intent from MM.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GeneratedGitlink {
+    path: String,
+    index: String,
+    head: String,
 }
 
 #[derive(Deserialize)]
@@ -206,6 +216,20 @@ pub(super) fn message_diff(
 ) -> Result<(Vec<u8>, bool)> {
     selected::Prepared::build(root, head, files, selection)?
         .diff(root, super::message_context::MAX_DIFF_BYTES)
+}
+
+pub(super) fn commit_index_links(
+    root: &Path,
+    files: &[SelectedFile],
+    state: &changes::Changes,
+    message: &str,
+) -> Result<String> {
+    let selection = Selection::default();
+    let prepared = selected::Prepared::build(root, state.head.as_deref(), files, &selection)?;
+    match prepared.commit(root, &selection, (message, state.branch.as_deref()))? {
+        Response::Commit { hash } => Ok(hash),
+        _ => Err(GitError::Commit),
+    }
 }
 
 pub(super) fn execute(root: &Path, request: Request) -> Result<Response> {

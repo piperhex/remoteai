@@ -16,6 +16,7 @@ mod snapshots;
 #[cfg(test)]
 mod tests;
 mod trees;
+pub(super) use saves::protect_apply as protect_stash;
 pub(in crate::codex_gui::git) use trees::{entries as worktree_entries, Entry as WorktreeEntry};
 
 const LINK_ERROR: GitError = GitError::Workspace("client.gitExtras.unsafePath");

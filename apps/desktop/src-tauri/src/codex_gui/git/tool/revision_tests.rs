@@ -22,6 +22,92 @@ fn next(repo: &Repo) -> String {
 }
 
 #[test]
+fn hard_reset_protects_ignored_files_and_both_file_directory_collisions() {
+    let repo = Repo::new(true);
+    fs::create_dir(repo.0.join("prefix")).unwrap();
+    repo.write("prefix/child", "tracked child\n");
+    repo.write("flat", "tracked file\n");
+    repo.write("hidden", "original\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-m", "incoming targets"]);
+    let target = changes::head(&repo.0).unwrap();
+    repo.git(&["rm", "-r", "prefix", "flat", "hidden"]);
+    repo.write(".gitignore", "prefix\nflat\nhidden\ncache/\n");
+    repo.git(&["add", ".gitignore"]);
+    repo.git(&["commit", "-m", "local configuration"]);
+    let before = changes::head(&repo.0);
+    let pending = request(&repo, &target, "reset", "hard");
+    for path in ["hidden", "prefix", "flat/private.bin"] {
+        if path.contains('/') {
+            fs::create_dir(repo.0.join("flat")).unwrap();
+        }
+        repo.write(path, "private\0bytes");
+        assert!(changes::read(&repo.0).unwrap().files.is_empty());
+        assert!(matches!(
+            revision::execute(&repo.0, &pending),
+            Err(GitError::Workspace("client.gitExtras.keepLocal"))
+        ));
+        assert_eq!(changes::head(&repo.0), before);
+        assert_eq!(fs::read(repo.0.join(path)).unwrap(), b"private\0bytes");
+        fs::remove_file(repo.0.join(path)).unwrap();
+    }
+    fs::remove_dir(repo.0.join("flat")).unwrap();
+    fs::create_dir_all(repo.0.join("cache/a/b")).unwrap();
+    repo.write("cache/a/b/other", "preserve");
+    revision::execute(&repo.0, &pending).unwrap();
+    assert_eq!(fs::read(repo.0.join("flat")).unwrap(), b"tracked file\n");
+    assert_eq!(
+        fs::read(repo.0.join("cache/a/b/other")).unwrap(),
+        b"preserve"
+    );
+}
+
+#[test]
+fn directory_replacement_allows_tracked_descendants_but_not_untracked_children() {
+    let repo = Repo::new(true);
+    repo.write("item", "file\n");
+    repo.git(&["add", "item"]);
+    repo.git(&["commit", "-m", "file"]);
+    let target = changes::head(&repo.0).unwrap();
+    repo.git(&["rm", "item"]);
+    fs::create_dir_all(repo.0.join("item/nested")).unwrap();
+    repo.write("item/nested/original", "tracked\n");
+    repo.write(".gitignore", "item/nested/hidden\n");
+    repo.git(&["add", "."]);
+    repo.git(&["commit", "-m", "tracked nested directory"]);
+    let pending = request(&repo, &target, "reset", "hard");
+    repo.write("item/nested/hidden", "keep\n");
+    assert!(matches!(
+        revision::execute(&repo.0, &pending),
+        Err(GitError::Workspace(_))
+    ));
+    assert_eq!(
+        fs::read(repo.0.join("item/nested/hidden")).unwrap(),
+        b"keep\n"
+    );
+    fs::remove_file(repo.0.join("item/nested/hidden")).unwrap();
+    revision::execute(&repo.0, &pending).unwrap();
+    assert_eq!(fs::read(repo.0.join("item")).unwrap(), b"file\n");
+}
+
+#[test]
+fn hard_reset_refuses_hidden_tracked_edits_even_when_tip_is_unchanged() {
+    let repo = Repo::new(true);
+    let head = changes::head(&repo.0).unwrap();
+    let pending = request(&repo, &head, "reset", "hard");
+    repo.git(&["update-index", "--assume-unchanged", "one.txt"]);
+    repo.write("one.txt", "private local change\n");
+    assert!(matches!(
+        revision::execute(&repo.0, &pending),
+        Err(GitError::ReviewHiddenFiles)
+    ));
+    assert_eq!(
+        fs::read(repo.0.join("one.txt")).unwrap(),
+        b"private local change\n"
+    );
+}
+
+#[test]
 fn checkout_detaches_head_without_moving_branch_and_preserves_unrelated_edits() {
     let repo = Repo::new(true);
     let initial = changes::head(&repo.0).unwrap();
