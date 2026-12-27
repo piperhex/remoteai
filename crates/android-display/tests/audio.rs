@@ -11,6 +11,7 @@ fn open(host: &Manager, serial: &str, package: &str) -> Tab {
         fps: 24,
         bitrate: 1_000_000,
         fit: false,
+        computer_input: false,
         codec: Codec::H264,
     };
     let Reply::Tab(tab) = host

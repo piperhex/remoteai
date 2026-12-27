@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -31,6 +31,12 @@ try {
   const result = join(build, 'classes.dex');
   if (!process.argv.includes('--check')) copyFileSync(result, output);
   if (digest(result) !== digest(output)) throw new Error('Rebuild the Android helper');
+  if (process.argv.includes('--check')) {
+    // Compile tests only after packaging. InputType constants are inlined for the host JVM.
+    execFileSync(jdk('javac'), ['-encoding', 'UTF-8', '-cp', [classes, android].join(delimiter),
+      '-d', classes, join(root, 'scripts', 'FieldEditTest.java')], { stdio: 'inherit' });
+    execFileSync(jdk('java'), ['-ea', '-cp', classes, 'ai.remote.display.FieldEditTest'], { stdio: 'inherit' });
+  }
   console.log(digest(output));
 } finally {
   rmSync(build, { recursive: true, force: true });

@@ -7,6 +7,7 @@ fn app(name: &str, removable: bool) -> Arc<App> {
         package: name.into(),
         version: "1".into(),
         audio: false,
+        supports_computer_input: false,
         removable,
         icon: String::new(),
     })

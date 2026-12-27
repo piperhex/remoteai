@@ -33,6 +33,8 @@ public final class Bridge {
                     .getMethod("get").invoke(null);
             if (args.length == 0) {
                 list(context.getPackageManager());
+            } else if (args.length == 3) {
+                ComputerInput.serve(context, Integer.parseInt(args[0]), args[1], args[2]);
             } else {
                 Playback.stream(context, args[0], new FileOutputStream(FileDescriptor.out));
             }
@@ -56,6 +58,7 @@ public final class Bridge {
                 item.put("name", pm.getApplicationLabel(app).toString());
                 item.put("version", info.versionName == null ? "" : info.versionName);
                 item.put("audio", Build.VERSION.SDK_INT >= 33 && Playback.unique(pm, app));
+                item.put("supportsComputerInput", Build.VERSION.SDK_INT >= 31);
                 item.put("icon", icon(pm, app, launch));
                 System.out.println(item);
             } catch (Exception removed) {

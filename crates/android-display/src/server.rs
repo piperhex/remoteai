@@ -112,7 +112,11 @@ fn start(
         "flex_display=true",
         "vd_destroy_content=true",
         "vd_system_decorations=false",
-        "display_ime_policy=local",
+        if config.computer_input {
+            "display_ime_policy=hide"
+        } else {
+            "display_ime_policy=local"
+        },
         "video_codec_options=i-frame-interval=2",
         &format!("scid={scid}"),
         &format!("vd_name=RemoteAI-{scid}"),
@@ -146,6 +150,7 @@ pub(crate) struct Server {
     pub(crate) assets: Assets,
     pub(crate) control: TcpStream,
     pub(crate) display_id: u32,
+    pub(crate) display_name: String,
     video: TcpStream,
     process: Process,
 }
@@ -175,6 +180,7 @@ impl Server {
                 assets,
                 control,
                 display_id,
+                display_name: format!("RemoteAI-{scid}"),
                 video,
                 process,
             },

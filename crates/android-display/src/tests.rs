@@ -121,6 +121,66 @@ fn retries_stale_inputs_and_global_keys_cannot_cross_bindings() {
 }
 
 #[test]
+fn computer_input_is_opt_in_and_preserves_legacy_messages() {
+    let mut json = serde_json::json!({
+        "width": 720, "height": 1280, "dpi": 300, "fps": 60, "bitrate": 6_000_000,
+        "fit": false, "codec": "h264"
+    });
+    let old: Config = serde_json::from_value(json.clone()).unwrap();
+    assert!(!old.computer_input);
+    assert_eq!(serde_json::to_value(old).unwrap(), json);
+    json["computerInput"] = true.into();
+    let enabled: Config = serde_json::from_value(json.clone()).unwrap();
+    assert!(enabled.computer_input);
+    assert_eq!(serde_json::to_value(enabled).unwrap(), json);
+    let legacy: App = serde_json::from_value(serde_json::json!({
+        "package":"org.app", "name":"App", "icon":"", "version":"1", "audio":false
+    }))
+    .unwrap();
+    assert!(!legacy.supports_computer_input);
+}
+
+#[test]
+fn committed_text_is_bound_ordered_and_never_injected_as_key_events() {
+    let mut control = Controls::default();
+    let id = Uuid::new_v4();
+    let mut data = Vec::new();
+    control.bind(&mut data, Some(id)).unwrap();
+    let edit = |text: &str| Input::Commit { text: text.into() };
+    let text = "北京🚉";
+    let batch = [edit(text)];
+    for invalid in [
+        vec![edit("")],
+        vec![edit("a\0b")],
+        vec![edit(&"中".repeat(1366))],
+        vec![edit(text), edit(text)],
+        vec![Input::Text { text: "A".into() }, edit(text)],
+    ] {
+        assert_eq!(
+            control.input(&mut data, id, (1, &invalid)),
+            Err(Error::Invalid)
+        );
+    }
+    assert_eq!(
+        control.input(&mut data, id, (2, &batch)),
+        Err(Error::Invalid)
+    );
+    assert_eq!(control.input(&mut data, id, (1, &batch)), Ok(Some(text)));
+    assert_eq!(control.input(&mut data, id, (1, &batch)), Ok(None));
+    let max = "🚉".repeat(1024);
+    assert_eq!(
+        control.input(&mut data, id, (2, &[edit(&max)])),
+        Ok(Some(max.as_str()))
+    );
+    control.bind(&mut data, Some(Uuid::new_v4())).unwrap();
+    assert_eq!(
+        control.input(&mut data, id, (3, &batch)),
+        Err(Error::Replaced)
+    );
+    assert!(data.is_empty());
+}
+
+#[test]
 fn media_retries_are_idempotent_and_rebinding_drops_old_audio() {
     let stream = stream::Stream::default();
     let reader = Reader {
@@ -175,6 +235,7 @@ fn invalid_configuration_and_extra_commands_never_reach_adb() {
         fps: 60,
         bitrate: 6_000_000,
         fit: false,
+        computer_input: false,
         codec: Codec::H264,
     };
     for value in [

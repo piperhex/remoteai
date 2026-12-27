@@ -119,6 +119,9 @@ impl Manager {
         self.check_running()?;
         let original = self.find(id)?;
         self.ensure_idle(&original.device.serial)?;
+        if config.computer_input && !original.app.supports_computer_input {
+            return Err(Error::ComputerInputRequires);
+        }
         let device = adb::online(&original.device.serial)?;
         original.stop();
         // Keep the disconnected tab available for retry if a new encoder cannot start.

@@ -126,6 +126,48 @@ it('remembers the last accepted orientation per account, phone and app and resiz
   } finally { await view.close(); }
 });
 
+it('restarts only on an accepted keyboard change and never sends that preference to an older host', async () => {
+  const app = { ...tabs[0].app, supportsComputerInput: true };
+  const target = { app, serial: 'usb' };
+  const config = { ...DEFAULT_CONFIG, computerInput: true };
+  const requests: DisplayRequest[] = [];
+  let reject = false;
+  const respond = async (request: DisplayRequest) => {
+    if (request.action === 'state') return snapshot;
+    if (request.action === 'apps') return { apps: [app], total: 1 };
+    requests.push(request);
+    if (reject) throw new Error('client.androidDisplay.startFailed');
+    if (request.action === 'open' || request.action === 'restart') return { ...tabs[0], app, config: request.config };
+    throw new Error('unexpected command');
+  };
+  const view = await mount(respond);
+  try {
+    expect(view.current().configFor(target)).toEqual(DEFAULT_CONFIG);
+    await act(async () => view.current().open(target));
+    await act(async () => view.current().open(view.current().target(app), config));
+    expect(requests.at(-1)).toMatchObject({ action: 'restart', config });
+    expect(view.current().configFor(target)).toEqual(config);
+    expect(view.current().configFor(tabs[0])).toEqual(DEFAULT_CONFIG);
+    expect(view.current().configFor({ ...target, serial: 'other' })).toEqual(DEFAULT_CONFIG);
+    expect(view.current().configFor({ ...target, app: { ...app, package: 'other.app' } })).toEqual(DEFAULT_CONFIG);
+    reject = true;
+    await act(async () => view.current().open(view.current().target(app), DEFAULT_CONFIG));
+    expect(view.current().configFor(target)).toEqual(config);
+  } finally { await view.close(); }
+  const separate = await mount(respond, 'another-account');
+  try { expect(separate.current().configFor(target)).toEqual(DEFAULT_CONFIG); }
+  finally { await separate.close(); }
+  reject = false;
+  const restored = await mount(respond);
+  try {
+    await act(async () => restored.current().open(target));
+    expect(requests.at(-1)).toMatchObject({ action: 'open', config });
+    await act(async () => restored.current().open(restored.current().target(app), DEFAULT_CONFIG));
+    expect(requests.at(-1)).toMatchObject({ action: 'restart', config: DEFAULT_CONFIG });
+    expect(restored.current().configFor(target)).toEqual(DEFAULT_CONFIG);
+  } finally { await restored.close(); }
+});
+
 it('does not remember a rejected landscape request', async () => {
   const view = await mount(async request => {
     if (request.action === 'state') return snapshot;

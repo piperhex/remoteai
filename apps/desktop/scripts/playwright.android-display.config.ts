@@ -9,7 +9,8 @@ process.env.REMOTEAI_ANDROID_TEST_WEB = web;
 export default defineConfig({
   testDir: '../e2e', tsconfig: '../tsconfig.tests.json',
   testMatch: ['android-display.pw.ts', 'android-display-devices.pw.ts', 'android-display-hosts.pw.ts',
-    'android-display-tabs.pw.ts', 'android-display-recovery.pw.ts', 'android-display-packages.pw.ts'],
+    'android-display-tabs.pw.ts', 'android-display-recovery.pw.ts', 'android-display-packages.pw.ts',
+    'android-display-input.pw.ts'],
   timeout: 120_000, workers: 1, outputDir: '../../../.artifacts/android-display/results',
   use: { baseURL: desktop, launchOptions: testBrowserLaunchOptions({
     args: ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'],

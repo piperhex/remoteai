@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 const SERVER: &[u8] = include_bytes!("../assets/scrcpy-server-v5.2");
 const HELPER: &[u8] = include_bytes!("../assets/remoteai.dex");
-const BRIDGE: &str = "ai.remote.display.Bridge";
+pub(crate) const BRIDGE: &str = "ai.remote.display.Bridge";
 const PAGE_BYTES: usize = 256 * 1024;
 
 pub(crate) struct Assets {

@@ -2,6 +2,7 @@
 mod adb;
 mod assets;
 mod control;
+mod editor;
 mod manager;
 mod model;
 mod packages;
