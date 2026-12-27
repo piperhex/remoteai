@@ -12,13 +12,14 @@ approvals, questions and installation actions. The selector displays the install
 computer. Codex's service status stays beside its selector. If a provider does not report usage, its metrics
 are shown as unavailable. Archived conversations are read-only.
 
-## Use Codex or Claude with a project on another computer
+## Use Codex, Claude or Gemini with a project on another computer
 
 On desktop, select another computer as the local Agent or connect directly to that computer. On desktop
-Web, connect to the computer running the agent. Start a new **Codex GUI** or **Claude GUI** conversation, open **Project
-computer** above the composer, then choose an online desktop and a folder. Both computers need a current
-Remote AI client, the same account and Remote Command enabled. For browser verification, connect the
-Chrome browser assistant on the project computer and keep the desired profile available.
+Web, connect to the computer running the agent. Start a new **Codex GUI**, **Claude GUI** or **Gemini GUI**
+conversation. Open **Project computer** above the composer and choose an online desktop and a folder.
+Both computers need a current Remote AI client, the same account and Remote Command enabled.
+For browser verification, connect the Chrome browser assistant on the project computer and keep the
+desired profile available.
 
 The agent computer owns the CLI installation, credentials, model, permissions and conversation history.
 The project computer owns the checkout, terminal, Git operations and Chrome session. File and folder mentions
@@ -26,18 +27,25 @@ use `%` and resolve inside that checkout. Direct uploads of ordinary files and s
 for these sessions. Images still follow the usual attachment policy. Changing the project computer or engine
 after sending requires a new conversation. The original single-computer workflow is unchanged.
 
-- Both hosts negotiate `agentProjectsV1`. The agent also advertises `codexProjectsV1` for Codex GUI.
-  A host supporting only Claude projects will not be offered for a cross-computer Codex session.
+- Both hosts negotiate `agentProjectsV1`. The agent advertises `codexProjectsV1` for Codex GUI and
+  `geminiProjectsV1` for Gemini GUI. With an older agent, only supported engines offer project selection.
+  Switching a draft to an unsupported engine stops before any message is sent.
   Project identity includes the computer ID, so two machines can have different checkouts at the same path.
 - A private tool server handles project work. The agent's local shell and local file tools are disabled.
-  Codex read-only mode and Claude plan mode allow directory listing and reading only. Other modes retain
-  the selected CLI's reviewer. In full access mode Codex can still ask for confirmation of project tools.
+  In Codex read-only mode or Claude and Gemini plan modes, the agent can only list directories and read files.
+  Other modes retain the selected CLI's reviewer. Codex can still request confirmation in full access mode.
   Codex stores the binding with the thread and checks access on each turn, including after a restart.
   Codex reloads tools across all open sessions at once. While a project on another computer is loaded,
   a change to agent plugins takes effect in existing sessions after idle cleanup releases that project.
   New chats still read the current settings.
   Text tools support UTF-8 files up to 256 KiB and check the last-read revision before overwriting a file.
   Commands start in the project directory with the operating system permissions of the project computer's user.
+- Gemini uses a separate CLI home for each project conversation. Its private trust file covers only the
+  empty working directory Remote AI created on the agent. The account bridge passes the model only the
+  project tools available for that request and rejects calls to other tools. Plan mode exposes two readers.
+  When Gemini asks for permission, review the operation and allow it once or decline it. The agent saves
+  the file or command details needed to show confirmed changes after a restart. Browser form values are
+  excluded from these approval records.
 - Chrome keeps existing site permissions and pause settings. File contents, command output and page captures
   requested by the agent can enter the conversation. If a connection drops, check the project and browser
   before retrying an edit or submission. The session never switches to the agent computer as a fallback.
@@ -218,11 +226,25 @@ To test Codex with a disposable checkout, set `CODEX_GUI_TEST_CLI` to the GUI CL
 This exercises the installed app-server, the project helper, the native editor, interactive approvals
 and a cold restart using a loopback model. It requires Node.js and the debug desktop executable.
 
-After the accounts test has installed its runtime, build the debug desktop executable and run
-`node apps/desktop/scripts/test-cli-gui-project.mjs`. It connects the real Claude CLI and the desktop
-project helper to a loopback model and a simulated second computer. It checks file and command approvals,
-Chrome tool discovery, confirmed edits, disabled local tools and a cold restart. For the two-computer
-interface, run the project computer cases in `apps/desktop/e2e/remote-gui-settings.pw.ts` and
+After the accounts test installs its runtime, build the debug desktop executable and CLI host, then run
+the following checks with the official Claude and Gemini CLIs.
+
+```sh
+node apps/desktop/scripts/test-cli-gui-project.mjs claude
+node apps/desktop/scripts/test-cli-gui-project.mjs gemini
+node apps/desktop/scripts/test-cli-gui-project.mjs gemini plan
+```
+
+The tests connect the desktop project helper to a loopback model and a simulated second computer.
+They check approvals, Chrome discovery, confirmed changes, local tool isolation, read-only access
+and cold restarts. To repeat the edits in temporary Git repositories using the native project editor,
+run the integration test from `apps/desktop/src-tauri`.
+
+```sh
+cargo test --test codex_switch_lib_tests real_gemini_and_claude_modify_only_the_bound_checkout -- --ignored
+```
+
+For the interface, run the project computer cases in `apps/desktop/e2e/remote-gui-settings.pw.ts` and
 `apps/web/e2e/chat-project-computer.pw.ts` with the desktop Chromium project.
 
 The suite in `apps/desktop/e2e/cli-*.pw.ts` exercises the production local/remote/Web UI with controlled transport fixtures.

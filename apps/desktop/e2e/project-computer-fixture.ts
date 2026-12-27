@@ -18,6 +18,7 @@ export function computers() {
 
 let contents = 'Windows project notes';
 let revision = 'original';
+let completed: import('../../../shared/remote-chat/taskReview').ReviewCheck | undefined;
 export function project(input: Record<string, unknown>) {
   switch (input.operation) {
     case 'guiProjects': return [{ cwd: checkout, label: 'storefront' }];
@@ -41,9 +42,15 @@ export function project(input: Record<string, unknown>) {
     case 'guiGitWorkspace': return { ...cliGitStatus(checkout), branch: 'windows-main' };
     case 'guiGitChanges': return { cwd: checkout, files: [], branch: 'windows-main' };
     case 'guiTaskReview': {
-      if (input.cwd !== checkout || input.action !== 'snapshot') throw new Error('Unexpected review target');
+      if (input.cwd !== checkout) throw new Error('Unexpected review target');
+      if (input.action === 'run' && input.check === 'test' && input.revision === 'windows-ci') {
+        completed = { kind: 'test', command: 'npm test', revision: 'windows-ci', status: 'passed',
+          output: 'Windows checkout verified', exitCode: 0, startedAt: Date.now(), finishedAt: Date.now() };
+        return completed;
+      }
+      if (input.action !== 'snapshot') throw new Error('Unexpected review action');
       return { revision: { id: 'windows-ci', head: null, branch: 'windows-main', dirty: true },
-        commands: [{ kind: 'test', command: 'npm test' }], checks: [] };
+        commands: [{ kind: 'test', command: 'npm test' }], checks: completed ? [completed] : [] };
     }
     case 'guiTerminalList': return [];
     case 'guiTerminalOpen': return { id: 'win-shell', cwd: checkout, shell: 'PowerShell', exited: false };
@@ -60,7 +67,7 @@ export function installWebProjectFixture() {
   const cli = createCliGuiFixture();
   window.demoHostRequest = async (request, _owner, dispatch) => {
     if (request.method === 'connect') {
-      return { ...object(dispatch(request)), agentProjectsV1: true, codexProjectsV1: true };
+      return { ...object(dispatch(request)), agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true };
     }
     const input = object(request.body);
     const commands = ['agentProjectForward', 'cliGui', 'remoteComputers'];

@@ -31,6 +31,9 @@ export async function refreshBridgeSessions(directory: string, bridge: AccountBr
       || record.labels.remoteaiClaudeAccount || !['claude', 'gemini'].includes(String(record.provider))) continue;
     const route = record.labels.remoteaiRoute;
     if (typeof route !== 'string' || !bridge.selection(route)) throw new Error('client.cliGui.accountUnavailable');
+    const project = bridge.project(route);
+    if (Boolean(project) !== (record.provider === 'gemini' && !!record.labels.remoteaiProject)
+      || project && project.workspace.cwd !== record.cwd) throw new Error('client.cliGui.projectUnavailable');
     const env = object(record.launchEnv) ? record.launchEnv : {};
     const current = bridge.environment(record.provider as 'claude' | 'gemini', route);
     if (Object.entries(current).every(([key, value]) => env[key] === value)) continue;

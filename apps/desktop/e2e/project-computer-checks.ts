@@ -1,4 +1,5 @@
 import { expect, type Page } from '@playwright/test';
+import { checkProjectReview } from './project-computer-review';
 import { assertSurfaceReadable } from './chat-surface-theme-checks';
 import { checkPickerCaret, scrollPicker } from '../../../shared/testing/phonePicker.mts';
 import type {} from './project-computer-host';
@@ -19,12 +20,13 @@ async function computer(page: Page, socket: string, agent: boolean, many: boolea
   return pc;
 }
 
-type Scenario = { local: boolean; dark: boolean; font: number; engine: 'Codex' | 'Claude' };
+type Scenario = { local: boolean; dark: boolean; font: number; engine: 'Codex' | 'Claude' | 'Gemini' };
 
 export async function checkProjectComputer(page: Page, endpoint: string, { local, dark, font, engine }: Scenario) {
   const codex = engine === 'Codex';
   const mode = local ? 'local' : 'remote';
-  const prefix = `${codex ? 'codex-' : ''}${mode}-${dark ? 'dark' : 'light'}-${font}`;
+  const name = engine === 'Claude' ? '' : engine.toLowerCase() + '-';
+  const prefix = `${name}${mode}-${dark ? 'dark' : 'light'}-${font}`;
   const capture = (name: string) => page.screenshot({
     path: `../../.codex-tmp/project-computer/screenshots/${prefix}-${name}.png`,
     animations: 'disabled', caret: 'initial',
@@ -50,8 +52,8 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   await expect(selector).toContainText('Codex GUI', { timeout: 30_000 });
   if (!codex) {
     await selector.click();
-    await page.getByRole('menuitem', { name: 'Claude GUI' }).click();
-    await expect(selector).toContainText('Claude GUI');
+    await page.getByRole('menuitem', { name: engine + ' GUI' }).click();
+    await expect(selector).toContainText(engine + ' GUI');
   }
   const more = page.getByRole('button', { name: '更多项目选项' });
   const trigger = page.getByRole('button', { name: '项目电脑', exact: true });
@@ -124,7 +126,7 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   } else {
     await expect.poll(() => agent.evaluate(() =>
       window.projectFixture.calls.find(entry => entry.action === 'create')))
-      .toMatchObject({ engine: 'claude', cwd: key });
+      .toMatchObject({ engine: engine.toLowerCase(), cwd: key });
     await expect(page.getByText(/已经检查现有代码/).first()).toBeVisible();
   }
   if (await more.isVisible() && !await bound.isVisible()) await more.click();
@@ -136,22 +138,10 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   await capture('chat');
   await page.getByRole('button', { name: '允许这一次', exact: true }).click();
   await expect(prompt).toBeHidden();
-  if (codex && font === 14) {
-    await expect(page.getByText(/已编辑 1 个文件/).first()).toBeVisible({ timeout: 12_000 });
-    await page.getByRole('button', { name: '新对话', exact: true }).first().click();
-    await expect(bound).toBeHidden();
-    await page.getByText('检查 storefront 项目', { exact: true }).first().click();
-    await expect(bound).toBeDisabled({ timeout: 12_000 });
-    await expect(page.getByText(/已编辑 1 个文件/).first()).toBeVisible({ timeout: 12_000 });
-    await capture('restored');
-    await page.getByRole('button', { name: '验收结果', exact: true }).first().click();
-    const panel = page.locator('.chat-review-panel');
-    await expect(panel).toContainText('windows-ci', { timeout: 15_000 });
-    await expect(panel.getByRole('button', { name: '预览恢复' })).toHaveCount(0);
-    await capture('checks');
-    await page.getByRole('button', { name: '关闭详情抽屉', exact: true }).click();
-  }
+  if (font === 14) await checkProjectReview(page, { bound, engine, selector, capture });
   if (!codex) {
+    expect(await agent.evaluate(() => window.projectFixture.calls.find(entry => entry.action === 'approve')))
+      .toMatchObject({ engine: engine.toLowerCase(), actionId: engine === 'Gemini' ? 'proceed_once' : 'once:exact' });
     expect(await agent.evaluate(() => window.projectFixture.calls.find(entry => entry.action === 'send')))
       .toMatchObject({ attachments: [{ name: 'README.md', path: key + '/README.md' }] });
   }
@@ -180,7 +170,7 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   await capture('terminal');
   const machine = await agent.evaluate(() => window.projectFixture.operations);
   expect(machine.some(op =>
-    ['guiTerminalOpen', 'projectDirectories', 'projectFiles', 'projectFileWrite']
+    ['guiTerminalOpen', 'projectDirectories', 'projectFiles', 'projectFileWrite', 'guiTaskReview']
       .includes(String(op.operation)))).toBe(false);
   await page.goto('about:blank');
   await agent.close(); await target.close();

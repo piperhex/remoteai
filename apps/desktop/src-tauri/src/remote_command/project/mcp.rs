@@ -87,6 +87,11 @@ fn definitions(read_only: bool) -> Result<Value> {
     let tools = value["tools"].as_array_mut().ok_or(RemoteError::Storage)?;
     if read_only {
         tools.retain(|tool| matches!(tool["name"].as_str(), Some("project_read" | "project_list")));
+        // Gemini's plan mode asks before using an MCP reader only when its schema declares this hint.
+        // The grant and dispatch checks still enforce read-only access independently.
+        for tool in tools {
+            tool["annotations"] = json!({ "readOnlyHint": true });
+        }
     } else {
         let browser: Value = serde_json::from_str(include_str!(
             "../../../resources/chrome-extension/tools.json"

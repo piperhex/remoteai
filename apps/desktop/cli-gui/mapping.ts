@@ -4,13 +4,13 @@ import type { CliEntry, CliPermission, CliSession, ExternalEngine } from '../../
 import { fileChanges } from './fileChanges';
 import { projectDetail, projectPermission } from './projectTools';
 
-export function session(agent: PaseoAgent, engine: ExternalEngine): CliSession {
+export function session(agent: PaseoAgent, engine: ExternalEngine, permissions?: CliPermission[]): CliSession {
   return { id: agent.id, engine, title: agent.title ?? '', cwd: agent.cwd, model: agent.model ?? '',
     ...(agent.labels.remoteaiBacking === '1' && { backing: true }),
     ...(agent.labels.remoteaiPhoneId && { phoneId: agent.labels.remoteaiPhoneId }),
     ...(agent.labels.remoteaiClaudeAccount && { fixedModel: true }),
     status: agent.status, updatedAt: agent.updatedAt, archived: Boolean(agent.archivedAt),
-    permissions: agent.pendingPermissions.map(permission) };
+    permissions: permissions ?? agent.pendingPermissions.map(permission) };
 }
 
 export function permission(request: AgentPermissionRequest): CliPermission {

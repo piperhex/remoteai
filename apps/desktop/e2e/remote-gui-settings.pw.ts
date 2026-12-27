@@ -292,7 +292,7 @@ for (const remote of [false, true]) {
 
 for (const dark of [false, true]) {
   for (const font of [14, 20]) {
-    for (const local of [true, false]) for (const engine of ['Codex', 'Claude'] as const) {
+    for (const local of [true, false]) for (const engine of ['Codex', 'Claude', 'Gemini'] as const) {
       const mode = local ? 'local agent' : 'remote';
       caretTest(`${engine} project computer on ${mode} ${dark ? 'dark' : 'light'} ${font}px`,
         async ({ page }) => {

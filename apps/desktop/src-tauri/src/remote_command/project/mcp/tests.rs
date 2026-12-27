@@ -60,13 +60,18 @@ fn chrome_and_file_tools_are_scoped_and_preserve_image_content() {
             .iter()
             .any(|tool| tool["name"] == name));
     }
-    assert_eq!(
-        definitions(true).unwrap()["tools"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    let plan = definitions(true).unwrap();
+    let readers = plan["tools"].as_array().unwrap();
+    assert_eq!(readers.len(), 2);
+    for reader in readers {
+        assert!(matches!(
+            reader["name"].as_str(),
+            Some("project_list" | "project_read")
+        ));
+        assert_eq!(reader["annotations"]["readOnlyHint"], true);
+    }
+    let edit = json!({"method":"tools/call","params":{"name":"project_edit","arguments":{}}});
+    assert!(dispatch(&edit, true, |_, _| panic!("plan cannot edit")).is_err());
     let request = json!({"method":"tools/call","params":{"name":"browser_screenshot","arguments":{"tabId":5}}});
     assert!(dispatch(&request, true, |_, _| panic!()).is_err());
     let response = dispatch(&request, false, |name, args| {
