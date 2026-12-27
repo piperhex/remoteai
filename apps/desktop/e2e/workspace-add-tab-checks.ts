@@ -19,11 +19,13 @@ async function openAdd(page: Page) {
   } else await add(page).click();
 }
 
-async function screenshot(page: Page, info: TestInfo, name: string) {
+async function screenshot(page: Page, info: TestInfo, name: string,
+  target = page.locator('.workspace-drawer-tabs-menu:visible')) {
   await expect(page.locator('.workspace-drawer-tabs-menu:visible')).toBeVisible();
-  const submenu = page.locator('.workspace-drawer-add-submenu:visible');
-  await (await submenu.isVisible() ? submenu : page.locator('.workspace-drawer-tabs-menu:visible')).hover();
-  for (const menu of await page.locator('.workspace-drawer-tabs-menu:visible, .workspace-drawer-add-submenu:visible').all()) {
+  // During placement, a submenu can briefly have no bounds. Hovering its parent closes it.
+  await target.hover();
+  const menus = page.locator('.workspace-drawer-tabs-menu:visible, .workspace-drawer-add-submenu:visible');
+  for (const menu of await menus.all()) {
     await expect(menu).toHaveCSS('opacity', '1');
     await expect(menu).toHaveCSS('transform', 'none');
     const bounds = (await menu.boundingBox())!;
@@ -80,7 +82,8 @@ async function checkOverflowMenu(page: Page, info: TestInfo, label: string) {
   await openAdd(page);
   const submenu = page.locator('.workspace-drawer-add-submenu:visible');
   await expect(submenu.getByRole('menuitem')).toHaveText(['文件浏览']);
-  await screenshot(page, info, `${label}-overflow-submenu`);
+  await screenshot(page, info, `${label}-overflow-submenu`, submenu);
+  await expect(addEntry(page)).toHaveAttribute('aria-expanded', 'true');
   await page.keyboard.press('Escape');
   await expect(submenu).toBeHidden();
   const menu = page.getByRole('menu', { name: '隐藏的标签页', exact: true });
