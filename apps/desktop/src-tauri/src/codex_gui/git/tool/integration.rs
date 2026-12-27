@@ -113,6 +113,11 @@ pub(super) fn resume(root: &Path, version: &str) -> Result<()> {
         Kind::Revert => ["revert", "--continue"],
         Kind::Stash => return super::update::resume(root),
     };
+    finish_command(root, args)
+}
+
+/// Abort and skip need the same noninteractive editor and backup restoration as continuation.
+pub(super) fn finish_command(root: &Path, args: [&str; 2]) -> Result<()> {
     let status = command_options(root, false)
         .env("GIT_EDITOR", "true")
         .env("GIT_SEQUENCE_EDITOR", "true")

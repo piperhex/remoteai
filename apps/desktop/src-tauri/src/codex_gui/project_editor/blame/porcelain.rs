@@ -33,14 +33,16 @@ pub(super) struct LineRange {
     pub(super) commit: Option<usize>,
 }
 
-pub(super) fn parse(
+pub(super) fn parse_from(
     lines: impl Iterator<Item = io::Result<String>>,
+    first: usize,
 ) -> Result<Annotations, BlameError> {
     let mut result = Annotations::default();
     let mut indexes = HashMap::new();
     let mut lines = lines;
     while let Some(header) = lines.next() {
         let (hash, start, count) = parse_header(&header?)?;
+        let start = start.checked_sub(first).ok_or(BlameError::Invalid)? + 1;
         let mut commit = Commit {
             hash: hash.clone(),
             ..Commit::default()

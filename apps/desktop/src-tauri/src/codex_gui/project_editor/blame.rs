@@ -72,15 +72,8 @@ fn snapshot(request: Request) -> super::Result<Response> {
         return Err(GuiError::TextPreview);
     }
     let version = document.revision;
-    let Some(text) = document.text else {
-        return Ok(Response::empty(Status::Unavailable, version));
-    };
-    let bytes = text.as_bytes();
     if version != request.revision {
         return Ok(Response::empty(Status::Changed, version));
-    }
-    if bytes.contains(&0) || std::str::from_utf8(bytes).is_err() {
-        return Err(GuiError::TextPreview);
     }
     // Use the file's parent to discover nested repositories, submodules and linked worktrees.
     let parent = path.parent().ok_or(GuiError::ProjectFiles)?;
@@ -88,7 +81,18 @@ fn snapshot(request: Request) -> super::Result<Response> {
     if status != Status::Ready {
         return Ok(Response::empty(status, version));
     }
-    match annotate(parent, &path, bytes) {
+    let result = if let Some(window) = request.target.window.as_ref() {
+        let (contents, first, count) = super::windows::blame_source(&path, window, &version)?;
+        if count == 0 {
+            return Ok(Response::empty(Status::Ready, version));
+        }
+        annotate_source(parent, &path, contents.path(), Some((first, count)))
+    } else if let Some(text) = document.text {
+        annotate(parent, &path, text.as_bytes())
+    } else {
+        return Ok(Response::empty(Status::Unavailable, version));
+    };
+    match result {
         Ok(annotations) => Ok(Response {
             status: Status::Ready,
             revision: version,
@@ -131,15 +135,28 @@ fn annotate(parent: &Path, path: &Path, bytes: &[u8]) -> Result<Annotations, Bla
     let mut contents = tempfile::NamedTempFile::new()?;
     contents.write_all(bytes)?;
     contents.flush()?;
-    let mut child = git::command(parent)
-        .args([
-            "blame",
-            "--incremental",
-            "--encoding=UTF-8",
-            "--no-textconv",
-            "--contents",
-        ])
-        .arg(contents.path())
+    annotate_source(parent, path, contents.path(), None)
+}
+
+fn annotate_source(
+    parent: &Path,
+    path: &Path,
+    contents: &Path,
+    range: Option<(usize, usize)>,
+) -> Result<Annotations, BlameError> {
+    let mut command = git::command(parent);
+    command.args([
+        "blame",
+        "--incremental",
+        "--encoding=UTF-8",
+        "--no-textconv",
+    ]);
+    if let Some((first, count)) = range {
+        command.args(["-L", &format!("{first},+{count}")]);
+    }
+    let mut child = command
+        .arg("--contents")
+        .arg(contents)
         .arg("--")
         .arg(path.file_name().ok_or(BlameError::Invalid)?)
         .env("GIT_LITERAL_PATHSPECS", "1")
@@ -148,7 +165,10 @@ fn annotate(parent: &Path, path: &Path, bytes: &[u8]) -> Result<Annotations, Bla
         .stdout(Stdio::piped())
         .spawn()?;
     let parsed = match child.stdout.take() {
-        Some(stdout) => porcelain::parse(BufReader::new(stdout).lines()),
+        Some(stdout) => porcelain::parse_from(
+            BufReader::new(stdout).lines(),
+            range.map_or(1, |(first, _)| first),
+        ),
         None => Err(BlameError::Invalid),
     };
     if parsed.is_err() {

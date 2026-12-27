@@ -1,9 +1,10 @@
 use super::super::{command_options, output};
 use super::{changes, GitError, Result, SelectedFile};
+use sha2::{Digest, Sha256};
 use std::{
     collections::{HashMap, HashSet},
-    fs::{self, OpenOptions},
-    io::Write,
+    fs,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
@@ -13,6 +14,28 @@ pub(super) struct IndexTransaction {
     index: PathBuf,
     lock: PathBuf,
     temporary: PathBuf,
+    owner: uuid::Uuid,
+    initial: Option<[u8; 32]>,
+}
+
+fn index_version(path: &Path) -> Result<Option<[u8; 32]>> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() || meta.file_type().is_symlink() => return Err(GitError::File),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(GitError::Operation),
+        _ => {}
+    }
+    let mut source = fs::File::open(path).map_err(|_| GitError::Operation)?;
+    let mut hash = Sha256::new();
+    let mut chunk = [0; 16 * 1024];
+    loop {
+        let count = source.read(&mut chunk).map_err(|_| GitError::Operation)?;
+        if count == 0 {
+            break;
+        }
+        hash.update(&chunk[..count]);
+    }
+    Ok(Some(hash.finalize().into()))
 }
 
 impl IndexTransaction {
@@ -22,22 +45,31 @@ impl IndexTransaction {
             &["rev-parse", "--path-format=absolute", "--git-path", "index"],
         )?);
         let lock = index.with_extension("lock");
-        OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock)
+        let owner = uuid::Uuid::new_v4();
+        let temporary = index.with_file_name(format!("csw-index-{owner}"));
+        let mut mark = tempfile::NamedTempFile::new_in(index.parent().ok_or(GitError::Directory)?)
+            .map_err(|_| GitError::Operation)?;
+        mark.write_all(owner.as_bytes())
+            .map_err(|_| GitError::Operation)?;
+        mark.persist_noclobber(&lock)
             .map_err(|_| GitError::Locked)?;
-        let temporary = index.with_file_name(format!("csw-index-{}", uuid::Uuid::new_v4()));
-        let transaction = Self {
+        let mut transaction = Self {
             index,
             lock,
             temporary,
+            owner,
+            initial: None,
         };
-        if transaction.index.exists() {
+        transaction.initial = index_version(&transaction.index)?;
+        if transaction.initial.is_some() {
             fs::copy(&transaction.index, &transaction.temporary)
                 .map_err(|_| GitError::Operation)?;
         }
         Ok(transaction)
+    }
+
+    pub(super) fn directory(&self) -> Result<&Path> {
+        self.temporary.parent().ok_or(GitError::Directory)
     }
 
     pub(super) fn command(&self, root: &Path) -> Command {
@@ -51,9 +83,29 @@ impl IndexTransaction {
         command
     }
 
+    fn owns_lock(&self) -> bool {
+        let mut token = [0; 16];
+        fs::symlink_metadata(&self.lock).is_ok_and(|meta| meta.is_file() && meta.len() == 16)
+            && fs::File::open(&self.lock)
+                .and_then(|mut file| file.read_exact(&mut token))
+                .is_ok()
+            && &token == self.owner.as_bytes()
+    }
+
+    pub(super) fn verify(&self) -> Result<()> {
+        if !self.owns_lock() {
+            return Err(GitError::Locked);
+        }
+        if index_version(&self.index)? != self.initial {
+            return Err(GitError::Changed);
+        }
+        Ok(())
+    }
+
     pub(super) fn publish(&self) -> Result<()> {
-        fs::copy(&self.temporary, &self.lock).map_err(|_| GitError::Operation)?;
-        fs::rename(&self.lock, &self.index).map_err(|_| GitError::Operation)
+        self.verify()?;
+        // Keep the lock in place during publication, and never remove a successor's lock on drop.
+        fs::rename(&self.temporary, &self.index).map_err(|_| GitError::Operation)
     }
 
     /// Pass literal NUL-separated paths through a file instead of the OS command-line limit.
@@ -77,6 +129,9 @@ impl Drop for IndexTransaction {
             &self.temporary.with_extension("lock"),
             &self.temporary.with_extension("paths"),
         ] {
+            if path == &self.lock && !self.owns_lock() {
+                continue;
+            }
             if let Err(error) = fs::remove_file(path) {
                 if error.kind() != std::io::ErrorKind::NotFound {
                     eprintln!("Git index cleanup: {error}");
@@ -137,6 +192,9 @@ pub(super) fn require_idle(root: &Path) -> Result<()> {
 }
 
 pub(super) fn stage(transaction: &IndexTransaction, root: &Path, paths: &[String]) -> Result<()> {
+    if paths.is_empty() {
+        return Ok(());
+    }
     // Already staged deletions and rename sources no longer exist in the index; git add rejects them.
     let listed = transaction
         .command(root)
@@ -192,6 +250,7 @@ pub(super) fn create(
     }
     let paths = selected_paths(&current, selected)?;
     stage(&transaction, root, &paths)?;
+    transaction.verify()?;
     let mut child = transaction
         .command(root)
         .args([

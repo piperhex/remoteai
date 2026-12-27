@@ -176,3 +176,28 @@ fn inherited_checkout_environment_does_not_redirect_git_operations() {
         String::from_utf8_lossy(&result.stdout)
     );
 }
+
+#[test]
+fn worktree_choices_are_opt_in_and_preserve_ambiguous_branch_names() {
+    let repo = Repo::new();
+    let root = execution_path(&repo.0);
+    create_worktree(&repo.0, &repo.0.join("trees"), "review").unwrap();
+    assert!(run(&repo.0, &["tag", "main"]).unwrap().status.success());
+    let old: GitRequest = serde_json::from_value(serde_json::json!({
+        "operation":"status", "cwd":root
+    }))
+    .unwrap();
+    let old = execute(old, &repo.0).unwrap();
+    assert_eq!(old.branch.as_deref(), Some("main"));
+    assert!(old
+        .branches
+        .iter()
+        .any(|entry| entry.name == "main" && !entry.occupied));
+    assert!(old.worktrees.is_none());
+    let request = GitRequest::Status {
+        cwd: root,
+        include_worktrees: true,
+    };
+    let list = execute(request, &repo.0).unwrap().worktrees.unwrap();
+    assert_eq!(list.len(), 2);
+}

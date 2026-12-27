@@ -51,6 +51,7 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
         return Err(GitError::Repository);
     }
     let head = head(root);
+    let branch = super::branches::current(root);
     let index = output(
         root,
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
@@ -73,7 +74,7 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
                 hash.update(format!("{child_head:?}"));
             }
             hash.update(format!(
-                "{head:?}:{index_stamp}:{}:{}:{}",
+                "{head:?}:{branch:?}:{index_stamp}:{}:{}:{}",
                 file.status,
                 file.path,
                 stamp(&root.join(&file.path))
@@ -87,7 +88,7 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
         .collect();
     Ok(Changes {
         root: execution_path(root),
-        branch: output(root, &["symbolic-ref", "--short", "HEAD"]).ok(),
+        branch,
         head,
         files,
         integration: super::integration::read(root)?,

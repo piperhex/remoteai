@@ -99,7 +99,7 @@ pub(super) fn validate_file(root: &Path, path: &str) -> Result<()> {
     }
 }
 
-fn remove_files(root: &Path, paths: &[String]) -> Result<()> {
+pub(super) fn remove_files(root: &Path, paths: &[String]) -> Result<()> {
     for path in paths {
         // Never recurse or follow a link. The complete selection was validated before any mutation.
         match fs::remove_file(root.join(path)) {
@@ -161,7 +161,7 @@ fn remove_from_index(transaction: &IndexTransaction, root: &Path, paths: &[Strin
     Ok(())
 }
 
-fn rollback(
+pub(super) fn rollback(
     transaction: &IndexTransaction,
     root: &Path,
     head: Option<&str>,

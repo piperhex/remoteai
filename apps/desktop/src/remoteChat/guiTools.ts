@@ -6,6 +6,7 @@ import { readCodexServiceStatus } from '../api/codexServiceStatus';
 import type { CliRelease } from '../../../../shared/remote-chat/guiTools';
 import { cliStatus, cliVersions, installCli, reconnectCli, setCliPolicy } from './guiCliUpdates';
 import { workspaceRequest } from './gitWorkspace';
+import { GIT_WORKFLOW } from '../../../../shared/remote-chat/gitExtras/protocol';
 import { readRemoteProjects, selectRemoteProject } from './projects';
 import { PROJECT_LIST_OPERATION, PROJECT_SELECT_OPERATION } from '../../../../shared/remote-chat/projects';
 import { GUI_SETTINGS_OPERATIONS } from '../../../../shared/remote-chat/guiSettings';
@@ -22,6 +23,22 @@ export async function guiToolRequest(body: Record<string, unknown>) {
     case PROJECT_LIST_OPERATION: return readRemoteProjects();
     case PROJECT_SELECT_OPERATION: return selectRemoteProject(body);
     case 'guiGitWorkspace': return workspaceRequest(body.request);
+    case GIT_WORKFLOW: {
+      const { tool, cwd, request } = body;
+      if (tool === 'checks' && request && typeof request === 'object' && 'action' in request) {
+        if (request.action === 'snapshot') {
+          return invoke('codex_gui_git_tool', { request: { operation: 'review', cwd, action: 'commitSnapshot' } });
+        }
+        if (request.action === 'run' && 'check' in request && 'revision' in request) {
+          return invoke('codex_gui_git_tool', { request: { operation: 'review', cwd,
+            action: 'run', check: request.check, revision: request.revision } });
+        }
+      }
+      if (tool !== 'staging' && tool !== 'timeline' && tool !== 'sync' && tool !== 'workspace') {
+        throw new Error('client.gitExtras.unsupported');
+      }
+      return invoke('codex_gui_git_tool', { request: { operation: tool, cwd, request } });
+    }
     case 'guiGitSettings': return invoke('codex_gui_git_tool', { request: { ...body, operation: 'settings' } });
     case 'guiGitGenerateMessage':
       return invoke('codex_gui_git_tool', { request: { ...body, operation: 'generateMessage' } });

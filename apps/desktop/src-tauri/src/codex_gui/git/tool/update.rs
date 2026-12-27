@@ -80,7 +80,7 @@ fn advance_parent(root: &Path, target: &str, files: &[changes::Change]) -> Resul
 
 fn supports_autostash(root: &Path, strategy: &Strategy) -> Result<bool> {
     let operation = match strategy {
-        Strategy::Merge => "merge",
+        Strategy::Merge | Strategy::FfOnly => "merge",
         Strategy::Rebase => "rebase",
     };
     // Capability detection is read-only; never retry a possibly executed integration with different flags.
@@ -115,6 +115,17 @@ pub(super) fn execute(
     let flag = if native { "--autostash" } else { "" };
     let result = match (&request.action, &request.strategy) {
         (_, Strategy::Rebase) => actions::run(root, &command_args(&["rebase", flag, target])),
+        (_, Strategy::FfOnly) => actions::run(
+            root,
+            &command_args(&[
+                "merge",
+                "--ff-only",
+                "--no-squash",
+                "--no-edit",
+                flag,
+                target,
+            ]),
+        ),
         (Action::Update, _) => actions::update_merge(root, tracking, target, flag),
         _ => actions::run(root, &command_args(&["merge", "--no-edit", flag, target])),
     };
