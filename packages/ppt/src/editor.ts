@@ -10,6 +10,7 @@ import type {
 } from '../../../shared/file-preview/office/presentationProtocol';
 import styles from './editor.less';
 import { installCompactEditor } from './compact/controls';
+import { presentationRenderers } from './embeddedMedia';
 import { listenForSlideSwipes } from './slideSwipe';
 
 const limits = {
@@ -166,6 +167,7 @@ async function open(input: OpenPresentationFrame, port: MessagePort) {
   }, true);
   const viewer = createPptxViewer(container, {
     fileName: input.name, editable: true, readOnly: false, autosave: false, limits, customization,
+    registry: presentationRenderers(),
     initialSlide: Math.max(0, input.slide - 1), inspectorInitiallyOpen: false,
     googleFonts: false, allowExternalContent: false, onHyperlinkClick: () => false,
     defaultLocale: input.settings.language, messages: { 'zh-CN': translationsZhCN, ja: translationsJa },

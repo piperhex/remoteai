@@ -32,7 +32,8 @@
 @media (max-width: 360px) {
   .pptxv-field-range { grid-template-columns: minmax(0, 1fr); gap: 0; }
 }
-.pptxv-field-range-row input[type=range] {
+.pptxv-field-range-row input[type=range] { .presentation-slider(); }
+.presentation-slider() {
   min-width: 0;
   width: 100%;
   margin: 0;

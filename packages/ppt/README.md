@@ -40,6 +40,7 @@ WebView pages with `npm --prefix apps/native run generate:assets` after changing
 
 The host opens a sandboxed frame, transfers the file over a private message port and validates
 [responses](../../shared/file-preview/office/presentationProtocol.ts). An empty input creates a blank deck.
+The editor plays embedded clips from local blob URLs and keeps the original media bytes when saving.
 External media, fonts and collaboration are disabled. Only the host chooses the save destination.
 The editor commits any active text box before producing a snapshot. A save acknowledgement is valid
 only for the corresponding revision. A later edit stays dirty while a remote write is in flight.
@@ -57,6 +58,11 @@ The sidebar and phone editor share [compact controls](src/compact/controls.ts). 
 commands and translations. Its bottom bar, Insert picker and notes toolbar use open shadow roots, so
 their styles are installed inside those components. Picture sliders use the viewer's field descriptors
 to preview a drag on the canvas. The viewer commits one edit on release.
+
+Selected audio and video clips keep the viewer's playback controls. In compact mode their controls
+move above the bottom navigation so slide zoom and resize handles cannot reduce the touch targets.
+The editor shows the first frame for an empty video cover and preserves authored covers. Check short
+taps, long presses and right-click menus after a slide redraw when updating the viewer.
 
 When upgrading the viewer, review the `viewerControls` build hook for sheet refreshes, layer names and
 print availability. Recheck focus and unsent comments across keyboard resizes, nested Insert dialogs,
@@ -77,6 +83,8 @@ to pan and use the arrows to change slides.
 The presentations page shares the workbooks file tree, search and folder controls. Desktop users can
 collapse the list from the editor toolbar. Phones show the list and editor one at a time. Each open
 document owns its editor session, so resizing or hiding the list preserves the slide and undo history.
+The AI assistant opens from the title bar during editing so the bottom controls stay reachable.
+The library list retains its floating button.
 
 The library stores files locally for the active account. Desktop and Web use IndexedDB, and Native
 uses SQLite. Imports are independent copies. Save writes to the library, converting a legacy import

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { strFromU8, unzipSync } from 'fflate';
 import { openFrame, touchInput } from './browser.mjs';
 import { buildScript } from './build.mjs';
+import { checkEmbeddedMedia } from './embeddedMedia.mjs';
 import { legacySlideXml } from '../src/legacySlide.mjs';
 
 const preview = await buildScript('preview');
@@ -324,8 +325,12 @@ test('keeps the editor out of the initial preview and ships redistribution notic
   await assert.rejects(buildScript('../editor'));
 });
 
+test('embedded video survives touch playback, saving, reopening and menu gestures', t => checkEmbeddedMedia(t, editor));
+
 test('renders an offline preview and changes slides on the private port', async t => {
   const { page, frame, errors } = await openFrame(t, { source: preview, preview: true });
+  const policy = await frame.locator('meta[http-equiv=Content-Security-Policy]').getAttribute('content');
+  assert.doesNotMatch(policy, /media-src/);
   await frame.getByText(/Milestones/).first().waitFor();
   await page.evaluate(() => window.send({ page: 2, zoom: 1.25 }));
   await frame.getByText(/Review/).first().waitFor();

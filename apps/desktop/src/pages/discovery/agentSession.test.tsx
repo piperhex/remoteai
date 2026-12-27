@@ -3,23 +3,28 @@ import { act, useLayoutEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import {
-  DiscoveryAgentProvider, useAgentDocument, useAgentWindow, useDocumentFrame, type AgentDocument, type AgentWindow,
+  DiscoveryAgentProvider, useAgentDocument, useAgentWindow, useDocumentFrame, usePresentationAssistant,
+  type AgentDocument, type AgentWindow,
 } from '../../../../../shared/chat/discovery/agentContext';
 
 interface Location { owner?: string; host?: string; id?: string; page?: string; title?: string }
 
 let root: ReturnType<typeof createRoot>;
 let panel: AgentWindow;
+let assistant: ReturnType<typeof usePresentationAssistant>;
 const attach = vi.fn<AgentDocument['attach']>();
 const create = vi.fn();
 const mounts: string[] = [];
 
 function Editor({ host = 'pc', id, page = 'notes', title }: Location) {
-  useAgentDocument({ kind: 'notes', active: page === 'notes', selected: id, title: 'Notes', loaded: true,
+  const kind = page === 'presentations' ? 'presentations' : 'notes';
+  useAgentDocument({ kind, active: page === kind, selected: id, title: kind, loaded: true,
     busy: false, select: 'Choose a note', createLabel: 'Create', tree: { create } }, title, attach);
   const windowState = useAgentWindow(host);
+  const header = usePresentationAssistant();
   useLayoutEffect(() => {
     panel = windowState;
+    assistant = header;
     if (panel.last) mounts.push(host + '/' + panel.last.session.key);
   });
   return null;
@@ -41,6 +46,33 @@ beforeEach(() => {
 afterEach(async () => {
   await act(async () => root.unmount());
   vi.unstubAllGlobals();
+});
+
+it('moves only the open presentation launcher into the header and reuses its conversation', async () => {
+  const page = 'presentations';
+  await render({ page });
+  expect(panel.floating).toBe(true);
+  expect(assistant).toBeUndefined();
+  await render({ page, id: 'one' });
+  expect(panel.floating).toBe(false);
+  expect(assistant?.open).toBe(false);
+  act(() => assistant!.toggle());
+  expect(panel.visible).toBe(true);
+  expect(assistant?.open).toBe(true);
+  const session = panel.last!.session;
+  act(() => assistant!.toggle());
+  expect(panel.visible).toBe(false);
+  expect(panel.floating).toBe(false);
+  act(() => assistant!.toggle());
+  expect(panel.last?.session).toBe(session);
+  act(panel.hide);
+  await render({ page });
+  expect(panel.floating).toBe(true);
+  expect(assistant).toBeUndefined();
+  await render({ page: 'notes', id: 'one' });
+  expect(panel.floating).toBe(true);
+  expect(assistant).toBeUndefined();
+  expect(attach).not.toHaveBeenCalled();
 });
 
 it('remembers separate layouts for each editor and restores them after a temporary keyboard resize', async () => {

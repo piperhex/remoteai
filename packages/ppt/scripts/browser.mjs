@@ -63,7 +63,8 @@ export async function openFrame(t, { source, mobile = false, preview = false, fi
     const message = preview ? { type: 'office-file', bytes: file }
       : { type: 'open-presentation', name: 'sample.pptx', file, slide: 1, settings };
     iframe.contentWindow.postMessage(message, '*', file ? [port2, file] : [port2]);
-  }, { html: frameDocument({ url }), bytes: file && [...await readFile(file)], preview });
+  }, { html: frameDocument({ url, format: preview ? 'pptx' : 'presentation' }),
+    bytes: file && [...(file instanceof Uint8Array ? file : await readFile(file))], preview });
   await page.waitForFunction(() => window.events.some(e => e.type === 'loaded' || e.count && !e.type || e.failed
     || e.type === 'failed'));
   assert.equal(await page.evaluate(() => window.events.some(e => e.failed || e.type === 'failed')), false);

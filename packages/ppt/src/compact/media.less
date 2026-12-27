@@ -1,0 +1,90 @@
+@import (reference, multiple) './ranges.less';
+
+// Reserve space from the selected object, which survives a fit-to-window redraw.
+// Sizing the stage from a freshly mounted player would repeatedly resize the slide.
+@media (max-width: 767px), (max-width: 1023px) and (max-height: 520px) {
+  #surface .pptxv-editable:not(.pptxv-presenting):not(:has(.pptxv-mobile-sheet-host:not([hidden]), .pptxv-notes[data-collapsed=false]))
+    .pptxv-body:has(.pptxv-viewport .presentation-media-selected) {
+    padding-bottom: 62px;
+    background: var(--_pptx-muted);
+  }
+}
+
+#surface .presentation-media-controls {
+  position: absolute;
+  z-index: 68;
+  inset-inline: 0;
+  bottom: calc(var(--presentation-bar-height, 62px) + 8px);
+  width: min(360px, calc(100% - 24px));
+  margin-inline: auto;
+  border-radius: 16px;
+  border: 1px solid var(--tool-line);
+  background: var(--tool-bg);
+  box-shadow: 0 4px 20px rgb(12 26 32 / 14%);
+  > [role=status]:not([hidden]) {
+    display: block;
+    color: var(--tool-muted);
+    padding: 12px 16px;
+    text-align: center;
+    overflow-wrap: anywhere;
+    + div { display: none !important; }
+  }
+  > div {
+    height: auto !important;
+    padding: 4px !important;
+    background: transparent !important;
+  }
+  button {
+    display: flex !important;
+    justify-content: center !important;
+    align-items: center !important;
+    width: 44px !important;
+    height: 44px !important;
+    border-radius: 12px !important;
+    color: var(--tool-text) !important;
+    font-size: 0 !important;
+    line-height: 0 !important;
+    transition: var(--tool-transition) !important;
+    &::before {
+      content: '';
+      width: 21px;
+      height: 21px;
+      background: currentColor;
+    }
+    &:first-child {
+      background: var(--tool-selected) !important;
+      color: var(--tool-accent) !important;
+      &::before { clip-path: polygon(23% 9%, 90% 50%, 23% 91%); }
+    }
+    &:last-child::before {
+      mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9h4l5-4v14l-5-4H3zM16 9q3 3 0 6M19 6q5 6 0 12' fill='none' stroke='black' stroke-linejoin='round' stroke-linecap='round' stroke-width='2'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+    &[aria-pressed=true]::before {
+      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M3 9h4l5-4v14l-5-4H3zM16 10l5 5m0-5-5 5' fill='none' stroke='black' stroke-linejoin='round' stroke-linecap='round' stroke-width='2'/%3E%3C/svg%3E");
+    }
+    @media (hover: hover) { &:hover { background: var(--tool-hover) !important; } }
+    &:active { transform: scale(.94) !important; }
+  }
+  &.is-playing button:first-child::before {
+    clip-path: polygon(18% 12%,42% 12%,42% 88%,18% 88%,18% 12%,58% 12%,82% 12%,82% 88%,58% 88%,58% 12%);
+  }
+  input[type=range] {
+    .presentation-slider();
+    height: 44px;
+    touch-action: none;
+  }
+  :is(input, button):focus-visible { outline: 2px solid var(--tool-accent) !important; outline-offset: -2px !important; }
+}
+
+#surface [data-pptx-media-bar]:empty,
+#surface:has(.pptxv-mobile-sheet-host:not([hidden]), .pptxv-notes[data-collapsed=false]) .presentation-media-controls {
+  display: none !important;
+}
+#surface:has(.presentation-media-controls) pptx-ui-compat-toasts {
+  bottom: calc(var(--presentation-bar-height, 62px) + 70px) !important;
+}
+
+// Provide a visible video target before the device has decoded its first frame.
+#surface .pptxv-editable:not(.pptxv-presenting) .pptxv-viewport video:not([poster]) {
+  background: #20282b url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle fill='none' stroke='%23d7e1e4' stroke-width='3' cx='32' cy='32' r='28'/%3E%3Cpath fill='%23d7e1e4' d='M26 19l20 13-20 13z'/%3E%3C/svg%3E") no-repeat center / auto 26%;
+}

@@ -2,6 +2,7 @@ import type { PptxViewerInstance } from 'pptx-vanilla-viewer';
 import controlStyles from './compactControls.less';
 import { bindNavigation } from './navigation';
 import { bindNotes } from './notes';
+import { bindObjectPress } from './objectPress';
 import { bindPicturePreview } from './picturePreview';
 
 // The viewer exposes the bar, insert picker and notes toolbar as open web components.
@@ -139,6 +140,7 @@ function bindSheets(actions: HTMLElement, bar: HTMLElement, notes: HTMLElement) 
 
 export function installCompactEditor(surface: HTMLElement, viewer: PptxViewerInstance) {
   bindPicturePreview(surface, viewer);
+  bindObjectPress(surface);
   surface.addEventListener('click', insertLocalLink, true);
   let unbind: (() => void) | undefined;
   let current: HTMLElement | null = null;
