@@ -51,6 +51,17 @@ The [legacy slide adapter](src/legacySlide.mjs) preserves an adjacent, zero-area
 alternative text. Its build hook checks the pinned writer's insertion point. Review that hook, licenses
 and the round-trip fixtures whenever the dependencies change.
 
+## Compact editor
+
+The sidebar and phone editor share [compact controls](src/compact/controls.ts). The viewer owns the
+commands and translations. Its bottom bar, Insert picker and notes toolbar use open shadow roots, so
+their styles are installed inside those components. Picture sliders use the viewer's field descriptors
+to preview a drag on the canvas. The viewer commits one edit on release.
+
+When upgrading the viewer, review the `viewerControls` build hook for sheet refreshes, layer names and
+print availability. Recheck focus and unsent comments across keyboard resizes, nested Insert dialogs,
+all five bottom buttons and the transition to the wide editor. Run the host checks below before exporting.
+
 ## Touch navigation
 
 Swipe left for the next slide and right for the previous slide. The preview accepts a swipe anywhere

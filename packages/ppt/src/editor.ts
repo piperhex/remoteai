@@ -9,6 +9,7 @@ import type {
   OpenPresentationFrame, PresentationCommand, PresentationEvent, PresentationSettings,
 } from '../../../shared/file-preview/office/presentationProtocol';
 import styles from './editor.less';
+import { installCompactEditor } from './compact/controls';
 import { listenForSlideSwipes } from './slideSwipe';
 
 const limits = {
@@ -109,14 +110,26 @@ async function snapshot(viewer: PptxViewerInstance, port: MessagePort, id: numbe
 function commands(viewer: PptxViewerInstance, port: MessagePort, inputVersion: () => number) {
   port.onmessage = ({ data }: MessageEvent<PresentationCommand>) => {
     switch (data.type) {
-      case 'settings':
+      case 'settings': {
+        // Rebuilding the viewer chrome for a theme or font change would discard the active sheet.
+        const localeChanged = document.documentElement.lang !== data.settings.language;
         viewer.setTheme(appearance(data.settings));
-        viewer.setLocale(data.settings.language);
+        if (localeChanged) viewer.setLocale(data.settings.language);
         break;
+      }
       case 'snapshot': void snapshot(viewer, port, data.id, inputVersion); break;
       case 'saved': viewer.acknowledgeSave(data.revision); break;
-      case 'undo': viewer.undo(); break;
-      case 'redo': viewer.redo(); break;
+      case 'undo':
+      case 'redo': {
+        // The frame retains its active element when the host toolbar gets focus.
+        // The viewer skips model updates to a field that is still being edited.
+        const active = document.activeElement;
+        if (active instanceof HTMLElement && active.closest('.pptxv-mobile-sheet-body .pptxv-inspector')) {
+          active.blur();
+        }
+        viewer[data.type]();
+        break;
+      }
       case 'previous': viewer.prev(); break;
       case 'next': viewer.next(); break;
     }
@@ -164,6 +177,7 @@ async function open(input: OpenPresentationFrame, port: MessagePort) {
     },
     onError() { if (!loaded) send({ type: 'failed' }); },
   });
+  installCompactEditor(container, viewer);
   commands(viewer, port, () => inputVersion);
   await viewer.loadFile(input.file ?? await backstagePresentationBytes('blank'));
 }

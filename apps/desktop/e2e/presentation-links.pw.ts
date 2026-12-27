@@ -5,7 +5,9 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { edit, swipeSlide, title } from './project-presentation-support';
 
 const previewTest = test.extend({
-  launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }),
+  launchOptions: testBrowserLaunchOptions({
+    args: ['--blink-settings=caretBrowsingEnabled=true'], ignoreDefaultArgs: ['--hide-scrollbars'],
+  }),
 });
 const deck = readFileSync(new URL('./fixtures/milestones.pptx', import.meta.url));
 const legacy = readFileSync(new URL('./fixtures/milestones-legacy.ppt', import.meta.url));
@@ -16,14 +18,17 @@ const reply = '已整理好 **项目进度和交付清单**，共两页。\n\n'
 const next = '交付清单 / Review';
 const first = '项目进度 / Milestones';
 
-async function start(page: Page, info: TestInfo, mode: string, large = false, fallback = false) {
+async function start(page: Page, info: TestInfo, mode: string, options: {
+  large?: boolean; fallback?: boolean; compact?: boolean;
+} = {}) {
+  const { large = false, fallback = false, compact = false } = options;
   const mobile = mode === 'mobile';
   await page.setViewportSize(mobile ? { width: 390, height: 844 } : { width: large ? 1024 : 1440, height: 880 });
-  await page.addInitScript(enlarged => {
+  await page.addInitScript(({ enlarged, compact }) => {
     if (window.top !== window) return;
     localStorage.setItem('codex-switch:global-font-size', enlarged ? '20' : '14');
-    localStorage.setItem('codex-switch:gui-details-width', '840');
-  }, large);
+    localStorage.setItem('codex-switch:gui-details-width', compact ? '640' : '840');
+  }, { enlarged: large, compact });
   await page.route('**/resource/review.pptx', route => route.fulfill({ contentType: presentationMime, body: deck }));
   const query = new URLSearchParams({ mode: mobile ? 'web' : mode, presentation: '1', reply });
   if (mobile) query.set('mobile', '1');
@@ -49,6 +54,58 @@ async function start(page: Page, info: TestInfo, mode: string, large = false, fa
 async function dismissNotice(page: Page) {
   const close = page.frameLocator('.presentation-editor iframe').getByText('全部关闭', { exact: true });
   if (await close.isVisible()) await close.click();
+}
+
+async function checkInsert(page: Page, capture: (name: string) => Promise<Buffer>) {
+  const sheet = page.frameLocator('.presentation-editor iframe').locator('.pptxv-mobile-sheet-body');
+  const tiles = sheet.locator('.tile');
+  await expect(tiles).toHaveCount(26);
+  await expect.poll(() => sheet.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+  await capture('tools-insert');
+  await tiles.last().focus();
+  await expect(tiles.last()).toBeInViewport({ ratio: .95 });
+  await capture('tools-insert-end');
+  const icons = sheet.locator('[data-insert-control="insert.illustrations.icons"]');
+  await icons.click();
+  const dialog = sheet.locator('office-ui-dialog[open]');
+  await dialog.locator('.icon-grid button').first().click();
+  await expect(dialog.locator('.icon-grid [aria-pressed=true]')).toHaveCount(1);
+  await capture('tools-icons');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(icons).toBeFocused();
+  await sheet.locator('[data-insert-control="insert.illustrations.shapes"]').click();
+  await expect(sheet.locator('.shape').first()).toBeVisible();
+  await capture('tools-shapes');
+}
+
+async function checkNotes(page: Page, capture: (name: string) => Promise<Buffer>) {
+  const frame = page.frameLocator('.presentation-editor iframe');
+  const editor = frame.locator('.pptxv-notes-rich-editor');
+  const toggle = frame.locator('[data-notes-control=toggleRich]');
+  if (!await editor.isVisible()) await toggle.click();
+  await editor.fill('下次会议讨论交付安排');
+  await expect(frame.locator('pptx-ui-compat-toasts:visible')).toHaveCount(0);
+  await expect(editor).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+  await capture('tools-notes');
+  await editor.press('ControlOrMeta+a');
+  const bold = frame.locator('[data-notes-control=bold]');
+  const list = frame.locator('[data-notes-control=bullet]');
+  await bold.click();
+  await list.click();
+  await expect(bold).toHaveAttribute('aria-pressed', 'true');
+  await expect(list).toHaveAttribute('aria-pressed', 'true');
+  await capture('tools-notes-list');
+  await list.click();
+  const toolbar = frame.locator('pptx-ui-notes-toolbar');
+  await toolbar.locator('[data-notes-control=link]').click();
+  await expect(toolbar.locator('input[name=text]')).toHaveValue('下次会议讨论交付安排');
+  await toolbar.locator('input[name=url]').fill('https://example.com/');
+  await capture('tools-notes-link');
+  await toolbar.locator('.cancel').click();
+  await toggle.click();
+  await expect(frame.locator('.pptxv-notes-textarea')).toHaveValue('下次会议讨论交付安排');
+  await capture('tools-plain');
 }
 
 previewTest('local opens an attached legacy PowerPoint file from the user message', async ({ page }, info) => {
@@ -103,9 +160,49 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) previewTest.describe(mo
   previewTest.use({ isMobile: mode === 'mobile', hasTouch: mode === 'mobile' });
   for (const large of [false, true]) {
     const variant = mode + (large ? ' dark' : ' light');
+    previewTest(variant + ' keeps all five compact presentation tools accessible', async ({ page }, info) => {
+      previewTest.setTimeout(120_000);
+      const { link, capture } = await start(page, info, mode, { large, compact: true });
+      await link('附件副本').click();
+      const frame = page.frameLocator('.presentation-editor iframe');
+      const sheet = frame.locator('.pptxv-mobile-sheet-body');
+      const bar = frame.locator('pptx-ui-mobile-bar');
+      const open = async (name: string) => {
+        const button = bar.locator('[data-mobile-action="' + name + '"]');
+        await button.click();
+        await expect(button).toHaveAttribute('aria-pressed', 'true');
+        await expect(bar.locator('[aria-pressed=true]')).toHaveCount(1);
+        await expect(button).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+      };
+      await expect(bar).toBeVisible({ timeout: 25_000 });
+      await frame.locator('.pptxv-stage img:visible').first().click();
+      await open('slides');
+      await expect(sheet.locator('button[aria-current=true]')).toHaveAttribute('aria-label', first);
+      await capture('tools-slides');
+      await open('insert');
+      await checkInsert(page, capture);
+      await open('inspector');
+      const slider = sheet.locator('[data-testid=picture-brightness]');
+      await slider.press('ArrowRight');
+      await page.keyboard.press('ArrowRight');
+      await expect(slider).toHaveValue('2');
+      await capture('tools-format');
+      await sheet.getByRole('tab').first().click();
+      await expect(sheet.locator('.pptxv-inspector-layer-row.is-selected')).toBeVisible();
+      await capture('tools-layers');
+      await open('comments');
+      await sheet.locator('.pptxv-mobile-comment-add textarea').fill('请确认交付日期');
+      await capture('tools-comment');
+      await sheet.locator('.pptxv-mobile-comment-add button').click();
+      await expect(sheet.locator('article textarea')).toHaveValue('请确认交付日期');
+      await capture('tools-posted');
+      await open('notes');
+      await expect(sheet).toBeHidden();
+      await checkNotes(page, capture);
+    });
     previewTest(variant + ' opens a project presentation from a reply', async ({ page }, info) => {
       previewTest.setTimeout(120_000);
-      const { file, link, capture } = await start(page, info, mode, large);
+      const { file, link, capture } = await start(page, info, mode, { large });
       await capture('message');
       await file.click();
       const frame = page.frameLocator('.office-preview iframe[title="milestones.pptx"]');
@@ -151,7 +248,7 @@ for (const mode of ['local', 'remote', 'web', 'mobile']) previewTest.describe(mo
   }
   previewTest(mode + ' opens an out-of-project presentation as a copy', async ({ page }, info) => {
     previewTest.setTimeout(120_000);
-    const { link, capture } = await start(page, info, mode, false, mode === 'remote');
+    const { link, capture } = await start(page, info, mode, { fallback: mode === 'remote' });
     await link('附件副本').click();
     const editor = page.locator('.presentation-editor');
     const iframe = editor.locator('iframe[title="review.pptx"]');

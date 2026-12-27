@@ -20,6 +20,31 @@ async function legacyWriter({ path }) {
   return { contents: "import { legacySlideXml } from 'remoteai:legacy-slide';\n" + source.replace(original, render) };
 }
 
+// In 4.25.0 a stage redraw replaces the open sheet, blurring fields on every keystroke
+// and dropping comment drafts when a phone keyboard resizes the viewport. The inspector
+// already updates its own fields in place. Only redraw the other sheets when their data changes.
+async function viewerControls({ path }) {
+  const source = await readFile(path, 'utf8');
+  const update = 'update(V,B,H){y=V,S=B,v=H,b&&D(b),z();}';
+  const print = 'showPrint:b!==void 0,disabled:b===void 0,translate:t';
+  const layer = 'x.textContent=Qv(a),c.append(m,x)';
+  if ([update, print, layer].some(marker => source.split(marker).length !== 2)) {
+    throw new Error('Review the pinned PPT viewer sheet, layer and notes bindings');
+  }
+  const refresh = `update(page,slides,comments){
+    const changed = page !== y || slides !== S;
+    y=page; S=slides; v=comments;
+    if (changed && b && b !== "inspector") D(b);
+    z();
+  }`;
+  // Keep slide text as the label. Fall back to localised object types instead of exposing raw types and XML paths.
+  const label = 'x.textContent=formatSelectionPaneLabel(selectionPaneLabel({...a,name:""},d),t),'
+    + 'c.title=x.textContent,c.append(m,x)';
+  // The generic notes toolbar otherwise offers Print even with the sandbox's print capability off.
+  return { contents: source.replace(update, refresh).replace(layer, label)
+    .replace(print, 'showPrint:false,disabled:b===void 0,translate:t') };
+}
+
 // The UI and the vanilla binding must share the engine, even when npm nests a copy under each.
 function presentationAssets() {
   return {
@@ -27,13 +52,14 @@ function presentationAssets() {
     setup(builder) {
       builder.onResolve({ filter: /^remoteai:legacy-slide$/ }, () => ({ path: resolve(root, 'src/legacySlide.mjs') }));
       builder.onLoad({ filter: /[\\/]ooxml-core[\\/]dist[\\/]package-writer-[\w-]+\.mjs$/ }, legacyWriter);
+      builder.onLoad({ filter: /[\\/]pptx-vanilla-viewer[\\/]dist[\\/]index\.js$/ }, viewerControls);
       builder.onResolve({ filter: /^ooxml-(core|ui)\// }, args => {
         if (args.pluginData?.deduped) return;
         return builder.resolve(args.path, {
           kind: args.kind, resolveDir: root, pluginData: { deduped: true },
         });
       });
-      builder.onLoad({ filter: /editor\.less$/ }, async ({ path }) => {
+      builder.onLoad({ filter: /(?:editor|compactControls)\.less$/ }, async ({ path }) => {
         const style = await less.render(await readFile(path, 'utf8'), { filename: path, javascriptEnabled: false });
         // Less preserves the checkout's line endings in inline imports. Normalize before JS string escaping.
         return { loader: 'text', contents: style.css.replaceAll('\r\n', '\n') };
@@ -92,6 +118,10 @@ export async function buildScript(kind) {
   if (result.outputFiles.length !== 1) throw new Error('PPT must be self-contained');
   if (kind === 'editor' && !result.metafile.inputs['src/legacySlide.mjs']) {
     throw new Error('Missing legacy slide writer integration');
+  }
+  if (kind === 'editor' && !Object.keys(result.metafile.inputs).some(file =>
+    file.endsWith('pptx-vanilla-viewer/dist/index.js'))) {
+    throw new Error('Missing presentation controls integration');
   }
   // esbuild also retains license comments inside the bundle. Normalize both sets of notices for Git.
   const licenses = await notices(result.metafile.inputs);

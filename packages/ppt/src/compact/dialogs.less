@@ -1,0 +1,148 @@
+// Office mounts some pickers under Insert, some under the viewer and the link dialog under body.
+@media (max-width: 767px), (max-width: 1023px) and (max-height: 520px) {
+  #surface .pptxv-mobile-sheet-host:has(office-ui-dialog[open]) { z-index: 71; }
+  #surface :is(pptx-ui-insert-smartart-dialog, office-ui-add-ins-dialog, .pptxv-eqdlg),
+  body > .pptxv-parity-dialog {
+    .presentation-tools();
+    font-size: var(--tool-size);
+  }
+
+  #surface :is(office-ui-dialog, office-ui-dialog-footer, office-ui-symbol-picker, office-ui-smartart-picker,
+    office-ui-add-ins-dialog, pptx-ui-dialog-footer), body > .pptxv-parity-dialog pptx-ui-dialog-footer {
+    --office-background: var(--tool-bg);
+    --office-surface: var(--tool-field);
+    --office-foreground: var(--tool-text);
+    --office-muted-foreground: var(--tool-muted);
+    --office-field-background: var(--tool-field);
+    --office-field-foreground: var(--tool-text);
+    --office-field-height: var(--tool-height);
+    --office-field-radius: 8px;
+    --office-field-border: var(--tool-line);
+    --office-field-border-focus: var(--tool-accent);
+    --office-border: var(--tool-line);
+    --office-accent: var(--tool-accent);
+    --office-accent-foreground: var(--tool-on-accent);
+    --office-selected: var(--tool-selected);
+    --office-ring: var(--tool-accent);
+    --office-radius: 8px;
+    --office-radius-md: 9px;
+    --office-radius-lg: 15px;
+    --office-font-size: var(--tool-size);
+    --office-font-size-2xs: var(--tool-label);
+    --office-font-size-sm: var(--tool-label);
+    --office-font-size-lg: calc(var(--tool-size) * 1.12);
+    --office-control-height-lg: var(--tool-height);
+    --office-control-height-md: var(--tool-height);
+    --pptx-primary-foreground: var(--tool-on-accent);
+  }
+  #surface office-ui-dialog::part(box) {
+    min-width: 0;
+    max-width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    box-shadow: 0 12px 40px rgb(8 24 28 / 19%);
+    overflow-wrap: anywhere;
+  }
+  #surface office-ui-dialog::part(body), #surface office-ui-symbol-picker::part(grid) {
+    .thread-scrollbar(var(--presentation-muted));
+  }
+  #surface office-ui-symbol-picker::part(grid) {
+    grid-template-columns: repeat(auto-fill, minmax(max(2.85em, var(--tool-height)), 1fr));
+  }
+  #surface office-ui-symbol-picker::part(code), #surface office-ui-dialog-footer::part(footer),
+  body > .pptxv-parity-dialog pptx-ui-dialog-footer::part(footer) { flex-wrap: wrap; }
+
+  #surface pptx-ui-mobile-insert office-ui-dialog {
+    a { color: var(--tool-accent); }
+    form p label { display: grid; gap: 6px; }
+    form p { margin-block: 12px; }
+    label:has(pptx-ui-checkbox) { padding-block: .5em; }
+    fieldset { min-width: 0; border-radius: 8px; border: 1px solid var(--tool-line); }
+    fieldset:empty { display: none; }
+    :is(input, pptx-ui-select), pptx-ui-select::part(trigger) {
+      font: inherit;
+      box-sizing: border-box;
+      min-width: 0;
+      max-width: 100%;
+    }
+    input:not([type=file]), pptx-ui-select::part(trigger) {
+      .sheet-text-field();
+      min-height: var(--tool-height);
+      padding: .45em .65em;
+    }
+    input[type=color] {
+      width: var(--tool-height);
+      height: var(--tool-height);
+      padding: 3px;
+      cursor: pointer;
+    }
+    button, input::file-selector-button {
+      min-height: var(--tool-height);
+      padding: .4em .8em;
+      border: 1px solid var(--tool-line);
+      border-radius: 8px;
+      background: var(--tool-field);
+      color: var(--tool-text);
+      font: inherit;
+      transition: var(--tool-transition);
+    }
+    input::file-selector-button { margin-inline-end: 8px; cursor: pointer; }
+    button[aria-pressed=true] {
+      background: var(--tool-selected);
+      border-color: var(--tool-accent);
+    }
+    @media (hover: hover) {
+      button:enabled:hover { border-color: var(--tool-accent); }
+    }
+    button[type=submit] {
+      background: var(--tool-accent);
+      color: var(--tool-on-accent);
+      border-color: transparent;
+    }
+    .icon-grid, .pptx-wordart-grid {
+      gap: 6px;
+      grid-template-columns: repeat(auto-fit, minmax(46px, 1fr));
+      button { padding: 4px; }
+    }
+    // The chosen colour is part of the actual icon. Keep a light preview for dark artwork.
+    .icon-grid button, .pptx-wordart-grid button { background: #fff; }
+    .pptx-wordart-grid button[aria-pressed=true], .icon-grid button[aria-pressed=true] {
+      outline: 2px solid var(--tool-accent);
+      outline-offset: -2px;
+    }
+  }
+
+  #surface .pptxv-eqdlg, body > .pptxv-parity-dialog {
+    background: var(--tool-bg);
+    border-color: var(--tool-line);
+    color: var(--tool-text);
+    h2 { font-size: 1.12em; }
+    input[type=text], textarea {
+      .sheet-text-field();
+      box-sizing: border-box;
+      font-size: var(--tool-size);
+      min-height: var(--tool-height);
+    }
+    .pptxv-parity-body { font: inherit; }
+    .pptxv-parity-select {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+      overflow-wrap: anywhere;
+    }
+    .pptxv-eqdlg-grid {
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 9em), 1fr));
+      gap: 8px;
+    }
+    .pptxv-eqdlg-template {
+      gap: 6px;
+      border-radius: 10px;
+      background: var(--tool-field);
+      border-color: var(--tool-line);
+      transition: var(--tool-transition);
+      &:hover, &.is-active { border-color: var(--tool-accent); background: var(--tool-hover); }
+    }
+    .pptxv-eqdlg-template-math { font-size: 1em; height: auto; min-height: 2em; }
+    .pptxv-eqdlg-label, .pptxv-eqdlg-hint, .pptxv-eqdlg-template-label, .pptxv-eqdlg-preview.is-empty {
+      font-size: var(--tool-label);
+    }
+  }
+}

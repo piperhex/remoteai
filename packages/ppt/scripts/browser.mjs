@@ -30,7 +30,7 @@ export async function touchInput(page) {
 /** Exercise the same opaque frame and CSP as the app. Never permit a network fallback. */
 export async function openFrame(t, { source, mobile = false, preview = false, file = sample }) {
   const args = ['--blink-settings=caretBrowsingEnabled=true'];
-  const browser = await chromium.launch(testBrowserLaunchOptions({ args }));
+  const browser = await chromium.launch(testBrowserLaunchOptions({ args, ignoreDefaultArgs: ['--hide-scrollbars'] }));
   t.after(() => browser.close());
   const page = await browser.newPage({
     viewport: { width: mobile ? 390 : 1366, height: 742 }, hasTouch: mobile, isMobile: mobile,
