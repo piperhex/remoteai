@@ -112,6 +112,7 @@ fn independent_displays() {
         fps: 60,
         bitrate: 4_000_000,
         fit: false,
+        computer_input: false,
         codec: if std::env::var_os("REMOTEAI_ANDROID_VP8").is_some() {
             Codec::Vp8
         } else {

@@ -26,7 +26,10 @@ if (process.platform !== 'win32' || !process.argv[2] || !serial || !apps.every(a
   throw Error('Pass the Windows codex_switch_lib_tests executable and select the test phone and both test apps.');
 }
 const desktop = fileURLToPath(new URL('../', import.meta.url));
-const output = resolve(desktop, '../../.artifacts/android-tabs/webview2', emulator ? 'emulator' : '.');
+const checkIme = process.env.REMOTEAI_ANDROID_PINYIN === '1';
+if (checkIme && process.env.REMOTEAI_ANDROID_APK_FIXTURE) throw Error('Select only one native test mode.');
+const output = checkIme ? resolve(desktop, '../../.artifacts/android-ime')
+  : resolve(desktop, '../../.artifacts/android-tabs/webview2', emulator ? 'emulator' : '.');
 const id = randomUUID();
 const profile = join(output, id);
 await mkdir(output, { recursive: true });
@@ -140,7 +143,7 @@ async function verify(page, measurements) {
   const initial = await state(page);
   const online = initial.devices.filter(d => d.status === 'online').map(d => d.serial);
   if (secondDevice) expect(online.sort()).toEqual([serial, secondDevice].sort());
-  else if (emulator) expect(online).toContain(serial);
+  else if (emulator || checkIme) expect(online).toContain(serial);
   else expect(online).toEqual([serial]);
   expect(initial.sessions).toEqual([]);
   const apk = process.env.REMOTEAI_ANDROID_APK_FIXTURE;
@@ -167,6 +170,10 @@ async function verify(page, measurements) {
   const tabs = panel.getByRole('tab');
   const canvas = panel.locator('canvas[data-ready=true]');
   await expect(button('选择 Android 设备')).toHaveAttribute('title', serial);
+  if (checkIme) {
+    const { testPinyin } = await import('./android-pinyin-checks.mjs');
+    return testPinyin(page, { state, pid: child.pid, output, app: apps[0] });
+  }
   await launchApps(panel, page);
   const running = (await state(page)).sessions;
   expect(new Set(running.map(tab => tab.displayId)).size).toBe(2);

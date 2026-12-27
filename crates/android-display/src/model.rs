@@ -36,6 +36,10 @@ pub enum Error {
     Replaced,
     #[error("client.androidDisplay.busy")]
     Busy,
+    #[error("client.androidDisplay.inputUnavailable")]
+    InputUnavailable,
+    #[error("client.androidDisplay.computerInputRequires")]
+    ComputerInputRequires,
     #[error("client.androidDisplay.invalidApk")]
     InvalidApk,
     #[error("client.androidDisplay.apkTooLarge")]
@@ -79,6 +83,9 @@ pub struct Config {
     pub bitrate: u32,
     pub fit: bool,
     pub codec: Codec,
+    /// Older clients omit this preference and keep the phone keyboard.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub computer_input: bool,
 }
 
 impl Config {
@@ -116,6 +123,9 @@ pub struct App {
     pub version: String,
     pub icon: String,
     pub audio: bool,
+    /// This host and Android version can hide the IME on a single virtual display.
+    #[serde(rename = "supportsComputerInput", default)]
+    pub supports_computer_input: bool,
     /// Determined by the host for the active Android user, never supplied by the launcher helper.
     #[serde(skip_deserializing)]
     pub removable: bool,
@@ -158,6 +168,10 @@ pub enum Input {
         meta: u32,
     },
     Text {
+        text: String,
+    },
+    /// One committed edit from the viewer's IME, never its unfinished composition.
+    Commit {
         text: String,
     },
     Touch {

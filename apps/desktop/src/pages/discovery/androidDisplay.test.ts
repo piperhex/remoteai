@@ -52,7 +52,7 @@ it('skips interrupted tabs after a close and retains the nearest one when all di
   expect(selectedAfterClose([a, interrupted], a.id, a.id)).toBe(b.id);
 });
 
-it('keeps pixel aspect at fit, original and enlarged sizes and only restarts static encoder options', () => {
+it('keeps pixel aspect at fit, original and enlarged sizes and restarts for creation-time options', () => {
   const narrow = { width: 450, height: 640 };
   expect(scaledSize(DEFAULT_CONFIG, narrow, 0)).toEqual({ width: 360, height: 640 });
   expect(scaledSize(DEFAULT_CONFIG, narrow, 1)).toEqual({ width: 720, height: 1280 });
@@ -62,6 +62,11 @@ it('keeps pixel aspect at fit, original and enlarged sizes and only restarts sta
   expect(needsRestart(landscape, { ...landscape, fps: 30 })).toBe(true);
   expect(needsRestart(landscape, { ...landscape, dpi: 290 })).toBe(true);
   expect(needsRestart(landscape, { ...landscape, bitrate: 4_000_000 })).toBe(true);
+  const computer = { ...landscape, computerInput: true };
+  expect(needsRestart(landscape, { ...landscape, computerInput: false })).toBe(false);
+  expect(needsRestart(landscape, computer)).toBe(true);
+  expect(needsRestart(computer, oriented(computer, false))).toBe(false);
+  expect(needsRestart(computer, DEFAULT_CONFIG)).toBe(true);
   for (const density of [0.75, 1, 1.25, 4]) for (const wide of [false, true]) {
     const size = adaptiveSize(wide, narrow, density);
     expect(size.width > size.height).toBe(wide);

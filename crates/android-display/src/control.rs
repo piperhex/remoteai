@@ -8,6 +8,7 @@ use uuid::Uuid;
 pub(crate) const RESET_VIDEO: u8 = 17;
 const START_APP: u8 = 16;
 const RESIZE_DISPLAY: u8 = 21;
+const MAX_COMMIT_BYTES: usize = 4096;
 
 pub(crate) fn send(writer: &mut impl Write, data: &[u8]) -> Result<()> {
     writer.write_all(data).map_err(|_| Error::Disconnected)
@@ -86,6 +87,8 @@ struct Held {
 impl Held {
     fn encode(&mut self, event: &Input, bytes: &mut Vec<u8>) -> Result<()> {
         match *event {
+            // An editor transaction can never share a batch with scrcpy events.
+            Input::Commit { .. } => return Err(Error::Invalid),
             Input::Key { code, down, meta } => {
                 key(bytes, code, down, meta)?;
                 if down {
@@ -167,22 +170,31 @@ impl Controls {
         Ok(())
     }
 
-    pub(crate) fn input(
+    /// Reserve a committed edit before passing it to Android. An acknowledgement may be
+    /// lost after the field changed, so a retry must never apply the same edit again.
+    pub(crate) fn input<'a>(
         &mut self,
         writer: &mut impl Write,
         binding: Uuid,
-        batch: (u64, &[Input]),
-    ) -> Result<()> {
+        batch: (u64, &'a [Input]),
+    ) -> Result<Option<&'a str>> {
         let (sequence, events) = batch;
         if self.binding != Some(binding) {
             return Err(Error::Replaced);
         }
         if sequence <= self.sequence {
-            return Ok(()); // A transport retry must not inject the same tap again.
+            return Ok(None);
         }
         if events.is_empty() || events.len() > 64 || self.sequence.checked_add(1) != Some(sequence)
         {
             return Err(Error::Invalid);
+        }
+        if let [Input::Commit { text }] = events {
+            if text.is_empty() || text.len() > MAX_COMMIT_BYTES || text.contains('\0') {
+                return Err(Error::Invalid);
+            }
+            self.sequence = sequence;
+            return Ok(Some(text));
         }
         let mut bytes = Vec::new();
         let mut next = self.held.clone();
@@ -192,6 +204,6 @@ impl Controls {
         send(writer, &bytes)?;
         self.sequence = sequence;
         self.held = next;
-        Ok(())
+        Ok(None)
     }
 }

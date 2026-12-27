@@ -1,5 +1,6 @@
 use crate::adb::Process;
 use crate::control::{self, Controls, RESET_VIDEO};
+use crate::editor::Editor;
 use crate::model::{App, Config, Device, Error, Input, Reader, Result, Tab};
 use crate::server::Server;
 use crate::stream::Stream;
@@ -21,6 +22,7 @@ pub(crate) struct Session {
 
 struct Running {
     audio: Option<Process>,
+    editor: Option<Editor>,
     server: Server,
     controls: Controls,
 }
@@ -39,14 +41,35 @@ impl Running {
 
     fn bind(&mut self, stream: &Stream, binding: Option<Uuid>) -> Result<()> {
         self.audio = None;
+        self.editor = None;
         self.controls.bind(&mut self.server.control, binding)?;
         stream.bind(binding);
         Ok(())
+    }
+
+    fn commit(&mut self, package: &str, text: &str) -> Result<()> {
+        if self.editor.is_none() {
+            self.editor =
+                Some(Editor::start(&self.server, package).map_err(|_| Error::InputUnavailable)?);
+        }
+        let editor = self.editor.as_mut().ok_or(Error::InputUnavailable)?;
+        match editor.commit(text) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(Error::InputUnavailable),
+            Err(error) => {
+                // Never reuse a stream with an uncertain reply, or retry a possibly completed edit.
+                self.editor = None;
+                Err(error)
+            }
+        }
     }
 }
 
 impl Session {
     pub(crate) fn open(device: Device, app: Arc<App>, config: Config) -> Result<Arc<Self>> {
+        if config.computer_input && !app.supports_computer_input {
+            return Err(Error::ComputerInputRequires);
+        }
         let (server, socket) = Server::launch(&device.serial, &app.package, config)?;
         let stream = Arc::new(Stream::default());
         stream.video(socket);
@@ -59,6 +82,7 @@ impl Session {
             stream,
             live: Mutex::new(Some(Running {
                 audio: None,
+                editor: None,
                 server,
                 controls: Controls::default(),
             })),
@@ -151,9 +175,17 @@ impl Session {
     pub(crate) fn input(&self, binding: Uuid, sequence: u64, events: &[Input]) -> Result<()> {
         let mut guard = self.live.lock();
         let running = guard.as_mut().ok_or(Error::Disconnected)?;
-        running
-            .controls
-            .input(&mut running.server.control, binding, (sequence, events))
+        let edit =
+            running
+                .controls
+                .input(&mut running.server.control, binding, (sequence, events))?;
+        if let Some(text) = edit {
+            if !self.config.lock().computer_input {
+                return Err(Error::Invalid);
+            }
+            running.commit(&self.app.package, text)?;
+        }
+        Ok(())
     }
 
     pub(crate) fn resize(&self, width: u16, height: u16, fit: bool) -> Result<()> {

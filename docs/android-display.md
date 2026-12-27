@@ -42,6 +42,25 @@ Protected content may appear blank. A transport failure can terminate an Android
 tab stays available for an explicit restart. A restart may discard unsaved state. Remote AI never
 force-stops a package, changes the phone volume or enables phone debugging on behalf of a user.
 
+## Typing with the computer's input method
+
+The phone keyboard is the default. On Android 12 or later, click the keyboard icon in the toolbar
+or open **Display settings** for the app. Enable **Use the computer’s input method**. Save any work
+before choosing **Apply and restart**. Only that app's secondary display restarts. The selected
+keyboard is remembered on this client for each account, host, phone and app. If the option is disabled,
+check the Android version and update Remote AI on the computer connected to the phone.
+
+Click an editable field in the app. With Microsoft Pinyin, type `beijing` and choose 北京 on the
+computer. The composition and candidate keys stay local. The app receives the selected text once,
+and its on-screen keyboard stays hidden. Backspace, arrows and selection shortcuts still operate in
+Android. Explicit paste sends plain text. The phone's keyboard settings and clipboard are unchanged.
+
+The device helper checks the target display, window, app and focused field for every edit. It uses
+Android's accessibility editing actions to replace the current selection. Existing text stays on
+the device. Each edit is limited to 4096 UTF-8 bytes. Password fields, editors without reliable
+selection data and some custom controls cannot use this feature. If the field cannot accept text,
+click a supported field or turn the option off to return to the phone keyboard.
+
 ## Installing and uninstalling apps
 
 Select the computer and Android device first. The robot icon in the sidebar opens the same app list
@@ -162,8 +181,9 @@ the app is a third-party package again before uninstalling it.
   orientation. Changing DPI, frame-rate cap or bitrate explicitly restarts only the selected session.
   A static image can legitimately report zero FPS.
 - Android Home, Recents and device volume keys can affect other displays and are disabled. Back, mouse,
-  wheel and keyboard actions go through the selected display's control channel. Keyboard mapping depends
-  on the Android key map. The host never uses clipboard synchronization to inject text.
+  wheel and physical key events go through the selected display's control channel. The default keyboard
+  relies on the Android key map. Computer input sends committed text over a private ADB pipe after
+  checking the same session, viewer and sequence as other input. Neither mode synchronizes clipboards.
 - On Android 13 and later, a separate playback helper requests only media and game playback from the
   selected package's unique application UID. Capture is scoped to the UID, which can include another
   activity of the same package. Shared or system UIDs are ineligible. Firmware or application policies
@@ -185,7 +205,8 @@ The server handshake, startup messages, control opcodes and helper APIs are vers
 
 Builds consume checked-in server and DEX assets. To regenerate the helper from `agent/*.java`, set
 `ANDROID_HOME` for Android SDK platform 36 and Build Tools 36.0.0 and use JDK 17. Run the first command
-without `--check` after changing the Java code.
+without `--check` after changing the Java code. The check compares the packaged DEX with the source
+and runs host-side Java tests for selection ranges, text limits, passwords and numeric fields.
 
 ```powershell
 node crates/android-display/scripts/build-agent.mjs --check
@@ -286,6 +307,39 @@ the page releases the main window's last decoder while the other window stays us
 Inspect `.artifacts/android-tabs/webview2/` for native screenshots and
 `.artifacts/android-tabs/screens/` for the three browser-based tab suites. On Windows,
 finish the hardware suite before rebuilding its Rust executables, which are locked while in use.
+
+### Computer input checks
+
+On an authorized Android 12+ test device, open Google Clock on the world clock tab and leave
+the city search empty. Use the builds above. The browser tests use Chromium composition events
+and check the decoded search field, backspace, rejected edits, reopening and keyboard restoration
+in local, remote and desktop Web sessions. The legacy host cases work without a phone.
+
+```powershell
+$env:REMOTEAI_ANDROID_SERIAL = '<test phone serial>'
+$env:REMOTEAI_ANDROID_FIRST = 'com.google.android.deskclock'
+$env:REMOTEAI_ANDROID_SECOND = 'com.google.android.calculator'
+npm run test:android-display -w @codex-switch/desktop -- android-display-input.pw.ts
+```
+
+For a real Microsoft Pinyin test, use an idle x64 Windows test desktop with Pinyin already in
+Chinese mode. The opt-in test temporarily focuses the isolated dashboard and sends the scan codes
+for `beijing` and Space. Leave the keyboard and mouse idle until the test exits. It checks composition
+and one committed word in WebView2. In `.artifacts/android-ime/`, compare `windows-composing.png`
+and `windows-result.png`. The Android search field should be empty during composition and show
+only 北京 after selection, with the on-screen keyboard hidden throughout.
+To check the Phone search field on a fresh emulator without contacts or accounts, select its
+`emulator-<port>` serial and set `REMOTEAI_ANDROID_FIRST` to `com.google.android.dialer`.
+This case produces `dialer-composing.png` and `dialer-result.png` and is disabled for physical phones.
+
+```powershell
+$env:REMOTEAI_ANDROID_PINYIN = '1'
+try {
+  node apps/desktop/scripts/test-android-display-native.mjs '<path-to-codex_switch_lib_tests.exe>'
+} finally {
+  Remove-Item Env:REMOTEAI_ANDROID_PINYIN
+}
+```
 
 Refresh Web dependencies using the [parent export tooling](web-submodule.md) after shared changes.
 The Web client and shared sources ship from their own repositories. The mobile app and phone Web

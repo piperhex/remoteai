@@ -1,0 +1,199 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { DisplayRequest } from '../../../shared/android-display/protocol';
+import { first, frame, openPanel, second, selectors, waitForPopup } from './android-display-checks';
+import { dashboard, deviceBridge, layouts, relay, type Bridge, type Mode } from './android-display-host';
+
+// Google Clock's Cities tab has an offline, non-destructive search box. No city is ever selected.
+const hardware = process.env.REMOTEAI_ANDROID_SERIAL && first === 'com.google.android.deskclock' && second;
+const modes: Mode[] = ['local', 'remote', 'web'];
+type Shot = (state: string) => Promise<void>;
+
+async function launch(page: Page) {
+  const { search, row } = selectors(page);
+  await search.fill(first);
+  await expect(row(first).locator('[data-online]')).toHaveCount(0);
+  await row(first).getByRole('button').first().click({ timeout: 25_000 });
+  await search.clear();
+  await frame(page);
+  await page.waitForTimeout(1100);
+}
+
+async function changeKeyboard(page: Page, bridge: Bridge, shot: Shot, enabled: boolean) {
+  const { button, panel } = selectors(page);
+  expect(await panel.getByRole('toolbar').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const previous = (await bridge.state()).sessions[0].id;
+  const phone = button('当前使用手机输入法，点击更改');
+  const computer = button('当前使用电脑输入法，点击更改');
+  await (enabled ? phone : computer).click({ timeout: 8_000 });
+  const dialog = page.getByRole('dialog');
+  const toggle = dialog.getByRole('switch', { name: '使用电脑输入法' });
+  await waitForPopup(dialog.locator('.ant-modal-content'));
+  await expect(toggle).toHaveAttribute('aria-checked', String(!enabled));
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-checked', String(enabled));
+  await expect(dialog).toContainText('切换输入法需要重启此应用');
+  await page.mouse.move(0, 0);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await shot(enabled ? 'enable' : 'disable');
+  await dialog.getByRole('button', { name: '应用并重启' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(enabled ? computer : phone).toBeEnabled({ timeout: 18_000 });
+  await frame(page);
+  const { sessions } = await bridge.state();
+  expect(sessions).toHaveLength(1);
+  expect(sessions[0].id).not.toBe(previous);
+  expect(!!sessions[0].config.computerInput).toBe(enabled);
+  await page.waitForTimeout(1200);
+}
+
+async function tap(canvas: Locator, x: number, y: number) {
+  const bounds = (await canvas.boundingBox())!;
+  await canvas.click({ position: { x: bounds.width * x, y: bounds.height * y } });
+}
+
+// Inspect the clear control in the real decoded image. It is absent when the query is empty.
+async function hasQuery(canvas: Locator) {
+  return canvas.evaluate((node: HTMLCanvasElement) => {
+    const { width, height } = node;
+    const pixels = node.getContext('2d')!.getImageData(.9 * width, .03 * height, .055 * width, .045 * height);
+    let ink = 0;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      if (Math.abs(pixels.data[i + 1] - pixels.data[1]) > 90) ink++;
+    }
+    return ink > 24;
+  });
+}
+
+// The bottom of Clock's empty city search is flat until the phone keyboard appears.
+// Look for key labels in the decoded video, regardless of the keyboard's color scheme.
+async function hasPhoneKeyboard(canvas: Locator) {
+  return canvas.evaluate((node: HTMLCanvasElement) => {
+    const { width, height } = node;
+    const { data } = node.getContext('2d')!.getImageData(.1 * width, .78 * height, .8 * width, .14 * height);
+    let contrast = 0;
+    for (let i = 1; i < data.length; i += 4) {
+      if (Math.abs(data[i] - data[1]) > 80) contrast++;
+    }
+    return contrast > 200;
+  });
+}
+
+async function openSearch(page: Page, phoneKeyboard: boolean) {
+  const { canvas } = selectors(page);
+  await tap(canvas, .854, .811);
+  await page.waitForTimeout(1050);
+  await tap(canvas, .36, .05);
+  await page.mouse.move(0, 0);
+  await page.waitForTimeout(450);
+  await expect.poll(() => hasQuery(canvas)).toBe(false);
+  await expect.poll(() => hasPhoneKeyboard(canvas), { timeout: 6000 }).toBe(phoneKeyboard);
+}
+
+async function checkComposition(page: Page, bridge: Bridge, shot: Shot) {
+  const { canvas, panel } = selectors(page);
+  const field = panel.locator('textarea[data-computer=true]');
+  await expect(field).toBeFocused();
+  const start = bridge.calls.length;
+  const controls = () => bridge.calls.slice(start).flatMap(req => req.action === 'input' ? req.events : []);
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('Input.imeSetComposition', { text: 'beijing', selectionStart: 7, selectionEnd: 7 });
+    await expect(field).toHaveValue('beijing');
+    await expect(field).toHaveAttribute('data-composing', 'true');
+    await shot('composing');
+    expect(controls()).toEqual([]);
+    await client.send('Input.insertText', { text: '北京' });
+    await expect.poll(() => hasQuery(canvas)).toBe(true);
+    await expect(field).toHaveValue('');
+    expect(controls()).toEqual([{ kind: 'commit', text: '北京' }]);
+    expect(await hasPhoneKeyboard(canvas)).toBe(false);
+    await shot('chinese');
+    await page.keyboard.press('Backspace');
+    await page.waitForTimeout(340);
+    expect(await hasQuery(canvas)).toBe(true);
+    await page.keyboard.press('Backspace');
+    await expect.poll(() => hasQuery(canvas)).toBe(false);
+    await page.keyboard.type('ABC');
+    await expect.poll(() => hasQuery(canvas)).toBe(true);
+    await expect(panel.getByText(/请点击可编辑/)).toHaveCount(0);
+    await expect(canvas).toBeVisible();
+  } finally { await client.detach(); }
+}
+
+async function verify(page: Page, bridge: Bridge, shot: Shot) {
+  const { canvas, panel, button } = selectors(page);
+  await launch(page);
+  await openSearch(page, true);
+  await shot('phone');
+  await changeKeyboard(page, bridge, shot, true);
+  await panel.locator('textarea[data-computer=true]').focus();
+  await page.keyboard.insertText('测试');
+  await expect(panel.getByText(/请点击可编辑/)).toBeVisible();
+  await shot('unavailable');
+  await openSearch(page, false);
+  await checkComposition(page, bridge, shot);
+  await button('关闭' + (await bridge.state()).sessions[0].app.name).click();
+  await expect(canvas).toHaveCount(0);
+  await expect(panel).toContainText('选择应用开始使用');
+  await launch(page);
+  expect((await bridge.state()).sessions[0].config.computerInput).toBe(true);
+  await changeKeyboard(page, bridge, shot, false);
+  await openSearch(page, true);
+  await shot('restored');
+}
+
+for (const mode of modes) for (const layout of layouts) {
+  const prefix = mode + '-' + layout.suffix + '-ime';
+  test(prefix + ' committed input in Android Clock', async ({ page, context }) => {
+    test.skip(!hardware, 'Select an Android 12+ phone with Google Clock on the Clock tab as the first test app.');
+    const server = await relay(context);
+    const bridge = deviceBridge();
+    const shot: Shot = async state => {
+      const path = '../../.artifacts/android-ime/' + prefix + '-' + state + '.png';
+      await page.screenshot({ path, animations: 'disabled', caret: 'initial' });
+    };
+    try {
+      await dashboard(page, bridge, server.endpoint, { mode, ...layout });
+      await openPanel(page, mode);
+      await verify(page, bridge, shot);
+    } catch (error) {
+      bridge.report();
+      if (!page.isClosed()) await shot('failure');
+      throw error;
+    } finally {
+      await page.close();
+      await server.close();
+      await bridge.close();
+    }
+  });
+}
+
+for (const mode of modes) test(mode + ' legacy Android host keeps the phone keyboard', async ({ page, context }) => {
+  const server = await relay(context);
+  const app = { package: 'org.example.clock', name: 'Clock', version: '1', icon: '', audio: false };
+  const request = async (input: DisplayRequest) => {
+    if (input.action === 'state') return {
+      devices: [{ name: 'Android', status: 'online', serial: 'test', wifi: false }], sessions: [],
+    };
+    if (input.action === 'apps') return { apps: [app], total: 1 };
+    throw new Error('Unexpected Android command ' + input.action);
+  };
+  try {
+    await dashboard(page, { request }, server.endpoint, { mode, dark: false, large: false });
+    await openPanel(page, mode);
+    const item = selectors(page).row(app.package);
+    await item.getByRole('button').first().click({ button: 'right', timeout: 25_000 });
+    await page.getByRole('menuitem', { name: '自定义显示配置' }).click();
+    const dialog = page.getByRole('dialog');
+    await waitForPopup(dialog.locator('.ant-modal-content'));
+    const toggle = dialog.getByRole('switch', { name: '使用电脑输入法' });
+    await expect(toggle).toBeDisabled();
+    await expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await expect(dialog).toContainText('需要 Android 12');
+    await page.screenshot({ path: '../../.artifacts/android-ime/' + mode + '-legacy.png',
+      animations: 'disabled', caret: 'initial' });
+  } finally {
+    await page.close();
+    await server.close();
+  }
+});
