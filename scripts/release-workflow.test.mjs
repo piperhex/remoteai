@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const workflow = readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8");
+const checks = readFileSync(new URL("../.github/workflows/macos-signing.yml", import.meta.url), "utf8");
 const scriptStart = workflow.indexOf("script: |") + "script: |".length;
 const script = workflow.slice(scriptStart, workflow.indexOf("\n  release:", scriptStart));
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
@@ -92,8 +93,18 @@ test("full releases wait for verified Native packages without rebuilding Native"
   assert.match(publish, /needs:[\s\S]*?- native-release-assets/);
 });
 
+test("recorder checks cover every macOS release runner", () => {
+  const runners = new Set(Array.from(workflow.matchAll(/"platform":\s*"(macos-[^"]+)"/g), match => match[1]));
+  assert.ok(runners.size > 0);
+  const tested = checks.split(/\n  [\w-]+:\r?\n/)
+    .filter(job => job.includes("run: node scripts/build-desktop-video-macos.mjs"))
+    .map(job => job.match(/runs-on:\s*(\S+)/)?.[1]);
+  for (const runner of runners) {
+    assert.ok(tested.includes(runner), `Missing recorder build on ${runner}`);
+  }
+});
+
 test("macOS credentials stay in the release environment and out of ordinary builds and tests", () => {
-  const checks = readFileSync(new URL("../.github/workflows/macos-signing.yml", import.meta.url), "utf8");
   const secret = "secrets.REMOTEAI_MACOS_SIGNING_PEM";
   const signing = workflow.split("\n  sign-macos:")[1].split("\n  validate:")[0];
   assert.equal(workflow.split(secret).length, 2);

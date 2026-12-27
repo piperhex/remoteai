@@ -24,6 +24,19 @@ permissions:
   contents: read
 
 jobs:
+  recorder:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Build and self-test the universal recorder on the release runner
+        run: node scripts/build-desktop-video-macos.mjs
+
   identity:
     runs-on: macos-15
     timeout-minutes: 10
