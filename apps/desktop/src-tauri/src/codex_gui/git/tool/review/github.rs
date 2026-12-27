@@ -52,7 +52,7 @@ fn gh(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
 }
 
 pub(super) fn read(root: &Path) -> Result<Option<PullRequest>> {
-    let branch = git::output(root, &["symbolic-ref", "--short", "HEAD"])?;
+    let branch = git::tool::current_branch(root).ok_or(GitError::Branch)?;
     let bytes = gh(
         root,
         &[

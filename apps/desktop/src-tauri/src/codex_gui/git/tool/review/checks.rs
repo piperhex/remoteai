@@ -1,4 +1,5 @@
 use super::{revision, store, GitError, Result};
+use crate::codex_gui::workspace_activity::WorkspaceChange;
 use crate::remote_command::project_check::{self, ProjectCommand};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -14,20 +15,37 @@ pub(crate) enum Kind {
     Build,
     Lint,
     Test,
+    #[serde(rename = "formatCheck")]
+    FormatCheck,
+    Format,
 }
 impl Kind {
+    pub(super) fn formatter(self) -> bool {
+        matches!(self, Self::FormatCheck | Self::Format)
+    }
+
+    fn script(self) -> &'static str {
+        if self == Self::FormatCheck {
+            "format:check"
+        } else {
+            self.name()
+        }
+    }
+
     pub(super) fn name(self) -> &'static str {
         match self {
             Self::Build => "build",
             Self::Lint => "lint",
             Self::Test => "test",
+            Self::FormatCheck => "formatCheck",
+            Self::Format => "format",
         }
     }
 }
 
 #[derive(Serialize)]
 pub(crate) struct Plan {
-    kind: Kind,
+    pub(super) kind: Kind,
     command: &'static str,
     #[serde(skip)]
     runner: ProjectCommand,
@@ -53,12 +71,15 @@ pub(super) fn discover(cwd: &Path) -> Result<Vec<Plan>> {
             (Kind::Build, ProjectCommand::CargoBuild),
             (Kind::Lint, ProjectCommand::CargoLint),
             (Kind::Test, ProjectCommand::CargoTest),
+            (Kind::FormatCheck, ProjectCommand::CargoFormatCheck),
+            (Kind::Format, ProjectCommand::CargoFormat),
         ]
     } else if cwd.join("go.mod").is_file() {
         vec![
             (Kind::Build, ProjectCommand::GoBuild),
             (Kind::Lint, ProjectCommand::GoLint),
             (Kind::Test, ProjectCommand::GoTest),
+            (Kind::Format, ProjectCommand::GoFormat),
         ]
     } else {
         Vec::new()
@@ -78,20 +99,27 @@ fn npm_plans(package: &Path) -> Result<Vec<Plan>> {
         return Err(GitError::File);
     }
     let value: serde_json::Value = serde_json::from_slice(&bytes).map_err(|_| GitError::File)?;
-    Ok([Kind::Build, Kind::Lint, Kind::Test]
-        .into_iter()
-        .filter(|kind| {
-            value["scripts"][kind.name()]
-                .as_str()
-                .is_some_and(|text| !text.trim().is_empty())
-        })
-        .map(|kind| Plan::new((kind, ProjectCommand::npm(kind.name()))))
-        .collect())
+    Ok([
+        Kind::Build,
+        Kind::Lint,
+        Kind::Test,
+        Kind::FormatCheck,
+        Kind::Format,
+    ]
+    .into_iter()
+    .filter(|kind| {
+        value["scripts"][kind.script()]
+            .as_str()
+            .is_some_and(|text| !text.trim().is_empty())
+    })
+    .map(|kind| Plan::new((kind, ProjectCommand::npm(kind.script()))))
+    .collect())
 }
 
 pub(super) struct Start<'a> {
     pub kind: Kind,
     pub expected: &'a str,
+    pub reservation: Option<WorkspaceChange>,
 }
 
 pub(super) fn start(
@@ -100,7 +128,14 @@ pub(super) fn start(
     storage: &Path,
     input: Start<'_>,
 ) -> Result<store::Check> {
-    let Start { kind, expected } = input;
+    let Start {
+        kind,
+        expected,
+        reservation,
+    } = input;
+    if kind == Kind::Format && reservation.is_none() {
+        return Err(GitError::ReviewBusy);
+    }
     let version = revision::read(root)?;
     if version.id != expected {
         return Err(GitError::ReviewChanged);
@@ -133,7 +168,11 @@ pub(super) fn start(
         storage: storage.to_owned(),
         receipt: check.clone(),
     };
-    tauri::async_runtime::spawn(job.run(plan.runner));
+    tauri::async_runtime::spawn(async move {
+        // Hold the worktree reservation until both formatting and the resulting revision check complete.
+        let _reservation = reservation;
+        job.run(plan.runner).await;
+    });
     Ok(check)
 }
 

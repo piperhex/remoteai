@@ -58,7 +58,13 @@ pub(super) fn location(data: &Path, cwd: &Path) -> Result<PathBuf> {
 
 pub(super) fn read(storage: &Path) -> Result<Vec<Check>> {
     let mut result = Vec::new();
-    for kind in [Kind::Build, Kind::Lint, Kind::Test] {
+    for kind in [
+        Kind::Build,
+        Kind::Lint,
+        Kind::Test,
+        Kind::FormatCheck,
+        Kind::Format,
+    ] {
         let path = storage.join(format!("{}.json", kind.name()));
         let bytes = match fs::read(path) {
             Ok(bytes) => bytes,

@@ -1,0 +1,75 @@
+import type { GitClient } from '../../../shared/remote-chat/gitTypes';
+import type { GitGroup, GitPr, GitWorktree, WorkspaceCall } from '../../../shared/remote-chat/gitExtras/workspace';
+import { stagingFixture } from './git-staging-fixture';
+import { syncFixture } from './git-sync-fixture';
+import { timelineFixture } from './git-timeline-fixture';
+import { gitFixtureFlags, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
+
+const head = 'e950cd31'.padEnd(40, '5');
+const text = '@@ -1,2 +1,3 @@\n const app = {\n-  ready: false,\n+  ready: true,\n+  theme: "jade",\n';
+const pr: GitPr = {
+  number: 42, title: 'Improve Git workspace navigation', author: { login: 'alex' },
+  headRefOid: head, baseRefOid: 'c'.repeat(40), state: 'OPEN', isDraft: false,
+  url: 'https://example.invalid/team/repo/pull/42',
+  baseRefName: 'main', headRefName: 'feature/git', body: 'Review the keyboard controls and spacing.',
+  files: [{ path: 'src/app.ts', additions: 2, deletions: 1 }, { path: 'src/theme.css', additions: 8, deletions: 3 }],
+  checks: [{ name: 'Build', status: 'SUCCESS' }, { name: 'Tests', status: 'IN_PROGRESS' }],
+  notes: [{ author: 'alex', body: 'Keep the compact layout on narrow screens.', path: 'src/app.ts', line: 2 }],
+  reviews: [], reviewDecision: 'REVIEW_REQUIRED', mergeable: 'MERGEABLE', moreNotes: false,
+};
+
+function tree(branch: string, current = false): GitWorktree {
+  return {
+    path: current ? 'C:/project' : 'C:/project.worktrees/' + branch, branch, head,
+    current, primary: current, locked: false, prunable: false, dirty: current,
+  };
+}
+
+function workspaceFixture(): WorkspaceCall {
+  const saves = [{ id: head, name: 'On main: navigation draft', date: '2026-10-04T08:30:00Z', pinned: false }];
+  const trees = [tree('main', true), tree('review-a'), tree('review-b')];
+  let groups: GitGroup[] = [];
+  return async (cwd, request) => {
+    recordGitFixture('gitWorkspace', { cwd, ...request });
+    switch (request.action) {
+      case 'saves': return { kind: 'saves', saves: [...saves] };
+      case 'save':
+        saves.push({ id: request.shelve ? 'shelf:test' : head + 'a', name: request.input.name,
+          date: '2026-10-05T09:10:00Z', pinned: false });
+        break;
+      case 'savedFiles': return { kind: 'files', files: [{ path: 'src/app.ts', status: 'M', originalPath: null }] };
+      case 'acceptPreview':
+      case 'treeDiff':
+      case 'patch':
+      case 'savedDiff':
+      case 'pullDiff': return { kind: 'diff', text, truncated: false };
+      case 'groups': return { kind: 'groups', groups, version: 'v1' };
+      case 'setGroups':
+        groups = request.groups;
+        return { kind: 'groups', groups, version: 'v2' };
+      case 'trees': return { kind: 'trees', trees: [...trees] };
+      case 'newTree': trees.push(tree(request.branch)); break;
+      case 'treeFiles': return { kind: 'treeFiles', version: 'tree-v1', files: [
+        { path: 'src/app.ts', status: 'M', safe: true }, { path: 'README.md', status: 'M', safe: false },
+      ] };
+      case 'pullRequests': return { kind: 'pullRequests', prs: [pr] };
+      case 'pullRequest': return { kind: 'pullRequest', pr };
+      case 'prCreateTarget': return { kind: 'prCreateTarget', target: {
+        branch: 'main', head, source: 'published/topic', remote: 'origin', sourceRepo: 'team/repo',
+        url: 'https://example.invalid/team/repo', base: 'main',
+      } };
+      case 'patchCheck': return { kind: 'checked', paths: ['src/app.ts'], version: 'patch-v1' };
+      default: break;
+    }
+    recordGitFixture('gitWorkspaceWrite', request);
+    return { kind: 'done' };
+  };
+}
+
+export function workflowFixture(client: GitClient, params: GitFixtureFlags = gitFixtureFlags()) {
+  client.staging = stagingFixture(client);
+  client.sync = syncFixture(client, params);
+  client.timeline = timelineFixture(client, params);
+  client.workspace = workspaceFixture();
+  return client;
+}

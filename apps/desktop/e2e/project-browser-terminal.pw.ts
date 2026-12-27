@@ -17,7 +17,8 @@ for (const mode of ['local', 'remote', 'web']) {
     await page.goto(`/e2e/project-browser-terminal-harness.html?mode=${mode}`);
     await page.getByRole('button', { name: '文件浏览', exact: true }).click();
     await page.getByRole('treeitem', { name: 'src', exact: true }).click({ button: 'right' });
-    const explorer = page.getByRole('menuitem', { name: '在资源管理器打开', exact: true });
+    const explorer = page.getByRole('menuitem', { name: '在资源管理器中打开', exact: true });
+    await expect(page.getByRole('menuitem', { name: '文件历史', exact: true })).toHaveCount(0);
     await expect(explorer).toHaveCount(mode === 'local' ? 1 : 0);
     if (mode === 'local') await expect(explorer).not.toHaveAttribute('aria-haspopup');
     await page.screenshot({ path: info.outputPath(`file-browser-menu-${mode}.png`) });

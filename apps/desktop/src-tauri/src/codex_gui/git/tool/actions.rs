@@ -14,12 +14,13 @@ pub(crate) enum Action {
     Push,
 }
 
-#[derive(Default, Deserialize)]
+#[derive(Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Strategy {
     #[default]
     Merge,
     Rebase,
+    FfOnly,
 }
 
 #[derive(Deserialize)]
@@ -33,6 +34,17 @@ pub(crate) struct ActionRequest {
 }
 
 impl ActionRequest {
+    /// Only used after the extended workflow has checked the branch, head and destination.
+    pub(super) fn for_integration(strategy: Strategy, update: bool) -> Self {
+        Self {
+            action: if update { Action::Update } else { Action::Pull },
+            head: None,
+            branch: None,
+            target: None,
+            strategy,
+        }
+    }
+
     pub(super) fn changes_worktree(&self) -> bool {
         matches!(self.action, Action::Switch | Action::Pull | Action::Update)
     }
@@ -63,7 +75,7 @@ pub(super) fn run(root: &Path, args: &[&str]) -> Result<bool> {
         .map_err(|_| GitError::Unavailable)
 }
 
-fn switch(root: &Path, target: &str) -> Result<()> {
+pub(super) fn switch(root: &Path, target: &str) -> Result<()> {
     let repository = branches::read(root)?;
     let branch = repository
         .branches
@@ -79,10 +91,28 @@ fn switch(root: &Path, target: &str) -> Result<()> {
             .ok_or(GitError::Branch)?;
         let local = &branch.name[remote.len() + 1..];
         validate_branch(root, local)?;
-        run(root, &["switch", "--track", "-c", local, &branch.r#ref])?
+        run(
+            root,
+            &[
+                "switch",
+                "--no-overwrite-ignore",
+                "--track",
+                "-c",
+                local,
+                &branch.r#ref,
+            ],
+        )?
     } else {
         validate_branch(root, &branch.name)?;
-        run(root, &["switch", "--no-guess", &branch.name])?
+        run(
+            root,
+            &[
+                "switch",
+                "--no-guess",
+                "--no-overwrite-ignore",
+                &branch.name,
+            ],
+        )?
     };
     if success {
         Ok(())
@@ -153,7 +183,7 @@ pub(super) fn update_merge(root: &Path, tracking: &str, target: &str, stash: &st
 }
 
 fn check_current(root: &Path, request: &ActionRequest) -> Result<()> {
-    let branch = output(root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+    let branch = branches::current(root);
     if branch != request.branch || changes::head(root) != request.head {
         return Err(GitError::Changed);
     }

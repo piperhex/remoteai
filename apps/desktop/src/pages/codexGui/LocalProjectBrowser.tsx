@@ -5,10 +5,12 @@ import styles from '../../../../../shared/conversation/WorkspacePicker.module.le
 import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
 import { projectDownloads } from '../../../../../shared/project-browser/downloads';
 import { localProjectBrowserHost } from './localProjectBrowserHost';
+import { localGitClient } from './localGitClient';
 
 const previewMode = hasLocalBackend ? 'direct' : undefined;
 const client = createProjectBrowserClient(request => guiApi.request(request),
   projectDownloads(request => guiApi.request(request), previewMode), previewMode);
+client.timeline = localGitClient.timeline;
 const host = localProjectBrowserHost(client);
 
 export function LocalProjectBrowser(props: { cwd: string; active: boolean; connected: boolean }) {

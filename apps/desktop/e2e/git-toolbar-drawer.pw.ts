@@ -13,6 +13,10 @@ async function openAllDrawers(page: Page, mode: string) {
     await page.getByRole('button', { name: '打开工具', exact: true }).click();
     await page.getByRole('button', { name: 'Git', exact: true }).click();
   } else await page.getByRole('button', { name: '打开 Git', exact: true }).click();
+  // The terminal is docked below chat. Opening a diff adds the fifth drawer tab.
+  await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).click();
+  await expect(drawer(page)).toContainText('new code');
+  await tabs(page).getByRole('tab', { name: 'Git', exact: true }).click();
   await expect(tabs(page).getByRole('tab')).toHaveCount(5);
   await page.getByRole('tab', { name: '提交记录', exact: true }).click();
 }

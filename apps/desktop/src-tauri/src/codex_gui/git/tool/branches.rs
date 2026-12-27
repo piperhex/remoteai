@@ -6,6 +6,8 @@ use std::path::Path;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Repository {
+    /// Capability flag for extended Git operations. Older clients ignore this field.
+    pub sync_version: u8,
     pub branches: Vec<Branch>,
     pub remotes: Vec<String>,
     pub upstream: Option<String>,
@@ -27,6 +29,14 @@ pub(super) struct Upstream {
     pub remote: String,
     pub source: String,
     pub tracking: String,
+}
+
+/// The abbreviated symbolic name is ambiguous when a branch and a tag share a name.
+pub(in crate::codex_gui::git) fn current(root: &Path) -> Option<String> {
+    output(root, &["symbolic-ref", "--quiet", "HEAD"])
+        .ok()?
+        .strip_prefix("refs/heads/")
+        .map(str::to_owned)
 }
 
 fn parse_branch(line: &str, current: Option<&str>) -> Option<Branch> {
@@ -105,6 +115,7 @@ pub(super) fn read(root: &Path) -> Result<Repository> {
         .split_whitespace()
         .map(|value| value.parse().unwrap_or(0));
     Ok(Repository {
+        sync_version: 1,
         repositories: None,
         branches,
         remotes: output(root, &["remote"])?

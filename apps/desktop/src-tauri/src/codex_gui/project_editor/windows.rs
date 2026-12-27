@@ -332,6 +332,61 @@ fn page(path: &Path, snapshot: &mut Snapshot, request: &Request) -> Result<Docum
 mod saving;
 pub(super) use saving::save;
 
+/// Export an immutable page's backing text to Git, while translating the page's byte offset to
+/// one-based line coordinates. A private copy avoids racing the editor's shared file cursor.
+pub(super) fn blame_source(
+    path: &Path,
+    request: &Request,
+    revision: &str,
+) -> Result<(tempfile::NamedTempFile, usize, usize)> {
+    if request.open || request.cancel || request.end.is_none() {
+        return Err(GuiError::InvalidRequest);
+    }
+    let owner = view(path, request)?;
+    let mut guard = owner.snapshot.lock().map_err(|_| GuiError::FileBusy)?;
+    let source = guard.as_mut().ok_or(GuiError::FileExpired)?;
+    if source.revision != revision {
+        return Err(GuiError::ProjectFileConflict);
+    }
+    let document = page(path, source, request)?;
+    let window = document.window.ok_or(GuiError::InvalidRequest)?;
+    if request.offset != window.offset || request.end != Some(window.end) {
+        return Err(GuiError::InvalidRequest);
+    }
+    let count = document
+        .text
+        .as_deref()
+        .ok_or(GuiError::TextPreview)?
+        .lines()
+        .count();
+    let mut copy = tempfile::NamedTempFile::new().map_err(|_| GuiError::FileRead)?;
+    source.file.rewind().map_err(|_| GuiError::FileRead)?;
+    let mut first = 1;
+    let mut remaining = window.offset;
+    let mut bytes = vec![0; stream::BUFFER_BYTES];
+    while remaining > 0 {
+        if owner.cancelled.load(Ordering::Relaxed) {
+            return Err(GuiError::FileExpired);
+        }
+        let size = remaining.min(bytes.len() as u64) as usize;
+        source
+            .file
+            .read_exact(&mut bytes[..size])
+            .map_err(|_| GuiError::FileRead)?;
+        first += bytes[..size].iter().filter(|byte| **byte == b'\n').count();
+        copy.write_all(&bytes[..size])
+            .map_err(|_| GuiError::ProjectFileWrite)?;
+        remaining -= size as u64;
+    }
+    stream::copy_range(
+        &mut source.file,
+        &mut copy,
+        source.size - window.offset,
+        &owner.cancelled,
+    )?;
+    Ok((copy, first, count))
+}
+
 #[cfg(test)]
 #[path = "windows_tests.rs"]
 mod tests;
