@@ -1,10 +1,12 @@
 import { invoke } from '../api/backend';
 import { composerThreadId } from '../../../../shared/remote-chat/composer';
 import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION,
-  type ContextSettings } from '../../../../shared/remote-chat/contextSettings';
+  type ContextSettingsSnapshot, type ContextUpdateResult } from '../../../../shared/remote-chat/contextSettings';
 
 /** Forward only scoped capacity commands; Rust validates the complete settings DTO before writing. */
-export function contextSettingsRequest(body: Record<string, unknown>): Promise<ContextSettings> {
+export function contextSettingsRequest(
+  body: Record<string, unknown>,
+): Promise<ContextSettingsSnapshot | ContextUpdateResult> {
   const threadId = composerThreadId(body.threadId);
   if (!threadId) throw new Error('请先选择一个对话。');
   if (body.operation === CONTEXT_READ_OPERATION) return invoke('codex_gui_context_settings', { threadId });

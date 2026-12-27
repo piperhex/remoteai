@@ -32,22 +32,27 @@ pub(crate) struct ContextSettings {
     pub(super) capacity: Option<u64>,
 }
 
-/// Reports whether a running conversation continued after applying its capacity.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+/// Older hosts omit this capability and may interrupt a turn when saving.
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) enum ContextUpdate {
-    Applied,
-    Continued,
-    Paused,
-    ResumeFailed,
+pub(crate) struct ContextSettingsSnapshot {
+    #[serde(flatten)]
+    settings: ContextSettings,
+    applies_next_turn: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum ContextUpdate {
+    NextTurn,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct ContextUpdateResult {
     #[serde(flatten)]
-    pub(super) settings: ContextSettings,
-    pub(super) update: ContextUpdate,
+    settings: ContextSettings,
+    update: ContextUpdate,
 }
 
 /// The guard covers each complete read or atomic write on a blocking worker.
@@ -125,10 +130,14 @@ async fn access(
 pub(crate) async fn codex_gui_context_settings(
     app: AppHandle,
     thread_id: String,
-) -> std::result::Result<ContextSettings, String> {
-    access(app, thread_id, None)
+) -> std::result::Result<ContextSettingsSnapshot, String> {
+    let settings = for_thread(app, thread_id)
         .await
-        .map_err(|error| error.to_string())
+        .map_err(|error| error.to_string())?;
+    Ok(ContextSettingsSnapshot {
+        settings,
+        applies_next_turn: true,
+    })
 }
 
 #[tauri::command]
@@ -137,29 +146,15 @@ pub(crate) async fn codex_gui_set_context_settings(
     thread_id: String,
     settings: ContextSettings,
 ) -> std::result::Result<ContextUpdateResult, String> {
-    validate(&settings).map_err(|error| error.to_string())?;
-    settings_path(Path::new(""), &thread_id).map_err(|error| error.to_string())?;
-    let update = match super::connected(&app.state::<super::GuiState>()).await {
-        Ok(client) => client
-            .change_context(&thread_id, &settings)
-            .await
-            .map_err(|_| "未能应用上下文设置，请重试；若对话已暂停，可点击继续。".to_owned())?,
-        Err(_) => {
-            persist(app, thread_id, settings.clone())
-                .await
-                .map_err(|error| error.to_string())?;
-            ContextUpdate::Applied
-        }
-    };
-    Ok(ContextUpdateResult { settings, update })
-}
-
-pub(super) async fn persist(
-    app: AppHandle,
-    thread_id: String,
-    settings: ContextSettings,
-) -> Result<ContextSettings> {
-    access(app, thread_id, Some(settings)).await
+    // Persist only. The next send or idle resume compares this choice with the loaded
+    // configuration. Never interrupt, unload, or start a turn just to change capacity.
+    let settings = access(app, thread_id, Some(settings))
+        .await
+        .map_err(|error| error.to_string())?;
+    Ok(ContextUpdateResult {
+        settings,
+        update: ContextUpdate::NextTurn,
+    })
 }
 
 pub(super) async fn for_thread(app: AppHandle, thread_id: String) -> Result<ContextSettings> {

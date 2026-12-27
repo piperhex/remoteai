@@ -3,7 +3,6 @@ mod completion_notifications;
 mod computers;
 mod connection_retry;
 mod context_capacity;
-mod context_change;
 mod context_usage;
 mod conversation_awareness;
 mod coze;
@@ -21,6 +20,7 @@ mod running_agents;
 mod startup;
 #[path = "title_service.rs"]
 mod title_service;
+mod turn_continuation;
 mod turn_review;
 mod workspace_activity;
 

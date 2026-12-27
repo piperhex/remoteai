@@ -1,7 +1,8 @@
 //! Continue a live Agent Hub interruption once on the host, regardless of how
 //! many viewers are subscribed. History loads never enter this state machine.
 use super::{
-    context_capacity::idle_snapshot, context_change::continuation_params, Client, GuiEvent, Result,
+    context_capacity::idle_snapshot, turn_continuation::continuation_params, Client, GuiEvent,
+    Result,
 };
 use crate::{
     codex_gui::{history_access, queue_store, GuiState},

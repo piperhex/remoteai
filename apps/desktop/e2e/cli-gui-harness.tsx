@@ -60,6 +60,7 @@ if (concurrent) {
   fixture.codexThreads.splice(0, fixture.codexThreads.length, ...accountThreads);
 }
 const modelRequests: unknown[] = [];
+const contextCapacities = new Map<string, number | null>();
 const runningThreads = params.has('running')
   ? runningFixtureThreads().slice(0, params.has('agents') ? 2 : undefined) : null;
 let runningEvent: (event: GuiEvent) => void = () => {};
@@ -85,10 +86,17 @@ const controller = new ChatController(events => ({ start() {
       }
       return body?.operation === 'syncHistory' ? { ...historyDelta(data.thread, body.known), page: data.page } as T : data;
     }
-    if (body?.operation === 'contextSettingsRead') {
-      const thread = fixture.codexThreads.find(item => item.id === body.threadId);
+    if (body?.operation === 'contextSettingsRead' || body?.operation === 'contextSettingsWrite') {
+      const thread = (runningThreads ?? fixture.codexThreads).find(item => item.id === body.threadId);
       if (!thread) throw new Error('Unknown Codex thread');
-      return { capacity: thread.id === sidebarCodexThread.id ? 64000 : 128000 } as T;
+      if (body.operation === 'contextSettingsWrite') {
+        const { settings } = body as { settings: { capacity: number | null } };
+        contextCapacities.set(thread.id, settings.capacity);
+        return { ...settings, update: 'nextTurn' } as T;
+      }
+      const capacity = contextCapacities.has(thread.id) ? contextCapacities.get(thread.id)
+        : thread.id === sidebarCodexThread.id ? 64000 : 128000;
+      return { capacity, appliesNextTurn: true } as T;
     }
     if (concurrent && body?.operation === 'usageSummary') return poolUsage(body.threadId, accountSettings) as T;
     if (body?.operation === 'usageSummary') return { totalTokens: 125000, estimatedCostUsd: 4.5,

@@ -154,8 +154,14 @@ computer-use and remote-command helper processes even between tool calls. The sh
 checks subscriptions every 30 seconds and releases them after at least 60 seconds without activity.
 It first confirms that the conversation is idle, has no active goal, approval, background terminal or
 queued engine submission. Unknown states or failed checks leave the subscription intact for retry.
-Sending, resuming and context changes are serialized against cleanup; reading history does not renew
-the subscription. Desktop, hosted web and phone clients all use this same lifecycle.
+Sending and resuming are serialized against cleanup. Reading history or saving a context capacity
+does not renew the subscription. Desktop, hosted web and phone clients all use this same lifecycle.
+
+Agent Hub saves the context capacity for the selected conversation without interrupting its current
+reply, tool calls or approvals. The current turn keeps its existing limits. The next send or idle
+resume applies the last saved capacity and its compaction threshold. Restoring the default follows
+the same rule. The usage meter reflects the most recent reply until Codex reports new usage.
+When connected to an older host, the settings dialog warns that saving may pause the current reply.
 
 Unsubscribing preserves conversation history and allows the engine to reclaim its tools after its own
 inactivity grace period (30 minutes in Codex 0.158.0). It does not kill helpers after each tool call.

@@ -142,7 +142,8 @@ for (const scenario of [
       await page.screenshot({ path: info.outputPath('desktop-remote-account-menu.png'), animations: 'disabled' });
       await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
       await expect(page.getByRole('tab')).toHaveText([
-        '自动切号', '图像设置', '数据目录', 'Codex 配置', '上下文', '消息发送', 'P2P 直连', '界面', '系统提示词',
+        '自动切号', '代理设置', '图像设置', '数据目录', 'Codex 配置', '上下文',
+        '消息发送', 'P2P 直连', '界面', '系统提示词',
       ]);
       await expect(dialog(page).locator('.ant-modal-title')).toHaveCSS('font-size', localTitleSize);
       await expect(dialog(page).getByRole('tab', { name: '界面', exact: true }).locator('span').first())

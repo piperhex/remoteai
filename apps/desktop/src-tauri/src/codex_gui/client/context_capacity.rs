@@ -185,7 +185,7 @@ impl Client {
                 return Err(GuiError::RecoveryChanged);
             }
         }
-        let continuation = super::context_change::continuation_overrides(&params);
+        let continuation = super::turn_continuation::continuation_overrides(&params);
         let result = self.request_raw(method, params).await?;
         if method == "turn/start" {
             *state.last_start.lock().await = Some(continuation);

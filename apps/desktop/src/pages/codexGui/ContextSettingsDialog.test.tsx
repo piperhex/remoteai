@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { act } from "react";
+import { App } from "antd";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { UsageStatus } from "./UsageStatus";
+import { setGuiLanguage } from "../../../../../shared/localization/uiText";
 import { invoke } from "../../api/backend";
 import { parseContextCapacity } from "./useContextSettings";
 import { TestUi } from '../../../scripts/testing/TestUi';
@@ -21,7 +23,7 @@ const footerButton = (label: string) => [...document.querySelectorAll<HTMLButton
   .find((element) => element.textContent?.replace(/ /g, "") === label)!;
 const input = () => document.querySelector<HTMLInputElement>('input[aria-label="上下文容量（K Token）"]')!;
 const render = (threadId = "one") => act(async () => root.render(
-  <TestUi><UsageStatus active threadId={threadId} /></TestUi>));
+  <TestUi><App><UsageStatus active threadId={threadId} /></App></TestUi>));
 async function openSettings() {
   await click(button("查看上下文用量"));
   expect(document.querySelector(".ant-popover")?.textContent).toContain("背景信息窗口");
@@ -40,7 +42,7 @@ beforeEach(() => {
   const computed = window.getComputedStyle;
   vi.spyOn(window, "getComputedStyle").mockImplementation((element) => computed(element));
   vi.mocked(invoke).mockReset().mockImplementation((command) => command === "codex_gui_context_settings"
-    ? Promise.resolve({ capacity: 128_000 }) : new Promise(() => {}));
+    ? Promise.resolve({ capacity: 128_000, appliesNextTurn: true }) : new Promise(() => {}));
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
 });
 afterEach(async () => {
@@ -50,13 +52,14 @@ afterEach(async () => {
 it("opens while polling is pending, saves only this conversation and restores defaults", async () => {
   await render(); await openSettings();
   expect(input().value).toBe("128");
-  expect(document.querySelector(".ant-modal")?.textContent).toContain("正在回复时会先暂停，修改后自动继续");
+  expect(document.querySelector(".ant-modal")?.textContent).toContain("新容量从下一轮开始使用，不会打断当前回复");
   await type("256");
-  vi.mocked(invoke).mockResolvedValueOnce({ capacity: 256_000 });
+  vi.mocked(invoke).mockResolvedValueOnce({ capacity: 256_000, update: "nextTurn" });
   await click(footerButton("保存"));
   expect(invoke).toHaveBeenLastCalledWith("codex_gui_set_context_settings",
     { threadId: "one", settings: { capacity: 256_000 } });
   expect(document.querySelector(".ant-modal")).toBeNull();
+  expect(document.body.textContent).toContain("上下文容量已保存，下一轮生效。");
   await openSettings();
   await click([...document.querySelectorAll<HTMLButtonElement>(".ant-modal button")]
     .find((element) => element.textContent === "恢复默认")!);
@@ -77,6 +80,26 @@ it("validates input and retains edits after a failed save without exposing inter
   expect(document.body.textContent).not.toContain("secret-path");
   vi.mocked(invoke).mockResolvedValueOnce({ capacity: 512_000 }); await click(footerButton("保存"));
   expect(document.querySelector(".ant-modal")).toBeNull();
+});
+
+it("translates an open editor and save error without reloading or losing the edit", async () => {
+  await render(); await openSettings(); await type("384");
+  vi.mocked(invoke).mockRejectedValueOnce(new Error("private host path"));
+  await click(footerButton("保存"));
+  const calls = vi.mocked(invoke).mock.calls.length;
+  try {
+    for (const [language, hint, error] of [
+      ["en", "without interrupting the current reply", "Couldn’t save context settings."],
+      ["ja", "現在の返信は中断されず", "コンテキスト設定を保存できませんでした。"],
+      ["ru", "Текущий ответ не прервётся.", "Не удалось сохранить настройки контекста."],
+    ] as const) {
+      await act(async () => setGuiLanguage(language));
+      expect(document.querySelector(".ant-modal")?.textContent).toContain(hint);
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain(error);
+      expect(document.querySelector<HTMLInputElement>('.ant-modal input')?.value).toBe("384");
+    }
+    expect(invoke).toHaveBeenCalledTimes(calls);
+  } finally { await act(async () => setGuiLanguage("zh")); }
 });
 
 it("shows the saved GUI capacity before the next reply and keeps conversation settings separate", async () => {
@@ -161,8 +184,11 @@ it("uses Enter to select a preset without prematurely saving the previous value"
     { threadId: "one", settings: { capacity: 128_000 } });
 });
 
-it("keeps the dialog actionable when capacity is saved but continuing the task fails", async () => {
+it("warns about legacy hosts and preserves the recovery message if an older host cannot continue", async () => {
+  vi.mocked(invoke).mockResolvedValue({ capacity: 128_000 });
   await render(); await openSettings(); await type("384");
+  expect(document.querySelector(".ant-modal")?.textContent).toContain("正在回复时会先暂停");
+  expect(document.body.textContent).not.toContain("下一轮生效");
   vi.mocked(invoke).mockResolvedValueOnce({ capacity: 384_000, update: "resumeFailed" });
   await click(footerButton("保存"));
   expect(input().value).toBe("384");
@@ -170,7 +196,7 @@ it("keeps the dialog actionable when capacity is saved but continuing the task f
   expect(footerButton("取消").disabled).toBe(false);
 });
 
-it("prevents duplicate saves and closing while the conversation is being paused and resumed", async () => {
+it("prevents duplicate saves and closing until the new capacity is stored", async () => {
   await render(); await openSettings(); await type("384");
   let finish!: (result: { capacity: number; update: string }) => void;
   vi.mocked(invoke).mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
@@ -178,6 +204,6 @@ it("prevents duplicate saves and closing while the conversation is being paused 
   expect(footerButton("取消").disabled).toBe(true);
   expect(input().disabled).toBe(true);
   expect(document.querySelector('[aria-label="Close"]')).toBeNull();
-  await act(async () => finish({ capacity: 384_000, update: "continued" }));
+  await act(async () => finish({ capacity: 384_000, update: "nextTurn" }));
   expect(document.querySelector(".ant-modal")).toBeNull();
 });

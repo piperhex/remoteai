@@ -3,6 +3,7 @@ use crate::codex_gui::{git, web, GuiState};
 use std::{path::Path, process::Stdio};
 
 mod connection_retry;
+mod context_settings;
 
 // One real pair of pipes carries the start acknowledgement, lifecycle, output, approval and RPC reply.
 const SERVER: &str = r#"
