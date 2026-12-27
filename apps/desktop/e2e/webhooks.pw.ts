@@ -115,6 +115,51 @@ for (const mode of modes) {
   });
 }
 
+for (const mode of modes) for (const dark of [false, true]) {
+  const variant = mode + (dark ? '-dark-20' : '-light-14');
+  test(variant + ' copies only the public gateway for Dot, keeping management on the signed-in server',
+    async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      const fixture = new HookFixture();
+      fixture.publicBaseUrl = 'https://hooks.example.org/relay/';
+      const unexpected: string[] = [];
+      await page.route('https://hooks.example.org/**', async route => {
+        unexpected.push(route.request().method());
+        await route.abort();
+      });
+      await open(page, mode, fixture, dark ? 20 : 14, dark);
+      if (dark) await page.setViewportSize({ width: mode === 'web' ? 912 : 840, height: 750 });
+      const root = panel(page);
+      await button(root, '创建 Webhook').click();
+      await dialog(page).getByRole('textbox').fill('Dot');
+      await button(dialog(page), '创建 Webhook').click();
+      await expect(dialog(page)).toContainText(demoKey);
+      const address = fixture.publicBaseUrl + 'api/v1/webhooks/' + fixture.hooks[0].id;
+      await expect(dialog(page)).toContainText(address);
+      await button(dialog(page), '复制地址').click();
+      await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(address);
+      await shot(page, variant + '-public-key');
+      await button(dialog(page), '我已保存').click();
+      await expect(root.locator('pre')).toContainText(address);
+      await expect(root).not.toContainText('map.test');
+      await shot(page, variant + '-public-guide');
+      await button(root, '重置密钥').click();
+      await button(dialog(page), '重置密钥').click();
+      await expect(dialog(page)).toContainText('whk_rotated');
+      await expect(dialog(page)).toContainText(address);
+      await shot(page, variant + '-public-rotate');
+      await button(dialog(page), '我已保存').click();
+      fixture.publicBaseUrl = null;
+      await button(root, '刷新').click();
+      await expect(root.getByText('暂不可用', { exact: true })).toBeVisible();
+      await expect(button(root, '复制地址')).toHaveCount(0);
+      await expect(root.locator('pre')).toHaveCount(0);
+      await expect(button(root, '停用')).toBeEnabled();
+      await shot(page, variant + '-public-unavailable');
+      expect(unexpected).toEqual([]);
+    });
+}
+
 test('incoming reviews notify the PC without changing the Agent Hub computer or sending a prompt', async ({ page }) => {
   const fixture = new HookFixture();
   fixture.reply(local, { action: 'create', name: 'Dot' });

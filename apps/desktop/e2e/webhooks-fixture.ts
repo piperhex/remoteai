@@ -19,6 +19,7 @@ export class HookFixture {
   connected = true;
   status = 200;
   problem?: string;
+  publicBaseUrl?: string | null;
 
   receive(count = 1) {
     this.messages = Array.from({ length: count }, (_, index) => ({
@@ -34,13 +35,16 @@ export class HookFixture {
   }
 
   private data(request?: WebhookRequest) {
-    if (!request) return { connected: this.connected, hooks: this.hooks, messages: this.messages.map(item =>
-      ({ ...item, message: item.message.substring(0, 24) })) };
+    const { publicBaseUrl } = this;
+    if (!request) return {
+      connected: this.connected, hooks: this.hooks, publicBaseUrl,
+      messages: this.messages.map(item => ({ ...item, message: item.message.substring(0, 24) })),
+    };
     const { action } = request;
     if (action === 'create') {
       const id = randomUUID();
       this.hooks.unshift({ id, createdAt, name: request.name, enabled: true, lastUsedAt: null });
-      return { id, key: demoKey };
+      return { id, key: demoKey, publicBaseUrl };
     }
     if (action === 'conversations') {
       const items = [
@@ -50,7 +54,7 @@ export class HookFixture {
       return { conversations: items.filter(item => item.name.includes(request.search || '')), nextCursor: null };
     }
     const id = request.id;
-    if (action === 'rotate') return { id, key: 'whk_' + 'rotated'.padEnd(43, '0') };
+    if (action === 'rotate') return { id, key: 'whk_' + 'rotated'.padEnd(43, '0'), publicBaseUrl };
     const hook = this.hooks.find(item => item.id === id);
     if (hook) {
       if (action === 'delete') this.hooks = this.hooks.filter(item => item.id !== id);

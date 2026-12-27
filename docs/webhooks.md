@@ -9,6 +9,10 @@
 
 ## 让 Dot 先把 CR 发到收件箱
 
+Dot 在外部服务器或其他设备上运行时，使用创建页复制的公网 HTTPS 地址。
+默认服务的地址格式为 `https://codex.onepiper.cloud/api/v1/webhooks/{hookId}`。
+请求由云端转发，无需在电脑上开放端口。页面上的调用示例会使用同一个地址。
+
 将复制的地址配置为 `WEBHOOK_URL`，将密钥配置为保密变量 `WEBHOOK_KEY`。
 发送方使用 HTTPS POST，请求头为 `Authorization: Bearer <密钥>` 和 `Content-Type: application/json`。
 请勿把密钥写进 URL、仓库、日志或评审正文。下面的命令使用 Bash。
@@ -60,6 +64,16 @@ curl --fail-with-body "$WEBHOOK_URL" \
   先查询对话确认结果。需要重试时请沿用原请求，避免用新 ID 重复启动任务。
 
 ## 自建服务升级
+
+若登录地址与外部入口不同，Go 服务可通过 `WEBHOOK_PUBLIC_BASE_URL` 指定公网 HTTPS 入口，
+例如 `https://hooks.example.org/relay`。入口应将 `/relay/api/v1/webhooks/{hookId}` 转发到同一服务的
+`/api/v1/webhooks/{hookId}`，保留鉴权头和请求体。此设置仅影响对外投递地址，账号管理仍使用登录地址。
+请确认发送方能解析域名并访问该入口，客户端不会自动探测外网。
+
+管理接口在列表、创建和重置响应中可返回 `publicBaseUrl`。未设置或旧服务器未返回此字段时，
+客户端沿用登录服务的公网 HTTPS 地址。显式配置无效时服务返回 `null`。
+没有可用的公网地址时，页面隐藏地址复制和调用示例，仍可查看收件箱、保存刚生成的密钥或停用 Webhook。
+旧客户端会忽略新字段，使用独立公网入口时需同步更新客户端。
 
 1. 先在现有数据库应用 [升级脚本][migration]。空库初始化包含相同的表和索引。
 2. 更新 Go 服务和 [Kong 路由][gateway]，保留原有路径。
