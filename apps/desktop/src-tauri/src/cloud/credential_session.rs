@@ -38,6 +38,25 @@ pub(super) struct SessionSnapshot {
     user_id: Option<String>,
 }
 
+/// Bind incoming Webhook calls to the login that authenticated the control socket.
+/// A token refresh stays valid. Signing in again, even with the same account, drops old calls.
+#[derive(Clone)]
+pub(crate) struct HookSession(std::sync::Weak<SessionEpoch>);
+
+impl HookSession {
+    pub(super) fn capture(credentials: &CloudCredentials) -> Result<Self, String> {
+        credentials
+            .session
+            .as_ref()
+            .map(|session| Self(Arc::downgrade(&session.epoch)))
+            .ok_or_else(|| SessionError::Changed.to_string())
+    }
+
+    pub(crate) fn current<R: Runtime>(&self, app: &tauri::AppHandle<R>) -> bool {
+        epoch(app).is_ok_and(|current| self.0.ptr_eq(&Arc::downgrade(&current)))
+    }
+}
+
 /// Login attempts supersede older attempts without cancelling the current login.
 pub(super) struct LoginTicket {
     base_url: Option<String>,

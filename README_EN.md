@@ -72,6 +72,11 @@ Includes 300+ presets and integrates with [Fei-Away/Codex-Dream-Skin](https://gi
 
 ![Discover with shortcuts to Remote Desktop, port mapping, SSH, log diagnostics, and other tools](docs/assets/remoteai-discovery.png)
 
+#### Discover · Webhook
+
+[Webhooks](docs/webhooks.md) can deliver code reviews from Dot to your inbox for you to review and forward.
+Only share a key with trusted apps. It can also create, list, read, update and stop Codex conversations on the selected PC.
+
 #### Discover → Sessions
 
 ![Remote AI conversation management](docs/assets/codex-switch-conversations.png)

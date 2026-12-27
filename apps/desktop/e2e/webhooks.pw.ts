@@ -1,0 +1,292 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { demoKey, HookFixture, local, remote, start, type Mode } from './webhooks-fixture';
+
+const modes: Mode[] = ['local', 'remote', 'web'];
+async function shot(page: Page, name: string) {
+  await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
+  await page.evaluate(async () => {
+    // Ant Design starts its entrance animation one frame after mounting the overlay.
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    const transitions = document.getAnimations().filter(animation => {
+      const timing = animation.effect?.getComputedTiming();
+      return animation.playState === 'running' && timing && timing.endTime < 1500;
+    });
+    await Promise.allSettled(transitions.map(animation => animation.finished));
+  });
+  await page.screenshot({
+    path: '../../.artifacts/webhooks/screenshots/' + name + '.png', animations: 'disabled', caret: 'initial',
+  });
+}
+const button = (root: Locator | Page, name: string) => root.getByRole('button', { name, exact: true });
+const panel = (page: Page) => page.getByRole('region', { name: 'Webhook', exact: true });
+const dialog = (page: Page) => page.getByRole('dialog');
+
+async function open(page: Page, mode: Mode, fixture: HookFixture, size = 14, dark = false) {
+  await start(page, mode, fixture, size, dark);
+  const entry = button(page, 'Webhook');
+  await entry.scrollIntoViewIfNeeded();
+  if (size === 14 && !dark) await shot(page, mode + '-discovery');
+  await entry.click();
+  await expect(panel(page)).toBeVisible({ timeout: 25_000 });
+}
+
+async function create(page: Page, mode: Mode, fixture: HookFixture) {
+  const root = panel(page);
+  await button(root, '创建 Webhook').click();
+  await expect(dialog(page)).toContainText(mode === 'local' ? 'Studio PC' : 'Office PC');
+  const name = dialog(page).getByRole('textbox');
+  await name.fill('Dot');
+  await expect(name).toHaveCSS('font-size', mode === 'web' ? '14px' : '12px');
+  await expect(name).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+  await expect(dialog(page).locator('strong').first()).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+  await shot(page, mode + '-create');
+  await button(dialog(page), '创建 Webhook').click();
+  await expect(dialog(page)).toContainText(demoKey);
+  await expect(dialog(page)).toContainText('https://map.test/api/v1/webhooks/' + fixture.hooks[0].id);
+  await button(dialog(page), '复制密钥').click();
+  await expect(button(dialog(page), '已复制')).toBeVisible();
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(demoKey);
+  await shot(page, mode + '-key');
+  await button(dialog(page), '我已保存').click();
+  await expect(page.getByText(demoKey)).toHaveCount(0);
+  await expect(root.locator('pre')).toContainText('Authorization: Bearer $WEBHOOK_KEY');
+  await expect(root.locator('pre')).not.toContainText(demoKey);
+  await shot(page, mode + '-guide');
+}
+
+async function review(page: Page, mode: Mode, fixture: HookFixture) {
+  const root = panel(page);
+  fixture.receive(3);
+  await button(root, '刷新').click();
+  await root.getByRole('button', { name: /^收件箱/ }).click();
+  await expect(root.getByRole('article')).toContainText('网络超时');
+  expect(fixture.requests.some(input => input.action === 'forward')).toBe(false);
+  await shot(page, mode + '-inbox');
+  await button(root, '追加到对话').click();
+  await expect(button(dialog(page), '确认发送')).toBeDisabled();
+  await dialog(page).getByPlaceholder('搜索对话').fill('合并');
+  await dialog(page).getByText('改进合并请求的检查流程').click();
+  await dialog(page).getByRole('textbox', { name: '消息内容' }).fill('请核对评审结论，先不要修改代码。');
+  await shot(page, mode + '-append');
+  await button(dialog(page), '确认发送').click();
+  await expect(root.getByText('已发送到对话')).toBeVisible();
+  expect(fixture.requests.filter(input => input.action === 'forward')).toEqual([{
+    action: 'forward', id: fixture.messages[0].id, threadId: 'thread-2', message: '请核对评审结论，先不要修改代码。',
+  }]);
+  await root.getByText('代码评审 · PR #43', { exact: true }).click();
+  await button(root, '新建对话').click();
+  await dialog(page).getByPlaceholder('目标电脑上的绝对路径', { exact: false }).fill('D:\\Projects\\reviews');
+  await button(dialog(page), '确认发送').hover();
+  await shot(page, mode + '-new');
+  await button(dialog(page), '确认发送').click();
+  await expect(root.getByText('已发送到对话')).toBeVisible();
+  expect(fixture.requests.filter(input => input.action === 'forward').at(-1)).toMatchObject({
+    action: 'forward', id: fixture.messages[1].id, cwd: 'D:\\Projects\\reviews', message: fixture.messages[1].message,
+  });
+  await shot(page, mode + '-handled');
+}
+
+for (const mode of modes) {
+  test(mode + ' configures one key, reviews a delivery and explicitly routes it', async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const fixture = new HookFixture();
+    await open(page, mode, fixture);
+    await create(page, mode, fixture);
+    await review(page, mode, fixture);
+    const root = panel(page);
+    await button(root, '管理 Webhook').click();
+    await button(root, '停用').click();
+    await expect(button(root, '启用')).toBeEnabled();
+    await button(root, '启用').click();
+    await expect(button(root, '停用')).toBeEnabled();
+    await button(root, '重置密钥').click();
+    await button(dialog(page), '重置密钥').click();
+    await expect(dialog(page)).toContainText('whk_rotated');
+    await button(dialog(page), '我已保存').click();
+    await button(root, '删除').click();
+    await dialog(page).getByRole('button', { name: /^删\s*除$/ }).click();
+    await expect(root.getByText('暂无 Webhook')).toBeVisible();
+    expect(fixture.messages).toHaveLength(3);
+    expect(new Set(fixture.targets)).toEqual(new Set([mode === 'local' ? local : remote]));
+    await root.getByRole('button', { name: /^收件箱/ }).click();
+    await button(root, '查看对话').click();
+    await expect(root).toHaveCount(0);
+    await expect(page.locator(mode === 'web' ? '.chat-page' : '.app-sidebar')).toBeVisible();
+  });
+}
+
+test('incoming reviews notify the PC without changing the Agent Hub computer or sending a prompt', async ({ page }) => {
+  const fixture = new HookFixture();
+  fixture.reply(local, { action: 'create', name: 'Dot' });
+  fixture.receive();
+  await start(page, 'remote', fixture);
+  const receive = () => page.evaluate(detail => {
+    window.dispatchEvent(new CustomEvent('fixture-webhook-message', { detail }));
+  }, local);
+  await receive();
+  await expect(page.getByText('收到一条 Webhook 消息')).toBeVisible();
+  await expect(page.getByText('代码评审 · PR #42')).toHaveCount(0);
+  await button(page, '查看收件箱').hover();
+  await shot(page, 'local-alert');
+  await button(page, '查看收件箱').click();
+  const root = panel(page);
+  await expect(root.getByRole('article')).toContainText('PR #42');
+  expect(fixture.targets.at(-1)).toBe(local);
+  fixture.messages.unshift({ ...fixture.messages[0], id: remote, title: 'New review' });
+  await receive();
+  await expect(root.getByText('New review')).toBeVisible();
+  await expect(root.getByRole('article')).toContainText('PR #42');
+  expect(fixture.requests.some(input => input.action === 'forward')).toBe(false);
+  await button(page.locator('.app-sidebar'), 'Agent Hub').click();
+  await expect(button(page, '切换主机：Office PC')).toBeVisible();
+});
+
+test('a previous server is explained and a failed handoff preserves the edited review', async ({ page }) => {
+  const fixture = new HookFixture();
+  fixture.reply(local, { action: 'create', name: 'Dot' });
+  fixture.receive();
+  fixture.status = 404;
+  await open(page, 'local', fixture);
+  const root = panel(page);
+  await expect(root.getByRole('alert')).toContainText('此服务器尚不支持 Webhook');
+  await shot(page, 'local-upgrade');
+  fixture.status = 200;
+  await button(root, '刷新').click();
+  await button(root, '新建对话').click();
+  const input = dialog(page).getByRole('textbox', { name: '消息内容' });
+  await input.fill('Edited review');
+  fixture.status = 504;
+  fixture.problem = 'unknown_outcome';
+  await button(dialog(page), '确认发送').click();
+  await expect(dialog(page).getByRole('alert')).toContainText('暂时无法确认发送结果');
+  await expect(input).toHaveValue('Edited review');
+  await shot(page, 'local-uncertain');
+  expect(fixture.requests.filter(input => input.action === 'forward')).toHaveLength(1);
+  expect(fixture.messages[0].handled).toBe(false);
+});
+
+test('the device picker switches inboxes independently and preserves offline access', async ({ page }) => {
+  const fixture = new HookFixture();
+  await open(page, 'local', fixture);
+  const root = panel(page);
+  await expect(button(root, '创建 Webhook')).toBeVisible();
+  await shot(page, 'local-empty');
+  await root.getByTitle('Studio PC').click();
+  const office = page.getByRole('button', { name: /^Office PC/ });
+  await expect(office).toBeVisible();
+  await office.hover();
+  await shot(page, 'local-device');
+  fixture.reply(remote, { action: 'create', name: 'Dot' });
+  fixture.receive();
+  fixture.connected = false;
+  await office.click();
+  await expect(root.getByRole('article')).toContainText('网络超时');
+  await expect(button(root, '新建对话')).toBeDisabled();
+  await expect(button(root, '追加到对话')).toBeDisabled();
+  expect(fixture.targets.at(-1)).toBe(remote);
+  await button(root, '删除').click();
+  await dialog(page).getByRole('button', { name: /^删\s*除$/ }).click();
+  await expect(root.getByText('还没有收到消息')).toBeVisible();
+  expect(fixture.hooks).toHaveLength(1);
+});
+
+test('Web keeps credentials and the guide in the active language', async ({ page }) => {
+  const fixture = new HookFixture();
+  await open(page, 'web', fixture);
+  const change = (locale: string) => page.evaluate(next => {
+    const key = 'codex-switch.web.language.v1';
+    localStorage.setItem(key, next);
+    window.dispatchEvent(new StorageEvent('storage', { key, newValue: next }));
+  }, locale);
+  await change('en');
+  await button(panel(page), 'Create webhook').click();
+  await dialog(page).getByRole('textbox').fill('Dot');
+  await button(dialog(page), 'Create webhook').click();
+  await expect(dialog(page)).toContainText(demoKey);
+  await shot(page, 'web-english-key');
+  await change('zh');
+  await expect(dialog(page)).toContainText(demoKey);
+  await button(dialog(page), '我已保存').click();
+  await expect(panel(page).locator('pre')).toContainText('代码评审');
+  expect(fixture.hooks).toHaveLength(1);
+});
+
+for (const mode of modes) {
+  for (const size of [14, 20]) for (const dark of [false, true]) {
+    const variant = [mode, dark ? 'dark' : 'light', size].join('-');
+    test(variant + ' shows fit and overflow states with keyboard and mouse access', async ({ page }) => {
+      const fixture = new HookFixture();
+      fixture.reply(local, { action: 'create', name: 'Dot' });
+      fixture.targets = [];
+      fixture.receive(2);
+      await open(page, mode, fixture, size, dark);
+      const root = panel(page);
+      const rows = root.locator('aside [aria-label="收件箱"]');
+      await expect(rows.getByRole('button')).toHaveCount(2);
+      await expect(root.getByRole('article')).toContainText('网络超时');
+      const bodySize = await root.getByRole('textbox').evaluate(el => getComputedStyle(el).fontSize);
+      await expect(root.getByRole('article')).toHaveCSS('font-size', bodySize);
+      const defaultSize = mode === 'web' ? 14 : 12;
+      if (size === 14) expect(bodySize).toBe(defaultSize + 'px');
+      else expect(parseFloat(bodySize)).toBeGreaterThan(defaultSize);
+      const metrics = () => rows.evaluate(el => ({
+        overflow: el.scrollHeight > el.clientHeight, width: getComputedStyle(el, '::-webkit-scrollbar').width,
+        right: el.getBoundingClientRect().right, edge: el.closest('aside')!.getBoundingClientRect().right,
+      }));
+      const fit = await metrics();
+      expect(fit.overflow).toBe(false);
+      expect(fit.width).toBe('8px');
+      expect(Math.abs(fit.right - fit.edge)).toBeLessThanOrEqual(1);
+      await shot(page, variant + '-fit');
+      fixture.receive(45);
+      await button(root, '刷新').click();
+      await expect(rows.getByRole('button')).toHaveCount(45);
+      expect((await metrics()).overflow).toBe(true);
+      await rows.hover();
+      await page.mouse.wheel(0, 16000);
+      await expect(rows.getByRole('button').last()).toBeInViewport();
+      await rows.getByRole('button').last().click();
+      await expect(root.getByRole('article')).toContainText('PR #86');
+      await shot(page, variant + '-overflow');
+      await page.setViewportSize({ width: mode === 'web' ? 912 : 840, height: 750 });
+      await expect(root.getByRole('article')).toBeVisible();
+      expect(await root.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+      await shot(page, variant + '-narrow');
+      if (size === 20) {
+        await button(root, '追加到对话').click();
+        await dialog(page).getByText('改进合并请求的检查流程').click();
+        const editor = dialog(page).getByRole('textbox', { name: '消息内容' });
+        await editor.focus();
+        await expect(editor).toBeInViewport();
+        await shot(page, variant + '-append');
+        await page.keyboard.press('Escape');
+        await expect(dialog(page)).toHaveCount(0);
+      }
+      fixture.connected = false;
+      await button(root, '刷新').click();
+      await expect(button(root, '新建对话')).toBeDisabled();
+      await expect(root.getByRole('article')).toContainText('仍可接收消息');
+      await shot(page, variant + '-offline');
+      await button(root, '标记为已处理').click();
+      await expect(button(root, '恢复待处理')).toBeVisible();
+      await button(root, '管理 Webhook').click();
+      if (await root.locator('aside').isVisible()) await root.locator('aside').getByText('Dot').click();
+      await button(root, '停止对话').click();
+      await expect(root.locator('pre')).toContainText('conversation.stop');
+      await shot(page, variant + '-guide');
+      if (size === 20 && dark) {
+        await button(root, '创建 Webhook').click();
+        const name = dialog(page).getByRole('textbox');
+        await name.fill('Dot');
+        await expect(name).toHaveCSS('font-size', bodySize);
+        await shot(page, variant + '-create');
+        await button(dialog(page), '创建 Webhook').click();
+        await expect(dialog(page)).toContainText(demoKey);
+        await expect(button(dialog(page), '复制密钥')).toBeInViewport();
+        await shot(page, variant + '-key');
+        await button(dialog(page), '我已保存').click();
+        await expect(page.getByText(demoKey)).toHaveCount(0);
+      }
+    });
+  }
+}

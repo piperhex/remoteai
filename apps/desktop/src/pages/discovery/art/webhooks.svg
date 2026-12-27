@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="480" viewBox="0 0 720 480" fill="none">
+  <defs>
+    <radialGradient id="sky" cx=".52" cy=".34" r=".76">
+      <stop stop-color="#345783"/><stop offset=".56" stop-color="#162e50"/><stop offset="1" stop-color="#10192f"/>
+    </radialGradient>
+    <linearGradient id="panel" x2=".6" y2="1">
+      <stop stop-color="#fff"/><stop offset="1" stop-color="#c7e2f6"/>
+    </linearGradient>
+    <linearGradient id="line" x2="1" y2=".7">
+      <stop stop-color="#a5ffdf"/><stop offset=".6" stop-color="#5ee4c6"/><stop offset="1" stop-color="#49bcd6"/>
+    </linearGradient>
+    <pattern id="dots" width="32" height="32" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.5" fill="#c1deff" opacity=".3"/>
+    </pattern>
+    <filter id="shadow" x="-.6" y="-.6" width="2.2" height="2.2">
+      <feDropShadow dx="0" dy="18" stdDeviation="13" flood-color="#060f2a" flood-opacity=".45"/>
+    </filter>
+    <g id="node">
+      <circle r="32" fill="#4287ad"/><circle cy="-5" r="32" fill="url(#panel)"/>
+      <circle cy="-5" r="14" fill="#3274a8"/>
+    </g>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h720v480H0z"/>
+  <path fill="url(#dots)" d="M0 0h720v480H0z"/>
+  <g stroke="#53b3db" stroke-width="3" opacity=".55">
+    <path d="M0 186h115q25 0 40 20l48 64h72M720 314H608q-36 0-54-22l-20-26h-91"/>
+    <path d="M0 140h125q42 0 65 31l31 40h30M720 358H598q-40 0-67-25l-14-13"/>
+    <path d="M360 115V0M401 0v25q0 15 17 29l86 58h216" stroke-dasharray="10 10"/>
+  </g>
+  <g fill="#80eada"><circle cx="115" cy="186" r="8"/><circle cx="608" cy="314" r="8"/>
+    <circle cx="360" cy="48" r="7"/><circle cx="560" cy="112" r="7"/></g>
+  <g filter="url(#shadow)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M306 176a73 73 0 1 1 119-12m-65-35-94 160m-37-66a73 73 0 1 0 107 86m-70-20h188
+      m-57 47a73 73 0 1 0 65-120m-8 73-94-160" stroke="#1785ad" stroke-width="24" transform="translate(0 8)"/>
+    <path d="M306 176a73 73 0 1 1 119-12m-65-35-94 160m-37-66a73 73 0 1 0 107 86m-70-20h188
+      m-57 47a73 73 0 1 0 65-120m-8 73-94-160" stroke="url(#line)" stroke-width="24"/>
+    <use href="#node" x="360" y="129"/><use href="#node" x="266" y="289"/><use href="#node" x="454" y="289"/>
+  </g>
+</svg>

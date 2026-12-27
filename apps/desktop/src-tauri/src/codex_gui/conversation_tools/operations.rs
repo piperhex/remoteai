@@ -182,7 +182,7 @@ pub(super) async fn send(backend: &impl Backend, args: Send, entry: &mut Entry) 
         .await
 }
 
-fn active_turn<'a>(id: &str, response: &'a Value) -> Result<Option<&'a str>> {
+pub(super) fn active_turn<'a>(id: &str, response: &'a Value) -> Result<Option<&'a str>> {
     let thread = &response["thread"];
     if thread["id"] != id {
         return Err(Error::Changed);

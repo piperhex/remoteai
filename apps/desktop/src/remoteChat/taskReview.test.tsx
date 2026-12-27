@@ -10,7 +10,8 @@ import { changedFiles } from '../../../../shared/chat/diff';
 vi.mock('../../../../shared/remote-chat/TaskReviewContext', () => ({ useTaskReviewContext: vi.fn() }));
 const snapshot: ReviewSnapshot = { revision: { id: 'v1', head: 'head', branch: 'feature', dirty: true },
   checks: [], commands: [{ kind: 'test', command: 'npm run test' }] };
-const context = { threadId: 'thread', cwd: '/repo', active: true, ready: true, send: vi.fn(async () => true),
+const context = { threadId: 'thread', cwd: '/repo', projectComputer: false,
+  active: true, ready: true, send: vi.fn(async () => true),
   client: { snapshot: vi.fn(async () => snapshot), run: vi.fn(), pullRequest: vi.fn(),
     createPullRequest: vi.fn(), restore: vi.fn() } };
 const turn = { id: 'turn', status: 'completed', items: [] };

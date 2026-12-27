@@ -1,5 +1,5 @@
 import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Network,
-  MonitorSmartphone, NotebookPen, Presentation, Projector, ShieldCheck } from 'lucide-react';
+  MonitorSmartphone, NotebookPen, Presentation, Projector, ShieldCheck, Webhook } from 'lucide-react';
 import { RemoteDesktopMenuIcon } from '../../../../../shared/navigation/RemoteDesktopMenuIcon';
 import { SshIcon } from '../../../../../shared/terminal/SshIcon';
 import { displayText } from '../../../../../shared/localization/messages';
@@ -17,6 +17,7 @@ import sessions from './art/sessions.webp';
 import tokens from './art/tokens.webp';
 import totp from './art/totp.webp';
 import mailbox from './art/mailbox.webp';
+import webhooks from './art/webhooks.svg';
 import mindMap from './art/mind-map.webp';
 import notes from './art/notes.webp';
 import workbooks from './art/workbooks.webp';
@@ -40,6 +41,7 @@ const tools = [
   { page: 'tokens', icon: BarChart3, image: tokens, backend: false, label: (t: Translate) => t('nav.tokenUsage') },
   { page: 'totp', icon: ShieldCheck, image: totp, backend: false, label: (t: Translate) => t('totp.action') },
   { page: 'mailbox', icon: Mail, image: mailbox, backend: false, label: () => displayText('client.mail.title') },
+  { page: 'webhooks', icon: Webhook, image: webhooks, backend: true, label: () => displayText('client.webhooks.title') },
   { page: 'notes', icon: NotebookPen, image: notes, backend: false, label: () => displayText('client.notes.title') },
   { page: 'workbooks', icon: FileSpreadsheet, image: workbooks, backend: false,
     label: () => displayText('client.workbooks.title') },
