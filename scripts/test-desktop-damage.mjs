@@ -43,11 +43,11 @@ function decoder() {
   return { child, done, phases };
 }
 
-async function measure(backend, baseline) {
+async function measure(backend, baseline, roi = false) {
   const output = decoder();
   const recovery = decoder();
   let recovering = false;
-  const child = spawn(fixture, [backend, baseline ? 'baseline' : 'damage'],
+  const child = spawn(fixture, [backend, roi ? 'roi' : baseline ? 'baseline' : 'damage'],
     { windowsHide: true, env: { ...process.env, PATH: `${runtime};${process.env.PATH}` } });
   const phases = Array.from({ length: 6 }, () => ({ frames: 0, bytes: 0 }));
   let phase = 0, buffer = Buffer.alloc(0), stderr = '';
@@ -86,12 +86,21 @@ async function measure(backend, baseline) {
     const resumed = await recovery.done;
     assert.ok(resumed.frames >= 3 && resumed.marker && resumed.patch && resumed.restored,
       `A new decoder must recover after idle without earlier frames: ${JSON.stringify(resumed)}`);
-    console.log(JSON.stringify({ backend, baseline, firstFrameMs, phases, decoded, resumed }));
+    const regionFrames = Number(stderr.match(/regionFrames=(\d+)/)?.[1]);
+    console.log(JSON.stringify({ backend, baseline, firstFrameMs, phases, decoded, resumed, regionFrames }));
+    if (roi) {
+      assert.match(stderr, /roi=nvenc/);
+      assert.ok(regionFrames > 0, `${backend}: no regional adjustments reached NVENC\n${stderr}`);
+    }
     return phases;
   } finally { clearTimeout(timer); child.kill(); output.child.kill(); recovery.child.kill(); }
 }
 
 for (const backend of ['gpu', 'gdi']) {
+  if (process.argv.includes('--roi')) {
+    await measure(backend === 'gpu' ? 'gpu' : 'gdi-gpu', false, true);
+    continue;
+  }
   const baseline = await measure(backend, true);
   const damage = await measure(backend, false);
   assert.ok(damage[3].frames <= 3, `${backend}: quiet desktop must stop repeated video frames`);

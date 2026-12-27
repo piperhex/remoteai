@@ -16,10 +16,16 @@ must run the preparation script before packaging. Unsupported hosts retain the e
 
 The helper's source is in `apps/desktop/src-tauri/desktop-video` under the repository's Apache-2.0
 license. Rebuild it with the preparation script using Visual Studio 2022 C++, CMake and Windows SDK
-10.0.26100.0. Headers/import libraries come from the same verified FFmpeg archive as the runtime DLLs.
+10.0.26100.0. FFmpeg headers and import libraries come from the same verified archive as the runtime DLLs.
 No third-party implementation source is copied into the helper. The original FFmpeg executable remains
 available as a compatibility fallback. The helper uses a static MSVC runtime; no separate VC runtime
 installation is required. `scripts/test-desktop-damage.mjs` runs the opt-in interactive video comparison.
+
+For regional quality control the Windows build verifies the
+[NVIDIA NVENC API header](https://github.com/FFmpeg/nv-codec-headers/blob/n12.1.14.0/include/ffnvcodec/nvEncodeAPI.h)
+from `nv-codec-headers` n12.1.14.0. Its original copyright and permission notice accompanies the helper
+in `runtime/LICENSE-nvEncodeAPI.txt`. The installed NVIDIA driver supplies the optional NVENC library.
+If unavailable, encoding continues through the existing FFmpeg backends.
 
 ## Optional privacy display
 

@@ -47,9 +47,8 @@ bool GdiCapture::poll(DamageGate& gate) {
         throw std::runtime_error("desktop copy failed");
     GdiFlush();
     const std::span<const uint8_t> current(pixels, static_cast<size_t>(width) * height * 4);
-    const auto damage = changed_rows(previous, current, width, height);
-    gate.observe(!damage.empty());
-    previous.assign(current.begin(), current.end());
+    if (BgraChanges(previous, current, {width, height}).observe(gate))
+        previous.assign(current.begin(), current.end());
     return true;
 }
 }

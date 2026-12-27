@@ -212,10 +212,12 @@ video received on the native and Web viewers.
   length-delimited access units with encoder buffering disabled; the final update does not wait for another
   captured frame. Rust buffers incomplete pipe reads across polling cancellation. RTP timestamps advance
   before a resumed frame, so idle time does not become playback delay on the following update.
-- This is capture-side damage gating plus standard H.264/H.265 inter-frame compression, not a rectangle-patch wire
-  protocol. Partial changes still produce a complete decodable video frame. Android/iOS native WebRTC and Web
-  viewers keep their existing receivers and hardware-decoder compatibility. FPS can fall close to zero when
-  idle without indicating a stalled connection. Frames remain outside WebView/JavaScript IPC.
+- On Windows, DXGI dirty and move rectangles, WGC dirty rectangles and GDI pixel comparisons guide
+  [regional video quality](remote-desktop-roi.md) on compatible NVENC hardware. Direct and relayed connections
+  share the same host encoder. Partial changes produce complete video frames with standard H.264/H.265
+  inter-frame compression. Android/iOS native WebRTC and Web viewers keep their existing receivers.
+  FPS can fall close to zero when idle without indicating a stalled connection.
+  Frames remain outside WebView/JavaScript IPC.
 - A checksum-pinned LGPL shared FFmpeg runtime is bundled by the desktop build script; the helper dynamically
   links its DLLs. Licenses, source references and helper rebuild instructions accompany it.
 - Native video uses bounded queues, NACK/RTCP feedback and periodic keyframes. It reduces bitrate after loss
@@ -404,6 +406,11 @@ cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch
 cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --tests -- -D warnings
 # Build the native helper and compare controlled idle/local/full-motion scenes through a real H.264 decoder:
 node scripts/test-desktop-damage.mjs
+# Opt-in Windows NVENC regional quality, live rate changes and synthetic Chinese text comparison:
+node scripts/test-desktop-damage.mjs --roi
+node scripts/test-desktop-adaptation.mjs --roi
+node scripts/test-desktop-frame-rate.mjs --roi
+node scripts/test-desktop-roi.mjs 1800 .artifacts/roi-1800
 # Interactive Windows video + WASAPI sound -> native H.264/Opus/WebRTC -> real Edge decoders (opt-in):
 $env:CSW_NATIVE_TEST_REQUIRE_DAMAGE = '1'
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests native_capture_reaches_a_real_browser_decoder -- --ignored --nocapture

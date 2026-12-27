@@ -21,12 +21,20 @@ void retains_changes_while_throttled() {
 
 void preserves_tiny_changes_and_erasure() {
     std::vector<uint8_t> first(64 * 64 * 4), next = first;
-    require(changed_rows(first, next, 64, 64).empty());
+    DamageGate gate(60);
+    gate.submitted({}, true);
+    require(!BgraChanges(first, next, {64, 64}).observe(gate));
+    require(gate.regions().empty());
     next[(23 * 64 + 17) * 4] = 1;
-    auto rect = changed_rows(first, next, 64, 64);
-    require(rect.top == 23 && rect.bottom == 24);
-    require(!changed_rows(next, first, 64, 64).empty());
-    require(!changed_rows({}, first, 64, 64).empty());
+    require(BgraChanges(first, next, {64, 64}).observe(gate));
+    const auto areas = gate.regions().rectangles();
+    require(areas.size() == 1 && areas[0].top == 16 && areas[0].bottom == 32);
+    require(areas[0].left == 16 && areas[0].right == 32);
+    gate.submitted({}, true);
+    require(BgraChanges(next, first, {64, 64}).observe(gate));
+    require(!gate.regions().empty());
+    require(BgraChanges({}, first, {64, 64}).observe(gate));
+    require(gate.regions().full());
 }
 
 void preserves_requested_average_with_a_faster_source() {
@@ -58,9 +66,35 @@ void skips_missed_slots_without_bursts_or_duplicate_updates() {
     require(gate.due(delayed + std::chrono::milliseconds(17)));
 }
 
+void paces_gdi_from_the_submission_deadline() {
+    using namespace std::chrono_literals;
+    constexpr Clock::time_point start{};
+    constexpr auto period = std::chrono::nanoseconds(1'000'000'000 / 60);
+    DamageGate gate(60);
+    // The first blit may take longer than subsequent polls.
+    auto captured = start + 4ms;
+    gate.submitted(captured);
+    for (int frame = 1; frame <= 120; ++frame) {
+        const auto poll = gate.next_slot(captured + 1ms);
+        require(poll == start + 4ms + period * frame);
+        captured = poll + (frame % 2 ? 1ms : 2ms);
+        gate.observe(true);
+        require(gate.due(captured));
+        gate.submitted(captured);
+    }
+    const auto idle = captured + 200ms;
+    require(!gate.due(idle) && gate.next_slot(idle) > idle);
+    const auto resumed = gate.next_slot(idle);
+    gate.refresh(15);
+    require(gate.due(resumed));
+    gate.submitted(resumed);
+    require(gate.next_slot(resumed + 1ms) > resumed + 66ms);
+}
+
 int main() {
     retains_changes_while_throttled();
     preserves_tiny_changes_and_erasure();
     preserves_requested_average_with_a_faster_source();
     skips_missed_slots_without_bursts_or_duplicate_updates();
+    paces_gdi_from_the_submission_deadline();
 }

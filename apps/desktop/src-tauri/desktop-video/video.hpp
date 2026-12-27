@@ -22,6 +22,7 @@ extern "C" {
 }
 
 namespace desktop {
+constexpr uint32_t max_packet = 8 * 1024 * 1024;
 template<class T> using Com = winrt::com_ptr<T>;
 enum class CaptureBackend : uint8_t { Wgc = 1, Dxgi = 2, Gdi = 3 };
 enum class VideoCodec : uint8_t { H264 = 1, H265 = 2 };
@@ -89,7 +90,7 @@ class DxgiCapture {
     Com<IDXGIOutputDuplication> duplication;
     Com<ID3D11Texture2D> latest;
     DXGI_MODE_ROTATION orientation = DXGI_MODE_ROTATION_IDENTITY;
-    void copy(ID3D11Texture2D* source);
+    Extent copy(ID3D11Texture2D* source);
 public:
     DxgiCapture(ID3D11Device* device, const Config& config);
     bool poll(DamageGate& gate);
@@ -109,9 +110,11 @@ class Scaler {
     void configure(ID3D11Texture2D* source);
 public:
     Scaler(ID3D11Device* device, const Config& config);
-    void convert(ID3D11Texture2D* source, AVFrame* destination, DXGI_MODE_ROTATION rotation);
+    void convert(ID3D11Texture2D* source, ID3D11Texture2D* destination, DXGI_MODE_ROTATION rotation);
 };
 
+class Nvenc;
+enum class EncoderPolicy { Automatic, FFmpeg };
 class Encoder {
     Config config;
     Buffer device;
@@ -121,19 +124,26 @@ class Encoder {
     Frame software;
     SwsContext* conversion = nullptr;
     std::unique_ptr<Scaler> scaler;
+    std::unique_ptr<Nvenc> native;
     Com<ID3D11Texture2D> uploaded;
     VideoEncoder implementation = VideoEncoder::OpenH264;
     Clock::time_point started = Clock::now(), keyframe{};
-    void open_hardware();
+    void open_hardware(EncoderPolicy policy);
+    void fallback(const char* reason);
+    bool submit_native(ID3D11Texture2D* texture, DXGI_MODE_ROTATION rotation, const DamageRegions& damage);
     void open_codec(const char* name);
     void emit(AVFrame* frame);
     void reconfigure(int bitrate, int fps);
 public:
-    explicit Encoder(const Config& config);
+    explicit Encoder(const Config& config, EncoderPolicy policy = EncoderPolicy::Automatic);
     ~Encoder();
     ID3D11Device* gpu() const;
-    void submit(ID3D11Texture2D* texture, DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_IDENTITY);
-    void submit(const GdiCapture& capture);
+    void submit(ID3D11Texture2D* texture, const DamageRegions& damage,
+        DXGI_MODE_ROTATION rotation = DXGI_MODE_ROTATION_IDENTITY);
+    void submit(const GdiCapture& capture, const DamageRegions& damage);
+    bool supports_regions() const { return static_cast<bool>(native); }
+    bool tracks_regions() const;
+    uint32_t region_frames() const;
     void receive();
     bool poll_controls();
     int fps() const { return config.fps; }

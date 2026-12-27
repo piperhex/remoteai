@@ -82,7 +82,8 @@ function run(executable, fixture, mode) {
       env.RTC_FIXTURE_ICE = env.CSW_NATIVE_TEST_ICE;
       env.NATIVE_RTC_TEST_LOOPBACK = '1';
       env.RTC_FIXTURE_ROUTE = url === 'direct' ? url : url.startsWith('turns:') ? 'tls' : url.split('=').at(-1);
-      execFileSync(process.execPath, [join(here, '../test-native-rtc.mjs'), webview, '1920x1080', '60'],
+      const size = process.argv[3] ?? '1920x1080', fps = process.argv[4] ?? '60';
+      execFileSync(process.execPath, [join(here, '../test-native-rtc.mjs'), webview, size, fps],
         { ...options, env, timeout: 120_000, stdio: 'inherit' });
     } else {
       execFileSync(executable, ['desktop_video_transport', '--ignored', '--nocapture'],

@@ -8,6 +8,7 @@
 #include <dwmapi.h>
 #include <future>
 #include <charconv>
+#include <string_view>
 
 namespace desktop {
 namespace {
@@ -57,7 +58,7 @@ struct Window {
     ~Window() { if (handle) DestroyWindow(handle); }
 };
 
-void update(double seconds, HWND window, bool rate) {
+void update(double seconds, HWND window, bool rate, bool partial = false) {
     const int next_phase = rate ? 2 : std::min(5, static_cast<int>(seconds / 3));
     const int next_tick = static_cast<int>(seconds * (rate ? 144 : (next_phase == 1 ? 5 : 30)));
     if (phase != next_phase) {
@@ -65,7 +66,9 @@ void update(double seconds, HWND window, bool rate) {
         std::fprintf(stderr, "phase=%d\n", phase);
     } else if ((phase != 1 && phase != 2) || tick == next_tick) return;
     tick = next_tick;
-    InvalidateRect(window, nullptr, FALSE);
+    RECT moving_patch{100, 100, 180, 140}, tiny_patch{250, 180, 266, 196};
+    const RECT* area = phase == 1 || partial ? &moving_patch : phase >= 4 ? &tiny_patch : nullptr;
+    InvalidateRect(window, area, FALSE);
     UpdateWindow(window);
 }
 
@@ -83,7 +86,8 @@ void animate(int seconds) {
     }
 }
 
-void run(bool gdi, bool baseline, bool rate) {
+void run(std::string_view backend, std::string_view mode, bool rate, VideoCodec codec) {
+    const bool gdi = backend == "gdi" || backend == "gdi-gpu";
     std::promise<HWND> ready;
     auto handle = ready.get_future();
     std::jthread ui([&](std::stop_token stopped) {
@@ -96,7 +100,8 @@ void run(bool gdi, bool baseline, bool rate) {
             while (!stopped.stop_requested()) {
                 MSG message{};
                 while (PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessage(&message);
-                update(std::chrono::duration<double>(Clock::now() - start).count(), window.handle, rate);
+                update(std::chrono::duration<double>(Clock::now() - start).count(), window.handle,
+                    rate, rate && mode == "roi");
                 ++iterations;
                 ui_wait.until(Clock::now() + std::chrono::milliseconds(rate ? 1 : 5));
             }
@@ -104,8 +109,8 @@ void run(bool gdi, bool baseline, bool rate) {
                 std::chrono::duration<double>(Clock::now() - start).count());
         } catch (...) { ready.set_exception(std::current_exception()); }
     });
-    Config config{width, height, 60, 3'000'000, nullptr,
-        gdi ? CaptureBackend::Gdi : CaptureBackend::Wgc, handle.get(), VideoCodec::H264, gdi};
+    Config config{width, height, 60, mode == "roi" ? 450'000 : 3'000'000, nullptr,
+        gdi ? CaptureBackend::Gdi : CaptureBackend::Wgc, handle.get(), codec, backend == "gdi"};
     Encoder encoder(config);
     std::unique_ptr<Capture> capture;
     std::unique_ptr<GdiCapture> software;
@@ -114,34 +119,31 @@ void run(bool gdi, bool baseline, bool rate) {
     DamageGate gate(config.fps);
     FrameWait wait;
     const auto start = Clock::now();
-    auto next = start;
     int iterations = 0, submissions = 0;
     double encode_seconds = 0;
     std::fprintf(stderr, "phase=0\n");
     while (Clock::now() - start < std::chrono::seconds(rate ? 8 : 18)) {
         if (encoder.poll_controls()) {
-            gate.set_fps(encoder.fps()); gate.observe(true);
+            gate.refresh(encoder.fps());
             if (capture) capture->frame_rate(encoder.fps());
             std::fprintf(stderr, "controlApplied fps=%d\n", encoder.fps());
         }
-        const auto interval = std::chrono::nanoseconds(1'000'000'000 / encoder.fps());
         const bool captured = gdi ? software->poll(gate) : capture->poll(gate);
-        if (baseline) gate.observe(true);
+        if (mode == "baseline") gate.observe(true);
         const auto now = Clock::now();
         if (captured && gate.due(now)) {
-            if (gdi) encoder.submit(*software);
-            else encoder.submit(capture->texture().get());
-            gate.submitted(now);
+            if (gdi) encoder.submit(*software, gate.regions());
+            else encoder.submit(capture->texture().get(), gate.regions());
+            gate.submitted(now, encoder.tracks_regions());
             ++submissions;
             encode_seconds += std::chrono::duration<double>(Clock::now() - now).count();
         }
         encoder.receive();
         ++iterations;
-        if (gdi) {
-            next += interval * ((Clock::now() - next) / interval + 1);
-            wait.until(next);
-        } else wait.until(Clock::now() + std::chrono::milliseconds(1));
+        if (gdi) wait.until(gate.next_slot(Clock::now()));
+        else wait.until(Clock::now() + std::chrono::milliseconds(1));
     }
+    std::fprintf(stderr, "regionFrames=%u\n", encoder.region_frames());
     if (rate) std::fprintf(stderr, "capturePolls=%d submissions=%d encodeSeconds=%.3f\n",
         iterations, submissions, encode_seconds);
 }
@@ -165,9 +167,9 @@ int main(int argc, char** argv) {
             desktop::animate(seconds);
             return 0;
         }
-        desktop::run(argc > 1 && std::strcmp(argv[1], "gdi") == 0,
-            argc > 2 && std::strcmp(argv[2], "baseline") == 0,
-            argc > 3 && std::strcmp(argv[3], "rate") == 0);
+        desktop::run(argc > 1 ? argv[1] : "gpu", argc > 2 ? argv[2] : "damage",
+            argc > 3 && std::strcmp(argv[3], "rate") == 0,
+            argc > 4 && std::strcmp(argv[4], "h265") == 0 ? desktop::VideoCodec::H265 : desktop::VideoCodec::H264);
         return 0;
     } catch (const winrt::hresult_error& error) {
         std::fprintf(stderr, "fixture Windows error=%08lx\n", static_cast<unsigned long>(error.code().value));
