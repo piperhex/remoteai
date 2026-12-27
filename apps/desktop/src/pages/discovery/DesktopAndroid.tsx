@@ -20,6 +20,7 @@ export default function DesktopAndroid(props: ToolProps & { onActivate: () => vo
     props.onActivate();
   };
   return <AndroidWorkspace key={scope} scope={scope} source={source} computers={devices} hostName={name}
+    hostId={current?.deviceId}
     windows={{ group, driver: () => androidWindows.driver(group, openMain), openMain }}
     onBack={onBack} localSystem={computers.localSystem} refreshHosts={computers}
     chooseLocal={() => computers.choose(null)} chooseComputer={id => {

@@ -23,7 +23,7 @@ export async function openPanel(page: Page, mode: Mode) {
   await expect(panel).toBeVisible({ timeout: 20_000 });
   if (mode === 'local' || (await button('选择电脑').innerText()).includes('Office PC')) return;
   await button('选择电脑').click();
-  await page.getByRole('button', { name: 'Office PC 在线' }).click({ timeout: 10_000 });
+  await page.getByRole('menuitemradio', { name: 'Office PC 在线' }).click({ timeout: 10_000 });
   await expect(button('选择电脑')).toContainText('Office PC');
 }
 

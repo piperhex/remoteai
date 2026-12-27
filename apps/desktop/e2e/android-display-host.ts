@@ -18,7 +18,7 @@ declare global {
 }
 
 export type Mode = 'local' | 'remote' | 'web';
-interface Layout { dark: boolean; large: boolean }
+interface Layout { dark: boolean; large: boolean; manyHosts?: boolean }
 export const layouts = [
   { suffix: 'light', dark: false, large: false },
   { suffix: 'dark', dark: true, large: true },
@@ -121,7 +121,7 @@ export async function relay(context: BrowserContext) {
   } };
 }
 
-async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string) {
+async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string, device = 'computer-one') {
   const host = await page.context().newPage();
   // Only the relay host uses this stub. Detached windows load the real desktop entry.
   await host.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
@@ -136,15 +136,23 @@ async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string)
       return dispatch(message);
     };
   });
-  await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true&socket='
+  await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=' + device + '&blocked=true&socket='
     + encodeURIComponent(endpoint));
   await expect(host.locator('#status')).toHaveText('registered');
   await page.bringToFront();
 }
 
-export async function connectWebComputer(page: Page, endpoint: string) {
-  const devices = [{ deviceId: 'computer-one', name: 'Office PC', platform: 'Windows', online: true,
-    capabilities: [], localProxyRunning: false, lastSeenAt: new Date().toISOString() }];
+export async function connectWebComputer(page: Page, endpoint: string, manyHosts = false) {
+  const office = { deviceId: 'computer-one', name: 'Office PC', platform: 'Windows', online: true,
+    capabilities: [], localProxyRunning: false, lastSeenAt: new Date().toISOString() };
+  const devices = manyHosts ? [
+    { ...office, ipAddress: '192.168.0.20' },
+    { ...office, deviceId: 'computer-two', name: 'Home PC', platform: 'macos', ipAddress: '192.168.0.21' },
+    { ...office, deviceId: 'offline', name: 'Offline PC', platform: 'linux', online: false },
+    { ...office, deviceId: 'duplicate', ipAddress: '192.168.0.42' },
+    ...Array.from({ length: 12 }, (_, index) => ({ ...office, deviceId: 'host-' + index,
+      name: 'Studio ' + (index + 1), platform: 'linux' })),
+  ] : [office];
   await page.route('**/devices', route => route.fulfill({ json: { devices } }));
   await page.routeWebSocket('**/device-switch', socket => {
     socket.onMessage(() => socket.send(JSON.stringify({ type: 'devices-snapshot', devices })));
@@ -158,13 +166,13 @@ export async function connectWebComputer(page: Page, endpoint: string) {
   });
 }
 
-async function webDashboard(page: Page, endpoint: string) {
+async function webDashboard(page: Page, endpoint: string, manyHosts?: boolean) {
   await startWeb(page);
-  await connectWebComputer(page, endpoint);
+  await connectWebComputer(page, endpoint, manyHosts);
   await enterDiscovery(page, 'web', 'http://127.0.0.1:15489/web/');
 }
 
-async function desktopDashboard(page: Page, endpoint: string, { dark, large }: Layout) {
+async function desktopDashboard(page: Page, endpoint: string, { dark, large, manyHosts }: Layout) {
   await page.route('**/src/remoteChat/sessionCipher.ts*', async route => {
     const response = await route.fetch();
     const module = (await response.text()).replace(/import \{ isDesktopApp \} from [^;]+;/,
@@ -173,7 +181,7 @@ async function desktopDashboard(page: Page, endpoint: string, { dark, large }: L
   });
   await page.routeWebSocket('wss://fixture.test/**', () => {});
   await page.goto('/e2e/remote-gui-harness.html?ports&androidDisplay&socket=' + encodeURIComponent(endpoint)
-    + (dark ? '&dark' : '') + (large ? '&font=18' : ''));
+    + (dark ? '&dark' : '') + (large ? '&font=18' : '') + (manyHosts ? '&localAgent&moreHosts' : ''));
   await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click({ timeout: 45_000 });
 }
 
@@ -186,8 +194,11 @@ export async function dashboard(page: Page, bridge: DashboardBridge, endpoint: s
   await page.setViewportSize(large ? { width: 960, height: 760 } : { width: 1360, height: 850 });
   await preferences(page, large ? 18 : 14, dark);
   if (mode !== 'local') await remoteHost(page, bridge, endpoint);
+  if (options.manyHosts && mode !== 'remote') {
+    await remoteHost(page, { request: async () => ({ devices: [], sessions: [] }) }, endpoint, 'computer-two');
+  }
   // In desktop remote mode use an empty local host so fallback cannot make the assertions pass.
   await page.exposeFunction('androidHost', mode === 'local' ? bridge.request : () => ({ devices: [], sessions: [] }));
-  if (mode === 'web') await webDashboard(page, endpoint);
+  if (mode === 'web') await webDashboard(page, endpoint, options.manyHosts);
   else await desktopDashboard(page, endpoint, options);
 }
