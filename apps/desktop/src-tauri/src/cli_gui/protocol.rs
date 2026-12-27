@@ -484,7 +484,7 @@ impl Request {
     }
 
     fn validate_project(&self, cwd: &str) -> Result<()> {
-        if !matches!(self.engine, Engine::Claude) || self.phone.is_some() {
+        if self.phone.is_some() {
             return Err(Error::Invalid);
         }
         project::split(cwd).map_err(|_| Error::Invalid)?;

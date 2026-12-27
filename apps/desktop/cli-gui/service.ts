@@ -137,6 +137,7 @@ export class CliService {
       for (const session of [source, target]) {
         if (session.engine === 'codex') continue;
         const agent = await this.owned(client, session.engine, session.id);
+        if (agent.current?.()?.labels.remoteaiProject) throw new Error('client.cliGui.fixedEngine');
         if (agent.archivedAt || agent.status === 'running' || agent.pendingPermissions?.length
           || (await this.queues.items({ engine: session.engine, id: session.id })).length) {
           throw new Error('client.cliGui.busy');
@@ -265,6 +266,7 @@ export class CliService {
     const bridge = await this.runtime.accountBridge();
     const routeId = agent.current()?.labels.remoteaiRoute;
     if (!routeId) throw new Error('client.cliGui.accountUnavailable');
+    if (request.engine === 'gemini' && native?.labels.remoteaiProject) await this.geminiProject(native);
     const previous = bridge.selection(routeId);
     const model = request.model ?? previous?.model;
     const models = await bridge.models();
@@ -275,6 +277,13 @@ export class CliService {
     await bridge.update(routeId, chosen.id, effort);
   }
 
+  private async geminiProject(agent?: PaseoAgent | null) {
+    if (agent?.provider !== 'gemini' || !agent.labels.remoteaiProject) return;
+    const project = (await this.runtime.accountBridge()).project(agent.labels.remoteaiRoute);
+    if (!project || project.workspace.cwd !== agent.cwd) throw new Error('client.cliGui.projectUnavailable');
+    return project;
+  }
+
   private async session(agent: PaseoAgent, engine: ExternalEngine) {
     const cwd = agent.labels.remoteaiProject ?? await this.workspaces.display(agent.cwd);
     if (agent.labels.remoteaiClaudeAccount) {
@@ -282,7 +291,10 @@ export class CliService {
     }
     const bridge = await this.runtime.accountBridge();
     const route = bridge.selection(agent.labels.remoteaiRoute);
-    return { ...session(agent, engine), ...(route ?? {}), metricsSessionId: agent.labels.remoteaiRoute, cwd };
+    const project = await this.geminiProject(agent);
+    const permissions = project ? await Promise.all(agent.pendingPermissions.map(item => project.permission(item)))
+      : undefined;
+    return { ...session(agent, engine, permissions), ...route, metricsSessionId: agent.labels.remoteaiRoute, cwd };
   }
 
   private async serialized(id: string, work: () => Promise<unknown>) {
@@ -356,13 +368,15 @@ export class CliService {
       return this.session(snapshot.agent, request.engine);
     }
     const bridge = await this.runtime.accountBridge();
-    const routeId = await bridge.route(request.model, effort);
     const providers = await client.providers.waitForReady({ cwd: discoveryCwd, timeoutMs: 30_000 });
     const nativeModels = providers.entries.find(entry => entry.provider === request.engine)?.models ?? [];
     const nativeModel = nativeModels.find(model => model.isDefault)?.id ?? nativeModels[0]?.id;
     if (!nativeModel) throw new Error('client.cliGui.unavailable');
     // CLI model aliases stay native; the private bridge selects the actual account model.
     const cwd = await this.workspaces.directory(local, true);
+    const routeId = project.mcpServers && request.engine === 'gemini'
+      ? await bridge.route(request.model, effort, { cwd, readOnly: request.mode === 'plan' })
+      : await bridge.route(request.model, effort);
     const agent = await client.agents.create({ cwd,
       labels: { ...labels, remoteaiRoute: routeId }, env: bridge.environment(request.engine, routeId),
       config: { provider: `${request.engine}/${nativeModel}`, modeId: request.mode, ...project } });
@@ -397,7 +411,7 @@ export class CliService {
       cursor: request.cursor, limit: HISTORY_PAGE_SIZE, projection: 'projected' });
     if (page.error || !page.agent) throw new Error('client.cliGui.historyFailed');
     const linked = Boolean(sessionLink(await this.links.read(), request));
-    const entries = await this.imageHistory.entries(agent, page, linked);
+    const entries = await this.imageHistory.entries(agent, page, linked, await this.geminiProject(page.agent));
     const queue = await this.queues.items(request);
     const history: CliHistory = { session: await this.session(page.agent, request.engine), entries,
       ...(queue.length && { queue }),
@@ -411,7 +425,10 @@ export class CliService {
   private async approve(agent: PaseoAgentHandle, request: Extract<CliRequest, { action: 'approve' }>) {
     const pending = agent.pendingPermissions?.find(value => value.id === request.permissionId);
     if (!pending) throw new Error('client.cliGui.approvalExpired');
-    const action = permission(pending).actions.find(value => value.id === request.actionId);
+    const project = await this.geminiProject(agent.current?.());
+    if (project && request.answers) throw new Error('client.cliGui.invalidRequest');
+    const prompt = project ? await project.permission(pending) : permission(pending);
+    const action = prompt.actions.find(value => value.id === request.actionId);
     if (!action) throw new Error('client.cliGui.invalidRequest');
     const selectedActionId = pending.actions?.length ? action.id : undefined;
     const response = action.behavior === 'allow' ? { behavior: 'allow' as const, selectedActionId,

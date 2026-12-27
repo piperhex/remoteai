@@ -320,7 +320,8 @@ export class ChatOperations {
         // Use the authenticated transport for the same upload policy as a native Codex send.
         const request = cli.action === 'send' && cli.attachments !== undefined ? {
           ...cli, transferMode: options.mode === 'direct' ? 'direct' : 'relay',
-          attachments: remoteAttachments(cli.attachments, options.mode, cli.engine === 'claude'),
+          attachments: remoteAttachments(cli.attachments, options.mode,
+            cli.engine === 'claude' || cli.engine === 'gemini'),
         } : cli;
         const result = await invoke<unknown>('cli_gui_request', { request });
         if (result && typeof result === 'object' && 'checkpoint' in result) {
@@ -560,7 +561,7 @@ export class ChatOperations {
         portStreamsV1: true, portManagerV1: true, androidDisplayV1: true,
         conversationViewsV1: true, taskRecoveryV1: true,
         runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
-        agentProjectsV1: true, codexProjectsV1: true };
+        agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 

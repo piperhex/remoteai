@@ -1,6 +1,7 @@
-//! Exercises the real app-server with disposable credentials and a loopback project endpoint.
+//! Exercises the real CLIs with disposable credentials and a loopback project endpoint.
 use super::*;
 use crate::codex_gui::protocol::AccessMode;
+use std::process::{Command, Stdio};
 
 #[test]
 #[ignore = "requires CODEX_GUI_TEST_CLI, Node.js, and the debug desktop executable"]
@@ -57,16 +58,80 @@ fn real_codex_uses_the_project_server_across_a_cold_resume() {
 }
 
 fn run_fixture(root: &Path, checkout: &Path, exe: &std::ffi::OsStr) {
-    use std::{
-        io::{BufRead, BufReader, Write},
-        process::{Command, Stdio},
-    };
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../scripts/fixtures/codex-project-checkout.mjs");
-    let mut child = Command::new("node")
-        .arg(script)
-        .arg(root)
-        .env("CODEX_GUI_TEST_CLI", exe)
+    let routed = serve_checkout(
+        Command::new("node")
+            .arg(script)
+            .arg(root)
+            .env("CODEX_GUI_TEST_CLI", exe),
+        checkout,
+    );
+    assert_eq!(
+        routed,
+        [
+            "project_list",
+            "project_read",
+            "project_edit",
+            "project_read"
+        ]
+    );
+}
+
+#[test]
+#[ignore = "requires the isolated CLI test runtime, built CLI host, Node.js and debug desktop executable"]
+fn real_gemini_and_claude_modify_only_the_bound_checkout() {
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("../scripts/test-cli-gui-project.mjs");
+    for engine in ["gemini", "claude"] {
+        let temp = tempfile::tempdir().unwrap();
+        let checkout = temp.path();
+        fs::create_dir(checkout.join("src")).unwrap();
+        fs::write(checkout.join("src/note.md"), "old note").unwrap();
+        git(checkout, &["init", "--quiet"]);
+        git(checkout, &["add", "--", "src/note.md"]);
+        let routed = serve_checkout(
+            Command::new("node")
+                .arg(&script)
+                .arg(engine)
+                .arg("--native-checkout"),
+            checkout,
+        );
+        assert_eq!(
+            routed,
+            [
+                "project_list",
+                "project_read",
+                "project_edit",
+                "project_write",
+                "project_execute",
+                "project_read"
+            ]
+        );
+        for (file, expected) in [("note.md", "new note"), ("new.md", "another file")] {
+            assert_eq!(
+                fs::read_to_string(checkout.join("src").join(file)).unwrap(),
+                expected
+            );
+        }
+    }
+}
+
+fn git(checkout: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .current_dir(checkout)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", checkout.join("no-config"))
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn serve_checkout(command: &mut Command, checkout: &Path) -> Vec<String> {
+    use std::io::{BufRead, BufReader, Write};
+
+    let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -77,24 +142,19 @@ fn run_fixture(root: &Path, checkout: &Path, exe: &std::ffi::OsStr) {
     for message in requests.lines() {
         let mut call: Value = serde_json::from_str(&message.unwrap()).unwrap();
         let name = call["name"].as_str().unwrap().to_owned();
-        let response = crate::codex_gui::agent_project_file(
-            checkout.to_str().unwrap(),
-            &name,
-            call["arguments"].take(),
-        )
-        .unwrap();
+        let args = call["arguments"].take();
+        let response = if name == "project_execute" {
+            assert_eq!(args, json!({"command":"git diff"}));
+            let diff = git(checkout, &["diff", "--no-ext-diff", "--", "src/note.md"]);
+            assert!(diff.contains("-old note") && diff.contains("+new note"));
+            json!({"data":{"exitCode":0,"stdout":diff}})
+        } else {
+            crate::codex_gui::agent_project_file(checkout.to_str().unwrap(), &name, args).unwrap()
+        };
         writeln!(input, "{response}").unwrap();
         input.flush().unwrap();
         routed.push(name);
     }
     assert!(child.wait().unwrap().success());
-    assert_eq!(
-        routed,
-        [
-            "project_list",
-            "project_read",
-            "project_edit",
-            "project_read"
-        ]
-    );
+    routed
 }

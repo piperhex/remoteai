@@ -20,10 +20,11 @@ const message = { access: 'workspace-write' as const, text: 'review', attachment
 const reference = { ...file, path: cwd + '/README.md' };
 let controller: ChatController;
 
-async function setup(capability = true) {
+async function setup(capability = true, gemini = false) {
   localStorage.clear();
   const request = vi.fn(async (method, body) => {
-    if (method === 'connect') return { ...basicChatHandshake, agentProjectsV1: true, codexProjectsV1: capability };
+    if (method === 'connect') return { ...basicChatHandshake, agentProjectsV1: true,
+      codexProjectsV1: capability, ...(gemini && { geminiProjectsV1: true }) };
     if (body.operation === 'models') return { data: testModels };
     if (body.operation === 'queueRead') return { revision: 0, threads: {} };
     if (body.operation === 'syncHistory') return pagedHistoryDelta(windows, body.known, body.window);
@@ -79,7 +80,25 @@ it('never accepts foreign device references, uploads, agent skills or directory 
   expect(() => projectMessage({ ...message, skills: [{ name: 'skill', path: 'D:/SKILL.md' }] }, cwd)).toThrow();
 });
 
-it('lets the user choose Codex or Claude before sending and locks the engine afterwards', async () => {
+it('blocks project drafts on an older agent even when Claude and Codex are supported', async () => {
+  await setup();
+  const fixture = createCliGuiFixture();
+  const cli = new CliController({ ...fixture.transport,
+    supportsGeminiProjects: controller.cliGui.supportsGeminiProjects });
+  await cli.refresh();
+  cli.newConversation(cwd);
+  cli.chooseEngine('gemini');
+  expect(cli.getSnapshot()).toMatchObject({ engine: 'codex', error: 'client.cliGui.projectUnsupported' });
+  cli.newConversation(checkout);
+  cli.chooseEngine('gemini');
+  cli.followCodex(undefined, cwd, false);
+  expect(await cli.submit(message, { create: vi.fn(), send: vi.fn() })).toBe(false);
+  expect(fixture.calls.some(request => request.action === 'create' || request.action === 'send')).toBe(false);
+});
+
+it('offers all three engines before sending and locks the engine afterwards', async () => {
+  await setup(true, true);
+  expect(controller.cliGui.supportsGeminiProjects?.()).toBe(true);
   const fixture = createCliGuiFixture();
   const cli = new CliController(fixture.transport);
   await cli.refresh();
@@ -90,8 +109,10 @@ it('lets the user choose Codex or Claude before sending and locks the engine aft
   cli.chooseEngine('codex');
   expect(cli.getSnapshot().engine).toBe('codex');
   cli.chooseEngine('gemini');
-  expect(cli.getSnapshot().engine).toBe('codex');
+  expect(cli.getSnapshot().engine).toBe('gemini');
   cli.followCodex(windows.id, cwd, false);
+  cli.chooseEngine('gemini');
+  expect(cli.getSnapshot().engine).toBe('codex');
   cli.chooseEngine('claude');
   expect(cli.getSnapshot().engine).toBe('codex');
   expect(fixture.calls.some(request => request.action === 'create')).toBe(false);

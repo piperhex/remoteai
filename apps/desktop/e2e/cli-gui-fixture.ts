@@ -164,10 +164,24 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
       const prompt = session.cwd.startsWith('remoteai-project://')
         ? { title: 'mcp__remoteai_project__project_edit', description: 'README.md\n- npm start\n+ npm run dev' }
         : { title: '更新项目说明', description: 'README.md · 补充本地开发步骤' };
-      session.permissions = [{ id: 'permission-1', ...prompt,
-        actions: [{ id: 'once:exact', label: '', behavior: 'allow' }, { id: 'deny:exact', label: '', behavior: 'deny' }] }];
+      const geminiProject = input.engine === 'gemini' && session.cwd.startsWith('remoteai-project://');
+      session.permissions = [{ id: 'permission-1', ...prompt, actions: [
+        { id: geminiProject ? 'proceed_once' : 'once:exact', label: '', behavior: 'allow' },
+        { id: geminiProject ? 'cancel' : 'deny:exact', label: '', behavior: 'deny' },
+      ] }];
     }
-    if (input.action === 'approve') session.permissions = [];
+    if (input.action === 'approve') {
+      const permission = session.permissions.find(item => item.id === input.permissionId);
+      const chosen = permission?.actions.find(action => action.id === input.actionId);
+      if (session.cwd.startsWith('remoteai-project://') && chosen?.behavior === 'allow') {
+        const list = entries.get(session.id)!;
+        const first = (list.at(-1)?.last ?? 0) + 1;
+        list.push({ id: String(first), first, last: first, role: 'tool', status: 'completed', text: '',
+          changes: [{ path: 'README.md', kind: { type: 'update' }, diff: '@@ @@\n-npm start\n+npm run dev' }] },
+        { id: String(first + 1), first: first + 1, last: first + 1, role: 'assistant', text: '已更新 README.md。' });
+      }
+      session.permissions = [];
+    }
     if (input.action === 'archive') session.archived = true;
     notify(); return {};
   };

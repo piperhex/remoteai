@@ -9,17 +9,18 @@ fn foreign_project_directory_is_opaque_and_launch_is_native_only() {
         uuid::Uuid::new_v4(),
         r"/F:\projects\demo"
     );
-    for action in ["catalog", "create"] {
-        let mut value = json!({"action": action, "engine":"claude", "model":"test", "cwd":key,
+    for (action, engine) in [
+        ("catalog", "claude"),
+        ("create", "claude"),
+        ("catalog", "gemini"),
+        ("create", "gemini"),
+    ] {
+        let mut value = json!({"action": action, "engine":engine, "model":"test", "cwd":key,
             "projectLaunch":{"command":"anything", "argument":"ignored"}});
         let valid: Request = serde_json::from_value(value.clone()).unwrap();
         let payload = serde_json::to_value(valid.validate().unwrap()).unwrap();
         assert_eq!(payload["cwd"], key);
         assert!(payload.get("projectLaunch").is_none());
-        value["engine"] = json!("gemini");
-        let wrong_engine: Request = serde_json::from_value(value.clone()).unwrap();
-        assert!(wrong_engine.validate().is_err());
-        value["engine"] = json!("claude");
         value["phone"] = json!({"deviceId":"phone-1","name":"Pixel"});
         let phone: Request = serde_json::from_value(value.clone()).unwrap();
         assert!(phone.validate().is_err());

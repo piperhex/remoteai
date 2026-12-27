@@ -31,10 +31,16 @@ it('separates identical project paths and never resolves project paths on the ag
   expect(() => projectKey('not-a-pc', '/work')).toThrow();
 });
 
-it('uses a private helper only for a bound Claude session, retaining permission checks', () => {
+it('uses a private helper only for bound sessions, retaining permission checks', () => {
   expect(projectConfiguration({ ...create, cwd: resolve('project') })).toEqual({});
   expect(() => projectConfiguration(create)).toThrow();
-  expect(() => projectConfiguration({ ...create, projectLaunch, engine: 'gemini' })).toThrow();
+  const gemini = projectConfiguration({ ...create, projectLaunch, engine: 'gemini' });
+  expect(gemini.options).toEqual({ supportsMcpServers: true,
+    clientCapabilities: { terminal: false, fs: { readTextFile: false, writeTextFile: false } } });
+  expect(gemini.mcpServers).toEqual(projectConfiguration({ ...create, projectLaunch }).mcpServers);
+  expect(() => projectConfiguration({ ...create, engine: 'gemini' })).toThrow();
+  expect(() => projectConfiguration({ ...create, engine: 'gemini', projectLaunch,
+    phone: { deviceId: 'one', name: 'Phone' } })).toThrow();
   expect(() => projectConfiguration({ ...create, projectLaunch, phone: { deviceId: 'one', name: 'Phone' } })).toThrow();
   expect(() => projectConfiguration({ ...create, projectLaunch: { ...projectLaunch, argument: '--other' } })).toThrow();
   const project = projectConfiguration({ ...create, projectLaunch });
@@ -80,16 +86,16 @@ it('only renders confirmed project changes and never turns a rejected tool into 
     .changes).toBeUndefined();
 });
 
-it('restores the project engine and keeps a read-only plan when choosing another computer', async () => {
+it.each(['claude', 'gemini'] as const)('keeps a read-only %s plan when choosing another computer', async engine => {
   const fixture = createCliGuiFixture();
   const controller = new CliController(fixture.transport);
   await controller.refresh();
-  controller.chooseEngine('claude');
+  controller.chooseEngine(engine);
   controller.newConversation(cwd);
   await controller.loadCatalog();
-  expect(controller.getSnapshot()).toMatchObject({ engine: 'claude', cwd });
+  expect(controller.getSnapshot()).toMatchObject({ engine, cwd });
   const second = projectKey(other, projectLocation(cwd)!.cwd);
-  controller.patch({ mode: 'bypassPermissions' });
+  controller.patch({ mode: engine === 'gemini' ? 'yolo' : 'bypassPermissions' });
   controller.followCodex(undefined, second, false);
   await controller.loadCatalog();
   expect(controller.getSnapshot().mode).toBe('default');
@@ -100,26 +106,30 @@ it('restores the project engine and keeps a read-only plan when choosing another
   const draft = { text: 'Inspect only', access: 'read-only' as const };
   expect(await controller.submit(draft, { create: vi.fn(), send: vi.fn() })).toBe(true);
   expect(fixture.calls.find(entry => entry.action === 'create'))
-    .toMatchObject({ engine: 'claude', cwd, mode: 'plan' });
+    .toMatchObject({ engine, cwd, mode: 'plan' });
 });
 
-it('keeps model, session, project and attachments on their respective machines', async () => {
+it.each(['claude', 'gemini'] as const)('keeps %s, project and attachments on their respective PCs', async engine => {
   const fixture = createCliGuiFixture();
   const controller = new CliController(fixture.transport);
   await controller.refresh();
-  controller.chooseEngine('claude');
+  controller.chooseEngine(engine);
   controller.followCodex(undefined, cwd, false);
   await vi.waitFor(() => expect(controller.getSnapshot().catalog?.status).toBe('ready'));
   const host = { create: vi.fn(), send: vi.fn() };
   const draft = { text: 'Review', access: 'workspace-write' as const, attachments: [file] };
+  expect(await controller.submit({ ...draft, skills: [{ name: 'agent', path: file.path }] }, host)).toBe(false);
+  expect(fixture.calls.some(entry => entry.action === 'create')).toBe(false);
   expect(await controller.submit(draft, host)).toBe(true);
   expect(fixture.calls.find(entry => entry.action === 'create'))
-    .toMatchObject({ engine: 'claude', cwd, model: 'gpt-6' });
+    .toMatchObject({ engine, cwd, model: 'gpt-6' });
   expect(fixture.calls.find(entry => entry.action === 'send'))
-    .toMatchObject({ engine: 'claude', attachments: [reference] });
+    .toMatchObject({ engine, attachments: [reference] });
   expect(controller.getSnapshot().origin?.cwd).toBe(cwd);
   controller.chooseEngine('codex');
-  expect(controller.getSnapshot().engine).toBe('claude');
+  expect(controller.getSnapshot().engine).toBe(engine);
+  controller.chooseEngine(engine === 'gemini' ? 'claude' : 'gemini');
+  expect(controller.getSnapshot().engine).toBe(engine);
   expect(host.send).not.toHaveBeenCalled();
   expect(host.create).not.toHaveBeenCalled();
 });

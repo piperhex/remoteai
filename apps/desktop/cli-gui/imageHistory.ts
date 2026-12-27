@@ -2,6 +2,7 @@ import type { PaseoAgentHandle } from '@getpaseo/client';
 import type { CliEntry } from '../../../shared/cli-gui/types';
 import type { CliImages } from './images';
 import { timelineEntry } from './mapping';
+import type { GeminiProject } from './geminiProject';
 
 type TimelinePage = Awaited<ReturnType<PaseoAgentHandle['timeline']['refetch']>>;
 const PAGE_SIZE = 100;
@@ -48,11 +49,13 @@ export class CliImageHistory {
     return await this.offset(agent, page) + userCount(page) + 1;
   }
 
-  async entries(agent: PaseoAgentHandle, page: TimelinePage, linked = false): Promise<CliEntry[]> {
+  async entries(agent: PaseoAgentHandle, page: TimelinePage, linked = false,
+    project?: GeminiProject): Promise<CliEntry[]> {
+    const items = project && await Promise.all(page.entries.map(entry => project.timeline(entry.item)));
     const saved = await this.images.has(agent.id);
     let ordinal = saved || linked ? await this.offset(agent, page) : 0;
-    return Promise.all(page.entries.map(async entry => {
-      const mapped = timelineEntry(entry.item, entry.seqStart, entry.seqEnd);
+    return Promise.all(page.entries.map(async (entry, index) => {
+      const mapped = timelineEntry(items?.[index] ?? entry.item, entry.seqStart, entry.seqEnd);
       if (entry.item.type === 'user_message') ordinal++;
       if (linked) mapped.ordinal = ordinal;
       if (!saved || entry.item.type !== 'user_message') return mapped;
