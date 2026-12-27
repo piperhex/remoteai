@@ -1,5 +1,6 @@
 mod access;
 pub(crate) mod account_selection;
+pub(crate) mod agent_projects;
 pub(crate) mod attachment_preview;
 #[cfg(test)]
 mod attachment_tests;
@@ -404,8 +405,10 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
     let response_root = projectless_root.clone();
     let upload_policy = Arc::clone(&state.upload_policy);
     let access = state.documents.access(&request).await;
+    let project_app = client.app.clone();
     let ((method, params), grants) = tauri::async_runtime::spawn_blocking(move || {
         let mut request = request;
+        agent_projects::prepare_start(&project_app, &mut request, &projectless_root)?;
         workspaces::prepare_request_with_upload_policy(
             &mut request,
             &projectless_root,

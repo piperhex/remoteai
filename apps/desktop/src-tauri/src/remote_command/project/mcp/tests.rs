@@ -6,6 +6,7 @@ fn grant() -> Grant {
         home: "home".into(),
         generation: "test".into(),
         read_only: false,
+        codex: false,
         target: Target {
             identity: crate::cloud::GuiCloudIdentity {
                 base_url: "https://test.invalid".into(),

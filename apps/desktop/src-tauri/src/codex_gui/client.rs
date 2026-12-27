@@ -1,3 +1,4 @@
+mod agent_projects;
 mod capacity_retry;
 mod completion_notifications;
 mod computers;
@@ -79,6 +80,7 @@ pub(super) struct Client {
     connection_retries: connection_retry::Retries,
     idle_threads: idle_threads::IdleThreads,
     plugin_revision: Mutex<Option<String>>,
+    project_loads: tokio::sync::RwLock<()>,
     next_id: AtomicU64,
     pub(super) alive: AtomicBool,
     events_enabled: AtomicBool,
@@ -108,7 +110,20 @@ impl Client {
         let _subscription = self.idle_threads.request_guard(method, &params).await;
         let changed_thread = matches!(method, "thread/rollback" | "thread/revert")
             .then(|| params["threadId"].clone());
+        let project_thread = match method {
+            "thread/turns/list" | "thread/read" | "thread/resume" => {
+                params["threadId"].as_str().map(str::to_owned)
+            }
+            _ => None,
+        };
         let mut result = self.request_internal(method, params).await?;
+        if project_thread.is_some() || matches!(method, "thread/fork" | "thread/rollback") {
+            super::agent_projects::display_changes(
+                &self.projectless_root,
+                project_thread.as_deref(),
+                &mut result,
+            );
+        }
         self.restore_context_usage(method, &mut result).await;
         super::conversation_context::display(&mut result);
         if let Some(thread_id) = changed_thread {
@@ -149,7 +164,11 @@ impl Client {
         if matches!(method, "turn/start" | "turn/steer") {
             self.prepare_conversation_context(&mut params).await?;
         }
-        if method == "turn/start" {
+        if method == "turn/start"
+            && !params["threadId"]
+                .as_str()
+                .is_some_and(|id| super::agent_projects::bound(&self.projectless_root, id))
+        {
             self.refresh_plugins().await?;
         }
         if matches!(method, "thread/start" | "thread/fork") {
@@ -162,8 +181,7 @@ impl Client {
     }
 
     async fn request_raw(&self, method: &str, params: Value) -> Result<Value> {
-        let workspace = self.request_workspace(method, &params).await?;
-        self.exchange(method, params, workspace).await
+        self.project_request(method, params).await
     }
 
     async fn exchange(
@@ -185,7 +203,11 @@ impl Client {
             workspace,
         )
         .await?;
-        if method == "turn/start" {
+        if method == "turn/start"
+            && !params["threadId"]
+                .as_str()
+                .is_some_and(|thread| super::agent_projects::bound(&self.projectless_root, thread))
+        {
             self.begin_review(id, &params).await;
         }
         let (sender, receiver) = oneshot::channel();
@@ -267,12 +289,24 @@ impl Client {
                 method,
                 &mut event.params,
             );
-            let submit_review = self.prepare_review(&event).await;
+            let project_event = matches!(
+                method,
+                "item/completed" | "turn/started" | "turn/completed" | "turn/diff/updated"
+            ) && event.params["threadId"]
+                .as_str()
+                .is_some_and(|id| super::agent_projects::bound(&self.projectless_root, id));
+            let submit_review = if project_event {
+                super::agent_projects::changes::show(&mut event.params);
+                None
+            } else {
+                self.prepare_review(&event).await
+            };
             workspaces::hide_project_paths(&mut event.params, &self.projectless_root);
             if matches!(method, "turn/started" | "turn/completed") {
                 self.track_live_turn(&event).await;
             }
             if method == "turn/completed" {
+                super::agent_projects::completed(&self.notification_session, &event.params);
                 self.notify_completion(&event).await;
                 if let Some(id) = event.params["turn"]["id"].as_str() {
                     self.approvals
@@ -432,6 +466,7 @@ impl Client {
         if !self.alive.swap(false, Ordering::AcqRel) {
             return;
         }
+        super::agent_projects::disconnected(&self.notification_session);
         self.connection_retries.clear().await;
         #[cfg(windows)]
         self.plugin_host.stop();

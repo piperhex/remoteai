@@ -6,6 +6,7 @@ import type { GuiController } from "./controller";
 import type { GuiEvent } from "../../../../../shared/conversation/types";
 import { submitQuestionOnEnter } from "./questionKeyboard";
 import { mcpConfirmation } from "./mcpConfirmation";
+import { projectConfirmation, ProjectPermission } from "../../../../../shared/cli-gui/ProjectPermission";
 import styles from "../../../../../shared/conversation/styles.module.less";
 
 type ApprovalController = Pick<GuiController, "respond">;
@@ -25,6 +26,7 @@ function Approval({ event, controller }: { event: GuiEvent; controller: Approval
   const isQuestion = method === "item/tool/requestUserInput";
   const isPermissions = method === "item/permissions/requestApproval";
   const confirmation = mcpConfirmation(params);
+  const project = projectConfirmation(event);
   const decisions = params.availableDecisions;
   const allowAccept = !decisions || decisions.includes("accept");
   const allowDecline = !decisions || decisions.includes("decline");
@@ -42,7 +44,8 @@ function Approval({ event, controller }: { event: GuiEvent; controller: Approval
     onKeyDown={isQuestion ? (event) => submitQuestionOnEnter(event, () => respond("accept")) : undefined}>
     <strong><ShieldQuestion size={17} />{isQuestion ? uiText("client.chat.moreInformationNeeded") : uiText("client.chat.yourApprovalIsNeeded")}</strong>
     {params.reason && <p>{params.reason}</p>}
-    {method === "mcpServer/elicitation/request" && <div style={{ maxWidth: 400, overflowWrap: "anywhere" }}>
+    {project && <ProjectPermission {...project} />}
+    {!project && method === "mcpServer/elicitation/request" && <div style={{ maxWidth: 400, overflowWrap: "anywhere" }}>
       <p>{confirmation.message}</p>
       {confirmation.details.map(({ label, value }) => <p key={label}>{label}：{value}</p>)}
     </div>}

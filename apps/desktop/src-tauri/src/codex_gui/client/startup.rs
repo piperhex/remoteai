@@ -138,6 +138,7 @@ impl Client {
             connection_retries: Default::default(),
             idle_threads: idle_threads::IdleThreads::default(),
             plugin_revision: Mutex::new(None),
+            project_loads: Default::default(),
             next_id: AtomicU64::new(1),
             alive: AtomicBool::new(true),
             events_enabled: AtomicBool::new(false),

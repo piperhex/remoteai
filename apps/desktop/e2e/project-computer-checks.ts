@@ -19,8 +19,12 @@ async function computer(page: Page, socket: string, agent: boolean, many: boolea
   return pc;
 }
 
-export async function checkProjectComputer(page: Page, endpoint: string, local: boolean, dark: boolean, font: number) {
-  const prefix = `${local ? 'local' : 'remote'}-${dark ? 'dark' : 'light'}-${font}`;
+type Scenario = { local: boolean; dark: boolean; font: number; engine: 'Codex' | 'Claude' };
+
+export async function checkProjectComputer(page: Page, endpoint: string, { local, dark, font, engine }: Scenario) {
+  const codex = engine === 'Codex';
+  const mode = local ? 'local' : 'remote';
+  const prefix = `${codex ? 'codex-' : ''}${mode}-${dark ? 'dark' : 'light'}-${font}`;
   const capture = (name: string) => page.screenshot({
     path: `../../.codex-tmp/project-computer/screenshots/${prefix}-${name}.png`,
     animations: 'disabled', caret: 'initial',
@@ -44,9 +48,11 @@ export async function checkProjectComputer(page: Page, endpoint: string, local: 
   await page.getByRole('menuitemradio', { name: /Office PC/ }).click();
   const selector = page.locator('.cli-gui-engine:visible');
   await expect(selector).toContainText('Codex GUI', { timeout: 30_000 });
-  await selector.click();
-  await page.getByRole('menuitem', { name: 'Claude GUI' }).click();
-  await expect(selector).toContainText('Claude GUI');
+  if (!codex) {
+    await selector.click();
+    await page.getByRole('menuitem', { name: 'Claude GUI' }).click();
+    await expect(selector).toContainText('Claude GUI');
+  }
   const more = page.getByRole('button', { name: '更多项目选项' });
   const trigger = page.getByRole('button', { name: '项目电脑', exact: true });
   const open = async () => {
@@ -106,9 +112,21 @@ export async function checkProjectComputer(page: Page, endpoint: string, local: 
   await expect(mentions).toBeHidden();
   await input.fill('检查 storefront 的 README，并在这台 Windows 电脑上验证修改。');
   await page.getByRole('button', { name: '发送消息', exact: true }).click();
-  await expect.poll(() => agent.evaluate(() => window.projectFixture.calls.find(entry => entry.action === 'create')))
-    .toMatchObject({ engine: 'claude', cwd: 'remoteai-project://' + viewer + '/F:/projects/storefront' });
-  await expect(page.getByText(/已经检查现有代码/).first()).toBeVisible();
+  const key = 'remoteai-project://' + viewer + '/F:/projects/storefront';
+  if (codex) {
+    await expect.poll(() => agent.evaluate(() =>
+      window.projectFixture.operations.find(op => op.operation === 'start'))).toMatchObject({ cwd: key });
+    await expect.poll(() => agent.evaluate(() =>
+      window.projectFixture.operations.find(op => op.operation === 'send')))
+      .toMatchObject({ attachments: [{ name: 'README.md', path: key + '/README.md' }] });
+    expect(await agent.evaluate(() =>
+      window.projectFixture.calls.some(entry => entry.action === 'create'))).toBe(false);
+  } else {
+    await expect.poll(() => agent.evaluate(() =>
+      window.projectFixture.calls.find(entry => entry.action === 'create')))
+      .toMatchObject({ engine: 'claude', cwd: key });
+    await expect(page.getByText(/已经检查现有代码/).first()).toBeVisible();
+  }
   if (await more.isVisible() && !await bound.isVisible()) await more.click();
   await expect(bound).toBeDisabled();
   const prompt = page.getByText('文件修改', { exact: true }).first();
@@ -118,9 +136,25 @@ export async function checkProjectComputer(page: Page, endpoint: string, local: 
   await capture('chat');
   await page.getByRole('button', { name: '允许这一次', exact: true }).click();
   await expect(prompt).toBeHidden();
-  expect(await agent.evaluate(() => window.projectFixture.calls.find(entry => entry.action === 'send')))
-    .toMatchObject({ attachments: [{ name: 'README.md',
-      path: 'remoteai-project://' + viewer + '/F:/projects/storefront/README.md' }] });
+  if (codex && font === 14) {
+    await expect(page.getByText(/已编辑 1 个文件/).first()).toBeVisible({ timeout: 12_000 });
+    await page.getByRole('button', { name: '新对话', exact: true }).first().click();
+    await expect(bound).toBeHidden();
+    await page.getByText('检查 storefront 项目', { exact: true }).first().click();
+    await expect(bound).toBeDisabled({ timeout: 12_000 });
+    await expect(page.getByText(/已编辑 1 个文件/).first()).toBeVisible({ timeout: 12_000 });
+    await capture('restored');
+    await page.getByRole('button', { name: '验收结果', exact: true }).first().click();
+    const panel = page.locator('.chat-review-panel');
+    await expect(panel).toContainText('windows-ci', { timeout: 15_000 });
+    await expect(panel.getByRole('button', { name: '预览恢复' })).toHaveCount(0);
+    await capture('checks');
+    await page.getByRole('button', { name: '关闭详情抽屉', exact: true }).click();
+  }
+  if (!codex) {
+    expect(await agent.evaluate(() => window.projectFixture.calls.find(entry => entry.action === 'send')))
+      .toMatchObject({ attachments: [{ name: 'README.md', path: key + '/README.md' }] });
+  }
   if (font === 14) {
     await page.getByRole('button', { name: '文件浏览', exact: true }).first().click();
     await page.getByRole('treeitem', { name: 'notes.txt', exact: true }).click();

@@ -12,24 +12,30 @@ approvals, questions and installation actions. The selector displays the install
 computer. Codex's service status stays beside its selector. If a provider does not report usage, its metrics
 are shown as unavailable. Archived conversations are read-only.
 
-## Use Claude with a project on another computer
+## Use Codex or Claude with a project on another computer
 
 On desktop, select another computer as the local Agent or connect directly to that computer. On desktop
-Web, connect to the computer running Claude. Start a new **Claude GUI** conversation, open **Project
+Web, connect to the computer running the agent. Start a new **Codex GUI** or **Claude GUI** conversation, open **Project
 computer** above the composer, then choose an online desktop and a folder. Both computers need a current
 Remote AI client, the same account and Remote Command enabled. For browser verification, connect the
 Chrome browser assistant on the project computer and keep the desired profile available.
 
-The agent computer owns the Claude installation, credentials, model, permissions and conversation history.
+The agent computer owns the CLI installation, credentials, model, permissions and conversation history.
 The project computer owns the checkout, terminal, Git operations and Chrome session. File and folder mentions
 use `%` and resolve inside that checkout. Direct uploads of ordinary files and skill references are unavailable
 for these sessions. Images still follow the usual attachment policy. Changing the project computer or engine
 after sending requires a new conversation. The original single-computer workflow is unchanged.
 
-- The new GUI and both hosts negotiate `agentProjectsV1`. A legacy host cannot receive a project operation.
+- Both hosts negotiate `agentProjectsV1`. The agent also advertises `codexProjectsV1` for Codex GUI.
+  A host supporting only Claude projects will not be offered for a cross-computer Codex session.
   Project identity includes the computer ID, so two machines can have different checkouts at the same path.
-- A private Claude tool server handles project work. The agent's local shell and local file tools are disabled.
-  Plan mode permits directory listing and reading only. Other modes retain Claude's permission prompts.
+- A private tool server handles project work. The agent's local shell and local file tools are disabled.
+  Codex read-only mode and Claude plan mode allow directory listing and reading only. Other modes retain
+  the selected CLI's reviewer. In full access mode Codex can still ask for confirmation of project tools.
+  Codex stores the binding with the thread and checks access on each turn, including after a restart.
+  Codex reloads tools across all open sessions at once. While a project on another computer is loaded,
+  a change to agent plugins takes effect in existing sessions after idle cleanup releases that project.
+  New chats still read the current settings.
   Text tools support UTF-8 files up to 256 KiB and check the last-read revision before overwriting a file.
   Commands start in the project directory with the operating system permissions of the project computer's user.
 - Chrome keeps existing site permissions and pause settings. File contents, command output and page captures
@@ -206,6 +212,11 @@ the pinned runtime in a new temporary directory, then repeats the scenario using
 No previous smoke run or readiness marker is required. Each pass has a deadline. The test cleans its own
 processes and temporary directory without touching other smoke caches. Process failure and timeout coverage
 runs with `node --test apps/desktop/scripts/cli-gui-acp-process.test.mjs`.
+
+To test Codex with a disposable checkout, set `CODEX_GUI_TEST_CLI` to the GUI CLI executable and run
+`cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests real_codex_uses_the_project_server -- --ignored --nocapture`.
+This exercises the installed app-server, the project helper, the native editor, interactive approvals
+and a cold restart using a loopback model. It requires Node.js and the debug desktop executable.
 
 After the accounts test has installed its runtime, build the debug desktop executable and run
 `node apps/desktop/scripts/test-cli-gui-project.mjs`. It connects the real Claude CLI and the desktop

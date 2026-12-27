@@ -186,7 +186,9 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
   if (input.operation === 'start') {
     // Android's managed file preview requires a real conversation UUID.
     const id = window.discoveryAgent ? crypto.randomUUID() : uniqueId('chat');
-    const thread: Thread = { id, name: '手机新聊天', preview: '', cwd: String(input.cwd ?? ''),
+    const project = String(input.cwd ?? '').startsWith('remoteai-project://');
+    const thread: Thread = { id, name: project ? '检查 storefront 项目' : '手机新聊天',
+      preview: '', cwd: String(input.cwd ?? ''),
       updatedAt: Math.floor(Date.now() / 1000), turns: [] };
     const phone = androidDeviceFixtures.find(item => item.deviceId ===
       (input.phone as { deviceId?: string })?.deviceId);
@@ -278,7 +280,8 @@ function startTurn(thread: Thread, text: string, link: DemoLink) {
   thread.status = { type: 'active' };
   thread.preview = text;
   notify(link, { method: 'turn/started', params: { threadId: thread.id, turn } });
-  if (text.includes('approval') || text.includes('question')) requestApproval({ thread, turn, link }, text);
+  if (thread.cwd.startsWith('remoteai-project://')) projectApproval({ thread, turn, link });
+  else if (text.includes('approval') || text.includes('question')) requestApproval({ thread, turn, link }, text);
   else if (text.includes('image preview')) previewTurn({ thread, turn, link }, text);
   else void stream({ thread, turn, link }, text.includes('slow'));
   return turn;
@@ -383,6 +386,19 @@ async function stream(context: Context, slow: boolean) {
   finish(context);
 }
 
+function projectApproval(context: Context) {
+  const { thread, turn, link } = context;
+  const id = uniqueId('project-approval');
+  const event: GuiEvent = { id, method: 'mcpServer/elicitation/request', params: {
+    threadId: thread.id, turnId: turn.id, serverName: 'remoteai_project',
+    _meta: { tool_name: 'project_edit', tool_params: {
+      path: 'README.md', revision: 'prior', oldText: 'npm start', text: 'npm run dev',
+    } },
+  } };
+  approvals.set(id, { ...context, event });
+  notify(link, event);
+}
+
 function requestApproval(context: Context, text: string) {
   const id = uniqueId('approval');
   const question = text.includes('question');
@@ -401,6 +417,14 @@ function respond(input: Record<string, unknown>) {
   if (!pending) throw new Error('Unknown demo approval');
   approvals.delete(String(input.id));
   notify(pending.link, { method: 'serverRequest/resolved', params: { requestId: String(input.id) } });
+  if (pending.event.params.serverName === 'remoteai_project' && input.decision === 'accept') {
+    const item: Item = { id: uniqueId('edit'), type: 'fileChange', status: 'completed',
+      changes: [{ path: 'README.md', kind: { type: 'update' }, diff: '@@ @@\n-npm start\n+npm run dev' }] };
+    pending.turn.items.push(item);
+    notify(pending.link, { method: 'item/completed', params: {
+      threadId: pending.thread.id, turnId: pending.turn.id, item,
+    } });
+  }
   finish(pending, input.decision === 'decline' ? 'interrupted' : 'completed');
   return {};
 }

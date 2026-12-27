@@ -159,6 +159,7 @@ pub(crate) fn forward<R: Runtime>(
         || super::source(app)?.0 != home
         || !call.arguments.is_object()
         || (grant.read_only && !matches!(call.name.as_str(), "project_list" | "project_read"))
+        || (grant.codex && !crate::codex_gui::agent_projects::permitted(call.grant, &call.name))
     {
         return Err(RemoteError::Denied);
     }

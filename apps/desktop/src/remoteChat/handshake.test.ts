@@ -22,7 +22,7 @@ it('reuses the desktop session and preserves pending approvals when a phone conn
     htmlFileStreamsV1: true, portStreamsV1: true, portManagerV1: true, androidDisplayV1: true,
     conversationViewsV1: true, taskRecoveryV1: true,
     runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
-    agentProjectsV1: true, approvals });
+    agentProjectsV1: true, codexProjectsV1: true, approvals });
 });
 
 it('keeps the original approvals response for clients without directory or phone capabilities', async () => {

@@ -292,11 +292,12 @@ for (const remote of [false, true]) {
 
 for (const dark of [false, true]) {
   for (const font of [14, 20]) {
-    for (const local of [true, false]) {
-      caretTest(`project computer on ${local ? 'local agent' : 'remote'} ${dark ? 'dark' : 'light'} ${font}px`,
+    for (const local of [true, false]) for (const engine of ['Codex', 'Claude'] as const) {
+      const mode = local ? 'local agent' : 'remote';
+      caretTest(`${engine} project computer on ${mode} ${dark ? 'dark' : 'light'} ${font}px`,
         async ({ page }) => {
           caretTest.setTimeout(120_000);
-          await checkProjectComputer(page, endpoint, local, dark, font);
+          await checkProjectComputer(page, endpoint, { local, dark, font, engine });
         });
     }
     caretTest(`local agent menu with ${dark ? 'dark' : 'light'} theme at ${font}px`, async ({ page }) => {

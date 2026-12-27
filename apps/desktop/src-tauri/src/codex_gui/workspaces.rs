@@ -23,7 +23,9 @@ pub(super) fn prepare_root(app: &AppHandle) -> Result<PathBuf> {
         .map_err(|_| GuiError::Workspace)?
         .join(PROJECTLESS_DIRECTORY);
     fs::create_dir_all(&root).map_err(|_| GuiError::Workspace)?;
-    root.canonicalize().map_err(|_| GuiError::Workspace)
+    let root = root.canonicalize().map_err(|_| GuiError::Workspace)?;
+    super::agent_projects::load(&root)?;
+    Ok(root)
 }
 
 pub(super) fn prepare_request(request: &mut GuiRequest, root: &Path) -> Result<()> {
@@ -35,6 +37,7 @@ pub(super) fn prepare_request_with_upload_policy(
     root: &Path,
     limits: super::upload_policy::UploadLimits,
 ) -> Result<()> {
+    super::agent_projects::prepare_existing(request, root)?;
     match request {
         GuiRequest::Skills { cwd } if cwd.as_ref().is_none_or(|value| value.trim().is_empty()) => {
             *cwd = Some(execution_path(root));
@@ -91,6 +94,9 @@ fn resolve_directory(cwd: Option<&str>, root: &Path, thread_id: Option<&str>) ->
 /// Lists, live events and the SQLite index must expose the same project as the folder picker.
 pub(super) fn project_path_override(cwd: &str, root: &str) -> Option<String> {
     let compared = comparable_path(cwd);
+    if let Some(key) = super::agent_projects::display(&compared, root) {
+        return Some(key);
+    }
     if compared == root
         || compared
             .strip_prefix(root)

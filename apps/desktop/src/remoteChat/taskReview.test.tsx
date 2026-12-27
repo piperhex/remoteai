@@ -10,13 +10,17 @@ import { changedFiles } from '../../../../shared/chat/diff';
 vi.mock('../../../../shared/remote-chat/TaskReviewContext', () => ({ useTaskReviewContext: vi.fn() }));
 const snapshot: ReviewSnapshot = { revision: { id: 'v1', head: 'head', branch: 'feature', dirty: true },
   checks: [], commands: [{ kind: 'test', command: 'npm run test' }] };
-const context = { threadId: 'thread', cwd: '/repo', active: true, ready: true, send: vi.fn(async () => true),
+const context = { threadId: 'thread', cwd: '/repo', projectComputer: false,
+  active: true, ready: true, send: vi.fn(async () => true),
   client: { snapshot: vi.fn(async () => snapshot), run: vi.fn(), pullRequest: vi.fn(),
     createPullRequest: vi.fn(), restore: vi.fn() } };
 const turn = { id: 'turn', status: 'completed', items: [] };
 let root: Root;
 let model: ReturnType<typeof useTaskReview>;
-function Fixture() { model = useTaskReview(turn); return null; }
+function Fixture({ reviewCwd }: { reviewCwd?: string }) {
+  model = useTaskReview({ ...turn, reviewCwd });
+  return null;
+}
 
 beforeEach(async () => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -29,6 +33,15 @@ afterEach(async () => {
   await act(async () => root.unmount());
   expect(vi.getTimerCount()).toBe(0);
   vi.clearAllMocks(); vi.useRealTimers(); vi.unstubAllGlobals();
+});
+
+it('always checks the selected project and refuses restoration from a journal on the agent', async () => {
+  const cwd = 'F:/projects/site';
+  vi.mocked(useTaskReviewContext).mockReturnValue({ ...context, projectComputer: true, cwd });
+  await act(async () => root.render(<Fixture reviewCwd="/agent/scratch" />));
+  expect(context.client.snapshot).toHaveBeenLastCalledWith(cwd);
+  await act(async () => model.previewRestore());
+  expect(context.client.restore).not.toHaveBeenCalled();
 });
 
 it('does not overlap polling and ignores a late snapshot after disconnect', async () => {

@@ -507,7 +507,7 @@ export class ChatOperations {
     if (body.operation === 'send' || body.operation === 'steer') {
       // Derive the upload provenance from this session, never from the remote request body.
       body.transferMode = mode === 'direct' ? 'direct' : 'relay';
-      if (body.attachments !== undefined) body.attachments = remoteAttachments(body.attachments, mode);
+      if (body.attachments !== undefined) body.attachments = remoteAttachments(body.attachments, mode, true);
     }
     if (body.operation === 'textPreview') body.maxBytes = textPreviewByteLimit(mode);
     if (body.operation === 'previewOpen') {
@@ -558,7 +558,7 @@ export class ChatOperations {
         portStreamsV1: true, portManagerV1: true, androidDisplayV1: true,
         conversationViewsV1: true, taskRecoveryV1: true,
         runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
-        agentProjectsV1: true };
+        agentProjectsV1: true, codexProjectsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 

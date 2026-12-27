@@ -40,6 +40,11 @@ export function project(input: Record<string, unknown>) {
     }
     case 'guiGitWorkspace': return { ...cliGitStatus(checkout), branch: 'windows-main' };
     case 'guiGitChanges': return { cwd: checkout, files: [], branch: 'windows-main' };
+    case 'guiTaskReview': {
+      if (input.cwd !== checkout || input.action !== 'snapshot') throw new Error('Unexpected review target');
+      return { revision: { id: 'windows-ci', head: null, branch: 'windows-main', dirty: true },
+        commands: [{ kind: 'test', command: 'npm test' }], checks: [] };
+    }
     case 'guiTerminalList': return [];
     case 'guiTerminalOpen': return { id: 'win-shell', cwd: checkout, shell: 'PowerShell', exited: false };
     case 'guiTerminalRead': return { found: true, cursor: 1, truncated: false, events: input.cursor ? []
@@ -54,7 +59,9 @@ export function project(input: Record<string, unknown>) {
 export function installWebProjectFixture() {
   const cli = createCliGuiFixture();
   window.demoHostRequest = async (request, _owner, dispatch) => {
-    if (request.method === 'connect') return { ...object(dispatch(request)), agentProjectsV1: true };
+    if (request.method === 'connect') {
+      return { ...object(dispatch(request)), agentProjectsV1: true, codexProjectsV1: true };
+    }
     const input = object(request.body);
     const commands = ['agentProjectForward', 'cliGui', 'remoteComputers'];
     if (!commands.includes(String(input.operation))) return dispatch(request);

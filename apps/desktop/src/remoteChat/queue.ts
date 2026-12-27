@@ -39,7 +39,7 @@ function identifier(value: unknown): string {
 function messageInput(body: Record<string, unknown>, mode: ConnectionMode) {
   const { text, images = [] } = body;
   const skills = skillInput(body.skills);
-  const attachments = remoteAttachments(body.attachments, mode);
+  const attachments = remoteAttachments(body.attachments, mode, true);
   if (typeof text !== 'string' || (mode !== 'direct' && text.length > MAX_TEXT_LENGTH) || !Array.isArray(images)
     || images.length > MAX_IMAGES || images.some((image) => typeof image !== 'string'
       || (mode !== 'direct' && image.length > MAX_IMAGE_LENGTH)
@@ -118,7 +118,7 @@ export class RemoteQueue {
     if (!item || item.busy) throw new Error('这条消息已开始发送或已被移除。');
     // Validate before removing: a desktop-only or oversized image must not lose the queued message.
     validateChatImages(item.images, mode);
-    remoteAttachments(item.attachments, mode);
+    remoteAttachments(item.attachments, mode, true);
     const { text, images, skills, attachments } = item;
     chunks({ kind: 'response', id: 'x'.repeat(MAX_REQUEST_ID_LENGTH), data: {
       ...this.read(), draft: { text, images, skills, attachments },

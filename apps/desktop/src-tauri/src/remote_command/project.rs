@@ -31,6 +31,8 @@ struct Grant {
     generation: String,
     #[serde(default)]
     read_only: bool,
+    #[serde(default)]
+    codex: bool,
 }
 
 /// Private worker launch metadata. Never accept a command, server, or credential from a renderer.
@@ -85,6 +87,20 @@ pub(crate) fn launch<R: Runtime>(
     value: &str,
     read_only: bool,
 ) -> Result<Launch> {
+    helper(create(app, value, read_only, false)?)
+}
+
+/// A Codex thread can change access between turns. The desktop checks each call against the active turn.
+pub(crate) fn create_codex<R: Runtime>(app: &AppHandle<R>, value: &str) -> Result<Uuid> {
+    create(app, value, false, true)
+}
+
+fn create<R: Runtime>(
+    app: &AppHandle<R>,
+    value: &str,
+    read_only: bool,
+    codex: bool,
+) -> Result<Uuid> {
     let (device_id, cwd) = split(value)?;
     let (identity, current) = project_identity(app).map_err(|_| RemoteError::Authentication)?;
     if device_id.to_string() == current {
@@ -100,11 +116,34 @@ pub(crate) fn launch<R: Runtime>(
         home,
         generation: generation(&record.token),
         read_only,
+        codex,
     };
     let id = Uuid::new_v4();
     let folder = super::root()?.join("projects");
     fs::create_dir_all(&folder).map_err(|_| RemoteError::Storage)?;
     state::write(&folder.join(format!("{id}.json")), &grant)?;
+    Ok(id)
+}
+
+pub(crate) fn codex_helper<R: Runtime>(app: &AppHandle<R>, id: Uuid, key: &str) -> Result<Launch> {
+    let grant = read(&super::root()?, id)?;
+    let (device, path) = split(key)?;
+    let (identity, current) = project_identity(app).map_err(|_| RemoteError::Authentication)?;
+    let (home, record) = source(app)?;
+    if !grant.codex
+        || grant.home != home
+        || grant.generation != generation(&record.token)
+        || grant.target.device_id != device
+        || grant.target.cwd != path
+        || current == device.to_string()
+        || !matches_identity(&identity, &grant.target.identity)
+    {
+        return Err(RemoteError::Denied);
+    }
+    helper(id)
+}
+
+fn helper(id: Uuid) -> Result<Launch> {
     Ok(Launch {
         command: std::env::current_exe()
             .map_err(|_| RemoteError::Storage)?

@@ -89,6 +89,22 @@ it('resolves file links against the selected checkout even if the agent or anoth
   expect(send).toHaveBeenCalledTimes(2);
 });
 
+it('routes project checks to Windows and never restores against a different thread database', async () => {
+  const vm = createGuiToolsClient(async () => { throw new Error('VM checkout'); });
+  const send = vi.fn(async (_body: object) => null);
+  const clients = new ProjectClients(vm, <T,>(body: object) => send(body) as Promise<T>, () => true);
+  const project = clients.forWorkspace(projectKey(pc, cwd));
+  await project.tools.review.snapshot(project.cwd);
+  await project.tools.review.run(project.cwd, 'test', 'revision');
+  expect(send).toHaveBeenNthCalledWith(1,
+    { ...forward, input: { operation: 'guiTaskReview', action: 'snapshot', cwd } });
+  const action = { ...forward, input: { operation: 'guiTaskReview', action: 'run', cwd,
+    check: 'test', revision: 'revision' } };
+  expect(send).toHaveBeenNthCalledWith(2, action);
+  expect(isAgentCommand('request', action)).toBe(true);
+  expect(() => projectOperation({ ...forward, input: { operation: 'guiTaskRestore' } })).toThrow();
+});
+
 it('uses one authenticated connection per viewer and computer and tears idle connections down', async () => {
   vi.useFakeTimers();
   const { relay, request, stop } = setup();
@@ -122,7 +138,7 @@ it('does not dispatch to old hosts, disconnected sessions, or operators who sign
 it('rejects wrong origins, recursive forwarding and operations outside of project tools', async () => {
   for (const operation of ['agentProjectForward', 'agentProjectUi', 'agentProjectTool', 'guiAccountSelect',
     'guiTerminalSshProfiles', 'send', 'cliGui', 'guiBrowser', 'guiProjectSelect', 'agentCommandStage',
-    'guiGitUnregistered', 'savedTurnReview']) {
+    'guiGitUnregistered', 'guiTaskRestore', 'savedTurnReview']) {
     expect(() => projectOperation({ ...forward, input: { operation } })).toThrow();
   }
   expect(() => projectOperation({ ...forward, deviceId: 'not-a-computer' })).toThrow();

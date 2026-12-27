@@ -77,7 +77,7 @@ function savedReview(target: SavedReviewTarget) {
 
 async function handle(message: RpcRequest, owner: string, dispatch: (original: RpcRequest) => unknown) {
   if (message.method === 'connect') return { ...object(dispatch(message)), agentCommandsV1: true,
-    ...(project && { agentProjectsV1: true, conversationToolsV1: true }) };
+    ...(project && { agentProjectsV1: true, codexProjectsV1: true, conversationToolsV1: true }) };
   const run = (original: RpcRequest) => project
     ? project.serve(original, owner, dispatch) : structuredClone(dispatch(original));
   const input = object(message.body);

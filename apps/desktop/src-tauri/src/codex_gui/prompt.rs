@@ -35,6 +35,11 @@ pub(super) enum AttachmentKind {
     Conversation,
     File,
     Folder,
+    // Only the native binding validator can construct these variants.
+    #[serde(skip)]
+    ProjectFile,
+    #[serde(skip)]
+    ProjectFolder,
     Plugin,
 }
 
@@ -79,6 +84,7 @@ impl AttachmentInput {
             | AttachmentKind::Coze
             | AttachmentKind::Ssh
             | AttachmentKind::Computer => false,
+            AttachmentKind::ProjectFile | AttachmentKind::ProjectFolder => true,
             AttachmentKind::File => path.is_absolute() && path.is_file(),
             AttachmentKind::Folder => path.is_absolute() && path.is_dir(),
             AttachmentKind::Plugin => self.path.strip_prefix("plugin://").is_some_and(|id| {
@@ -109,7 +115,10 @@ impl AttachmentInput {
             return Ok(vec![image_input(self.path, transfer_mode)?]);
         }
         // Filesystem mentions are not included in model text by the engine; send explicit paths instead.
-        let label = if matches!(self.kind, AttachmentKind::Folder) {
+        let label = if matches!(
+            self.kind,
+            AttachmentKind::Folder | AttachmentKind::ProjectFolder
+        ) {
             "文件夹"
         } else {
             "文件"

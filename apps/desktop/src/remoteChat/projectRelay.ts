@@ -10,7 +10,7 @@ const CONNECT_MS = 30_000;
 const IDLE_MS = 90_000;
 const commands = new Set([
   'guiProjects', 'projectDirectories', 'projectFiles', 'projectFileRead', 'projectFileWrite',
-  'projectFileBlame', 'projectEntryAction',
+  'projectFileBlame', 'projectEntryAction', 'guiTaskReview',
   // Only Git operations registered by this host are eligible. Saved conversation reviews stay on the agent.
   ...Array.from(GUI_TOOL_OPERATIONS).filter(operation => operation.startsWith('guiGit')),
   'guiTerminalList', 'guiTerminalOpen', 'guiTerminalRead',

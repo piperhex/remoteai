@@ -84,6 +84,7 @@ it('restores the project engine and keeps a read-only plan when choosing another
   const fixture = createCliGuiFixture();
   const controller = new CliController(fixture.transport);
   await controller.refresh();
+  controller.chooseEngine('claude');
   controller.newConversation(cwd);
   await controller.loadCatalog();
   expect(controller.getSnapshot()).toMatchObject({ engine: 'claude', cwd });
