@@ -4,7 +4,7 @@ import type { DocumentModule } from '../../../shared/conversation/discoveryDocum
 
 export const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 
-export async function operation(host: Page, module: DocumentModule, command: Record<string, unknown>) {
+export async function operation(host: Page, module: DocumentModule | 'lounge', command: Record<string, unknown>) {
   const file = await host.evaluate(kind =>
     window.discoveryAgent?.attachments?.find(item => item.discovery?.module === kind), module);
   expect(file?.discovery?.binding, module).toBeTruthy();

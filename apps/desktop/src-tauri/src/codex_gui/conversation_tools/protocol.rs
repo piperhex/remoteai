@@ -17,6 +17,7 @@ pub(super) fn tools() -> Result<Value> {
         include_str!("browser_tools.json"),
         include_str!("ssh_tools.json"),
         include_str!("discovery_tools.json"),
+        include_str!("lounge_tools.json"),
     ] {
         let mut entries: Value = serde_json::from_str(catalog)?;
         tools["tools"]

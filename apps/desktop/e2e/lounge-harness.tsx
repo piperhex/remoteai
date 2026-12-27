@@ -21,6 +21,7 @@ import { CloudAccountIdentity } from '../src/components/dashboard/CloudAccountId
 import { CloudAccountMenu } from '../src/components/dashboard/CloudAccountMenu';
 import { CloudAccountModal } from '../src/components/modals/CloudAccountModal';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
+import { DiscoveryReferenceProvider } from '../../../shared/chat/DiscoveryReferences';
 
 const parameters = new URLSearchParams(location.search);
 const dark = parameters.has('dark');
@@ -46,6 +47,7 @@ function Fixture() {
   const t: Translate = (key, values) => translate(language, key, values);
   return <ConfigProvider theme={{ algorithm: [themeMode === 'dark' ? theme.darkAlgorithm : theme.defaultAlgorithm,
     theme.compactAlgorithm] }}><ApplicationTypography>
+    <DiscoveryReferenceProvider page={page} owner="alice" openChat={() => {}} report={() => {}}>
     <BrowserNavigationProvider onOpen={() => setPage('browser')}>
     <div className="app-shell sidebar-navigation-shell" style={{ gridTemplateRows: '38px 0 minmax(0, 1fr)' }}>
       <div className="window-titlebar" style={{ padding: 8 }}>Remote AI · {parameters.get('mode') ?? 'local'}
@@ -71,6 +73,7 @@ function Fixture() {
           : <div style={{ padding: 32 }} data-testid="other-page">{parameters.get('mode') ?? 'local'}</div>}</main>
     </div>
     </BrowserNavigationProvider>
+    </DiscoveryReferenceProvider>
     {parameters.has('assistance') && <RemoteAssistance auth={auth} onLogin={() => {}} />}
     {accountOpen && <CloudAccountModal email={auth.userEmail} baseUrl={auth.baseUrl}
       loungeController={lounge.controller} changingPassword={false} onChangePassword={async () => true}

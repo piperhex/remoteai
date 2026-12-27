@@ -1,4 +1,4 @@
-//! Only materialized Discover uploads may register a live document in this host session.
+//! Only validated uploads may register live document or Lounge access in this host session.
 use super::{
     error::{GuiError, Result},
     prompt::{AttachmentInput, AttachmentKind},
@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 mod bridge;
 mod editor;
+pub(super) mod lounge;
 mod tool;
 pub(super) use bridge::Documents;
 pub(crate) use bridge::Reply;
@@ -24,6 +25,7 @@ enum Module {
     Workbooks,
     MindMap,
     Presentations,
+    Lounge,
 }
 
 impl Module {
@@ -44,6 +46,7 @@ impl Module {
                 ".json",
                 "Remote AI mind map (JSON, sheets[].root, topic and children)",
             ),
+            Self::Lounge => (".json", "Online chat message (JSON)"),
         }
     }
 }
@@ -56,6 +59,8 @@ pub(super) struct Reference {
     id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     binding: Option<Uuid>,
+    #[serde(rename = "allowSend", skip_serializing_if = "Option::is_none")]
+    allow_send: Option<bool>,
     #[serde(skip)]
     live: Option<Live>,
 }
@@ -79,6 +84,19 @@ pub(super) struct Grant {
 
 impl Reference {
     fn valid_id(&self) -> bool {
+        if self.module == Module::Lounge {
+            return self.allow_send.is_some()
+                && self.binding.is_some_and(|binding| !binding.is_nil())
+                && self.id.as_deref().is_some_and(|id| {
+                    id.len() == 64
+                        && id
+                            .bytes()
+                            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+                });
+        }
+        if self.allow_send.is_some() {
+            return false;
+        }
         match (&self.id, self.binding) {
             (None, None) => self.module == Module::Workbooks,
             (Some(id), Some(binding)) if !binding.is_nil() => {
@@ -106,6 +124,9 @@ impl Reference {
     }
 
     pub(super) fn context(&self, name: &str, path: &str) -> Result<Value> {
+        if self.module == Module::Lounge {
+            return lounge::context(name, path, self.live.as_ref());
+        }
         let mut data = json!({
             "kind":"discovery", "module":self.module, "name":name, "format":self.module.format().1,
             "snapshotPath":path, "actions":[],
@@ -151,6 +172,7 @@ fn collect(
             let binding = selected.binding?;
             let id = selected.id.clone()?;
             let reference = Uuid::new_v4();
+            let writable = writable && selected.allow_send.unwrap_or(true);
             selected.live = Some(Live {
                 thread: thread.to_owned(),
                 reference,

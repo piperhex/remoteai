@@ -58,6 +58,7 @@ fn byte_limit(grant: &Grant, policy: UploadLimits) -> usize {
         Module::MindMap => 4 * MIB,
         Module::Workbooks => 50 * MIB,
         Module::Presentations => 64 * MIB,
+        Module::Lounge => 0,
     };
     if grant.direct {
         limit
@@ -100,6 +101,9 @@ impl Documents {
             .await
             .ok_or(Failure::Unavailable)?;
         let grant = &entry.grant;
+        if grant.module == Module::Lounge {
+            return Err(Failure::Unavailable);
+        }
         let writable = grant.writable && self.can_write(&grant.thread, None).await;
         let limit = byte_limit(grant, policy);
         let mut working = entry.working.try_lock().map_err(|_| Failure::Busy)?;

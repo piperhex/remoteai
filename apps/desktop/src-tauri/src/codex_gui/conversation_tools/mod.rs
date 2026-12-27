@@ -90,6 +90,12 @@ pub(super) fn shutdown(app: &AppHandle) {
 }
 
 async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
+    if matches!(
+        params["name"].as_str(),
+        Some("gui_lounge_read" | "gui_lounge_send")
+    ) {
+        return Ok(super::discovery::lounge::execute(app, params).await);
+    }
     if params["name"] == "gui_discovery_document" {
         return Ok(super::discovery::execute(app, params).await);
     }

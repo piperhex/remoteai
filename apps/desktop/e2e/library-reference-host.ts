@@ -16,7 +16,9 @@ export const navigation = (page: Page, mode: Mode, name: string) => mode === 'ph
   ? page.getByRole('tab', { name, exact: true })
   : page.locator(desktop(mode) ? '.app-sidebar' : '.desktop-sidebar').getByRole('button', { name, exact: true });
 
-async function web(page: Page, endpoint: string) {
+type Options = { dark: boolean; beforeOpen?(): Promise<void> };
+
+async function web(page: Page, endpoint: string, options: Options) {
   await startWeb(page, cloudStorage(new MapCatalog()));
   await connectWebComputer(page, endpoint);
   await page.route('**/sync/ssh-profiles**', route => route.fulfill({ json: [profile] }));
@@ -28,6 +30,7 @@ async function web(page: Page, endpoint: string) {
       return route.fulfill({ json: result });
     });
   }
+  await options.beforeOpen?.();
   await page.goto('http://127.0.0.1:1493/web/', { waitUntil: 'domcontentloaded' });
 }
 
@@ -78,7 +81,7 @@ function commands(submissions: string[]) {
   };
 }
 
-async function dashboard(page: Page, endpoint: string, submissions: string[]) {
+async function dashboard(page: Page, endpoint: string, submissions: string[], options: Options) {
   await page.route('**/src/remoteChat/sessionCipher.ts*', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace(/import \{ isDesktopApp \} from [^;]+;/,
@@ -87,12 +90,27 @@ async function dashboard(page: Page, endpoint: string, submissions: string[]) {
   });
   await page.exposeFunction('referenceCommand', commands(submissions));
   await page.routeWebSocket('wss://fixture.test/**', () => {});
+  await options.beforeOpen?.();
   await page.goto('/e2e/remote-gui-harness.html?ports&references&socket=' + encodeURIComponent(endpoint));
   await navigation(page, 'local', 'Agent Hub').click({ timeout: 45_000 });
 }
 
-export async function withChat(page: Page, mode: Mode, dark: boolean,
+export async function openDraft(page: Page, mode: Mode) {
+  const input = page.locator(mode === 'local' ? '[role=textbox][contenteditable=true]:visible'
+    : '.chat-composer textarea:visible').first();
+  await expect(input).toBeEditable({ timeout: 35_000 });
+  if (mode !== 'local') {
+    await expect(page.locator('.chat-connection-status:visible')).toContainText(/P2P|Relay/, { timeout: 25_000 });
+  }
+  if (mode === 'phone') await page.getByRole('button', { name: '打开聊天列表' }).click();
+  await page.getByText('发布准备', { exact: true }).filter({ visible: true }).first().click({ timeout: 20_000 });
+  await expect(input).toBeEditable();
+  return input;
+}
+
+export async function withChat(page: Page, mode: Mode, options: boolean | Options,
   exercise: (host: Page) => Promise<'sent' | void>) {
+  const settings = typeof options === 'boolean' ? { dark: options } : options;
   const connection = await relay(page.context());
   const submissions: string[] = [];
   const host = mode === 'local' ? undefined : await page.context().newPage();
@@ -106,11 +124,11 @@ export async function withChat(page: Page, mode: Mode, dark: boolean,
       await expect(host.locator('#status')).toHaveText('registered');
       await page.bringToFront();
     }
-    await preferences(page, dark ? 18 : 14, dark);
+    await preferences(page, settings.dark ? 18 : 14, settings.dark);
     const errors: Error[] = [];
     page.on('pageerror', error => { console.error(error.stack); errors.push(error); });
-    if (desktop(mode)) await dashboard(page, connection.endpoint, submissions);
-    else await web(page, connection.endpoint);
+    if (desktop(mode)) await dashboard(page, connection.endpoint, submissions, settings);
+    else await web(page, connection.endpoint, settings);
     if (mode === 'remote') {
       await page.locator('[role=textbox][contenteditable=true]:visible').first().fill('本地草稿');
       await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();

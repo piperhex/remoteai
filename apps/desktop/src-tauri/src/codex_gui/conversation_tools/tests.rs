@@ -106,7 +106,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         );
     }
     let tools = protocol::tools().unwrap();
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 15);
     let preferences = tools["tools"]
         .as_array()
         .unwrap()
@@ -431,7 +431,7 @@ fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
     let initialize = http::dispatch(json!({"id":1,"method":"initialize"}), no_engine);
     assert_eq!(initialize["result"]["serverInfo"]["name"], "codex_gui");
     let listing = http::dispatch(json!({"id":2,"method":"tools/list"}), no_engine);
-    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 13);
+    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 15);
     let discovery = listing["result"]["tools"]
         .as_array()
         .unwrap()
@@ -444,6 +444,18 @@ fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
     );
     assert_eq!(discovery["inputSchema"]["additionalProperties"], false);
     assert_eq!(discovery["annotations"]["readOnlyHint"], false);
+    for (name, readonly) in [("gui_lounge_read", true), ("gui_lounge_send", false)] {
+        let tool = listing["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|tool| tool["name"] == name)
+            .unwrap();
+        assert_eq!(tool["annotations"]["readOnlyHint"], readonly);
+        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
+        let fields = tool["inputSchema"]["properties"].as_object().unwrap();
+        assert!(!fields.contains_key("to") && !fields.contains_key("deviceId"));
+    }
     for name in ["gui_ssh_profiles", "gui_ssh_execute", "gui_ssh_terminal"] {
         assert!(listing["result"]["tools"]
             .as_array()

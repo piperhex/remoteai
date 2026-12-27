@@ -4,7 +4,7 @@ import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { chooseHost } from './device-link-checks';
 import { menu, row } from './library-gestures';
 import { closeLibraryFile } from './library-navigation';
-import { navigation, profile, withChat } from './library-reference-host';
+import { navigation, openDraft, profile, withChat } from './library-reference-host';
 import { tools } from './library-support';
 import { editor, newFile, pressAndHold } from './mind-map-support';
 import type { Mode } from './replica-support';
@@ -91,19 +91,6 @@ async function checkSshShortcuts(page: Page, mode: Mode, prefix: string, input: 
     expect(await labels()).toEqual(original);
     await capture(page, prefix + '-' + shortcut + '-draft');
   }
-}
-
-async function openDraft(page: Page, mode: Mode) {
-  const input = page.locator(mode === 'local' ? '[role=textbox][contenteditable=true]:visible'
-    : '.chat-composer textarea:visible').first();
-  await expect(input).toBeEditable({ timeout: 35_000 });
-  if (mode !== 'local') {
-    await expect(page.locator('.chat-connection-status:visible')).toContainText(/P2P|Relay/, { timeout: 25_000 });
-  }
-  if (mode === 'phone') await page.getByRole('button', { name: '打开聊天列表' }).click();
-  await page.getByText('发布准备', { exact: true }).filter({ visible: true }).first().click({ timeout: 20_000 });
-  await expect(input).toBeEditable();
-  return input;
 }
 
 async function exercise(page: Page, mode: Mode, prefix: string) {

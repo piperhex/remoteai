@@ -16,6 +16,11 @@ struct UpdateResponse {
 }
 
 impl Client {
+    /// A previously accepted turn can outlive its completion in the document permission cache.
+    pub(in crate::codex_gui) async fn active_turn_id(&self, thread_id: &str) -> Option<String> {
+        self.active_turns.lock().await.get(thread_id).cloned()
+    }
+
     pub(super) async fn track_live_turn(&self, event: &super::GuiEvent) {
         let Some(id) = event.params["turn"]["id"].as_str() else {
             return;
@@ -36,7 +41,7 @@ impl Client {
     ) -> LiveModelUpdate {
         let context = self.context_capacity.thread(thread_id).await;
         let _guard = context.applied.lock().await;
-        let turn_id = self.active_turns.lock().await.get(thread_id).cloned();
+        let turn_id = self.active_turn_id(thread_id).await;
         let Some(turn_id) = turn_id else {
             return LiveModelUpdate::NextTurn;
         };

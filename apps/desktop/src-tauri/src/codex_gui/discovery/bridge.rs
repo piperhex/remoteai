@@ -1,6 +1,6 @@
 //! Send an opaque challenge over the normal GUI event stream. Only the client that selected
 //! the document can claim the actual request, which is never broadcast to the other devices.
-use super::{editor::WorkingCopy, Grant};
+use super::{editor::WorkingCopy, lounge, Grant};
 use crate::codex_gui::{
     error::{GuiError, Result},
     protocol::{GuiEvent, GuiResponse},
@@ -24,7 +24,20 @@ const REPLY_WAIT: Duration = Duration::from_secs(90);
 #[derive(Debug, Deserialize)]
 #[serde(tag = "status", rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) enum Outcome {
-    Read { data: String },
+    Context {
+        message: Box<lounge::Message>,
+        before: Vec<lounge::Message>,
+        after: Vec<lounge::Message>,
+    },
+    Sent,
+    Queued,
+    Muted,
+    AwaitingReply,
+    ReadOnly,
+    Unconfirmed,
+    Read {
+        data: String,
+    },
     Saved,
     Changed,
     Invalid,
@@ -54,6 +67,7 @@ pub(crate) enum Reply {
 pub(super) struct Entry {
     pub grant: Grant,
     pub working: Mutex<Option<WorkingCopy>>,
+    pub sends: Mutex<lounge::Receipts>,
     created: Instant,
 }
 
@@ -101,12 +115,21 @@ impl Documents {
         let mut entries = self.entries.lock().await;
         entries.retain(|entry| entry.created.elapsed() < LIFETIME);
         for grant in grants {
+            // Re-submitting a message as read-only must also retire the previous send capability.
+            if grant.module == super::Module::Lounge {
+                entries.retain(|entry| {
+                    entry.grant.module != grant.module
+                        || entry.grant.thread != grant.thread
+                        || entry.grant.id != grant.id
+                });
+            }
             if entries.len() >= MAX_REFERENCES {
                 entries.pop_front();
             }
             entries.push_back(Arc::new(Entry {
                 grant,
                 working: Mutex::new(None),
+                sends: Mutex::default(),
                 created: Instant::now(),
             }));
         }
