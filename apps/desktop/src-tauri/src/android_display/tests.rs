@@ -90,6 +90,23 @@ fn unregistered_webview_cannot_dispatch_android_commands_or_read_media() {
 }
 
 #[test]
+fn dashboard_with_browser_tab_can_still_move_android_tabs() {
+    let (app, main) = main_view(Manager::default());
+    park_child(app.handle());
+    let run = |action: Value| {
+        let body = json!({"request":{"scope":"local","actor":"main","action":action}});
+        get_ipc_response(&main, request("android_workspace", body))
+            .unwrap()
+            .deserialize::<Value>()
+            .unwrap()
+    };
+    let ids = [uuid::Uuid::new_v4(), uuid::Uuid::new_v4()];
+    run(json!({"kind":"sync","catalog":{"ids":ids,"live":ids}}));
+    let layout = run(json!({"kind":"move","id":ids[1],"target":"main","index":0,"all":false}));
+    assert_eq!(layout["windows"][0]["tabs"], json!([ids[1], ids[0]]));
+}
+
+#[test]
 fn missing_native_input_lease_is_rejected_before_session_dispatch() {
     let (_app, main) = main_view(Manager::default());
     let id = "20913509-e96c-4c6f-8313-f6d916678a81";
@@ -142,6 +159,32 @@ fn physical_app_media_is_a_binary_tauri_response() {
     assert_eq!(bytes[1], 1, "new viewers must receive a key frame first");
 }
 
+/// Reproduce a parked built-in browser tab without loading a site or giving it IPC access.
+fn park_child<R: Runtime>(app: &tauri::AppHandle<R>) {
+    use tauri::Manager as _;
+    let dashboard = app.get_window("main").unwrap();
+    let url = tauri::WebviewUrl::External("about:blank".parse().unwrap());
+    let tab = dashboard
+        .add_child(
+            crate::webview_windows::child_builder(app, "browser-tab", url)
+                .disable_tauri_bridge()
+                .focused(false),
+            LogicalPosition::new(-1024., 0.),
+            LogicalSize::new(1., 1.),
+        )
+        .unwrap();
+    tab.hide().unwrap();
+    assert_eq!(dashboard.webviews().len(), 2);
+}
+
+#[cfg(windows)]
+#[tauri::command]
+async fn park_browser_tab(app: tauri::AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || park_child(&app))
+        .await
+        .map_err(|error| error.to_string())
+}
+
 /// Use the configured main WebView and the actual exit worker, without starting account or tray services.
 #[cfg(windows)]
 #[test]
@@ -179,6 +222,7 @@ fn windows_dashboard() {
             android_display,
             android_display_read,
             workspaces::android_workspace,
+            park_browser_tab,
             crate::floating_bubble::show_dashboard_from_bubble
         ])
         .setup(|app| {

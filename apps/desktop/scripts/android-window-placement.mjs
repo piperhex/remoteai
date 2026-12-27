@@ -13,6 +13,10 @@ async function placement(id) {
 
 const clientSize = page => page.evaluate(() => [innerWidth, innerHeight]);
 
+export async function expectSavedMode(id, maximized) {
+  await expect.poll(async () => (await placement(id))?.maximized).toBe(maximized);
+}
+
 export async function verifyPlacement(child, id, invokeWindow) {
   const size = await clientSize(child);
   const origin = await invokeWindow(child, 'outer_position');
@@ -37,7 +41,7 @@ export async function restoreMaximized(open, id, invokeWindow) {
   const first = await open();
   const original = await verifyPlacement(first, id, invokeWindow);
   await invokeWindow(first, 'toggle_maximize');
-  await expect.poll(async () => (await placement(id))?.maximized).toBe(true);
+  await expectSavedMode(id, true);
   await rejoin(first);
   const next = await open();
   await expect.poll(() => invokeWindow(next, 'is_maximized')).toBe(true);

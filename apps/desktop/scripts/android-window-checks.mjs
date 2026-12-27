@@ -1,7 +1,9 @@
 // Exercise real WebView2 windows without moving the workstation's physical mouse.
 import { join } from 'node:path';
 import { expect as baseExpect } from '@playwright/test';
-import { restoreMaximized, verifyPlacement } from './android-window-placement.mjs';
+import { dragFrom, expectAnchored, geometry, layout, moveTo, preview, reuseWindow }
+  from './android-window-gestures.mjs';
+import { expectSavedMode, restoreMaximized, verifyPlacement } from './android-window-placement.mjs';
 
 const expect = baseExpect.configure({ timeout: 18_000 });
 const tabs = page => page.getByRole('tab');
@@ -10,37 +12,8 @@ const button = (page, name) => page.getByRole('button', { name, exact: true });
 const invokeWindow = (page, method) =>
   page.evaluate(method => window.__TAURI_INTERNALS__.invoke('plugin:window|' + method), method);
 
-function layout(page) {
-  return page.evaluate(() => window.__TAURI_INTERNALS__.invoke('android_workspace', {
-    request: { scope: 'local', actor: 'main', action: { kind: 'inspect' } },
-  }));
-}
-
 async function shot(page, output, name) {
   await page.screenshot({ path: join(output, name + '.png'), animations: 'disabled', caret: 'initial' });
-}
-
-async function dragFrom(page, index = 0) {
-  const tab = tabs(page).nth(index);
-  // A reorder changes the DOM before the previous insertion transform has
-  // necessarily left the compositor. Wait for a stable, hit-testable tab.
-  await tab.hover();
-  const box = await tab.boundingBox();
-  const start = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await page.mouse.down();
-  return start;
-}
-
-async function geometry(page) {
-  return page.evaluate(async () => {
-    const origin = await window.__TAURI_INTERNALS__.invoke('plugin:window|inner_position');
-    return { ...origin, scale: window.devicePixelRatio };
-  });
-}
-
-async function moveTo(page, point) {
-  const { x, y, scale } = await geometry(page);
-  await page.mouse.move((point.x - x) / scale, (point.y - y) / scale);
 }
 
 async function guest(main, id) {
@@ -72,9 +45,17 @@ async function byMenu(main, index) {
 async function reorder(main, output) {
   const a = await tabs(main).first().getAttribute('aria-label');
   const start = await dragFrom(main);
+  // A slow mouse drag must survive the long-press delay.
+  await main.waitForTimeout(600);
+  await expect(main.getByRole('menuitem')).toHaveCount(0);
+  const first = await tabs(main).first().boundingBox();
   const last = await tabs(main).last().boundingBox();
+  await main.mouse.move(start.x + 21, start.y);
+  await expect.poll(async () => (await tabs(main).first().boundingBox()).x).toBeCloseTo(first.x + 21, 0);
+  await shot(main, output, 'dragging');
   await main.mouse.move(last.x + last.width - 2, start.y, { steps: 6 });
   await expect(main.getByLabel('松开以插入标签')).toBeVisible();
+  await expect(main.locator('[data-tab-displaced]')).toHaveCount(1);
   await shot(main, output, 'insertion');
   await main.mouse.up();
   await expect(tabs(main).last()).toHaveAttribute('aria-label', a);
@@ -112,15 +93,17 @@ async function float(main, output, background = false) {
   // Keep both motion samples away from the main dock regardless of startup placement.
   const y = stripY < 240 * primary.scaleFactor ? 370 : 90;
   const point = { x: Math.round(primary.size.width * .53), y: Math.round(y * primary.scaleFactor) };
-  await dragFrom(main, background ? 0 : 1);
+  const { grab } = await dragFrom(main, background ? 0 : 1);
   await moveTo(main, point);
   await expect.poll(async () => (await layout(main)).drag?.floating).toBeTruthy();
   const id = (await layout(main)).drag.floating;
   const child = await guest(main, id);
   await expect(child.getByRole('tablist')).toBeVisible();
+  await expectAnchored(child, point, grab);
   const before = await geometry(child);
   await moveTo(main, { x: point.x + 66, y: point.y + 68 });
   await expect.poll(async () => (await geometry(child)).x - before.x, { timeout: 4000 }).toBeGreaterThan(40);
+  await expectAnchored(child, { x: point.x + 66, y: point.y + 68 }, grab);
   expect((await layout(main)).drag.hit).toBeNull();
   await inspectPreview(child, output, background);
   expect((await layout(main)).windows[0].tabs).toHaveLength(2);
@@ -129,22 +112,25 @@ async function float(main, output, background = false) {
     const { position, size } = other.workArea;
     const to = { x: position.x + Math.round(size.width * .25), y: position.y + Math.round(other.scaleFactor * 85) };
     await moveTo(main, to);
-    await expect.poll(async () => {
-      const origin = await geometry(child);
-      return Math.abs(origin.x - to.x) < 150 && Math.abs(origin.y - to.y) < 100 && origin.scale === other.scaleFactor;
-    }).toBe(true);
+    await expect.poll(async () => (await geometry(child)).scale).toBe(other.scaleFactor);
+    await expectAnchored(child, to, grab);
     console.log('Crossed monitors, scale factors:', primary.scaleFactor, other.scaleFactor);
   }
   return child;
 }
 
 async function detach(main, output) {
+  const input = main.locator('textarea[data-computer]');
+  await input.focus();
+  await expect(input).toBeFocused();
   const cancelled = await float(main, output);
   await main.keyboard.press('Escape');
   await main.mouse.up();
   await expect.poll(() => cancelled.isClosed()).toBe(true);
   await expect(tabs(main)).toHaveCount(2);
   await expect(canvas(main)).toBeVisible();
+  await expect(input).toBeFocused();
+  await calculatorInput(main, output, 'cancel-keyboard');
   const failed = await float(main, output);
   await failed.evaluate(() => Object.defineProperty(window, 'VideoDecoder', { value: undefined }));
   await main.mouse.up();
@@ -196,7 +182,7 @@ async function abandonedDrag(main, output) {
   console.log('An invalid desktop drop and closing the provisional window both cancelled the drag.');
 }
 
-async function windowModes(main, child, output) {
+async function windowModes(main, child, output, id) {
   const size = () => child.evaluate(() => [innerWidth, innerHeight]);
   const original = await size();
   const snapshot = await layout(main);
@@ -221,10 +207,13 @@ async function windowModes(main, child, output) {
     await invokeWindow(child, 'toggle_maximize');
     await expect.poll(() => invokeWindow(child, 'is_maximized')).toBe(value);
     await expect(canvas(child)).toBeVisible();
+    if (value) await expectSavedMode(id, true);
   }
   await expect.poll(size).toEqual(original);
   await button(child, '全屏').click();
   await expect.poll(() => invokeWindow(child, 'is_fullscreen')).toBe(true);
+  // Restoring and immediately entering fullscreen must not leave a stale maximized flag.
+  await expectSavedMode(id, false);
   await expect(button(child, '退出全屏')).toBeVisible();
   expect(await invokeWindow(main, 'is_fullscreen')).toBe(false);
   await expect(tabs(child)).toHaveCount(0);
@@ -241,16 +230,8 @@ async function windowModes(main, child, output) {
   console.log('Native maximize, fullscreen, guest reload and Escape restored the original position and tabs.');
 }
 
-async function preview(from, to, index = 0) {
-  const target = await geometry(to);
-  const box = await to.getByRole('tablist').boundingBox();
-  await dragFrom(from, index);
-  await moveTo(from, { x: target.x + (box.x + 4) * target.scale, y: target.y + (box.y + 10) * target.scale });
-  await expect(to.getByLabel('松开以插入标签')).toBeVisible({ timeout: 4000 });
-}
-
 async function merge(main, child, output) {
-  await preview(child, main);
+  await reuseWindow(main, child);
   await shot(main, output, 'merge-preview');
   await child.mouse.up();
   await expect.poll(() => child.isClosed()).toBe(true);
@@ -261,12 +242,41 @@ async function merge(main, child, output) {
   console.log('Native cross-window drop inserted at slot zero.');
 }
 
+async function menuReturn(main, output) {
+  const before = await layout(main);
+  const original = await tabs(main).allTextContents();
+  const child = await byMenu(main, 0);
+  await expect(tabs(main)).toHaveCount(1);
+  await expect(canvas(main)).toBeVisible();
+  await tabs(child).first().click({ button: 'right' });
+  const back = child.getByRole('menuitem', { name: '移回主页面' });
+  await back.hover();
+  await shot(child, output, 'return-menu');
+  await back.click();
+  await expect.poll(() => child.isClosed()).toBe(true);
+  await expect(tabs(main)).toHaveText([...original].reverse());
+  await expect(tabs(main).last()).toHaveAttribute('aria-selected', 'true');
+  await expect(canvas(main)).toBeVisible();
+  await shot(main, output, 'returned');
+  await tabs(main).last().click({ button: 'right' });
+  await main.getByRole('menuitem', { name: '向左移动标签' }).click();
+  await expect(tabs(main)).toHaveText(original);
+  await expect.poll(() => layout(main)).toEqual(before);
+  await expect(canvas(main)).toBeVisible();
+  console.log('The tab menu moved a live tab back to the dashboard and restored its original order.');
+}
+
 async function rapidMoves(main, measurements) {
   const before = await layout(main);
+  const initialPages = main.context().pages();
   const rounds = measurements?.rounds ?? 3;
   await measurements?.sample(0);
   for (let round = 1; round <= rounds; round++) {
     const child = await byMenu(main, 0);
+    // The remaining tab must also resume before another drop can conceal a failed attach.
+    await expect(tabs(main)).toHaveCount(1);
+    await expect(canvas(main)).toBeVisible();
+    await measurements?.checkVideo(main);
     await measurements?.checkVideo(child);
     await preview(child, main);
     await child.mouse.up();
@@ -274,10 +284,10 @@ async function rapidMoves(main, measurements) {
     await expect(tabs(main)).toHaveCount(2);
     await expect(canvas(main)).toBeVisible();
     expect(await layout(main)).toEqual(before);
-    expect(main.context().pages()).toHaveLength(1);
+    expect(main.context().pages()).toEqual(initialPages);
     await measurements?.sample(round);
   }
-  console.log(rounds, 'consecutive tear-off and merge cycles returned to a single renderer.');
+  console.log(rounds, 'consecutive tear-off and merge cycles preserved the dashboard and parked browser tab.');
 }
 
 async function confirmClose(child) {
@@ -304,7 +314,7 @@ async function closeWindow(main, child, output) {
   await expect(canvas(main)).toBeVisible();
 }
 
-async function calculatorInput(page, output) {
+async function calculatorInput(page, output, capture = 'keyboard') {
   if (process.env.REMOTEAI_ANDROID_FIRST !== 'com.google.android.calculator') return;
   const ink = () => canvas(page).evaluate(node => {
     const ctx = node.getContext('2d');
@@ -313,11 +323,11 @@ async function calculatorInput(page, output) {
     for (let i = 0; i < data.length; i += 4) if (data[i] < 90) pixels++;
     return pixels;
   });
-  await expect(page.locator('textarea[aria-label]')).toBeFocused();
+  await expect(page.locator('textarea[data-computer]')).toBeFocused();
   const before = await ink();
   await page.keyboard.press('4');
   await expect.poll(ink).toBeGreaterThan(before + 120);
-  await shot(page, output, 'keyboard');
+  await shot(page, output, capture);
   await page.keyboard.press('Backspace');
   await expect.poll(async () => Math.abs(await ink() - before)).toBeLessThan(120);
 }
@@ -459,8 +469,9 @@ export async function checkWindows(main, output, id, measurements) {
     await abandonedDrag(main, output);
     const child = await detach(main, output);
     const size = await verifyPlacement(child, id, invokeWindow);
-    await windowModes(main, child, output);
+    await windowModes(main, child, output, id);
     await merge(main, child, output);
+    await menuReturn(main, output);
     await rapidMoves(main, measurements);
     const grouped = await group(main, output, size, id);
     await leaveAndReturn(main, grouped, output, measurements);
@@ -469,6 +480,7 @@ export async function checkWindows(main, output, id, measurements) {
   } catch (error) {
     console.log('Native workspace after failure', JSON.stringify(await layout(main)));
     for (const [i, page] of main.context().pages().entries()) {
+      if (page.url() === 'about:blank') continue;
       console.log(i, page.url(), (await page.locator('body').innerText()).slice(-260));
       await shot(page, output, 'native-error-' + i).catch(() => {});
     }

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { dashboard, deviceBridge, layouts, relay, type Bridge, type Mode } from './android-display-host';
-import { expression, first, second, frame, longPress, openPanel, selectors, waitForPopup }
-  from './android-display-checks';
+import { expression, expressionMatch, first, frame, longPress, openPanel, portraitReference, second,
+  selectors, waitForPopup } from './android-display-checks';
 
 test.skip(!process.env.REMOTEAI_ANDROID_SERIAL || first !== 'com.google.android.calculator' || !second,
   'Select a test Android device, Google Calculator and a second app.');
@@ -13,7 +13,7 @@ const shotFor = (prefix: string): Shot => async (page, state) => {
   if (state === 'confirm') await waitForPopup(page.getByRole('dialog').locator('.ant-modal-content'));
   if (['menu', 'longpress', 'targets'].includes(state)) await waitForPopup(page.getByRole('menu').last());
   await page.screenshot({ path: '../../.artifacts/android-tabs/screens/' + prefix + '-' + state + '.png',
-    animations: 'disabled', caret: 'initial' });
+    animations: state === 'returning' ? 'allow' : 'disabled', caret: 'initial' });
 };
 
 async function openBoth(page: Page, shot: Shot) {
@@ -29,10 +29,9 @@ async function openBoth(page: Page, shot: Shot) {
   await canvas.click({ position: { x: bounds.width * .125, y: bounds.height * .47 } });
   await expect.poll(async () => (await expression(canvas)).length).toBeLessThan(350);
   await canvas.press('7');
+  const single = await portraitReference(canvas, 1);
   await canvas.press('3');
-  await expect.poll(async () => (await expression(canvas)).length).toBeGreaterThan(1400);
-  await page.waitForTimeout(320);
-  const reference = new Set(await expression(canvas));
+  const reference = await portraitReference(canvas);
   await search.fill(second);
   await row(second).getByRole('button').first().click();
   await expect(tabs).toHaveCount(2, { timeout: 18_000 });
@@ -40,31 +39,115 @@ async function openBoth(page: Page, shot: Shot) {
   await frame(page);
   await page.waitForTimeout(500);
   await shot(page, 'two');
-  return async (target: Page) => {
+  return async (target: Page, checkKeys = false) => {
     await frame(target);
-    await expect.poll(async () => {
-      const ink = await expression(ready(target));
-      return 2 * ink.filter(i => reference.has(i)).length / (ink.length + reference.size);
-    }, { message: 'Calculation 73 should survive renderer handoff', timeout: 8000 }).toBeGreaterThan(.84);
+    // The digits can shift together by up to two source pixels on a new video
+    // binding. Keep the overlap threshold and compare the entire expression.
+    const score = () => expressionMatch(ready(target), reference, 2);
+    const preserved = () => expect.poll(score,
+      { message: 'Calculation 73 should survive renderer handoff', timeout: 8000 }).toBeGreaterThan(.84);
+    await preserved();
+    if (!checkKeys) return;
+    // A stale preview would also show 73. Check both directions on the live canvas.
+    await ready(target).press('Backspace');
+    await expect.poll(() => expressionMatch(ready(target), single, 2),
+      { message: 'Backspace should restore 7 in the merged tab' }).toBeGreaterThan(.84);
+    expect(await score()).toBeLessThan(.65);
+    await shot(target, 'merged-backspace');
+    await target.keyboard.press('3');
+    await preserved();
   };
+}
+
+async function touchReorder(page: Page, shot: Shot) {
+  const { tabs } = selectors(page);
+  const order = await tabs.allTextContents();
+  const touch = await page.context().newCDPSession(page);
+  try {
+    for (const reverse of [true, false]) {
+      const from = reverse ? tabs.last() : tabs.first();
+      const to = reverse ? tabs.first() : tabs.last();
+      await from.hover();
+      const start = (await from.boundingBox())!;
+      const end = (await to.boundingBox())!;
+      const y = start.y + start.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart',
+        touchPoints: [{ x: start.x + start.width / 2, y }] });
+      if (reverse) {
+        // Eight pixels starts sorting but is still within the context menu's touch tolerance.
+        await touch.send('Input.dispatchTouchEvent', { type: 'touchMove',
+          touchPoints: [{ x: start.x + start.width / 2 - 8, y }] });
+        await expect(page.locator('[data-tab-id][data-tab-dragging]')).toHaveCount(1);
+        await page.waitForTimeout(600);
+        await expect(page.getByRole('menuitem')).toHaveCount(0);
+      }
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchMove',
+        touchPoints: [{ x: reverse ? end.x + 4 : end.x + end.width - 4, y }] });
+      await expect(page.locator('[data-tab-displaced]')).toHaveCount(1);
+      if (reverse) await shot(page, 'touch-drag');
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await expect.poll(() => tabs.allTextContents()).toEqual(reverse ? [...order].reverse() : order);
+      await expect(page.getByRole('menuitem')).toHaveCount(0);
+    }
+  } finally { await touch.detach(); }
+}
+
+async function cancelReorder(page: Page, shot: Shot) {
+  // Inspect the crossing during the return animation, even on a slow test machine.
+  await page.evaluate(() => {
+    window.addEventListener('keydown', () => {
+      for (const tab of document.querySelectorAll('[data-tab-id]')) {
+        for (const motion of tab.getAnimations()) {
+          motion.pause();
+          motion.currentTime = Number(motion.effect!.getTiming().duration) / 3;
+        }
+      }
+    }, { capture: true, once: true });
+  });
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  const strip = page.locator('[data-tab-id]');
+  const returning = await strip.evaluateAll(([first, second]) => {
+    const a = first.getBoundingClientRect(), b = second.getBoundingClientRect();
+    const x = (Math.max(a.left, b.left) + Math.min(a.right, b.right)) / 2;
+    const front = document.elementFromPoint(x, a.top + a.height / 2);
+    return { crossed: x > a.left && x < a.right && x > b.left && x < b.right,
+      onTop: first.contains(front), solid: getComputedStyle(first).backgroundColor !== 'rgba(0, 0, 0, 0)' };
+  });
+  await shot(page, 'returning');
+  await strip.evaluateAll(tabs => tabs.forEach(tab => tab.getAnimations().forEach(motion => motion.play())));
+  expect(returning).toEqual({ crossed: true, onTop: true, solid: true });
 }
 
 async function reorder(page: Page, shot: Shot) {
   const { tabs } = selectors(page);
   const labels = await tabs.allTextContents();
+  await tabs.first().hover();
   const left = (await tabs.first().boundingBox())!;
   const right = (await tabs.last().boundingBox())!;
   const begin = async () => {
+    await tabs.first().hover();
     await page.mouse.move(left.x + 12, left.y + 8);
     await page.mouse.down();
+    // Holding the mouse before moving must not trigger a touch menu.
+    await page.waitForTimeout(600);
+    await expect(page.getByRole('menuitem')).toHaveCount(0);
+    // The real tab must track the grab point even before its neighbor yields a slot.
+    for (const delta of [15, 24]) {
+      await page.mouse.move(left.x + 12 + delta, left.y + 8);
+      await expect.poll(async () => (await tabs.first().boundingBox())!.x).toBeCloseTo(left.x + delta, 0);
+    }
+    expect(await tabs.allTextContents()).toEqual(labels);
+    await shot(page, 'dragging');
     await page.mouse.move(right.x + right.width - 3, left.y + 8, { steps: 6 });
     await expect(page.getByLabel('松开以插入标签')).toBeVisible();
+    await expect(page.locator('[data-tab-displaced]')).toHaveCount(1);
   };
   await begin();
   await shot(page, 'insert');
-  await page.keyboard.press('Escape');
-  await page.mouse.up();
+  await cancelReorder(page, shot);
   await expect(page.getByLabel('松开以插入标签')).toHaveCount(0);
+  await expect.poll(async () => (await tabs.first().boundingBox())!.x).toBeCloseTo(left.x, 0);
   expect(await tabs.allTextContents()).toEqual(labels);
   await begin();
   await page.mouse.up();
@@ -117,6 +200,35 @@ async function group(main: Page, guest: Page, shot: Shot) {
   await row(first).getByRole('button').first().click();
   await expect(selectors(guest).tabs.first()).toHaveAttribute('aria-selected', 'true');
   await expect(tabs).toHaveCount(0);
+}
+
+async function previewAcrossWindows(main: Page, guest: Page, shot: Shot) {
+  const origin = (page: Page) => page.evaluate(() => {
+    const frame = Math.max(0, (outerWidth - innerWidth) / 2);
+    return { x: screenX + frame, y: screenY + Math.max(0, outerHeight - innerHeight - frame) };
+  });
+  const from = await origin(main);
+  const to = await origin(guest);
+  const source = selectors(main).tabs.first();
+  const tab = (await source.boundingBox())!;
+  const strip = (await guest.getByRole('tablist').boundingBox())!;
+  const preview = guest.locator('[data-tab-dock-preview]');
+  await main.mouse.move(tab.x + 12, tab.y + 10);
+  await main.mouse.down();
+  const move = (x: number) => main.mouse.move(to.x + strip.x + x - from.x, to.y + strip.y + 14 - from.y);
+  await move(35);
+  await expect(preview).toBeVisible();
+  const start = (await preview.boundingBox())!;
+  await move(55);
+  await expect.poll(async () => (await preview.boundingBox())!.x).toBeCloseTo(start.x + 20, 0);
+  await expect(guest.locator('[data-tab-displaced]')).toHaveCount(1);
+  await move(24);
+  await shot(guest, 'dock-preview');
+  await main.keyboard.press('Escape');
+  await main.mouse.up();
+  await expect(preview).toHaveCount(0);
+  await expect(selectors(main).tabs).toHaveCount(1);
+  await expect(selectors(guest).tabs).toHaveCount(1);
 }
 
 async function fitsWindow(guest: Page) {
@@ -180,15 +292,23 @@ async function exercise(page: Page, bridge: Bridge, shot: Shot) {
   const assertExpression = await openBoth(page, shot);
   const { sessions } = await bridge.state();
   const start = bridge.calls.length;
+  await touchReorder(page, shot);
   await reorder(page, shot);
   await assertExpression(page);
   const guest = await split(page, shot);
   await assertExpression(guest);
+  await previewAcrossWindows(page, guest, shot);
   await group(page, guest, shot);
   await assertExpression(guest);
   await narrow(guest, shot);
   await returnAll(page, guest, shot);
-  await assertExpression(page);
+  await assertExpression(page, true);
+  await selectors(page).button('更多操作').click();
+  const statsOption = menu(page, '性能统计');
+  await statsOption.click();
+  await expect(statsOption).toBeHidden();
+  await expect(selectors(page).panel).toContainText(/\d+ FPS/);
+  await shot(page, 'fps');
   expect((await bridge.state()).sessions).toEqual(sessions);
   const lifecycle = ['open', 'restart', 'close', 'resize'];
   expect(bridge.calls.slice(start).filter(call => lifecycle.includes(call.action))).toEqual([]);

@@ -68,7 +68,7 @@ fn create<R: Runtime>(
     scope: &str,
     window: &Workspace,
     following: bool,
-) -> Result<WebviewWindow<R>> {
+) -> Result<Window<R>> {
     let key = WindowKey {
         scope: scope.to_owned(),
         id: window.id.clone(),
@@ -101,6 +101,7 @@ fn create<R: Runtime>(
         None if !following && !wayland() => view.center(),
         _ => Ok(()),
     };
+    let view = view.as_ref().window();
     if result.is_err() {
         destroy(&view);
         return Err(Error::Unavailable);
@@ -108,7 +109,7 @@ fn create<R: Runtime>(
     Ok(view)
 }
 
-pub(super) fn focus<R: Runtime>(view: &WebviewWindow<R>) -> Result<()> {
+pub(super) fn focus<R: Runtime>(view: &Window<R>) -> Result<()> {
     if view.is_minimized().map_err(|_| Error::Unavailable)? {
         view.unminimize().map_err(|_| Error::Unavailable)?;
     }
@@ -118,7 +119,7 @@ pub(super) fn focus<R: Runtime>(view: &WebviewWindow<R>) -> Result<()> {
     view.set_focus().map_err(|_| Error::Unavailable)
 }
 
-fn destroy<R: Runtime>(view: &WebviewWindow<R>) {
+fn destroy<R: Runtime>(view: &Window<R>) {
     // An empty window never goes through the destructive close confirmation.
     if let Err(error) = view.destroy() {
         eprintln!("Failed to release empty Android window: {error}");
@@ -128,7 +129,7 @@ fn destroy<R: Runtime>(view: &WebviewWindow<R>) {
 /// When the dashboard disappears there is no JS coordinator to detach a local
 /// reader. Wake its blocking read before Wry loses the HWND used for the reply.
 /// Normal moves already released their source when the first frame was prepared.
-fn retire<R: Runtime>(view: WebviewWindow<R>, reader: Option<(Uuid, Uuid)>) {
+fn retire<R: Runtime>(view: Window<R>, reader: Option<(Uuid, Uuid)>) {
     let Some((id, binding)) = reader else {
         return destroy(&view);
     };
@@ -177,31 +178,59 @@ fn follow<R: Runtime>(
         }
         return Ok(());
     };
-    if reused && motion.maximized && previous.is_none_or(|d| d.floating.is_none()) {
+    let following = previous.is_some_and(|d| d.floating.is_some());
+    let over_strip = drag.is_some_and(|d| d.hit.is_some());
+    if !reused {
+        return follow_preview(&window, motion, over_strip, following);
+    }
+    if motion.maximized && !following {
         window.unmaximize().map_err(|_| Error::Unavailable)?;
     }
-    let over_strip = drag.is_some_and(|d| d.hit.is_some());
-    if !reused && over_strip {
+    let docking = over_strip || after.pending.is_some();
+    #[cfg(windows)]
+    {
+        // Keep mouse capture on a single-tab source without covering the destination.
+        let covered = following && previous.is_some_and(|d| d.hit.is_some());
+        if docking != covered {
+            crate::webview_windows::set_drag_visibility(&window, !docking)
+                .map_err(|_| Error::Unavailable)?;
+        }
+        if docking {
+            return Ok(());
+        }
+    }
+    let point = pointer::anchor(&window, motion);
+    // Hiding a captured source can cancel pointer delivery on other window systems.
+    #[cfg(not(windows))]
+    let point = if docking {
+        (point.0, motion.cursor.1.saturating_add(38))
+    } else {
+        point
+    };
+    pointer::position(&window, point, false)
+}
+
+/// A new preview never owns the pointer. Hide it as soon as a tab strip takes over.
+fn follow_preview<R: Runtime>(
+    window: &Window<R>,
+    motion: pointer::Motion,
+    over_strip: bool,
+    following: bool,
+) -> Result<()> {
+    if over_strip {
         if window.is_visible().unwrap_or(false) {
             window.hide().map_err(|_| Error::Unavailable)?;
         }
         return Ok(());
     }
-    let mut point = pointer::anchor(app, motion.cursor);
-    if reused && (over_strip || after.pending.is_some()) {
-        // Keep a single-tab source alive and captured, but leave the insertion hint unobscured.
-        point.1 = motion.cursor.1.saturating_add(38);
-    }
     // GTK's mouse grab already routes the drag to the source. Tao would
     // dereference an unrealized GdkWindow when making a hidden shell click-through.
-    #[cfg(not(target_os = "linux"))]
-    if !reused && (motion.drop || previous.is_none_or(|d| d.floating.is_none())) {
+    if !cfg!(target_os = "linux") && (motion.drop || !following) {
         window
             .set_ignore_cursor_events(!motion.drop)
             .map_err(|_| Error::Unavailable)?;
     }
-    pointer::position(&window, point, !reused)?;
-    Ok(())
+    pointer::position(window, pointer::anchor(window, motion), true)
 }
 
 /// A single-tab source can follow the pointer in place. On failed handoff move it
@@ -290,11 +319,7 @@ impl Transition<'_> {
         Ok(())
     }
 
-    fn update<R: Runtime>(
-        &self,
-        app: &AppHandle<R>,
-        added: Option<&WebviewWindow<R>>,
-    ) -> Result<()> {
+    fn update<R: Runtime>(&self, app: &AppHandle<R>, added: Option<&Window<R>>) -> Result<()> {
         if let Action::Pin { pinned } = &self.request.action {
             resolve(app, &self.request.actor)?
                 .set_always_on_top(*pinned)
@@ -317,7 +342,7 @@ impl Transition<'_> {
         &self,
         app: &AppHandle<R>,
         motion: pointer::Motion,
-        added: Option<&WebviewWindow<R>>,
+        added: Option<&Window<R>>,
     ) -> Result<()> {
         if self
             .before
@@ -328,9 +353,8 @@ impl Transition<'_> {
         {
             return Ok(()); // Already follows the pointer.
         }
-        let point = pointer::anchor(app, motion.cursor);
         if let Some(view) = added {
-            return pointer::position(view, point, false);
+            return pointer::position(view, pointer::anchor(view, motion), false);
         }
         // A single tab dragged directly out and released before the next animation
         // frame reuses its existing window without creating a new renderer.
@@ -338,6 +362,6 @@ impl Transition<'_> {
         if motion.maximized {
             view.unmaximize().map_err(|_| Error::Unavailable)?;
         }
-        pointer::position(&view, point, false)
+        pointer::position(&view, pointer::anchor(&view, motion), false)
     }
 }

@@ -194,6 +194,8 @@ async function verify(page, measurements) {
   expect(resumed.map(tab => tab.id)).toEqual(running.map(tab => tab.id));
   expect(page.context().pages()).toHaveLength(1);
   await capture(page, 'resumed');
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('park_browser_tab'));
+  await expect.poll(() => page.context().pages().length).toBe(2);
   const sameServers = await observeServers(serial);
   await checkWindows(page, output, id, measurements);
   expect((await state(page)).sessions).toEqual(resumed);

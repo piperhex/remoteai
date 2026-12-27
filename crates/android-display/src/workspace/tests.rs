@@ -81,6 +81,8 @@ fn drag(id: Uuid, token: Uuid, drop: bool) -> Action {
             y: 5.,
             scale: 1.25,
             mouse: true,
+            grab: Grab::default(),
+            slot: None,
         },
         drop,
     }
@@ -152,7 +154,8 @@ fn drag_and_transfer_cancel_never_duplicate_a_display() {
     let at = Hit {
         target: MAIN.into(),
         index: 3,
-        edge: Some(210),
+        x: 210,
+        grab: 0,
     };
     m.apply(MAIN, drag(a, other, true), Some(at)).unwrap();
     assert_eq!(m.windows[0].tabs, [b, c, a]);
@@ -237,6 +240,8 @@ fn negative_origin_mixed_dpi_and_scrolled_tab_centers() {
         y: -250.,
         scale: 1.25,
         mouse: true,
+        grab: Grab::default(),
+        slot: None,
     };
     let cursor = point.physical((100, 60)).unwrap();
     assert_eq!(cursor, (-1775, -253));
@@ -250,18 +255,31 @@ fn negative_origin_mixed_dpi_and_scrolled_tab_centers() {
         centers: vec![-35., 40., 120., 200.],
     };
     assert_eq!(
-        area.hit((-1920, -316), cursor, false),
+        area.hit((-1920, -316), cursor, false, &point),
         Some(Hit {
             target: "next".into(),
             index: 2,
-            edge: None,
+            x: 53,
+            grab: 0,
         })
     );
-    let left = area.hit((-1920, -316), (-1860, -270), false).unwrap();
-    assert_eq!((left.index, left.edge), (1, Some(10)));
-    let right = area.hit((-1920, -316), (-1410, -270), false).unwrap();
-    assert_eq!((right.index, right.edge), (4, Some(235)));
-    assert!(area.hit((0, 0), cursor, false).is_none());
+    let left = area
+        .hit((-1920, -316), (-1860, -270), false, &point)
+        .unwrap();
+    assert_eq!((left.index, left.x), (1, 10));
+    let right = area
+        .hit((-1920, -316), (-1410, -270), false, &point)
+        .unwrap();
+    assert_eq!((right.index, right.x), (4, 235));
+    let captured = Point {
+        grab: Grab { x: 45., y: 12. },
+        slot: Some(3),
+        ..point
+    };
+    let hit = |source| area.hit((-1920, -316), cursor, source, &captured).unwrap();
+    assert_eq!(hit(true).index, 3);
+    assert_eq!((hit(false).index, hit(false).grab), (1, 45));
+    assert!(area.hit((0, 0), cursor, false, &point).is_none());
     assert!(Point { scale: 0., ..point }.physical((0, 0)).is_err());
 }
 
@@ -290,7 +308,8 @@ fn losing_a_drop_target_cancels_the_drag_and_removes_the_preview() {
     let hit = Hit {
         target: other.clone(),
         index: 0,
-        edge: Some(5),
+        x: 5,
+        grab: 0,
     };
     m.apply(MAIN, drag(a, token, false), Some(hit)).unwrap();
     m.apply(&other, Action::Lost, None).unwrap();
@@ -309,7 +328,8 @@ fn catalog_removing_the_hovered_window_retires_the_drag_and_preview() {
     let hit = Hit {
         target: other,
         index: 0,
-        edge: None,
+        x: 55,
+        grab: 0,
     };
     m.apply(MAIN, drag(a, token, false), Some(hit)).unwrap();
     sync(&mut m, &[a, b], &[a, b]);

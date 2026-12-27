@@ -86,11 +86,13 @@ the app is a third-party package again before uninstalling it.
 
 ## Moving tabs
 
-- Drag a tab along its strip to reorder it. Hold it near either edge to reveal more tabs in an
+- Drag a tab along its strip to reorder it. As in the built-in browser, the tab follows the grab
+  point and its neighbors slide aside. Hold it near either edge to reveal more tabs in an
   overflowing strip, or use the mouse wheel. Drag it away to make a new window. Drag over another
   Android display strip to preview the insertion point and release to join that window. The empty
-  strip on the main page also accepts tabs. Press Escape to cancel. Even a window with one app
-  keeps its tab and controls.
+  strip on the main page also accepts tabs. Press Escape to cancel, including from the Web preview.
+  If you were typing in the app before starting the drag, you can continue typing after cancellation.
+  Even a window with one app keeps its tab and controls.
 - Right-click or touch and hold a tab for the same destinations. From a detached window, **Open
   main page** brings back the original workspace. Picking a running app in the list activates the
   window that owns it. Windows are grouped by computer. Tabs from different phones on that computer
@@ -101,11 +103,14 @@ the app is a third-party package again before uninstalling it.
   Moving the last tab away closes the empty window automatically. Closing the tab itself ends that
   app's session. An interrupted tab can also return to the main page without restarting the app
   or waiting for video from the unavailable device. Desktop remembers window size, position and
-  maximization by window number. It preserves the normal size when reopening a maximized window.
+  maximization by window number. It preserves the normal size when reopening a maximized window
+  and saves the current bounds before a drag or a switch to full screen.
   Positions are clamped to available monitors where the system permits placement. Tab order uses
   the device and package.
   Startup never launches apps or opens windows merely because their past ordering or placement is known.
-- Windows uses native screen coordinates, including negative monitor origins and per-monitor DPI.
+- Window lookup uses the native dashboard even when it also hosts hidden browser pages. Only the
+  primary dashboard WebView can coordinate transfers. Windows uses native screen coordinates,
+  including negative monitor origins and per-monitor DPI.
   Captured pointer events drive movement. There is no global mouse polling loop. macOS and X11 use
   a shared logical desktop for positioning and the target window's backing scale for hit testing.
   On Wayland the compositor controls placement, so drag within a strip
@@ -171,6 +176,9 @@ the app is a third-party package again before uninstalling it.
   the viewer stops reading and waits up to 200 ms for a dequeue event before requesting recovery.
   Closing or suspending that viewer cancels the wait. Local Tauri uses a binary response. Remote requests
   use the existing authenticated GUI channel with base64 batches and the `androidDisplayV1` capability.
+  If a sent media read has no response after 2.5 seconds, the client can ask once for the same batch
+  with the same request ID, viewer token and sequence. The first reply wins. The read expires after
+  seven seconds or on detach. This recovery does not resend input or app commands.
   An older remote host prompts for an update. It cannot silently redirect operations to a local device.
 - The viewer needs WebCodecs in a secure context. It prefers H.264 Annex B with the stream's actual
   SPS profile and can select VP8 when H.264 decoding is unavailable. The player preserves aspect ratio,
@@ -179,7 +187,10 @@ the app is a third-party package again before uninstalling it.
 - Default launch uses 720 × 1280, 300 DPI, up to 60 FPS and 6 Mbps. The flex display protocol supports
   live width and height changes. Automatic sizing aligns dimensions to eight pixels and preserves
   orientation. Changing DPI, frame-rate cap or bitrate explicitly restarts only the selected session.
-  A static image can legitimately report zero FPS.
+  The performance overlay updates once a second. It divides frames actually drawn by the elapsed
+  time over the last five samples and uses a small rounding margin to avoid flicker. Abrupt
+  changes and decoder resets start a new measurement. A second without a draw reports zero
+  immediately. The bitrate reading still covers only the latest interval.
 - Android Home, Recents and device volume keys can affect other displays and are disabled. Back, mouse,
   wheel and physical key events go through the selected display's control channel. The default keyboard
   relies on the Android key map. Computer input sends committed text over a private ADB pipe after
@@ -282,11 +293,11 @@ node apps/desktop/scripts/test-android-display-native.mjs '<path-to-codex_switch
 ```
 
 The isolated test profile uses the configured main window and a loopback preview of the production bundle.
-It verifies native input, video, tab reordering, cross-window drops, cancellation, pinning and closing.
-It also checks invalid drops, minimizing a drop target, loss of the preview window, a missing decoder,
-native full screen, two consecutive maximized restores and recovery when the main WebView cannot show
-a close dialog. A second monitor
-enables cross-screen checks.
+It keeps a hidden browser tab in the dashboard during reordering, cross-window drops and menu transfers.
+It verifies native input, video, cancellation, pinning and closing. It also checks invalid drops,
+minimizing a drop target, loss of the preview window, a missing decoder, switching to full screen
+immediately after restoring a window, two consecutive maximized restores and recovery when the main
+WebView cannot show a close dialog. A second monitor enables cross-screen checks at different scales.
 It also switches all four interface languages, reloads the WebView with enlarged text and exits with
 two running tabs through the application's shutdown worker. Set `REMOTEAI_ANDROID_CLOSE_SESSIONS=1`
 to explicitly end the two test sessions from the grouped window instead. To test two devices, attach
@@ -301,8 +312,8 @@ services stay inactive.
 Set `REMOTEAI_ANDROID_WINDOW_ROUNDS=20` to repeat the native tear-off and merge test with resource
 checks. Only the isolated WebView2 test context counts decoder instances, queue depth and released
 video frames. The driver samples TCP connections and handle counts for its own test process using
-Windows PowerShell. It checks that each merge returns to one view and one decoder, and that leaving
-the page releases the main window's last decoder while the other window stays usable.
+Windows PowerShell. It checks that each merge returns to the initial set of WebViews and one active
+decoder in the dashboard. Leaving the page releases that decoder while the other window stays usable.
 
 Inspect `.artifacts/android-tabs/webview2/` for native screenshots and
 `.artifacts/android-tabs/screens/` for the three browser-based tab suites. On Windows,

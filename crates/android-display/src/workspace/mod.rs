@@ -4,7 +4,7 @@ mod geometry;
 mod movement;
 
 use crate::{Error, Result};
-pub use geometry::{Dock, Hit, Point};
+pub use geometry::{Dock, Grab, Hit, Point};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
 use uuid::Uuid;

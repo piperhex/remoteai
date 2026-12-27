@@ -157,7 +157,7 @@ export async function checkDevices(page: Page, shot: Shot) {
 }
 
 // Compare the actual expression drawn by Google Calculator. Ignore its blinking caret and codec noise.
-export async function expression(canvas: Locator) {
+function expressionPixels(canvas: Locator) {
   return canvas.evaluate((node: HTMLCanvasElement) => {
     const { width, height } = node;
     const ctx = node.getContext('2d')!;
@@ -166,16 +166,50 @@ export async function expression(canvas: Locator) {
       : ctx.getImageData(width * .70, height * .08, width * .24, height * .12);
     const ink: number[] = [];
     for (let i = 0; i < pixels.data.length; i += 4) {
-      if (Math.abs(pixels.data[i + 1] - pixels.data[1]) > 110) ink.push(i);
+      if (Math.abs(pixels.data[i + 1] - pixels.data[1]) <= 110) continue;
+      // Use the full frame's stride so a shifted crop edge cannot wrap into the next row.
+      const pixel = i / 4;
+      ink.push(Math.floor(pixel / pixels.width) * width + pixel % pixels.width);
     }
-    return ink;
+    return { ink, width };
   });
 }
 
-export async function expressionMatch(canvas: Locator, reference: Set<number>) {
-  const ink = await expression(canvas);
-  const common = ink.filter(i => reference.has(i)).length;
+export async function expression(canvas: Locator) {
+  return (await expressionPixels(canvas)).ink;
+}
+
+function overlap(ink: number[], reference: Set<number>, offset = 0) {
+  let common = 0;
+  for (const pixel of ink) if (reference.has(pixel + offset)) common++;
   return 2 * common / (ink.length + reference.size);
+}
+
+export async function expressionMatch(canvas: Locator, reference: Set<number>, drift = 0) {
+  const { ink, width } = await expressionPixels(canvas);
+  let best = 0;
+  for (let y = -drift; y <= drift; y++) {
+    for (let x = -drift; x <= drift; x++) best = Math.max(best, overlap(ink, reference, y * width + x));
+  }
+  return best;
+}
+
+/** Wait for the digits to stop animating before keeping a reference for later handoffs. */
+export async function portraitReference(canvas: Locator, digits: 1 | 2 = 2) {
+  const minimum = digits === 1 ? 350 : 1400;
+  let reference = new Set<number>();
+  let matches = 0;
+  await expect.poll(async () => {
+    const ink = await expression(canvas);
+    if (ink.length > minimum && overlap(ink, reference) > .97) {
+      matches++;
+    } else {
+      reference = new Set(ink.length > minimum ? ink : []);
+      matches = 0;
+    }
+    return matches;
+  }, { intervals: [180], message: 'Wait for a stable portrait calculation' }).toBe(2);
+  return reference;
 }
 
 async function checkMixedInput(canvas: Locator, bridge: Bridge, sessionId: string) {
@@ -189,8 +223,7 @@ async function checkMixedInput(canvas: Locator, bridge: Bridge, sessionId: strin
   await clear();
   await canvas.press('7');
   await canvas.press('3');
-  await expect.poll(async () => (await expression(canvas)).length).toBeGreaterThan(1400);
-  const reference = new Set(await expression(canvas));
+  const reference = await portraitReference(canvas);
   for (let attempt = 0; attempt < 3; attempt++) {
     await clear();
     const start = bridge.calls.length;

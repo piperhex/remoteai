@@ -26,7 +26,7 @@ fn path<R: Runtime>(app: &AppHandle<R>, slot: u32) -> Option<PathBuf> {
 }
 
 impl Bounds {
-    pub fn capture<R: Runtime>(view: &WebviewWindow<R>) -> Option<Self> {
+    pub fn capture<R: Runtime>(view: &Window<R>) -> Option<Self> {
         if view.is_minimized().ok()? || view.is_fullscreen().ok()? {
             return None;
         }
@@ -40,7 +40,7 @@ impl Bounds {
         // GTK can include client-side decorations and shadows in Tao's inner_size.
         // Restoring that as the content size makes the window grow on every move.
         let client = if cfg!(target_os = "linux") {
-            view.as_ref().size().ok()?
+            view.get_webview(view.label())?.size().ok()?
         } else {
             view.inner_size().ok()?
         };
@@ -160,33 +160,42 @@ pub(super) fn remember<R: Runtime>(
 }
 
 pub(super) fn save<R: Runtime>(app: &AppHandle<R>, key: &WindowKey) {
-    let Ok(window) = resolve(app, &key.id) else {
+    let branch = app.state::<Registry>().get(&key.scope);
+    let Ok(mut state) = branch.lock() else {
+        return;
+    };
+    save_current(app, &mut state, &key.id);
+}
+
+/// Run on the blocking worker in scene order. A delayed resize must never overwrite
+/// a newer placement or record the temporary position of a captured window.
+pub(super) fn save_current<R: Runtime>(app: &AppHandle<R>, state: &mut Scene, id: &str) {
+    if id == MAIN || state.layout.drag.is_some() {
+        return;
+    }
+    let Ok(view) = state.layout.view(id) else {
+        return;
+    };
+    if view.fullscreen
+        || view.tabs.is_empty()
+        || state
+            .layout
+            .pending
+            .as_ref()
+            .is_some_and(|p| p.source == id)
+    {
+        return;
+    }
+    let Ok(window) = resolve(app, id) else {
         return;
     };
     let Some(mut bounds) = Bounds::capture(&window) else {
         return;
     };
-    let branch = app.state::<Registry>().get(&key.scope);
-    let Ok(mut state) = branch.lock() else {
-        return;
-    };
-    let Ok(slot) = state.layout.view(&key.id).map(|w| w.number) else {
-        return;
-    };
-    if state.layout.drag.is_some()
-        || state
-            .layout
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.source == key.id)
-        || state.layout.view(&key.id).is_ok_and(|w| w.tabs.is_empty())
-    {
-        return;
-    }
     if bounds.maximized {
         // The first frame can arrive in a restored, already maximized window.
         // Keep the normal bounds on disk until an actual resize supplies new ones.
-        let Some(previous) = state.sizes.get(&key.id) else {
+        let Some(previous) = state.sizes.get(id) else {
             return;
         };
         bounds = Bounds {
@@ -194,17 +203,13 @@ pub(super) fn save<R: Runtime>(app: &AppHandle<R>, key: &WindowKey) {
             ..*previous
         };
     }
-    if state
-        .sizes
-        .get(&key.id)
-        .is_some_and(|last| last.same(&bounds))
-    {
+    if state.sizes.get(id).is_some_and(|last| last.same(&bounds)) {
         return;
     }
-    state.sizes.insert(key.id.clone(), bounds);
-    drop(state);
-    if let Err(err) = bounds.write(app, slot) {
+    if let Err(err) = bounds.write(app, view.number) {
         eprintln!("Android window placement unavailable: {err}");
+    } else {
+        state.sizes.insert(id.to_owned(), bounds);
     }
 }
 

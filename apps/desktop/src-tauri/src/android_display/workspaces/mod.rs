@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::{AppHandle, Emitter, Manager as _, Runtime, Webview, WebviewWindow};
+use tauri::{AppHandle, Emitter, Manager as _, Runtime, Webview, Window};
 use uuid::Uuid;
 
 const PREFIX: &str = "android-display-";
@@ -118,8 +118,10 @@ fn label(id: &str) -> String {
     }
 }
 
-fn resolve<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<WebviewWindow<R>> {
-    app.get_webview_window(&label(id)).ok_or(Error::Unavailable)
+// The dashboard can also host parked browser WebViews. Tauri's WebviewWindow
+// lookup rejects a multi-WebView window even while its primary renderer is live.
+fn resolve<R: Runtime>(app: &AppHandle<R>, id: &str) -> Result<Window<R>> {
+    app.get_window(&label(id)).ok_or(Error::Unavailable)
 }
 
 fn wayland() -> bool {
@@ -208,6 +210,14 @@ fn advance<R: Runtime>(
         }
     }
     after.apply(&request.actor, request.action.clone(), hit)?;
+    // Fullscreen and moving a live window can both outrun the resize debounce.
+    // Capture its last usable bounds before the shell changes or retires it.
+    if matches!(
+        request.action,
+        Action::Fullscreen { enabled: true } | Action::Move { .. } | Action::Drag { .. }
+    ) {
+        placement::save_current(app, scene, &request.actor);
+    }
     shell::Transition {
         request,
         before: scene,

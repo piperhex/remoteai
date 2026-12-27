@@ -1,15 +1,17 @@
 import { test, expect, type Page } from '@playwright/test';
-import { dashboard, deviceBridge, relay, type Bridge } from './android-display-host';
-import { expression, first, frame, openPanel, selectors } from './android-display-checks';
+import type { DisplayRequest, Reader } from '../../../shared/android-display/protocol';
+import { dashboard, deviceBridge, relay, type Bridge, type Mode } from './android-display-host';
+import { expression, expressionMatch, first, frame, openPanel, portraitReference, selectors }
+  from './android-display-checks';
 
 test.skip(!process.env.REMOTEAI_ANDROID_SERIAL || first !== 'com.google.android.calculator',
   'Select an Android test device with Google Calculator.');
 
 type Fault = 'blocked' | 'decoder' | 'hold' | 'boot' | 'stall' | 'normal';
 
-async function setup(page: Page) {
+async function setup(page: Page, mode: Mode = 'web') {
   const { row, search, canvas } = selectors(page);
-  await openPanel(page, 'web');
+  await openPanel(page, mode);
   await search.fill(first);
   await expect(row(first)).toBeVisible({ timeout: 25_000 });
   await row(first).getByRole('button').first().click();
@@ -20,9 +22,7 @@ async function setup(page: Page) {
   await expect.poll(async () => (await expression(canvas)).length).toBeLessThan(350);
   await canvas.press('7');
   await canvas.press('3');
-  await expect.poll(async () => (await expression(canvas)).length).toBeGreaterThan(1400);
-  await page.waitForTimeout(350);
-  return new Set(await expression(canvas));
+  return portraitReference(canvas);
 }
 
 async function attempt(page: Page, fault: Fault) {
@@ -50,19 +50,19 @@ async function attempt(page: Page, fault: Fault) {
   return popup;
 }
 
-async function playable(page: Page, reference: Set<number>) {
+async function playable(page: Page, reference: Set<number>, preserveFocus = false) {
   const { tabs, canvas } = selectors(page);
   await expect(tabs).toHaveCount(1, { timeout: 18_000 });
   await expect(tabs).toHaveAttribute('aria-selected', 'true');
   await frame(page);
-  const score = async () => {
-    const ink = await expression(canvas);
-    return 2 * ink.filter(i => reference.has(i)).length / (ink.length + reference.size);
-  };
+  await expect(canvas).toHaveAttribute('tabindex', '0');
+  const score = () => expressionMatch(canvas, reference);
   await expect.poll(score).toBeGreaterThan(.84);
-  await canvas.press('Backspace');
+  if (!preserveFocus) await canvas.focus();
+  await expect(canvas).toBeFocused();
+  await page.keyboard.press('Backspace');
   await expect.poll(score).toBeLessThan(.65);
-  await canvas.press('3');
+  await page.keyboard.press('3');
   await expect.poll(score).toBeGreaterThan(.84);
 }
 
@@ -79,19 +79,49 @@ function browserOrigin(page: Page) {
   });
 }
 
-async function dragRoundTrip(page: Page, reference: Set<number>) {
-  const dock = page.getByRole('tablist');
-  const initial = (await dock.boundingBox())!;
+async function tearOff(page: Page) {
+  const initial = (await page.getByRole('tablist').boundingBox())!;
+  const opening = page.waitForEvent('popup');
   await beginDrag(page);
   await page.mouse.move(initial.x + 50, initial.y + 190, { steps: 5 });
-  const opening = page.waitForEvent('popup');
+  const popup = await opening;
+  await expect(popup.locator('canvas[data-preview=true]')).toBeVisible();
+  await expect(selectors(popup).canvas).toHaveCount(0);
+  await expect(selectors(page).tabs).toHaveCount(1);
+  return popup;
+}
+
+async function cancelPreview(page: Page, reference: Set<number>, bridge: Bridge) {
+  await expect(selectors(page).canvas).toBeFocused();
+  const initial = (await page.getByRole('tablist').boundingBox())!;
+  const before = bridge.calls.length;
+  const cancelled = await tearOff(page);
+  // Browsers can give the provisional window keyboard focus before the pointer is released.
+  await cancelled.bringToFront();
+  await cancelled.keyboard.press('Escape').catch(error => { if (!cancelled.isClosed()) throw error; });
+  await expect.poll(() => cancelled.isClosed()).toBe(true);
+  await expect(page.locator('[data-tab-id][data-moving=true]')).toHaveCount(0);
+  await page.mouse.move(initial.x + 70, initial.y + initial.height / 2);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  await expect(page.locator('[data-tab-dragging]')).toHaveCount(0);
   await page.mouse.up();
-  const guest = await opening;
+  // Sending keys without a locator avoids masking a missing focus restoration.
+  await playable(page, reference, true);
+  const calls = () => bridge.calls.slice(before);
+  await expect.poll(() => calls().flatMap(request => request.action === 'input' ? request.events : [])
+    .map(event => event.kind === 'key' && event.down)).toEqual([true, false, true, false]);
+  expect(calls().some(request => ['attach', 'detach'].includes(request.action))).toBe(false);
+}
+
+async function dragRoundTrip(page: Page, reference: Set<number>) {
+  const guest = await tearOff(page);
+  await shot(guest, 'floating');
+  await page.mouse.up();
   await expect(selectors(page).tabs).toHaveCount(0, { timeout: 18_000 });
   await playable(guest, reference);
   const origin = await browserOrigin(page);
   const child = await browserOrigin(guest);
-  const target = (await dock.boundingBox())!;
+  const target = (await page.getByRole('tablist').boundingBox())!;
   await beginDrag(guest);
   await guest.mouse.move(origin.x + target.x + target.width - 24 - child.x,
     origin.y + target.y + target.height / 2 - child.y);
@@ -149,7 +179,12 @@ async function returnInterrupted(page: Page, bridge: Bridge, id: string, referen
   await expect(panel).toHaveCount(0);
   // Only the dashboard's state response is interrupted. The original display
   // remains alive so we can verify there was no launch or restart on return.
+  const before = bridge.calls.length;
   bridge.reportInterruption(id);
+  // The dashboard polls every five seconds. Allow a whole interval and the
+  // request trip to the host before timing the child window's UI update.
+  await expect.poll(() => bridge.calls.slice(before).some(call => call.action === 'state'),
+    { timeout: 8_000 }).toBe(true);
   const message = '画面连接已断开，请检查设备连接。';
   await expect(child.getByText(message, { exact: true })).toBeVisible();
   await selectors(child).tabs.first().click({ button: 'right' });
@@ -176,7 +211,7 @@ test('Web restores the original controller after a blocked, failed or lost targe
     const before = context.pages().length;
     for (const fault of ['blocked', 'decoder', 'hold', 'stall', 'boot'] as const) {
       const since = bridge.calls.length;
-      await rollback(page, reference, fault);
+      await test.step('Recover from ' + fault, () => rollback(page, reference, fault));
       expect(context.pages()).toHaveLength(before);
       if (fault === 'stall') {
         // The target never painted. Only its bounded recovery requests are allowed.
@@ -187,9 +222,11 @@ test('Web restores the original controller after a blocked, failed or lost targe
         expect(Math.max(...resets.values())).toBe(3);
       }
     }
-    await dragRoundTrip(page, reference);
-    await recoverOnClose(page, reference, bridge);
-    await returnInterrupted(page, bridge, sessions[0].id, reference);
+    await test.step('Escape in the preview and continue typing', () => cancelPreview(page, reference, bridge));
+    await shot(page, 'cancelled');
+    await test.step('Repeat the drag and dock the tab', () => dragRoundTrip(page, reference));
+    await test.step('Close the active popup', () => recoverOnClose(page, reference, bridge));
+    await test.step('Return an interrupted app', () => returnInterrupted(page, bridge, sessions[0].id, reference));
     expect(context.pages()).toHaveLength(before);
     expect((await bridge.state()).sessions).toEqual(sessions);
     const commands = bridge.calls.slice(start);
@@ -205,3 +242,48 @@ test('Web restores the original controller after a blocked, failed or lost targe
     await bridge.close();
   }
 });
+
+// Hold one completed read at the relay. Inputs still reach the device, but the
+// screen can catch up only if the client requests the exact same batch again.
+function delayMedia(bridge: Bridge) {
+  let armed = false;
+  let held: Reader | undefined;
+  let release: (() => void) | undefined;
+  let retries = 0;
+  const request = async (call: DisplayRequest) => {
+    if (!armed || call.action !== 'read') return bridge.request(call);
+    const reply = await bridge.request(call);
+    if (!held) {
+      held = call.reader;
+      await new Promise<void>(resolve => { release = resolve; });
+    } else if (held.sequence === call.reader.sequence && held.binding === call.reader.binding
+      && held.id === call.reader.id) retries++;
+    return reply;
+  };
+  return { request, arm: () => { armed = true; }, release: () => release?.(), retries: () => retries };
+}
+
+for (const mode of ['remote', 'web'] as const) {
+  test(mode + ' recovers a missing video reply during a cancelled drag', async ({ page, context }) => {
+    const server = await relay(context);
+    const bridge = deviceBridge();
+    const delayed = delayMedia(bridge);
+    try {
+      await dashboard(page, delayed, server.endpoint, { mode, dark: true, large: false });
+      const reference = await setup(page, mode);
+      const { sessions } = await bridge.state();
+      delayed.arm();
+      await cancelPreview(page, reference, bridge);
+      expect(delayed.retries()).toBe(1);
+      delayed.release();
+      await playable(page, reference, true);
+      expect((await bridge.state()).sessions).toEqual(sessions);
+      await shot(page, mode + '-read-recovered');
+    } finally {
+      delayed.release();
+      await page.close();
+      await server.close();
+      await bridge.close();
+    }
+  });
+}

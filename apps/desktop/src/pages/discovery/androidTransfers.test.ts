@@ -22,9 +22,10 @@ afterEach(() => {
 });
 
 async function desktop() {
-  const popups: { close: () => void; focus: () => void; closed: boolean }[] = [];
+  const popups: (Pick<Window, 'close' | 'focus' | 'moveTo'> & { closed: boolean })[] = [];
   const open = vi.spyOn(window, 'open').mockImplementation(() => {
-    const popup = { close: vi.fn(), focus: vi.fn(), closed: false, screenX: 0, screenY: 0,
+    const popup = { close: vi.fn(), focus: vi.fn(), moveTo: vi.fn(), resizeTo: vi.fn(),
+      closed: false, screenX: 0, screenY: 0,
       outerWidth: 600, innerWidth: 600, outerHeight: 400, innerHeight: 400 };
     popups.push(popup);
     return popup as unknown as Window;
@@ -46,6 +47,114 @@ function strip(window: string, top: number): Dock {
 function drag(token: string, y: number, drop = false): Motion {
   return { kind: 'drag', token, id: 'a', point: { x: 40, y, scale: 1, mouse: true }, drop };
 }
+
+it('follows the pointer in one provisional popup and waits for a frame before changing owners', async () => {
+  const { run, current, open, popups } = await desktop();
+  const areas = [strip(MAIN, 0)];
+  await run(MAIN, drag('free', 150), areas);
+  const floating = current().drag!.floating!;
+  expect(floating).toBeTruthy();
+  expect(floating).not.toBe(MAIN);
+  expect(current().pending).toBeNull();
+  expect(owner(current(), 'a')?.id).toBe(MAIN);
+  await run(MAIN, drag('free', 200), areas);
+  expect(popups[0].moveTo).toHaveBeenLastCalledWith(32, 194);
+  await run(MAIN, drag('free', 210, true), areas);
+  expect(open).toHaveBeenCalledOnce();
+  expect(current().pending?.target).toBe(floating);
+  expect(owner(current(), 'a')?.id).toBe(MAIN);
+  await run(floating, { kind: 'frame', token: current().pending!.token, binding: 'ready' });
+  expect(owner(current(), 'a')?.id).toBe(floating);
+
+  const docks = [...areas, strip(floating, 200)];
+  await run(floating, drag('reuse', 300), docks);
+  expect(current().drag?.floating).toBe(floating);
+  expect(popups[0].moveTo).toHaveBeenLastCalledWith(32, 294);
+  await run(floating, { kind: 'cancel', token: 'reuse' });
+  expect(popups[0].moveTo).toHaveBeenLastCalledWith(0, 0);
+  await run(floating, drag('quick', 320, true), docks);
+  expect(popups[0].moveTo).toHaveBeenLastCalledWith(32, 314);
+  expect(open).toHaveBeenCalledOnce();
+  expect(popups[0].close).not.toHaveBeenCalled();
+  expect(current().pending).toBeNull();
+  expect(owner(current(), 'a')?.id).toBe(floating);
+});
+
+it('keeps the single-tab source behind the receiving window until a frame or rollback', async () => {
+  vi.spyOn(window, 'focus').mockImplementation(() => undefined);
+  const { run, current, popups } = await desktop();
+  await run(MAIN, move());
+  const plan = current().pending!;
+  await run(plan.target, { kind: 'frame', token: plan.token, binding: 'first' });
+  const guest = popups[0];
+  const docks = [strip(MAIN, 0), strip(plan.target, 200)];
+  for (const token of ['rollback', 'commit']) {
+    await run(plan.target, drag(token, 300), docks);
+    await run(plan.target, drag(token, 10), docks);
+    const moves = vi.mocked(guest.moveTo).mock.calls.length;
+    vi.mocked(guest.focus).mockClear();
+    await run(plan.target, drag(token, 10, true), docks);
+    expect(current().pending?.target).toBe(MAIN);
+    expect(guest.moveTo).toHaveBeenCalledTimes(moves);
+    expect(guest.focus).not.toHaveBeenCalled();
+    const pending = current().pending!.token;
+    if (token === 'rollback') {
+      await run(MAIN, { kind: 'cancel', token: pending });
+      expect(guest.moveTo).toHaveBeenCalledTimes(moves + 1);
+      expect(guest.focus).toHaveBeenCalledOnce();
+      expect(guest.close).not.toHaveBeenCalled();
+    } else {
+      await run(MAIN, { kind: 'frame', token: pending, binding: 'second' });
+      expect(guest.focus).not.toHaveBeenCalled();
+      expect(guest.close).toHaveBeenCalledOnce();
+    }
+  }
+});
+
+it('cancels a closed provisional popup without opening a replacement on release', async () => {
+  const { run, current, sync, popups, open } = await desktop();
+  const initial = current();
+  const areas = [strip(MAIN, 0)];
+  await run(MAIN, drag('free', 150), areas);
+  popups[0].closed = true;
+  await expect(run(MAIN, drag('free', 160, true), areas)).rejects.toThrow('moveFailed');
+  expect(await sync(sessions)).toEqual(initial);
+  expect(open).toHaveBeenCalledOnce();
+});
+
+it('returns to the original window on Escape from the provisional popup without rebinding input', async () => {
+  const focus = vi.spyOn(window, 'focus').mockImplementation(() => undefined);
+  const { run, current, popups } = await desktop();
+  const { gateway, calls } = access(current);
+  const main = gateway.forWindow(MAIN);
+  const { binding } = await main.call({ action: 'attach', id: 'a', audio: false });
+  await run(MAIN, drag('escape', 130), [strip(MAIN, 0)]);
+  const popup = current().drag!.floating!;
+  await run(popup, { kind: 'cancel', token: 'escape' });
+  expect(focus).toHaveBeenCalledOnce();
+  expect(popups[0].close).toHaveBeenCalledOnce();
+  gateway.revokeMissing();
+  await main.call({ action: 'input', id: 'a', binding, sequence: 1, events: [] });
+  expect(calls.map(call => call.action)).toEqual(['attach', 'input']);
+});
+
+it('uses the browser layout slot only in the source, and the grabbed edge in a receiving window', async () => {
+  const { run, current } = await desktop();
+  const local = drag('local', 12, true);
+  local.point.slot = 2;
+  await run(MAIN, local, [strip(MAIN, 0)]);
+  expect(current().windows[0].tabs).toEqual(['b', 'a', 'c']);
+  await run(MAIN, move('c'));
+  const plan = current().pending!;
+  await run(plan.target, { kind: 'frame', token: plan.token, binding: 'new' });
+  const areas = [strip(MAIN, 0), strip(plan.target, 200)];
+  const motion = drag('cross', 210);
+  motion.point = { ...motion.point, x: 70, grab: { x: 40, y: 10 }, slot: 2 };
+  await run(MAIN, motion, areas);
+  expect(current().drag?.hit).toEqual({ target: plan.target, x: 70, grab: 40, index: 0 });
+  await run(MAIN, { ...motion, point: { ...motion.point, x: 110 }, drop: true }, areas);
+  expect(current().pending?.index).toBe(1);
+});
 
 it('cancels the drag if a host update empties the window under the pointer', async () => {
   const { run, current, sync, popups } = await desktop();

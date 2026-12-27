@@ -1,14 +1,14 @@
 //! Hit-test native client areas on captured pointer events. There is no idle cursor polling.
 use super::coordinates::Units;
 use super::*;
-use remoteai_android_display::workspace::{Hit, Point};
-use tauri::WebviewWindow;
+use remoteai_android_display::workspace::{Grab, Hit, Point};
 
 pub(super) type Pixel = (i32, i32);
 
 #[derive(Clone, Copy)]
 pub(super) struct Motion {
     pub cursor: Pixel,
+    pub grab: Grab,
     pub use_cursor: bool,
     pub original: Option<Pixel>,
     pub maximized: bool,
@@ -16,7 +16,7 @@ pub(super) struct Motion {
     pub drop: bool,
 }
 
-fn origin<R: Runtime>(view: &WebviewWindow<R>) -> Result<Pixel> {
+fn origin<R: Runtime>(view: &Window<R>) -> Result<Pixel> {
     if wayland() {
         return Ok((0, 0));
     }
@@ -60,7 +60,7 @@ fn primary_pressed() -> bool {
 }
 
 fn cursor<R: Runtime>(
-    view: &WebviewWindow<R>,
+    view: &Window<R>,
     point: &Point,
     last: Option<Motion>,
 ) -> Result<(Pixel, bool)> {
@@ -94,6 +94,9 @@ fn at<R: Runtime>(
     layout: &WorkspaceManager,
     position: Pixel,
 ) -> Result<Option<Hit>> {
+    let Action::Drag { point, .. } = &request.action else {
+        return Err(Error::Invalid);
+    };
     let floating = layout.drag.as_ref().and_then(|d| d.floating.as_ref());
     // A previously offered dock can disappear before Destroyed, a page
     // navigation or a minimization reaches the source. Do not reinterpret
@@ -126,7 +129,12 @@ fn at<R: Runtime>(
         if expected == Some(dock.window.as_str()) {
             expected = None;
         }
-        if let Some(hit) = dock.hit(start, Units::window(&view).physical(position), source) {
+        if let Some(hit) = dock.hit(
+            start,
+            Units::window(&view).physical(position),
+            source,
+            point,
+        ) {
             candidates.push((view, hit));
         }
     }
@@ -202,6 +210,7 @@ pub(super) fn track<R: Runtime>(
     Ok((
         Some(Motion {
             cursor,
+            grab: point.grab,
             use_cursor,
             original,
             maximized,
@@ -212,7 +221,9 @@ pub(super) fn track<R: Runtime>(
     ))
 }
 
-pub(super) fn restore<R: Runtime>(view: &WebviewWindow<R>, initial: Motion) -> Result<()> {
+pub(super) fn restore<R: Runtime>(view: &Window<R>, initial: Motion) -> Result<()> {
+    #[cfg(windows)]
+    crate::webview_windows::set_drag_visibility(view, true).map_err(|_| Error::Unavailable)?;
     if let Some(point) = initial.original {
         position(view, point, false)?;
     }
@@ -223,27 +234,40 @@ pub(super) fn restore<R: Runtime>(view: &WebviewWindow<R>, initial: Motion) -> R
 }
 
 /// Keep the grab point on the tab strip on the destination monitor.
-pub(super) fn anchor<R: Runtime>(app: &AppHandle<R>, cursor: Pixel) -> Pixel {
+pub(super) fn anchor<R: Runtime>(window: &Window<R>, motion: Motion) -> Pixel {
+    let cursor = motion.cursor;
+    let frame = window
+        .inner_position()
+        .ok()
+        .zip(window.outer_position().ok());
+    let backing = window.scale_factor().unwrap_or(1.);
+    let (left, top) = frame.map_or((0., 0.), |(inner, outer)| {
+        (
+            f64::from(inner.x - outer.x) / backing,
+            f64::from(inner.y - outer.y) / backing,
+        )
+    });
     let scale = if cfg!(windows) {
-        app.monitor_from_point(cursor.0 as f64, cursor.1 as f64)
+        window
+            .app_handle()
+            .monitor_from_point(cursor.0 as f64, cursor.1 as f64)
             .ok()
             .flatten()
             .map_or(1., |monitor| monitor.scale_factor())
     } else {
         1.
     };
+    // The first tab in a detached strip starts at its padded client origin.
+    let x = (left + 8. + motion.grab.x) * scale;
+    let y = (top + 6. + motion.grab.y) * scale;
     (
-        cursor.0.saturating_sub((75. * scale) as i32),
-        cursor.1.saturating_sub((53. * scale) as i32),
+        cursor.0.saturating_sub(x.round() as i32),
+        cursor.1.saturating_sub(y.round() as i32),
     )
 }
 
 #[cfg(windows)]
-pub(super) fn position<R: Runtime>(
-    window: &WebviewWindow<R>,
-    point: Pixel,
-    show: bool,
-) -> Result<()> {
+pub(super) fn position<R: Runtime>(window: &Window<R>, point: Pixel, show: bool) -> Result<()> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         SetWindowPos, HWND_TOP, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
     };
@@ -263,11 +287,7 @@ pub(super) fn position<R: Runtime>(
 }
 
 #[cfg(not(windows))]
-pub(super) fn position<R: Runtime>(
-    window: &WebviewWindow<R>,
-    point: Pixel,
-    show: bool,
-) -> Result<()> {
+pub(super) fn position<R: Runtime>(window: &Window<R>, point: Pixel, show: bool) -> Result<()> {
     if !wayland() {
         window
             .set_position(coordinates::position(point))

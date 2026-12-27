@@ -2,7 +2,7 @@
 //! desktop, while Tao scales each window, display and cursor independently.
 //! Move and remember windows in desktop units. Hit-test in the target's pixels.
 use super::pointer::Pixel;
-use tauri::{LogicalPosition, PhysicalPosition, Position, Runtime, WebviewWindow};
+use tauri::{LogicalPosition, PhysicalPosition, Position, Runtime, Window};
 
 #[derive(Clone, Copy)]
 pub(super) struct Units(f64);
@@ -16,14 +16,14 @@ impl Units {
         })
     }
 
-    pub(super) fn window<R: Runtime>(view: &WebviewWindow<R>) -> Self {
+    pub(super) fn window<R: Runtime>(view: &Window<R>) -> Self {
         if cfg!(windows) {
             return Self(1.);
         }
         Self::monitor(view.scale_factor().unwrap_or(1.))
     }
 
-    pub(super) fn cursor<R: Runtime>(view: &WebviewWindow<R>) -> Self {
+    pub(super) fn cursor<R: Runtime>(view: &Window<R>) -> Self {
         if cfg!(windows) {
             return Self(1.);
         }
@@ -65,7 +65,7 @@ pub(super) fn position((x, y): Pixel) -> Position {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use remoteai_android_display::workspace::Dock;
+    use remoteai_android_display::workspace::{Dock, Grab, Point};
 
     #[test]
     fn cursor_and_target_can_have_different_backing_scales() {
@@ -82,9 +82,19 @@ mod tests {
         };
         let cursor = main.desktop((-1600, 120));
         let origin = other.physical((-960, 40));
-        let hit = dock.hit(origin, other.physical(cursor), false).unwrap();
+        let point = Point {
+            x: 0.,
+            y: 0.,
+            scale: 2.,
+            mouse: true,
+            grab: Grab::default(),
+            slot: None,
+        };
+        let hit = dock
+            .hit(origin, other.physical(cursor), false, &point)
+            .unwrap();
         assert_eq!(hit.index, 1);
-        assert_eq!(hit.edge, None);
+        assert_eq!(hit.x, 120);
         assert_eq!(other.desktop(origin), (-960, 40));
         assert_eq!(main.extent(3840), 1920);
     }

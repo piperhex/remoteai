@@ -1,12 +1,45 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { VideoView } from '../../../../../shared/android-display/media';
+import { FrameRate } from '../../../../../shared/android-display/frameRate';
 import { DEFAULT_CONFIG } from '../../../../../shared/android-display/model';
 import { androidClient, type AndroidClient, type DisplayRequest } from '../../../../../shared/android-display/protocol';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it('smooths timer-boundary bursts without treating the configured maximum as measured FPS', () => {
+  const meter = new FrameRate();
+  const readings = [25, 23, 24, 22, 25, 24, 24, 23, 24, 25, 24, 21, 24, 25];
+  expect(readings.map(frames => meter.sample(frames, 1000))).toEqual([25, 25, ...Array(12).fill(24)]);
+  expect(meter.sample(30, 1000)).toBe(30);
+  expect(meter.sample(60, 1000)).toBe(60);
+  expect(meter.sample(12, 1000)).toBe(12);
+  expect(meter.sample(0, 1000)).toBe(0);
+  expect(meter.sample(1, 1500)).toBe(1);
+  expect(meter.sample(14, 1000)).toBe(14);
+});
+
+it('confirms small changes but ignores isolated one-frame fluctuations', () => {
+  const meter = new FrameRate();
+  const video = [24, 23, 22, 25, 24, 24, 22, 25, 24, 24, 24, 22, 25, 24];
+  expect(video.map(frames => meter.sample(frames, 1000))).toEqual(Array(video.length).fill(24));
+  for (let i = 0; i < 5; i++) meter.sample(23, 1000);
+  expect(meter.sample(23, 1000)).toBe(23);
+});
+
+it('weights FPS by time, ages out small changes and discards stale samples', () => {
+  const meter = new FrameRate();
+  expect(meter.sample(30, 1000)).toBe(30);
+  expect(meter.sample(36, 1500)).toBe(26);
+  for (let i = 0; i < 5; i++) meter.sample(25, 1000);
+  expect(meter.sample(25, 1000)).toBe(25);
+  expect(meter.sample(69, 3000)).toBe(23);
+  expect(meter.sample(21, 1000)).toBe(21);
+  meter.reset();
+  expect(meter.sample(24, 1000)).toBe(24);
 });
 
 function pending<T>() {
@@ -117,6 +150,40 @@ function observeDecoders() {
   });
   return counts;
 }
+
+it('measures drawn frames and forgets the unfinished interval when the decoder is replaced', async () => {
+  vi.useFakeTimers({ toFake: ['performance', 'setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+  const counts = observeDecoders();
+  const reset = pending<Uint8Array>();
+  const last = pending<Uint8Array>();
+  const call = vi.fn(async () => ({ binding: 'viewer' }));
+  const client = androidClient(call as AndroidClient['call'], async ({ sequence }) => {
+    if (sequence === 1) return keyFrame;
+    return sequence === 2 ? reset.promise : last.promise;
+  });
+  const { view, host } = viewer(client, 'meter');
+  const running = view.start();
+  await vi.advanceTimersByTimeAsync(1);
+  for (let i = 1; i < 24; i++) counts.late();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(host.stats).toHaveBeenLastCalledWith({ width: 720, height: 1280, fps: 24, rate: '0.00' });
+  for (let i = 0; i < 12; i++) counts.late();
+  await vi.advanceTimersByTimeAsync(500);
+  const next = keyFrame.slice();
+  next[0] = 1;
+  reset.resolve(next);
+  await vi.advanceTimersByTimeAsync(1);
+  for (let i = 1; i < 21; i++) counts.late();
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(host.stats).toHaveBeenCalledTimes(2);
+  expect(host.stats).toHaveBeenLastCalledWith(expect.objectContaining({ fps: 21 }));
+  await vi.advanceTimersByTimeAsync(1000);
+  expect(host.stats).toHaveBeenLastCalledWith(expect.objectContaining({ fps: 0 }));
+  view.stop();
+  last.resolve(keyFrame);
+  await running;
+  expect(vi.getTimerCount()).toBe(0);
+});
 
 it('releases frames, decoders, readers and timers across repeated handoffs of a static display', async () => {
   vi.useFakeTimers();
