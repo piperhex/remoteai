@@ -7,9 +7,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-const DIFF_BYTES: u64 = 256 * 1024;
-const HISTORY_BYTES: u64 = 1024 * 1024;
-const PAGE_SIZE: usize = 80;
+pub(super) const DIFF_BYTES: u64 = 256 * 1024;
+pub(super) const HISTORY_BYTES: u64 = 1024 * 1024;
+pub(super) const PAGE_SIZE: usize = 80;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,23 +86,23 @@ pub(super) fn workspace_diff(root: &Path, path: &str, scope: ReviewScope) -> Res
 
 #[derive(Serialize)]
 pub(crate) struct Diff {
-    text: String,
-    truncated: bool,
+    pub(super) text: String,
+    pub(super) truncated: bool,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct History {
-    commits: Vec<Commit>,
-    has_more: bool,
+    pub(super) commits: Vec<Commit>,
+    pub(super) has_more: bool,
 }
 #[derive(Serialize)]
-pub(super) struct Commit {
-    hash: String,
-    parents: Vec<String>,
-    author: String,
-    date: String,
-    subject: String,
-    refs: Vec<String>,
+pub(crate) struct Commit {
+    pub(super) hash: String,
+    pub(super) parents: Vec<String>,
+    pub(super) author: String,
+    pub(super) date: String,
+    pub(super) subject: String,
+    pub(super) refs: Vec<String>,
 }
 
 pub(super) fn bounded(root: &Path, args: &[&str], limit: u64) -> Result<(Vec<u8>, bool)> {
@@ -206,7 +206,7 @@ fn committed_diff(root: &Path, path: &str, hash: &str) -> Result<Diff> {
     read_diff(root, &args)
 }
 
-fn read_diff(root: &Path, args: &[&str]) -> Result<Diff> {
+pub(super) fn read_diff(root: &Path, args: &[&str]) -> Result<Diff> {
     let (bytes, truncated) = bounded(root, args, DIFF_BYTES)?;
     Ok(Diff {
         text: String::from_utf8_lossy(&bytes).into_owned(),
@@ -230,6 +230,8 @@ pub(super) fn read(root: &Path, skip: usize) -> Result<History> {
         root,
         &[
             "log",
+            "--no-show-signature",
+            "--exclude=refs/remoteai/history/*",
             "--all",
             "HEAD",
             "--topo-order",
@@ -246,7 +248,7 @@ pub(super) fn read(root: &Path, skip: usize) -> Result<History> {
     Ok(parse_history(&bytes))
 }
 
-fn parse_history(bytes: &[u8]) -> History {
+pub(super) fn parse_history(bytes: &[u8]) -> History {
     let text = String::from_utf8_lossy(bytes);
     let fields: Vec<_> = text.split_terminator('\0').collect();
     let mut commits: Vec<_> = fields

@@ -9,7 +9,7 @@ use std::path::Path;
 pub(crate) struct CommitFile {
     pub(super) path: String,
     pub(super) original_path: Option<String>,
-    status: String,
+    pub(super) status: String,
 }
 
 pub(super) fn validate_commit(hash: &str) -> Result<()> {

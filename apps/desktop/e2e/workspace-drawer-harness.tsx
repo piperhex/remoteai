@@ -1,6 +1,7 @@
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { repositoryFixture } from './git-repositories-fixture';
 import { largeGitFixture } from './git-large-fixture';
+import { workflowFixture } from './git-workflows-fixture';
 import { useContext, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
@@ -8,6 +9,7 @@ import { DetailsWorkspace } from '../../../shared/conversation/DetailsWorkspace'
 import { DetailsContext } from '../../../shared/conversation/detailsContext';
 import { ConversationChangesButton } from '../../../shared/conversation/ConversationChangesButton';
 import { GuiToolbox } from '../../../shared/conversation/GuiToolbox';
+import { WorkspacePicker } from '../../../shared/conversation/WorkspacePicker';
 import { filePreviewApi } from '../../../shared/file-preview/workspace/api';
 import { useThemeMode } from '../src/hooks/useThemeMode';
 import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDetailsWorkspace';
@@ -39,6 +41,10 @@ const client = createGuiToolsClient(<T,>(request: object) => browserRequest<T>(r
 if (params.has('toolLifecycle')) client.desktop.open = () => new Promise(() => undefined);
 client.git = params.has('submodules') ? repositoryFixture(browserRoot) : createAsyncGitFixture();
 if (params.has('largeGit')) client.git = largeGitFixture();
+if (params.has('workflows')) {
+  workflowFixture(client.git);
+  client.projectBrowser.timeline = client.git.timeline;
+}
 if (params.has('font')) localStorage.setItem('codex-switch:global-font-size', params.get('font')!);
 let gitReads = 0;
 const readChanges = client.git.changes;
@@ -74,6 +80,18 @@ function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: s
   const workspace = useContext(WorkspaceDrawerContext)!;
   const [review, setReview] = useState(false);
   return <div style={{ padding: 20, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
+    {params.has('treePicker') && <WorkspacePicker key={cwd} cwd={cwd} disabled={false}
+      remote={mode !== 'local'} onBusyChange={() => undefined} onChange={value => {
+        document.body.dataset.worktree = value; onProjectChange(value);
+      }}
+      request={async request => ({
+        cwd, branch: 'main', changedFiles: 0, branches: [], isWorktree: false,
+        worktrees: request.operation === 'status' && request.includeWorktrees
+          ? Array.from({ length: params.has('manyTrees') ? 28 : 2 }, (_, i) => ({
+            path: 'C:/project.worktrees/attempt-' + i, branch: 'task/attempt-' + i, dirty: false, current: false,
+            head: 'a'.repeat(40), primary: false, locked: false, prunable: false,
+          })) : undefined,
+      })} />}
     <span>对话</span><ConversationChangesButton value={params.has('changes') ? changes : undefined} />
     <select aria-label="Project" value={cwd} onChange={event => onProjectChange(event.target.value)}>
       <option value={browserRoot}>Project A</option><option value={`${browserRoot}/other`}>Project B</option>
@@ -101,7 +119,8 @@ function App() {
     : <ChatFileContext.Provider value={remoteFiles}>
       <ChatDetailsWorkspace selected={cwd} active enabled={!params.has('toolLifecycle')}>{tools}</ChatDetailsWorkspace>
     </ChatFileContext.Provider>;
-  const useTypography = params.has('submodules') || params.has('largeGit') || params.has('toolLifecycle');
+  const useTypography = params.has('submodules') || params.has('largeGit') || params.has('toolLifecycle')
+    || params.has('workflows');
   if (useTypography) return <ConfigProvider theme={{ algorithm: [
     dark ? theme.darkAlgorithm : theme.defaultAlgorithm, ...(mode === 'web' ? [] : [theme.compactAlgorithm]),
   ] }}><ApplicationTypography><div style={{ height: '100dvh' }}>{content}</div></ApplicationTypography></ConfigProvider>;

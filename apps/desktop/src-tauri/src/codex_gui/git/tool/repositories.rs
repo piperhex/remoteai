@@ -1,4 +1,4 @@
-//! Discover indexed submodules without scanning dependencies or initializing checkouts.
+//! Discover indexed submodules and explicit mappings without scanning or initializing checkouts.
 use super::super::{repository, run};
 use super::{validate_path, GitError, Result};
 use crate::codex_gui::platform::execution_path;
@@ -13,6 +13,8 @@ pub(crate) struct Entry {
     pub root: String,
     pub path: String,
     pub available: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub independent: bool,
 }
 
 pub(super) fn paths(root: &Path) -> Result<BTreeSet<String>> {
@@ -37,6 +39,7 @@ pub(super) fn paths(root: &Path) -> Result<BTreeSet<String>> {
 pub(in crate::codex_gui::git) fn contains(root: &Path, directory: &Path) -> Result<bool> {
     Ok(paths(root)?
         .iter()
+        .chain(super::sync::mapped_repositories(root)?.iter())
         .any(|path| directory.starts_with(root.join(path))))
 }
 
@@ -56,21 +59,32 @@ pub(in crate::codex_gui) fn read(root: &Path) -> Result<Vec<Entry>> {
         root: execution_path(root),
         path: String::new(),
         available: true,
+        independent: false,
     }];
     let mut pending = vec![root.to_path_buf()];
     let mut visited = BTreeSet::from([root.to_path_buf()]);
     while let Some(parent) = pending.pop() {
-        for path in paths(&parent)? {
+        let submodules = paths(&parent)?;
+        let mapped = super::sync::mapped_repositories(&parent)?;
+        let paths = submodules.iter().map(|path| (path, false)).chain(
+            mapped
+                .iter()
+                .filter(|path| !submodules.contains(*path))
+                .map(|path| (path, true)),
+        );
+        for (path, independent) in paths {
             if entries.len() >= MAX_REPOSITORIES {
                 return Err(GitError::TooManyFiles);
             }
-            let child = parent.join(&path);
-            let available = initialized(&parent, &path);
+            let child = parent.join(path);
+            let available = initialized(&parent, path)
+                && (!independent || child.canonicalize().ok().as_deref() == Some(&child));
             let relative = child.strip_prefix(root).map_err(|_| GitError::File)?;
             entries.push(Entry {
                 root: execution_path(&child),
                 path: relative.to_string_lossy().replace('\\', "/"),
                 available,
+                independent,
             });
             if available {
                 let canonical = child.canonicalize().map_err(|_| GitError::File)?;

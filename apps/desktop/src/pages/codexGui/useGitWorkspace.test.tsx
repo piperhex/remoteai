@@ -30,6 +30,25 @@ it("loads the branch and changes cwd only after successful worktree creation", a
   expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
 });
 
+it("loads worktree choices after a pending status read without running two reads at once", async () => {
+  let finish!: (value: GitStatus) => void;
+  const request = vi.mocked(gitApi.request);
+  request.mockClear();
+  request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  request.mockResolvedValueOnce({ ...status, worktrees: [{
+    head: "h", current: false, locked: false, prunable: false, primary: false,
+    branch: "review", dirty: false, path: "F:/trees/review",
+  }] });
+  let pending!: Promise<void>;
+  await act(async () => { pending = current.refresh(); });
+  await act(async () => { await current.refresh(true); await current.refresh(true); });
+  expect(request).toHaveBeenCalledTimes(1);
+  await act(async () => { finish(status); await pending; });
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(request).toHaveBeenLastCalledWith({ operation: "status", cwd: status.cwd, includeWorktrees: true });
+  expect(current.status?.worktrees?.[0].branch).toBe("review");
+});
+
 it("prevents overlapping mutations and refreshes while a checkout is pending", async () => {
   let finish!: (value: GitStatus) => void;
   vi.mocked(gitApi.request).mockReturnValue(new Promise((resolve) => { finish = resolve; }));

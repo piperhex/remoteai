@@ -12,6 +12,7 @@ pub(crate) struct Request {
     pub(super) cwd: String,
     head: Option<String>,
     files: Vec<SelectedFile>,
+    selection: Option<super::staging::Selection>,
     language: Language,
 }
 
@@ -39,7 +40,12 @@ struct Prepared {
 
 fn prepare(app: &AppHandle, request: &Request) -> Result<Prepared> {
     let root = repository(&directory(&request.cwd)?)?;
-    let context = message_context::collect(&root, request.head.as_deref(), &request.files)?;
+    let context = match &request.selection {
+        Some(selection) => {
+            message_context::scoped(&root, request.head.as_deref(), &request.files, selection)?
+        }
+        None => message_context::collect(&root, request.head.as_deref(), &request.files)?,
+    };
     let snapshot = account_selection::snapshot(app).map_err(|_| GitError::MessageAccount)?;
     let paths = crate::storage::resolve_paths(app).map_err(|_| GitError::MessageAccount)?;
     let model = match snapshot.selection {

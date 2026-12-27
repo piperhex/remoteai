@@ -18,6 +18,14 @@ pub(crate) mod tool;
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum GitError {
+    #[error("{0}")]
+    Staging(&'static str),
+    #[error("{0}")]
+    Sync(&'static str),
+    #[error("{0}")]
+    Timeline(&'static str),
+    #[error("{0}")]
+    Workspace(&'static str),
     #[error("暂时无法同步 Git 设置，请稍后重试。")]
     Settings,
     #[error("未能生成提交说明，请重试或手动填写。")]
@@ -130,6 +138,8 @@ pub(crate) struct GitState(pub(super) Arc<RwLock<()>>);
 pub(crate) enum GitRequest {
     Status {
         cwd: String,
+        #[serde(default)]
+        include_worktrees: bool,
     },
     Switch {
         cwd: String,
@@ -150,6 +160,8 @@ pub(crate) struct GitStatus {
     branches: Vec<Branch>,
     changed_files: usize,
     is_worktree: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    worktrees: Option<Vec<tool::WorktreeEntry>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -242,12 +254,12 @@ fn validate_branch(cwd: &Path, branch: &str) -> Result<()> {
 
 fn status(cwd: &Path) -> Result<GitStatus> {
     let root = repository(cwd)?;
-    let branch = output(&root, &["symbolic-ref", "--quiet", "--short", "HEAD"]).ok();
+    let branch = tool::current_branch(&root);
     let refs = output(
         &root,
         &[
             "for-each-ref",
-            "--format=%(refname:short)%09%(worktreepath)",
+            "--format=%(refname:strip=2)%09%(worktreepath)",
             "refs/heads/",
         ],
     )?;
@@ -279,6 +291,7 @@ fn status(cwd: &Path) -> Result<GitStatus> {
         branches,
         changed_files: count_changes(&changes.stdout),
         is_worktree: git_dir != common,
+        worktrees: None,
     })
 }
 
@@ -337,7 +350,17 @@ fn create_worktree(cwd: &Path, storage: &Path, branch: &str) -> Result<PathBuf> 
 
 fn execute(request: GitRequest, storage: &Path) -> Result<GitStatus> {
     match request {
-        GitRequest::Status { cwd } => status(&directory(&cwd)?),
+        GitRequest::Status {
+            cwd,
+            include_worktrees,
+        } => {
+            let cwd = directory(&cwd)?;
+            let mut info = status(&cwd)?;
+            if include_worktrees {
+                info.worktrees = Some(tool::worktree_entries(&repository(&cwd)?)?);
+            }
+            Ok(info)
+        }
         GitRequest::Switch {
             cwd,
             branch,

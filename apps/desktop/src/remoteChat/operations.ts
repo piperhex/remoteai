@@ -42,6 +42,7 @@ import { encodeTokenSummary, QUOTA_HISTORY_FORMAT } from '../../../../shared/rem
 import { readTokenSummary } from './tokenSummary';
 import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION } from '../../../../shared/remote-chat/contextSettings';
 import { contextSettingsRequest } from './contextSettings';
+import { gitWorkflowRead } from '../../../../shared/remote-chat/gitExtras/protocol';
 import { GUI_TOOL_OPERATIONS } from '../../../../shared/remote-chat/guiTools';
 import { LIST_PORTS } from '../../../../shared/port-manager/protocol';
 import { ANDROID_DISPLAY, transientAndroidRequest } from '../../../../shared/android-display/protocol';
@@ -219,6 +220,7 @@ export class ChatOperations {
     const readOnly = request.method === 'request' && (READ_OPERATIONS.has(operation ?? '')
       || (operation === 'cliGui' && ['status', 'list', 'syncList', 'read', 'catalog', 'image', 'threadLinks']
         .includes(String(object(object(request.body).request).action)))
+      || gitWorkflowRead(payload)
       || (operation === 'guiGitSettings' && payload.autoMessage === undefined)
       || (operation === 'guiGitWorkspace' && object(payload.request).operation === 'status')
       || (operation === DESKTOP_OPERATION && object(request.body).action === 'signal'));

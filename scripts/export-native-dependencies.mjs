@@ -20,6 +20,7 @@ const pending = new Set([
   'shared/dependencies.json',
   'apps/desktop/src-tauri/icons/32x32.png', 'apps/desktop/src-tauri/icons/128x128.png',
   'shared/localization/testLocale.ts', 'shared/project-browser/nativeEntry.tsx',
+  'shared/git/native/entry.tsx', 'shared/appearance/fontSizePlugin.ts',
   'shared/lounge/nativeDocumentEntry.tsx', 'shared/file-preview/nativeHtmlPreparation.ts',
   'shared/remote-desktop/ime.ts', 'shared/chat/touchTextSelection.ts',
   ...noteEditorSources,

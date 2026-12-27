@@ -180,6 +180,48 @@ fn malformed_porcelain_is_rejected() {
         "0000000000000000000000000000000000000000 1 1 1\nauthor A",
         "0000000000000000000000000000000000000000 1 2 1\nfilename file",
     ] {
-        assert!(porcelain::parse(text.lines().map(|line| Ok(line.to_owned()))).is_err());
+        assert!(porcelain::parse_from(text.lines().map(|line| Ok(line.to_owned())), 1).is_err());
     }
+}
+
+#[test]
+fn paged_blame_uses_absolute_git_lines_and_returns_page_relative_ranges() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    git(root, &["init"]);
+    let prefix = "first line\n".repeat(30_000);
+    let original = format!("{prefix}second line\nthird line\n");
+    fs::write(root.join("paged.txt"), &original).unwrap();
+    git(root, &["add", "."]);
+    git(root, &["commit", "-m", "Original"]);
+    let changed = format!("{prefix}updated line\nthird line\n");
+    fs::write(root.join("paged.txt"), &changed).unwrap();
+    git(root, &["commit", "-am", "Second"]);
+    let token = uuid::Uuid::new_v4().to_string();
+    let request = |open: bool, cancel: bool| -> Target {
+        serde_json::from_value(serde_json::json!({
+            "cwd":execution_path(root),"path":"paged.txt",
+            "window":{"token":token, "offset":prefix.len(), "end":changed.len(), "open":open, "cancel":cancel},
+        })).unwrap()
+    };
+    super::super::windows::read(request(true, false)).unwrap();
+    let response = snapshot(Request {
+        target: request(false, false),
+        revision: revision(changed.as_bytes()),
+    })
+    .unwrap();
+    assert_eq!(response.status, Status::Ready);
+    let ranges = response.annotations.ranges;
+    assert_eq!(ranges.len(), 2);
+    assert_eq!(ranges[0].start, 1);
+    assert_eq!(ranges[1].start, 2);
+    assert_eq!(
+        response.annotations.commits[ranges[0].commit.unwrap()].summary,
+        "Second"
+    );
+    assert_eq!(
+        response.annotations.commits[ranges[1].commit.unwrap()].summary,
+        "Original"
+    );
+    super::super::windows::read(request(false, true)).unwrap();
 }

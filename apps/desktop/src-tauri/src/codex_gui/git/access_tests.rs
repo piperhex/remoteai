@@ -88,3 +88,60 @@ fn assert_access(mut value: serde_json::Value, access: Access) {
         serde_json::from_value(value.clone()).unwrap_or_else(|error| panic!("{value}: {error}"));
     assert_eq!(request.access(), access, "{value}");
 }
+
+#[test]
+fn workflow_operations_require_the_declared_access_mode() {
+    for (operation, payload) in [
+        ("staging", json!({"action":"options"})),
+        ("sync", json!({"action":"inspect"})),
+        ("timeline", json!({"action":"search","skip":0,"filters":{}})),
+        ("workspace", json!({"action":"trees"})),
+        ("workspace", json!({"action":"saves"})),
+        (
+            "workspace",
+            json!({"action":"treeFiles","pair":{"left":"","right":"other"}}),
+        ),
+    ] {
+        assert_access(
+            json!({"operation":operation,"request":payload}),
+            Access::Read,
+        );
+    }
+    for (operation, payload) in [
+        ("staging", json!({"action":"stage","files":[]})),
+        (
+            "sync",
+            json!({"action":"createBranch","branch":"feature","from":"abc","checkout":true}),
+        ),
+        (
+            "timeline",
+            json!({"action":"integration","mode":"abort","version":"v1"}),
+        ),
+        (
+            "workspace",
+            json!({"action":"newTree","branch":"test","base":"abc","existing":false}),
+        ),
+        (
+            "workspace",
+            json!({"action":"applyPatch","input":{"patch":"x","version":"1"}}),
+        ),
+        (
+            "workspace",
+            json!({"action":"prCheckout","pr":{"number":1,"oid":"abc"},"head":"def"}),
+        ),
+    ] {
+        assert_access(
+            json!({"operation":operation,"request":payload}),
+            Access::Write,
+        );
+    }
+    assert_access(
+        json!({"operation":"workspace","request":{"action":"pullRequest","number":1}}),
+        Access::Unlocked,
+    );
+    for operation in ["timeline", "workspace", "staging", "sync"] {
+        assert!(serde_json::from_value::<Request>(json!({
+            "operation":operation,"cwd":"/project","request":{"action":"exec","args":["checkout","main"]}
+        })).is_err());
+    }
+}
