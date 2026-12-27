@@ -75,6 +75,7 @@ import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagn
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
 import { DesktopPorts } from "../../pages/discovery/DesktopPorts";
+import { WebhookAlerts } from "../../pages/discovery/WebhookAlerts";
 import type { RemoteToolHost } from "../../pages/discovery/ToolHost";
 import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
 import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
@@ -214,6 +215,7 @@ const noteDrop = isDesktopApp ? {
 const MemoAccountsPage = memo(AccountsPage);
 const DesktopRemoteDesktopPage = lazy(() => import("../../pages/DesktopRemoteDesktopPage"));
 const DesktopAndroid = lazy(() => import("../../pages/discovery/DesktopAndroid"));
+const DesktopWebhooks = lazy(() => import("../../pages/discovery/DesktopWebhooks"));
 const DesktopSshPage = lazy(() => import("../../pages/ssh/DesktopSshPage"));
 const MemoThirdPartyAppsPage = memo(ThirdPartyAppsPage);
 const MemoDreamSkinPage = memo(DreamSkinPage);
@@ -337,6 +339,8 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  const [webhookDevice, setWebhookDevice] = useState<string>();
+  useEffect(() => { if (page !== 'webhooks') setWebhookDevice(undefined); }, [page]);
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
   const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | DocumentModule>();
@@ -348,9 +352,9 @@ export function DashboardApp() {
     if (page !== "settings" && cleanupOpen === "proxyHistory") setCleanupOpen(false);
   }, [page, cleanupOpen]);
   const [browserTabBarHost, setBrowserTabBarHost] = useState<HTMLDivElement | null>(null);
-  const petRequestNumber = useRef(0);
-  const [petRequest, setPetRequest] = useState<ThreadNavigation>();
-  const notificationTarget = useNotificationNavigation(() => setPage("codexGui"), petRequest);
+  const threadRequestNumber = useRef(0);
+  const [threadRequest, setThreadRequest] = useState<ThreadNavigation>();
+  const notificationTarget = useNotificationNavigation(() => setPage("codexGui"), threadRequest);
   const [diagnosticsTab, setDiagnosticsTab] = useState<LogDiagnosticsTab>("errorLogs");
   const openProxySessions = () => {
     setDiagnosticsTab("proxySessions");
@@ -702,7 +706,8 @@ export function DashboardApp() {
   const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({
     localAgents,
-    active: ["codexGui", "portMappings", "ports", "android-display", "remoteDesktop", "ssh", "browser"].includes(page),
+    active: ["codexGui", "portMappings", "ports", "android-display", "remoteDesktop", "ssh", "browser", "webhooks"]
+      .includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
@@ -1417,6 +1422,8 @@ export function DashboardApp() {
       },
     }}>
       <HostedNotificationCenter />
+      <WebhookAlerts active={page === 'webhooks'}
+        openLocal={id => { setWebhookDevice(id); setPage('webhooks'); }} />
       <DiscoveryReferenceProvider owner={downloadOwner || LOCAL_DOWNLOAD_OWNER} page={page}
         openChat={() => setPage('codexGui')} report={notify}>
       <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
@@ -1457,7 +1464,7 @@ export function DashboardApp() {
           </aside>
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
-          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "android-display",
+          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "android-display", "webhooks",
             "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
@@ -1466,7 +1473,7 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "android-display",
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "android-display", "webhooks",
             "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
@@ -1481,7 +1488,7 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" || page === "ports"
-            || page === "android-display"
+            || page === "android-display" || page === "webhooks"
             ? "browser-desktop-main"
           : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
             || page === "boards" || page === "workbooks" || page === "presentations"
@@ -1496,7 +1503,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['settings', 'tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ports', 'android-display', 'ssh', 'discovery', 'mailbox', 'mind-map',
+            'remoteDesktop', 'portMappings', 'ports', 'android-display', 'ssh', 'discovery', 'mailbox', 'mind-map', 'webhooks',
             'notes', 'boards', 'workbooks', 'presentations']
             .includes(page) && (
           <>
@@ -1605,6 +1612,12 @@ export function DashboardApp() {
             onBack={downloadsFromNotes ? () => setPage('notes') : undefined}
             onOpenMap={read => { mindMap.openDownload(read); setPage('mind-map'); }} />}
           {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
+          {page === "webhooks" && <Suspense fallback={null}>
+            <DesktopWebhooks computers={computers} inboxDevice={webhookDevice} onBack={() => setPage("discovery")}
+              onOpenThread={target => setThreadRequest({
+                ...target, requestId: `webhook-${++threadRequestNumber.current}`,
+              })} />
+          </Suspense>}
           <RetainedView active={page === "remoteDesktop"} key={JSON.stringify(computers.identity)}>
             <Suspense fallback={null}>
               <DesktopRemoteDesktopPage computers={computers} />
@@ -1919,8 +1932,8 @@ export function DashboardApp() {
           description: t("chatGptUpdate.openPrompt"), label: t("chatGptUpdate.open"),
         } : undefined} />
         <HelpAssistant language={language} page={page} onOpenCodex={() => setPage("codexGui")} />
-        <PetGate language={language} onOpen={target => setPetRequest({
-          ...target, requestId: `task-pet-${++petRequestNumber.current}`,
+        <PetGate language={language} onOpen={target => setThreadRequest({
+          ...target, requestId: `task-pet-${++threadRequestNumber.current}`,
         })}
           onError={() => notify(t('companionPet.windowError'))} />
 

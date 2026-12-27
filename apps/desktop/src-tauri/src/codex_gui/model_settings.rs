@@ -168,6 +168,10 @@ async fn access(
     .map_err(|_| ModelSettingsError::Storage)?
 }
 
+pub(super) async fn draft_selection(app: AppHandle) -> Result<Option<ModelSelection>> {
+    Ok(access(app, None, None).await?.selection)
+}
+
 #[tauri::command]
 pub(crate) async fn codex_gui_model_settings(
     app: AppHandle,

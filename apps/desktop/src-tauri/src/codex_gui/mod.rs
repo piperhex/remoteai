@@ -25,6 +25,7 @@ mod discovery;
 #[cfg(all(test, windows))]
 pub(crate) use conversation_tools::browser_capture_smoke;
 pub(crate) use conversation_tools::remote_host;
+pub(crate) use conversation_tools::webhook;
 mod coze_reference;
 pub(crate) mod deletion;
 pub(crate) mod dictation;

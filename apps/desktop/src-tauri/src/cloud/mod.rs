@@ -88,6 +88,7 @@ mod totp;
 mod transport;
 mod types;
 mod update_downloads;
+pub(crate) mod webhooks;
 
 #[cfg(test)]
 mod compression_tests;
@@ -102,6 +103,7 @@ use cloud_response::CloudResponse;
 pub(super) use common::*;
 pub(super) use content::*;
 use credential_refresh::*;
+pub(crate) use credential_session::HookSession;
 use credential_session::*;
 pub(crate) use device_actions::*;
 pub(crate) use discovery_clicks::*;

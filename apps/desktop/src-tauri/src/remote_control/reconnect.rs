@@ -1,4 +1,4 @@
-use super::{run_connection, Duration, Instant, Runtime};
+use super::{run_connection, Duration, Instant};
 use crate::remote_websocket::backoff::ReconnectBackoff;
 use std::thread;
 
@@ -6,7 +6,7 @@ use std::thread;
 // server/token changes can interrupt a long backoff without adding cloud reads.
 const CONFIG_POLL: Duration = Duration::from_secs(3);
 
-pub(crate) fn start<R: Runtime>(app: tauri::AppHandle<R>) {
+pub(crate) fn start(app: tauri::AppHandle) {
     thread::spawn(move || {
         let mut update_peers = crate::update_peers::Bridge::new(&app);
         let mut backoff = ReconnectBackoff::new(3000);

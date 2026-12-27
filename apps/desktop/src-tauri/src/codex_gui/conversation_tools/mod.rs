@@ -16,6 +16,7 @@ mod summaries;
 #[cfg(test)]
 mod tests;
 mod titles;
+pub(crate) mod webhook;
 
 use serde_json::{json, Value};
 use std::sync::Mutex;

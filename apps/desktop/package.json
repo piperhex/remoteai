@@ -9,6 +9,7 @@
     "test:library": "node ../../scripts/test-playwright.mjs --config scripts/playwright.library.config.ts",
     "test:desktop-open": "node ../../scripts/test-playwright.mjs --config scripts/playwright.desktop-open.config.ts",
     "test:boards": "node ../../scripts/test-playwright.mjs --config scripts/playwright.boards.config.ts",
+    "test:webhooks": "node ../../scripts/test-playwright.mjs --config scripts/playwright.webhooks.config.ts",
     "test:android-display": "node ../../scripts/test-playwright.mjs --config scripts/playwright.android-display.config.ts",
     "test:workbooks": "node ../../scripts/test-playwright.mjs --config scripts/playwright.workbooks.config.ts",
     "test:totp": "node ../../scripts/test-playwright.mjs --config scripts/playwright.totp.config.ts",

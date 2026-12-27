@@ -69,6 +69,11 @@ Remote AI 是一款面向 Codex 的图形化 AI 编程工作台，以直观易�
 
 ![发现页中的远程桌面、端口映射、SSH、日志诊断和其他工具](docs/assets/remoteai-discovery.png)
 
+#### 发现 · Webhook
+
+用 [Webhook](docs/webhooks.md) 接收 Dot 等应用的代码评审结果。你可以先在收件箱查看，再决定是否发送到新对话或已有对话。
+每个 Webhook 的密钥也能直接创建、查询、追加和停止目标电脑上的 Codex 对话，请只交给可信应用。
+
 #### 发现-会话管理
 
 ![Remote AI 会话管理界面](docs/assets/codex-switch-conversations.png)

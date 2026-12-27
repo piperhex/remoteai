@@ -1,0 +1,99 @@
+import { expect, type Page } from '@playwright/test';
+import { randomUUID } from 'node:crypto';
+import type { InboxEntry, Webhook, WebhookRequest } from '../../../shared/webhooks/protocol';
+import { cloudStorage, enterDiscovery, preferences, startDesktop, startWeb } from './mind-map-support';
+
+export type Mode = 'local' | 'remote' | 'web';
+export const local = '00000000-0000-4000-8000-000000000001';
+export const remote = '00000000-0000-4000-8000-000000000002';
+export const demoKey = 'whk_' + 'example'.padEnd(43, '0');
+const device = { deviceId: remote, name: 'Office PC', platform: 'windows', online: true, capabilities: ['webhooks-v1'] };
+const createdAt = '2026-12-27T01:30:00Z';
+const message = '评审完成，发现两处需要确认的问题。\n\n1. 保存前需要检查名称是否为空。\n2. 网络超时后，重新提交可能产生重复记录。';
+
+export class HookFixture {
+  hooks: Webhook[] = [];
+  messages: InboxEntry[] = [];
+  targets: string[] = [];
+  requests: WebhookRequest[] = [];
+  connected = true;
+  status = 200;
+  problem?: string;
+
+  receive(count = 1) {
+    this.messages = Array.from({ length: count }, (_, index) => ({
+      id: randomUUID(), hookId: this.hooks[0].id, title: '代码评审 · PR #' + (42 + index),
+      source: this.hooks[0].name, message, createdAt, handled: index === 2,
+    }));
+  }
+
+  reply(deviceId: string, request?: WebhookRequest) {
+    this.targets.push(deviceId);
+    if (request) this.requests.push(request);
+    return { status: this.status, data: this.status === 200 ? this.data(request) : { error: this.problem } };
+  }
+
+  private data(request?: WebhookRequest) {
+    if (!request) return { connected: this.connected, hooks: this.hooks, messages: this.messages.map(item =>
+      ({ ...item, message: item.message.substring(0, 24) })) };
+    const { action } = request;
+    if (action === 'create') {
+      const id = randomUUID();
+      this.hooks.unshift({ id, createdAt, name: request.name, enabled: true, lastUsedAt: null });
+      return { id, key: demoKey };
+    }
+    if (action === 'conversations') {
+      const items = [
+        { threadId: 'thread-1', name: '同步服务的异常处理', cwd: 'D:\\Projects\\sync' },
+        { threadId: 'thread-2', name: '改进合并请求的检查流程', cwd: 'D:\\Projects\\reviews' },
+      ];
+      return { conversations: items.filter(item => item.name.includes(request.search || '')), nextCursor: null };
+    }
+    const id = request.id;
+    if (action === 'rotate') return { id, key: 'whk_' + 'rotated'.padEnd(43, '0') };
+    const hook = this.hooks.find(item => item.id === id);
+    if (hook) {
+      if (action === 'delete') this.hooks = this.hooks.filter(item => item.id !== id);
+      else hook.enabled = action === 'enable';
+      return { id };
+    }
+    const entry = this.messages.find(item => item.id === id)!;
+    if (action === 'open') return entry;
+    if (action === 'remove') this.messages = this.messages.filter(item => item.id !== id);
+    entry.handled = action === 'resolve' || action === 'forward';
+    if (action === 'forward') {
+      entry.threadId = request.threadId || 'thread-3';
+      return { status: 'sent', threadId: entry.threadId, turnId: 'turn' };
+    }
+    return { id };
+  }
+}
+
+export async function start(page: Page, mode: Mode, fixture: HookFixture, size = 14, dark = false) {
+  await preferences(page, size, dark);
+  if (mode === 'web') {
+    await startWeb(page);
+    await page.route('https://map.test/devices', route => route.fulfill({ json: { devices: [device] } }));
+    await page.route('https://map.test/api/v1/devices/*/webhooks', async route => {
+      const call = route.request();
+      expect(call.headers().authorization).toBe('Bearer fixture');
+      const id = new URL(call.url()).pathname.split('/')[4];
+      const { status, data } = fixture.reply(id, call.postData() ? call.postDataJSON() : undefined);
+      await route.fulfill({ status, json: data });
+    });
+  } else {
+    const storage = cloudStorage();
+    storage.accountHost = (command, args) => {
+      if (command === 'codex_gui_devices') return {
+        currentDeviceId: local, currentDeviceName: 'Studio PC', currentDevicePlatform: 'windows',
+        identity: { baseUrl: 'https://map.test', userId: 'fixture' }, devices: [device],
+      };
+      if (command !== 'cloud_webhooks') return;
+      const input = args as { deviceId: string; request?: WebhookRequest; identity: unknown };
+      expect(input.identity).toEqual({ baseUrl: 'https://map.test', userId: 'fixture' });
+      return fixture.reply(input.deviceId, input.request);
+    };
+    await startDesktop(page, storage, () => ({}));
+  }
+  await enterDiscovery(page, mode, 'http://127.0.0.1:15648/web/');
+}

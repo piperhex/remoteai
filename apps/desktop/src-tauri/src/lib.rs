@@ -556,6 +556,7 @@ pub fn run() {
             cloud::codex_gui_devices,
             cloud::cloud_device_action,
             cloud::sync_port_mappings,
+            cloud::webhooks::cloud_webhooks,
             cloud::cloud_ssh_profiles,
             cloud::cloud_mailbox,
             cloud::cloud_mind_map,

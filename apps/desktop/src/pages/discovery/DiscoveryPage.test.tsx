@@ -91,7 +91,7 @@ it('opens each tool from the card and toggles only its shortcut from the pin', a
   const open = vi.fn();
   const toggle = vi.fn();
   const pages = ['remoteDesktop', 'android-display', 'portMappings', 'ports', 'ssh', 'logDiagnostics', 'coze',
-    'sessions', 'tokens', 'totp', 'mailbox', 'notes', 'workbooks', 'presentations', 'mind-map', 'boards'];
+    'sessions', 'tokens', 'totp', 'mailbox', 'webhooks', 'notes', 'workbooks', 'presentations', 'mind-map', 'boards'];
   try {
     await act(async () => root.render(<DiscoveryPage onOpen={open} pins={{ pinned: ['ssh'], toggle }}
       t={(key, values) => translate('en', key, values)} />));
@@ -101,7 +101,7 @@ it('opens each tool from the card and toggles only its shortcut from the pin', a
       const targets = host.querySelectorAll<HTMLElement>(`button ${target}`);
       await act(async () => targets.forEach(element => element.click()));
       expect(open.mock.calls.map(([page]) => page)).toEqual(pages);
-      expect(invoke.mock.calls).toEqual(pages.filter(page => page !== 'android-display' && page !== 'presentations')
+      expect(invoke.mock.calls).toEqual(pages.filter(page => !['android-display', 'presentations', 'webhooks'].includes(page))
         .map(card => ['report_discovery_click', { card }]));
     }
     expect(toggle).not.toHaveBeenCalled();

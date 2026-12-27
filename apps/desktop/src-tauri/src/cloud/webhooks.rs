@@ -1,0 +1,263 @@
+//! Device-scoped inbox and hook administration. The renderer never receives account credentials.
+use super::{base_url, cloud_request, cloud_snapshot, GuiCloudIdentity};
+use reqwest::{blocking::Client, redirect::Policy, Method};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::time::Duration;
+use tauri::{AppHandle, Runtime};
+use uuid::Uuid;
+
+const UNAVAILABLE: &str = "webhooks_unavailable";
+
+#[derive(Deserialize, Serialize)]
+#[serde(
+    tag = "action",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(crate) enum HookRequest {
+    Create {
+        name: String,
+    },
+    Rotate {
+        id: Uuid,
+    },
+    Enable {
+        id: Uuid,
+    },
+    Disable {
+        id: Uuid,
+    },
+    Delete {
+        id: Uuid,
+    },
+    Open {
+        id: Uuid,
+    },
+    Resolve {
+        id: Uuid,
+    },
+    Reopen {
+        id: Uuid,
+    },
+    Remove {
+        id: Uuid,
+    },
+    Conversations {
+        search: Option<String>,
+        cursor: Option<String>,
+    },
+    Forward {
+        id: Uuid,
+        message: String,
+        cwd: Option<String>,
+        thread_id: Option<String>,
+    },
+}
+
+#[derive(Serialize)]
+pub(crate) struct HookResponse {
+    status: u16,
+    data: Value,
+}
+
+/// Permit plain HTTP only for an isolated local server.
+pub(crate) fn secure_endpoint(value: &str, socket: bool) -> bool {
+    let Ok(url) = url::Url::parse(value) else {
+        return false;
+    };
+    let local = match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain(name)) => name == "localhost",
+        None => return false,
+    };
+    let (secure, plain) = if socket {
+        ("wss", "ws")
+    } else {
+        ("https", "http")
+    };
+    url.username().is_empty()
+        && url.password().is_none()
+        && url.fragment().is_none()
+        && (socket || url.query().is_none())
+        && (url.scheme() == secure || url.scheme() == plain && local)
+}
+
+fn client() -> Result<Client, String> {
+    // The relay waits up to 25 seconds for the PC. Never follow redirects with an inbox draft.
+    crate::system_proxy::apply(Client::builder())
+        .gzip(true)
+        .redirect(Policy::none())
+        .timeout(Duration::from_secs(35))
+        .build()
+        .map_err(|_| UNAVAILABLE.to_owned())
+}
+
+fn exchange<R: Runtime>(
+    app: &AppHandle<R>,
+    identity: GuiCloudIdentity,
+    device_id: Uuid,
+    request: Option<HookRequest>,
+) -> Result<HookResponse, String> {
+    let (mut settings, mut credentials) = cloud_snapshot(app)?;
+    if base_url(&settings)? != identity.base_url
+        || settings.cloud_user_id.as_deref() != Some(&identity.user_id)
+        || !secure_endpoint(&identity.base_url, false)
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let body = request
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_| UNAVAILABLE)?;
+    if body
+        .as_ref()
+        .is_some_and(|body| body.to_string().len() > 128 * 1024)
+    {
+        return Err(UNAVAILABLE.into());
+    }
+    let method = if body.is_some() {
+        Method::POST
+    } else {
+        Method::GET
+    };
+    let response = cloud_request(
+        app,
+        &client()?,
+        &mut settings,
+        &mut credentials,
+        method,
+        &format!("/api/v1/devices/{device_id}/webhooks"),
+        body,
+    )?;
+    let status = response.status().as_u16();
+    // Older hosts can return a text 404. Preserve its status without exposing a proxy error page.
+    let data = match response.json::<Value>() {
+        Ok(data) => data,
+        Err(_) if status >= 400 => Value::Null,
+        Err(_) => return Err(UNAVAILABLE.into()),
+    };
+    Ok(HookResponse { status, data })
+}
+
+#[tauri::command]
+pub(crate) async fn cloud_webhooks<R: Runtime>(
+    app: AppHandle<R>,
+    identity: GuiCloudIdentity,
+    device_id: Uuid,
+    request: Option<HookRequest>,
+) -> Result<HookResponse, String> {
+    tauri::async_runtime::spawn_blocking(move || exchange(&app, identity, device_id, request))
+        .await
+        .map_err(|_| UNAVAILABLE.to_owned())?
+        .map_err(|_| UNAVAILABLE.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cloud::credential_tests::{respond, rotated_tokens, Fixture};
+    use crate::cloud::HookSession;
+    use serde_json::json;
+
+    #[test]
+    fn webhook_socket_survives_refresh_but_cannot_outlive_a_login() {
+        let fixture = Fixture::new();
+        let app = fixture.app.handle();
+        let credentials = fixture.credentials();
+        let session = HookSession::capture(&credentials).unwrap();
+        assert!(session.current(app));
+        let request = fixture.request("/protected");
+        respond(fixture.recv("/protected"), 401, json!({}));
+        respond(fixture.recv("/auth/refresh"), 200, rotated_tokens());
+        respond(fixture.recv("/protected"), 200, json!({}));
+        request.join().unwrap().unwrap();
+        assert!(session.current(app));
+        fixture.login("first");
+        assert!(!session.current(app));
+        let next = HookSession::capture(&fixture.credentials()).unwrap();
+        fixture.login("second");
+        assert!(!next.current(app));
+    }
+
+    #[test]
+    fn webhook_creation_uses_the_owners_session_and_rejects_a_late_secret() {
+        let fixture = Fixture::new();
+        let device = Uuid::new_v4();
+        let start = || {
+            let app = fixture.app.handle().clone();
+            let identity = GuiCloudIdentity {
+                base_url: fixture.url(),
+                user_id: "first".to_owned(),
+            };
+            std::thread::spawn(move || {
+                tauri::async_runtime::block_on(cloud_webhooks(
+                    app,
+                    identity,
+                    device,
+                    Some(HookRequest::Create { name: "Dot".into() }),
+                ))
+            })
+        };
+        for changed in [false, true] {
+            let task = start();
+            let mut req = fixture.recv(&format!("/api/v1/devices/{device}/webhooks"));
+            assert_eq!(req.method(), &tiny_http::Method::Post);
+            assert!(req.headers().iter().any(
+                |h| h.field.equiv("Authorization") && h.value.as_str() == "Bearer access-first"
+            ));
+            let data: Value = serde_json::from_reader(req.as_reader()).unwrap();
+            assert_eq!(data, json!({"action": "create", "name": "Dot"}));
+            if changed {
+                fixture.login("second");
+            }
+            respond(req, 201, json!({"id": Uuid::new_v4(), "key": "test-only"}));
+            let reply = task.join().unwrap();
+            if changed {
+                assert!(reply.is_err());
+            } else {
+                let response = reply.unwrap();
+                assert_eq!(response.status, 201);
+                assert_eq!(response.data["key"], "test-only");
+            }
+        }
+    }
+
+    #[test]
+    fn never_send_secrets_over_unencrypted_remote_links() {
+        for (url, socket, accepted) in [
+            ("https://app.test", false, true),
+            ("wss://app.test/device-switch", true, true),
+            ("http://127.0.0.1:1234", false, true),
+            ("ws://[::1]/device-switch", true, true),
+            ("http://192.168.0.1", false, false),
+            ("http://localhost.test", false, false),
+            ("https://user:pass@example.com", false, false),
+            ("https://example.com?device=other", false, false),
+            ("https://example.com/#settings", false, false),
+            ("ws://example.com", true, false),
+            ("file:///test", false, false),
+            ("wss://example.test", false, false),
+        ] {
+            assert_eq!(secure_endpoint(url, socket), accepted, "{url}");
+        }
+    }
+
+    #[test]
+    fn admin_requests_cannot_escape_the_device_endpoint() {
+        for value in [
+            json!({"action":"create","name":"Dot","owner":"other"}),
+            json!({"action":"rotate","id":"../another"}),
+            json!({"action":"conversation.stop","turnId":"t"}),
+            json!({"action":"get","url":"https://other.test"}),
+        ] {
+            assert!(serde_json::from_value::<HookRequest>(value).is_err());
+        }
+        let forward =
+            json!({"action":"forward","id":Uuid::new_v4(),"message":"review","threadId":"thread"});
+        let body: HookRequest = serde_json::from_value(forward).unwrap();
+        assert_eq!(serde_json::to_value(body).unwrap()["threadId"], "thread");
+    }
+}
