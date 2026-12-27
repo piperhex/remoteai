@@ -7,6 +7,35 @@ import {
 
 test.use({ hasTouch: true });
 
+for (const size of [14, 18]) {
+  test(`phone library titles use one or two lines at font size ${size}`, async ({ page }) => {
+    const cloud = new Directory();
+    const folder = { id: randomUUID(), parentId: '', title: '项目资料与各部门共享的产品设计评审归档文件夹' };
+    cloud.tree = { revision: 1, folders: [folder], placements: [] };
+    cloud.seed(1, '周报');
+    cloud.seed(1, 'ProductEngineeringRoadmap'.repeat(3) + 'Milestones');
+    await page.setViewportSize({ width: 320, height: 680 });
+    await startNotes(page, { mode: 'phone', cloud, size });
+    await visit(page, 'phone');
+
+    for (const { title } of [folder, ...cloud.entries.values()]) {
+      const name = page.getByRole('treeitem', { name: title, exact: true }).locator('strong');
+      await expect(name).toHaveText(title);
+      const metrics = await name.evaluate(element => {
+        const style = getComputedStyle(element);
+        const lines = element.getBoundingClientRect().height / parseFloat(style.lineHeight);
+        return { font: parseFloat(style.fontSize), lines, overflow: element.scrollWidth - element.clientWidth };
+      });
+      expect(metrics.font).toBeCloseTo(15 * size / 14);
+      expect(metrics.lines).toBeCloseTo(title.startsWith('周报') ? 1 : 2, 1);
+      expect(metrics.overflow).toBeLessThanOrEqual(1);
+    }
+    await page.getByRole('searchbox').fill('Milestones');
+    await expect(rows(page)).toHaveCount(1);
+    await expect(rows(page)).toContainText('Milestones');
+  });
+}
+
 async function swipeUp(page: Page, x: number, from: number, to: number, count: number) {
   const session = await page.context().newCDPSession(page);
   try {
