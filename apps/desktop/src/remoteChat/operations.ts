@@ -76,6 +76,7 @@ import { GUI_CONVERSATION_TOOL_OPERATION, isConversationToolsHandshake, type Con
   from './conversationToolProtocol';
 
 const OPERATIONS = new Set([
+  'sideChat',
   'recoveryList', 'recoveryDecide', 'discoveryDocument',
   'toolDetails', 'savedTurnReview',
   'processDetails', 'runningAgents',
@@ -218,6 +219,7 @@ export class ChatOperations {
     const result = running.then((data) => response(request, data, mode))
       .catch((error: unknown): RpcResponse => ({ kind: 'response', id: request.id, error: operationError(error) }));
     const readOnly = request.method === 'request' && (READ_OPERATIONS.has(operation ?? '')
+      || (operation === 'sideChat' && (payload.action === 'list' || payload.action === 'read'))
       || (operation === 'cliGui' && ['status', 'list', 'syncList', 'read', 'catalog', 'image', 'threadLinks']
         .includes(String(object(object(request.body).request).action)))
       || gitWorkflowRead(payload)
@@ -496,14 +498,21 @@ export class ChatOperations {
       const { completedTurnSuggestion } = await import('../pages/codexGui/completedTurnSuggestion');
       return completedTurnSuggestion(body as Extract<Request, { operation: 'suggestNextPrompt' }>);
     }
-    if (body.operation === 'start' || body.operation === 'send') {
+    const sidePrompt = body.operation === 'sideChat' && (body.action === 'create' || body.action === 'send');
+    if (body.operation === 'start' || body.operation === 'send' || sidePrompt) {
       const settings = await guiComposer.validateSend({
         threadId: typeof body.threadId === 'string' ? body.threadId : undefined,
         model: typeof body.model === 'string' ? body.model : undefined,
         effort: typeof body.effort === 'string' ? body.effort : undefined,
       });
       body.model = settings.model;
-      if (body.operation === 'send') body.effort = settings.effort;
+      if (body.operation === 'send' || (sidePrompt && body.action === 'send')) body.effort = settings.effort;
+    }
+    if (body.operation === 'sideChat') {
+      // Resolve any project move on the host. A side chat never changes the session's primary view.
+      delete body.cwd;
+      if (body.action === 'create') applyProjectOverride(body);
+      return guiApi.request(body as Extract<Request, { operation: 'sideChat' }>);
     }
     // The existing typed Rust boundary validates directories, thread ids, inputs and approval replies.
     const sidebarVersion = guiSidebar.version();
@@ -559,13 +568,14 @@ export class ChatOperations {
       this.titles.refreshSettings();
       return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
         portStreamsV1: true, portManagerV1: true, androidDisplayV1: true,
-        conversationViewsV1: true, taskRecoveryV1: true,
+        conversationViewsV1: true, taskRecoveryV1: true, sideChatV1: true,
         runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
         agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 
   prepareEvent(event: GuiEvent) {
+    if (event.method === 'thread/sideChat') return event;
     receiveRemoteThreadListEvent(event);
     chatDirectory.receive(event);
     this.liveHistory.receive(event);

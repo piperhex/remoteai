@@ -12,6 +12,8 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { translate, type Translate } from '../src/i18n';
+import { mainSideChatThread, sideChatFixture } from './workspace-side-chat-fixture';
+import type { SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import { demoTaskReview } from './demo-task-review';
 import { RemoteAccountPicker } from '../../../shared/conversation/remote/RemoteAccountPicker';
@@ -54,6 +56,7 @@ setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
 const concurrent = params.has('concurrent');
+if (params.has('sideChat')) fixture.codexThreads.splice(0, fixture.codexThreads.length, mainSideChatThread);
 let accountSettings = poolSettings;
 if (concurrent) {
   fixture.accounts.read = poolSnapshot;
@@ -66,10 +69,13 @@ const runningThreads = params.has('running')
 let runningEvent: (event: GuiEvent) => void = () => {};
 saveProject({ path: 'F:/projects/remoteai', name: 'Remote AI' });
 const controller = new ChatController(events => ({ start() {
+  if (params.has('sideChat')) sideChatFixture.subscribe(events.event);
   runningEvent = events.event; events.mode('direct'); events.ready();
 }, stop() {},
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
+    if (params.has('sideChat') && method === 'connect') return { ...basicChatHandshake, sideChatV1: true } as T;
+    if (body?.operation === 'sideChat') return sideChatFixture.request<T>(body as SideChatRequest);
     if (method === 'connect') return (params.has('agents')
       ? { ...basicChatHandshake, runningAgentsV1: true } : basicChatHandshake) as T;
     if (params.has('cliVersions') && body?.operation?.startsWith('guiCli')) {

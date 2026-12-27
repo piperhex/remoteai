@@ -71,6 +71,7 @@ mod native_history;
 mod official_catalog;
 mod process_details;
 mod request_error_history;
+mod side_chat;
 mod ssh_reference;
 mod tool_details;
 mod turn_review;
@@ -270,6 +271,7 @@ async fn execute_request(state: &GuiState, request: GuiRequest) -> Result<GuiRes
     let client = connected(state).await?;
     match request {
         GuiRequest::RecoveryList => return client.recovery_list().await,
+        GuiRequest::SideChat(request) => return client.side_chat(request).await,
         GuiRequest::RecoveryDecide(decision) => return client.recovery_decide(decision).await,
         GuiRequest::ToolDetails(target) => return tool_details::read(client, target).await,
         GuiRequest::ProcessDetails(target) => return process_details::read(client, target).await,

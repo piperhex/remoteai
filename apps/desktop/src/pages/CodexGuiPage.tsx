@@ -44,6 +44,8 @@ import { CliVersionMenu, Installer } from "../../../../shared/conversation/Insta
 import { GuiSetupAlerts } from "./codexGui/GuiSetupAlerts";
 import { useCliInstaller } from "./codexGui/useCliInstaller";
 import { DetailsWorkspace } from "../../../../shared/conversation/DetailsWorkspace";
+import { SideChatWorkspace } from '../../../../shared/conversation/sideChat/SideChatWorkspace';
+import { guiApi } from '../../../../shared/conversation/api';
 import { ConversationChangesButton } from "../../../../shared/conversation/ConversationChangesButton";
 import { useGuiLayout } from "./codexGui/useGuiLayout";
 import { useConversationReadState } from "./codexGui/useConversationReadState";
@@ -169,6 +171,9 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
     <ImageAnnotationsProvider shareWithParent={acceptBrowserAnnotation}>
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={hub.id}>
+    {!hub.external && !hub.state.origin && !state.archived && <SideChatWorkspace
+      client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'}
+      cwd={state.selected ? state.projectOverrides[state.selected] : undefined} settings={state.settings} />}
     <ChatFileReferencesProvider>
     <div className={`${styles.page} ${collapsed ? styles.collapsed : ""}`}
       data-dream-skin={skinStyle ? "true" : undefined} style={skinStyle}>

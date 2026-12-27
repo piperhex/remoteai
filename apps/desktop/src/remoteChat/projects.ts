@@ -23,7 +23,8 @@ export function effectiveProjectThread(thread: Thread): Thread {
 }
 
 export function applyProjectOverride(body: Record<string, unknown>) {
-  if (!['resume', 'send', 'projectFiles'].includes(String(body.operation)) || typeof body.threadId !== 'string') return;
+  if (!['resume', 'send', 'projectFiles', 'sideChat'].includes(String(body.operation))
+    || typeof body.threadId !== 'string') return;
   const state = getGuiController().getSnapshot();
   const cwd = state.projectOverrides?.[body.threadId];
   if (cwd === undefined) return;

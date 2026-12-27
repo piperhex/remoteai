@@ -15,7 +15,9 @@ async function openTabs(page: Page, { mode, withGit }: { mode: string; withGit: 
       await page.getByRole('button', { name: '打开工具', exact: true }).click();
       await page.getByRole('button', { name: 'Git', exact: true }).click();
     } else await page.getByRole('button', { name: '打开 Git', exact: true }).click();
-    await closeDrawer(page);
+    // Web's Git tab closes on X. Minimize the drawer to retain all tabs in the overflow test.
+    await drawer(page).getByRole('button', { name: '最小化详情抽屉', exact: true }).click();
+    await expect(drawer(page)).toBeHidden();
   }
   await page.getByRole('button', { name: '打开任务验收', exact: true }).click();
 }
@@ -93,5 +95,30 @@ for (const [mode, width] of [['local', 900], ['remote', 900], ['web', 900], ['we
     await strip.getByRole('tab', { name: '文件浏览', exact: true }).click();
     await expect(page.getByRole('textbox', { name: '文件内容', exact: true })).toBeVisible();
     await page.screenshot({ path: info.outputPath('drawer-expanded.png'), animations: 'disabled' });
+  });
+}
+
+for (const mode of ['local', 'remote', 'web']) {
+  test(mode + ' keeps a side question separate while switching among workspace tabs', async ({ page }, info) => {
+    await page.setViewportSize({ width: 1120, height: 900 });
+    await page.goto('/e2e/workspace-drawer-harness.html?mode=' + mode + '&changes&sideChat');
+    const panel = drawer(page);
+    const tabs = panel.getByRole('tablist', { name: '侧栏内容', exact: true });
+    await openTabs(page, { mode, withGit: true });
+    await panel.getByRole('button', { name: '更多标签页', exact: true }).click();
+    await page.getByRole('menuitem', { name: /^＋ 新增/ }).click();
+    await page.getByRole('menuitem', { name: '侧边聊天' }).click();
+    const question = panel.getByRole('textbox', { name: '问个小问题…' });
+    await question.fill('这个文件的修改会影响哪里？');
+    await expect(tabs.getByRole('tab')).toHaveCount(6);
+    await expectSelectedVisible(tabs);
+    await page.screenshot({ path: info.outputPath(mode + '-tabs.png'), animations: 'disabled' });
+    await panel.getByRole('button', { name: '关闭侧边聊天', exact: true }).click();
+    await expect(tabs.getByRole('tab')).toHaveCount(5);
+    await expect(panel.getByRole('textbox', { name: '验收草稿' })).toBeVisible();
+    await page.keyboard.press('Control+Alt+s');
+    await expect(question).toHaveValue('这个文件的修改会影响哪里？');
+    await expect(page.getByLabel('主聊天草稿')).toHaveValue('还没发送的主聊天内容');
+    await expect(page.locator('body')).not.toHaveAttribute('data-created');
   });
 }

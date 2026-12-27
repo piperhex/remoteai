@@ -19,6 +19,31 @@ fn child(fixture: &Fixture, id: &str, parent: &str) -> PathBuf {
 }
 
 #[test]
+fn deletion_checks_attached_chats_even_without_a_spawn_edge() {
+    let fixture = Fixture::new();
+    child(&fixture, "side", THREAD);
+    let db = Connection::open(fixture.home.join(STATE)).unwrap();
+    db.execute_batch(
+        "DELETE FROM thread_spawn_edges;
+        ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT;",
+    )
+    .unwrap();
+    db.execute(
+        "UPDATE threads SET attached_thread_parent_id=?1 WHERE id='side'",
+        [THREAD],
+    )
+    .unwrap();
+    assert_eq!(
+        plan(&fixture.home, THREAD.into()).unwrap().thread_ids,
+        ["side", THREAD]
+    );
+    assert_eq!(
+        plan(&fixture.home, "side".into()).unwrap().thread_ids,
+        ["side"]
+    );
+}
+
+#[test]
 fn deletion_includes_all_descendants_but_not_parents_siblings_or_unrelated_chats() {
     let fixture = Fixture::new();
     child(&fixture, "child-a", THREAD);

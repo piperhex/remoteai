@@ -44,6 +44,23 @@ fn read_page(home: &Path, query: &Query) -> Page {
 }
 
 #[test]
+fn attached_chats_do_not_appear_as_independent_conversations() {
+    let home = fixture();
+    let db = Connection::open(home.path().join("state_5.sqlite")).unwrap();
+    db.execute_batch(
+        "ALTER TABLE threads ADD COLUMN attached_thread_parent_id TEXT;
+         UPDATE threads SET attached_thread_parent_id = 'thread-010' WHERE id = 'thread-011';",
+    )
+    .unwrap();
+    let mut query = query();
+    query.search = "Conversation 11".into();
+    assert!(read_page(home.path(), &query)
+        .data
+        .iter()
+        .all(|item| item.id != "thread-011"));
+}
+
+#[test]
 #[cfg(windows)]
 fn groups_verbatim_history_and_saved_windows_paths_before_paging() {
     let home = fixture();

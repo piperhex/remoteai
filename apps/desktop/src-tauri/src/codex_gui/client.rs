@@ -18,6 +18,7 @@ mod predictions;
 mod reader_tests;
 mod retry_schedule;
 mod running_agents;
+mod side_chat;
 mod startup;
 #[path = "title_service.rs"]
 mod title_service;
@@ -68,6 +69,7 @@ pub(super) struct Client {
     pending: Mutex<Pending>,
     approvals: Mutex<HashMap<String, GuiEvent>>,
     active_turns: Mutex<HashMap<String, String>>,
+    side_chats: side_chat::SideChats,
     agent_cache: std::sync::Mutex<running_agents::Cache>,
     live_history: std::sync::Mutex<super::live_history::LiveHistory>,
     review_starts: Mutex<turn_review::PendingStarts>,
@@ -204,6 +206,7 @@ impl Client {
         )
         .await?;
         if method == "turn/start"
+            && !self.side_chats.contains(&params).await
             && !params["threadId"]
                 .as_str()
                 .is_some_and(|thread| super::agent_projects::bound(&self.projectless_root, thread))
@@ -263,7 +266,6 @@ impl Client {
             if method.starts_with("codex/event/") {
                 return;
             }
-            self.recovery.event(method, &value["params"]);
             self.workspaces
                 .event(&self.notification_session, method, &value["params"])
                 .await;
@@ -274,6 +276,10 @@ impl Client {
                 params: value["params"].clone(),
                 id: value.get("id").cloned(),
             };
+            if self.route_side_chat(&event).await {
+                return;
+            }
+            self.recovery.event(method, &value["params"]);
             capacity_retry::attach_deadline(&mut event);
             if method == "error" {
                 self.retry_schedules.attach(&mut event.params).await;

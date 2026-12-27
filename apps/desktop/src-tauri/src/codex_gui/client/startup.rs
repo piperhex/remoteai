@@ -115,6 +115,7 @@ impl Client {
             .clone();
         let client = Arc::new(Self {
             workspaces: gui.workspaces.clone(),
+            side_chats: side_chat::SideChats::default(),
             title_jobs: Mutex::default(),
             title_writes: Mutex::default(),
             title_slots: tokio::sync::Semaphore::new(MAX_CONCURRENT_TITLE_JOBS),

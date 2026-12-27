@@ -1,8 +1,9 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { useGuiLanguage } from "../../../../../shared/localization/useGuiLanguage";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { WorkspaceDrawerContext } from '../../../../../shared/chat/workspaceDrawer';
+import { useContext, useEffect, useRef, useState, type RefObject } from "react";
 import { Popover } from "antd";
-import { Paperclip, Plus, Target } from "lucide-react";
+import { MessageCirclePlus, Paperclip, Plus, Target } from "lucide-react";
 import { ComposerPluginIcon } from "./ComposerPluginIcon";
 import { useComposerPlugins } from "./useComposerPlugins";
 import { useComposerSkills } from "./useComposerSkills";
@@ -18,6 +19,7 @@ export function ComposerAddMenu({ cwd, disabled, active, anchor, onFiles, onGoal
   onSkill: (skill: Skill) => void;
 }) {
   useGuiLanguage();
+  const sideChat = useContext(WorkspaceDrawerContext)?.openSideChat;
   const [open, setOpen] = useState(false);
   const [offset, setOffset] = useState(8);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -41,6 +43,10 @@ export function ComposerAddMenu({ cwd, disabled, active, anchor, onFiles, onGoal
     <button type="button" role="menuitem" className={styles.option} onClick={() => { close(); onFiles(); }}>
       <Paperclip size={19} /><span>{uiText("client.composer.filesAndFolders")}</span>
     </button>
+    {sideChat && <button type="button" role="menuitem" className={styles.option}
+      onClick={() => { close(); sideChat(); }}>
+      <MessageCirclePlus size={19} /><span>{uiText('client.sideChat.title')}</span>
+    </button>}
     {onGoal && <button type="button" role="menuitem" className={styles.option} onClick={() => { close(); onGoal(); }}>
       <Target size={19} /><span>{uiText("client.chat.goal")} <small>{uiText("client.composer.setAGoalToKeepWorkingToward")}</small></span>
     </button>}

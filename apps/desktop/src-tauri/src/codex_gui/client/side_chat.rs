@@ -1,0 +1,275 @@
+//! Route attached Codex threads through their parent view without selecting a second main thread.
+use super::{Client, GuiError, GuiEvent, HashMap, Mutex, Result};
+use crate::codex_gui::{
+    agent_projects,
+    protocol::{directory, GuiResponse},
+    side_chat::{self, Action, Request},
+};
+use serde_json::{json, Value};
+
+#[derive(Default)]
+pub(super) struct SideChats {
+    parents: Mutex<HashMap<String, String>>,
+}
+
+impl SideChats {
+    async fn parent(&self, params: &Value) -> Option<String> {
+        let id = params["threadId"]
+            .as_str()
+            .or_else(|| params["thread"]["id"].as_str())?;
+        let mut parents = self.parents.lock().await;
+        if let Some(parent) = params["thread"]["attachedToThreadId"].as_str() {
+            parents.insert(id.to_owned(), parent.to_owned());
+        }
+        parents.get(id).cloned()
+    }
+
+    pub(super) async fn contains(&self, params: &Value) -> bool {
+        self.parent(params).await.is_some()
+    }
+
+    async fn register(&self, parent: &str, child: &str, thread: &Value) -> Result<()> {
+        if thread["id"] != child || !side_chat::belongs_to(thread, parent) {
+            return Err(GuiError::InvalidRequest);
+        }
+        self.parents
+            .lock()
+            .await
+            .insert(child.to_owned(), parent.to_owned());
+        Ok(())
+    }
+}
+
+impl Client {
+    pub(in crate::codex_gui) async fn side_chat(&self, request: Request) -> Result<GuiResponse> {
+        request.validate()?;
+        let parent = &request.thread_id;
+        let metadata = if let Some(child) = request.action.child() {
+            let thread = self.side_metadata(child).await?;
+            self.side_chats.register(parent, child, &thread).await?;
+            thread
+        } else {
+            let thread = self.side_metadata(parent).await?;
+            if !side_chat::supported(&thread, parent) {
+                return Ok(GuiResponse {
+                    data: json!({"supported":false}),
+                });
+            }
+            thread
+        };
+        let data = match request.action {
+            Action::List { cursor } => {
+                let page = self
+                    .request("thread/list", side_chat::list_params(parent, cursor))
+                    .await?;
+                side_chat::list_page(parent, &page)?
+            }
+            Action::Create { model, cwd } => self.create_side_chat(&metadata, model, cwd).await?,
+            Action::Read { side_id, cursor } => self.read_side_chat(&side_id, cursor).await?,
+            Action::Send {
+                side_id,
+                text,
+                model,
+                effort,
+            } => {
+                let params = side_chat::turn_params(side_id, text, model, effort)?;
+                self.ask_side_chat(&metadata, params).await?
+            }
+            Action::Interrupt { side_id, turn_id } => {
+                self.interrupt_exact(&side_id, &turn_id).await?;
+                json!({})
+            }
+        };
+        Ok(GuiResponse { data })
+    }
+
+    async fn side_metadata(&self, id: &str) -> Result<Value> {
+        let mut response = self
+            .request("thread/read", json!({"threadId":id, "includeTurns":false}))
+            .await?;
+        Ok(response["thread"].take())
+    }
+
+    async fn disable_side_tools(&self, params: &mut Value, thread: &Value) -> Result<()> {
+        let id = params["threadId"]
+            .as_str()
+            .ok_or(GuiError::InvalidRequest)?;
+        if agent_projects::bound(&self.projectless_root, id) {
+            // Bound projects read their effective settings after validating the isolated directory.
+            return Ok(());
+        }
+        let cwd = params["cwd"].as_str().or_else(|| thread["cwd"].as_str());
+        let effective = self
+            .request_raw("config/read", json!({"includeLayers":false,"cwd":cwd}))
+            .await?;
+        side_chat::disable_servers(params, &effective)
+    }
+
+    async fn create_side_chat(
+        &self,
+        thread: &Value,
+        model: Option<String>,
+        cwd: Option<String>,
+    ) -> Result<Value> {
+        let parent = thread["id"].as_str().ok_or(GuiError::InvalidRequest)?;
+        let cwd = cwd.filter(|path| {
+            !path.trim().is_empty() && !agent_projects::bound(&self.projectless_root, parent)
+        });
+        if let Some(path) = cwd.clone() {
+            tauri::async_runtime::spawn_blocking(move || directory(&path))
+                .await
+                .map_err(|_| GuiError::Directory)??;
+        }
+        let mut params = side_chat::fork_params(parent, model.as_deref(), cwd);
+        self.disable_side_tools(&mut params, thread).await?;
+        let response = self.request("thread/fork", params).await?;
+        let thread = &response["thread"];
+        let child = thread["id"].as_str().ok_or(GuiError::Rpc)?;
+        self.side_chats.register(parent, child, thread).await?;
+        Ok(json!({"supported":true, "id":child}))
+    }
+
+    async fn read_side_chat(&self, id: &str, cursor: Option<String>) -> Result<Value> {
+        let latest = cursor.is_none();
+        let mut page = self
+            .request("thread/turns/list", side_chat::turns_params(id, cursor))
+            .await?;
+        let mut turns = page["data"].take();
+        turns.as_array_mut().ok_or(GuiError::Rpc)?.reverse();
+        let mut data = json!({"thread":{"id":id,"turns":turns},"nextCursor":page["nextCursor"]});
+        if latest {
+            self.merge_live_history(&mut data);
+        }
+        if let Some(turns) = data["thread"]["turns"].as_array_mut() {
+            turns.iter_mut().for_each(side_chat::text_only);
+        }
+        Ok(data)
+    }
+
+    async fn ask_side_chat(&self, thread: &Value, params: Value) -> Result<Value> {
+        let id = params["threadId"]
+            .as_str()
+            .ok_or(GuiError::InvalidRequest)?
+            .to_owned();
+        let _subscription = self.idle_threads.protect(&id).await;
+        let capacity = self.context_capacity.thread(&id).await;
+        // Serialize the last status check and start across simultaneous remote and local sends.
+        let applied = capacity.applied.lock().await;
+        if self.active_turn_id(&id).await.is_some() {
+            return Err(GuiError::Busy);
+        }
+        let mut resume = side_chat::thread_params(&id, params["model"].as_str());
+        crate::codex_gui::home::scope_thread_request("thread/resume", &mut resume);
+        applied.apply(&mut resume);
+        self.disable_side_tools(&mut resume, thread).await?;
+        let snapshot = self.request_raw("thread/resume", resume).await?;
+        if snapshot["thread"]["attachedToThreadId"] != thread["attachedToThreadId"] {
+            return Err(GuiError::InvalidRequest);
+        }
+        if snapshot["thread"]["status"]["type"] == "active" {
+            return Err(GuiError::Busy);
+        }
+        let title = thread["name"]
+            .as_str()
+            .is_none_or(str::is_empty)
+            .then(|| side_chat::title(params["input"][0]["text"].as_str().unwrap_or_default()));
+        let mut result = self.request_raw("turn/start", params).await?;
+        if let Some(name) = title {
+            // A naming failure must not turn an accepted prompt into a retryable send.
+            let _ = self
+                .request_raw("thread/name/set", json!({"threadId":id, "name":name}))
+                .await;
+        }
+        side_chat::text_only(&mut result["turn"]);
+        Ok(result)
+    }
+
+    /// Consume side events before the inbox, recovery journal, reviews, and push notifications.
+    pub(super) async fn route_side_chat(&self, event: &GuiEvent) -> bool {
+        let Some(parent) = self.side_chats.parent(&event.params).await else {
+            return false;
+        };
+        if matches!(event.method.as_str(), "thread/archived" | "thread/deleted") {
+            if let Some(child) = event.params["threadId"].as_str() {
+                self.side_chats.parents.lock().await.remove(child);
+            }
+            return true;
+        }
+        if let Some(id) = &event.id {
+            if self
+                .write(json!({"id":id,"error":{"code":-32601,
+                "message":"Interactive tools are unavailable in side chats"}}))
+                .await
+                .is_err()
+            {
+                eprintln!("Codex GUI could not decline a side chat tool request");
+            }
+            return true;
+        }
+        if matches!(event.method.as_str(), "turn/started" | "turn/completed") {
+            self.track_live_turn(event).await;
+        }
+        if let Some(notification) = side_notification(&parent, event) {
+            if let Ok(mut history) = self.live_history.lock() {
+                history.receive(event);
+            }
+            self.emit(notification).await;
+        }
+        true
+    }
+}
+
+fn side_notification(parent: &str, event: &GuiEvent) -> Option<GuiEvent> {
+    match event.method.as_str() {
+        "turn/started" | "turn/completed" | "item/agentMessage/delta" | "error" => {}
+        "item/started" | "item/completed"
+            if matches!(
+                event.params["item"]["type"].as_str(),
+                Some("userMessage" | "agentMessage")
+            ) => {}
+        _ => return None,
+    }
+    let mut event = event.clone();
+    if let Some(turn) = event.params.get_mut("turn") {
+        side_chat::text_only(turn);
+    }
+    Some(GuiEvent {
+        method: "thread/sideChat".into(),
+        params: json!({"threadId":parent, "sideChat":event}),
+        id: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn only_verified_children_route_to_their_own_parent() {
+        let registry = SideChats::default();
+        let thread = json!({"id":"child","attachedToThreadId":"parent"});
+        assert!(registry.register("other", "child", &thread).await.is_err());
+        assert!(registry.register("parent", "wrong", &thread).await.is_err());
+        registry.register("parent", "child", &thread).await.unwrap();
+        let params = json!({"threadId":"child","delta":"private"});
+        assert_eq!(registry.parent(&params).await.as_deref(), Some("parent"));
+        assert!(!registry.contains(&json!({"threadId":"parent"})).await);
+        let event = GuiEvent {
+            method: "item/agentMessage/delta".into(),
+            params,
+            id: None,
+        };
+        let routed = side_notification("parent", &event).unwrap();
+        assert_eq!(routed.params["threadId"], "parent");
+        assert_eq!(routed.params["sideChat"]["params"]["threadId"], "child");
+        assert_eq!(routed.params["sideChat"]["params"]["delta"], "private");
+        assert!(side_notification(
+            "parent",
+            &GuiEvent {
+                method: "thread/started".into(),
+                ..event
+            }
+        )
+        .is_none());
+    }
+}

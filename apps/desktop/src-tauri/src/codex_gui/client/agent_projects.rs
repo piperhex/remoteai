@@ -30,6 +30,11 @@ impl Client {
         let workspace = self.request_workspace(method, &params).await?;
         if method == "turn/start" {
             let writable = settings::isolate_turn(&mut params);
+            if self.side_chats.contains(&params).await {
+                // The attached thread has no project helper. Never activate its project grant.
+                params["approvalPolicy"] = json!("never");
+                return self.exchange(method, params, workspace).await;
+            }
             let thread = params["threadId"]
                 .as_str()
                 .ok_or(GuiError::InvalidRequest)?
@@ -85,6 +90,11 @@ impl Client {
                 None,
             )
             .await?;
+        // A side question uses the inherited text only. Do not attach the project helper
+        // or replace the side-chat instructions with the ordinary project task instructions.
+        if params["attachToSource"] == true || self.side_chats.contains(params).await {
+            return crate::codex_gui::side_chat::disable_servers(params, &effective);
+        }
         settings::configure(params, &effective, helper)
     }
 }

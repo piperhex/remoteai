@@ -58,6 +58,25 @@ function fixture() {
   return { host, request };
 }
 
+it('keeps side questions on their parent view and away from other sessions and history', async () => {
+  const { host, request } = fixture();
+  await request('pc', { operation: 'viewThread', threadId: 'main', deferToolDetails: true });
+  await request('other', { operation: 'viewThread', threadId: 'another' });
+  const read = { operation: 'sideChat', action: 'read', threadId: 'main', sideId: 'child' };
+  const page = { thread: { id: 'child', turns: [] }, nextCursor: null };
+  vi.mocked(guiApi.request).mockResolvedValueOnce(page);
+  expect((await request('pc', read)).data).toEqual(page);
+  expect(guiApi.request).toHaveBeenCalledWith(read);
+  expect(viewedThreadIds()).toContain('main');
+  expect(viewedThreadIds()).not.toContain('child');
+  const event = { method: 'thread/sideChat', params: { threadId: 'main', sideChat: {
+    method: 'item/agentMessage/delta', params: { threadId: 'child', delta: 'only in the side chat' },
+  } } };
+  expect(host.views.event('pc', host.prepareEvent(event))).toEqual(event);
+  expect(host.views.event('other', host.prepareEvent(event))).toBeUndefined();
+  expect(host.views.event('unselected', event)).toBeUndefined();
+});
+
 it('only clears the exact conversation, turn and error even when two viewers share an event stream', () => {
   const retry = { errorId: 'failure', attempt: 2, retryAtMs: Date.now() + 3000 };
   const snapshot = { ...thread, turns: [{ id: 'turn', status: 'failed', items: [], connectionRetry: retry }] };

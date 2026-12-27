@@ -210,7 +210,7 @@ export class GuiController {
     this.stream.flush();
   };
   private receive = (event: GuiEvent) => {
-    if (this.disposed) return;
+    if (this.disposed || event.method === 'thread/sideChat') return;
     const visible = visibleConversationEvent(event, this.state.selected);
     if (!visible) return;
     event = visible;

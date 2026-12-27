@@ -23,6 +23,7 @@ pub(super) fn members(connection: &Connection) -> Result<String> {
     // Prefer the saved spelling for each project, retaining its label even if every thread used an alias.
     // Match thread/list's interactive-source and nonempty-preview rules. All providers and archives are included.
     let source = column("source", "'cli'");
+    let attached = column("attached_thread_parent_id", "NULL");
     Ok(format!(
         "WITH conversations AS (
           SELECT t.id, COALESCE(
@@ -32,7 +33,8 @@ pub(super) fn members(connection: &Connection) -> Result<String> {
             NULLIF(TRIM({preview}), ''), NULLIF(TRIM({first}), ''), NULLIF(TRIM({title}), ''), t.id) AS title,
             group_cwd(COALESCE(o.path, t.cwd)) AS cwd, t.archived, {updated} AS updated
           FROM threads t LEFT JOIN group_overrides o ON o.id = t.id LEFT JOIN group_names n ON n.id = t.id
-          WHERE {source} IN ('cli', 'vscode', 'atlas', 'chatgpt') AND COALESCE({preview}, {title}, '') <> ''
+          WHERE {attached} IS NULL AND {source} IN ('cli', 'vscode', 'atlas', 'chatgpt')
+            AND COALESCE({preview}, {title}, '') <> ''
         ), paths AS (
           SELECT COALESCE(MAX(saved), MIN(path)) AS path FROM (
             SELECT cwd AS path, NULL AS saved FROM conversations WHERE cwd <> ''
