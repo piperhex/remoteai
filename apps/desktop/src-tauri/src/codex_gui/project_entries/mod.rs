@@ -2,7 +2,7 @@
 mod archive;
 mod archive_progress;
 mod delete;
-mod paths;
+pub(super) mod paths;
 #[cfg(test)]
 mod tests;
 mod tree;

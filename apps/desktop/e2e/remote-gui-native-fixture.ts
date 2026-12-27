@@ -156,7 +156,9 @@ async function invoke(command: string, args: NativeArgs) {
   }
   if (command === 'codex_gui_devices') {
     if (holdDirectory) await new Promise<void>(resolve => pendingDirectories.push(resolve));
-    return { currentDeviceId: 'this-computer', identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
+    return { currentDeviceId: 'this-computer', ...(parameters.has('projectViewer') && {
+      currentDeviceId: '00000000-0000-4000-8000-000000000001', currentDeviceName: 'Windows 工作站',
+    }), identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
       devices, ...(parameters.has('localAgent') && {
         currentDevicePlatform: 'windows', currentDeviceIpAddress: '192.168.0.15',
         devices: [...devices.map((device, index) => ({ ...device, ipAddress: '192.168.0.' + (20 + index),
@@ -221,7 +223,7 @@ if (parameters.has('androidDisplay')) {
   androidWindows.driver = (_group, openMain) => browserAndroidDriver(openMain);
 }
 if (parameters.has('ports')) await import('../src/main');
-else await import('./remote-gui-harness');
+else if (!parameters.has('projectAgent')) await import('./remote-gui-harness');
 
 declare global {
   interface Window {

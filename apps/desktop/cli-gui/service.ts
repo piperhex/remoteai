@@ -1,6 +1,4 @@
-import { isAbsolute } from 'node:path';
 import { MAX_ATTACHMENTS } from '../../../shared/conversation/attachmentTypes';
-import { externalPrompt } from '../../../shared/cli-gui/filePrompt';
 import type { PaseoAgent, PaseoAgentHandle, PaseoClient } from '@getpaseo/client';
 import type { CliCatalog, CliChange, CliHistory, CliRequest, ExternalEngine } from '../../../shared/cli-gui/types';
 import { CliQueues } from './queue';
@@ -8,6 +6,7 @@ import { CliDirectory } from './directory';
 import { CliRuntime } from './runtime';
 import { permission, session } from './mapping';
 import { CliWorkspaces } from './workspaces';
+import { agentDirectory, projectConfiguration, projectPrompt } from './project';
 import { claudeAccountEnvironment, selectedClaudeAccount } from './claudeAccounts';
 import { cliRequestEffort } from '../../../shared/cli-gui/modelSelection';
 import { cliImages, CliImages } from './images';
@@ -199,7 +198,7 @@ export class CliService {
       !item || typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string'
       || /[\x00-\x1f\x7f]/u.test(item.path) || (item.kind === 'conversation'
         ? !/^codex-thread:\/\/[^/\\]{1,200}$/u.test(item.path) || item.data !== undefined
-        : !isAbsolute(item.path)))) throw new Error('client.cliGui.invalidRequest');
+        : !item.path))) throw new Error('client.cliGui.invalidRequest');
     const files = attachments.filter(item => item.kind !== 'conversation');
     if (files.length !== attachments.length) {
       if (typeof request.referenceContext !== 'string' || !request.referenceContext.trim()
@@ -209,7 +208,7 @@ export class CliService {
       || request.text.length > 1_000_000 || typeof request.messageId !== 'string'
       || !request.messageId.trim() || request.messageId.length > 200) throw new Error('client.cliGui.invalidRequest');
     if (agent.archivedAt || agent.pendingPermissions?.length) throw new Error('client.cliGui.busy');
-    const message = externalPrompt(request.text, files);
+    const message = projectPrompt(agent.current()?.labels.remoteaiProject, request.text, files);
     if (!queued && request.enqueue) {
       await this.queues.add(request);
       await this.scheduleMessages(request.engine, request.id);
@@ -277,13 +276,13 @@ export class CliService {
   }
 
   private async session(agent: PaseoAgent, engine: ExternalEngine) {
+    const cwd = agent.labels.remoteaiProject ?? await this.workspaces.display(agent.cwd);
     if (agent.labels.remoteaiClaudeAccount) {
-      return { ...session(agent, engine), cwd: await this.workspaces.display(agent.cwd) };
+      return { ...session(agent, engine), cwd };
     }
     const bridge = await this.runtime.accountBridge();
     const route = bridge.selection(agent.labels.remoteaiRoute);
-    return { ...session(agent, engine), ...(route ?? {}), metricsSessionId: agent.labels.remoteaiRoute,
-      cwd: await this.workspaces.display(agent.cwd) };
+    return { ...session(agent, engine), ...(route ?? {}), metricsSessionId: agent.labels.remoteaiRoute, cwd };
   }
 
   private async serialized(id: string, work: () => Promise<unknown>) {
@@ -305,7 +304,7 @@ export class CliService {
   }
 
   private async catalog(client: PaseoClient, engine: ExternalEngine, cwd?: string, useSelection = true): Promise<CliCatalog> {
-    cwd = await this.workspaces.directory(cwd);
+    cwd = await this.workspaces.directory(agentDirectory(cwd));
     await client.providers.refresh({ cwd, providers: [engine] });
     const snapshot = await client.providers.waitForReady({ cwd, timeoutMs: 30_000 });
     const provider = snapshot.entries.find(entry => entry.provider === engine);
@@ -333,7 +332,9 @@ export class CliService {
   }
 
   private async create(client: PaseoClient, request: Extract<CliRequest, { action: 'create' }>) {
-    const discoveryCwd = await this.workspaces.directory(request.cwd);
+    const project = projectConfiguration(request);
+    const local = agentDirectory(request.cwd);
+    const discoveryCwd = await this.workspaces.directory(local);
     const catalog = await this.catalog(client, request.engine, discoveryCwd);
     const chosen = catalog.models.find(model => model.id === request.model);
     if (!chosen
@@ -342,12 +343,13 @@ export class CliService {
     }
     const effort = cliRequestEffort(chosen, request.effort);
     const labels = { ...OWNERSHIP, ...(request.backing && { remoteaiBacking: '1' }),
+      ...(project.mcpServers && { remoteaiProject: request.cwd }),
       ...(request.phone && { remoteaiPhoneId: request.phone.deviceId }) };
     const binding = request.engine === 'claude' ? await selectedClaudeAccount(this.runtime.root) : null;
     if (binding) {
-      const agent = await client.agents.create({ cwd: await this.workspaces.directory(request.cwd, true),
+      const agent = await client.agents.create({ cwd: await this.workspaces.directory(local, true),
         labels: { ...labels, remoteaiClaudeAccount: binding.id }, env: claudeAccountEnvironment(binding),
-        config: { provider: `claude/${request.model}`, modeId: request.mode } });
+        config: { provider: `claude/${request.model}`, modeId: request.mode, ...project } });
       const snapshot = await agent.refresh();
       if (!snapshot) throw new Error('client.cliGui.connectionFailed');
       await this.watch(agent); await this.changedAgent(agent, request.engine);
@@ -360,10 +362,10 @@ export class CliService {
     const nativeModel = nativeModels.find(model => model.isDefault)?.id ?? nativeModels[0]?.id;
     if (!nativeModel) throw new Error('client.cliGui.unavailable');
     // CLI model aliases stay native; the private bridge selects the actual account model.
-    const cwd = await this.workspaces.directory(request.cwd, true);
+    const cwd = await this.workspaces.directory(local, true);
     const agent = await client.agents.create({ cwd,
       labels: { ...labels, remoteaiRoute: routeId }, env: bridge.environment(request.engine, routeId),
-      config: { provider: `${request.engine}/${nativeModel}`, modeId: request.mode } });
+      config: { provider: `${request.engine}/${nativeModel}`, modeId: request.mode, ...project } });
     const snapshot = await agent.refresh();
     if (!snapshot) throw new Error('client.cliGui.connectionFailed');
     await this.watch(agent);

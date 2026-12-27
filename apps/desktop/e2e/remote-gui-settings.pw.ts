@@ -6,6 +6,7 @@ import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
 import { checkAgentHubConfig, configViews } from '../../../shared/testing/agentHubConfig.mts';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { checkLocalAgent, checkLocalAgentMenu } from './local-agent-checks';
+import { checkProjectComputer } from './project-computer-checks';
 import { checkSettingsSearch } from './settings-search-checks';
 import './chat-harness-types';
 import type {} from './remote-gui-native-fixture';
@@ -291,6 +292,13 @@ for (const remote of [false, true]) {
 
 for (const dark of [false, true]) {
   for (const font of [14, 20]) {
+    for (const local of [true, false]) {
+      caretTest(`project computer on ${local ? 'local agent' : 'remote'} ${dark ? 'dark' : 'light'} ${font}px`,
+        async ({ page }) => {
+          caretTest.setTimeout(120_000);
+          await checkProjectComputer(page, endpoint, local, dark, font);
+        });
+    }
     caretTest(`local agent menu with ${dark ? 'dark' : 'light'} theme at ${font}px`, async ({ page }) => {
       caretTest.setTimeout(90_000);
       await checkLocalAgentMenu(page, endpoint, { dark, font });

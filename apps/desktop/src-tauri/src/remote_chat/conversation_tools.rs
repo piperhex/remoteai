@@ -82,7 +82,7 @@ impl Bridge {
         let id = call.id;
         let mutation = matches!(
             call.params["name"].as_str(),
-            Some("gui_create_conversation" | "gui_send_message")
+            Some("gui_create_conversation" | "gui_send_message" | "agent_project_call")
         );
         channel.send(call).map_err(|_| UNAVAILABLE)?;
         let (send, receive) = oneshot::channel();
@@ -152,8 +152,8 @@ pub(crate) async fn gui_remote_conversation_result(
     Ok(())
 }
 
-pub(crate) async fn request(
-    app: &AppHandle,
+pub(crate) async fn request<R: tauri::Runtime>(
+    app: &AppHandle<R>,
     identity: GuiCloudIdentity,
     device_id: String,
     params: Value,

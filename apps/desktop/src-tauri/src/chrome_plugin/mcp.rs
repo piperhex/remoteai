@@ -89,7 +89,7 @@ fn dispatch(
     }
 }
 
-fn execute(
+pub(super) fn execute(
     root: &Path,
     client_id: &str,
     params: &Value,
@@ -157,7 +157,7 @@ fn browsers(root: &Path, client_id: &str, record: &config::ClientRecord) -> Resu
     })
 }
 
-fn tool_result(reply: BrowserReply) -> Value {
+pub(super) fn tool_result(reply: BrowserReply) -> Value {
     if let Some(error) = reply.error {
         return json!({"isError":true,"content":[{"type":"text","text":error}]});
     }

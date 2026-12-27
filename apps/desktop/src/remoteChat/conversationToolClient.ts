@@ -20,28 +20,36 @@ type Connection = Pick<ChatConnection, 'request' | 'start' | 'stop'>;
 type Dial = (identity: GuiCloudIdentity, deviceId: string, events: ConnectionEvents) => Connection;
 
 /** Concurrent calls to one account/device share its authenticated session and its connection slot. */
-class Peer {
+export class ToolPeer {
   readonly connection: Connection;
   readonly ready: Promise<void>;
   users = 0;
   private active = true;
+  projects = false;
   private readonly fail: (error: Error) => void;
 
-  constructor(call: ConversationToolCall, dial: Dial) {
+  constructor(call: Pick<ConversationToolCall, 'identity' | 'deviceId'>, dial: Dial,
+    disconnected?: () => void) {
     let connected!: () => void;
     let reject!: (error: Error) => void;
     const ready = new Promise<void>((resolve, fail) => { connected = resolve; reject = fail; });
     this.fail = reject;
     this.connection = dial(call.identity, call.deviceId, {
-      ready: connected, mode: () => {}, event: () => {},
-      error: message => reject(new Error(message || UNAVAILABLE)),
+      ready: connected, mode: mode => { if (this.active && mode === 'offline') disconnected?.(); }, event: () => {},
+      error: message => {
+        reject(new Error(message || UNAVAILABLE));
+        if (this.active) disconnected?.();
+      },
     });
     this.ready = ready.then(async () => {
       if (!this.active) throw new Error(UNAVAILABLE);
-      const host = await this.connection.request<{ conversationToolsV1?: boolean }>('connect', {
+      const host = await this.connection.request<{
+        conversationToolsV1?: boolean; agentProjectsV1?: boolean;
+      }>('connect', {
         protocolVersion: CHAT_PROTOCOL_VERSION, conversationToolsOnly: true,
       });
       if (host?.conversationToolsV1 !== true) throw new Error(UNSUPPORTED);
+      this.projects = host.agentProjectsV1 === true;
     });
     this.connection.start();
   }
@@ -54,7 +62,7 @@ class Peer {
 }
 
 export class ConversationToolClient {
-  private readonly peers = new Map<string, Peer>();
+  private readonly peers = new Map<string, ToolPeer>();
   private closed = false;
   constructor(private readonly dial: Dial, private readonly claimDispatch: (id: string) => Promise<boolean>) {}
 
@@ -62,7 +70,7 @@ export class ConversationToolClient {
     if (this.closed) throw new Error(UNAVAILABLE);
     if (Date.now() >= call.expiresAt) throw new Error(TIMEOUT);
     const key = JSON.stringify([call.identity.baseUrl, call.identity.userId, call.deviceId]);
-    const peer = this.peers.get(key) ?? new Peer(call, this.dial);
+    const peer = this.peers.get(key) ?? new ToolPeer(call, this.dial);
     this.peers.set(key, peer);
     peer.users++;
     try { return await this.send(call, peer); }
@@ -74,8 +82,9 @@ export class ConversationToolClient {
     }
   }
 
-  private async send(call: ConversationToolCall, peer: Peer) {
-    const mutation = ['gui_create_conversation', 'gui_send_message'].includes(call.params.name);
+  private async send(call: ConversationToolCall, peer: ToolPeer) {
+    const project = call.params.name === 'agent_project_call';
+    const mutation = project || ['gui_create_conversation', 'gui_send_message'].includes(call.params.name);
     let submitted = false;
     let expired = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -87,13 +96,14 @@ export class ConversationToolClient {
     });
     try {
       await Promise.race([peer.ready, deadline]);
+      if (project && !peer.projects) throw new Error(UNSUPPORTED);
       if (this.closed || expired || Date.now() >= call.expiresAt) throw new Error(TIMEOUT);
       const claimed = await Promise.race([this.claimDispatch(call.id), deadline]);
       if (!claimed || this.closed) throw new Error(UNAVAILABLE);
       if (expired || Date.now() >= call.expiresAt) throw new Error(TIMEOUT);
       submitted = true;
       const result = await Promise.race([deadline, peer.connection.request<ConversationToolReply>('request', {
-        operation: GUI_CONVERSATION_TOOL_OPERATION, params: call.params,
+        operation: project ? 'agentProjectTool' : GUI_CONVERSATION_TOOL_OPERATION, params: call.params,
       })]).catch((error: unknown) => { throw mutation ? new Error(UNKNOWN) : error; });
       if (result?.ok === true && Object.hasOwn(result, 'value')) return result.value;
       if (result?.ok === false && typeof result.error === 'string') throw new Error(result.error);

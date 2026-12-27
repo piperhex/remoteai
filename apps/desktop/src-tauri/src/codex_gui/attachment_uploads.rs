@@ -46,6 +46,11 @@ pub(super) fn prepare_files(
                 }
             }
             AttachmentKind::File if item.data.is_some() && item.path.is_empty() => {}
+            // Keep qualified references opaque on the agent. The worker checks the exact
+            // device and root against the persisted session before sending the message.
+            AttachmentKind::File | AttachmentKind::Folder
+                if item.data.is_none()
+                    && crate::remote_command::project::split(&item.path).is_ok() => {}
             AttachmentKind::File if item.data.is_none() && path.is_absolute() && path.is_file() => {
             }
             AttachmentKind::Folder

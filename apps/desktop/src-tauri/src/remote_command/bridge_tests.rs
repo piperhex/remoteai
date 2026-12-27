@@ -73,3 +73,67 @@ fn loopback_requires_enabled_home_credentials_and_rejects_browser_requests() {
     ));
     fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn project_route_requires_a_bounded_native_post_and_keeps_the_legacy_route_separate() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path();
+    let record = state::Record {
+        home: root.join("home"),
+        token: "test-token".into(),
+        enabled: true,
+    };
+    state::save(root, &record).unwrap();
+    let id = state::home_id(&record.home);
+    let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
+    state::write(
+        &root.join("endpoint.json"),
+        &json!({"port":server.server_addr().to_ip().unwrap().port()}),
+    )
+    .unwrap();
+    let route = super::super::project::ROUTE;
+    assert_eq!(route, "/api/v1/agent-project");
+    let address = format!("http://{}{route}", server.server_addr());
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            for _ in 0..6 {
+                let mut request = server
+                    .recv_timeout(Duration::from_secs(5))
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(request.url(), route);
+                assert!(authorize(root, &mut request).is_err());
+                let received = authenticated_body(root, &mut request, 32)
+                    .map(|(_, _, body)| json!({"size":body.len()}));
+                respond(request, received);
+            }
+        });
+        let client = reqwest::blocking::Client::builder()
+            .no_proxy()
+            .build()
+            .unwrap();
+        let request = || {
+            client
+                .post(&address)
+                .header("X-Csw-Home", &id)
+                .header("Authorization", &record.token)
+        };
+        for invalid in [
+            client.post(&address).body("{}"),
+            client
+                .get(&address)
+                .header("X-Csw-Home", &id)
+                .header("Authorization", &record.token),
+            request()
+                .header("Origin", "https://page.invalid")
+                .body("{}"),
+            request().body("x".repeat(33)),
+            request().body(reqwest::blocking::Body::new(std::io::Cursor::new(b"{}"))),
+        ] {
+            let reply: Value = invalid.send().unwrap().json().unwrap();
+            assert!(reply["error"].is_string());
+        }
+        let reply = post(root, (&id, &record.token), route, &json!({})).unwrap();
+        assert_eq!(reply["result"]["size"], 2);
+    });
+}

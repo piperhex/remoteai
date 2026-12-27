@@ -15,7 +15,7 @@ pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
     metadata.file_type().is_symlink()
 }
 
-pub(super) fn root(cwd: &str) -> Result<PathBuf> {
+pub(in crate::codex_gui) fn root(cwd: &str) -> Result<PathBuf> {
     super::super::local_file::validate(cwd).map_err(|_| Error::Path)?;
     let path = Path::new(cwd);
     if !path.is_absolute() {
@@ -29,7 +29,7 @@ pub(super) fn root(cwd: &str) -> Result<PathBuf> {
 }
 
 /// Reject links before resolving, including links in ancestors, so mutations stay in this project.
-pub(super) fn resolve(root: &Path, source: &str) -> Result<PathBuf> {
+pub(in crate::codex_gui) fn resolve(root: &Path, source: &str) -> Result<PathBuf> {
     super::super::local_file::validate(source).map_err(|_| Error::Path)?;
     // A trailing separator or "/." makes lstat follow a final directory symlink on Unix.
     // Strip those syntactic components without ever resolving a parent traversal.
@@ -59,7 +59,7 @@ pub(super) fn resolve(root: &Path, source: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub(super) fn child(parent: &Path, name: &str) -> Result<PathBuf> {
+pub(in crate::codex_gui) fn child(parent: &Path, name: &str) -> Result<PathBuf> {
     let stem = name
         .split('.')
         .next()

@@ -70,16 +70,20 @@ export default function RemoteGuiWorkspace(props: {
   }, [props.selected, props.onToolHost, scope, chat.controller, ready,
     portManagerSupported, androidDisplaySupported, connectionIssue]);
   useDesktopDownloads({ identity, device, controller: chat.controller });
-  const terminal = useRemoteTerminalPanel({ client: chat.controller.guiTools.terminal, connected: chat.state.ready,
-    cwd: workspaceCwd });
-  const resolveLink = useTerminalLinkTunnels(chat.controller.guiTools.terminal);
-  const terminalApi = useMemo(() => remoteTerminalApi(chat.controller.guiTools.terminal, resolveLink),
-    [chat.controller, resolveLink]);
+  const project = chat.controller.projectClients.forWorkspace(workspaceCwd);
+  const client = project.tools.terminal;
+  const terminal = useRemoteTerminalPanel({ client, connected: chat.state.ready, cwd: project.cwd });
+  const resolveLink = useTerminalLinkTunnels(client);
+  const terminalApi = useMemo(() => remoteTerminalApi(client, resolveLink), [client, resolveLink]);
+  const host = chat.controller.guiTools.terminal;
+  const resolveHostLink = useTerminalLinkTunnels(host);
+  const hostApi = useMemo(() => remoteTerminalApi(host, resolveHostLink), [host, resolveHostLink]);
   useEffect(() => {
-    props.onSshHost?.(device.deviceId, { deviceId: device.deviceId, name: device.name, api: terminalApi, ready: chat.state.ready,
+    props.onSshHost?.(device.deviceId, { deviceId: device.deviceId, name: device.name, api: hostApi,
+      ready: chat.state.ready,
       error: chat.state.connectionIssue });
     return () => props.onSshHost?.(device.deviceId);
-  }, [terminalApi, device.deviceId, device.name, chat.state.ready, chat.state.connectionIssue, props.onSshHost]);
+  }, [hostApi, device.deviceId, device.name, chat.state.ready, chat.state.connectionIssue, props.onSshHost]);
   const skinStyle = useDreamSkin(active);
   const workspace = useRef<HTMLElement>(null);
   const popupContainer = useCallback(() => workspace.current ?? document.body, []);
@@ -96,6 +100,7 @@ export default function RemoteGuiWorkspace(props: {
     <RemotePetGate identity={identity} device={device} state={chat.state} controller={chat.controller} />
     <TerminalWorkspaceProvider panel={terminal}>
     <RemoteFileEnvironment controller={chat.controller} ready={chat.state.ready}
+      cwd={project.deviceId === undefined ? undefined : workspaceCwd}
       threadId={chat.state.selected?.id ?? null} deviceId={phone?.deviceId ?? device.deviceId}>
     <ConnectedChat acceptBrowserAnnotation={props.acceptBrowserAnnotation}
       acceptDownload={props.acceptReference && props.selected}

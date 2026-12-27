@@ -124,8 +124,12 @@ const httpServer = http.createServer((request, response) => {
     void (async () => {
       let body = '';
       for await (const chunk of request) body += chunk.toString();
-      const { transportVersion, noGuiAccount, phoneChats } = body ? JSON.parse(body) : {};
+      const { transportVersion, noGuiAccount, phoneChats, webProject } = body ? JSON.parse(body) : {};
       const target = new URL(page.url());
+      if (webProject) target.searchParams.set('webProject', '1');
+      else target.searchParams.delete('webProject');
+      if (webProject === 'many') target.searchParams.set('manyProjects', '1');
+      else target.searchParams.delete('manyProjects');
       if (phoneChats) target.searchParams.set('phoneChats', '1');
       else target.searchParams.delete('phoneChats');
       if (noGuiAccount) target.searchParams.set('noGuiAccount', '1');

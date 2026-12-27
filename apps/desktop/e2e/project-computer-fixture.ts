@@ -1,0 +1,67 @@
+import { cliGitStatus, createCliGuiFixture } from './cli-gui-fixture';
+import type { CliRequest } from '../../../shared/cli-gui/types';
+import { object } from '../../../shared/remote-chat/protocol';
+
+export const viewer = '00000000-0000-4000-8000-000000000001';
+const root = 'F:/projects';
+const checkout = root + '/storefront';
+const parameters = new URLSearchParams(location.search);
+
+export function computers() {
+  const device = { deviceId: viewer, name: 'Windows 工作站', platform: 'windows', online: true, available: true };
+  return [device, { ...device, name: 'MacBook', deviceId: crypto.randomUUID(), platform: 'macos', online: false },
+    { ...device, name: 'Linux', deviceId: crypto.randomUUID(), platform: 'linux', available: false },
+    { ...device, name: 'Pixel', deviceId: crypto.randomUUID(), platform: 'android' },
+    ...Array.from({ length: parameters.has('manyProjects') ? 18 : 0 }, (_, i) =>
+      ({ ...device, name: 'Studio ' + String(i + 1).padStart(2, '0'), deviceId: crypto.randomUUID() }))];
+}
+
+let contents = 'Windows project notes';
+let revision = 'original';
+export function project(input: Record<string, unknown>) {
+  switch (input.operation) {
+    case 'guiProjects': return [{ cwd: checkout, label: 'storefront' }];
+    case 'projectDirectories': {
+      const path = String(input.directory || root);
+      const names = path === root ? ['storefront', 'docs', 'reports'] : ['src', 'tests'];
+      return { directory: path, parent: path === root ? null : root, truncated: false,
+        shortcuts: { home: root }, entries: names.map(name => ({ name, path: path + '/' + name, directory: true })) };
+    }
+    case 'projectFiles': return { directory: checkout, parent: null, truncated: false,
+      entries: ['README.md', 'notes.txt'].map(name => ({ name, directory: false, path: checkout + '/' + name })) };
+    case 'projectFileBlame': return { status: 'untracked', revision, commits: [], ranges: [] };
+    case 'projectFileRead': case 'projectFileWrite': {
+      if (input.cwd !== checkout || input.path !== checkout + '/notes.txt') throw new Error('Wrong checkout');
+      if (input.operation === 'projectFileWrite') {
+        if (input.revision !== revision || typeof input.text !== 'string') throw new Error('Stale save');
+        contents = input.text; revision = 'updated';
+      }
+      return { path: input.path, size: contents.length, text: contents, kind: 'text', readOnly: false, revision };
+    }
+    case 'guiGitWorkspace': return { ...cliGitStatus(checkout), branch: 'windows-main' };
+    case 'guiGitChanges': return { cwd: checkout, files: [], branch: 'windows-main' };
+    case 'guiTerminalList': return [];
+    case 'guiTerminalOpen': return { id: 'win-shell', cwd: checkout, shell: 'PowerShell', exited: false };
+    case 'guiTerminalRead': return { found: true, cursor: 1, truncated: false, events: input.cursor ? []
+      : [{ type: 'output', data:
+        [...new TextEncoder().encode('Windows PowerShell\r\nPS F:\\projects\\storefront> ')] }] };
+    case 'guiTerminalResize': case 'guiTerminalClose': case 'guiTerminalWrite': return {};
+    default: throw new Error('Unexpected project operation ' + input.operation);
+  }
+}
+
+/** The Web-only fixture emulates the peer beyond the encrypted link. Desktop also tests the second connection. */
+export function installWebProjectFixture() {
+  const cli = createCliGuiFixture();
+  window.demoHostRequest = async (request, _owner, dispatch) => {
+    if (request.method === 'connect') return { ...object(dispatch(request)), agentProjectsV1: true };
+    const input = object(request.body);
+    const commands = ['agentProjectForward', 'cliGui', 'remoteComputers'];
+    if (!commands.includes(String(input.operation))) return dispatch(request);
+    window.chatTest.demoState().operations.push(input);
+    if (input.operation === 'cliGui') return cli.transport.request(input.request as CliRequest);
+    if (input.operation === 'remoteComputers') return computers();
+    if (input.deviceId !== viewer) throw new Error('Unexpected computer');
+    return project(object(input.input));
+  };
+}

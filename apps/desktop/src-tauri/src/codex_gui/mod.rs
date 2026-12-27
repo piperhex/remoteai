@@ -86,6 +86,7 @@ mod prediction_transport;
 mod preview_download;
 mod project_directories;
 mod project_editor;
+pub(crate) use project_editor::agent::call as agent_project_file;
 mod project_entries;
 mod project_files;
 mod prompt;

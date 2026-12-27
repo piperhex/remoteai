@@ -11,6 +11,7 @@ import { createDesktopPacketCompression } from './packetCompression';
 import { parseMessage, type ConnectionMode, type IceServer, type Signal }
   from '../../../../shared/remote-chat/protocol';
 import { ChatOperations } from './operations';
+import { desktopProjectRelay } from './desktopProjectRelay';
 import { guiComposer } from '../pages/codexGui/composerBridge';
 import { COMPOSER_EVENT } from '../../../../shared/remote-chat/composer';
 import { SIDEBAR_EVENT } from '../../../../shared/remote-chat/sidebar';
@@ -49,7 +50,7 @@ export class ChatHost {
   private readonly bulkSources = new Map<string, BulkSource>();
   private readonly fileRelays = new Map<string, FileRelay>();
   private readonly connectedSessions = new Set<string>();
-  private operations = new ChatOperations();
+  private operations = new ChatOperations(undefined, desktopProjectRelay());
   private stream = new EventStream((event) => this.broadcast(event));
   private unsubscribe?: () => void;
   private unsubscribeAccounts?: () => void;
@@ -137,7 +138,7 @@ export class ChatHost {
     this.stream.close();
     this.stream = new EventStream((event) => this.broadcast(event));
     this.operations.release();
-    this.operations = new ChatOperations();
+    this.operations = new ChatOperations(undefined, desktopProjectRelay());
     this.onConnectionChange(false);
   }
 

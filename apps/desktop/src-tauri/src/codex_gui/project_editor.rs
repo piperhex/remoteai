@@ -16,6 +16,7 @@ use std::{
 
 const INLINE_BYTES: usize = 256 * 1024;
 const IMAGE_PREVIEW_BYTES: usize = 5 * 1024 * 1024;
+pub(crate) mod agent;
 pub(super) mod blame;
 pub(super) mod locks;
 #[cfg(target_os = "macos")]

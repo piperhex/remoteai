@@ -12,6 +12,7 @@ mod mcp;
 mod mcp_stream;
 mod messages;
 mod platform;
+pub(crate) mod project;
 pub(crate) mod project_check;
 mod protocol;
 mod state;
@@ -89,6 +90,12 @@ pub(crate) fn helper_argument(home: &std::path::Path) -> String {
 
 /// The MCP process uses STDIO only and never starts a WebView.
 pub(crate) fn run_helper() -> bool {
+    if let Some(id) = std::env::args().nth(1).and_then(|arg| {
+        arg.strip_prefix(project::HELPER_ARGUMENT)
+            .map(str::to_owned)
+    }) {
+        return project::run_helper(&id);
+    }
     let Some(id) = std::env::args()
         .nth(1)
         .and_then(|arg| arg.strip_prefix(HELPER_ARGUMENT).map(str::to_owned))

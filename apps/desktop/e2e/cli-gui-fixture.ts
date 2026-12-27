@@ -161,7 +161,10 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
         images: sources, attachments: input.attachments, ordinal },
         { id: String(first + 1), first: first + 1, last: first + 1, ordinal,
           role: 'assistant', text: '已经检查现有代码。需要确认后才能更新项目文件。' });
-      session.permissions = [{ id: 'permission-1', title: '更新项目说明', description: 'README.md · 补充本地开发步骤',
+      const prompt = session.cwd.startsWith('remoteai-project://')
+        ? { title: 'mcp__remoteai_project__project_edit', description: 'README.md\n- npm start\n+ npm run dev' }
+        : { title: '更新项目说明', description: 'README.md · 补充本地开发步骤' };
+      session.permissions = [{ id: 'permission-1', ...prompt,
         actions: [{ id: 'once:exact', label: '', behavior: 'allow' }, { id: 'deny:exact', label: '', behavior: 'deny' }] }];
     }
     if (input.action === 'approve') session.permissions = [];

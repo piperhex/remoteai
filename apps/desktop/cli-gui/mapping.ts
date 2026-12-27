@@ -2,6 +2,7 @@ import type { PaseoAgent } from '@getpaseo/client';
 import type { AgentPermissionRequest, AgentTimelineItem, ToolCallDetail } from '@getpaseo/protocol/agent-types';
 import type { CliEntry, CliPermission, CliSession, ExternalEngine } from '../../../shared/cli-gui/types';
 import { fileChanges } from './fileChanges';
+import { projectDetail, projectPermission } from './projectTools';
 
 export function session(agent: PaseoAgent, engine: ExternalEngine): CliSession {
   return { id: agent.id, engine, title: agent.title ?? '', cwd: agent.cwd, model: agent.model ?? '',
@@ -20,7 +21,8 @@ export function permission(request: AgentPermissionRequest): CliPermission {
       return [{ question: input.question, multiple: input.multiSelect,
         options: (input.options ?? []).flatMap(option => typeof option.label === 'string' ? [option.label] : []) }];
     }) : undefined;
-  return { id: request.id, title: request.title || request.name, description: request.description,
+  return { id: request.id, title: request.title || request.name,
+    description: projectPermission(request) || request.description,
     actions: request.actions?.length ? request.actions.map(({ id, label, behavior }) => ({ id, label, behavior })) : [
       { id: 'allow', label: '', behavior: 'allow' }, { id: 'deny', label: '', behavior: 'deny' },
     ], questions };
@@ -42,15 +44,16 @@ export function timelineEntry(item: AgentTimelineItem, first: number, last: numb
     case 'assistant_message': return { ...base, role: 'assistant', text: item.text };
     case 'reasoning': return { ...base, role: 'reasoning', text: item.text };
     case 'tool_call': {
-      const { detail, status } = item;
+      const { status } = item;
+      const detail = projectDetail(item);
       const failure = typeof item.error === 'string' ? item.error : '';
       if (detail.type === 'shell') return { ...base, role: 'tool', tool: 'shell', status,
         title: detail.command, text: detail.output || failure, cwd: detail.cwd, exitCode: detail.exitCode };
       if (detail.type === 'read' || detail.type === 'search') return { ...base, role: 'tool', tool: detail.type,
         title: detail.type === 'read' ? detail.filePath : detail.query, text: detail.content || failure, status };
       if (detail.type === 'plan') return { ...base, role: 'tool', tool: 'plan', text: detail.text, status };
-      const changes = fileChanges(item.detail);
-      return { ...base, role: 'tool', text: changes ? '' : toolText(item.detail),
+      const changes = fileChanges(detail);
+      return { ...base, role: 'tool', text: changes ? '' : toolText(detail),
         title: item.name, status: item.status, ...(changes ? { changes } : {}) };
     }
     case 'error': return { ...base, role: 'error', text: item.message };

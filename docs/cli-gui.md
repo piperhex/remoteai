@@ -12,6 +12,30 @@ approvals, questions and installation actions. The selector displays the install
 computer. Codex's service status stays beside its selector. If a provider does not report usage, its metrics
 are shown as unavailable. Archived conversations are read-only.
 
+## Use Claude with a project on another computer
+
+On desktop, select another computer as the local Agent or connect directly to that computer. On desktop
+Web, connect to the computer running Claude. Start a new **Claude GUI** conversation, open **Project
+computer** above the composer, then choose an online desktop and a folder. Both computers need a current
+Remote AI client, the same account and Remote Command enabled. For browser verification, connect the
+Chrome browser assistant on the project computer and keep the desired profile available.
+
+The agent computer owns the Claude installation, credentials, model, permissions and conversation history.
+The project computer owns the checkout, terminal, Git operations and Chrome session. File and folder mentions
+use `%` and resolve inside that checkout. Direct uploads of ordinary files and skill references are unavailable
+for these sessions. Images still follow the usual attachment policy. Changing the project computer or engine
+after sending requires a new conversation. The original single-computer workflow is unchanged.
+
+- The new GUI and both hosts negotiate `agentProjectsV1`. A legacy host cannot receive a project operation.
+  Project identity includes the computer ID, so two machines can have different checkouts at the same path.
+- A private Claude tool server handles project work. The agent's local shell and local file tools are disabled.
+  Plan mode permits directory listing and reading only. Other modes retain Claude's permission prompts.
+  Text tools support UTF-8 files up to 256 KiB and check the last-read revision before overwriting a file.
+  Commands start in the project directory with the operating system permissions of the project computer's user.
+- Chrome keeps existing site permissions and pause settings. File contents, command output and page captures
+  requested by the agent can enter the conversation. If a connection drops, check the project and browser
+  before retrying an edit or submission. The session never switches to the agent computer as a fallback.
+
 ## Switching and history
 
 - Complete or stop a running turn, resolve any pending approval, and clear pending messages before switching.
@@ -182,6 +206,13 @@ the pinned runtime in a new temporary directory, then repeats the scenario using
 No previous smoke run or readiness marker is required. Each pass has a deadline. The test cleans its own
 processes and temporary directory without touching other smoke caches. Process failure and timeout coverage
 runs with `node --test apps/desktop/scripts/cli-gui-acp-process.test.mjs`.
+
+After the accounts test has installed its runtime, build the debug desktop executable and run
+`node apps/desktop/scripts/test-cli-gui-project.mjs`. It connects the real Claude CLI and the desktop
+project helper to a loopback model and a simulated second computer. It checks file and command approvals,
+Chrome tool discovery, confirmed edits, disabled local tools and a cold restart. For the two-computer
+interface, run the project computer cases in `apps/desktop/e2e/remote-gui-settings.pw.ts` and
+`apps/web/e2e/chat-project-computer.pw.ts` with the desktop Chromium project.
 
 The suite in `apps/desktop/e2e/cli-*.pw.ts` exercises the production local/remote/Web UI with controlled transport fixtures.
 It covers per-conversation selection, distinct versions, exact approval choices, history, one-click installation,

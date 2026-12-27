@@ -103,3 +103,32 @@ it('drops a late request if the native caller has expired or replaced the render
   expect(claim).toHaveBeenCalledExactlyOnceWith('ipc-only');
   expect(request).toHaveBeenCalledOnce();
 });
+
+it('requires a negotiated project channel before claiming a native tool call', async () => {
+  const { client, links, request, claim } = fixture(async () => ({ conversationToolsV1: true }));
+  const result = client.request(call('agent_project_call'));
+  links[0].events.ready();
+  await expect(result).rejects.toThrow('REMOTE_CONVERSATION_UNSUPPORTED');
+  expect(claim).not.toHaveBeenCalled();
+  expect(request).toHaveBeenCalledOnce();
+  expect(links[0].stop).toHaveBeenCalledOnce();
+});
+
+it('reports a lost project write receipt as unknown and never resubmits on a later ready event', async () => {
+  const { client, links, request, claim } = fixture(async method => {
+    if (method === 'connect') return { conversationToolsV1: true, agentProjectsV1: true };
+    throw new Error('disconnected');
+  });
+  const edit = call('agent_project_call');
+  edit.params.arguments = { name: 'project_edit', arguments: { path: 'note.txt', text: 'new' } };
+  const result = client.request(edit);
+  links[0].events.ready();
+  await expect(result).rejects.toThrow('REMOTE_CONVERSATION_UNKNOWN');
+  links[0].events.ready();
+  expect(claim).toHaveBeenCalledExactlyOnceWith(edit.id);
+  expect(request.mock.calls).toEqual([
+    ['connect', { protocolVersion: 1, conversationToolsOnly: true }],
+    ['request', { operation: 'agentProjectTool', params: edit.params }],
+  ]);
+  expect(links[0].stop).toHaveBeenCalledOnce();
+});

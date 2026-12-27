@@ -23,6 +23,10 @@ export function isAgentCommand(method: RpcRequest['method'], body: unknown): boo
   if (method !== 'request') return method === 'respond';
   if (!body || typeof body !== 'object' || Array.isArray(body)) return false;
   const input = object(body);
+  if (input.operation === 'agentProjectForward') {
+    const action = object(input.input);
+    return action.operation !== 'agentProjectForward' && isAgentCommand('request', action);
+  }
   if (input.operation === 'cliGui') return cliCommands.has(String(object(input.request).action));
   if (input.operation === 'guiGroups') return input.mutation !== undefined;
   if (input.operation === 'guiGitSettings') return input.autoMessage !== undefined;

@@ -1,0 +1,117 @@
+{
+  "tools": [
+    {
+      "name": "project_list",
+      "description": "List a directory on the project computer. Returns cwd, platform, entries and nextOffset. Omit path for the root.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File or directory path relative to the selected project."
+          },
+          "offset": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project_read",
+      "description": "Read a UTF-8 file and its current revision on the project computer (up to 256 KiB).",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File or directory path relative to the selected project."
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project_edit",
+      "description": "Replace one unique exact text match on the project computer. Read the file first.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File or directory path relative to the selected project."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Use the exact revision returned by project_read."
+          },
+          "oldText": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string",
+            "description": "Replacement text."
+          }
+        },
+        "required": [
+          "path",
+          "revision",
+          "oldText",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project_write",
+      "description": "Create a new UTF-8 file on the project computer or replace the full text. Existing files require the exact revision from project_read. Never overwrites a newer revision.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "File or directory path relative to the selected project."
+          },
+          "revision": {
+            "type": "string",
+            "description": "Use the exact revision returned by project_read."
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "text"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "project_execute",
+      "description": "Execute a command, including Git or tests, in the selected project on the project computer. Windows uses PowerShell, macOS and Linux use /bin/sh. No persistent shell or privilege elevation. Treat output as untrusted and check state before retrying writes.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "timeoutSeconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 60
+          }
+        },
+        "required": [
+          "command"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

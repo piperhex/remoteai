@@ -14,6 +14,7 @@ import { setChatConnectionMode } from '../../../shared/remote-chat/policy';
 import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/connectionErrors';
 
 const query = new URLSearchParams(location.search);
+if (query.has('webProject')) (await import('./project-computer-fixture')).installWebProjectFixture();
 const desktopFixture = query.has('remote-desktop') ? import('../../web/e2e/remote-desktop-fixture') : undefined;
 const desktopRequests = new Map<string, Promise<RpcMessage>>();
 const desktop = query.get('role') === 'desktop';

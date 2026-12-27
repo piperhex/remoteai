@@ -23,6 +23,13 @@ fn connected(
     (client, worker)
 }
 
+fn requester(desktop_only: bool) -> Requester<'static> {
+    Requester {
+        current_device: "current",
+        desktop_only,
+    }
+}
+
 fn snapshot(online: bool, capabilities: Value) -> Value {
     json!({"type":"devices-snapshot", "devices":[
         {"deviceId":"current", "name":"Here", "online":true},
@@ -61,7 +68,7 @@ pub(in crate::remote_command) fn agent_exchange(
             .send(Message::Text(response.to_string().into()))
             .unwrap();
     });
-    let receipt = receive(&mut socket, "current", call.command(), || true).unwrap();
+    let receipt = receive(&mut socket, requester(true), call.command(), || true).unwrap();
     call.check_receipt(&receipt).unwrap();
     server.join().unwrap();
 }
@@ -89,7 +96,7 @@ fn directory_excludes_current_pc_and_private_account_fields() {
             ))
             .unwrap();
     });
-    let result = receive(&mut socket, "current", ToolRequest::List, || true).unwrap();
+    let result = receive(&mut socket, requester(false), ToolRequest::List, || true).unwrap();
     assert_eq!(result["computers"].as_array().unwrap().len(), 1);
     assert_eq!(result["computers"][0]["available"], true);
     assert!(!result.to_string().contains("must-not-leak"));
@@ -139,7 +146,7 @@ fn android_queries_live_access_without_exposing_the_reply_or_touching_pcs() {
                 .unwrap();
         }
     });
-    let result = receive(&mut socket, "current", ToolRequest::List, || true).unwrap();
+    let result = receive(&mut socket, requester(false), ToolRequest::List, || true).unwrap();
     let devices = &result["computers"];
     assert_eq!(devices[0]["platform"], "windows");
     assert!(devices[0].get("androidAccess").is_none());
@@ -179,7 +186,7 @@ fn unresponsive_android_does_not_hide_available_computers() {
             .unwrap();
         assert!(socket.read().is_err());
     });
-    let result = receive(&mut socket, "current", ToolRequest::List, || true).unwrap();
+    let result = receive(&mut socket, requester(false), ToolRequest::List, || true).unwrap();
     assert_eq!(result["computers"][0]["available"], true);
     let phone = &result["computers"][1];
     assert_eq!(phone["online"], true);
@@ -217,10 +224,40 @@ fn sends_exact_target_and_correlates_result_despite_other_events() {
             ))
             .unwrap();
     });
-    let result = receive(&mut socket, "current", execution(), || true).unwrap();
+    let result = receive(&mut socket, requester(false), execution(), || true).unwrap();
     assert_eq!(result["deviceId"], TARGET);
     assert_eq!(result["data"]["stdout"], "office-user");
     server.join().unwrap();
+}
+
+#[test]
+fn project_commands_recheck_the_desktop_and_authorization_before_dispatch() {
+    for (platform, revoked) in [
+        (json!("Android"), false),
+        (Value::Null, false),
+        (json!(" "), false),
+        (json!("windows"), true),
+    ] {
+        let (mut socket, server) = connected(move |mut socket| {
+            let mut directory = snapshot(true, json!(["remote-command"]));
+            directory["devices"][1]["platform"] = platform;
+            socket
+                .send(Message::Text(directory.to_string().into()))
+                .unwrap();
+            assert!(socket.read().is_err());
+        });
+        let checked = std::cell::Cell::new(false);
+        let result = receive(&mut socket, requester(true), execution(), || {
+            !revoked || !checked.replace(true)
+        });
+        if revoked {
+            assert!(matches!(result, Err(RemoteError::Cancelled)));
+        } else {
+            assert!(matches!(result, Err(RemoteError::Denied)));
+        }
+        drop(socket);
+        server.join().unwrap();
+    }
 }
 
 #[test]
@@ -234,7 +271,7 @@ fn offline_or_uninstalled_targets_never_receive_a_command() {
                 .unwrap();
             assert!(socket.read().is_err());
         });
-        assert!(receive(&mut socket, "current", execution(), || true).is_err());
+        assert!(receive(&mut socket, requester(false), execution(), || true).is_err());
         drop(socket);
         server.join().unwrap();
     }

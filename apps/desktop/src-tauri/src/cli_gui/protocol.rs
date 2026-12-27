@@ -1,5 +1,6 @@
 use super::{Error, Result};
 use crate::codex_gui::{upload_policy::TransferMode, AttachmentInput};
+use crate::remote_command::project;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -105,6 +106,8 @@ enum Action {
     Create {
         #[serde(default)]
         cwd: String,
+        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+        project_launch: Option<project::Launch>,
         #[serde(skip_serializing_if = "Option::is_none")]
         backing: Option<bool>,
         model: String,
@@ -259,6 +262,21 @@ impl Request {
     fn prepare_inputs(self, app: &tauri::AppHandle) -> Result<(Self, Vec<String>)> {
         let mut request = self.validate()?;
         let mut references = Vec::new();
+        if let Action::Create {
+            cwd,
+            project_launch,
+            mode,
+            ..
+        } = &mut request.action
+        {
+            if cwd.starts_with(project::PREFIX) {
+                let read_only = mode.as_deref() == Some("plan");
+                *project_launch = Some(
+                    project::launch(app, cwd, read_only)
+                        .map_err(|_| Error::Worker("client.cliGui.projectUnavailable".into()))?,
+                );
+            }
+        }
         if let Action::Send {
             attachments,
             transfer_mode,
@@ -346,7 +364,9 @@ impl Request {
                 effort,
                 ..
             } => {
-                if !cwd.trim().is_empty() {
+                if cwd.starts_with(project::PREFIX) {
+                    self.validate_project(cwd)?;
+                } else if !cwd.trim().is_empty() {
                     directory(cwd)?;
                 }
                 bounded(model, 300)?;
@@ -359,7 +379,11 @@ impl Request {
             }
             Action::Catalog { cwd, id } => {
                 if let Some(cwd) = cwd {
-                    directory(cwd)?;
+                    if cwd.starts_with(project::PREFIX) {
+                        self.validate_project(cwd)?;
+                    } else {
+                        directory(cwd)?;
+                    }
                 }
                 if let Some(id) = id {
                     bounded(id, 200)?;
@@ -457,6 +481,14 @@ impl Request {
             _ => {}
         }
         Ok(self)
+    }
+
+    fn validate_project(&self, cwd: &str) -> Result<()> {
+        if !matches!(self.engine, Engine::Claude) || self.phone.is_some() {
+            return Err(Error::Invalid);
+        }
+        project::split(cwd).map_err(|_| Error::Invalid)?;
+        Ok(())
     }
 }
 

@@ -25,6 +25,23 @@ pub(crate) struct GuiCloudIdentity {
     pub(crate) user_id: String,
 }
 
+/// Resolve both ends of a project connection from native state, never from a chat payload.
+pub(crate) fn project_identity<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+) -> Result<(GuiCloudIdentity, String), String> {
+    let (settings, credentials) = cloud_snapshot(app)?;
+    if !cloud_state(&settings, &credentials).authenticated {
+        return Err(DirectoryError::Authentication.to_string());
+    }
+    let identity = GuiCloudIdentity {
+        base_url: base_url(&settings)?.to_owned(),
+        user_id: settings
+            .cloud_user_id
+            .ok_or_else(|| DirectoryError::Authentication.to_string())?,
+    };
+    Ok((identity, read_or_create_installation_state(app)?.device_id))
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GuiDeviceDirectory {

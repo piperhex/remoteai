@@ -906,6 +906,8 @@ pub fn run() {
             remote_command::agent_hub::agent_hub_run_command,
             remote_command::agent_hub::agent_hub_stage_command,
             remote_command::agent_hub::agent_hub_discard_command,
+            remote_command::project::agent_project_identity,
+            remote_command::project::agent_project_tool,
             skills_market::upload_market_skill,
             skills_market::install_market_skill,
             skills_market::remove_market_skill,
