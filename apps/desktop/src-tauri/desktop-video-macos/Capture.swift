@@ -101,7 +101,9 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         timer.schedule(deadline: .now() + .nanoseconds(interval), repeating: .nanoseconds(interval))
         timer.setEventHandler { [weak self] in
             guard let self else { return }
-            if #unavailable(macOS 14), !VideoOnlyCapture.desktopAvailable(options.display) { exit(1) }
+            if #unavailable(macOS 14) {
+                guard VideoOnlyCapture.desktopAvailable(options.display) else { exit(1) }
+            }
             guard let image = latest,
                   DispatchTime.now().uptimeNanoseconds - lastFrame.uptimeNanoseconds >= UInt64(interval) else { return }
             // A static desktop may stop producing samples. Keep recovery IDRs flowing.
