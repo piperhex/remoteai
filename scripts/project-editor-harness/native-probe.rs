@@ -4,8 +4,12 @@ use tauri::WebviewUrl;
 #[path = "../../.codex-tmp/project-editor/native-services/mod.rs"]
 mod codex_gui;
 
-#[path = "../../apps/desktop/src-tauri/src/webview_windows.rs"]
-mod webview_windows;
+// Preserve the desktop module directory so nested modules resolve beside their parent.
+#[path = "../../apps/desktop/src-tauri/src"]
+mod desktop {
+    pub(crate) mod webview_windows;
+}
+use desktop::webview_windows;
 
 #[tauri::command]
 async fn project_request(mut input: serde_json::Value) -> Result<serde_json::Value, String> {

@@ -38,10 +38,10 @@ fn main() {
         println!("cargo:rerun-if-changed={}", root.join(entry).display());
         copy(&root.join(entry), &service.join(entry));
     }
-    let adapters = fs::read_to_string("src/codex_gui.rs").unwrap();
+    let adapters = Path::new("src/codex_gui.rs").canonicalize().unwrap();
     fs::write(
         service.join("mod.rs"),
-        format!("mod project_editor;\nmod local_file;\n{}", adapters),
+        format!("mod project_editor;\nmod local_file;\ninclude!({adapters:?});\n"),
     )
     .unwrap();
     fs::write(
