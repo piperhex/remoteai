@@ -24,6 +24,25 @@ test('connection details stay responsive during live traffic updates and wrap wi
 });
 
 for (const mode of ['light', 'dark']) for (const font of [14, 20]) {
+  test(`dual transport recovery in ${mode} at ${font}`, async ({ page }, info) => {
+    await page.setViewportSize({ width: 920, height: 820 });
+    const state = `outage&${mode}${font > 14 ? '&large' : ''}`;
+    await page.goto('/e2e/connection-details-harness.html?single&' + state);
+    await page.getByRole('button', { name: '查看设备连接详情' }).click();
+    const local = page.locator('.ant-popover-inner');
+    await expect(local).toContainText('P2P 0/2');
+    await expect(local.getByText('WebRTC / EasyTier', { exact: true })).toHaveCount(2);
+    expect(await local.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('local.png'), animations: 'disabled', caret: 'initial' });
+    await page.goto('/e2e/chat-surface-theme-harness.html?mode=remote&' + state);
+    await page.getByRole('button', { name: 'P2P · 连接体验' }).click();
+    const remote = page.locator('.connection-health-direct');
+    await expect(remote.locator('h3')).toContainText('0/2');
+    await expect(remote.getByText('WebRTC / EasyTier', { exact: true })).toHaveCount(2);
+    expect(await remote.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+    await page.screenshot({ path: info.outputPath('remote.png'), animations: 'disabled', caret: 'initial' });
+  });
+
   test(`device paths fit and scroll in ${mode} at ${font}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 920, height: 820 });
     for (const size of ['single', 'many']) {

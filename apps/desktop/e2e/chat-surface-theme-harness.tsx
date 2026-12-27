@@ -37,7 +37,11 @@ const connected: ChatState = { ...initialChatState(), ready: true, mode: 'direct
     remote: [{ host: '2001:db8:1234:5678:abcd:ef01:2345:6789', port: 65535, protocol: 'udp' as const }],
   } };
 const attempts = new ConnectionAttempts();
-attempts.mode('direct', connected.directEndpoints, params.get('transport') === 'mesh' ? 'mesh' : 'rtc');
+if (params.has('outage')) {
+  connected.mode = 'relay';
+  attempts.mode('relay');
+  attempts.setDirectPaths([{ id: 1, transport: 'both', state: 'retry' }, { id: 2, transport: 'both', state: 'retry' }]);
+} else attempts.mode('direct', connected.directEndpoints, params.get('transport') === 'mesh' ? 'mesh' : 'rtc');
 
 function SurfaceControls({ toggleTheme }: { toggleTheme: () => void }) {
   const [health, setHealth] = useState(false);

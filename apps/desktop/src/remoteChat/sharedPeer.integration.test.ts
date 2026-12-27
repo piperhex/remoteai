@@ -6,10 +6,10 @@ import type { ChatSocket } from '../../../../shared/remote-chat/client/socket';
 import { ChatLink } from '../../../../shared/remote-chat/link';
 import { keyPair, SessionCipher } from '../../../../shared/remote-chat/cipher';
 import { chatHandshake } from '../../../../shared/remote-chat/handshake';
-import type { NativeChannel, NativePathOptions } from '../../../../shared/remote-chat/nativePath';
-import type { BinaryChannel } from '../../../../shared/remote-chat/bulkTransport';
+import { mesh, stallNativePaths } from './sharedPeerTestNetwork';
 import type { PeerFactory, RpcMessage, RpcRequest } from '../../../../shared/remote-chat/protocol';
 import type { DirectPaths } from '../../../../shared/remote-chat/p2pSettings';
+import { DEFAULT_CHAT_POLICY, getChatPolicy, setChatPolicy } from '../../../../shared/remote-chat/policy';
 import { createMappingConnection } from '../../../../shared/port-mapping/connection';
 import { MappingStreamMux, STREAM_MANIFEST, STREAM_OPERATION } from '../../../../shared/port-mapping/streamMux';
 import type { MappingSocket } from '../../../../shared/port-mapping/socket';
@@ -21,41 +21,6 @@ const peer = () => ({ offer: async () => {}, accept: async () => {}, close() {} 
 const advance = (ms = 100) => vi.advanceTimersByTimeAsync(ms);
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(100_000); vi.stubGlobal('WebSocket', { OPEN: 1 }); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
-
-/** Only the network is simulated. Both endpoints run the real transport, key exchange and stream ciphers. */
-function mesh() {
-  let online = true;
-  const text = new Map<string, (frame: string) => void>();
-  const bytes = new Map<string, (frame: Uint8Array) => void>();
-  const blocked = new Set<boolean>();
-  const direct = vi.fn((target: string, frame: Uint8Array) => {
-    if (online) queueMicrotask(() => bytes.get(target)?.(frame));
-  });
-  const connections = new Set<() => void>();
-  const open = vi.fn(({ desktop, bulkChannel, secondary = false }: NativePathOptions): NativeChannel => {
-    const me = `${desktop}:${secondary}`, target = `${!desktop}:${secondary}`;
-    const binary: BinaryChannel = { readyState: 'open', bufferedAmount: 0,
-      send: frame => direct(target, frame), onMessage: receive => { bytes.set(me, receive); },
-      onLow: () => () => {}, onClose() {}, close: () => { bytes.delete(me); } };
-    bulkChannel?.(binary, 'native');
-    let readyState = 'open';
-    const listeners = new Set<() => void>();
-    const close = () => {
-      if (readyState === 'closed') return;
-      readyState = 'closed';
-      connections.delete(close);
-      text.delete(me);
-      listeners.forEach(callback => callback());
-    };
-    connections.add(close);
-    return { get readyState() { return readyState; }, bufferedAmount: 0, close, renew() {},
-      onOpen() {}, onClose: callback => listeners.add(callback), onMessage: receive => { text.set(me, receive); },
-      send: frame => { if (online && !blocked.has(secondary)) queueMicrotask(() => text.get(target)?.(frame)); } };
-  });
-  return { open, direct, block: (secondary: boolean) => blocked.add(secondary), unblock: () => blocked.clear(),
-    online: (value: boolean) => { online = value; },
-    disconnect: () => { online = false; connections.forEach(close => close()); } };
-}
 
 class Computer {
   readonly requests: RpcRequest[] = [];
@@ -127,7 +92,7 @@ function fixture(directPaths?: DirectPaths, parallelP2p = true) {
   const chat = connect({ event: vi.fn(), mode, error, ready: () => { void chat.request('connect', chatHandshake); } });
   const mapping = createMappingConnection(connect);
   return { host, network, chat, mapping, connect, mode, error, createPeer, createSocket, sendBulk, bulkFailure,
-    nativeTraversal,
+    nativeTraversal, receive,
     close() { mapping.stop(); chat.stop(); host.link?.close(); } };
 }
 
@@ -198,6 +163,142 @@ it.each(['close', 'timeout'])('logs the legacy EasyTier to WebRTC switch after %
       expect(switches).toEqual(['rtc', 'websocket', 'mesh']);
       expect(rows.find(row => row.kind === 'interrupted')?.transport).toBe('mesh');
     }
+    expect(f.error).not.toHaveBeenCalled();
+  } finally { f.close(); }
+});
+
+function dualRtc() {
+  const f = fixture(), rtc = mesh();
+  f.network.online(false);
+  for (const secondary of [false, true]) for (const desktop of [true, false]) {
+    f.createPeer.mockImplementationOnce(options => {
+      const channel = rtc.open({ sessionId, desktop, secondary, config: f.nativeTraversal });
+      options.channel(channel);
+      return { ...peer(), close: channel.close };
+    });
+  }
+  const paths = () => f.chat.attempts!.directPaths!().map(path => [path.state, path.transport]);
+  return { ...f, paths, rtc };
+}
+
+it.each(['connecting', 'open'] as const)('replaces stale %s EasyTier paths after both established RTC lanes disappear',
+  async readyState => {
+    const f = dualRtc();
+    try {
+      f.chat.start();
+      await advance(6_000);
+      expect(f.paths()).toEqual([['connected', 'rtc'], ['connected', 'rtc']]);
+      const close = stallNativePaths(f.network, readyState);
+      f.rtc.online(false);
+      f.network.online(true);
+      await advance(5_000);
+      expect(f.network.open).toHaveBeenCalledTimes(6);
+      expect(f.mode).toHaveBeenLastCalledWith('relay');
+      expect(f.paths()).toEqual([['retry', 'both'], ['retry', 'both']]);
+      const pending = f.chat.request('request', { operation: 'list' });
+      await advance();
+      await expect(pending).resolves.toEqual({ data: [], nextCursor: null });
+      expect(close).not.toHaveBeenCalled();
+      await advance(getChatPolicy().p2pNegotiationTimeoutSeconds * 1000 + 6_000);
+      expect(close).toHaveBeenCalledTimes(4);
+      expect(f.paths()).toEqual([['connected', 'mesh'], ['connected', 'mesh']]);
+      expect(f.mode).toHaveBeenLastCalledWith('direct');
+      expect(f.host.link.directTransport).toBe('mesh');
+      expect(f.chat.downloadsBulk.path()).toBe('direct');
+      const recovered = f.chat.request('request', { operation: 'list' });
+      await advance();
+      await expect(recovered).resolves.toEqual({ data: [], nextCursor: null });
+      expect(f.host.requests.filter(request => request.method === 'connect')).toHaveLength(1);
+      expect(f.host.requests.filter(request => request.method === 'request')).toHaveLength(2);
+      expect(f.createSocket).toHaveBeenCalledOnce();
+      expect(f.error).not.toHaveBeenCalled();
+    } finally { f.close(); }
+  });
+
+it('resumes both paths with a renewed grant when a network change also interrupts signaling', async () => {
+  const f = dualRtc();
+  try {
+    f.chat.start();
+    await advance(6_000);
+    expect(f.paths()).toEqual([['connected', 'rtc'], ['connected', 'rtc']]);
+    const close = stallNativePaths(f.network, 'connecting');
+    f.host.link.renew(f.nativeTraversal.expiresAt);
+    f.host.link.setRelayAvailable(false);
+    f.receive({ type: 'peer-offline', sessionId });
+    f.rtc.online(false);
+    await advance(65_000);
+    expect(f.paths()).toEqual([['retry', 'both'], ['retry', 'both']]);
+    expect(f.mode).toHaveBeenLastCalledWith('connecting');
+    expect(close).not.toHaveBeenCalled();
+    const expiresAt = 600_000;
+    f.network.online(true);
+    f.host.link.renew(expiresAt);
+    f.host.link.setRelayAvailable(true);
+    f.receive({ type: 'resumed', sessionId, expiresAt });
+    await advance(8_000);
+    expect(close).toHaveBeenCalledTimes(4);
+    expect(f.network.open.mock.calls.slice(-4).map(([{ config }]) => config.expiresAt))
+      .toEqual([expiresAt, expiresAt, expiresAt, expiresAt]);
+    expect(f.paths()).toEqual([['connected', 'mesh'], ['connected', 'mesh']]);
+    expect(f.mode).toHaveBeenLastCalledWith('direct');
+    expect(f.createSocket).toHaveBeenCalledOnce();
+    expect(f.error).not.toHaveBeenCalled();
+  } finally { f.close(); }
+});
+
+it.each(['both', 'desktop', 'mobile'] as const)('recovers when RTC only carries raw probes from %s', async from => {
+  const f = dualRtc();
+  try {
+    f.chat.start();
+    await advance(6_000);
+    expect(f.paths()).toEqual([['connected', 'rtc'], ['connected', 'rtc']]);
+    f.rtc.dropData(from);
+    f.network.online(true);
+    await advance(10_000);
+    expect(f.paths()).toEqual([['connected', 'mesh'], ['connected', 'mesh']]);
+    expect(f.host.link.directTransport).toBe('mesh');
+    expect(f.mode).toHaveBeenLastCalledWith('direct');
+    expect(f.createSocket).toHaveBeenCalledOnce();
+    expect(f.error).not.toHaveBeenCalled();
+  } finally { f.close(); }
+});
+
+it.each(['desktop', 'mobile'] as const)('converges when mesh pongs from %s arrive one window late', async from => {
+  const f = dualRtc();
+  try {
+    f.chat.start();
+    await advance(6_000);
+    expect(f.paths()).toEqual([['connected', 'rtc'], ['connected', 'rtc']]);
+    setChatPolicy({ ...DEFAULT_CHAT_POLICY, p2pDisconnectGraceSeconds: 60 });
+    f.rtc.dropData('both');
+    f.network.delayPongs(from, 5_500);
+    f.network.online(true);
+    await advance(20_000);
+    expect(f.paths()).toEqual([['connected', 'mesh'], ['connected', 'mesh']]);
+    expect(f.mode).toHaveBeenLastCalledWith('direct');
+    expect(f.error).not.toHaveBeenCalled();
+  } finally { setChatPolicy(DEFAULT_CHAT_POLICY); f.close(); }
+});
+
+it('keeps the other lane when a second network change strands just one EasyTier path', async () => {
+  const f = dualRtc();
+  try {
+    f.chat.start();
+    await advance(6_000);
+    f.rtc.online(false);
+    f.network.online(true);
+    await advance(10_000);
+    expect(f.paths()).toEqual([['connected', 'mesh'], ['connected', 'mesh']]);
+    f.network.open.mockClear();
+    f.network.block(true);
+    await advance(55_000);
+    expect(f.paths()).toEqual([['connected', 'mesh'], ['retry', 'both']]);
+    expect(f.network.open.mock.calls.map(([options]) => options.secondary)).toEqual([true, true]);
+    expect(f.mode).toHaveBeenLastCalledWith('direct');
+    f.network.unblock();
+    await advance(5_000);
+    expect(f.paths()).toEqual([['connected', 'mesh'], ['connected', 'mesh']]);
+    expect(f.createSocket).toHaveBeenCalledOnce();
     expect(f.error).not.toHaveBeenCalled();
   } finally { f.close(); }
 });

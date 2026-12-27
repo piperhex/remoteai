@@ -44,7 +44,8 @@ async function fixture(winner: DirectTransport, options: Partial<LinkOptions> = 
   const rtc: ReturnType<typeof socket>[] = [], native: ReturnType<typeof socket>[] = [];
   const accept = vi.fn(async () => {});
   const createPeer = vi.fn((options: PeerOptions) => {
-    const channel = socket(5050 + rtc.length, winner === 'rtc' || rtc.length > 0);
+    const channel = Object.assign(socket(5050 + rtc.length, winner === 'rtc' || rtc.length > 0),
+      { directTransport: 'rtc' as const });
     rtc.push(channel);
     options.channel(channel);
     return { close: () => channel.close(), accept,
@@ -105,6 +106,21 @@ it('requires an authenticated proposal and echo, tags the second offer and keeps
   expect(pool.next()).toBe(pool.second);
   expect(events.lost).toHaveBeenCalledOnce();
   expect(events.routes).toHaveBeenLastCalledWith(undefined, 'rtc');
+});
+
+it.each([{ directPaths: { webRtc: true, easyTier: false } }, { nativeTraversal: undefined },
+  { createNativePath: undefined }])('only advertises WebRTC during recovery with %o', async options => {
+  const { pool, agree, confirm, rtc, attempts, createNativePath } = await fixture('rtc', options);
+  await agree();
+  confirm(pool.second);
+  expect(attempts.directPaths().map(path => path.state)).toEqual(['connected', 'connected']);
+  rtc[0].close();
+  rtc[1].close();
+  pool.recover(false, true);
+  expect(attempts.directPaths()).toEqual([
+    { id: 1, state: 'retry', transport: 'rtc' }, { id: 2, state: 'retry', transport: 'rtc' },
+  ]);
+  expect(createNativePath).not.toHaveBeenCalled();
 });
 
 it('starts only a second EasyTier engine when mesh wins and retries both after it fails to start', async () => {
@@ -221,6 +237,27 @@ it('rejects a delayed probe after the same multiplexer switched protocols', asyn
   expect(lane.channel?.directTransport).toBe('mesh');
   expect(lane.confirm({ route, at: Date.now() - 1 }, 50, undefined)).toBe(false);
   expect(lane.healthy).toBe(false);
+});
+
+it('preserves initial discovery and refreshes a stalled single lane after an established path fails', async () => {
+  const { pool, confirm, createNativePath, native, attempts } = await fixture('mesh',
+    { parallelP2p: false, directPaths: { easyTier: true, webRtc: false } });
+  const timeout = getChatPolicy().p2pNegotiationTimeoutSeconds * 1000;
+  pool.renew(200_000);
+  pool.recover(false, true);
+  await vi.advanceTimersByTimeAsync(timeout);
+  pool.recover(false, true);
+  expect(native[0].close).not.toHaveBeenCalled();
+  confirm(pool.first);
+  pool.recover(true, true);
+  await vi.advanceTimersByTimeAsync(3000);
+  pool.recover(false, true);
+  await vi.advanceTimersByTimeAsync(timeout);
+  pool.recover(false, true);
+  expect(native[0].close).toHaveBeenCalledOnce();
+  pool.recover(false, true);
+  expect(createNativePath).toHaveBeenCalledTimes(2);
+  expect(attempts.directPaths()).toEqual([]);
 });
 
 it.each([{ parallelP2p: false }, { sharedBulk: false }])('keeps legacy peers single with %o', async options => {

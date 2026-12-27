@@ -16,7 +16,10 @@ const dark = params.has('dark');
 applyThemeMode(dark ? 'dark' : 'light');
 saveGlobalFontSize(params.has('large') ? 20 : 14);
 const attempts = new ConnectionAttempts();
-attempts.setDirectPaths([{ id: 1, transport: 'rtc', state: 'connected', rttMs: 18 },
+const outage = params.has('outage');
+attempts.setDirectPaths(outage ? [
+  { id: 1, transport: 'both', state: 'retry' }, { id: 2, transport: 'both', state: 'retry' },
+] : [{ id: 1, transport: 'rtc', state: 'connected', rttMs: 18 },
   { id: 2, transport: 'mesh', state: params.has('retry') ? 'retry' : 'connected', rttMs: 32 }]);
 
 function Harness() {
@@ -30,7 +33,7 @@ function Harness() {
       connectionDetails.update(id, { mode: 'direct' });
     }
     connectionDetails.update('pixel-9-session', { mode: 'relay' });
-    connectionDetails.update('windows-edge-session', { mode: 'direct' });
+    connectionDetails.update('windows-edge-session', { mode: outage ? 'relay' : 'direct' });
     connectionDetails.traffic('windows-edge-session', { uploadBytes: 1024, downloadBytes: 1024 });
     connectionDetails.quota({ monthUsedBytes: 48 * 1024 ** 2, monthlyLimitBytes: 1024 ** 3,
       resetAt: '2026-10-01T00:00:00+08:00' }, false);
