@@ -14,7 +14,7 @@
    固定电脑后只显示该电脑的项目。选择「不指定项目」只会清除默认目录，仍使用原电脑。
 4. 创建后复制地址和密钥。密钥只显示一次，关闭前请保存到调用方的密钥管理器。
 5. 在 **管理 Webhook → 设置电脑和项目** 中随时换电脑或恢复「由调用方指定」。换电脑时旧项目会清除，
-   也可以在保存前选新项目。已收到的消息保留当时的目标电脑，转发和查看对话仍使用原电脑。
+   也可以在保存前选新项目。已收到的消息保留投递时的电脑，转发时可以单独更换。
 
 **修改执行电脑会立即改变现有密钥的权限范围。** 固定后只能查询和使用该电脑。解除绑定后，
 持有密钥的应用可列出此账号的所有电脑，在其中任一台上查看项目、读取 Codex 对话或直接发送指令。
@@ -80,7 +80,7 @@ JSON
 
 成功时返回 `{"status":"received","messageId":"…","requestId":"dot-pr42-review-7","deviceId":"…"}`。
 服务端只保存一条共享消息。所有电脑离线时仍可投递，重新上线后可在收件箱中查看。
-选定的电脑决定这条消息后续转发到哪里。同一账号的所有新版电脑和桌面 Web 都能看到消息和提醒。
+投递时的电脑是这条消息转发时的默认选择。同一账号的所有新版电脑和桌面 Web 都能看到消息和提醒。
 可选的 `title` 用作收件箱标题。新建对话时同名字段用作对话标题，追加时只传正文和对话 ID 等必要参数。
 
 收件箱正文支持 Markdown。发送方直接在 `message` 中写入链接、标题、列表、引用、代码块或表格即可，例如
@@ -88,8 +88,21 @@ JSON
 普通文本会保留换行。正文中的 HTML 按原文显示，只有 HTTP 和 HTTPS 网页链接可以打开，外部图片需点击链接查看。
 新建或追加到对话时，编辑框会保留 Markdown 原文。
 
-消息不会自动启动任务。查看全文后可直接标为已处理，或选择「新建对话」「追加到对话」，编辑要发给助手的内容后确认发送。
-收到发送回执才会标记为已发送。此后可从原消息查看对话、复制对话 ID，或删除收件箱中的副本。
+## 从收件箱新建或追加对话
+
+收到消息不会自动启动任务。查看全文后可以直接标为已处理，也可以编辑要发给助手的内容并确认发送。
+
+1. 在 **新建对话** 或 **追加到对话** 中选择一台在线的 **执行电脑**。原电脑离线时可手动改选。
+   本次选择只用于这条消息，不会修改 Webhook 的绑定、默认项目或密钥权限。
+2. 展开 **项目**，按名称或目录搜索这台电脑上已有的项目。列表显示完整目录，方便区分同名项目。
+   如果原电脑仍是 Webhook 绑定的电脑，会预选它的默认项目。换电脑会清除之前选的项目。
+3. **新建对话** 可以选还没有对话的项目，或选 **不指定项目** 使用独立工作目录。
+   **追加到对话** 只显示所选项目的对话，选 **全部项目** 可在这台电脑上跨项目搜索。
+   更换电脑或项目后需要重新选择对话，已编辑的消息会保留。
+4. 核对内容后点 **确认发送**。收到回执后，在原消息点 **查看对话** 会打开实际执行的电脑。
+   也可以复制对话 ID，或删除收件箱中的副本。
+
+如果发送结果尚未确认，请先在所选电脑上检查对话。服务端会保留这次选择的电脑，防止重试时在另一台电脑上重复执行。
 
 ## 列出项目目录
 
@@ -129,7 +142,6 @@ JSON
 成功响应会带上实际使用的 `deviceId`。
 
 - 省略 `cwd` 时，新建、列表、读取、追加和停止对话均使用此 Webhook 的默认项目。列表只返回该目录的对话。
-  从收件箱转发时，只有消息的目标电脑仍与当前绑定一致，才会预填默认项目或按项目筛选对话。
 - 设置项目不会自动指定某条对话。先用 `conversation.list` 查找 `threadId`。读取、追加或停止时，
   如果 ID 所属目录与请求项目不符，返回 HTTP 409 和 `project_mismatch`。请重新选择对话，或明确传入其所属目录。
 - 例如 `{"action":"conversation.list","cwd":"D:\\Projects\\empty"}` 只对本次查询生效。
@@ -175,16 +187,18 @@ JSON
 没有可用的公网地址时，页面隐藏地址复制和调用示例，仍可查看收件箱、保存刚生成的密钥或停用 Webhook。
 旧客户端会忽略新字段，使用独立公网入口时需同步更新客户端。
 
-1. 已有共享收件箱的数据库先应用[执行电脑升级脚本][target-migration]。更早的数据库请依次补齐
-   [初始升级][migration]、[共享收件箱升级][account-migration]、[执行电脑升级][target-migration]。
-   空库初始化已包含三次升级。原有密钥、地址、默认项目及历史消息保持有效，原有 Hook 仍固定到原电脑。
+1. 已支持执行电脑设置的数据库应用[收件箱转发升级脚本][forward-migration]。更早的数据库请依次补齐
+   [初始升级][migration]、[共享收件箱升级][account-migration]、[执行电脑升级][target-migration]、
+   [收件箱转发升级][forward-migration]。空库初始化已包含四次升级。原有密钥、地址、默认项目及历史消息保持有效。
 2. 更新 Go 服务和 [Kong 路由][gateway]。新版客户端使用 `GET/POST /api/v1/account/webhooks`，通过账号 JWT 鉴权。
    旧版客户端仍可使用 `GET/POST /api/v1/devices/{deviceId}/webhooks`，仅查看该电脑的记录。
    外部端点 `POST /api/v1/webhooks/{hookId}` 将 Bearer 请求头原样交给 Go 验证 Webhook 密钥。
    服务器只保存密钥摘要。对外启用 HTTPS 和 WSS。明文连接仅用于本机回环测试。
 3. 全部服务实例更新后，再更新 PC 客户端和桌面版 Web。管理接口的 `hooks` 保留原格式，
    新增 `unboundHooks` 返回未固定的 Webhook，旧客户端仍能打开共享收件箱和管理已固定的 Webhook。
-   新客户端在旧服务器上继续使用固定电脑和原项目设置，不显示查询设备或修改绑定的功能。
+   未返回 `unboundHooks` 时，客户端继续使用固定电脑，不显示查询设备或修改绑定的功能。
+   仅当账号接口返回 `forwardTargets: true` 时，收件箱才允许改选电脑和按项目筛选对话。
+   旧服务器继续使用 `conversations` 和 `forward`，在原电脑上新建或追加。新操作失败时不会自动改用旧操作。
    旧服务器缺少账号接口时，页面提示升级，不会混用不同范围的收件箱。
    新版 PC 在 `/device-switch` 声明 `webhooks-v1` 和 `webhooks-account-v1`，桌面版 Web 订阅后者。
    新消息触发 `webhook-message`，其他更改触发 `webhook-changed`。旧版 PC 仅收到自己原有的投递提醒。
@@ -201,8 +215,18 @@ Webhook 密钥不能调用。原来的 `create` 和 `setProject` 仍可使用。
 | 允许调用方逐次指定电脑 | `{"action":"createUnbound","name":"Dot"}` |
 | 设置或更换电脑，省略目录会清除旧项目 | `{"action":"setTarget","id":"HOOK_ID","deviceId":"DEVICE_ID"}` |
 | 解除绑定并清除默认项目 | `{"action":"clearTarget","id":"HOOK_ID"}` |
+| 查询所选电脑的项目 | `{"action":"projects","deviceId":"DEVICE_ID","search":"reviews"}` |
+| 查询可追加的对话 | `{"action":"targetConversations","id":"MESSAGE_ID","deviceId":"DEVICE_ID","cwd":"/work/reviews"}` |
+| 新建对话 | `{"action":"forwardTo","id":"MESSAGE_ID","deviceId":"DEVICE_ID","cwd":"/work/reviews","message":"核对评审建议"}` |
+| 追加到对话 | `{"action":"forwardTo","id":"MESSAGE_ID","deviceId":"DEVICE_ID","cwd":"/work/reviews","threadId":"THREAD_ID","message":"再检查重试逻辑"}` |
+
+`MESSAGE_ID` 是收件回执的 `messageId`。`targetConversations` 和 `forwardTo` 都要求提供 `deviceId` 和字符串 `cwd`。
+传 `"cwd":""` 可明确取消本次项目限制。查询支持 `search` 和 `cursor`，响应带回所选电脑和目录。
+转发成功后，收件列表和 `open` 返回的 `deviceId` 用于打开对话，外部投递回执仍保留最初的电脑。
+尚未确认结果的转发会带有 `forwardDeviceId`，切换到另一台电脑重发将返回 409 和 `request_conflict`。
 
 [migration]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/sql/20261227-webhooks.sql
 [account-migration]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/sql/20261228-account-webhooks.sql
 [target-migration]: https://github.com/piperhex/remoteai-admin/blob/8ba3bdbf78e6e77d5964281fa17d5ce6257b55e3/sql/20261228-webhook-targets.sql
+[forward-migration]: https://github.com/piperhex/remoteai-admin/blob/cceca2c33100652e504eaea95af05c44a247fcb3/sql/20261228-webhook-forwarding.sql
 [gateway]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/kong/existing-kong.example.yml

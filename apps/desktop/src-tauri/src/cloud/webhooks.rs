@@ -77,6 +77,23 @@ pub(crate) enum HookRequest {
         search: Option<String>,
         cursor: Option<String>,
     },
+    TargetConversations {
+        id: Uuid,
+        device_id: Uuid,
+        cwd: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    ForwardTo {
+        id: Uuid,
+        device_id: Uuid,
+        cwd: String,
+        message: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        thread_id: Option<String>,
+    },
     Forward {
         id: Uuid,
         message: String,
@@ -298,6 +315,31 @@ mod tests {
             json!({"action":"setTarget","id":id,"deviceId":"not-a-pc"}),
             json!({"action":"clearTarget","id":id,"deviceId":device}),
             json!({"action":"forward","id":id,"message":"go","deviceId":device}),
+        ] {
+            assert!(serde_json::from_value::<HookRequest>(value).is_err());
+        }
+    }
+
+    #[test]
+    fn webhook_forwarding_requires_an_explicit_entry_computer_and_project_scope() {
+        let id = Uuid::new_v4();
+        let device = Uuid::new_v4();
+        for value in [
+            json!({"action":"targetConversations","id":id,"deviceId":device,"cwd":""}),
+            json!({"action":"targetConversations","id":id,"deviceId":device,"cwd":"/repo","search":"a","cursor":"b"}),
+            json!({"action":"forwardTo","id":id,"deviceId":device,"cwd":"","message":"go"}),
+            json!({"action":"forwardTo","id":id,"deviceId":device,"cwd":"/repo","threadId":"t","message":"more"}),
+        ] {
+            let request: HookRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), value);
+        }
+        for value in [
+            json!({"action":"targetConversations","deviceId":device,"cwd":""}),
+            json!({"action":"targetConversations","id":id,"deviceId":device}),
+            json!({"action":"forwardTo","id":id,"message":"go","cwd":"/repo"}),
+            json!({"action":"forwardTo","id":id,"deviceId":"invalid","message":"go","cwd":""}),
+            json!({"action":"forwardTo","id":id,"deviceId":device,"message":"go","cwd":null}),
+            json!({"action":"forwardTo","id":id,"deviceId":device,"message":"go","cwd":"","owner":"other"}),
         ] {
             assert!(serde_json::from_value::<HookRequest>(value).is_err());
         }

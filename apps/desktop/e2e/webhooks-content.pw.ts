@@ -114,7 +114,7 @@ for (const mode of modes) {
     await expect(editor).toHaveValue(review);
     await dialog(page).getByRole('button', { name: /^取\s*消$/ }).click();
     await expect(dialog(page)).toHaveCount(0);
-    expect(fixture.requests.some(request => request.action === 'forward')).toBe(false);
+    expect(fixture.requests.some(request => request.action.startsWith('forward'))).toBe(false);
     await button(root, '新建对话').click();
     await expect(editor).toHaveValue(review);
     await editor.focus();
@@ -122,7 +122,7 @@ for (const mode of modes) {
     await shot(page, mode + '-rich-forward');
     await button(dialog(page), '确认发送').click();
     await expect(article.getByText('已发送到对话')).toBeVisible();
-    expect(fixture.requests.find(request => request.action === 'forward')?.message).toBe(review);
+    expect(fixture.requests.find(request => request.action === 'forwardTo')?.message).toBe(review);
   });
 }
 

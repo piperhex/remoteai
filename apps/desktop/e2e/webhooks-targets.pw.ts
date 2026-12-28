@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { demoKey, HookFixture, local, remote, reviews, type Mode } from './webhooks-fixture';
 import { button, checkFormScrollbar, chooseComputer, computerSelect, dialog, open, panel, shot } from './webhooks-ui';
+import { checkAppendTarget, checkCreateTarget, checkForwardLists } from './webhooks-forwarding';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
 const hookName = 'Dot · 评审通知';
@@ -126,6 +127,7 @@ for (const mode of modes) {
   test(mode + ' keeps the previous server functional without advertising unsupported operations', async ({ page }) => {
     const fixture = new HookFixture();
     fixture.deviceRouting = false;
+    fixture.forwardTargets = false;
     await open(page, mode, fixture);
     await button(panel(page), '创建 Webhook').click();
     await expect(dialog(page).getByRole('combobox')).toHaveCount(0);
@@ -200,6 +202,21 @@ for (const mode of modes) for (const size of [14, 20]) for (const dark of [false
 }
 
 for (const mode of modes) {
+  test(mode + ' forwards a review to a new project on an online computer', async ({ page }) => {
+    await checkCreateTarget(page, mode);
+  });
+
+  test(mode + ' scopes an inbox append to the chosen computer and project', async ({ page }) => {
+    await checkAppendTarget(page, mode);
+  });
+
+  for (const size of [14, 20]) for (const dark of [false, true]) {
+    const variant = [mode, dark ? 'dark' : 'light', size].join('-');
+    test(variant + ' fits the forwarding controls and scrolls to the final project', async ({ page }) => {
+      await checkForwardLists(page, mode, size, dark);
+    });
+  }
+
   test(mode + ' keeps earlier deliveries on their original computer after binding a project', async ({ page }) => {
     const fixture = new HookFixture();
     fixture.reply({ action: 'createUnbound', name: hookName });
@@ -217,13 +234,14 @@ for (const mode of modes) {
     await root.getByRole('button', { name: /^收件箱/ }).click();
     await button(root, '新建对话').click();
     await expect(modal).toContainText('Studio PC');
-    await expect(modal.getByPlaceholder(/输入项目的绝对路径/)).toHaveValue('');
+    await expect(modal).toContainText('不指定项目');
+    await expect(modal.getByPlaceholder(/输入项目的绝对路径/)).toHaveCount(0);
     await shot(page, mode + '-original-computer');
     await button(modal, '确认发送').click();
     await expect(root.getByText('已发送到对话')).toBeVisible();
     const { id, message } = fixture.messages[0];
-    expect(fixture.requests.filter(item => item.action === 'forward')).toEqual([
-      { action: 'forward', id, cwd: '', message },
+    expect(fixture.requests.filter(item => item.action.startsWith('forward'))).toEqual([
+      { action: 'forwardTo', id, deviceId: local, cwd: '', message },
     ]);
   });
 }

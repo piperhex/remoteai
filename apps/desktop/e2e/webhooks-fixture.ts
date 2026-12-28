@@ -22,6 +22,8 @@ export class HookFixture {
   messages: InboxEntry[] = [];
   projects = structuredClone(sampleProjects);
   projectPageSize = 50;
+  forwardTargets = true;
+  waitFor?: (request: WebhookRequest) => Promise<void> | undefined;
   inactive = new Set<string>();
   pushWeb?: (type: string) => void;
   catalogReply?: unknown;
@@ -52,6 +54,12 @@ export class HookFixture {
     return { status: this.status, data: this.status === 200 ? this.data(request) : { error: this.problem } };
   }
 
+  async respond(request?: WebhookRequest) {
+    if (request?.action === 'projects') await this.loadingProjects;
+    if (request) await this.waitFor?.(request);
+    return this.reply(request);
+  }
+
   private data(request?: WebhookRequest) {
     const { publicBaseUrl } = this;
     if (!request) return {
@@ -61,6 +69,7 @@ export class HookFixture {
           return { deviceId, name, connected, projects: connected };
         }),
       hooks: this.hooks.filter(item => item.deviceId !== null), publicBaseUrl,
+      forwardTargets: this.forwardTargets || undefined,
       unboundHooks: this.deviceRouting ? this.hooks.filter(item => item.deviceId === null) : undefined,
       messages: this.messages.map(item => ({ ...item, message: item.message.substring(0, 24) })),
     };
@@ -80,14 +89,20 @@ export class HookFixture {
         defaultCwd: action === 'create' ? request.cwd : undefined });
       return { id, key: demoKey, publicBaseUrl };
     }
-    if (action === 'conversations') {
-      const items = [
+    if (action === 'conversations' || action === 'targetConversations') {
+      const entry = this.messages.find(item => item.id === request.id)!;
+      const deviceId = action === 'targetConversations' ? request.deviceId : entry.deviceId;
+      const cwd = action === 'targetConversations' ? request.cwd
+        : this.hooks.find(item => item.id === entry.hookId && item.deviceId === entry.deviceId)?.defaultCwd;
+      const items = deviceId === local ? [
+        { threadId: 'local-1', name: '更新使用指南', cwd: 'C:\\Code\\remoteai' },
+        { threadId: 'local-2', name: '整理反馈', cwd: null },
+      ] : [
         { threadId: 'thread-1', name: '同步服务的异常处理', cwd: 'D:\\Projects\\sync' },
         { threadId: 'thread-2', name: '改进合并请求的检查流程', cwd: 'D:\\Projects\\reviews' },
       ];
-      const entry = this.messages.find(item => item.id === request.id);
-      const cwd = this.hooks.find(item => item.id === entry?.hookId && item.deviceId === entry.deviceId)?.defaultCwd;
-      return { conversations: items.filter(item => (!cwd || item.cwd === cwd)
+      return { ...(action === 'targetConversations' ? { deviceId, cwd } : {}),
+        conversations: items.filter(item => (!cwd || item.cwd === cwd)
         && item.name.includes(request.search || '')), nextCursor: null };
     }
     const id = request.id;
@@ -110,10 +125,11 @@ export class HookFixture {
     const entry = this.messages.find(item => item.id === id)!;
     if (action === 'open') return entry;
     if (action === 'remove') this.messages = this.messages.filter(item => item.id !== id);
-    entry.handled = action === 'resolve' || action === 'forward';
-    if (action === 'forward') {
+    entry.handled = action === 'resolve' || action === 'forward' || action === 'forwardTo';
+    if (action === 'forward' || action === 'forwardTo') {
+      if (action === 'forwardTo') entry.deviceId = entry.forwardDeviceId = request.deviceId;
       entry.threadId = request.threadId || 'thread-3';
-      return { status: 'sent', threadId: entry.threadId, turnId: 'turn' };
+      return { status: 'sent', threadId: entry.threadId, turnId: 'turn', deviceId: entry.forwardDeviceId };
     }
     return { id };
   }
@@ -138,8 +154,7 @@ export async function start(page: Page, mode: Mode, fixture: HookFixture, size =
       const call = route.request();
       expect(call.headers().authorization).toBe('Bearer fixture');
       const request = call.postData() ? call.postDataJSON() as WebhookRequest : undefined;
-      if (request?.action === 'projects') await fixture.loadingProjects;
-      const { status, data } = fixture.reply(request);
+      const { status, data } = await fixture.respond(request);
       await route.fulfill({ status, json: data });
     });
   } else {
@@ -161,10 +176,7 @@ export async function start(page: Page, mode: Mode, fixture: HookFixture, size =
       const input = args as { request?: WebhookRequest; identity: unknown };
       expect(input).not.toHaveProperty('deviceId');
       expect(input.identity).toEqual({ baseUrl: 'https://map.test', userId: 'fixture' });
-      if (input.request?.action === 'projects' && fixture.loadingProjects) {
-        return fixture.loadingProjects.then(() => fixture.reply(input.request));
-      }
-      return fixture.reply(input.request);
+      return fixture.respond(input.request);
     };
     await startDesktop(page, storage, () => ({}));
   }

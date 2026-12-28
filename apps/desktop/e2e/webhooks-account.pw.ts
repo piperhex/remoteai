@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { demoKey, HookFixture, local, remote, reviews, start, type Mode } from './webhooks-fixture';
-import { button, checkFormScrollbar, dialog, open, panel, shot } from './webhooks-ui';
+import { button, checkFormScrollbar, chooseComputer, dialog, open, panel, shot } from './webhooks-ui';
+import { chooseProject, projectSelect } from './webhooks-forwarding';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
 const sidebar = (page: Page) => page.locator('.app-sidebar, .desktop-sidebar').first();
@@ -101,6 +102,87 @@ test('desktop top navigation shows the count in the toolbox and bell', async ({ 
 });
 
 for (const mode of modes) {
+  test(mode + ' discards delayed project and thread results when the forwarding computer changes', async ({ page }) => {
+    const fixture = new HookFixture();
+    fixture.create(remote, 'Dot', reviews);
+    fixture.receive();
+    let release!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; });
+    const waiting = new Set<string>();
+    fixture.waitFor = request => {
+      if (request.action !== 'targetConversations' && request.action !== 'projects') return;
+      if (request.deviceId !== remote) return;
+      waiting.add(request.action);
+      return hold;
+    };
+    await open(page, mode, fixture);
+    await button(panel(page), '追加到对话').click();
+    const modal = dialog(page);
+    const editor = modal.getByRole('textbox', { name: '消息内容' });
+    try {
+      await expect.poll(() => waiting.size).toBe(2);
+      await editor.fill('Keep my edits');
+      await chooseComputer(page, 'Studio PC');
+      await expect(modal.getByText('整理反馈')).toBeVisible();
+      await chooseProject(page, '远程助手');
+      await modal.getByText('更新使用指南').click();
+    } finally {
+      release();
+    }
+    await expect.poll(() => fixture.requests.some(request =>
+      request.action === 'targetConversations' && request.deviceId === remote)).toBe(true);
+    fixture.hooks[0].defaultCwd = 'D:\\Projects\\sync';
+    await push(page, fixture, mode, 'webhook-changed');
+    await projectSelect(page).press('Enter');
+    await expect(page.getByRole('option').filter({ hasText: '远程助手' })).toBeVisible();
+    await expect(page.getByRole('option').filter({ hasText: '代码评审' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(modal.getByText('更新使用指南')).toBeVisible();
+    await expect(modal.getByText('改进合并请求的检查流程')).toHaveCount(0);
+    await expect(editor).toHaveValue('Keep my edits');
+    await expect(button(modal, '确认发送')).toBeEnabled();
+    fixture.inactive.add(local);
+    await push(page, fixture, mode, 'webhook-changed');
+    await expect(button(modal, '确认发送')).toBeDisabled();
+    await expect(modal.getByText('更新使用指南')).toHaveCount(0);
+    fixture.inactive.clear();
+    await push(page, fixture, mode, 'webhook-changed');
+    await expect(modal.getByText('更新使用指南')).toBeVisible();
+    await expect(button(modal, '确认发送')).toBeDisabled();
+    await expect(editor).toHaveValue('Keep my edits');
+  });
+
+  test(mode + ' retains the original forwarding contract against a previous account server', async ({ page }) => {
+    const fixture = new HookFixture();
+    fixture.forwardTargets = false;
+    fixture.create(remote, 'Dot', reviews);
+    fixture.receive(2);
+    await open(page, mode, fixture);
+    const root = panel(page);
+    const modal = dialog(page);
+    await button(root, '新建对话').click();
+    await expect(modal.getByRole('combobox', { name: '执行电脑' })).toBeDisabled();
+    await expect(modal).toContainText('升级服务器后');
+    await chooseProject(page, '空项目');
+    await expect(modal.locator('code')).toHaveText('D:\\Projects\\empty');
+    await shot(page, mode + '-forward-legacy');
+    await button(modal, '确认发送').click();
+    await expect(root.getByText('已发送到对话')).toBeVisible();
+    await root.getByText('代码评审 · PR #43', { exact: true }).click();
+    await button(root, '追加到对话').click();
+    await expect(projectSelect(page)).toBeDisabled();
+    await expect(modal.getByText('同步服务的异常处理')).toHaveCount(0);
+    await modal.getByText('改进合并请求的检查流程').click();
+    await button(modal, '确认发送').click();
+    await expect(root.getByText('已发送到对话')).toBeVisible();
+    const [first, second] = fixture.messages;
+    expect(fixture.requests.filter(item => item.action.startsWith('forward'))).toEqual([
+      { action: 'forward', id: first.id, cwd: 'D:\\Projects\\empty', message: first.message },
+      { action: 'forward', id: second.id, threadId: 'thread-2', message: second.message },
+    ]);
+    expect(fixture.requests.some(request => request.action === 'targetConversations')).toBe(false);
+  });
+
   test(mode + ' selects projects across computers and defaults both forwarding flows', async ({ page }) => {
     const fixture = new HookFixture();
     await open(page, mode, fixture);
@@ -110,14 +192,15 @@ for (const mode of modes) {
     await expect(inbox(page)).toContainText('1');
     await inbox(page).click();
     await button(panel(page), '新建对话').click();
-    await expect(dialog(page).getByPlaceholder(/输入项目的绝对路径/)).toHaveValue(reviews);
+    await expect(dialog(page).locator('code')).toHaveText(reviews);
+    await expect(dialog(page)).toContainText('代码评审');
     await shot(page, mode + '-project-forward');
     await page.keyboard.press('Escape');
     await button(panel(page), '追加到对话').click();
     await expect(dialog(page).getByText('改进合并请求的检查流程')).toBeVisible();
     await expect(dialog(page).getByText('同步服务的异常处理')).toHaveCount(0);
-    const lookup = fixture.requests.find(item => item.action === 'conversations');
-    expect(lookup).toMatchObject({ id: fixture.messages[0].id });
+    const lookup = fixture.requests.find(item => item.action === 'targetConversations');
+    expect(lookup).toMatchObject({ id: fixture.messages[0].id, deviceId: remote, cwd: reviews });
     await shot(page, mode + '-project-append');
     await dialog(page).getByText('改进合并请求的检查流程').click();
     await expect(button(dialog(page), '确认发送')).toBeEnabled();

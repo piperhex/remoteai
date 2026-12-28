@@ -226,6 +226,70 @@ describe('Webhook client', () => {
     ]);
   });
 
+  it('scopes project searches and sends to the reviewed computer without changing the hook', async () => {
+    const target = { deviceId, cwd: '/code' };
+    const dashboard = { computers, messages: [], hooks: [], unboundHooks: [] };
+    const send = vi.fn().mockResolvedValueOnce({ status: 200, data: dashboard })
+      .mockResolvedValueOnce({ status: 200, data: { ...dashboard, forwardTargets: true } })
+      .mockResolvedValueOnce({ status: 200, data: { ...target, conversations: [], nextCursor: 'two' } })
+      .mockResolvedValueOnce({ status: 200, data: { deviceId, threadId: 'one', status: 'steered' } })
+      .mockResolvedValueOnce({ status: 200, data: { deviceId, threadId: 'new', status: 'sent' } });
+    const client = webhookClient(host, send);
+    expect((await client.snapshot()).forwardTargets).toBe(false);
+    expect((await client.snapshot()).forwardTargets).toBe(true);
+    expect(await client.conversations(id, 'foo', 'one', target)).toEqual({ conversations: [], nextCursor: 'two' });
+    const append = { id, message: 'reviewed', threadId: 'one', ...target };
+    const create = { id, message: 'new', deviceId, cwd: '' };
+    expect(await client.forward(append)).toBe('one');
+    expect(await client.forward(create)).toBe('new');
+    expect(send.mock.calls.slice(2)).toEqual([
+      [{ action: 'targetConversations', id, search: 'foo', cursor: 'one', ...target }],
+      [{ action: 'forwardTo', ...append }], [{ action: 'forwardTo', ...create }],
+    ]);
+  });
+
+  it('never falls back to the delivery computer after an invalid selection or an uncertain receipt', async () => {
+    const target = { deviceId, cwd: '/repo' };
+    const draft = { id, threadId: 'one', message: 'reviewed', ...target };
+    const sent = { deviceId, status: 'sent', threadId: 'one' };
+    const send = vi.fn();
+    const client = webhookClient(host, send);
+    await expect(client.conversations(id, '', undefined, { ...target, deviceId: '' })).rejects.toThrow();
+    await expect(client.forward({ ...draft, deviceId: 'bad' })).rejects.toThrow();
+    await expect(client.forward({ ...draft, threadId: '' })).rejects.toThrow();
+    await expect(client.forward({ ...draft, cwd: ' ' })).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+    for (const scope of [{ ...target, deviceId: id }, { ...target, cwd: '' }, {}]) {
+      send.mockResolvedValueOnce({ status: 200, data: { conversations: [], ...scope } });
+      await expect(client.conversations(id, '', undefined, target)).rejects.toThrow();
+    }
+    for (const data of [{ ...sent, deviceId: id }, { ...sent, threadId: 'two' }, {}, null]) {
+      send.mockResolvedValueOnce({ status: 200, data });
+      await expect(client.forward(draft)).rejects.toMatchObject({ key: 'client.webhooks.unknown' });
+    }
+    send.mockRejectedValueOnce(new Error('disconnected'));
+    await expect(client.forward(draft)).rejects.toMatchObject({ key: 'client.webhooks.unknown' });
+    expect(send).toHaveBeenCalledTimes(8);
+    expect(send.mock.calls.every(([request]) => request.deviceId === deviceId)).toBe(true);
+  });
+
+  it('keeps the forwarding controls and recovery messages available offline in each released language', () => {
+    const original = getLanguage();
+    try {
+      for (const locale of ['zh', 'en', 'ja', 'ru'] as const) {
+        setLanguage(locale);
+        for (const key of ['forwardProject', 'withoutProject', 'allProjects', 'chooseComputer', 'forwardOffline',
+          'forwardLegacy', 'forwardPending', 'forwardScope'] as const) {
+          const name = `client.webhooks.${key}` as const;
+          expect(t(name)).not.toBe(name);
+          expect(t(name).trim()).not.toBe('');
+        }
+      }
+    } finally {
+      setLanguage(original);
+    }
+  });
+
   it('combines every account page and counts pending messages even outside the first page', async () => {
     const item = { id, deviceId, hookId: id, source: 'Dot', title: 't', message: 'm', createdAt: 'now', handled: true };
     const older = { ...item, id: deviceId, deviceId: id, handled: false };
