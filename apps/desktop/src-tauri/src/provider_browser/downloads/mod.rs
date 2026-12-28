@@ -3,6 +3,8 @@ mod files;
 #[cfg(windows)]
 pub(crate) use files::completed_icon;
 pub(crate) use files::preview_path;
+#[cfg(windows)]
+pub(crate) use files::restore_destination;
 #[cfg(all(test, windows))]
 mod smoke;
 #[cfg(windows)]

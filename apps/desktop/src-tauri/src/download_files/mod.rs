@@ -1,4 +1,6 @@
 //! Desktop download destination: persistent files, native verification and direct OS handoff.
+#[cfg(windows)]
+mod browser;
 mod disk;
 pub(crate) mod hosted;
 mod manifest;
@@ -150,7 +152,14 @@ fn perform_owned(
         DownloadFileAction::Session { client, operation } => {
             sessions::perform(&state, &root, &client, operation)
         }
-        DownloadFileAction::List => Ok(Reply::Tasks(state.list(&root)?)),
+        DownloadFileAction::List => {
+            #[cfg(windows)]
+            return state
+                .list_with(&root, |item| browser::restore(app, item))
+                .map(Reply::Tasks);
+            #[cfg(not(windows))]
+            Ok(Reply::Tasks(state.list(&root)?))
+        }
         DownloadFileAction::Icon { id } => icon(app, &id),
         DownloadFileAction::Remove { id } => {
             state.remove(&root, &id)?;

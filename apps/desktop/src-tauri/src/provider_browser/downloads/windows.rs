@@ -128,8 +128,8 @@ fn publish(app: &AppHandle, id: &str) -> windows::core::Result<()> {
             return Ok(None);
         };
         let previous = item.snapshot.status;
-        item.snapshot.sequence += 1;
         refresh(item)?;
+        item.snapshot.sequence += 1;
         if let Some(preview) = &item.preview {
             preview.status.send_replace(item.snapshot.status);
             return Ok((item.snapshot.sequence == 1)
@@ -161,9 +161,15 @@ fn refresh(item: &mut Transfer) -> windows::core::Result<()> {
             return Ok(());
         }
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+        item.operation.State(&mut state)?;
+        if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+            item.snapshot.status = Status::Completed;
+            item.snapshot.can_resume = false;
+            item.snapshot.retryable = false;
+            return Ok(());
+        }
         let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_NONE;
         let mut resume = false.into();
-        item.operation.State(&mut state)?;
         item.operation.InterruptReason(&mut reason)?;
         item.operation.CanResume(&mut resume)?;
         item.snapshot.can_resume = resume.as_bool();
@@ -179,7 +185,6 @@ fn refresh(item: &mut Transfer) -> windows::core::Result<()> {
                     | COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_SERVER_CONTENT_LENGTH_MISMATCH
             );
         item.snapshot.status = match state {
-            COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED => Status::Completed,
             COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS => Status::Downloading,
             _ if item.paused_by_user
                 || reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED =>
@@ -192,9 +197,38 @@ fn refresh(item: &mut Transfer) -> windows::core::Result<()> {
     Ok(())
 }
 
+// A small file can have all its bytes at DownloadStarting, before WebView2 finalizes it.
+// Reconcile missed terminal events during the existing list request, without emitting progress
+// or incrementing sequence numbers on every poll. Never hold the map borrow during a COM call.
+fn reconcile_downloads(app: &AppHandle) {
+    let active: Vec<_> = TRANSFERS.with_borrow(|items| {
+        items
+            .iter()
+            .filter(|(_, item)| {
+                item.preview.is_none() && item.snapshot.status == Status::Downloading
+            })
+            .map(|(id, item)| (id.clone(), item.operation.clone()))
+            .collect()
+    });
+    for (id, operation) in active {
+        let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
+        // SAFETY: list dispatches onto the apartment that owns this operation.
+        if unsafe { operation.State(&mut state) }.is_err()
+            || state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+        {
+            continue;
+        }
+        if let Err(error) = publish(app, &id) {
+            eprintln!("Browser download reconciliation failed: {error}");
+        }
+    }
+}
+
 pub(super) async fn list(app: &AppHandle) -> Result<Vec<Snapshot>> {
     let (send, receive) = tokio::sync::oneshot::channel();
+    let events = app.clone();
     app.run_on_main_thread(move || {
+        reconcile_downloads(&events);
         let items = TRANSFERS.with_borrow(|items| {
             items
                 .values()

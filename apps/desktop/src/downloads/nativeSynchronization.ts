@@ -1,10 +1,20 @@
 import { invoke, hostedFetch } from '../../../../shared/platform/localBackend';
 import { startHostedDownload, type HostedDownloadTicket } from '../../../../shared/platform/hostedDownload';
 import type { DownloadSnapshot } from '../../../../shared/downloads/backend';
+import type { BrowserDownloadSnapshot } from './browserDownloads';
 import { downloadClientId } from './nativeApi';
 
 const PAUSE_WAIT_MS = 35_000;
 const POLL_INTERVAL_MS = 250;
+
+type BrowserObserver = (item: BrowserDownloadSnapshot) => void;
+const browserObservers = new Set<BrowserObserver>();
+
+/** Reuse the host's single-flight refresh if delivery of a WebView notification is interrupted. */
+export function observeBrowserDownloads(observer: BrowserObserver) {
+  browserObservers.add(observer);
+  return () => { browserObservers.delete(observer); };
+}
 
 function session<T>(operation: object): Promise<T> {
   return invoke('download_file_action', { request: { action: 'session', client: downloadClientId, operation } });
@@ -14,8 +24,9 @@ export const nativeDownloadSynchronization = {
   refresh: async (active: string[]) => {
     const [snapshot, browsers] = await Promise.all([
       session<DownloadSnapshot>({ action: 'snapshot', active }),
-      invoke<{ id: string }[]>('browser_downloads').catch(() => null),
+      invoke<BrowserDownloadSnapshot[]>('browser_downloads').catch(() => null),
     ]);
+    for (const observer of browserObservers) browsers?.forEach(observer);
     const live = browsers && new Set(browsers.map(value => value.id));
     return { ...snapshot, tasks: snapshot.tasks.map(task => task.browser && task.status !== 'completed'
       && live && !live.has(task.browser.id) ? { ...task, status: 'failed' as const,
