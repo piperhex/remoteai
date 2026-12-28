@@ -40,9 +40,10 @@ for (const mode of ['local', 'remote', 'web']) {
       await page.getByRole('textbox', { name: '提交说明', exact: true }).fill('feat: update project and shared module');
       await tree.evaluate(element => { element.scrollTop = 0; });
       await page.screenshot({ path: info.outputPath(`${mode}-unified-tree.png`), animations: 'disabled' });
-      await page.getByRole('button', { name: '查看 packages/shared/src/app.ts', exact: true }).dblclick();
+      await page.getByRole('button', { name: '查看 packages/shared/src/app.ts', exact: true }).click();
       await expect(page.locator('body')).toHaveAttribute('data-git-diff-cwd', 'C:/project/packages/shared');
-      await page.getByRole('tab', { name: 'Git', exact: true }).click();
+      await page.locator('.git-diff-modal .ant-modal-close').click();
+      await expect(childFile).toBeChecked();
       await page.getByRole('tab', { name: '日志', exact: true }).click();
       const repository = page.getByRole('combobox', { name: 'Git 仓库', exact: true });
       await expect(repository).toHaveValue('C:/project');

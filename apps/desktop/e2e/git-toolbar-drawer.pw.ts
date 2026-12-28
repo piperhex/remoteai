@@ -13,9 +13,15 @@ async function openAllDrawers(page: Page, mode: string) {
     await page.getByRole('button', { name: '打开工具', exact: true }).click();
     await page.getByRole('button', { name: 'Git', exact: true }).click();
   } else await page.getByRole('button', { name: '打开 Git', exact: true }).click();
-  // The terminal is docked below chat. Opening a diff adds the fifth drawer tab.
-  await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).dblclick();
-  await expect(drawer(page)).toContainText('new code');
+  // The Git comparison is modal. Conversation changes keep their own independent drawer tab.
+  await expect(tabs(page).getByRole('tab')).toHaveCount(5);
+  await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).click();
+  await expect(page.locator('.git-diff-modal')).toContainText('new code');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.git-diff-modal')).toBeHidden();
+  await expect(tabs(page).getByRole('tab')).toHaveCount(5);
+  await page.getByRole('button', { name: '查看文件更改', exact: true }).click();
+  await expect(drawer(page)).toContainText('updated');
   await tabs(page).getByRole('tab', { name: 'Git', exact: true }).click();
   await expect(tabs(page).getByRole('tab')).toHaveCount(5);
   await page.getByRole('tab', { name: '日志', exact: true }).click();
@@ -38,7 +44,7 @@ async function expectUnclipped(menu: Locator) {
 for (const mode of ['local', 'remote', 'web']) {
   test(`${mode}: Git menus remain visible with every drawer open and resized`, async ({ page }, info) => {
     await page.setViewportSize({ width: 1440, height: 960 });
-    await page.goto(`/e2e/workspace-drawer-harness.html?mode=${mode}${mode === 'remote' ? '&dark' : ''}`);
+    await page.goto(`/e2e/workspace-drawer-harness.html?mode=${mode}&changes${mode === 'remote' ? '&dark' : ''}`);
     await openAllDrawers(page, mode);
     const menu = page.locator('.git-menu:visible');
     const grip = drawer(page).getByRole('separator', { name: '调整详情抽屉宽度' });

@@ -51,8 +51,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
       await checkbox(page, '选择 src/theme.css').uncheck();
       await scrollFiles(page, false);
       const file = button(page, '查看 src/app.ts');
-      if (size === 'phone') await file.click();
-      else await file.dblclick();
+      await file.click();
       await expect(review(page)).toBeVisible();
       await checkbox(page, '选择第 1 处改动').check();
       await expect(checkbox(page, '选择新增的第 2 行')).toBeChecked();
@@ -60,7 +59,11 @@ for (const mode of ['local', 'remote', 'web'] as const) {
       await button(page, '下一处改动').click();
       await expect(review(page)).toContainText('2 / 2');
       await button(page, '上一处改动').click();
-      await button(page, '并排').click();
+      if (size === 'phone') {
+        await button(page, '统一').click();
+        await page.getByRole('menuitem', { name: '并排', exact: true }).click();
+      }
+      await expect(review(page).locator('.git-diff-pane')).toHaveCount(2);
       await expect(review(page).locator('mark').first()).toBeVisible();
       await shot(page, info, prefix + '-diff');
       await button(page, '将所选行加入提交').click();
@@ -100,9 +103,11 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     const file = button(page, '查看 src/app.ts');
     await file.click({ button: 'right' });
     await page.getByRole('menuitem', { name: '查看并选择改动', exact: true }).click();
-    await checkbox(page, '忽略空白').check();
+    await button(page, '保留空白').click();
+    await page.getByRole('menuitem', { name: '忽略空白', exact: true }).click();
     await expect(review(page)).toContainText('关闭“忽略空白”后可逐行选择。');
-    await checkbox(page, '忽略空白').uncheck();
+    await button(page, '忽略空白').click();
+    await page.getByRole('menuitem', { name: '保留空白', exact: true }).click();
     await button(page, '跳到源码第 2 行').click();
     const editor = review(page).getByRole('textbox', { name: 'src/app.ts' });
     await expect(editor).toHaveValue(/ready: true/);
@@ -113,7 +118,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     await button(page, '暂存所选行').click();
     await expect(review(page)).toBeHidden();
     await expect(page.locator('body')).toHaveAttribute('data-git-staging', /"lines":\[6\]/);
-    await file.dblclick();
+    await file.click();
     await checkbox(page, '选择第 1 处改动').check();
     await button(page, '取消暂存所选行').click();
     await expect(review(page)).toBeHidden();

@@ -2,6 +2,7 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { repositoryFixture } from './git-repositories-fixture';
 import { largeGitFixture } from './git-large-fixture';
 import { workflowFixture } from './git-workflows-fixture';
+import { gitReferenceFiles } from './git-staging-fixture';
 import { useContext, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
@@ -44,10 +45,7 @@ if (params.has('toolLifecycle')) client.desktop.open = () => new Promise(() => u
 client.git = params.has('submodules') ? repositoryFixture(browserRoot) : createAsyncGitFixture();
 if (params.has('largeGit')) client.git = largeGitFixture();
 if (params.has('gitReference')) {
-  const paths = ['config/devServer.js', 'config/env.config.js', 'work/tools/preview.dat'];
-  client.git = createAsyncGitFixture(paths.map((path, index) => ({
-    path, version: String(index), status: index === 2 ? '??' : ' M', originalPath: null, conflict: false,
-  })));
+  client.git = createAsyncGitFixture(gitReferenceFiles(params.has('longPicker')));
   void client.git.action({
     cwd: browserRoot, action: 'switch', target: 'refs/heads/develop', head: null, branch: 'main',
   });

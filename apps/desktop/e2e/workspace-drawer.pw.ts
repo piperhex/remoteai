@@ -8,7 +8,7 @@ const close = (page: Page) => drawer(page).getByRole('button', { name: '关闭�
 for (const mode of ['local', 'web', 'remote']) {
   test(`${mode}: drawer tabs retain drafts and previews alongside a bottom terminal`, async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 960 });
-    await page.goto(`/e2e/workspace-drawer-harness.html?mode=${mode}&dark`);
+    await page.goto(`/e2e/workspace-drawer-harness.html?mode=${mode}&dark&changes`);
     await page.getByRole('button', { name: '打开预览', exact: true }).click();
     await expect(drawer(page)).toContainText('Retained preview');
     await page.getByRole('button', { name: mode === 'local' ? '源码' : '原文', exact: true }).click();
@@ -22,8 +22,14 @@ for (const mode of ['local', 'web', 'remote']) {
       await page.getByRole('button', { name: 'Git', exact: true }).click();
     } else await page.getByRole('button', { name: '打开 Git', exact: true }).click();
     await page.getByRole('textbox', { name: '提交说明' }).fill('保留 Git 草稿');
-    await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).dblclick();
-    await expect(drawer(page)).toContainText('new code');
+    await expect(tabs(page).getByRole('tab')).toHaveCount(4);
+    await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).click();
+    await expect(page.locator('.git-diff-modal')).toContainText('new code');
+    await page.locator('.git-diff-modal .ant-modal-close').click();
+    await expect(tabs(page).getByRole('tab', { name: 'Git', exact: true })).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs(page).getByRole('tab')).toHaveCount(4);
+    await page.getByRole('button', { name: '查看文件更改', exact: true }).click();
+    await expect(drawer(page)).toContainText('updated');
     await expect(drawer(page)).toHaveCount(1);
     await switchTab(page, 'Git');
     await expect(page.getByRole('textbox', { name: '提交说明' })).toHaveValue('保留 Git 草稿');

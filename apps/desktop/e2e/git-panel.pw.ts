@@ -50,6 +50,11 @@ for (const mode of ['local', 'remote', 'web'] as const) {
       await expect(page.locator('.git-tabs [role=tab]')).toHaveText(['提交', '搁置', '贮藏', '日志']);
       const row = button(page, '查看 ' + file);
       await row.click();
+      const diff = page.locator('.git-diff-modal');
+      await expect(diff.locator('.git-diff-content')).toBeVisible();
+      await expect(checkbox(page, '选择 ' + file)).not.toBeChecked();
+      await page.keyboard.press('Escape');
+      await expect(diff).toBeHidden();
       await expect(row).toBeFocused();
       await expect(checkbox(page, '选择 ' + file)).not.toBeChecked();
       await expect(row).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
@@ -97,7 +102,14 @@ test('amend, recent messages, resize and keyboard navigation preserve manual edi
   await previous.getByRole('button', { name: '查看 docs/工具说明.md' }).click();
   const review = page.getByRole('dialog', { name: '文件更改详情', exact: true });
   await expect(review).toContainText('committed change');
-  await review.getByRole('tab', { name: 'Git', exact: true }).click();
+  await review.getByRole('button', { name: '改动文件', exact: true }).click();
+  await page.locator('.git-diff-file-list:visible').getByRole('button', { name: 'src/chat/tools.ts' }).click();
+  await expect(review.locator('.git-diff-name')).toHaveAttribute('title', 'src/chat/tools.ts');
+  await expect(review).toContainText('committed change');
+  await expect(page.locator('.git-diff-file-list:visible')).toHaveCount(0);
+  await expect(review).toHaveCSS('transform', 'none');
+  await page.screenshot({ path: info.outputPath('amend-diff.png'), animations: 'disabled', caret: 'initial' });
+  await review.locator('.ant-modal-close').click();
   await expect(amend).toBeChecked();
   await expect(message).toHaveValue('feat: adjust toolbar');
   await amend.uncheck();
@@ -118,7 +130,7 @@ test('amend, recent messages, resize and keyboard navigation preserve manual edi
   await separator.press('Enter');
   expect((await message.boundingBox())!.height).toBe(before);
   const row = button(page, '查看 ' + file);
-  await row.click();
+  await row.focus();
   await row.press('ArrowLeft');
   const folder = button(page, '展开或收起 config');
   await expect(folder).toBeFocused();
@@ -126,15 +138,15 @@ test('amend, recent messages, resize and keyboard navigation preserve manual edi
   await expect(row).toHaveCount(0);
   await button(page, '全部展开').click();
   await row.press('Enter');
-  await expect(page.locator('.git-stage-modal')).toBeVisible();
+  await expect(page.locator('.git-diff-modal')).toBeVisible();
 });
 
 test('Git keyboard shortcuts keep amend confirmation and the log link tied to the last commit', async ({ page }) => {
   await open(page, 'local', '&dark');
   const row = button(page, '查看 ' + file);
-  await row.click();
+  await row.focus();
   await row.press('Control+d');
-  const review = page.locator('.git-stage-modal');
+  const review = page.locator('.git-diff-modal');
   await expect(review).toBeVisible();
   await review.locator('.ant-modal-close').press('Escape');
   await expect(review).toBeHidden();
@@ -176,7 +188,15 @@ test('inline shelf keeps drafts and uses the selected files for save and restore
   await expect(page.locator('.git-saved-list')).toContainText('Review toolbar');
   await expect(page.locator('.git-saved-list')).not.toContainText('navigation draft');
   await button(page, '查看 src/app.ts').click();
-  await expect(page.locator('.git-saved-detail')).toContainText('ready: true');
+  const diff = page.locator('.git-diff-modal');
+  await expect(diff).toContainText('ready: true');
+  await expect(diff).toContainText('Review toolbar');
+  await expect(button(page, '保存补丁')).toBeVisible();
+  await expect(diff).toHaveCSS('opacity', '1');
+  await expect(diff).toHaveCSS('transform', 'none');
+  await page.screenshot({ path: info.outputPath('shelf-diff.png'), animations: 'disabled', caret: 'initial' });
+  await diff.locator('.ant-modal-close').click();
+  await expect(diff).toBeHidden();
   await checkbox(page, 'src').check();
   await expect(checkbox(page, 'src/app.ts')).toBeChecked();
   await shot(page, info, 'shelf-preview');
@@ -276,7 +296,7 @@ async function compareFileMenus(page: Page, info: TestInfo) {
   await page.screenshot({ path: info.outputPath('menu.png'), animations: 'disabled', caret: 'initial' });
   await page.keyboard.press('Escape');
   await expect(menu).toHaveCount(0);
-  await expect(page.locator('.git-stage-modal')).toHaveCount(0);
+  await expect(page.locator('.git-diff-modal')).toHaveCount(0);
 }
 
 async function swipeChanges(page: Page, info: TestInfo) {

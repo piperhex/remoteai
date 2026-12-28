@@ -1,12 +1,61 @@
-import type { GitClient } from '../../../shared/remote-chat/gitTypes';
+import type { GitChange, GitClient } from '../../../shared/remote-chat/gitTypes';
 import type { ReviewCheck } from '../../../shared/remote-chat/taskReview';
 import { recordGitFixture } from './git-fixture-environment';
 import type { CommitSelection, StagingRequest, StagingResponse } from '../../../shared/remote-chat/gitExtras/staging';
 
 const app = 'src/app.ts';
+const config = 'config/devServer.js';
+const environment = 'config/env.config.js';
+
+export function gitReferenceFiles(overflow = false): GitChange[] {
+  const paths = [config, environment, 'work/tools/preview.dat'];
+  if (overflow) paths.push(...Array.from({ length: 24 }, (_, index) => 'src/generated/item-' + index + '.ts'));
+  return paths.map((path, index) => ({
+    path, version: String(index), status: index === 2 ? '??' : ' M', originalPath: null, conflict: false,
+  }));
+}
+
+const settings = Array.from({ length: 500 }, (_, index) => 'export const option' + (index + 1) + ' = true;');
+const settingsPatch = [
+  '@@ -3,7 +3,9 @@', ...settings.slice(2, 5).map(text => ' ' + text),
+  '-export const option6 = false;', ...settings.slice(5, 8).map(text => '+' + text),
+  ...settings.slice(8, 11).map(text => ' ' + text),
+  '@@ -486,7 +488,7 @@', ...settings.slice(487, 490).map(text => ' ' + text),
+  '-export const option491 = false;', '+' + settings[490],
+  ...settings.slice(491, 494).map(text => ' ' + text), '',
+].join('\n');
+const serverSource = [
+  "import { createServer } from 'node:http';", "import { resolve } from 'node:path';", '',
+  'export const config = {', "  host: 'localhost',", '  port: 8080,', '  logging: true,', '  retries: 3,', '};', '',
+  'export function startServer() {', "  const root = resolve('public');",
+  '  const server = createServer((request, response) => {', '    response.writeHead(200);',
+  "    response.end('ready');", '    console.info(request.url);', '  });',
+  '  server.listen(config.port, config.host);', '  return server;', '}', '',
+].join('\n');
+const serverPatch = [
+  'diff --git a/' + config + ' b/' + config, '--- a/' + config, '+++ b/' + config,
+  '@@ -3,9 +3,8 @@', ' ', ' export const config = {', "   host: 'localhost',", '-  port: 3000,', '+  port: 8080,',
+  '   logging: true,', '-  debug: false,', '   retries: 3,', ' };', ' ',
+  '@@ -14,7 +13,8 @@', '   const server = createServer((request, response) => {', '     response.writeHead(200);',
+  "     response.end('ready');", '+    console.info(request.url);', '   });', '-  server.listen(config.port);',
+  '+  server.listen(config.port, config.host);', '   return server;', ' }', '',
+].join('\n');
 const header = 'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/src/app.ts\n';
 const first = '@@ -1,3 +1,3 @@\n const app = {\n-  ready: false,\n+  ready: true,\n };\n';
 const second = '@@ -18,1 +18,2 @@\n start(app);\n+console.log(app);\n';
+
+function sourceText(path: string, source: string) {
+  if (path === config) return serverSource;
+  if (path === environment) return settings.join('\n') + '\n';
+  return source;
+}
+
+function comparison(path: string, staged: boolean) {
+  if (path === config) return serverPatch;
+  if (path === environment) return settingsPatch;
+  if (path === app) return header + first + second;
+  return staged ? selected(path, {}) : '@@ -1 +1 @@\n-staged content\n+working content\n';
+}
 
 function selected(path: string, selection: CommitSelection) {
   const lines = selection.parts?.find(item => item.path === path)?.lines;
@@ -49,7 +98,8 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
     switch (request.action) {
       case 'options': return { kind: 'options', messages: ['feat: adjust toolbar', 'fix: restore session'],
         template: 'fix: ', author: 'Alex <alex@example.invalid>', signed: false };
-      case 'source': return { kind: 'source', text: source, revision: String(next), readOnly: false };
+      case 'source': return { kind: 'source', text: sourceText(request.file.path, source),
+        revision: String(next), readOnly: false };
       case 'save':
         source = request.text;
         edits.set(request.file.path, { status: ' M', version: 'edited-' + ++next });
@@ -62,9 +112,7 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
       }
       case 'diff': return {
         kind: 'diff', digest: 'staging-' + request.file.version, canEdit: true,
-        text: request.file.path === app ? header + first + second
-          : request.scope === 'staged' ? selected(request.file.path, {})
-            : '@@ -1 +1 @@\n-staged content\n+working content\n',
+        text: comparison(request.file.path, request.scope === 'staged'),
         canSplit: !request.ignoreWhitespace, truncated: false,
       };
       case 'stage':

@@ -29,7 +29,8 @@ for (const enlarged of [false, true]) {
     await drawer.getByRole('textbox', { name: '提交说明', exact: true }).click();
     await file.click();
     await expect(page.locator('body')).toHaveAttribute('data-git-diff-cwd', 'C:/project/packages/shared');
-    await drawer.getByRole('button', { name: 'packages/shared/src/app.ts', exact: true }).click();
+    await page.locator('.git-diff-modal .ant-modal-close').tap();
+    await expect(child).toBeChecked();
     await drawer.getByRole('tab', { name: '日志', exact: true }).click();
     const repository = drawer.getByRole('combobox', { name: 'Git 仓库', exact: true });
     await repository.selectOption('C:/project/packages/shared');
