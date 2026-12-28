@@ -1,3 +1,4 @@
+use crate::adb_install::Installer;
 use crate::assets::Catalog;
 use crate::packages::{self, Uploads};
 use crate::session::Session;
@@ -11,6 +12,7 @@ use uuid::Uuid;
 
 #[derive(Default)]
 struct Registry {
+    installer: Installer,
     sessions: Mutex<Vec<Arc<Session>>>,
     catalogs: Mutex<HashMap<String, Arc<Catalog>>>,
     catalog_load: Mutex<()>,
@@ -37,9 +39,14 @@ impl Manager {
     }
 
     fn state(&self) -> State {
-        let (mut devices, device_error) = match adb::devices() {
-            Ok(devices) => (devices, None),
-            Err(error) => (Vec::new(), Some(error.to_string())),
+        let (mut devices, device_error, adb_install) = match adb::devices() {
+            Ok(devices) => (devices, None, None),
+            Err(error) => {
+                let install = (error == Error::AdbMissing)
+                    .then(|| self.0.installer.status())
+                    .flatten();
+                (Vec::new(), Some(error.to_string()), install)
+            }
         };
         if device_error.is_none() {
             self.0.catalogs.lock().retain(|serial, _| {
@@ -65,6 +72,7 @@ impl Manager {
         State {
             devices,
             device_error,
+            adb_install,
             sessions,
         }
     }
@@ -258,6 +266,7 @@ impl Manager {
         self.check_running()?;
         match request {
             Request::State => return Ok(Reply::State(self.state())),
+            Request::InstallAdb {} => self.0.installer.start()?,
             Request::Apps {
                 serial,
                 offset,

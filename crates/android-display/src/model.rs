@@ -142,12 +142,27 @@ pub struct Tab {
     pub connected: bool,
 }
 
+/// Only advertised by hosts that can provision a missing ADB for the current user.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AdbInstall {
+    #[default]
+    Available,
+    Downloading,
+    Installing,
+    DownloadFailed,
+    VerificationFailed,
+    InstallFailed,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct State {
     pub devices: Vec<Device>,
     pub sessions: Vec<Tab>,
     pub device_error: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub adb_install: Option<AdbInstall>,
 }
 
 #[derive(Serialize)]
@@ -204,6 +219,7 @@ pub struct Reader {
 #[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
 pub enum Request {
     State,
+    InstallAdb {},
     Apps {
         serial: String,
         offset: usize,

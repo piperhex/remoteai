@@ -2,7 +2,7 @@ use crate::model::{Device, DeviceStatus, Error, Result};
 use std::env;
 use std::io::{Read, Write};
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -10,8 +10,9 @@ use std::time::{Duration, Instant};
 const LIMIT: u64 = 32 * 1024 * 1024;
 const TIMEOUT: Duration = Duration::from_secs(15);
 
+pub(crate) const EXECUTABLE: &str = if cfg!(windows) { "adb.exe" } else { "adb" };
+
 fn adb_path() -> PathBuf {
-    let executable = if cfg!(windows) { "adb.exe" } else { "adb" };
     let mut roots: Vec<_> = ["ANDROID_HOME", "ANDROID_SDK_ROOT"]
         .iter()
         .filter_map(env::var_os)
@@ -26,13 +27,18 @@ fn adb_path() -> PathBuf {
     }
     roots
         .into_iter()
-        .map(|root| root.join("platform-tools").join(executable))
+        .map(|root| root.join("platform-tools").join(EXECUTABLE))
         .find(|path| path.is_file())
-        .unwrap_or_else(|| executable.into())
+        .or_else(crate::adb_install::installed)
+        .unwrap_or_else(|| EXECUTABLE.into())
 }
 
 pub(crate) fn command() -> Command {
-    let mut cmd = Command::new(adb_path());
+    command_at(&adb_path())
+}
+
+pub(crate) fn command_at(path: &Path) -> Command {
+    let mut cmd = Command::new(path);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -52,6 +58,14 @@ pub(crate) fn target(serial: &str) -> Command {
 
 pub(crate) fn execute(cmd: &mut Command) -> Result<String> {
     run(cmd, None, TIMEOUT)
+}
+
+/// Windows prints the executable path in the local code page. Only the version header is ASCII.
+pub(crate) fn verify_version(mut cmd: Command) -> Result<()> {
+    let (ok, bytes) = output_bytes(cmd.arg("version"), None, TIMEOUT)?;
+    (ok && bytes.starts_with(b"Android Debug Bridge version "))
+        .then_some(())
+        .ok_or(Error::Adb)
 }
 
 /// A device may wait for a confirmation dialog or verify a large APK before replying.
@@ -81,6 +95,15 @@ fn run(cmd: &mut Command, input: Option<&str>, timeout: Duration) -> Result<Stri
 }
 
 fn output(cmd: &mut Command, input: Option<&str>, timeout: Duration) -> Result<(bool, String)> {
+    let (ok, bytes) = output_bytes(cmd, input, timeout)?;
+    Ok((ok, String::from_utf8(bytes).map_err(|_| Error::Adb)?))
+}
+
+fn output_bytes(
+    cmd: &mut Command,
+    input: Option<&str>,
+    timeout: Duration,
+) -> Result<(bool, Vec<u8>)> {
     if input.is_some() {
         cmd.stdin(Stdio::piped());
     }
@@ -91,13 +114,13 @@ fn output(cmd: &mut Command, input: Option<&str>, timeout: Duration) -> Result<(
     }
     let stdout = child.0.stdout.take().ok_or(Error::Adb)?;
     let reader = thread::spawn(move || {
-        let mut text = String::new();
+        let mut bytes = Vec::new();
         stdout
             .take(LIMIT + 1)
-            .read_to_string(&mut text)
+            .read_to_end(&mut bytes)
             .map_err(|_| Error::Adb)?;
-        (text.len() <= LIMIT as usize)
-            .then_some(text)
+        (bytes.len() <= LIMIT as usize)
+            .then_some(bytes)
             .ok_or(Error::Adb)
     });
     let success = child.wait(timeout)?;

@@ -13,8 +13,10 @@ import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
 import { checkEndAll, checkSecondDevice, checkWindows } from './android-window-checks.mjs';
 import { observeServers, verifyShutdown } from './android-server-checks.mjs';
 import { rendererChecks } from './android-renderer-checks.mjs';
+import { isolatedAdbHost } from './android-adb-checks.mjs';
 
 const expect = baseExpect.configure({ timeout: 25_000 });
+const checkAdb = process.argv[3] === '--install-adb';
 const serial = process.env.REMOTEAI_ANDROID_SERIAL;
 const apps = [process.env.REMOTEAI_ANDROID_FIRST, process.env.REMOTEAI_ANDROID_SECOND];
 const emulator = /^emulator-\d+$/.test(serial ?? '');
@@ -22,13 +24,15 @@ const secondDevice = process.env.REMOTEAI_ANDROID_SECOND_DEVICE;
 if (secondDevice && (!/^emulator-\d+$/.test(secondDevice) || secondDevice === serial)) {
   throw Error('The second test device must be a separate emulator.');
 }
-if (process.platform !== 'win32' || !process.argv[2] || !serial || !apps.every(app => /^[\w.]+$/.test(app ?? ''))) {
-  throw Error('Pass the Windows codex_switch_lib_tests executable and select the test phone and both test apps.');
+const hasPhone = !!serial && apps.every(app => /^[\w.]+$/.test(app ?? ''));
+if (process.platform !== 'win32' || !process.argv[2] || (!checkAdb && !hasPhone)) {
+  throw Error('Pass the Windows codex_switch_lib_tests executable and either --install-adb or phone targets.');
 }
 const desktop = fileURLToPath(new URL('../', import.meta.url));
 const checkIme = process.env.REMOTEAI_ANDROID_PINYIN === '1';
 if (checkIme && process.env.REMOTEAI_ANDROID_APK_FIXTURE) throw Error('Select only one native test mode.');
-const output = checkIme ? resolve(desktop, '../../.artifacts/android-ime')
+const output = checkAdb ? resolve(desktop, '../../.artifacts/android-adb/webview2')
+  : checkIme ? resolve(desktop, '../../.artifacts/android-ime')
   : resolve(desktop, '../../.artifacts/android-tabs/webview2', emulator ? 'emulator' : '.');
 const id = randomUUID();
 const profile = join(output, id);
@@ -237,9 +241,10 @@ const server = await preview({ configFile: false, root: desktop, build: { outDir
 });
 const debug = await availablePort();
 const origin = 'http://127.0.0.1:' + debug;
+const adbHost = checkAdb ? await isolatedAdbHost(profile) : undefined;
 const child = spawn(resolve(process.argv[2]), ['--ignored', '--nocapture', '--exact',
   'android_display::tests::windows_dashboard'], { windowsHide: true, stdio: ['pipe', 'inherit', 'inherit'],
-  env: { ...process.env, REMOTEAI_ANDROID_TEST_PORT: String(port), REMOTEAI_ANDROID_TEST_ID: id,
+  env: { ...(adbHost?.env ?? process.env), REMOTEAI_ANDROID_TEST_PORT: String(port), REMOTEAI_ANDROID_TEST_ID: id,
     WEBVIEW2_USER_DATA_FOLDER: profile,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments(['--remote-debugging-port=' + debug]).join(' ') } });
 const exited = once(child, 'exit');
@@ -255,7 +260,8 @@ try {
   }).toBe(true);
   page.setDefaultTimeout(25_000);
   page.on('pageerror', error => console.error(error.message));
-  await verify(page, await rendererChecks(page, child.pid));
+  if (adbHost) await adbHost.verify(page, output, state);
+  else await verify(page, await rendererChecks(page, child.pid));
 } catch (error) {
   if (page && !page.isClosed()) await page.screenshot({ path: join(output, 'failure.png') });
   throw error;
@@ -266,6 +272,7 @@ try {
   const timeout = setTimeout(() => child.kill(), 40_000);
   const [code] = await exited;
   clearTimeout(timeout);
+  adbHost?.close();
   await server.close();
   if (dirname(profile) !== output) throw Error('Unexpected WebView2 profile path.');
   await rm(profile, { recursive: true, force: true, maxRetries: 12, retryDelay: 250 });
@@ -279,5 +286,5 @@ try {
     await rmdir(empty).catch(error => { if (error.code !== 'ENOENT') throw error; });
   }
   expect(code).toBe(0);
-  await verifyShutdown(serial);
+  if (!checkAdb) await verifyShutdown(serial);
 }

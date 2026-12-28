@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import type { AndroidDevice, DeviceAction, DisplayRequest, HostState } from '../../../shared/android-display/protocol';
 import { dashboard, layouts, relay, type Mode } from './android-display-host';
 import { capture, openPanel, selectors } from './android-display-checks';
+import { checkAdbLanguages, checkAdbLayout, checkAdbRetry } from './android-display-adb';
 
 test.use({ actionTimeout: 12_000 });
 
@@ -14,9 +15,14 @@ const wireless: AndroidDevice = { name: 'Android Wi-Fi', serial: endpoint, statu
 function connections() {
   const state: HostState = { devices: [], sessions: [], deviceError: 'client.androidDisplay.adbMissing' };
   const actions: DeviceAction[] = [];
+  const installs: DisplayRequest[] = [];
   const request = async (input: DisplayRequest) => {
     switch (input.action) {
       case 'state': return state;
+      case 'installAdb':
+        installs.push(input);
+        state.adbInstall = 'downloading';
+        return {};
       case 'apps': return { apps: [], total: 0 };
       case 'pair': break;
       case 'connect': state.devices = [usb, wireless]; break;
@@ -26,19 +32,59 @@ function connections() {
     actions.push(input);
     return {};
   };
-  return { state, actions, request };
+  return { state, actions, installs, request };
 }
 
 type Shot = ReturnType<typeof capture>;
 
-async function checkAvailability(page: Page, host: ReturnType<typeof connections>, shot: Shot) {
+async function checkInstaller(page: Page, host: ReturnType<typeof connections>, shot: Shot, mode: Mode) {
+  const { button, panel } = selectors(page);
+  const install = button('一键安装 ADB');
+  // An older host omits the capability. Keep its manual retry path and never send an unknown action.
+  await expect(install).toHaveCount(0);
+  host.state.adbInstall = 'available';
+  await panel.getByRole('alert').getByRole('button', { name: '重试' }).click();
+  await expect(install).toBeEnabled();
+  await expect(panel.getByRole('link', { name: /Android SDK 许可协议/ })).toBeVisible();
+  const hint = panel.getByText(/将从 Google 下载/);
+  await expect(hint).toBeVisible();
+  if (mode !== 'local') await expect(hint).toContainText('Office PC');
+  expect(host.installs).toHaveLength(0);
+  await shot('adb-ready');
+  await checkAdbLayout(page, shot);
+  await checkAdbLanguages(page, shot);
+  expect(host.installs).toHaveLength(0);
+  await install.click();
+  await expect.poll(() => host.state.adbInstall).toBe('downloading');
+  await expect(button('正在下载 ADB…')).toBeDisabled();
+  await shot('adb-download');
+  host.state.adbInstall = 'verificationFailed';
+  await expect(panel.getByRole('alert')).toContainText('未通过校验', { timeout: 10_000 });
+  await expect(install).toBeEnabled();
+  expect(host.installs).toEqual([{ action: 'installAdb' }]);
+  await shot('adb-failed');
+  await checkAdbRetry(page, host.state, shot);
+  await install.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => host.state.adbInstall).toBe('downloading');
+  await expect(button('正在下载 ADB…')).toBeDisabled();
+  host.state.adbInstall = 'installing';
+  await expect(button('正在安装 ADB…')).toBeDisabled();
+  await shot('adb-installing');
+  expect(host.installs).toEqual(Array.from({ length: 4 }, () => ({ action: 'installAdb' })));
+  delete host.state.adbInstall;
+  host.state.deviceError = null;
+  await expect(button('添加设备')).toBeVisible({ timeout: 10_000 });
+  await expect(install).toHaveCount(0);
+}
+
+async function checkAvailability(page: Page, host: ReturnType<typeof connections>, shot: Shot, mode: Mode) {
   const { button, panel } = selectors(page);
   // The remote desktop handshake must finish before the first ADB status can arrive.
   await expect(button('管理连接')).toBeEnabled({ timeout: 25_000 });
   await expect(panel.getByRole('alert')).toContainText('Android SDK');
   await shot('missing');
-  host.state.deviceError = null;
-  await panel.getByRole('alert').getByRole('button', { name: '重试' }).click({ timeout: 4_000 });
+  await checkInstaller(page, host, shot, mode);
   await expect(panel.getByRole('alert')).toHaveCount(0);
   await expect(button('添加设备')).toBeVisible();
   await shot('unplugged');
@@ -60,6 +106,9 @@ async function checkWireless(page: Page, shot: Shot) {
   await dialog.getByText('配对', { exact: true }).click();
   const address = dialog.getByPlaceholder('192.168.1.8:37541');
   await address.fill(pairingAddress);
+  await expect(address).toBeFocused();
+  expect(await address.evaluate(node => getComputedStyle(node).caretColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await shot('pair');
   const pin = dialog.locator('input[inputmode=numeric]');
   await pin.fill('01234');
   const pair = dialog.getByRole('button', { name: '配对', exact: true });
@@ -94,7 +143,7 @@ for (const mode of ['local', 'remote', 'web'] as Mode[]) for (const layout of la
     try {
       await dashboard(page, host, server.endpoint, { mode, ...layout });
       await openPanel(page, mode);
-      await checkAvailability(page, host, shot);
+      await checkAvailability(page, host, shot, mode);
       await checkWireless(page, shot);
       expect(host.actions).toEqual([
         { action: 'pair', address: pairingAddress, code: '012345' },

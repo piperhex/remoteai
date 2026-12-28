@@ -1,5 +1,6 @@
 //! Host-owned Android application displays independent of the viewing page.
 mod adb;
+mod adb_install;
 mod assets;
 mod control;
 mod editor;

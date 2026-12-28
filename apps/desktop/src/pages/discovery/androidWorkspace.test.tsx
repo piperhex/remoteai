@@ -361,6 +361,39 @@ it('retries only the refreshed catalog once and drops preferences for the remove
   } finally { await view.close(); }
 });
 
+it('follows ADB setup only while visible and resumes normal discovery after it finishes', async () => {
+  vi.useFakeTimers();
+  const missing = { devices: [], sessions: [], deviceError: 'client.androidDisplay.adbMissing' };
+  const list = vi.fn()
+    .mockResolvedValueOnce({ ...missing, adbInstall: 'downloading' })
+    .mockResolvedValueOnce({ ...missing, adbInstall: 'installing' })
+    .mockResolvedValue(snapshot);
+  const view = await mount(async req => req.action === 'state' ? list() : { apps: [], total: 0 });
+  const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const hidden = (value: boolean) => act(async () => {
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(value);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  try {
+    expect(view.current().adbInstall).toBe('downloading');
+    await advance(1_000);
+    expect(view.current().adbInstall).toBe('installing');
+    await hidden(true);
+    await advance(10_000);
+    expect(list).toHaveBeenCalledTimes(2);
+    await hidden(false);
+    expect(view.current().adbInstall).toBeUndefined();
+    expect(view.current().error).toBeUndefined();
+    expect(view.current().serial).toBe('usb');
+    await advance(4_999);
+    expect(list).toHaveBeenCalledTimes(3);
+    await advance(1);
+    expect(list).toHaveBeenCalledTimes(4);
+  } finally { await view.close(); }
+  await advance(10_000);
+  expect(list).toHaveBeenCalledTimes(4);
+});
+
 it('keeps device polling single-flight and stops it while hidden or unmounted', async () => {
   vi.useFakeTimers();
   let release!: () => void;

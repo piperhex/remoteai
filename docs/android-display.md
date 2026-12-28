@@ -7,9 +7,12 @@ or installed phone app is needed.
 
 ## Connecting a device
 
-1. Install Android SDK Platform Tools on the computer that will host the displays. The host looks for
-   `platform-tools/adb` under `ANDROID_HOME`, `ANDROID_SDK_ROOT`, the standard per-user SDK locations
-   and finally the executable on `PATH`. Use Android 10 or later with secondary-display support.
+1. Select the computer that will connect to the phone. If it cannot find ADB, choose **Install ADB**
+   after reviewing the [Android SDK license](https://developer.android.com/studio/terms).
+   The selected computer downloads ADB from Google, installs it for Remote AI and refreshes the device list.
+   This works from the local dashboard, a remote dashboard or desktop Web. Older hosts and unsupported
+   platforms can still use a manual [Platform Tools](https://developer.android.com/tools/releases/platform-tools)
+   installation followed by **Retry**. Use Android 10 or later with secondary-display support.
 2. For USB, enable USB debugging and approve that computer on the unlocked device. For wireless
    debugging, put the phone and host on the same private network. In connection management, choose
    **Pair** and enter the address, port and six-digit code from the pairing dialog on the phone.
@@ -41,6 +44,33 @@ capture, restrict secondary displays, reuse a task on another display or force a
 Protected content may appear blank. A transport failure can terminate an Android display. The disconnected
 tab stays available for an explicit restart. A restart may discard unsaved state. Remote AI never
 force-stops a package, changes the phone volume or enables phone debugging on behalf of a user.
+
+## How the host finds ADB
+
+The host checks `platform-tools/adb` under `ANDROID_HOME`, `ANDROID_SDK_ROOT` and standard per-user SDK locations,
+then its private installation and finally `adb` on `PATH`. An existing installation needs no download.
+Setup never changes the SDK, the system path or the phone's debugging settings.
+
+The optional `adbInstall` field on a missing-ADB state advertises host support. Only an explicit
+`installAdb` request starts setup. The request takes no URL, command or path. A single job per host
+survives switching computers or closing the page. Clients use the existing device refresh to follow
+progress and failures. A retry starts a new download only after the previous attempt has ended.
+
+The host pins Platform Tools 37.0.3 for Windows x64/ARM64, macOS Intel/Apple silicon and Linux x64.
+For an update, check the stable channel in Google's [SDK repository](https://dl.google.com/android/repository/repository2-3.xml),
+review the archive sizes, digests and runtime dependencies, and update `crates/android-display/src/adb_install/archive.rs`.
+Setup verifies the byte count and SHA-256 before extracting only ADB, its libraries, notices and version metadata.
+It runs `adb version` in a staging directory before publishing under the user's local application data
+in `dev.codex.switch/android-display/platform-tools-37.0.3`. The desktop bundle contains no ADB archive.
+
+| Host | Download | Extracted ADB files |
+| --- | ---: | ---: |
+| Windows | 7.81 MiB | 9.53 MiB |
+| macOS | 15.83 MiB | 22.47 MiB |
+| Linux | 9.13 MiB | 13.17 MiB |
+
+These figures use the pinned ZIP sizes and uncompressed file lengths. They exclude filesystem overhead
+and apply only to the on-demand installation.
 
 ## Typing with the computer's input method
 
@@ -230,13 +260,27 @@ npm run build:desktop
 npm run check:web
 ```
 
-The connection-management suite covers missing platform tools, USB authorization, offline devices
-and wireless pairing with a simulated host. It never starts ADB. Initialize the Web submodule,
-install its dependencies and use [bundled Chromium](browser-tests.md).
+The connection-management suite covers legacy hosts, setup, download, verification and installation
+failures, retry, automatic device refresh, USB authorization, offline devices and wireless pairing with
+a simulated host. It never starts ADB. Initialize the Web submodule, install its dependencies and use
+[bundled Chromium](browser-tests.md).
 
 ```powershell
 npm run test:android-display -w @codex-switch/desktop -- android-display-devices.pw.ts
 npm run test:android-display -w @codex-switch/desktop -- android-display-packages.pw.ts
+```
+
+The opt-in installer check downloads the pinned archive, runs only `adb version` in a temporary directory
+and verifies recovery from a missing executable. Run it with
+`cargo test --locked --manifest-path crates/android-display/Cargo.toml --lib live_install_uses -- --ignored`.
+
+For the Windows installation test, build the desktop frontend and the Tauri test executable as described
+below, then run the following command without any phone setup. The driver starts the production UI in
+WebView2 with an isolated profile, downloads the real package and checks that ADB remains available after
+a reload. A loopback test server returns an empty device list. The driver removes the test profile at exit.
+
+```powershell
+node apps/desktop/scripts/test-android-display-native.mjs '<path-to-codex_switch_lib_tests.exe>' --install-adb
 ```
 
 The package tests cover the sidebar shortcut, confirmation, cancellation, failure and the refreshed list.

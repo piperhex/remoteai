@@ -50,7 +50,7 @@ it('routes Android actions to the selected host, deduplicates lifecycle requests
   expect(result.error).toBe('client.androidDisplay.replaced');
 });
 
-it('evicts APK chunk acknowledgments but never replays a completed install or uninstall', async () => {
+it('evicts APK chunk acknowledgments but never replays ADB setup or package changes', async () => {
   const host = new ChatOperations();
   const backend = vi.mocked(invoke);
   backend.mockReset().mockResolvedValue(undefined);
@@ -58,12 +58,13 @@ it('evicts APK chunk acknowledgments but never replays a completed install or un
     host.execute({ kind: 'request', id, method: 'request', body: { operation: ANDROID_DISPLAY, request } });
   const write = { action: 'writeInstall', upload: 'token', offset: 0, data: 'UEsDBA==' } as const;
   const finish = { action: 'finishInstall', upload: 'token' } as const;
+  const setup = { action: 'installAdb' } as const;
   const uninstall = { action: 'uninstall', serial: 'usb', user: 0, package: 'org.example' } as const;
-  for (const request of [write, finish, uninstall]) {
+  for (const request of [write, finish, uninstall, setup]) {
     await send(request.action, request);
     await send(request.action, request);
   }
-  expect(backend.mock.calls).toEqual([write, write, finish, uninstall].map(request =>
+  expect(backend.mock.calls).toEqual([write, write, finish, uninstall, setup].map(request =>
     ['android_display', { request }]));
 });
 

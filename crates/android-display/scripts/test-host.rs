@@ -46,7 +46,10 @@ impl Targets {
                     && *user == 0
                     && package == "ai.remote.display.test.notes"
             }
-            Request::Connect { .. } | Request::Pair { .. } | Request::Disconnect { .. } => false,
+            Request::InstallAdb {}
+            | Request::Connect { .. }
+            | Request::Pair { .. }
+            | Request::Disconnect { .. } => false,
             _ => true,
         }
     }
