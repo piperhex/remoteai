@@ -17,6 +17,9 @@ pub(super) struct Download {
     pub lease: Option<super::sessions::Lease>,
     pub directory: PathBuf,
     pub record: Option<Record>,
+    // Only checkpoints read from disk can be recovered without a live browser event.
+    #[cfg(windows)]
+    pub from_disk: bool,
     pub manifest: Option<ManifestBuilder>,
     pub receiver: Option<Receiver>,
     pub prepared: Option<Task>,
@@ -59,6 +62,8 @@ impl DownloadFileState {
         let entry = Arc::new(Mutex::new(Download {
             lease: None,
             directory: directory.clone(),
+            #[cfg(windows)]
+            from_disk: record.is_some(),
             record,
             manifest: None,
             receiver: None,
@@ -68,6 +73,13 @@ impl DownloadFileState {
         Ok(entry)
     }
     pub(super) fn list(&self, root: &Path) -> Result<Vec<Task>> {
+        self.list_with(root, |_| {})
+    }
+    pub(super) fn list_with(
+        &self,
+        root: &Path,
+        inspect: impl Fn(&mut Download),
+    ) -> Result<Vec<Task>> {
         std::fs::create_dir_all(root)?;
         let mut tasks = Vec::new();
         for entry in std::fs::read_dir(root)? {
@@ -76,7 +88,8 @@ impl DownloadFileState {
                 continue;
             }
             let download = self.entry(root, entry.path(), None)?;
-            let download = download.lock().map_err(|_| DownloadError::Storage)?;
+            let mut download = download.lock().map_err(|_| DownloadError::Storage)?;
+            inspect(&mut download);
             let Some(record) = &download.record else {
                 continue;
             };
@@ -127,9 +140,12 @@ impl Download {
         // Independent desktop and LAN observers can deliver browser progress out of order.
         let sequence = |task: &Task| task.extra.get("browser")?.get("sequence")?.as_u64();
         if let Some(record) = &self.record {
-            if sequence(&task)
-                .zip(sequence(&record.task))
-                .is_some_and(|(next, previous)| next < previous)
+            if (record.task.extra.contains_key("browser")
+                && record.task.status == "completed"
+                && task.status != "completed")
+                || sequence(&task)
+                    .zip(sequence(&record.task))
+                    .is_some_and(|(next, previous)| next < previous)
             {
                 return Ok(record.task.clone());
             }
@@ -148,6 +164,10 @@ impl Download {
             disk::finish(&self.directory, &mut record)?;
         }
         disk::persist(&self.directory, &record)?;
+        #[cfg(windows)]
+        {
+            self.from_disk = false;
+        }
         self.record = Some(record.clone());
         Ok(record.task)
     }
@@ -155,6 +175,10 @@ impl Download {
         task.validate()?;
         self.receiver = None;
         self.record = Some(disk::reset(&self.directory, task.clone(), importing)?);
+        #[cfg(windows)]
+        {
+            self.from_disk = false;
+        }
         Ok(task)
     }
     pub(super) fn write(&mut self, offset: u64, bytes: &[u8]) -> Result<Task> {
