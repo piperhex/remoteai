@@ -26,7 +26,15 @@
       },
       { "ext": ["xmind"], "name": "Xmind", "mimeType": "application/vnd.xmind.workbook", "rank": "Alternate" },
       { "ext": ["xlsx"], "name": "Excel (.xlsx)", "rank": "Alternate" },
-      { "ext": ["htm", "html"], "name": "HTML", "role": "Viewer", "rank": "Alternate" }
+      { "ext": ["htm", "html"], "name": "HTML", "role": "Viewer", "rank": "Alternate" },
+      {
+        "ext": ["pdf"],
+        "name": "PDF",
+        "contentTypes": ["com.adobe.pdf"],
+        "mimeType": "application/pdf",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
     ]
   },
   "app": {

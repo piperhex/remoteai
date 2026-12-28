@@ -36,6 +36,7 @@
               <RegistryValue Name=".xlsx" Type="string" Value="RemoteAI.Workbook"/>
               <RegistryValue Name=".htm" Type="string" Value="RemoteAI.HTML"/>
               <RegistryValue Name=".html" Type="string" Value="RemoteAI.HTML"/>
+              <RegistryValue Name=".pdf" Type="string" Value="RemoteAI.PDF"/>
             </RegistryKey>
           </RegistryKey>
         </RegistryKey>
@@ -46,7 +47,8 @@
           <RegistryValue Key=".xlsx\OpenWithProgids" Name="RemoteAI.Workbook" Type="string" Value=""/>
           <RegistryValue Key=".htm\OpenWithProgids" Name="RemoteAI.HTML" Type="string" Value=""/>
           <RegistryValue Key=".html\OpenWithProgids" Name="RemoteAI.HTML" Type="string" Value=""/>
-          <?foreach Type in Markdown;MindMap;Xmind;Workbook;HTML;URL?>
+          <RegistryValue Key=".pdf\OpenWithProgids" Name="RemoteAI.PDF" Type="string" Value=""/>
+          <?foreach Type in Markdown;MindMap;Xmind;Workbook;HTML;PDF;URL?>
             <RegistryKey Key="RemoteAI.$(var.Type)">
               <RegistryValue Key="DefaultIcon" Type="string" Value="&quot;$(var.BrowserExe)&quot;,0"/>
               <?if $(var.Type)="URL"?>

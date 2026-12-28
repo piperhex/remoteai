@@ -94,6 +94,8 @@ fn opens_conversation_browser() {
             .starts_with("dev.codex.switch.open-test."));
         builder = builder
             .manage(crate::desktop_open::OpenQueue::startup(false))
+            .manage(crate::codex_gui::GuiState::default())
+            .manage(crate::codex_gui::file_preview::PreviewSessions::default())
             .manage(crate::ccs_import::ImportState::default())
             .manage(crate::codex_gui::notification_navigation::NavigationState::default())
             .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
@@ -114,6 +116,8 @@ fn opens_conversation_browser() {
         .invoke_handler(tauri::generate_handler![
             crate::desktop_open::take_desktop_open,
             crate::desktop_open::read_desktop_open_file,
+            crate::codex_gui::file_preview::codex_gui_open_file_preview,
+            crate::codex_gui::file_preview::codex_gui_close_file_preview,
             crate::ccs_import::take_ccswitch_import_request,
             crate::codex_gui::notification_navigation::codex_gui_take_notification_navigation,
             crate::default_browser::is_default_browser,

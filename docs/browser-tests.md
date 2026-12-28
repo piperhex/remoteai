@@ -38,6 +38,9 @@ written to `.codex-tmp/lan-http/`.
 Run `npm run test:desktop-open -w @codex-switch/desktop` with the Web checkout available.
 The suite covers local and remote desktop sessions, the Web menu, startup requests, repeated
 opens, unreadable documents and default-browser settings. It simulates the system selection.
+PDF launches open a local browser tab on the viewing computer in both desktop modes. Web
+uses the same reader after the user selects the matching local file in the browser. All three
+checks open a second PDF and verify the page number and scroll position on return.
 
 On Windows, run `node --test scripts/installer-associations.test.mjs` from the repository root.
 The installer tests use NSIS and WiX 3 from Tauri's cache. For other installations, set
@@ -47,9 +50,10 @@ NSIS writes to an isolated test key. The MSI check reads the registry table with
 For a live WebView2 check, build the desktop frontend and the Rust test target, then run
 `node scripts/test-desktop-open-native.mjs <path-to-codex_switch_lib_tests.exe>` from
 `apps/desktop`. The script serves `dist` by default and accepts a different build output
-directory as a second argument. It opens Markdown on startup, forwards XMind, RMind, XLSX
-and a local HTTP test page to the same instance, and checks the system's browser status.
-It preserves the user's defaults and verifies that the four original files remain unchanged.
+directory as a second argument. It opens Markdown on startup, forwards XMind, RMind, XLSX,
+two PDFs and a local HTTP test page to the same instance, and checks the system's browser status.
+It checks that switching tabs preserves the PDF page and leaves all six original files
+and the user's default applications unchanged.
 Both UI suites write screenshots to `.codex-tmp/desktop-open/`.
 
 ## Windows account lockouts

@@ -6,6 +6,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promi
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { dirname, join, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { chromium, expect as baseExpect } from '@playwright/test';
 import { createServer as createViteServer, preview } from 'vite';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
@@ -19,6 +20,9 @@ await mkdir(output, { recursive: true });
 const home = await mkdtemp(join(output, 'profile-'));
 const note = join(home, '本地 工作记录 #1.md');
 const sheet = join(home, '区域销售.xlsx');
+const pdfName = '行程 #1 100%20.PDF';
+const pdfPath = join(home, pdfName);
+const ticket = join(home, '车票.pdf');
 const markdown = '# 本地工作记录\n\n本周工作已完成。\n';
 await writeFile(note, markdown);
 await copyFile('e2e/fixtures/regional-sales.xlsx', sheet);
@@ -44,8 +48,14 @@ async function bind(server) {
 
 const fixtures = await createViteServer({ configFile: 'scripts/vite.config.ts',
   server: { middlewareMode: true, watch: null, hmr: false } });
-let mapFixtures;
-try { mapFixtures = await maps(fixtures); }
+let mapFixtures, pdfBytes;
+try {
+  mapFixtures = await maps(fixtures);
+  const { samplePdf } = await fixtures.ssrLoadModule('/e2e/preview-samples.ts');
+  pdfBytes = samplePdf();
+  await writeFile(pdfPath, pdfBytes);
+  await writeFile(ticket, pdfBytes);
+}
 finally { await fixtures.close(); }
 const site = createServer((_request, response) => {
   response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -125,7 +135,9 @@ try {
   const capture = async state => {
     // Let the copy notice and the isolated fixture's account-service startup notices dismiss.
     await expect(page.getByText(/Command .* not found|已打开副本，编辑不会改动原文件。/)).toHaveCount(0);
-    await page.screenshot({ path: join(output, 'windows-' + state + '.png'), animations: 'disabled' });
+    await page.screenshot({
+      path: join(output, 'windows-' + state + '.png'), animations: 'disabled', caret: 'initial',
+    });
   };
   await expect(page.frameLocator('.notes-editor').locator('.vditor-ir').first()).toContainText('本周工作已完成');
   await expect(page.getByText('无法打开导入详情，请重新点击导入链接。')).toHaveCount(0);
@@ -146,6 +158,25 @@ try {
   await expect(page.frameLocator('.workbook-editor').locator('.filename')).toHaveText('区域销售.xlsx');
   await expect(page.locator('.workbook-page')).toHaveAttribute('aria-busy', 'false');
   await capture('second-workbook');
+  await relay(pdfPath);
+  const browserPage = page.locator('.browser-main-page');
+  await expect(browserPage.getByRole('combobox')).toHaveValue(pathToFileURL(pdfPath).href);
+  const pdf = browserPage.locator('.browser-tab-selected .file-pdf-preview');
+  await expect(pdf.locator('.file-pdf-pages')).toHaveAccessibleName(pdfName);
+  await expect(pdf.locator('.file-pdf-page[data-pdf-page="1"] canvas')).toBeInViewport();
+  await capture('second-pdf');
+  await pdf.getByRole('button', { name: '下一页', exact: true }).click();
+  await expect(pdf.locator('.file-pdf-pages')).toHaveAttribute('data-current-page', '2');
+  await expect(pdf.locator('.file-pdf-page[data-pdf-page="2"] canvas')).toBeInViewport();
+  await capture('second-pdf-page-2');
+  await relay(ticket);
+  await expect(browserPage.getByRole('combobox')).toHaveValue(pathToFileURL(ticket).href);
+  await expect(pdf.locator('.file-pdf-page[data-pdf-page="1"] canvas')).toBeInViewport();
+  await page.getByRole('tab', { name: pdfName, exact: true }).click();
+  await expect(browserPage.getByRole('combobox')).toHaveValue(pathToFileURL(pdfPath).href);
+  await expect(pdf.locator('.file-pdf-pages')).toHaveAttribute('data-current-page', '2');
+  await expect(pdf.locator('.file-pdf-page[data-pdf-page="2"] canvas')).toBeInViewport();
+  await capture('pdf-return');
   await relay(url);
   await expect(page.locator('.browser-main-page').getByRole('combobox')).toHaveValue(url);
   const childOrigin = 'http://127.0.0.1:' + childPort;
@@ -175,8 +206,10 @@ try {
     clip: { x: 0, y: 0, width, height: Math.ceil(address.y + address.height + 12) } });
   expect(await readFile(note, 'utf8')).toBe(markdown);
   expect(await readFile(sheet)).toEqual(await readFile('e2e/fixtures/regional-sales.xlsx'));
+  expect(await readFile(pdfPath)).toEqual(pdfBytes);
+  expect(await readFile(ticket)).toEqual(pdfBytes);
   expect(errors).toEqual([]);
-  console.log('Windows WebView2 opened four files, loaded a native tab and confirmed the default browser status.');
+  console.log('Windows WebView2 opened six files, retained the PDF page and verified the browser settings.');
 } catch (error) {
   if (browser) console.error('Native pages:', browser.contexts()[0].pages().map(p => p.url()));
   if (page && !page.isClosed()) await page.screenshot({ path: join(home, 'failure.png') });

@@ -23,6 +23,7 @@
   !insertmacro CswProgId Xmind "Xmind" file
   !insertmacro CswProgId Workbook "Excel (.xlsx)" file
   !insertmacro CswProgId HTML "HTML" file
+  !insertmacro CswProgId PDF "PDF" file
   !insertmacro CswProgId URL "URL:Remote AI" url
   WriteRegStr SHCTX "${CSW_CLASSES}\RemoteAI.URL" "URL Protocol" ""
   !insertmacro CswOfferFile md Markdown
@@ -31,6 +32,7 @@
   !insertmacro CswOfferFile xlsx Workbook
   !insertmacro CswOfferFile htm HTML
   !insertmacro CswOfferFile html HTML
+  !insertmacro CswOfferFile pdf PDF
   WriteRegStr SHCTX "${CSW_CLIENT}" "" "Remote AI"
   WriteRegStr SHCTX "${CSW_CLIENT}\DefaultIcon" "" "${CSW_EXE},0"
   WriteRegStr SHCTX "${CSW_CLIENT}\shell\open\command" "" "${CSW_EXE}"
@@ -64,11 +66,13 @@
     !insertmacro CswRemoveFile xlsx Workbook
     !insertmacro CswRemoveFile htm HTML
     !insertmacro CswRemoveFile html HTML
+    !insertmacro CswRemoveFile pdf PDF
     DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.Markdown"
     DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.MindMap"
     DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.Xmind"
     DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.Workbook"
     DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.HTML"
+    DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.PDF"
     DeleteRegKey SHCTX "${CSW_CLASSES}\RemoteAI.URL"
     System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   ${EndIf}

@@ -75,7 +75,7 @@ export function DesktopOpenProvider({ host = isDesktopApp ? desktopOpenHost : un
         if (!pageUrl(target.url)) throw new Error('Invalid link');
         return navigation.openWebsite(target.url, { resolved: true });
       }
-      if (target.kind === 'html') {
+      if (target.kind === 'html' || target.kind === 'pdf') {
         const address = browserFileAddress(target.url);
         if (!address) throw new Error('Invalid page');
         navigation.browser.onOpenFile(navigation.browser.onNewTab(), address);

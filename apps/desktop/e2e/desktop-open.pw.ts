@@ -6,11 +6,12 @@ import { cloudStorage, editor, enterDiscovery, preferences, startDesktop, startW
 import { MapCatalog } from './mind-map-catalog';
 import { archiveName, topicName, xmindFixture } from './mind-map-archive';
 import { body, Directory, rows, title } from './notes-support';
+import { samplePdf } from './preview-samples';
 import { cells, ready } from './workbooks-support';
 
 const web = 'http://127.0.0.1:16474/web/';
 const shot = (page: Page, name: string) => page.screenshot({
-  path: '../../.codex-tmp/desktop-open/' + name + '.png', animations: 'disabled',
+  path: '../../.codex-tmp/desktop-open/' + name + '.png', animations: 'disabled', caret: 'initial',
 });
 
 function directory() {
@@ -41,10 +42,11 @@ async function shell(page: Page, signedOut: boolean) {
     if (command === 'take_desktop_open') return queue.shift() ?? null;
     if (command === 'codex_gui_open_file_preview') {
       const { target: { path } } = args as { target: { path: string } };
-      const sessionId = 'html-test-' + ++previewId;
+      const kind = /\.pdf$/i.test(path) ? 'pdf' : 'html';
+      const sessionId = kind + '-test-' + ++previewId;
       state.previews.set(sessionId, path);
-      return { path, name: path.split('/').at(-1), sessionId, kind: 'html', text: null,
-        size: 128, url: new URL('/local-preview.html', page.url()).href };
+      return { path, name: path.split('/').at(-1), sessionId, kind, text: null,
+        size: kind === 'pdf' ? samplePdf().length : 128, url: new URL('/local-preview.' + kind, page.url()).href };
     }
     if (command === 'codex_gui_close_file_preview') {
       state.previews.delete((args as { sessionId: string }).sessionId);
@@ -159,6 +161,77 @@ for (const mode of ['local', 'remote'] as const) {
   });
 }
 
+const pdfUrl = (name: string) => 'file:///C:/Demo%20Files/' + encodeURIComponent(name);
+
+async function openBrowserPdf(page: Page, host: Awaited<ReturnType<typeof shell>> | undefined,
+  name: string, launch: 'startup' | 'wake' | 'next') {
+  const browser = page.locator('.browser-main-page');
+  const address = browser.getByLabel('页面地址', { exact: true });
+  const url = pdfUrl(name);
+  if (host) {
+    host.queue.push({ kind: 'pdf', url });
+    if (launch === 'startup') await page.goto('/', { waitUntil: 'domcontentloaded' });
+    else await host.wake();
+    await expect.poll(() => [...host.state.previews.values()]).toContain('C:/Demo Files/' + name);
+    expect(host.state.reads).toEqual([]);
+  } else {
+    if (launch === 'next') await page.getByRole('button', { name: '新标签页', exact: true }).click();
+    await address.fill(url);
+    await address.press('Enter');
+    await expect(browser.locator('.pm-browser-feedback strong')).toHaveText(name);
+    if (launch !== 'next') await shot(page, 'web-pdf-choose');
+    await browser.locator('.pm-browser-feedback input[type=file]').setInputFiles({
+      name, mimeType: 'application/pdf', buffer: samplePdf(),
+    });
+  }
+  await expect(address).toHaveValue(url);
+  const pdf = browser.locator('.browser-tab-selected .file-pdf-preview');
+  await expect(pdf.locator('.file-pdf-pages')).toHaveAccessibleName(name);
+  await expect(pdf.locator('.file-pdf-page[data-pdf-page="1"] canvas')).toBeInViewport();
+  await expect(page.getByText('请先登录', { exact: true })).toHaveCount(0);
+  return pdf;
+}
+
+for (const mode of ['local', 'remote', 'web'] as const) {
+  test(mode + ' reads a local PDF in the built-in browser', async ({ page }) => {
+    const name = '行程 #1 100%20.PDF';
+    await preferences(page, mode === 'remote' ? 18 : 14, mode === 'remote');
+    const host = mode === 'web' ? undefined : await shell(page, mode === 'local');
+    if (host) {
+      await page.route('**/local-preview.pdf', route =>
+        route.fulfill({ contentType: 'application/pdf', body: samplePdf() }));
+      if (mode === 'remote') await enterDiscovery(page, mode);
+    } else {
+      await startWeb(page);
+      await page.goto(web, { waitUntil: 'domcontentloaded' });
+      await page.locator('.desktop-sidebar').getByRole('button', { name: '浏览器', exact: true }).click();
+      await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
+    }
+    const pdf = await openBrowserPdf(page, host, name, mode === 'local' ? 'startup' : 'wake');
+    await shot(page, mode + '-pdf');
+    await pdf.getByRole('button', { name: '下一页', exact: true }).click();
+    await expect(pdf.locator('.file-pdf-pages')).toHaveAttribute('data-current-page', '2');
+    await expect(pdf.locator('.file-pdf-page[data-pdf-page="2"] canvas')).toBeInViewport();
+    await shot(page, mode + '-pdf-page-2');
+    const top = await pdf.locator('.file-pdf-pages').evaluate(element => element.scrollTop);
+    const second = '车票.pdf';
+    await openBrowserPdf(page, host, second, 'next');
+    const hidden = page.locator('.pm-browser-page[hidden] .file-pdf-pages');
+    await expect(hidden).toHaveAttribute('aria-label', name);
+    await expect(hidden.locator('canvas')).toHaveCount(0);
+    await page.getByRole('tab', { name, exact: true }).click();
+    await expect(pdf.locator('.file-pdf-pages')).toHaveAccessibleName(name);
+    await expect(pdf.locator('.file-pdf-pages')).toHaveAttribute('data-current-page', '2');
+    await expect(pdf.locator('.file-pdf-page[data-pdf-page="2"] canvas')).toBeInViewport();
+    expect(await pdf.locator('.file-pdf-pages').evaluate(element => element.scrollTop)).toBe(top);
+    await shot(page, mode + '-pdf-return');
+    await page.getByRole('button', { name: '关闭 ' + second, exact: true }).click();
+    await page.getByRole('button', { name: '关闭 ' + name, exact: true }).click();
+    await expect(pdf).toHaveCount(0);
+    if (host) await expect.poll(() => host.state.previews.size).toBe(0);
+  });
+}
+
 test('a corrupt workbook does not report success or block a batch of Markdown files', async ({ page }) => {
   await preferences(page, 14, false);
   const host = await shell(page, true);
@@ -204,7 +277,7 @@ for (const mode of ['local', 'remote', 'web'] as const) for (const dark of [fals
     await expect.poll(() => host.state.checks).toBeGreaterThan(0);
     await expect(action).toBeInViewport({ ratio: .99 });
     expect(await list.evaluate(el => el.scrollHeight <= el.clientHeight)).toBeTruthy();
-    expect(await list.evaluate(el => el.offsetWidth - el.clientWidth)).toBe(0);
+    expect(await list.evaluate((el: HTMLElement) => el.offsetWidth - el.clientWidth)).toBe(0);
     const fontSize = await action.evaluate(el => getComputedStyle(el).fontSize);
     expect(fontSize).toBe(await panel.getByRole('button', { name: '所有书签' })
       .evaluate(el => getComputedStyle(el).fontSize));

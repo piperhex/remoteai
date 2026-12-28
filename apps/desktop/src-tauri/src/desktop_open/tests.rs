@@ -52,7 +52,9 @@ fn accepts_only_supported_local_documents_and_web_protocols() {
         "file://host/share/data.md",
         "file:///tmp/test.md?part=1",
         "--report=secret.md",
-        "file.pdf",
+        "file.pdf.exe",
+        "file://host/share/data.pdf",
+        "file:///tmp/report.pdf?download=1",
         "book.xlsx.exe",
         "image.png",
         "markdown.markdown",
@@ -71,6 +73,35 @@ fn accepts_only_supported_local_documents_and_web_protocols() {
         let url = Url::from_file_path(here().join(name)).unwrap();
         assert_eq!(target::from_url(url.clone()), Some(Target::Html(url)));
     }
+}
+
+#[tokio::test]
+async fn opens_local_pdfs_in_the_browser_without_an_import_grant() {
+    let base = here();
+    let name = "报告 #1 100%20.PdF";
+    let path = base.join(name);
+    let url = Url::from_file_path(&path).unwrap();
+    let queue = OpenQueue::new();
+    for launch in [
+        args(&["--open-file", path.to_str().unwrap()]),
+        args(&[name]),
+        args(&[url.as_str()]),
+    ] {
+        assert!(queue.push(target::arguments(&launch, &base)));
+        let request = queue.take().await.unwrap();
+        assert_eq!(
+            serde_json::to_value(request).unwrap(),
+            serde_json::json!({ "kind": "pdf", "url": url })
+        );
+        assert!(queue.inbox.lock().await.grant.is_none());
+    }
+    assert_eq!(target::from_url(url.clone()), Some(Target::Pdf(url)));
+    let link = "https://example.org/report.pdf?source=web#page=2";
+    assert_eq!(
+        target::arguments(&args(&["--open-url", link]), &base),
+        [Target::Website(Url::parse(link).unwrap())]
+    );
+    assert!(target::arguments(&args(&["--open-url", path.to_str().unwrap()]), &base).is_empty());
 }
 
 #[test]
