@@ -17,7 +17,9 @@ const commands = new Set([
   'guiP2pChange', 'guiHomeChange', 'guiAutoSwitchWrite', 'guiImageAccountWrite', 'guiImageInputAccountWrite',
   'guiModelContextWrite', 'guiSystemPromptsWrite', 'guiCodexConfigPatch', 'guiCodexConfigSave', 'contextSettingsWrite',
 ]);
-const cliCommands = new Set(['create', 'switchThread', 'send', 'stop', 'approve', 'queue', 'archive', 'install']);
+const cliCommands = new Set([
+  'create', 'switchThread', 'send', 'editMessage', 'setMode', 'stop', 'approve', 'queue', 'archive', 'install',
+]);
 
 /** The command channel dispatches actions. History, files, tool details and events stay on the chat link. */
 export function isAgentCommand(method: RpcRequest['method'], body: unknown): boolean {

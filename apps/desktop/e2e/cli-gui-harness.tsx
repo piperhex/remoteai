@@ -1,4 +1,4 @@
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App, ConfigProvider, theme } from 'antd';
 import { CodexGuiPage } from '../src/pages/CodexGuiPage';
@@ -7,6 +7,10 @@ import { accountThreads, poolAccounts, poolProviders, poolSettings, poolSnapshot
 import { RemoteGuiSettingsDialog } from '../src/pages/codexGui/remote/RemoteGuiSettingsDialog';
 import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
 import { RemoteGuiSidebar } from '../src/pages/codexGui/remote/RemoteGuiSidebar';
+import { RemoteFileEnvironment } from '../src/pages/codexGui/remote/RemoteFileEnvironment';
+import { RemoteUserMessage } from '../src/pages/codexGui/remote/RemoteUserMessage';
+import { explorerRequest } from './project-explorer-fixture';
+import type { CliRequest } from '../../../shared/cli-gui/types';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
@@ -70,12 +74,21 @@ let runningEvent: (event: GuiEvent) => void = () => {};
 saveProject({ path: 'F:/projects/remoteai', name: 'Remote AI' });
 const controller = new ChatController(events => ({ start() {
   if (params.has('sideChat')) sideChatFixture.subscribe(events.event);
+  Object.assign(window, { reconnectGui: () => {
+    events.mode('offline');
+    requestAnimationFrame(() => { events.mode('relay'); events.ready(); });
+  } });
   runningEvent = events.event; events.mode('direct'); events.ready();
 }, stop() {},
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
     if (params.has('sideChat') && method === 'connect') return { ...basicChatHandshake, sideChatV1: true } as T;
+    if (body?.operation === 'cliGui') return fixture.transport.request<T>((body as { request: CliRequest }).request);
     if (body?.operation === 'sideChat') return sideChatFixture.request<T>(body as SideChatRequest);
+    if (body?.operation === 'guiProjects') return [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }] as T;
+    if (body && ['projectDirectories', 'projectEntryAction', 'guiProjectSelect'].includes(body.operation ?? '')) {
+      return explorerRequest<T>(body);
+    }
     if (method === 'connect') return (params.has('agents')
       ? { ...basicChatHandshake, runningAgentsV1: true } : basicChatHandshake) as T;
     if (params.has('cliVersions') && body?.operation?.startsWith('guiCli')) {
@@ -141,9 +154,8 @@ const controller = new ChatController(events => ({ start() {
 }));
 controller.pagedTurnReviews = true;
 controller.deferProcessDetails = params.has('deferProcesses');
-controller.cliGui.request = fixture.transport.request;
-controller.cliGui.subscribe = fixture.transport.subscribe;
-controller.cliGui.subscribeAccountChange = fixture.transport.subscribeAccountChange;
+fixture.transport.subscribe(change => runningEvent({ method: 'cliGui/changed', params: change ?? {} }));
+fixture.transport.subscribeAccountChange?.(() => runningEvent({ method: 'guiAccounts/selectionChanged', params: {} }));
 Object.assign(controller.guiAccounts, fixture.accounts);
 if (concurrent) {
   controller.guiTools.settings.accounts = async () => ({ accounts: poolAccounts, providers: poolProviders });
@@ -151,8 +163,6 @@ if (concurrent) {
     read: async () => accountSettings, write: async settings => (accountSettings = settings),
   };
 }
-controller.guiTools.projects.list = async () => [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }];
-controller.guiTools.projects.select = async ({ cwd }) => ({ cwd, label: 'Remote AI' });
 if (!params.has('cliVersions')) controller.guiTools.status = async () => ({
   version: '0.150.0', installing: params.has('codex-progress'),
   release: params.has('codex-progress') ? { version: '0.151.0', size: 32 * 1024 * 1024 } : undefined,
@@ -162,6 +172,12 @@ controller.guiTools.workspace = async request => cliGitStatus(request.cwd);
 fixture.accounts.subscribe(() => { void controller.refreshModels(); });
 const device = { deviceId: 'pc', name: 'Office PC', platform: 'Windows', online: true };
 const t: Translate = (key, values) => translate('zh', key, values);
+
+function RemoteFiles({ children, ready, threadId }: { children: ReactNode; ready: boolean; threadId?: string }) {
+  if (mode !== 'remote') return children;
+  return <RemoteFileEnvironment controller={controller} ready={ready} threadId={threadId ?? null}
+    deviceId={device.deviceId}>{children}</RemoteFileEnvironment>;
+}
 
 function Harness({ active: foreground = true }: { active?: boolean }) {
   const [page, setPage] = useState<DashboardPage>('codexGui');
@@ -196,11 +212,14 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
         display: active ? undefined : 'none', ...skinStyle }}>
       {mode === 'local' ? <CodexGuiPage active={active} accountPicker={accounts} providers={[]} aggregateApis={[]}
         plugins={{ authenticated: false, onLogin() {}, notify() {}, t }} />
-        : <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
+        : <RemoteFiles ready={state.ready} threadId={state.selected?.id}>
+        <ConnectedChat chat={{ state, controller, foreground: true }} device={device} devices={[device]}
           active={active} scope={`cli-test-${mode}`} email="test@example.test" chooseDevice={() => {}}
           cliVersion={params.has('cliVersions') ? installer.version : '0.150.0'}
           accountPicker={concurrent && mode === 'web' ? undefined : accounts}
           scrollableComposer={mode === 'remote'}
+          renderUserMessage={mode === 'remote' ? props => <RemoteUserMessage {...props}
+            controller={controller} state={state} active={active} /> : undefined}
           nativeFileDrop={nativeFileDrop}
           headerActions={mode === 'web' && !desktop
             ? <WebChatTools client={controller.guiTools} active connected={state.ready}
@@ -211,7 +230,9 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
             loading: false, error: '', refresh() {}, login() {}, choose() {},
           }} />}
           renderSidebar={mode === 'remote' ? actions => <RemoteGuiSidebar state={state} controller={controller}
-            actions={actions} accountPicker={accounts} focusMode={{ focused: false, onToggleFocus() {} }} /> : undefined} />}
+            actions={actions} accountPicker={accounts}
+            focusMode={{ focused: false, onToggleFocus() {} }} /> : undefined} />
+        </RemoteFiles>}
     </main>
   </App></ConfigProvider></ApplicationTypography>;
 }

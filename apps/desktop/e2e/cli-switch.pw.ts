@@ -60,11 +60,39 @@ async function approve(page: Page) {
   await expect(allow).not.toBeVisible();
 }
 
-async function revealFirstTurn(panel: Locator) {
-  if (!await panel.getByText(seed, { exact: true }).count()) {
-    await panel.getByRole('button', { name: '加载更早的消息', exact: true }).click();
+async function expectTimeline(panel: Locator, messages: string[]) {
+  // Offscreen messages keep their row IDs but temporarily unmount their contents.
+  const earlier = panel.getByRole('button', { name: '加载更早的消息', exact: true });
+  // Scrolling to the paging button can itself load a page and unmount that button.
+  const reveal = async (row: Locator) => {
+    if (!await row.count() && await earlier.isVisible()) await earlier.dispatchEvent('click');
+    await expect(row).toBeAttached();
+  };
+  await reveal(panel.locator('[data-message-id="user-codex-turn-0"]'));
+  // Scrolling can insert the fixture's older standalone reply (id 0) between the turns under test.
+  const rows = panel.locator('[data-message-id]:not([data-message-id$=":0"]):has(> [data-viewport-content])');
+  await expect(rows).toHaveCount(messages.length * 2);
+  const ids = await rows.evaluateAll(nodes => nodes.map(node => node.getAttribute('data-message-id')));
+  const parts: string[] = [];
+  // Returning to the bottom collapses the local window. Identify messages by ID across page changes.
+  for (const id of ids.reverse()) {
+    const row = panel.locator(`[data-message-id="${id}"] > [data-viewport-content]`);
+    await reveal(row);
+    await row.scrollIntoViewIfNeeded();
+    await expect(row).toHaveAttribute('data-viewport-content', 'visible');
+    parts.unshift(await row.innerText());
   }
-  await expect(panel).toContainText(seed);
+  await rows.last().scrollIntoViewIfNeeded();
+  await expect(panel).toContainText(messages.at(-1)!);
+  const content = parts.join('\n');
+  expect(content).not.toContain('agentHubHistory');
+  expect(content).not.toContain('codex_gui_conversation_context');
+  let previous = -1;
+  for (const message of messages) {
+    expect(content.indexOf(message), content).toBeGreaterThan(previous);
+    expect(content.split(message)).toHaveLength(2);
+    previous = content.indexOf(message);
+  }
 }
 
 test('local: a missing Codex installation preserves the Claude draft until returning to Claude', async ({ page }) => {
@@ -101,8 +129,7 @@ for (const mode of ['local', 'remote', 'web']) {
           await choose(page, engine, selector, index === 0 ? () => screenshot('switch-menu') : undefined);
           expect(await input.evaluate((node, previous) => node === previous, editor)).toBe(true);
           expect(await draftText(input)).toBe(text);
-          if (mode === 'local' && messages.length > 5) await revealFirstTurn(panel);
-          for (const previous of messages) await expect(panel).toContainText(previous);
+          await expectTimeline(panel, messages);
           if (index === 0) {
             expect((await read()).calls.filter(call => call.action === 'create')).toHaveLength(0);
             await screenshot('claude-draft');
@@ -123,17 +150,7 @@ for (const mode of ['local', 'remote', 'web']) {
           }
           await expect.poll(() => draftText(input)).toBe('');
           messages.push(text);
-          await expect(panel).toContainText(text);
-          await expect(panel).not.toContainText('agentHubHistory');
-          await expect(panel).not.toContainText('codex_gui_conversation_context');
-          if (mode === 'local' && messages.length > 5) await revealFirstTurn(panel);
-          const content = await panel.innerText();
-          let previous = -1;
-          for (const message of messages) {
-            expect(content.indexOf(message), content).toBeGreaterThan(previous);
-            expect(content.split(message)).toHaveLength(2);
-            previous = content.indexOf(message);
-          }
+          await expectTimeline(panel, messages);
           await expect(page.locator('[data-cli-thread]')).toHaveCount(2);
           if (index === 1 || index === 2) await screenshot(engine.toLowerCase() + '-history');
         }
@@ -153,9 +170,7 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(panel).not.toContainText(seed);
         await native.click();
         await expect(selector).toContainText('Codex GUI');
-        await expect(panel).toContainText(messages.at(-1)!);
-        if (mode === 'local') await revealFirstTurn(panel);
-        for (const message of messages) await expect(panel).toContainText(message);
+        await expectTimeline(panel, messages);
         await screenshot('codex-reopened');
         expect(errors).toEqual([]);
       });

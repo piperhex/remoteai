@@ -1,7 +1,7 @@
 import { expect, test, type Locator } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { localBackend, nativeShell } from './cli-gui-support';
+import { chooseFixtureProject, localBackend, nativeShell } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/cli-ui-parity-evidence');
 const style = (node: HTMLElement) => {
@@ -46,8 +46,7 @@ for (const mode of ['local', 'remote', 'web']) {
         const root = page.locator('.cli-gui-codex-content:visible');
         const input = root.locator('[contenteditable=true]:visible, textarea:visible').first();
         await expect(input).toBeVisible();
-        await root.locator('[data-project-bar] button[aria-haspopup="menu"]').first().click();
-        await page.getByRole('menuitemradio', { name: 'Remote AI', exact: true }).click();
+        await chooseFixtureProject(page);
         await expect(root.locator('button:visible').filter({ hasText: 'GPT-6' }).last()).toBeVisible();
         await settle(root);
         measurements[engine] = await anatomy(root, input, selector);

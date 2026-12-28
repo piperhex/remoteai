@@ -12,6 +12,22 @@ approvals, questions and installation actions. The selector displays the install
 computer. Codex's service status stays beside its selector. If a provider does not report usage, its metrics
 are shown as unavailable. Archived conversations are read-only.
 
+## Reuse a project and edit the latest Claude prompt
+
+Creating a folder in the project browser selects it. Confirm the folder and send a message. In a new
+conversation on that computer, open the project picker above the composer to reuse the folder with Codex,
+Claude or Gemini. Identically named folders on other computers stay on their own project lists.
+
+When Claude is answering or has finished, hover over your latest message and choose **Edit**. On a phone,
+tap the pencil below the message. Sending the edit replaces that turn and its reply. Files already changed on disk
+stay as they are. Resolve pending approvals and clear queued messages before editing. If the connection
+drops during an edit, check the conversation before resending the recovered draft.
+
+Change the approval mode from the composer or mobile chat settings. The new mode applies to the current
+Claude session. A request already waiting for approval still needs a separate decision. When another
+computer hosts the project, changing the session mode stays within the original project access grant.
+These controls require an agent computer that supports the corresponding Claude operations.
+
 ## Use Codex, Claude or Gemini with a project on another computer
 
 On desktop and desktop Web, open the host menu above the composer and find the computer with the project.
@@ -211,8 +227,9 @@ this behavior, the provider configuration schema and the projected-history curso
 
 Run the desktop build, `cli-gui/*.test.ts` using the desktop Vitest config, and `cli_gui` Rust tests plus Clippy.
 `apps/desktop/scripts/test-cli-gui-accounts.mjs` installs and runs the official Claude and Gemini executables
-in `.codex-tmp/cli-gui-accounts` against a controlled account-proxy fixture. It verifies model selection and
-real CLI replies without making paid model requests. Pass a local Codex executable as the first argument
+in `.codex-tmp/cli-gui-accounts` against a controlled account-proxy fixture. It verifies project directory
+updates, live Claude approval changes, prompt replacement during generation and recovery after a restart.
+It uses real CLI processes without making paid model requests. Pass a local Codex executable as the first argument
 to run all six changes of provider through the production Agent Hub controller and real CLI processes.
 The test starts an isolated Codex home with a local Responses server, checks that each model request contains
 the previous message, then verifies the ordered transcript after a cold restart. Rust HTTP tests verify the shared GUI
@@ -255,6 +272,9 @@ It covers per-conversation selection, distinct versions, exact approval choices,
 official documentation links, language switching, light/dark themes, 14/20 px font preferences and wide/narrow
 desktop windows. The switch tests assert editor identity, all six directions, queue edits, failed first sends
 and reopening the original conversation. Screenshots are written to `.codex-tmp/agenthub-unified/screens`.
+The conversation controls and mobile controls tests cover project creation, switching providers, reconnecting
+over a relay, editing a Claude prompt and changing its approval mode. They save screenshots in
+`.codex-tmp/claude-conversation-controls`.
 The deterministic proxy fixtures do not exercise paid accounts.
 
 For Native, run `npm run check`, `npm test`, `npm run check:i18n`, `npm run export:android` and
@@ -267,7 +287,8 @@ node ../scripts/test-cli-gui-android.mjs
 ```
 
 The fixture uses the production native Codex conversation and a deterministic remote transport. Set
-`CLI_UI_SETTINGS_ONLY=1` for a focused visual check of the settings sheets. The full run covers light
+`CLI_UI_SETTINGS_ONLY=1` to check the settings sheets or `CLI_UI_CONTROLS_ONLY=1` to check Claude edits,
+approval changes and project selection for all three CLIs. The full run covers light
 and dark themes at system font scales 1.0 and 1.3. Physical Android and iOS visual checks remain separate.
 Mobile Web coverage runs from the parent with `npx playwright test --config scripts/playwright.native-cli-web.config.mts
 --tsconfig scripts/tsconfig.native-cli-web.json`. Evidence goes to `apps/native/.codex-tmp/cli-gui-evidence`

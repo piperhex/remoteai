@@ -6,6 +6,7 @@ import { projectDetail, projectPermission } from './projectTools';
 
 export function session(agent: PaseoAgent, engine: ExternalEngine, permissions?: CliPermission[]): CliSession {
   return { id: agent.id, engine, title: agent.title ?? '', cwd: agent.cwd, model: agent.model ?? '',
+    ...(agent.currentModeId && { currentMode: agent.currentModeId }),
     ...(agent.labels.remoteaiBacking === '1' && { backing: true }),
     ...(agent.labels.remoteaiPhoneId && { phoneId: agent.labels.remoteaiPhoneId }),
     ...(agent.labels.remoteaiClaudeAccount && { fixedModel: true }),
@@ -40,7 +41,7 @@ function toolText(detail: ToolCallDetail): string {
 export function timelineEntry(item: AgentTimelineItem, first: number, last: number): CliEntry {
   const base = { id: String(first), first, last };
   switch (item.type) {
-    case 'user_message': return { ...base, role: 'user', text: item.text };
+    case 'user_message': return { ...base, role: 'user', text: item.text, messageId: item.messageId ?? undefined };
     case 'assistant_message': return { ...base, role: 'assistant', text: item.text };
     case 'reasoning': return { ...base, role: 'reasoning', text: item.text };
     case 'tool_call': {

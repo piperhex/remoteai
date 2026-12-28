@@ -18,6 +18,8 @@ export function computers() {
 
 let contents = 'Windows project notes';
 let revision = 'original';
+const shell = { id: 'win-shell', cwd: checkout, shell: 'PowerShell', exited: false };
+let shellOpen = false;
 let completed: import('../../../shared/remote-chat/taskReview').ReviewCheck | undefined;
 export function project(input: Record<string, unknown>) {
   switch (input.operation) {
@@ -52,12 +54,14 @@ export function project(input: Record<string, unknown>) {
       return { revision: { id: 'windows-ci', head: null, branch: 'windows-main', dirty: true },
         commands: [{ kind: 'test', command: 'npm test' }], checks: completed ? [completed] : [] };
     }
-    case 'guiTerminalList': return [];
-    case 'guiTerminalOpen': return { id: 'win-shell', cwd: checkout, shell: 'PowerShell', exited: false };
-    case 'guiTerminalRead': return { found: true, cursor: 1, truncated: false, events: input.cursor ? []
-      : [{ type: 'output', data:
+    // The project terminal polls the host even while its renderer is still loading.
+    case 'guiTerminalList': return shellOpen ? [shell] : [];
+    case 'guiTerminalOpen': shellOpen = true; return shell;
+    case 'guiTerminalClose': if (input.id === shell.id) shellOpen = false; return {};
+    case 'guiTerminalRead': return { found: shellOpen, cursor: 1, truncated: false,
+      events: !shellOpen || input.cursor ? [] : [{ type: 'output', data:
         [...new TextEncoder().encode('Windows PowerShell\r\nPS F:\\projects\\storefront> ')] }] };
-    case 'guiTerminalResize': case 'guiTerminalClose': case 'guiTerminalWrite': return {};
+    case 'guiTerminalResize': case 'guiTerminalWrite': return {};
     default: throw new Error('Unexpected project operation ' + input.operation);
   }
 }

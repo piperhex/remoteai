@@ -97,6 +97,7 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
     }
     if (input.action === 'status') return { threadSwitchV1: true, fileAttachmentsV1: true,
       conversationReferencesV1: true, queueV1: true,
+      ...(input.engine === 'claude' && { editLastMessageV1: true, sessionModeV1: true }),
       status: installing.has(input.engine) ? 'installing'
       : installed.has(input.engine) ? 'ready' : 'missing', version: '0.15.4', progress: progress.get(input.engine),
       cliVersion: installed.has(input.engine) ? input.engine === 'claude' ? '2.1.42' : '0.32.1' : undefined };
@@ -107,6 +108,7 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
     }
     if (input.action === 'catalog' && catalogOverride) return catalogOverride(input);
     if (input.action === 'catalog') return { status: 'ready',
+      currentMode: sessions.find(item => item.id === input.id)?.currentMode,
       models: [{ id: account.kind === 'account' ? 'gpt-6' : 'team-model',
         label: account.kind === 'account' ? 'GPT-6' : 'Team Model', isDefault: true, defaultEffort: 'high',
         efforts: [{ id: 'medium', label: 'Medium' }, { id: 'high', label: 'High' }] }],
@@ -120,7 +122,8 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
       && item.archived === input.archived);
     if (input.action === 'create') {
       const session: CliSession = { id: `created-${sessions.length}`, engine: input.engine, title: '新的项目任务',
-        cwd: input.cwd, model: input.model, backing: input.backing, updatedAt: new Date().toISOString(), status: 'idle',
+        cwd: input.cwd, model: input.model, backing: input.backing, currentMode: input.mode,
+        updatedAt: new Date().toISOString(), status: 'idle',
         archived: false, permissions: [] };
       sessions.push(session); entries.set(session.id, []); return session;
     }
@@ -145,9 +148,14 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
         imageCount: item.images?.length ?? 0, attachmentCount: item.attachments?.length ?? 0 })), entries: input.cursor
       ? olderPages.get(session.id) ?? [{ id: '0', first: 0, last: 0, role: 'assistant', text: '更早的项目讨论已恢复。' }]
       : entries.get(session.id), cursor: { epoch: 'test', seq: input.cursor ? 0 : 1 }, hasOlder: !input.cursor };
-    if (input.action === 'send') {
+    if (input.action === 'setMode') {
+      session.currentMode = input.mode;
+      notify();
+      return { currentMode: session.currentMode };
+    }
+    if (input.action === 'send' || input.action === 'editMessage') {
       if (rejectSend) { rejectSend = false; throw new Error('client.cliGui.connectionFailed'); }
-      if (input.enqueue) {
+      if (input.action === 'send' && input.enqueue) {
         queues.set(session.id, [...pending, input]); notify(); return {};
       }
       const sources = input.images?.map((url, index) => {
@@ -155,10 +163,15 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
         images.set(`${session.id}:${source}`, url); return source;
       });
       const list = entries.get(session.id)!;
+      if (input.action === 'editMessage') {
+        const last = list.filter(item => item.role === 'user').at(-1);
+        if (!last || last.messageId !== input.targetMessageId) throw new Error('client.cliGui.busy');
+        list.splice(list.indexOf(last));
+      }
       const first = (list.at(-1)?.last ?? 2) + 1;
       const ordinal = list.filter(entry => entry.role === 'user').length + 1;
       list.push({ id: String(first), first, last: first, role: 'user', text: input.text,
-        images: sources, attachments: input.attachments, ordinal },
+        messageId: input.messageId, images: sources, attachments: input.attachments, ordinal },
         { id: String(first + 1), first: first + 1, last: first + 1, ordinal,
           role: 'assistant', text: '已经检查现有代码。需要确认后才能更新项目文件。' });
       const prompt = session.cwd.startsWith('remoteai-project://')
@@ -183,7 +196,7 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
       session.permissions = [];
     }
     if (input.action === 'archive') session.archived = true;
-    notify(); return {};
+    notify(); return { ok: true };
   };
   const transport: CliTransport = { request: async <T>(input: CliRequest) => await request(input) as T,
     subscribeAccountChange: accounts.subscribe,

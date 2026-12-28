@@ -1,4 +1,6 @@
-import { MAX_ATTACHMENTS } from '../../../shared/conversation/attachmentTypes';
+import { sessionModes, changeSessionMode } from './sessionMode';
+import { prepareRewind, validateMessage, type PreparedMessage } from './sessionMessages';
+import type { SessionClient } from './sessionClient';
 import type { PaseoAgent, PaseoAgentHandle, PaseoClient } from '@getpaseo/client';
 import type { CliCatalog, CliChange, CliHistory, CliRequest, ExternalEngine } from '../../../shared/cli-gui/types';
 import { CliQueues } from './queue';
@@ -6,21 +8,17 @@ import { CliDirectory } from './directory';
 import { CliRuntime } from './runtime';
 import { permission, session } from './mapping';
 import { CliWorkspaces } from './workspaces';
-import { agentDirectory, projectConfiguration, projectPrompt } from './project';
+import { agentDirectory, projectConfiguration } from './project';
 import { claudeAccountEnvironment, selectedClaudeAccount } from './claudeAccounts';
 import { cliRequestEffort } from '../../../shared/cli-gui/modelSelection';
-import { cliImages, CliImages } from './images';
-import { CliImageHistory } from './imageHistory';
+import { CliImages } from './images';
+import { CliImageHistory, HISTORY_PAGE_SIZE } from './imageHistory';
 import { boundedCliHistory } from '../../../shared/cli-gui/historyWindow';
 import { CliDetailTransfers } from './detailTransfers';
 import { ThreadLinks } from './threadLinks';
 import { sessionLink, switchEngine } from '../../../shared/cli-gui/threadLinks';
 
-// Only the host resolves a conversation mention. The public request has no snapshot field.
-type PreparedSend = Extract<CliRequest, { action: 'send' }> & { referenceContext?: string; phoneContext?: string };
-
 const OWNERSHIP = { remoteai: 'cli-gui' };
-const HISTORY_PAGE_SIZE = 100;
 // Claude's native replay omits image-only entries. This protocol marker retains the row;
 // our saved original text is restored before presentation, including the empty string.
 const IMAGE_ONLY_PROMPT = '[image]';
@@ -52,6 +50,7 @@ export class CliService {
     if (!['claude', 'gemini'].includes(request.engine)) throw new Error('client.cliGui.invalidRequest');
     if (request.action === 'status') {
       return { ...await this.runtime.status(request.engine), directorySyncV1: true, projectDirectoryV1: true,
+        ...(request.engine === 'claude' && { editLastMessageV1: true, sessionModeV1: true }),
         threadSwitchV1: true, fileAttachmentsV1: true, conversationReferencesV1: true, queueV1: true };
     }
     if (request.action === 'threadLinks') return this.links.read();
@@ -75,18 +74,22 @@ export class CliService {
         const bound = agent.current();
         if (bound?.labels.remoteaiClaudeAccount) {
           // The public SDK does not expose live model changes. Existing native sessions retain their model and account.
-          const currentMode = bound.currentModeId ?? undefined;
           return { status: 'ready', models: [{ id: bound.model, label: bound.model, isDefault: true }],
-            modes: currentMode ? [{ id: currentMode, label: currentMode }] : [], currentMode };
+            ...sessionModes(bound) };
         }
-        return { ...await this.catalog(client, request.engine, request.cwd, false),
-          currentMode: bound?.currentModeId ?? undefined };
+        const catalog = await this.catalog(client, request.engine, request.cwd, false);
+        return bound?.provider === 'claude' && bound.availableModes?.length
+          ? { ...catalog, ...sessionModes(bound) } : { ...catalog, currentMode: bound?.currentModeId ?? undefined };
       }
       return this.catalog(client, request.engine, request.cwd);
     }
     if (request.action === 'list') return this.list(client, request);
     if (request.action === 'create') return this.create(client, request);
-    if (request.action === 'read') return this.read(client, request);
+    if (request.action === 'read') {
+      // Do not publish the intermediate history between a rewind and its replacement send.
+      await this.mutations.get(request.id)?.catch(() => undefined);
+      return this.read(client, request);
+    }
     if (request.action === 'image') {
       await this.owned(client, request.engine, request.id);
       return this.images.load(request.id, request.source);
@@ -100,7 +103,9 @@ export class CliService {
             throw new Error('client.cliGui.busy');
           }
           if (request.command === 'queueSendNow') {
-            await this.queues.dispatch(request, item => this.send(agent, item, true), request.messageId);
+            await this.queues.dispatch(request, async item => {
+              await this.send(agent, item, true);
+            }, request.messageId);
           } else await this.queues.edit(request);
           await this.scheduleMessages(request.engine, request.id);
         } else {
@@ -108,8 +113,15 @@ export class CliService {
           this.changed({ engine: request.engine, id: request.id, history: true });
           return { draft };
         }
-      } else if (request.action === 'send') {
-        await this.send(agent, request);
+      } else if (request.action === 'setMode') {
+        await this.links.assertActive(request, request.revision);
+        const result = await changeSessionMode(agent, client.controls, request);
+        await this.changedAgent(agent, request.engine);
+        return result;
+      } else if (request.action === 'send' || request.action === 'editMessage') {
+        const result = await this.send(agent, request, false, client.controls);
+        await this.changedAgent(agent, request.engine);
+        return result ?? { ok: true };
       } else if (request.action === 'stop') {
         // The public SDK reload operation interrupts the turn and preserves the native session/history.
         await this.queues.hold(request);
@@ -171,7 +183,7 @@ export class CliService {
           return;
         }
         if (agent.status !== 'idle' || agent.activeTurn || agent.pendingPermissions?.length) return;
-        await this.queues.dispatch(target, item => this.send(agent, item, true));
+        await this.queues.dispatch(target, async item => { await this.send(agent, item, true); });
         await this.changedAgent(agent, engine);
       });
     } catch {
@@ -184,51 +196,38 @@ export class CliService {
     await this.scheduleMessages(engine, id);
   }
 
-  private async send(agent: PaseoAgentHandle, request: PreparedSend, queued = false) {
-    if (agent.current()?.labels.remoteaiPhoneId !== request.phone?.deviceId
-      || (request.phone ? !request.phoneContext : request.phoneContext !== undefined)) {
-      throw new Error('client.cliGui.invalidRequest');
-    }
-    const images = cliImages(request.images);
+  private async send(agent: PaseoAgentHandle, request: PreparedMessage, queued = false,
+    controls?: SessionClient['controls']) {
+    const { images, message, attachments } = validateMessage(agent, request);
     await this.links.assertActive(request, request.revision);
-    if (request.context && (typeof request.context !== 'string' || request.context.length > 128_000)) {
-      throw new Error('client.cliGui.invalidRequest');
-    }
-    const attachments = request.attachments ?? [];
-    if (!Array.isArray(attachments) || attachments.length > MAX_ATTACHMENTS || attachments.some(item =>
-      !item || typeof item.name !== 'string' || !item.name.trim() || typeof item.path !== 'string'
-      || /[\x00-\x1f\x7f]/u.test(item.path) || (item.kind === 'conversation'
-        ? !/^codex-thread:\/\/[^/\\]{1,200}$/u.test(item.path) || item.data !== undefined
-        : !item.path))) throw new Error('client.cliGui.invalidRequest');
-    const files = attachments.filter(item => item.kind !== 'conversation');
-    if (files.length !== attachments.length) {
-      if (typeof request.referenceContext !== 'string' || !request.referenceContext.trim()
-        || request.referenceContext.length > 400_000) throw new Error('client.cliGui.historyFailed');
-    } else if (request.referenceContext !== undefined) throw new Error('client.cliGui.invalidRequest');
-    if (typeof request.text !== 'string' || (!request.text.trim() && !images.length && !attachments.length)
-      || request.text.length > 1_000_000 || typeof request.messageId !== 'string'
-      || !request.messageId.trim() || request.messageId.length > 200) throw new Error('client.cliGui.invalidRequest');
-    if (agent.archivedAt || agent.pendingPermissions?.length) throw new Error('client.cliGui.busy');
-    const message = projectPrompt(agent.current()?.labels.remoteaiProject, request.text, files);
-    if (!queued && request.enqueue) {
+    if (request.action === 'send' && !queued && request.enqueue) {
       await this.queues.add(request);
       await this.scheduleMessages(request.engine, request.id);
       return;
     }
-    if (agent.status === 'running' || (!queued && (await this.queues.items(request)).length)) {
+    if ((request.action === 'send' && agent.status === 'running')
+      || (!queued && (await this.queues.items(request)).length)) {
       throw new Error('client.cliGui.busy');
     }
     await this.watch(agent);
+    const rewind = request.action === 'editMessage'
+      ? await prepareRewind(agent, controls, request, this.imageHistory) : undefined;
     await this.configureMessage(agent, request);
-    if (images.length || attachments.length || request.context
-      || request.phoneContext || await this.images.has(request.id)) {
-      const ordinal = await this.imageHistory.nextOrdinal(agent);
-      await this.images.save(request.id, request.messageId,
-        { text: request.text, images: request.images ?? [], attachments: request.attachments }, ordinal);
-    }
+    const save = images.length || attachments.length || request.context
+      || request.phoneContext || await this.images.has(request.id);
+    const ordinal = save ? await this.imageHistory.nextOrdinal(agent) - (rewind ? 1 : 0) : 0;
     const text = request.engine === 'claude' && !message.trim() && images.length ? IMAGE_ONLY_PROMPT : message;
     const prompt = [text, request.referenceContext, request.context, request.phoneContext].filter(Boolean).join('\n');
-    await agent.send(prompt, { messageId: request.messageId, ...(images.length ? { images } : {}) });
+    await rewind?.(save ? ordinal : undefined);
+    try {
+      if (save) await this.images.save(request.id, request.messageId,
+        { text: request.text, images: request.images ?? [], attachments: request.attachments }, ordinal);
+      await agent.send(prompt, { messageId: request.messageId, ...(images.length ? { images } : {}) });
+    } catch (error) {
+      if (!rewind) throw error;
+      // An uncertain send must not be retried automatically. Keep the edited draft available to its author.
+      return { ok: false };
+    }
   }
 
   private async install(engine: ExternalEngine) {
@@ -256,7 +255,7 @@ export class CliService {
     } while (cursor);
   }
 
-  private async configureMessage(agent: PaseoAgentHandle, request: Extract<CliRequest, { action: 'send' }>) {
+  private async configureMessage(agent: PaseoAgentHandle, request: PreparedMessage) {
     const native = agent.current();
     if (native?.labels.remoteaiClaudeAccount) {
       if (!native.model || request.model && request.model !== native.model) throw new Error('client.cliGui.invalidRequest');

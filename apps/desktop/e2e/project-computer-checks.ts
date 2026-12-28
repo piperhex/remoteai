@@ -211,6 +211,14 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   await page.getByRole('button', { name: '允许这一次', exact: true }).click();
   await expect(prompt).toBeHidden();
   if (font === 14) await checkProjectReview(page, { bound, engine, selector, capture });
+  if (engine === 'Claude' && font === 14) {
+    const calls = await agent.evaluate(() => window.projectFixture.calls
+      .filter(entry => entry.action === 'setMode' || entry.action === 'editMessage'));
+    expect(calls).toMatchObject([
+      { action: 'setMode', engine: 'claude', mode: 'acceptEdits' },
+      { action: 'editMessage', engine: 'claude', attachments: [{ name: 'README.md', path: key + '/README.md' }] },
+    ]);
+  }
   if (!codex) {
     expect(await agent.evaluate(() => window.projectFixture.calls.find(entry => entry.action === 'approve')))
       .toMatchObject({ engine: engine.toLowerCase(), actionId: engine === 'Gemini' ? 'proceed_once' : 'once:exact' });

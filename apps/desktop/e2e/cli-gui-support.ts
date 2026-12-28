@@ -4,9 +4,35 @@ import type { SideChatClient } from '../../../shared/conversation/sideChat/proto
 import type { Thread } from '../../../shared/conversation/types';
 import type { ReadRunningAgents } from '../../../shared/conversation/runningAgents/model';
 import { runningFixtureMetrics } from './running-conversations-fixture';
+import { explorerRequest } from './project-explorer-fixture';
 
 export const draftText = (input: Locator) => input.evaluate(node =>
   node instanceof HTMLTextAreaElement ? node.value : node.textContent ?? '');
+
+const moreProjects = (page: Page) => page.getByRole('button', { name: '更多项目选项', exact: true });
+export const projectPicker = (page: Page) => page.getByRole('button', {
+  name: /^(选择项目文件夹|选择远程项目)/, includeHidden: true,
+});
+
+/** At large font sizes the same project controls move into a portal outside the composer. */
+export async function showProjectControls(page: Page) {
+  const more = moreProjects(page);
+  if (!await more.isVisible()) return page.locator('[data-project-bar]:visible');
+  if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+  return page.getByRole('dialog', { name: '更多项目选项', exact: true });
+}
+
+export async function openProjectMenu(page: Page) {
+  await showProjectControls(page);
+  await projectPicker(page).click();
+}
+
+export async function chooseFixtureProject(page: Page) {
+  await openProjectMenu(page);
+  await page.getByRole('menuitemradio', { name: 'Remote AI', exact: true }).click();
+  const more = moreProjects(page);
+  if (await more.isVisible() && await more.getAttribute('aria-expanded') === 'true') await more.press('Escape');
+}
 
 export async function localBackend(page: Page, ready = true,
   options: { sideChat?: SideChatClient; codexReady?: boolean; manualInstall?: boolean;
@@ -50,6 +76,9 @@ export async function localBackend(page: Page, ready = true,
     if (command === 'codex_gui_model_settings') result = { threadId: null, selection: null, revision: 0 };
     if (command === 'codex_gui_request') {
       let data: unknown = { data: [], nextCursor: null };
+      if (['projectDirectories', 'projectEntryAction'].includes(args.request.operation)) {
+        data = await explorerRequest(args.request);
+      }
       if (args.request.operation === 'sideChat') data = await options.sideChat?.request(args.request);
       if (args.request.operation === 'list') data = {
         data: options.threads ? (args.request.archived ? [] : options.threads) : fixture.codexThreads,

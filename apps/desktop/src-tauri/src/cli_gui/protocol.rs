@@ -1,6 +1,8 @@
+mod message;
+
 use super::{Error, Result};
-use crate::codex_gui::{upload_policy::TransferMode, AttachmentInput};
 use crate::remote_command::project;
+use message::Message;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -125,28 +127,21 @@ enum Action {
         detail_chunk: Option<DetailChunk>,
     },
     Send {
-        id: String,
-        text: String,
-        message_id: String,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        context: Option<String>,
-        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
-        reference_context: Option<String>,
-        // A device target persists through a queue, whereas an engine handoff is single-use.
-        #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
-        phone_context: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        revision: Option<u32>,
-        model: Option<String>,
-        effort: Option<String>,
-        #[serde(default)]
-        images: Vec<String>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        attachments: Vec<AttachmentInput>,
-        #[serde(default, skip_serializing)]
-        transfer_mode: TransferMode,
+        #[serde(flatten)]
+        message: Message,
         #[serde(skip_serializing_if = "Option::is_none")]
         enqueue: Option<bool>,
+    },
+    EditMessage {
+        #[serde(flatten)]
+        message: Message,
+        target_message_id: String,
+    },
+    SetMode {
+        id: String,
+        mode: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        revision: Option<u32>,
     },
     Queue {
         id: String,
@@ -233,6 +228,15 @@ fn directory(value: &str) -> Result<()> {
     Ok(())
 }
 
+impl Action {
+    fn message(&mut self) -> Option<&mut Message> {
+        match self {
+            Self::Send { message, .. } | Self::EditMessage { message, .. } => Some(message),
+            _ => None,
+        }
+    }
+}
+
 impl Request {
     pub(super) fn creates_session(&self) -> bool {
         matches!(self.action, Action::Create { .. })
@@ -244,17 +248,13 @@ impl Request {
             tauri::async_runtime::spawn_blocking(move || self.prepare_inputs(&host))
                 .await
                 .map_err(|_| Error::Invalid)??;
-        if let Action::Send {
-            reference_context, ..
-        } = &mut request.action
-        {
-            if !references.is_empty() {
-                *reference_context = Some(
-                    crate::codex_gui::cli_reference_context(app, &references)
-                        .await
-                        .map_err(|_| Error::Worker("client.cliGui.historyFailed".to_owned()))?,
-                );
-            }
+        if !references.is_empty() {
+            let message = request.action.message().ok_or(Error::Invalid)?;
+            message.reference_context = Some(
+                crate::codex_gui::cli_reference_context(app, &references)
+                    .await
+                    .map_err(|_| Error::Worker("client.cliGui.historyFailed".to_owned()))?,
+            );
         }
         Ok(request)
     }
@@ -277,27 +277,8 @@ impl Request {
                 );
             }
         }
-        if let Action::Send {
-            attachments,
-            transfer_mode,
-            context,
-            ..
-        } = &mut request.action
-        {
-            if !attachments.is_empty() {
-                references = crate::codex_gui::prepare_cli_files(app, attachments, *transfer_mode)
-                    .map_err(Error::Worker)?;
-                let documents = crate::codex_gui::cli_discovery_context(attachments)
-                    .map_err(|_| Error::Invalid)?;
-                if !documents.is_empty() {
-                    let value = context.get_or_insert_with(String::new);
-                    if !value.is_empty() {
-                        value.push('\n');
-                    }
-                    value.push_str(&documents);
-                    bounded(value, 128_000)?;
-                }
-            }
+        if let Some(message) = request.action.message() {
+            references = message.prepare_files(app)?;
         }
         Ok((request, references))
     }
@@ -308,8 +289,8 @@ impl Request {
             bounded(&phone.device_id, 128)?;
             let target = crate::codex_gui::cli_phone_context(&phone.device_id, &phone.name)
                 .ok_or(Error::Invalid)?;
-            if let Action::Send { phone_context, .. } = &mut self.action {
-                *phone_context = Some(target);
+            if let Some(message) = self.action.message() {
+                message.phone_context = Some(target);
             }
         }
         match &self.action {
@@ -389,37 +370,18 @@ impl Request {
                     bounded(id, 200)?;
                 }
             }
-            Action::Send {
-                id,
-                text,
-                message_id,
-                model,
-                effort,
-                images,
-                attachments,
-                context,
-                ..
-            } => {
-                bounded(id, 200)?;
-                validate_images(images)?;
-                if let Some(context) = context {
-                    bounded(context, 128_000)?;
-                }
-                if text.len() > 1_000_000
-                    || text.contains('\0')
-                    || attachments.len() > 32
-                    || (text.trim().is_empty() && images.is_empty() && attachments.is_empty())
-                {
-                    return Err(Error::Invalid);
-                }
-                bounded(message_id, 200)?;
-                if let Some(model) = model {
-                    bounded(model, 300)?;
-                }
-                if let Some(effort) = effort {
-                    bounded(effort, 50)?;
-                }
+            Action::Send { message, .. } => message.validate(None)?,
+            Action::EditMessage {
+                message,
+                target_message_id,
+            } if matches!(self.engine, Engine::Claude) => {
+                message.validate(Some(target_message_id))?;
             }
+            Action::SetMode { id, mode, .. } if matches!(self.engine, Engine::Claude) => {
+                bounded(id, 200)?;
+                bounded(mode, 300)?;
+            }
+            Action::EditMessage { .. } | Action::SetMode { .. } => return Err(Error::Invalid),
             Action::Read {
                 id,
                 cursor,
@@ -490,33 +452,6 @@ impl Request {
         project::split(cwd).map_err(|_| Error::Invalid)?;
         Ok(())
     }
-}
-
-fn validate_images(images: &[String]) -> Result<()> {
-    const MAX_IMAGES: usize = 8;
-    const MAX_IMAGE_CHARS: usize = 6 * 1024 * 1024;
-    if images.len() > MAX_IMAGES || images.iter().map(String::len).sum::<usize>() > MAX_IMAGE_CHARS
-    {
-        return Err(Error::Invalid);
-    }
-    for image in images {
-        let (header, data) = image.split_once(',').ok_or(Error::Invalid)?;
-        if !matches!(
-            header,
-            "data:image/png;base64"
-                | "data:image/jpeg;base64"
-                | "data:image/webp;base64"
-                | "data:image/gif;base64"
-        ) || data.is_empty()
-            || data.len() > MAX_IMAGE_CHARS
-            || !data
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
-        {
-            return Err(Error::Invalid);
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]

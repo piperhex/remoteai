@@ -6,7 +6,10 @@ import type { createCliGuiFixture } from './cli-gui-fixture';
 import { localBackend, nativeShell } from './cli-gui-support';
 
 const evidence = resolve('../../.codex-tmp/history-pagination/screenshots');
-type FixtureWindow = Window & { cliFixture: ReturnType<typeof createCliGuiFixture> };
+type FixtureWindow = Window & {
+  cliFixture: ReturnType<typeof createCliGuiFixture>;
+  holdCliHistoryPage: (page: CliHistory) => Promise<CliHistory>;
+};
 const entry = (first: number, text: string, last = first): CliEntry =>
   ({ id: String(first), first, last, role: 'assistant', text });
 
@@ -38,21 +41,7 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
         const result = await hold(await fixture.transport.request<CliHistory>(request));
         await route.fulfill({ json: { ok: true, result } });
       });
-    } else {
-      await page.exposeFunction('holdCliHistoryPage', hold);
-      // Keep the real consumer and controller; delay only its fixture transport response.
-      await page.route('**/e2e/cli-gui-harness.tsx*', async route => {
-        const response = await route.fetch();
-        const source = await response.text();
-        const assignment = 'controller.cliGui.request = fixture.transport.request;';
-        expect(source).toContain(assignment);
-        await route.fulfill({ response, body: source.replace(assignment,
-          `controller.cliGui.request = async request => {
-            const result = await fixture.transport.request(request);
-            return request.action === 'read' && request.cursor ? window.holdCliHistoryPage(result) : result;
-          };`) });
-      });
-    }
+    } else await page.exposeFunction('holdCliHistoryPage', hold);
     const update = async (items: CliEntry[], status: string) => {
       if (mode === 'local') fixture.setHistory(engine, items, status);
       else await page.evaluate(({ engine, items, status }) =>
@@ -61,6 +50,15 @@ for (const mode of ['local', 'remote', 'web']) for (const engine of ['claude', '
     await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&native`);
     const row = page.locator(`[data-cli-thread="${engine}-history"] button`);
     await expect(row).toBeVisible({ timeout: 60_000 });
+    // Delay only the older-page response. Keep the real remote controller and its request routing.
+    if (mode !== 'local') await page.evaluate(() => {
+      const { cliFixture, holdCliHistoryPage } = window as FixtureWindow;
+      const request = cliFixture.transport.request;
+      cliFixture.transport.request = async <T>(input: CliRequest) => {
+        if (input.action !== 'read' || !input.cursor) return request<T>(input);
+        return await holdCliHistoryPage(await request<CliHistory>(input)) as T;
+      };
+    });
     await update([entry(10, 'Partial reply', 11)], 'running');
     await row.click();
     const pane = page.locator('.cli-gui-codex-content');

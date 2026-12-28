@@ -1,5 +1,6 @@
 import { useCallback, useMemo } from 'react';
 import { useAgentHub } from '../../../../../shared/cli-gui/useAgentHub';
+import { localProjectPaths } from '../../../../../shared/cli-gui/projectChoices';
 import { localToolDetails } from '../../../../../shared/chat/DeferredToolDetails';
 import { loadImage } from '../../../../../shared/conversation/useImageSource';
 import type { Conversation, GuiState } from '../../../../../shared/conversation/types';
@@ -16,6 +17,7 @@ export function useLocalAgentHub(state: GuiState, controller: GuiController) {
     else controller.newConversation();
   }, [controller]);
   const hub = useAgentHub({ id, cwd, thread: codex, hasOlder: current?.historyPage?.hasMore,
+    recoveredDrafts: controller.messageEditor.recoveredDrafts,
     accountModels: state.modelCatalogLoading ? undefined : state.models,
     locked: Boolean(state.sending || state.archived || state.workspaceBusy || state.deleting || state.forking
       || state.compacting || current?.activeTurn || state.goalBusy || id && (!current || state.queued[id]?.length
@@ -41,10 +43,12 @@ export function useLocalAgentHub(state: GuiState, controller: GuiController) {
       historyPage: { ...current?.historyPage, hasMore: hub.hasOlder } };
   }, [hub.attached, hub.external, current, hub.thread, hub.hasOlder]);
   const cli = hub.state;
+  const projects = useMemo(() => localProjectPaths(state, cli), [state.projects, state.pinnedProjects,
+    state.threads, state.projectOverrides, state.archived, cli.sessions, cli.projects, cli.archived]);
   const settings = hub.external
     ? { ...state.settings, model: cli.model, effort: cli.effort, cwd: hub.cwd } : state.settings;
-  const view: GuiState = !hub.attached && !hub.external ? state : {
-    ...state, selected: hub.id, settings, sending: state.sending || cli.busy,
+  const view: GuiState = !hub.attached && !hub.external ? { ...state, projects } : {
+    ...state, projects, selected: hub.id, settings, sending: state.sending || cli.busy,
     archived: cli.origin?.archived ?? state.archived,
     conversations: hub.id && visible ? { ...state.conversations, [hub.id]: visible } : state.conversations,
     ...(hub.external && { connection: 'ready', models: hub.models, modelSettingsLoading: false,

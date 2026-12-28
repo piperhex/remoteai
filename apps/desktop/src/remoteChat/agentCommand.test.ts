@@ -36,8 +36,10 @@ let host: ChatOperations;
 let dispatch: Channel<string>;
 let client: AgentCommandConnection;
 let frames: RpcRequest[];
+let connectionMode: 'direct' | 'relay';
 
 beforeEach(() => {
+  connectionMode = 'direct';
   frames = [];
   host = new ChatOperations();
   client = new AgentCommandConnection({ deviceId, delivery, ready: vi.fn(), event: vi.fn(), mode: vi.fn(),
@@ -59,7 +61,7 @@ beforeEach(() => {
     body?: unknown) => {
     const frame: RpcRequest = { kind: 'request', method, id: String(frames.length), body };
     frames.push(frame);
-    const response = await host.execute(frame, 'direct', 'session');
+    const response = await host.execute(frame, connectionMode, 'session');
     if (response.error) throw new Error(response.error);
     return response.data as T;
   });
@@ -81,6 +83,39 @@ it('sends only a ticket to Remote Command and accepts the remote host model and 
   expect(frames.map(frame => (frame.body as { operation?: string }).operation))
     .toEqual([undefined, AGENT_STAGE, AGENT_RESULT]);
   expect(delivery.mock.calls.map(([item]) => item.phase)).toEqual(['sending', 'sent', 'received']);
+});
+
+it.each(['direct', 'relay'] as const)('dispatches Claude commands once over %s even after retries', async mode => {
+  connectionMode = mode;
+  await client.request('connect', chatHandshake);
+  const target = { engine: 'claude', id: 'claude-session', revision: 2 };
+  const commands = [
+    { ...target, action: 'setMode', mode: 'acceptEdits' },
+    { ...target, action: 'editMessage', targetMessageId: 'old', messageId: 'new', text: 'Revised' },
+  ];
+  const results = [{ currentMode: 'acceptEdits' }, { ok: true }];
+  const received: unknown[] = [];
+  vi.mocked(invoke).mockImplementation(async (method, args) => {
+    if (method === 'cli_gui_request') {
+      received.push(args);
+      return results[received.length - 1];
+    }
+    expect(method).toBe('agent_hub_run_command');
+    expect(args).toEqual({ request: { identity, deviceId, ticket } });
+    dispatch.onmessage(ticket);
+    dispatch.onmessage(ticket);
+  });
+  for (const [index, request] of commands.entries()) {
+    const body = { operation: 'cliGui', request };
+    expect(await client.request('request', body)).toEqual(results[index]);
+    const [stage, reply] = frames.slice(-2);
+    expect(stagedRequest(stage).body).toEqual(body);
+    expect((await host.execute(stage, mode, 'session')).data).toEqual({ ticket });
+    expect((await host.execute(reply, mode, 'session')).data).toEqual(results[index]);
+    expect((await host.execute(reply, mode, 'stranger')).error).toBe(AGENT_UNCONFIRMED);
+  }
+  expect(received).toEqual(commands.map(request => ({ request })));
+  expect(sendRemoteMessage).not.toHaveBeenCalled();
 });
 
 it('keeps edited file history, saved reviews and deferred details on the target, separate from approval', async () => {
@@ -166,7 +201,7 @@ it('preserves uploads and rejects nested envelopes, arbitrary methods and non-co
     'guiAccountSelect', 'composerSet', 'guiCodexConfigSave', 'guiProjectSelect', 'guiCliSetPolicy']) {
     expect(isAgentCommand('request', { operation })).toBe(true);
   }
-  for (const action of ['approve', 'create', 'send', 'stop', 'queue']) {
+  for (const action of ['approve', 'create', 'send', 'editMessage', 'setMode', 'stop', 'queue']) {
     expect(isAgentCommand('request', { operation: 'cliGui', request: { action } })).toBe(true);
   }
   expect(isAgentCommand('request', { operation: 'guiTaskReview', action: 'run' })).toBe(true);

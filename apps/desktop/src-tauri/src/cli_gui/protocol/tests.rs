@@ -2,6 +2,63 @@ use super::*;
 use serde_json::json;
 
 #[test]
+fn claude_session_controls_validate_targets_and_preserve_message_policy() {
+    let edit = json!({"engine":"claude","action":"editMessage","id":"thread",
+        "text":"new prompt","messageId":"new","targetMessageId":"old","revision":2,
+        "images":["data:image/png;base64,AA=="],"phone":{"deviceId":"phone-1","name":"Pixel"},
+        "referenceContext":"spoofed","phoneContext":"spoofed","transferMode":"direct"});
+    let request: Request = serde_json::from_value(edit.clone()).unwrap();
+    let sent = serde_json::to_value(request.validate().unwrap()).unwrap();
+    for key in [
+        "action",
+        "id",
+        "text",
+        "messageId",
+        "targetMessageId",
+        "revision",
+        "images",
+    ] {
+        assert_eq!(sent[key], edit[key]);
+    }
+    assert!(sent["phoneContext"].as_str().unwrap().contains("phone-1"));
+    assert!(sent.get("referenceContext").is_none());
+    assert!(sent.get("transferMode").is_none());
+    for (key, value) in [
+        ("engine", json!("gemini")),
+        ("targetMessageId", json!("new")),
+        ("targetMessageId", json!("")),
+        ("text", json!(" ")),
+        ("images", json!(["invalid"])),
+        (
+            "attachments",
+            json!(vec![json!({"name":"x","kind":"file","path":"x"}); 33]),
+        ),
+    ] {
+        let mut invalid = edit.clone();
+        invalid[key] = value;
+        assert!(serde_json::from_value::<Request>(invalid)
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+    let mode =
+        json!({"engine":"claude","action":"setMode","id":"thread","mode":"plan","revision":1});
+    let request: Request = serde_json::from_value(mode.clone()).unwrap();
+    assert_eq!(
+        serde_json::to_value(request.validate().unwrap()).unwrap(),
+        mode
+    );
+    for (key, value) in [("id", ""), ("mode", ""), ("engine", "gemini")] {
+        let mut invalid = mode.clone();
+        invalid[key] = json!(value);
+        assert!(serde_json::from_value::<Request>(invalid)
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+}
+
+#[test]
 fn foreign_project_directory_is_opaque_and_launch_is_native_only() {
     let key = format!(
         "{}{}{}",

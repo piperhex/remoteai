@@ -7,7 +7,7 @@ import { join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { connectAppServer } from '../../../../scripts/fixtures/codex-app-server-client.mjs';
+import { connectLoopbackAppServer } from '../../../../scripts/fixtures/codex-app-server-client.mjs';
 import { guiContextCatalog } from '../../../../scripts/fixtures/gui-context-catalog.mjs';
 
 const desktop = fileURLToPath(new URL('../../', import.meta.url));
@@ -19,6 +19,9 @@ async function hubClient(root) {
       "export { CliController } from './cli-gui/controller';",
       "export { conversationThread } from './cli-gui/threadTimeline';",
       "export { visibleUserContent } from './chat/conversationContext';",
+      "export { localProjectPaths, remoteProjectChoices } from './cli-gui/projectChoices';",
+      "export { projectIdentity } from './chat/projectPaths';",
+      "export { emptySidebar } from './remote-chat/sidebar';",
     ].join('\n') } });
   return import(pathToFileURL(outfile).href);
 }
@@ -63,7 +66,8 @@ export async function testAgentHub({ executable, request, calls, waitForTurn, re
   try {
     await mkdir(home);
     await mkdir(cwd);
-    const { CliController, conversationThread, visibleUserContent } = await hubClient(root);
+    const { CliController, conversationThread, visibleUserContent,
+      localProjectPaths, remoteProjectChoices, emptySidebar, projectIdentity } = await hubClient(root);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const catalog = join(home, 'models.json');
@@ -76,7 +80,7 @@ export async function testAgentHub({ executable, request, calls, waitForTurn, re
       'wire_api = "responses"', 'requires_openai_auth = false', 'supports_websockets = false',
     ].join('\n'));
     const connect = async () => {
-      client = connectAppServer({ executable: resolve(executable), home, cwd });
+      client = connectLoopbackAppServer({ executable: resolve(executable), home, cwd });
       await client.initialize();
     };
     await connect();
@@ -109,6 +113,18 @@ export async function testAgentHub({ executable, request, calls, waitForTurn, re
     const messages = ['Seed-' + crypto.randomUUID()];
     await host.send({ text: messages[0] });
     const hub = await open();
+    const verifyProject = async controller => {
+      const { data: threads } = await client.rpc('thread/list', { archived: false });
+      assert.ok(threads.some(row => row.id === threadId), 'Codex must list the newly started project conversation');
+      const state = { threads, archived: false, projects: [], pinnedProjects: [], projectOverrides: {},
+        sidebar: emptySidebar() };
+      const local = localProjectPaths(state, controller.getSnapshot());
+      const remote = remoteProjectChoices(state, controller.getSnapshot(), []).map(project => project.cwd);
+      for (const paths of [local, remote]) {
+        assert.equal(paths.filter(path => projectIdentity(path) === projectIdentity(cwd)).length, 1);
+      }
+    };
+    await verifyProject(hub);
     const visible = controller => {
       const { links, history, companion } = controller.getSnapshot();
       const link = links.find(item => item.sessions.codex === threadId);
@@ -144,7 +160,10 @@ export async function testAgentHub({ executable, request, calls, waitForTurn, re
     await connect();
     await client.rpc('thread/resume', { threadId });
     await readCodex();
-    assert.deepEqual(visible(await open()), messages);
+    const reopened = await open();
+    assert.deepEqual(visible(reopened), messages);
+    await verifyProject(reopened);
+    console.log('Codex project visible in local and remote project choices before and after restart.');
     for (const engine of ['claude', 'gemini']) await request({ action: 'archive', engine, id: link.sessions[engine] });
     console.log('PASS all six real CLI transitions and a cold restart with one ordered transcript.');
   } finally {

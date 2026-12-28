@@ -197,7 +197,7 @@ export class ChatOperations {
     // Retry matching must not retain SSH credentials or uploaded file contents in the response cache.
     const fingerprint = routed || operation === 'agentProjectTool'
       || operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE
-      || operation === 'discoveryDocument' || Array.isArray(attachments)
+      || operation === 'discoveryDocument' || Array.isArray(attachments) || operation === 'cliGui'
       || operation === DICTATION_OPERATION || operation === SYNC_OPERATION || operation === ANDROID_DISPLAY
       || (typeof operation === 'string' && operation.startsWith('guiTerminalSsh'))
       ? bytesToHex(sha256(new TextEncoder().encode(serialized))) : serialized;
@@ -320,7 +320,8 @@ export class ChatOperations {
       if (body.operation === 'cliGui') {
         const cli = object(body.request);
         // Use the authenticated transport for the same upload policy as a native Codex send.
-        const request = cli.action === 'send' && cli.attachments !== undefined ? {
+        const sending = cli.action === 'send' || cli.action === 'editMessage';
+        const request = sending && cli.attachments !== undefined ? {
           ...cli, transferMode: options.mode === 'direct' ? 'direct' : 'relay',
           attachments: remoteAttachments(cli.attachments, options.mode,
             cli.engine === 'claude' || cli.engine === 'gemini'),

@@ -1,5 +1,30 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
+async function reviseClaudeProject(page: Page, capture: (name: string) => Promise<unknown>) {
+  const pane = page.locator('.cli-gui-codex-content:visible');
+  const access = pane.getByRole('button', { name: /^访问权限：/ });
+  await access.click();
+  const edits = page.getByRole('menuitemradio', { name: '自动批准文件编辑', exact: true });
+  await expect(edits).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: '计划模式', exact: true })).toHaveCount(0);
+  await edits.click();
+  await expect(access).toContainText('自动批准文件编辑');
+  const original = pane.getByText(/检查 storefront/).first();
+  await original.hover();
+  await pane.getByRole('button', { name: '编辑消息', exact: true }).click();
+  const input = page.getByRole('textbox', { name: '编辑消息内容', exact: true });
+  const revised = '请在项目电脑上只检查 README。';
+  await input.fill(revised);
+  await capture('claude-edit');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(input).toBeHidden();
+  await expect(original).toHaveCount(0);
+  await expect(pane.getByText(revised, { exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: '允许这一次', exact: true }).click();
+  await expect(page.getByText(/已编辑 1 个文件/).first()).toBeVisible({ timeout: 12_000 });
+  await expect(access).toContainText('自动批准文件编辑');
+}
+
 export async function checkProjectReview(page: Page, options: {
   bound: Locator; engine: string; selector: Locator; capture: (name: string) => Promise<unknown>;
 }) {
@@ -22,4 +47,5 @@ export async function checkProjectReview(page: Page, options: {
   await expect(panel.locator('[data-check-status="passed"]')).toHaveCount(1, { timeout: 12_000 });
   await capture('checks');
   await page.getByRole('button', { name: '关闭详情抽屉', exact: true }).click();
+  if (engine === 'Claude') await reviseClaudeProject(page, capture);
 }

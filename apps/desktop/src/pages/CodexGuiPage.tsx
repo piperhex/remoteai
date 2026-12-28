@@ -246,8 +246,9 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
           onLoadOlder={hub.attached ? async () => { await hub.loadOlder(); return undefined; }
             : controller.loadOlderHistory}
           retry={state.capacityRetry} onCancelRetry={() => controller.capacityRetry.cancel()}
-          editCwd={state.selected ? state.projectOverrides[state.selected] : undefined}
-          onEdit={codexActions ? controller.messageEditor.submit : undefined} editDisabled={!canEditMessage(state)}
+          editCwd={hub.cliEditor?.cwd ?? (state.selected ? state.projectOverrides[state.selected] : undefined)}
+          onEdit={codexActions ? controller.messageEditor.submit : hub.cliEditor?.submit}
+          editDisabled={hub.cliEditor?.disabled ?? !canEditMessage(state)}
           onDelete={codexActions ? controller.messageEditor.remove : undefined}
           onFork={codexActions && !hub.attached ? controller.forkConversation : undefined}
           forkDisabled={!canForkConversation(state)}
