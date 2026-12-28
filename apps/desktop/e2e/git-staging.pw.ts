@@ -50,7 +50,9 @@ for (const mode of ['local', 'remote', 'web'] as const) {
       await checkbox(page, '选择 README.md').uncheck();
       await checkbox(page, '选择 src/theme.css').uncheck();
       await scrollFiles(page, false);
-      await button(page, '查看 src/app.ts').click();
+      const file = button(page, '查看 src/app.ts');
+      if (size === 'phone') await file.click();
+      else await file.dblclick();
       await expect(review(page)).toBeVisible();
       await checkbox(page, '选择第 1 处改动').check();
       await expect(checkbox(page, '选择新增的第 2 行')).toBeChecked();
@@ -86,8 +88,8 @@ for (const mode of ['local', 'remote', 'web'] as const) {
         await shot(page, info, prefix + '-checks');
       }
       await preview.getByRole('button', { name: '提交 1 个文件' }).click();
-      await expect(page.locator('body')).toHaveAttribute('data-git-staging', /"action":"commit"/);
-      const sent = JSON.parse((await page.locator('body').getAttribute('data-git-staging'))!);
+      await expect(page.locator('body')).toHaveAttribute('data-git-staging-commit', /"action":"commit"/);
+      const sent = JSON.parse((await page.locator('body').getAttribute('data-git-staging-commit'))!);
       expect(sent.selection.parts).toEqual([{ path: 'src/app.ts', scope: 'unstaged',
         digest: 'staging-app-v1', lines: [5, 6] }]);
     });
@@ -111,7 +113,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     await button(page, '暂存所选行').click();
     await expect(review(page)).toBeHidden();
     await expect(page.locator('body')).toHaveAttribute('data-git-staging', /"lines":\[6\]/);
-    await file.click();
+    await file.dblclick();
     await checkbox(page, '选择第 1 处改动').check();
     await button(page, '取消暂存所选行').click();
     await expect(review(page)).toBeHidden();
@@ -120,7 +122,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     await expect(page.locator('body')).toHaveAttribute('data-git-staging', /"action":"unstage"/);
     await button(page, '提交选项').click();
     const options = page.getByRole('dialog', { name: '提交选项' });
-    await checkbox(page, '修正上一次提交').check();
+    await options.getByRole('checkbox', { name: '修正上一次提交' }).check();
     await checkbox(page, '添加作者声明（Signed-off-by）').check();
     await options.getByRole('button', { name: 'fix: restore session' }).click();
     await shot(page, info, mode + '-default-options');

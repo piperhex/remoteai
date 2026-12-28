@@ -22,7 +22,7 @@ for (const mode of ['local', 'web', 'remote']) {
       await page.getByRole('button', { name: 'Git', exact: true }).click();
     } else await page.getByRole('button', { name: '打开 Git', exact: true }).click();
     await page.getByRole('textbox', { name: '提交说明' }).fill('保留 Git 草稿');
-    await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).click();
+    await page.getByRole('button', { name: '查看 src/app.ts', exact: true }).dblclick();
     await expect(drawer(page)).toContainText('new code');
     await expect(drawer(page)).toHaveCount(1);
     await switchTab(page, 'Git');

@@ -43,6 +43,15 @@ const client = createGuiToolsClient(<T,>(request: object) => browserRequest<T>(r
 if (params.has('toolLifecycle')) client.desktop.open = () => new Promise(() => undefined);
 client.git = params.has('submodules') ? repositoryFixture(browserRoot) : createAsyncGitFixture();
 if (params.has('largeGit')) client.git = largeGitFixture();
+if (params.has('gitReference')) {
+  const paths = ['config/devServer.js', 'config/env.config.js', 'work/tools/preview.dat'];
+  client.git = createAsyncGitFixture(paths.map((path, index) => ({
+    path, version: String(index), status: index === 2 ? '??' : ' M', originalPath: null, conflict: false,
+  })));
+  void client.git.action({
+    cwd: browserRoot, action: 'switch', target: 'refs/heads/develop', head: null, branch: 'main',
+  });
+}
 if (params.has('workflows')) {
   workflowFixture(client.git);
   client.projectBrowser.timeline = client.git.timeline;
@@ -75,7 +84,7 @@ const remoteFiles: FilePreviewContext = {
 if (mode === 'web') setWebThemeMode(dark ? 'dark' : 'light');
 else document.documentElement.dataset.theme = dark ? 'dark' : 'light';
 document.body.style.minWidth = '0';
-localStorage.setItem('codex-switch:language', 'zh');
+localStorage.setItem('codex-switch:language', params.get('lang') ?? 'zh');
 
 function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: string) => void }) {
   const details = useContext(DetailsContext)!;

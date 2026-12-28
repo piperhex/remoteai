@@ -72,6 +72,25 @@ it('uses the same line selection and options for review, AI generation and the f
   expect(panel.commitOptions).toEqual({});
 });
 
+it('ties amend to a revision, clearing only the previous message that was automatically filled', async () => {
+  await mount();
+  const current = await source.changes('/project');
+  await act(async () => panel.setAmend(true, 'previous subject'));
+  await act(async () => panel.refresh());
+  expect(panel.message).toBe('previous subject');
+  expect(panel.commitOptions.amend).toBe(true);
+  source.changes = async () => ({ ...current, head: 'another' });
+  await act(async () => panel.refresh());
+  expect(panel.message).toBe('');
+  expect(panel.commitOptions.amend).toBe(false);
+  await act(async () => panel.setAmend(true, 'another subject'));
+  await act(async () => panel.setMessage('manual edit'));
+  source.changes = async () => ({ ...current, head: 'another', branch: 'alternate' });
+  await act(async () => panel.refresh());
+  expect(panel.message).toBe('manual edit');
+  expect(panel.commitOptions.amend).toBe(false);
+});
+
 it('drops changed and deselected line subsets instead of applying them to a different version', async () => {
   await mount();
   const file = panel.changes!.files[0];

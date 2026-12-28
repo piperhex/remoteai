@@ -25,7 +25,7 @@ async function open(page: Page, mode: Mode, layout: Layout, scenario: string) {
     await button(page, '打开工具').click();
     await button(page, 'Git').click();
   } else await button(page, '打开 Git').click();
-  if (scenario === 'timelineClean') await page.getByRole('tab', { name: '提交记录', exact: true }).click();
+  if (scenario === 'timelineClean') await page.getByRole('tab', { name: '日志', exact: true }).click();
 }
 
 async function shot(page: Page, info: TestInfo, name: string) {
@@ -237,7 +237,7 @@ test.describe('phone menu', () => {
         + (size === 20 ? '&dark' : ''));
       await button(page, '打开工具').tap();
       await button(page, 'Git').tap();
-      await page.getByRole('tab', { name: '提交记录' }).tap();
+      await page.getByRole('tab', { name: '日志' }).tap();
       await button(page, '筛选提交').tap();
       await expect(dialog(page, '筛选提交')).toBeVisible();
       await page.context().setOffline(true);
@@ -284,7 +284,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     const child = 'C:/project/packages/shared';
     const selected = '72c48df0'.padEnd(40, '4');
     await open(page, mode, 'default', 'submodules');
-    await page.getByRole('tab', { name: '提交记录', exact: true }).click();
+    await page.getByRole('tab', { name: '日志', exact: true }).click();
     await page.getByRole('combobox', { name: 'Git 仓库' }).selectOption(child);
     const row = page.locator('.git-history-row').nth(1);
     await expect(row).toContainText('packages/shared');

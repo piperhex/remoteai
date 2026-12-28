@@ -3,7 +3,8 @@ import { resources } from '@remoteai/i18n/client';
 import { remoteErrorText, formatRemoteError } from '../../../../shared/localization/errors';
 import { setInterfaceLanguage } from '../../../../shared/localization/interfaceLanguage';
 import templateKeys from '@remoteai/i18n/error-templates';
-const sourceCopy: Readonly<Record<string, string>> = resources.zh;
+import { messageVariants, sourceTemplate } from '../../scripts/testing/clientMessages';
+
 const languages = ['en', 'ru'] as const;
 const chinese = /[\u4e00-\u9fff]/;
 const placeholders = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map(match => match[1]).sort();
@@ -29,8 +30,11 @@ describe('formatRemoteError', () => {
     for (const language of languages) {
       for (const [source, value] of Object.entries(resources[language])) {
         const label = `${language}: ${source}`;
-        expect(placeholders(value), label).toEqual(placeholders(sourceCopy[source]));
-        if (language === 'ru' || value !== sourceCopy[source]) expect(value, label).not.toMatch(chinese);
+        const original = sourceTemplate(source);
+        for (const text of messageVariants(value)) {
+          expect(placeholders(text), label).toEqual(placeholders(original));
+          if (language === 'ru' || text !== original) expect(text, label).not.toMatch(chinese);
+        }
       }
     }
   });
@@ -38,7 +42,7 @@ describe('formatRemoteError', () => {
   it('matches every shared template against a message of its own shape', () => {
     for (const language of languages) {
       for (const source of templateKeys) {
-        const original = sourceCopy[source];
+        const original = sourceTemplate(source);
         const names = placeholders(original);
         if (!names.length || !chinese.test(original.replace(/\{\w+\}/g, ''))) continue;
         const sample = original.replace(/\{(\w+)\}/g, (_, name: string) => `X${names.indexOf(name)}`);

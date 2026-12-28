@@ -38,7 +38,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     const prefix = mode + '-' + width;
     test(prefix + ' previews and publishes only checked repository destinations', async ({ page }, info) => {
       await open(page, mode, width, '&submodules');
-      await page.getByRole('tab', { name: '提交记录', exact: true }).click();
+      await page.getByRole('tab', { name: '日志', exact: true }).click();
       await page.getByRole('combobox', { name: 'Git 仓库', exact: true }).selectOption(child);
       await button(page, '推送 Push').click();
       const modal = dialog(page);

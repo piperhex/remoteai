@@ -30,7 +30,7 @@ for (const enlarged of [false, true]) {
     await file.click();
     await expect(page.locator('body')).toHaveAttribute('data-git-diff-cwd', 'C:/project/packages/shared');
     await drawer.getByRole('button', { name: 'packages/shared/src/app.ts', exact: true }).click();
-    await drawer.getByRole('tab', { name: '提交记录', exact: true }).click();
+    await drawer.getByRole('tab', { name: '日志', exact: true }).click();
     const repository = drawer.getByRole('combobox', { name: 'Git 仓库', exact: true });
     await repository.selectOption('C:/project/packages/shared');
     await expect(drawer.locator('.git-history .git-refs').filter({ hasText: 'packages/shared' }).first()).toBeVisible();
@@ -40,7 +40,7 @@ for (const enlarged of [false, true]) {
     await drawer.getByRole('button', { name: '返回提交记录', exact: true }).click();
     await repository.selectOption('C:/project');
     await expect(drawer.locator('.git-history .git-refs').filter({ hasText: 'packages/shared' })).toHaveCount(0);
-    await drawer.getByRole('tab', { name: /^改动/ }).click();
+    await drawer.getByRole('tab', { name: '提交', exact: true }).click();
     await drawer.getByRole('button', { name: '提交并推送', exact: true }).click();
     await expect(page.locator('body')).toHaveAttribute('data-git-submissions', JSON.stringify([
       { operation: 'commit', cwd: 'C:/project/packages/shared' },

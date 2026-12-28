@@ -7,7 +7,7 @@ export async function checkGitDiffReview(page: Page, screenshotName: string) {
   const selected = git.getByRole('checkbox', { name: '选择 src/app.ts', exact: true });
   await selected.check();
   await git.getByRole('textbox', { name: '提交说明' }).fill('保留这条提交说明');
-  await git.getByRole('button', { name: '查看 src/app.ts', exact: true }).click();
+  await git.getByRole('button', { name: '查看 src/app.ts', exact: true }).dblclick();
   const diff = page.getByRole('dialog', { name: '文件更改详情', exact: true });
   await expect(diff).toBeVisible();
   await expect(diff.getByLabel('src/app.ts 的代码差异', { exact: true })).toContainText('new code');
@@ -27,7 +27,7 @@ export async function checkGitDiffReview(page: Page, screenshotName: string) {
   await diff.getByRole('tab', { name: 'Git', exact: true }).click();
   await expect(selected).toBeChecked();
   await expect(git.getByRole('textbox', { name: '提交说明' })).toHaveValue('保留这条提交说明');
-  await git.getByRole('button', { name: '查看 src/app.ts', exact: true }).click();
+  await git.getByRole('button', { name: '查看 src/app.ts', exact: true }).dblclick();
   await expect(diff).toBeVisible();
   await diff.getByRole('button', { name: '关闭详情抽屉', exact: true }).press('Escape');
   await expect(diff).toBeHidden();
@@ -39,7 +39,7 @@ export async function checkGitDiffReview(page: Page, screenshotName: string) {
 
 async function checkCommitDiff(page: Page) {
   const git = page.getByRole('dialog', { name: 'Git', exact: true });
-  await git.getByRole('tab', { name: '提交记录', exact: true }).click();
+  await git.getByRole('tab', { name: '日志', exact: true }).click();
   const rows = git.locator('.git-history-row');
   const loadedCommits = await rows.allTextContents();
   await rows.first().click();

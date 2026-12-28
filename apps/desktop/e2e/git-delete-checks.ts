@@ -92,7 +92,7 @@ async function checkFiles(controls: ReturnType<typeof deletionControls>) {
   await button('确认删除').click();
   await expect(dialog).toBeHidden();
   await expect(page.locator('body')).toHaveAttribute('data-file-action', 'deleteAndUnstageAdded');
-  await expect(page.getByRole('tab', { name: '改动 4' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '提交', exact: true })).toHaveAccessibleDescription('4 个文件');
   await scrollTree(0.5);
   await expect(button('查看 docs/guide.md')).toHaveCount(0);
   await expect(button('查看 docs/manual.md')).toBeVisible();
@@ -114,7 +114,7 @@ async function checkFiles(controls: ReturnType<typeof deletionControls>) {
   await expect(rows).toHaveText(['notes.txt']);
   await expect(dialog.locator('.git-delete-effect')).toHaveCount(0);
   await button('确认删除').click();
-  await expect(page.getByRole('tab', { name: '改动 3' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: '提交', exact: true })).toHaveAccessibleDescription('3 个文件');
   await scrollTree(1);
   await expect(button('查看 notes.txt')).toHaveCount(0);
   await expect(button('查看 draft.md').locator('.git-status')).toHaveText('AD');

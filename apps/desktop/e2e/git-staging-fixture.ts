@@ -45,6 +45,7 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
   };
   return async (cwd: string, request: StagingRequest): Promise<StagingResponse> => {
     recordGitFixture('gitStaging', request);
+    if (request.action === 'commit') recordGitFixture('gitStagingCommit', request);
     switch (request.action) {
       case 'options': return { kind: 'options', messages: ['feat: adjust toolbar', 'fix: restore session'],
         template: 'fix: ', author: 'Alex <alex@example.invalid>', signed: false };

@@ -1,7 +1,5 @@
-import { resources as clientResources } from '@remoteai/i18n/client';
-const english: Readonly<Record<string, string>> = clientResources.en;
-const russianCopy: Readonly<Record<string, string>> = clientResources.ru;
 // @vitest-environment jsdom
+import { expectEnglishAndRussian, russian } from '../../../scripts/testing/clientMessages';
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -25,7 +23,6 @@ vi.mock("../../api/remoteCommand", () => ({
 }));
 
 const han = /[一-鿿]/;
-const russian: Readonly<Record<string, string>> = russianCopy;
 let root: Root;
 let container: HTMLDivElement;
 
@@ -97,10 +94,5 @@ it("has English and Russian copy for every semantic key in the built-in plugin c
     // Search alias strings are matched against user queries and never displayed.
     .filter(source => !/^(computer use|remote command) /.test(source));
   expect(sources.length).toBeGreaterThan(40);
-  for (const source of sources) {
-    expect(english[source], source).toBeTruthy();
-    expect(russian[source], source).toBeTruthy();
-    expect(english[source], source).not.toMatch(han);
-    expect(russian[source], source).not.toMatch(han);
-  }
+  for (const source of sources) expectEnglishAndRussian(source);
 });
