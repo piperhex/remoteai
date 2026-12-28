@@ -75,6 +75,7 @@ import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagn
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
 import { DesktopPorts } from "../../pages/discovery/DesktopPorts";
+import { useAndroidHost } from "../../../../../shared/android-display/useAndroidHost";
 import { WebhookAlerts } from "../../../../../shared/webhooks/WebhookAlerts";
 import { OPEN_INBOX, useWebhookPending } from "../../../../../shared/webhooks/pending";
 import { useDesktopWebhookClient } from "../../pages/discovery/useDesktopWebhookClient";
@@ -711,6 +712,11 @@ export function DashboardApp() {
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
+  const androidHost = useAndroidHost({
+    owner: JSON.stringify([computers.identity?.baseUrl, computers.identity?.userId]),
+    devices: computers.devices, active: page === "android-display", allowLocal: true,
+  });
+  const toolDeviceId = page === "ports" ? computers.current?.deviceId : androidHost.requestedId;
   const sshHosts = useSshHosts(JSON.stringify(computers.identity));
   const webhooks = useDesktopWebhookClient(computers.identity);
   const webhookPending = useWebhookPending(webhooks?.pending);
@@ -1632,7 +1638,8 @@ export function DashboardApp() {
           </RetainedView>
           {page === "portMappings" && <PortMappingsPage key={JSON.stringify(computers.identity)} computers={computers} />}
           {page === "android-display" && <Suspense fallback={null}>
-            <DesktopAndroid computers={computers} host={toolHost} onBack={() => setPage("discovery")}
+            <DesktopAndroid computers={computers} host={toolHost} selection={androidHost}
+              onBack={() => setPage("discovery")}
               onActivate={() => setPage("android-display")} />
           </Suspense>}
           {page === "ports" && <DesktopPorts computers={computers} host={toolHost}
@@ -1803,15 +1810,14 @@ export function DashboardApp() {
           </section>
           <CozeTab active={page === "coze"} />
           <section className={codexGuiStyles.panel} hidden={page !== "codexGui"}>
-            <RetainedView active={page === "codexGui" || acceptReference
-              || ((page === "ports" || page === "android-display") && !!computers.current)}
+            <RetainedView active={page === "codexGui" || acceptReference || !!toolDeviceId}
               scope={JSON.stringify([cloud.state.authenticated, cloud.state.baseUrl, cloud.state.userId,
                 manager.info?.codexHome])}>
             <GuiWorkspace acceptBrowserAnnotation={page === "browser" || page === "providers"}
               acceptReference={acceptReference} active={page === "codexGui"} computers={computers}
               onSshHost={sshHosts.report}
               sshDeviceId={sshHosts.requestedId} notificationTarget={notificationTarget}
-              onToolHost={page === "ports" || page === "android-display" ? setToolHost : undefined}
+              toolDeviceId={toolDeviceId} onToolHost={setToolHost}
               plugins={{ baseUrl: cloud.state.baseUrl, authenticated: cloud.state.authenticated,
                 currentUserId: cloud.state.userId, onLogin: openCloudLogin, notify, t }}
               windowControls={NATIVE_WINDOW_CONTROLS_ENABLED && <WindowControls onError={notify} t={t} />}

@@ -263,6 +263,15 @@ impl Manager {
 
     /// Blocking entry point. Hosts must call from a worker thread.
     pub fn request(&self, request: Request) -> Result<Reply> {
+        self.request_from(request, None)
+    }
+
+    /// A relayed viewer belongs to the authenticated connection supplied by the host.
+    /// Its windows live on the viewing computer, outside the host's local workspace.
+    pub fn request_from(&self, request: Request, remote_owner: Option<&str>) -> Result<Reply> {
+        if remote_owner.is_some_and(|owner| owner.is_empty() || owner.len() > 512) {
+            return Err(Error::Invalid);
+        }
         self.check_running()?;
         match request {
             Request::State => return Ok(Reply::State(self.state())),
@@ -316,7 +325,7 @@ impl Manager {
             }
             Request::Attach { id, audio } => {
                 return Ok(Reply::Viewer {
-                    binding: self.find(id)?.attach(audio)?,
+                    binding: self.find(id)?.attach(audio, remote_owner)?,
                 })
             }
             Request::Detach { id, binding } => self.find(id)?.detach(binding)?,
@@ -326,7 +335,9 @@ impl Manager {
                 binding,
                 sequence,
                 events,
-            } => self.find(id)?.input(binding, sequence, &events)?,
+            } => self
+                .find(id)?
+                .input(binding, remote_owner, (sequence, &events))?,
             Request::Read { reader } => {
                 return Ok(Reply::Media {
                     data: STANDARD.encode(self.read(reader)?),

@@ -140,6 +140,8 @@ pub struct Tab {
     pub display_id: u32,
     pub config: Config,
     pub connected: bool,
+    /// Older hosts only understand single-finger touch and scroll events.
+    pub supports_pinch: bool,
 }
 
 /// Only advertised by hosts that can provision a missing ADB for the current user.
@@ -193,6 +195,16 @@ pub enum Input {
         action: u8,
         x: u16,
         y: u16,
+        width: u16,
+        height: u16,
+    },
+    /// One frame of a two-finger gesture, in the same video pixel space as a tap.
+    Pinch {
+        action: u8,
+        x: u16,
+        y: u16,
+        x2: u16,
+        y2: u16,
         width: u16,
         height: u16,
     },

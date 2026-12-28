@@ -12,7 +12,7 @@ import { enterDiscovery, preferences, startWeb } from './mind-map-support';
 
 declare global {
   interface Window {
-    androidHost: (request: object) => Promise<unknown>;
+    androidHost: (request: object, remoteOwner?: string) => Promise<unknown>;
     androidCapture?: string;
   }
 }
@@ -71,15 +71,15 @@ export function deviceBridge() {
     else waiter?.resolve(data);
   });
   const exited = once(child, 'close');
-  const request = (request: DisplayRequest) => new Promise<unknown>((resolve, reject) => {
+  const request = (request: DisplayRequest, remoteOwner?: string) => new Promise<unknown>((resolve, reject) => {
     calls.push(request);
     pending.set(++next, { resolve, reject, complete: trace.begin(request.action) });
-    child.stdin.write(JSON.stringify({ id: next, request }) + '\n');
+    child.stdin.write(JSON.stringify({ id: next, request, remoteOwner }) + '\n');
   });
   // Simulate a single lost display in the dashboard without disconnecting the user's ADB transport.
   let interrupted: string | undefined;
-  const present = async (input: DisplayRequest) => {
-    const data = await request(input);
+  const present = async (input: DisplayRequest, remoteOwner?: string) => {
+    const data = await request(input, remoteOwner);
     if (interrupted && input.action === 'state') {
       const tab = (data as HostState).sessions.find(item => item.id === interrupted);
       if (tab) tab.connected = false;
@@ -129,10 +129,10 @@ async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string,
   }));
   await host.exposeFunction('androidHost', bridge.request);
   await host.addInitScript(() => {
-    window.demoHostRequest = async (message, _owner, dispatch) => {
+    window.demoHostRequest = async (message, owner, dispatch) => {
       if (message.method === 'connect') return { ...dispatch(message) as object, androidDisplayV1: true };
       const body = message.body as { operation?: string; request: object };
-      if (body?.operation === 'guiAndroidDisplayV1') return window.androidHost(body.request);
+      if (body?.operation === 'guiAndroidDisplayV1') return window.androidHost(body.request, owner);
       return dispatch(message);
     };
   });
@@ -194,7 +194,7 @@ export async function dashboard(page: Page, bridge: DashboardBridge, endpoint: s
   await page.setViewportSize(large ? { width: 960, height: 760 } : { width: 1360, height: 850 });
   await preferences(page, large ? 18 : 14, dark);
   if (mode !== 'local') await remoteHost(page, bridge, endpoint);
-  if (options.manyHosts && mode !== 'remote') {
+  if (options.manyHosts) {
     await remoteHost(page, { request: async () => ({ devices: [], sessions: [] }) }, endpoint, 'computer-two');
   }
   // In desktop remote mode use an empty local host so fallback cannot make the assertions pass.

@@ -5,6 +5,16 @@ device and app list. The desktop client can use this computer or a connected com
 Desktop Web uses the selected computer. No system shortcut, tray item, desktop scrcpy client
 or installed phone app is needed.
 
+The computer picker at the top of the sidebar is independent of Agent Hub. Your choice is saved
+locally for this account and server, including a switch back to this computer. Returning to the page
+or reopening the app restores that choice. If the computer goes offline, wait for it to reconnect or
+choose another computer. Each computer keeps its own Android device selection.
+
+Point at the app and roll the mouse wheel up to spread two fingers or down to pinch them together.
+Apps that support pinch gestures zoom around the pointer. The toolbar zoom changes the size of the
+preview separately. To use remote input and pinch gestures, update Remote AI on the computer
+connected to the phone as well as the viewing client.
+
 ## Connecting a device
 
 1. Select the computer that will connect to the phone. If it cannot find ADB, choose **Install ADB**
@@ -221,6 +231,11 @@ the app is a third-party package again before uninstalling it.
   time over the last five samples and uses a small rounding margin to avoid flicker. Abrupt
   changes and decoder resets start a new measurement. A second without a draw reports zero
   immediately. The bitrate reading still covers only the latest interval.
+- The viewing computer checks window ownership before forwarding input. On the remote host, each viewer
+  is bound to its authenticated connection, display and active video lease. A local window on that
+  host is unnecessary. Changing viewers releases both held contacts and rejects late input.
+  Sessions advertising `supportsPinch` accept paired coordinates for two scrcpy touch IDs.
+  Older sessions continue to receive the original scroll events.
 - Android Home, Recents and device volume keys can affect other displays and are disabled. Back, mouse,
   wheel and physical key events go through the selected display's control channel. The default keyboard
   relies on the Android key map. Computer input sends committed text over a private ADB pipe after
@@ -267,6 +282,7 @@ a simulated host. It never starts ADB. Initialize the Web submodule, install its
 
 ```powershell
 npm run test:android-display -w @codex-switch/desktop -- android-display-devices.pw.ts
+npm run test:android-display -w @codex-switch/desktop -- android-display-hosts.pw.ts
 npm run test:android-display -w @codex-switch/desktop -- android-display-packages.pw.ts
 ```
 
@@ -364,6 +380,12 @@ Inspect `.artifacts/android-tabs/webview2/` for native screenshots and
 finish the hardware suite before rebuilding its Rust executables, which are locked while in use.
 
 ### Computer input checks
+
+For mouse controls, set `REMOTEAI_ANDROID_EMULATOR` to a booted test emulator, then run
+`node crates/android-display/scripts/test-gestures.mjs`. The temporary app marks taps and uses
+Android's scale detector to resize a disc. The desktop local, remote and Web tests inspect decoded
+pixels after each tap and wheel direction. Add `--tauri` to exercise the native input gate and
+verify that a second viewer cannot reuse the first viewer's token. The script removes the test app.
 
 On an authorized Android 12+ test device, open Google Clock on the world clock tab and leave
 the city search empty. Use the builds above. The browser tests use Chromium composition events

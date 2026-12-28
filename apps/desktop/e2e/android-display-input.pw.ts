@@ -1,12 +1,87 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { DisplayRequest } from '../../../shared/android-display/protocol';
-import { first, frame, openPanel, second, selectors, waitForPopup } from './android-display-checks';
+import { capture, first, frame, openPanel, second, selectors, waitForPopup } from './android-display-checks';
 import { dashboard, deviceBridge, layouts, relay, type Bridge, type Mode } from './android-display-host';
 
 // Google Clock's Cities tab has an offline, non-destructive search box. No city is ever selected.
 const hardware = process.env.REMOTEAI_ANDROID_SERIAL && first === 'com.google.android.deskclock' && second;
 const modes: Mode[] = ['local', 'remote', 'web'];
 type Shot = (state: string) => Promise<void>;
+
+// Read the decoded Android image, so changing the browser's canvas scale cannot satisfy the assertions.
+async function gestureMarks(canvas: Locator) {
+  return canvas.evaluate((node: HTMLCanvasElement) => {
+    const { width, height } = node;
+    const { data } = node.getContext('2d')!.getImageData(0, 0, width, height);
+    let disc = 0, leftTap = 0, rightTap = 0, contacts = 0;
+    for (let i = 0; i < data.length; i += 16) {
+      const r = data[i], g = data[i + 1], b = data[i + 2];
+      if (b - r > 100 && b - g > 70) disc++;
+      if (r - g > 70 && g - b > 40) {
+        if ((i / 4) % width < width / 2) leftTap++;
+        else rightTap++;
+      }
+      if (g - r > 80 && g - b > 12) contacts++;
+    }
+    return { disc, leftTap, rightTap, contacts };
+  });
+}
+
+for (const mode of modes) test(mode + ' Android accepts taps and wheel pinch gestures', async ({ page, context }) => {
+  const emulator = process.env.REMOTEAI_ANDROID_EMULATOR;
+  test.skip(!emulator || emulator !== process.env.REMOTEAI_ANDROID_SERIAL || first !== 'ai.remote.display.test.gestures',
+    'Requires the isolated Android scale detector fixture');
+  const server = await relay(context);
+  const bridge = deviceBridge();
+  const shot = capture(page, 'gesture-' + mode);
+  const { canvas, row, search } = selectors(page);
+  // A remote acknowledgement may arrive after most of the wheel frames have been queued.
+  const request: Bridge['request'] = async (input, owner) => {
+    const reply = await bridge.request(input, owner);
+    if (mode === 'remote' && input.action === 'input') await delay(100);
+    return reply;
+  };
+  try {
+    await dashboard(page, { request }, server.endpoint, { mode, dark: mode === 'remote', large: mode === 'remote' });
+    await openPanel(page, mode);
+    await search.fill(first);
+    await row(first).getByRole('button').first().click({ timeout: 25_000 });
+    await search.clear();
+    await frame(page);
+    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeGreaterThan(5000);
+    await tap(canvas, .25, .25);
+    await expect.poll(async () => (await gestureMarks(canvas)).leftTap).toBeGreaterThan(150);
+    await shot('tap');
+    const initial = await gestureMarks(canvas);
+    await canvas.hover();
+    await page.mouse.wheel(0, -100);
+    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeGreaterThan(initial.disc * 1.12);
+    await expect.poll(async () => (await gestureMarks(canvas)).contacts).toBeGreaterThan(300);
+    await page.waitForTimeout(300);
+    await shot('in');
+    const zoomed = await gestureMarks(canvas);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeLessThan(zoomed.disc * .9);
+    await page.waitForTimeout(300);
+    await shot('out');
+    // A stuck secondary contact would prevent the next tap from reaching the Android view.
+    await tap(canvas, .75, .25);
+    await expect.poll(async () => (await gestureMarks(canvas)).rightTap).toBeGreaterThan(150);
+    const inputs = bridge.calls.filter(request => request.action === 'input');
+    expect(new Set(inputs.map(input => input.binding)).size).toBe(1);
+    expect(inputs.flatMap(input => input.events).some(event => event.kind === 'scroll')).toBe(false);
+    await expect(canvas).toBeVisible();
+  } catch (error) {
+    bridge.report();
+    if (!page.isClosed()) await shot('failure');
+    throw error;
+  } finally {
+    await page.close();
+    await server.close();
+    await bridge.close();
+  }
+});
 
 async function launch(page: Page) {
   const { search, row } = selectors(page);

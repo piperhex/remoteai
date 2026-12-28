@@ -8,6 +8,8 @@ use std::io::{self, BufRead};
 struct Call {
     id: u64,
     request: Request,
+    #[serde(rename = "remoteOwner")]
+    remote_owner: Option<String>,
 }
 
 struct Targets {
@@ -56,7 +58,7 @@ impl Targets {
 }
 
 fn respond(manager: Manager, call: Call, serial: &str) {
-    let response = match manager.request(call.request) {
+    let response = match manager.request_from(call.request, call.remote_owner.as_deref()) {
         Ok(mut reply) => {
             if let Reply::State(state) = &mut reply {
                 state.devices.retain(|item| item.serial == serial);

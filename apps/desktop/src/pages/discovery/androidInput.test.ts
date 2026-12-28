@@ -11,7 +11,7 @@ function fixture() {
   const client = androidClient((async (request: DisplayRequest) => { calls.push(request); }) as AndroidClient['call']);
   const notice = vi.fn();
   const attach = (binding: string, computer = false) =>
-    bindCanvas(canvas, new InputQueue(client, { id: 'display', binding }, vi.fn(), notice), ime, computer);
+    bindCanvas(canvas, new InputQueue(client, { id: 'display', binding }, vi.fn(), notice), ime, { computer });
   const compose = (data: string) => ime.dispatchEvent(new CompositionEvent('compositionend', { data }));
   const start = () => {
     ime.focus();

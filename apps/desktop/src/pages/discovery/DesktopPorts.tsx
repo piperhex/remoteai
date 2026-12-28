@@ -12,7 +12,7 @@ const local: PortClient = {
 export function DesktopPorts(props: ToolProps) {
   const { computers, onBack } = props;
   const { current, devices } = computers;
-  const { scope, selected, connection } = selectedHost(props);
+  const { scope, selected, connection } = selectedHost(props, current?.deviceId);
   const source = current ? remotePortSource(selected, connection, connection?.ports) : { client: local };
   const deviceName = current ? selected?.name || current.name
     : computers.localName || uiText('client.composer.thisComputer');

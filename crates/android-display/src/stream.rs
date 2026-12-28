@@ -31,6 +31,7 @@ struct State {
 
 struct Viewer {
     binding: Uuid,
+    remote_owner: Option<String>,
     last_read: Instant,
     sequence: u64,
     last_batch: Vec<u8>,
@@ -42,9 +43,10 @@ struct Viewer {
 }
 
 impl Viewer {
-    fn new(binding: Uuid) -> Self {
+    fn new(binding: Uuid, remote_owner: Option<&str>) -> Self {
         Self {
             binding,
+            remote_owner: remote_owner.map(str::to_owned),
             last_read: Instant::now(),
             sequence: 0,
             last_batch: Vec::new(),
@@ -104,16 +106,18 @@ impl Viewer {
 }
 
 impl Stream {
-    pub(crate) fn bind(&self, binding: Option<Uuid>) {
-        self.state.lock().viewer = binding.map(Viewer::new);
+    pub(crate) fn bind(&self, binding: Option<Uuid>, remote_owner: Option<&str>) {
+        self.state.lock().viewer = binding.map(|id| Viewer::new(id, remote_owner));
         self.ready.notify_all();
     }
 
-    pub(crate) fn bound(&self, binding: Uuid) -> bool {
+    pub(crate) fn bound(&self, binding: Uuid, remote_owner: Option<&str>) -> bool {
         let state = self.state.lock();
         !state.ended
             && state.viewer.as_ref().is_some_and(|viewer| {
-                viewer.binding == binding && viewer.last_read.elapsed() <= LEASE
+                viewer.binding == binding
+                    && viewer.remote_owner.as_deref() == remote_owner
+                    && viewer.last_read.elapsed() <= LEASE
             })
     }
 
@@ -226,7 +230,7 @@ mod tests {
 
     #[test]
     fn overflow_flushes_incomplete_payload_and_requires_a_new_key() {
-        let mut viewer = Viewer::new(Uuid::new_v4());
+        let mut viewer = Viewer::new(Uuid::new_v4(), None);
         viewer.push(vec![wire::KEY; BATCH_BYTES + 100]);
         let (first, reset) = viewer.batch();
         assert_eq!(first.len(), BATCH_BYTES);
@@ -249,7 +253,7 @@ mod tests {
 
     #[test]
     fn incoming_key_replaces_full_queue_and_late_pcm_never_discards_video() {
-        let mut viewer = Viewer::new(Uuid::new_v4());
+        let mut viewer = Viewer::new(Uuid::new_v4(), None);
         viewer.push(vec![wire::KEY; QUEUE_BYTES]);
         viewer.push(vec![wire::PCM, 3]);
         assert_eq!(viewer.pending_bytes, QUEUE_BYTES);
@@ -259,10 +263,29 @@ mod tests {
     }
 
     #[test]
+    fn only_the_attached_link_can_control_a_live_remote_viewer() {
+        let stream = Stream::default();
+        let remote = Uuid::new_v4();
+        let local = Uuid::new_v4();
+        stream.bind(Some(remote), Some("viewer"));
+        assert!(stream.bound(remote, Some("viewer")));
+        assert!(!stream.bound(remote, Some("other")));
+        assert!(!stream.bound(remote, None));
+        stream.state.lock().viewer.as_mut().unwrap().last_read -= LEASE;
+        assert!(!stream.bound(remote, Some("viewer")));
+        stream.bind(Some(local), None);
+        assert!(!stream.bound(remote, Some("viewer")));
+        assert!(!stream.bound(local, Some("viewer")));
+        assert!(stream.bound(local, None));
+        stream.end();
+        assert!(!stream.bound(local, None));
+    }
+
+    #[test]
     fn expired_viewer_and_out_of_order_reader_do_not_consume_the_stream() {
         let stream = Stream::default();
         let binding = Uuid::new_v4();
-        stream.bind(Some(binding));
+        stream.bind(Some(binding), None);
         let reader = Reader {
             id: Uuid::new_v4(),
             binding,
@@ -271,7 +294,7 @@ mod tests {
         assert_eq!(stream.read(reader), Err(Error::Invalid));
         stream.state.lock().viewer.as_mut().unwrap().last_read -= LEASE;
         assert_eq!(stream.expired(), Some(binding));
-        stream.bind(None);
+        stream.bind(None, None);
         assert_eq!(stream.expired(), None);
         assert_eq!(stream.read(reader), Err(Error::Replaced));
         assert!(!stream.ended());

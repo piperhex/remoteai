@@ -12,10 +12,11 @@ import { PROJECT_LIST_OPERATION, PROJECT_SELECT_OPERATION } from '../../../../sh
 import { GUI_SETTINGS_OPERATIONS } from '../../../../shared/remote-chat/guiSettings';
 import { guiSettingsRequest } from './guiSettings';
 
-export async function guiToolRequest(body: Record<string, unknown>) {
+export async function guiToolRequest(body: Record<string, unknown>, remoteOwner?: string) {
   if (GUI_SETTINGS_OPERATIONS.has(String(body.operation))) return guiSettingsRequest(body);
   switch (body.operation) {
-    case ANDROID_DISPLAY: return invoke('android_display', { request: body.request });
+    // Only the host knows the authenticated link. Never accept the owner from the RPC body.
+    case ANDROID_DISPLAY: return invoke('android_display', { request: body.request, remoteOwner });
     case LIST_PORTS: return invoke('list_port_owners');
     case END_PORT_PROCESS: return invoke('end_port_process', { target: body.target });
     case CODEX_STATUS_OPERATION: return readCodexServiceStatus();

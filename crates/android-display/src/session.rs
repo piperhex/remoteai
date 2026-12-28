@@ -39,11 +39,16 @@ impl Running {
         control::send(&mut self.server.control, &[RESET_VIDEO])
     }
 
-    fn bind(&mut self, stream: &Stream, binding: Option<Uuid>) -> Result<()> {
+    fn bind(
+        &mut self,
+        stream: &Stream,
+        binding: Option<Uuid>,
+        remote_owner: Option<&str>,
+    ) -> Result<()> {
         self.audio = None;
         self.editor = None;
         self.controls.bind(&mut self.server.control, binding)?;
-        stream.bind(binding);
+        stream.bind(binding, remote_owner);
         Ok(())
     }
 
@@ -116,14 +121,15 @@ impl Session {
             config: *self.config.lock(),
             display_id: self.display_id,
             connected: !self.stream.ended(),
+            supports_pinch: true,
         }
     }
 
-    pub(crate) fn attach(&self, audio: bool) -> Result<Uuid> {
+    pub(crate) fn attach(&self, audio: bool, remote_owner: Option<&str>) -> Result<Uuid> {
         let mut guard = self.live.lock();
         let running = guard.as_mut().ok_or(Error::Disconnected)?;
         let binding = Uuid::new_v4();
-        running.bind(&self.stream, Some(binding))?;
+        running.bind(&self.stream, Some(binding), remote_owner)?;
         running.reset(binding)?;
         if audio && self.app.audio {
             running.audio = running.server.assets.playback(&self.app.package).ok();
@@ -147,13 +153,13 @@ impl Session {
             .as_mut()
             .filter(|r| r.controls.binding == Some(binding))
         {
-            running.bind(&self.stream, None)?;
+            running.bind(&self.stream, None, None)?;
         }
         Ok(())
     }
 
     pub(crate) fn bound(&self, binding: Uuid) -> bool {
-        self.stream.bound(binding)
+        self.stream.bound(binding, None)
     }
 
     pub(crate) fn read(&self, reader: Reader) -> Result<Vec<u8>> {
@@ -172,13 +178,21 @@ impl Session {
             .reset(binding)
     }
 
-    pub(crate) fn input(&self, binding: Uuid, sequence: u64, events: &[Input]) -> Result<()> {
+    pub(crate) fn input(
+        &self,
+        binding: Uuid,
+        remote_owner: Option<&str>,
+        batch: (u64, &[Input]),
+    ) -> Result<()> {
         let mut guard = self.live.lock();
         let running = guard.as_mut().ok_or(Error::Disconnected)?;
-        let edit =
-            running
-                .controls
-                .input(&mut running.server.control, binding, (sequence, events))?;
+        // Serialize the owner/lease check with both reattachment and the control write.
+        if !self.stream.bound(binding, remote_owner) {
+            return Err(Error::Replaced);
+        }
+        let edit = running
+            .controls
+            .input(&mut running.server.control, binding, batch)?;
         if let Some(text) = edit {
             if !self.config.lock().computer_input {
                 return Err(Error::Invalid);

@@ -397,7 +397,7 @@ export class ChatOperations {
     if (request.method === 'request' && body.operation === 'forkLatest') return forkRemoteConversation(body.threadId);
     if (request.method === 'request' && GUI_TOOL_OPERATIONS.has(String(body.operation))) {
       return String(body.operation).startsWith('guiTerminal')
-        ? this.terminals.request(body, terminalOwner) : guiToolRequest(body);
+        ? this.terminals.request(body, terminalOwner) : guiToolRequest(body, owner);
     }
     if (request.method === 'request'
       && [CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION].includes(String(body.operation))) {

@@ -6,14 +6,16 @@ const RemoteGuiWorkspace = lazy(() => import('./RemoteGuiWorkspace'));
 type WorkspaceProps = Omit<ComponentProps<typeof RemoteGuiWorkspace>, 'device' | 'selected' | 'disconnect'>;
 
 /** The parent keys this collection by cloud identity so logout releases every connection. */
-export function RemoteGuiWorkspaces(props: WorkspaceProps & { current: GuiComputer | null; sshDevice?: GuiComputer }) {
+export function RemoteGuiWorkspaces(props: WorkspaceProps & {
+  current: GuiComputer | null; sshDevice?: GuiComputer; toolDeviceId?: string;
+}) {
   const [visited, setVisited] = useState<GuiComputer[]>([]);
-  const { current, sshDevice, active, ...workspace } = props;
+  const { current, sshDevice, toolDeviceId, active, ...workspace } = props;
   // Command-backed views are temporary. Do not turn them into direct sessions after leaving Local.
   const here = workspace.computers.localDevice?.deviceId;
   const agent = workspace.computers.localAgents?.current;
-  // Ports and Android tools still use the first-level computer, even when chat runs elsewhere.
-  const tools = workspace.onToolHost ? workspace.computers.current : null;
+  // The dashboard chooses the project computer for ports and the saved computer for Android display.
+  const tools = workspace.computers.devices.find(device => device.deviceId === toolDeviceId);
   const devices = visited.filter(device => device.deviceId !== agent?.deviceId && device.deviceId !== here);
   for (const host of [current, sshDevice, tools]) {
     if (host && host.deviceId !== agent?.deviceId && host.deviceId !== here

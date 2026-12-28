@@ -39,6 +39,7 @@ export function GuiWorkspace(props: {
   computers: ReturnType<typeof useGuiComputers>;
   onSshHost?: ReportSshHost;
   onToolHost?: ReportToolHost;
+  toolDeviceId?: string;
   sshDeviceId?: string;
   active: boolean; accounts: Account[]; providers: Provider[]; privacyMode: boolean;
   loading: boolean; windowControls?: ReactNode;
@@ -98,7 +99,7 @@ export function GuiWorkspace(props: {
         active={props.active} current={remote} identity={computers.identity} computers={computers}
         taskRequest={target?.deviceId && target.accountScope === accountScopeOf(computers.identity) ? target : undefined}
         sshDevice={computers.devices.find(device => device.deviceId === props.sshDeviceId)} onSshHost={props.onSshHost}
-        onToolHost={props.onToolHost}
+        toolDeviceId={props.toolDeviceId} onToolHost={props.onToolHost}
         privacyMode={props.privacyMode} focusMode={focusMode} windowControls={props.windowControls} />
     }
   </ChatConnections.Provider>;

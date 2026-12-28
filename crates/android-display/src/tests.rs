@@ -188,11 +188,11 @@ fn media_retries_are_idempotent_and_rebinding_drops_old_audio() {
         binding: Uuid::new_v4(),
         sequence: 1,
     };
-    stream.bind(Some(reader.binding));
+    stream.bind(Some(reader.binding), None);
     assert!(stream.pcm(reader.binding, &[1, 2]));
     let batch = stream.read(reader).unwrap();
     assert_eq!(stream.read(reader).unwrap(), batch);
-    stream.bind(Some(Uuid::new_v4()));
+    stream.bind(Some(Uuid::new_v4()), None);
     assert!(!stream.pcm(reader.binding, &[1, 2]));
     assert_eq!(stream.read(reader), Err(Error::Replaced));
     stream.end();
@@ -224,6 +224,99 @@ fn invalid_batches_are_atomic_and_rebinding_releases_a_held_touch() {
     assert_eq!(&data[32..34], &[2, 1]);
     assert_eq!(&data[34..54], &data[2..22]);
     assert_eq!(&data[54..56], &[0, 0]);
+}
+
+#[test]
+fn pinch_writes_two_ordered_fingers_and_releases_both_on_replacement() {
+    let mut controls = Controls::default();
+    let id = Uuid::new_v4();
+    let mut data = Vec::new();
+    controls.bind(&mut data, Some(id)).unwrap();
+    let pinch = |action, x| Input::Pinch {
+        action,
+        x,
+        y: 640,
+        x2: 720 - x,
+        y2: 640,
+        width: 720,
+        height: 1280,
+    };
+    controls
+        .input(&mut data, id, (1, &[pinch(0, 300), pinch(2, 230)]))
+        .unwrap();
+    controls
+        .input(&mut data, id, (1, &[pinch(0, 300)]))
+        .unwrap();
+    controls.bind(&mut data, None).unwrap();
+    let frames = data
+        .chunks_exact(32)
+        .map(|chunk| {
+            assert_eq!(chunk[0], 2);
+            assert_eq!(
+                &chunk[22..24],
+                if chunk[1] == 1 { &[0, 0] } else { &[255, 255] }
+            );
+            (
+                chunk[1],
+                u64::from_be_bytes(chunk[2..10].try_into().unwrap()),
+                u32::from_be_bytes(chunk[10..14].try_into().unwrap()),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        frames,
+        [
+            (0, 0, 300),
+            (0, 1, 420),
+            (2, 0, 230),
+            (2, 1, 490),
+            (1, 1, 490),
+            (1, 0, 230)
+        ]
+    );
+    assert_eq!(
+        controls.input(&mut data, id, (2, &[pinch(2, 200)])),
+        Err(Error::Replaced)
+    );
+}
+
+#[test]
+fn invalid_or_interleaved_contacts_do_not_commit_half_a_gesture() {
+    let mut controls = Controls::default();
+    let id = Uuid::new_v4();
+    let mut data = Vec::new();
+    controls.bind(&mut data, Some(id)).unwrap();
+    let pinch = |action, x2| {
+        serde_json::from_value::<Input>(serde_json::json!({
+            "kind": "pinch", "action": action, "width": 720, "height": 1280,
+            "x": 10, "y": 10, "x2": x2, "y2": 10
+        }))
+        .unwrap()
+    };
+    let tap = || Input::Touch {
+        action: 0,
+        x: 1,
+        y: 1,
+        width: 720,
+        height: 1280,
+    };
+    for bad in [
+        vec![pinch(2, 100)],
+        vec![pinch(0, 720)],
+        vec![pinch(0, 100), tap()],
+        vec![tap(), pinch(0, 100)],
+        vec![pinch(0, 100), pinch(2, 720)],
+    ] {
+        assert_eq!(
+            controls.input(&mut data, id, (1, &bad)),
+            Err(Error::Invalid)
+        );
+        assert!(data.is_empty());
+    }
+    controls
+        .input(&mut data, id, (1, &[pinch(0, 100), pinch(1, 100), tap()]))
+        .unwrap();
+    assert_eq!(data.len(), 5 * 32);
 }
 
 #[test]

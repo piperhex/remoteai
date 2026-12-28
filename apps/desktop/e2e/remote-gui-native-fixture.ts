@@ -67,6 +67,8 @@ async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
   if (parameters.has('androidDisplay')) {
     if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
+    if (command === 'codex_gui_cli_status') return { version: null, release: null, policy: { mode: 'paused' } };
+    if (command === 'codex_gui_model_settings') return { threadId: null, selection: null, revision: 0 };
     if (command === 'android_display') return window.androidHost(args.request);
     if (command === 'android_display_read') {
       const reader: unknown = Reflect.get(args, 'reader');

@@ -1,0 +1,79 @@
+package ai.remote.display.test;
+
+import android.app.Activity;
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.os.Bundle;
+import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
+import android.view.View;
+
+/** A disposable emulator target. The blue disc responds only to Android's scale detector. */
+public final class Gestures extends Activity {
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        setContentView(new Pad(this));
+    }
+
+    static final class Pad extends View implements ScaleGestureDetector.OnScaleGestureListener {
+        final ScaleGestureDetector detector;
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        float scale = 1, tapX = -100, tapY = -100;
+        int fingers;
+        boolean single;
+
+        Pad(Context context) {
+            super(context);
+            detector = new ScaleGestureDetector(context, this);
+            detector.setQuickScaleEnabled(false);
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            if (e.getActionMasked() == MotionEvent.ACTION_DOWN) single = true;
+            if (e.getPointerCount() > 1) {
+                single = false;
+                fingers = e.getPointerCount();
+            }
+            if (single && e.getActionMasked() == MotionEvent.ACTION_UP) {
+                tapX = e.getX();
+                tapY = e.getY();
+            }
+            detector.onTouchEvent(e);
+            invalidate();
+            return true;
+        }
+
+        @Override public boolean onScaleBegin(ScaleGestureDetector d) { return true; }
+        @Override public void onScaleEnd(ScaleGestureDetector d) {}
+        @Override public boolean onScale(ScaleGestureDetector d) {
+            scale *= d.getScaleFactor();
+            return true;
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight(), r = w * .24f * scale;
+            c.drawColor(0xfff4f8ff);
+            paint.setColor(0xffc8d7ee);
+            for (float x = 0; x <= w; x += w / 16) {
+                for (float y = 0; y <= h; y += w / 16) c.drawCircle(x, y, 2, paint);
+            }
+            paint.setTextAlign(Paint.Align.CENTER);
+            paint.setTextSize(w * .044f);
+            paint.setColor(0xff263d65);
+            c.drawText("ScaleGestureDetector", w / 2, h * .16f, paint);
+            paint.setColor(0xff3167dd);
+            c.drawCircle(w / 2, h / 2, r, paint);
+            paint.setColor(0xffffffff);
+            paint.setTypeface(Typeface.DEFAULT_BOLD);
+            paint.setTextSize(w * .105f);
+            c.drawText(Math.round(scale * 100) + "%", w / 2, h / 2 + w * .037f, paint);
+            paint.setTypeface(Typeface.DEFAULT);
+            paint.setColor(0xffec6b1c);
+            c.drawCircle(tapX, tapY, w * .035f, paint);
+            paint.setColor(0xff129575);
+            for (int i = 0; i < fingers; i++) c.drawCircle(w * (.46f + .08f * i), h * .84f, w * .027f, paint);
+        }
+    }
+}

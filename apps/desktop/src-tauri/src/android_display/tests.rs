@@ -124,6 +124,67 @@ fn missing_native_input_lease_is_rejected_before_session_dispatch() {
 }
 
 #[test]
+fn a_relayed_click_uses_the_host_session_even_without_a_local_viewing_window() {
+    let (_app, main) = main_view(Manager::default());
+    let id = "20913509-e96c-4c6f-8313-f6d916678a81";
+    let input = request(
+        "android_display",
+        json!({"remoteOwner":"viewer", "request":{
+            "action":"input","id":id,"binding":id,"sequence":1,
+            "events":[{"kind":"touch","action":0,"x":12,"y":34,"width":720,"height":1280}]
+        }}),
+    );
+    // An unknown display is closed. The host's empty desktop layout must not report a takeover.
+    assert_eq!(
+        get_ipc_response(&main, input).unwrap_err(),
+        json!("client.androidDisplay.closed")
+    );
+}
+
+#[test]
+#[ignore = "requires the isolated Android gesture test app"]
+fn remote_input_survives_an_empty_local_layout_and_rejects_stale_owners() {
+    let serial = std::env::var("REMOTEAI_ANDROID_EMULATOR").unwrap();
+    assert!(serial
+        .strip_prefix("emulator-")
+        .unwrap()
+        .parse::<u16>()
+        .is_ok());
+    let manager = Manager::default();
+    let (_app, main) = main_view(manager.clone());
+    let call = |owner: &str, body: Value| {
+        let args = json!({"remoteOwner":owner,"request":body});
+        get_ipc_response(&main, request("android_display", args))
+            .map(|data| data.deserialize::<Value>().unwrap())
+    };
+    let tab = call("viewer", json!({
+        "action":"open","serial":serial,"package":"ai.remote.display.test.gestures",
+        "config":{"width":720,"height":1280,"dpi":300,"fps":60,"bitrate":6000000,"codec":"h264","fit":false}
+    })).unwrap();
+    let id = &tab["id"];
+    let attach = |owner| call(owner, json!({"action":"attach","id":id,"audio":false})).unwrap();
+    let click = |owner, token: &Value| {
+        call(
+            owner,
+            json!({
+                "action":"input","id":id,"binding":token["binding"],"sequence":1,"events":[
+                    {"kind":"touch","action":0,"x":180,"y":320,"width":720,"height":1280},
+                    {"kind":"touch","action":1,"x":180,"y":320,"width":720,"height":1280}
+                ]
+            }),
+        )
+    };
+    let first = attach("viewer");
+    let replaced = json!("client.androidDisplay.replaced");
+    assert_eq!(click("other", &first).unwrap_err(), replaced);
+    click("viewer", &first).unwrap();
+    let second = attach("other");
+    assert_eq!(click("viewer", &first).unwrap_err(), replaced);
+    click("other", &second).unwrap();
+    manager.shutdown();
+}
+
+#[test]
 #[ignore = "requires an authorized Android phone and one explicitly selected launcher package"]
 fn physical_app_media_is_a_binary_tauri_response() {
     let manager = Manager::default();

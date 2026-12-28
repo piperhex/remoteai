@@ -18,10 +18,13 @@ pub(crate) async fn android_display<R: Runtime>(
     webview: Webview<R>,
     manager: State<'_, Manager>,
     request: Request,
+    remote_owner: Option<String>,
 ) -> Result<Reply, String> {
     authorize(&webview)?;
-    if !matches!(request, Request::Input { .. }) {
-        return dispatch(manager.inner().clone(), request).await;
+    // The viewing computer gates its own windows. The host verifies the link and
+    // live binding instead of looking up a remote window in its local registry.
+    if remote_owner.is_some() || !matches!(request, Request::Input { .. }) {
+        return dispatch(manager.inner().clone(), request, remote_owner).await;
     }
     let app = webview.app_handle().clone();
     let manager = manager.inner().clone();
@@ -37,11 +40,17 @@ pub(crate) async fn android_display<R: Runtime>(
 }
 
 /// The hosted web worker has already authenticated the request before reaching this adapter.
-pub(crate) async fn dispatch(manager: Manager, request: Request) -> Result<Reply, String> {
-    tauri::async_runtime::spawn_blocking(move || manager.request(request))
-        .await
-        .map_err(|_| "client.androidDisplay.unavailable".to_owned())?
-        .map_err(|error| error.to_string())
+pub(crate) async fn dispatch(
+    manager: Manager,
+    request: Request,
+    remote_owner: Option<String>,
+) -> Result<Reply, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        manager.request_from(request, remote_owner.as_deref())
+    })
+    .await
+    .map_err(|_| "client.androidDisplay.unavailable".to_owned())?
+    .map_err(|error| error.to_string())
 }
 
 #[tauri::command]

@@ -31,14 +31,16 @@ it('routes Android actions to the selected host, deduplicates lifecycle requests
   const attach = { action: 'attach', id: 'a', audio: true } as const;
   await Promise.all([client.call(attach), client.call(attach)]);
   await client.call(attach);
-  expect(backend.mock.calls).toEqual([['android_display', { request: attach }]]);
+  expect(backend.mock.calls).toEqual([['android_display', { request: attach, remoteOwner: 'default' }]]);
   await expect(client.call({ ...attach, id: 'b' })).rejects.toThrow('Request id reused');
   id = 'reader';
   const reader = { id: 'a', binding: 'token', sequence: 1 };
   expect(new TextDecoder().decode(await client.read(reader))).toBe('frame');
   await client.read(reader);
   expect(backend.mock.calls).toHaveLength(3);
-  expect(backend.mock.calls[1]).toEqual(['android_display', { request: { action: 'read', reader } }]);
+  expect(backend.mock.calls[1]).toEqual(['android_display', {
+    request: { action: 'read', reader }, remoteOwner: 'default',
+  }]);
   id = 'state';
   await client.call({ action: 'state' });
   await client.call({ action: 'state' });
@@ -48,6 +50,31 @@ it('routes Android actions to the selected host, deduplicates lifecycle requests
   const result = await host.execute({ kind: 'request', id, method: 'request',
     body: { operation: ANDROID_DISPLAY, request } });
   expect(result.error).toBe('client.androidDisplay.replaced');
+});
+
+it('binds remote display controls to the authenticated link, ignoring any caller-provided owner', async () => {
+  const host = new ChatOperations();
+  const backend = vi.mocked(invoke);
+  backend.mockReset().mockImplementation(async (_command, args) => {
+    const { request, remoteOwner } = args as { request: DisplayRequest; remoteOwner?: string };
+    if (request.action === 'attach') return { binding: 'token' };
+    if (remoteOwner !== 'office-viewer') throw new Error('client.androidDisplay.replaced');
+  });
+  const send = (request: DisplayRequest, owner = 'office-viewer') => host.execute({
+    kind: 'request', id: request.action, method: 'request',
+    body: { operation: ANDROID_DISPLAY, remoteOwner: 'forged', request },
+  }, request.action === 'attach' ? 'relay' : 'direct', owner);
+  const attach = { action: 'attach', id: 'app', audio: false } as const;
+  const input: DisplayRequest = { action: 'input', id: 'app', binding: 'token', sequence: 1,
+    events: [{ kind: 'touch', action: 0, x: 100, y: 200, width: 720, height: 1280 }] };
+  expect((await send(attach)).data).toEqual({ binding: 'token' });
+  expect((await send(input)).error).toBeUndefined();
+  expect((await send(input, 'second-viewer')).error).toBe('client.androidDisplay.replaced');
+  expect(backend.mock.calls).toEqual([
+    ['android_display', { request: attach, remoteOwner: 'office-viewer' }],
+    ['android_display', { request: input, remoteOwner: 'office-viewer' }],
+    ['android_display', { request: input, remoteOwner: 'second-viewer' }],
+  ]);
 });
 
 it('evicts APK chunk acknowledgments but never replays ADB setup or package changes', async () => {
@@ -65,7 +92,7 @@ it('evicts APK chunk acknowledgments but never replays ADB setup or package chan
     await send(request.action, request);
   }
   expect(backend.mock.calls).toEqual([write, write, finish, uninstall, setup].map(request =>
-    ['android_display', { request }]));
+    ['android_display', { request, remoteOwner: 'default' }]));
 });
 
 it('waits for Android confirmation without extending ordinary reads or resending package changes', async () => {

@@ -18,10 +18,10 @@ export interface ToolProps {
   onBack: () => void;
 }
 
-export function selectedHost({ computers, host }: ToolProps) {
-  const { identity, current, devices } = computers;
-  const scope = JSON.stringify([identity?.baseUrl, identity?.userId, current?.deviceId]);
-  const selected = devices.find(device => device.deviceId === current?.deviceId);
+export function selectedHost({ computers, host }: ToolProps, deviceId: string | undefined) {
+  const { identity, devices } = computers;
+  const scope = JSON.stringify([identity?.baseUrl, identity?.userId, deviceId]);
+  const selected = devices.find(device => device.deviceId === deviceId);
   const connection = host?.scope === scope ? host : undefined;
   return { scope, selected, connection };
 }

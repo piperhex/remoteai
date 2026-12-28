@@ -51,12 +51,12 @@ impl Point {
         Ok(())
     }
 
-    fn touch(self, action: u8, bytes: &mut Vec<u8>) -> Result<()> {
+    fn touch(self, finger: u64, action: u8, bytes: &mut Vec<u8>) -> Result<()> {
         if action > 2 {
             return Err(Error::Invalid);
         }
         bytes.extend_from_slice(&[2, action]);
-        bytes.extend_from_slice(&0_u64.to_be_bytes()); // Single finger, not a global mouse.
+        bytes.extend_from_slice(&finger.to_be_bytes());
         self.write(bytes)?;
         let pressure = if action == 1 { 0 } else { u16::MAX };
         bytes.extend_from_slice(&pressure.to_be_bytes());
@@ -78,13 +78,47 @@ fn key(bytes: &mut Vec<u8>, code: u32, down: bool, meta: u32) -> Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+struct Contacts {
+    first: Point,
+    second: Option<Point>,
+}
+
+impl Contacts {
+    fn write(self, action: u8, bytes: &mut Vec<u8>) -> Result<()> {
+        // scrcpy translates the second down/up into Android POINTER_DOWN/POINTER_UP.
+        // Lift the secondary contact first so the primary keeps its pointer index.
+        let Some(second) = self.second else {
+            return self.first.touch(0, action, bytes);
+        };
+        if action == 1 {
+            second.touch(1, action, bytes)?;
+            self.first.touch(0, action, bytes)
+        } else {
+            self.first.touch(0, action, bytes)?;
+            second.touch(1, action, bytes)
+        }
+    }
+}
+
 #[derive(Default, Clone)]
 struct Held {
     keys: BTreeSet<u32>,
-    touch: Option<Point>,
+    touch: Option<Contacts>,
 }
 
 impl Held {
+    fn contacts(&mut self, action: u8, points: Contacts, bytes: &mut Vec<u8>) -> Result<()> {
+        match (action, self.touch) {
+            (0, None) => {}
+            (1 | 2, Some(last)) if last.second.is_some() == points.second.is_some() => {}
+            _ => return Err(Error::Invalid),
+        }
+        points.write(action, bytes)?;
+        self.touch = (action != 1).then_some(points);
+        Ok(())
+    }
+
     fn encode(&mut self, event: &Input, bytes: &mut Vec<u8>) -> Result<()> {
         match *event {
             // An editor transaction can never share a batch with scrcpy events.
@@ -111,15 +145,30 @@ impl Held {
                 y,
                 width,
                 height,
+            }
+            | Input::Pinch {
+                action,
+                x,
+                y,
+                width,
+                height,
+                ..
             } => {
-                let point = Point {
+                let first = Point {
                     x,
                     y,
                     width,
                     height,
                 };
-                point.touch(action, bytes)?;
-                self.touch = (action != 1).then_some(point);
+                let second = match *event {
+                    Input::Pinch { x2, y2, .. } => Some(Point {
+                        x: x2,
+                        y: y2,
+                        ..first
+                    }),
+                    _ => None,
+                };
+                self.contacts(action, Contacts { first, second }, bytes)?;
             }
             Input::Scroll {
                 x,
@@ -159,8 +208,8 @@ impl Controls {
         for code in &self.held.keys {
             key(&mut bytes, *code, false, 0)?;
         }
-        if let Some(point) = self.held.touch {
-            point.touch(1, &mut bytes)?;
+        if let Some(points) = self.held.touch {
+            points.write(1, &mut bytes)?;
         }
         send(writer, &bytes)?;
         *self = Self {

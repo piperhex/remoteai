@@ -49,8 +49,9 @@ vi.mock('../CodexGuiPage', () => ({ CodexGuiPage: function LocalConversation({ a
 
 let root: Root;
 let host: HTMLDivElement;
-const render = (agent?: GuiComputer, tools = false) => act(async () => root.render(<GuiWorkspace
+const render = (agent?: GuiComputer, tools?: GuiComputer) => act(async () => root.render(<GuiWorkspace
   active={fixture.active} accounts={[]} providers={[]} onToolHost={tools ? vi.fn() : undefined}
+  toolDeviceId={tools?.deviceId}
   computers={{ ...computers(), workspaceHost: agent ?? fixture.current }}
   notificationTarget={fixture.notificationTarget}
   privacyMode={false} loading={false} plugins={{ authenticated: true, baseUrl: 'https://fixture.test',
@@ -79,18 +80,28 @@ it('returns to the local host for a notification without preventing later remote
   expect(host.querySelector('[data-local-active="false"]')).not.toBeNull();
 });
 
-it('keeps the project computer for desktop tools and opens its connection only when needed', async () => {
+it('opens the project computer connection only when needed for ports', async () => {
   fixture.current = home;
   await render(office);
   expect(fixture.remoteMounts.mock.calls.flat()).toEqual(['one']);
   fixture.active = false;
-  await render(office, true);
+  await render(office, fixture.current);
   expect(host.querySelector('[data-tools="true"]')?.getAttribute('data-remote-device')).toBe('two');
   expect(host.querySelector('[data-selected="true"]')?.getAttribute('data-remote-device')).toBe('one');
   fixture.active = true;
   await render(office);
   expect(host.querySelector('[data-tools="true"]')).toBeNull();
   expect(fixture.remoteMounts.mock.calls.flat()).toEqual(['one', 'two']);
+});
+
+it('connects Android display to an independent computer while Agent Hub stays local', async () => {
+  fixture.active = false;
+  await render(undefined, home);
+  expect(host.querySelector('[data-tools="true"]')?.getAttribute('data-remote-device')).toBe('two');
+  expect(host.querySelector('[data-selected="true"]')).toBeNull();
+  expect(fixture.choose).not.toHaveBeenCalled();
+  await render();
+  expect(host.querySelector('[data-tools="true"]')).toBeNull();
 });
 
 it('opens a pet task on its originating remote computer and never routes across cloud accounts', async () => {
