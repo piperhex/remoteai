@@ -1,3 +1,4 @@
+/// <reference types="vitest/jsdom" />
 // @vitest-environment jsdom
 import { act, useContext } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -36,6 +37,8 @@ function Fixture({ selected = "thread", enabled = true }: { selected?: string; e
 
 beforeEach(async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  // Vitest adapts Node's abort signals only on the top window. Preview iframes require DOM signals.
+  vi.stubGlobal("AbortController", jsdom.window.AbortController);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 1200, 800));
   vi.spyOn(filePreviewApi, "open").mockImplementation(async target => ({ ...file(target.path), ...target }));
