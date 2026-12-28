@@ -33,6 +33,18 @@ port mappings with the actual browser API restrictions. It does not enable insec
 origins as secure or install a crypto polyfill. Screenshots and capability results are
 written to `.codex-tmp/lan-http/`.
 
+## Local files in the address bar
+
+From `apps/desktop` on Windows, run
+`node scripts/test-browser-file-address-native.mjs <path-to-codex_switch_lib_tests.exe>`.
+The script starts Vite on loopback port 1489 and opens the file preview test window. It pastes
+sample PDF and Markdown paths in the main browser and sidebar in both local and remote modes,
+then verifies reload, back, forward, missing files and invalid paths. Screenshots go to
+`.codex-tmp/browser-file-address/` at the repository root.
+
+From `apps/web`, run `npm run test:browser -- --config scripts/playwright.browser-address.config.ts`
+to check desktop and phone layouts, including matching and mismatched file selections.
+
 ## Desktop file associations and default browser
 
 Run `npm run test:desktop-open -w @codex-switch/desktop` with the Web checkout available.

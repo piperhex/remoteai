@@ -11,6 +11,17 @@ built-in browser when it is explicitly requested, missing, disconnected, paused,
 unavailable. Paused Chrome profiles remain paused. Switching browsers does not transfer Chrome login
 state or authorize replaying uncertain submissions. An explicit website permission denial still applies.
 
+## Opening a local file
+
+Paste a full file path into the main browser or sidebar address bar and press Enter. Both desktop
+modes open the file on the computer you are using. Paths copied with quotes, such as
+`"C:\My Files\发票 #1.pdf"`, and absolute paths such as `/Users/alex/Downloads/report.pdf` work
+alongside `file:///` URLs. In a plain path, `#` and `%` are part of the filename.
+
+On Web and mobile, select the matching file in the system picker to grant access. Canceling leaves
+the file unopened. The address bar rejects Windows network shares and keeps local paths out of
+web searches. Website navigation and browser automation still accept only their existing URL types.
+
 ## Model tools
 
 The authenticated `codex_gui` MCP server advertises:
