@@ -122,7 +122,7 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
       portManagerV1: deviceId !== 'laptop' };
   }
   const input = (request.body ?? {}) as Record<string, unknown>;
-  const document = documentResponse(input);
+  const document = documentResponse(input, link);
   if (document) return document;
   if (input.operation === LIST_PORTS || input.operation === END_PORT_PROCESS) {
     operations.push({ ...input, method: request.method, deviceId });

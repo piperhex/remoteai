@@ -1,8 +1,9 @@
 import { expect, test, type Page } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { testText } from '../../../scripts/i18n-fixture.mjs';
+import type { DiscoveryReference } from '../../../shared/conversation/discoveryDocument';
 import { digest, operation, readOriginal } from './library-document-operations';
-import { answer, checkFrame, checkMenu, checkOfficePlacement, checkSlideImage, pointer }
+import { answer, checkFrame, checkMenu, checkOfficePlacement, checkSlideImage, completeTurn, pointer, revealReply }
   from './library-agent-interactions';
 import { navigation, withChat } from './library-reference-host';
 import type { Mode } from './replica-support';
@@ -35,8 +36,8 @@ async function enter(page: Page, mode: Mode, name: string) {
   await expect(launcher(page)).toBeVisible({ timeout: 25_000 });
 }
 
-async function send(page: Page, host: Page, text: string) {
-  await host.evaluate(() => { window.discoveryAgent = {}; });
+async function send(page: Page, host: Page, text: string, holdSend = false) {
+  await host.evaluate(holdSend => { window.discoveryAgent = { holdSend }; }, holdSend);
   await input(page).fill(text);
   const button = panel(page).locator('.chat-composer-submit');
   await expect(button).toBeEnabled({ timeout: 20_000 });
@@ -44,6 +45,32 @@ async function send(page: Page, host: Page, text: string) {
   await host.waitForFunction(() => !!window.discoveryAgent?.attachments?.length, undefined, { timeout: 22_000 });
   await expect(input(page)).toHaveValue('');
   return host.evaluate(() => window.discoveryAgent!.attachments!);
+}
+
+async function followUp(page: Page, host: Page, mode: Mode, original: DiscoveryReference) {
+  const kind = original.module;
+  const thread = await completeTurn(host);
+  expect(thread).toBeTruthy();
+  const question = kind === 'notes' ? '再检查一下出发时间' : '再核对一下刚才的修改';
+  const answer = kind === 'notes' ? '出发时间是明早十点。' : '已核对，修改已保存。';
+  const next = await send(page, host, question, true);
+  expect(next).toMatchObject([{ discovery: { module: kind, id: original.id, binding: expect.any(String) } }]);
+  expect(next[0].discovery?.binding).not.toBe(original.binding);
+  const queue = panel(page).locator('.chat-queue');
+  await expect(queue).toContainText(question);
+  await expect(queue.getByRole('status')).toHaveText(testText('client.chat.sending'));
+  await expect(queue.getByRole('button', { name: testText('client.chat.sendNow') })).toBeDisabled();
+  await capture(page, mode + '-' + kind + '-sending');
+  await host.evaluate(() => window.discoveryAgent!.releaseSend!());
+  await expect(queue).toHaveCount(0);
+  expect(await completeTurn(host, { question, answer })).toBe(thread);
+  await revealReply(panel(page), answer);
+  await expect(panel(page).getByText(question, { exact: true })).toHaveCount(1);
+  await expect(queue).toHaveCount(0);
+  await input(page).fill('继续');
+  await expect(panel(page).locator('.chat-composer-submit')).toBeEnabled();
+  await capture(page, mode + '-' + kind + '-follow-up');
+  return next;
 }
 
 async function noteScenario(page: Page, host: Page, mode: Mode) {
@@ -109,17 +136,7 @@ async function editNote(page: Page, host: Page, mode: Mode) {
   await panel(page).getByRole('button', { name: '关闭', exact: true }).click();
   await capture(page, mode + '-notes-saved');
   await launcher(page).click();
-  const thread = await host.evaluate(() => window.discoveryAgent!.threadId);
-  await host.evaluate(async threadId => {
-    const event = { method: 'turn/completed', params: { threadId,
-      turn: { id: 'example', status: 'completed', items: [] } } };
-    if (window.remoteGuiFixture) window.remoteGuiFixture.emitGuiEvent(event);
-    else await window.chatTest.emitEvent(event);
-  }, thread);
-  const next = await send(page, host, '再检查一下出发时间');
-  expect(await host.evaluate(() => window.discoveryAgent!.threadId)).toBe(thread);
-  expect(next[0].discovery?.id).toBe(files[0].discovery?.id);
-  expect(next[0].discovery?.binding).not.toBe(files[0].discovery?.binding);
+  const next = await followUp(page, host, mode, files[0].discovery!);
   expect(Buffer.from(next[0].data!, 'base64').toString()).toContain('明早十点');
   await panel(page).getByRole('button', { name: '关闭', exact: true }).click();
 }
@@ -181,9 +198,20 @@ function updateDocument(original: Buffer, kind: Module) {
   return Buffer.from(JSON.stringify(data));
 }
 
+function expectEditedAttachment(kind: Module, data: string) {
+  const bytes = Buffer.from(data, 'base64');
+  if (kind === 'boards') expect(JSON.parse(bytes.toString()).appState.viewBackgroundColor).toBe('#e6f8f1');
+  else if (kind === 'mind-map') expect(JSON.parse(bytes.toString()).sheets[0].root.topic).toBe('发布准备');
+  else {
+    const text = kind === 'workbooks' ? '设备清单' : 'Progress';
+    expect(Object.entries(unzipSync(bytes)).some(([key, xml]) => key.endsWith('.xml') && strFromU8(xml).includes(text)))
+      .toBe(true);
+  }
+}
+
 async function checkEditorReturn(page: Page, host: Page, mode: Mode, name: string) {
   await launcher(page).click();
-  await answer(host);
+  await answer(host, 'links');
   await input(page).fill('接着整理这份文档');
   await panel(page).getByText('出发清单', { exact: true }).first().click();
   const browser = page.locator('.browser-main-page:visible');
@@ -260,6 +288,8 @@ async function checkDocument(page: Page, host: Page, mode: Mode, kind: Module) {
   if (kind === 'presentations') await checkSlideImage(page.locator('.presentation-page:visible'));
   await capture(page, mode + '-' + kind + '-saved');
   await checkEditorReturn(page, host, mode, name);
+  const next = await followUp(page, host, mode, files[0].discovery!);
+  expectEditedAttachment(kind, next[0].data!);
   return 'sent' as const;
 }
 

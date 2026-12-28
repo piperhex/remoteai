@@ -77,11 +77,13 @@ export class RemoteQueue {
   };
 
   subscribe(listener: (snapshot: QueueSnapshot) => void) {
-    this.read();
+    // The host and embedded chats share the cached snapshot, but each observes updates independently.
+    let lastRevision = this.read().revision;
     return this.controller().subscribe(() => {
-      const previous = this.snapshot;
       const snapshot = this.read();
-      if (previous !== snapshot) listener(snapshot);
+      if (snapshot.revision === lastRevision) return;
+      lastRevision = snapshot.revision;
+      listener(snapshot);
     });
   }
 

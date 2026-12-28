@@ -87,13 +87,38 @@ export async function checkFrame(page: Page, dialog: Locator, touch: boolean) {
   expect((await dialog.boundingBox())!.width).toBeCloseTo(original.width - 24, 0);
 }
 
-export async function answer(host: Page) {
+export async function completeTurn(host: Page, reply?: { question: string; answer: string }) {
+  return host.evaluate(async reply => {
+    const { threadId, attachments } = window.discoveryAgent!;
+    const items = reply ? [
+      { id: 'question', type: 'userMessage', content: [{ type: 'text', text: reply.question },
+        ...(attachments ?? []).map(file => ({ type: 'mention', name: file.name, path: file.path }))] },
+      { id: 'response', type: 'agentMessage', text: reply.answer },
+    ] : [];
+    const event = { method: 'turn/completed', params: { threadId,
+      turn: { id: reply ? 'follow-up' : 'example', status: 'completed', items } } };
+    if (window.remoteGuiFixture) window.remoteGuiFixture.emitGuiEvent(event);
+    else await window.chatTest.emitEvent(event);
+    return threadId;
+  }, reply);
+}
+
+export async function revealReply(dialog: Locator, answer: string) {
+  const reply = dialog.getByText(answer, { exact: true });
+  await expect(reply).toBeVisible();
+  // Returning from a preview can preserve an earlier reading position on small screens.
+  const jump = dialog.locator('.chat-scroll-bottom');
+  if (await jump.isVisible()) await jump.click();
+  await expect(reply).toBeInViewport();
+}
+
+export async function answer(host: Page, preview: 'links' | 'all' = 'all') {
   const thumbnail = 'data:image/png;base64,' + readFileSync('src-tauri/icons/32x32.png').toString('base64');
   await host.evaluate(async thumbnail => {
     const { threadId } = window.discoveryAgent!;
     const message = { id: 'reply', type: 'agentMessage', text:
       '已整理好行程，查看 [出发清单](/tmp/report.md) 或 [路线说明](https://guide.example.test/route)。'
-      + '\n\n![标记图](' + thumbnail + ')' };
+      + (thumbnail ? '\n\n![标记图](' + thumbnail + ')' : '') };
     const event = { method: 'turn/started', params: { threadId,
       turn: { id: 'example', status: 'inProgress', items: [message] } } };
     const item = { method: 'item/completed', params: { threadId, turnId: 'example', item: message } };
@@ -104,7 +129,7 @@ export async function answer(host: Page) {
       await window.chatTest.emitEvent(event);
       await window.chatTest.emitEvent(item);
     }
-  }, thumbnail);
+  }, preview === 'all' ? thumbnail : undefined);
 }
 
 export async function checkMenu(page: Page, link: Locator, expected: string[]) {
