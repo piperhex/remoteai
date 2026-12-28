@@ -185,7 +185,7 @@ pub(super) async fn open_at(
         .map_err(|_| Error::Unavailable)?
         .insert(tab.id.clone(), tab.clone());
     let (handle, id) = (app.clone(), tab.id.clone());
-    let created = tauri::async_runtime::spawn_blocking(move || create(&handle, &id, url))
+    let created = tauri::async_runtime::spawn_blocking(move || create(&handle, &id, url, false))
         .await
         .map_err(|_| Error::Unavailable)
         .and_then(|result| result);
@@ -210,7 +210,7 @@ fn existing(state: &State, thread: &str, request: &str) -> Result<Option<Tab>> {
     Ok(tab)
 }
 
-fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
+fn create(app: &AppHandle, id: &str, url: url::Url, suspended: bool) -> Result<()> {
     let owner = app.get_webview("main").ok_or(Error::Unavailable)?;
     let label = format!("{LABEL_PREFIX}{id}");
     let mapping = super::super::mappings::lookup(&owner, &url).map_err(|_| Error::Unavailable)?;
@@ -253,6 +253,7 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
         .map_err(|_| Error::Unavailable)?;
         super::super::mappings::remember(&owner, &label, mapping.as_ref(), false)
             .map_err(|_| Error::Unavailable)?;
+        super::media::set_suspended(&view, suspended);
         #[cfg(windows)]
         if let Some(popup) = popup {
             return popup.attach(&view).map_err(|_| Error::Unavailable);
@@ -261,7 +262,7 @@ fn create(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
     };
     let result = configure();
     if result.is_err() {
-        if let Err(error) = super::close_view(&view) {
+        if let Err(error) = super::media::close(&view) {
             eprintln!("Browser creation cleanup failed: {error}");
         }
     }
@@ -278,8 +279,9 @@ pub(super) fn navigate(app: &AppHandle, id: &str, url: url::Url) -> Result<()> {
         return view.navigate(url).map_err(|_| Error::Unavailable);
     }
     let bounds = view.bounds().map_err(|_| Error::Unavailable)?;
-    super::close_view(&view).map_err(|_| Error::Unavailable)?;
-    create(app, id, url)?;
+    let suspended = super::media::browser_suspended(&view);
+    super::media::close(&view).map_err(|_| Error::Unavailable)?;
+    create(app, id, url, suspended)?;
     // A parked Windows host has no input area. create() already restored its capture viewport.
     #[cfg(windows)]
     if bounds.size.to_physical::<u32>(1.0).width == 0 {

@@ -229,6 +229,7 @@ pub fn run() {
         .manage(codex_gui::GuiState::default())
         .manage(cli_gui::CliGuiState::default())
         .manage(provider_browser::automation::State::default())
+        .manage(provider_browser::media::TrayState::default())
         .manage(provider_browser::mappings::State::default())
         .manage(browser_home::State::default())
         .manage(codex_gui::dropped_files::DroppedFilesState::default())
@@ -373,10 +374,16 @@ pub fn run() {
                     main_window::remember_and_save(window);
                     if main_window::close_to_tray(window) {
                         api.prevent_close();
-                        let _ = window.hide();
+                        match window.hide() {
+                            Ok(()) => provider_browser::media::sync_tray(window, true),
+                            Err(error) => eprintln!("Failed to hide main window: {error}"),
+                        }
                     } else {
                         window.app_handle().exit(0);
                     }
+                }
+                if matches!(event, tauri::WindowEvent::Focused(true)) {
+                    provider_browser::media::sync_tray(window, false);
                 }
             }
             if window.label() == local_proxy::TOKEN_USAGE_WINDOW_LABEL

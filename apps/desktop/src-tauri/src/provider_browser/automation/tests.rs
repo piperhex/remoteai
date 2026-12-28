@@ -58,6 +58,54 @@ async fn manual_tab_visible(webview: tauri::Webview, id: uuid::Uuid) -> Result<b
 }
 
 #[cfg(windows)]
+#[tauri::command]
+async fn fixture_tab_muted(
+    webview: tauri::Webview,
+    kind: super::super::TabKind,
+    id: uuid::Uuid,
+) -> Result<bool, String> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_8;
+    use windows::core::Interface;
+    let view = kind.child(&webview, id).map_err(|e| e.to_string())?;
+    let (send, receive) = tokio::sync::oneshot::channel();
+    view.with_webview(move |native| {
+        let mut muted = windows::core::BOOL::default();
+        // SAFETY: Read the live controller on its owning apartment.
+        let result = unsafe {
+            native
+                .controller()
+                .CoreWebView2()
+                .and_then(|core| core.cast::<ICoreWebView2_8>())
+                .and_then(|core| core.IsMuted(&mut muted))
+        };
+        // The test may already have closed its page.
+        let _ = send.send(result.map(|()| muted.as_bool()));
+    })
+    .map_err(|e| e.to_string())?;
+    receive
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
+#[tauri::command]
+async fn fixture_tray(window: tauri::Window, hidden: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if hidden {
+            window.hide()?;
+        } else {
+            window.show()?;
+        }
+        super::media::sync_tray(&window, hidden);
+        Ok::<_, tauri::Error>(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+    .map_err(|e| e.to_string())
+}
+
+#[cfg(windows)]
 #[test]
 #[ignore = "interactive WebView test; requires Vite on 1552 and the preview fixture server on 1553"]
 fn opens_conversation_browser() {
@@ -109,6 +157,7 @@ fn opens_conversation_browser() {
     context.config_mut().build.dev_url = Some(origin.parse().unwrap());
     builder
         .manage(super::State::default())
+        .manage(super::media::TrayState::default())
         .manage(super::super::mappings::State::default())
         .manage(crate::codex_gui::web::WebEventState::default())
         .plugin(tauri_plugin_opener::init())
@@ -123,6 +172,8 @@ fn opens_conversation_browser() {
             crate::default_browser::is_default_browser,
             crate::codex_gui::browser_capture_smoke::browser_capture_tool,
             manual_tab_visible,
+            fixture_tab_muted,
+            fixture_tray,
             super::codex_gui_browser,
             super::codex_gui_browser_place,
             super::manual::provider_browser_interact,

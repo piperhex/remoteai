@@ -1,5 +1,5 @@
 use super::*;
-use crate::provider_browser::{create, mappings, Bounds, BrowserRequest};
+use crate::provider_browser::{create, mappings, media, Bounds, BrowserRequest};
 use std::{
     collections::{BTreeMap, HashMap},
     sync::Mutex,
@@ -110,6 +110,7 @@ fn reopen(view: &Webview, binding: Binding) -> Result<()> {
         header_origin: binding.origin,
         headers: binding.headers,
         visible,
+        suspend_media: media::browser_suspended(view),
         navigate: true,
         bounds: Bounds {
             x: pos.x,
@@ -119,7 +120,7 @@ fn reopen(view: &Webview, binding: Binding) -> Result<()> {
         },
     };
     let mapping = mappings::lookup(&owner, &url)?;
-    view.close().map_err(|_| BrowserError::Unavailable)?;
+    media::close(view).map_err(|_| BrowserError::Unavailable)?;
     let (next, _) = create(&owner, &request, &label, mapping.as_ref())?;
     if !visible {
         next.hide().map_err(|_| BrowserError::Unavailable)?;

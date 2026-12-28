@@ -2,6 +2,13 @@ import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { setupMarket } from './provider-market-support';
 import { longPress } from './project-browser-touch';
+import { verifyBrowserMedia } from '../../../shared/testing/browserMedia.mts';
+
+for (const mode of ['local', 'remote']) {
+  test(`${mode} browser media pauses on dismissal and releases on close`, async ({ page }, info) => {
+    await verifyBrowserMedia(page, info, `/e2e/website-tabs-harness.html?mode=${mode}`);
+  });
+}
 
 for (const mode of ['local', 'remote', 'web']) {
   for (const dark of [false, true]) {

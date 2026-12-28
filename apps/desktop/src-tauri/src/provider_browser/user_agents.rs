@@ -89,7 +89,9 @@ fn apply_to_tabs(app: &AppHandle, cache: &catalog::Cache) -> Result<()> {
             && tabs::refresh(&view, cache).is_err()
         {
             // A renderer unable to adopt a new session must stop using its old network and storage.
-            let _ = view.close();
+            if let Err(error) = super::media::close(&view) {
+                eprintln!("Browser profile cleanup failed: {error}");
+            }
             result = Err(BrowserError::Unavailable);
         }
     }

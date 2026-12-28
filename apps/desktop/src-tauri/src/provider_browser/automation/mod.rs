@@ -15,6 +15,7 @@ mod tests;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod webkit_snapshot;
 
+use super::media;
 use parking::park;
 pub(crate) use protocol::{Action, Request};
 pub(crate) use registry::State;
@@ -41,11 +42,12 @@ pub(crate) enum Error {
     CaptureUnsupported,
 }
 pub(super) type Result<T> = std::result::Result<T, Error>;
-const LABEL_PREFIX: &str = "conversation-browser-";
+pub(super) const LABEL_PREFIX: &str = "conversation-browser-";
 
 pub(super) fn hide_all(app: &AppHandle) {
     for (label, view) in app.webviews() {
         if label.starts_with(LABEL_PREFIX) {
+            media::set_suspended(&view, true);
             if let Err(error) = park(&view) {
                 eprintln!("Browser preview hide failed: {error}");
             }
@@ -193,7 +195,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
 /// The caller holds the tab's operation lock through native closure and registry cleanup.
 async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
     if let Some(browser) = app.get_webview(&format!("{LABEL_PREFIX}{}", tab.id)) {
-        tauri::async_runtime::spawn_blocking(move || close_view(&browser))
+        tauri::async_runtime::spawn_blocking(move || media::close(&browser))
             .await
             .map_err(|_| Error::Unavailable)?
             .map_err(|_| Error::Unavailable)?;
@@ -205,15 +207,6 @@ async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
         json!({"method":"browser/closed", "params":{"threadId":tab.thread_id,"tabId":tab.id}}),
     );
     Ok(())
-}
-
-fn close_view(view: &Webview) -> tauri::Result<()> {
-    // A displayed tab may still cover the shell while WebView2 tears down its controller.
-    #[cfg(windows)]
-    if let Err(error) = view.hide() {
-        eprintln!("Browser hide before close failed: {error}");
-    }
-    view.close()
 }
 
 fn forget(app: &AppHandle, id: &str) -> Result<()> {
@@ -241,6 +234,8 @@ pub(crate) struct Placement {
     tab_id: String,
     bounds: super::Bounds,
     visible: bool,
+    #[serde(default)]
+    suspend_media: bool,
 }
 
 #[tauri::command]
@@ -263,6 +258,9 @@ fn place(owner: &Webview, request: Placement) -> Result<()> {
         .get(&request.thread_id, &request.tab_id)?;
     let browser = view(app, &request.tab_id)?;
     if !request.visible {
+        if request.suspend_media {
+            media::set_suspended(&browser, true);
+        }
         return park(&browser);
     }
     if !super::valid_bounds(request.bounds) {
@@ -270,6 +268,7 @@ fn place(owner: &Webview, request: Placement) -> Result<()> {
     }
     super::platform::set_content_bounds(&browser, request.bounds)
         .map_err(|_| Error::Unavailable)?;
+    media::set_suspended(&browser, false);
     browser.show().map_err(|_| Error::Unavailable)
 }
 
