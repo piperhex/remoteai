@@ -1,6 +1,6 @@
 import { PptxViewer, RECOMMENDED_ZIP_LIMITS } from '@aiden0z/pptx-renderer/browser';
 import { receiveOfficeFile } from '../../../shared/file-preview/office/frame';
-import { listenForSlideSwipes } from './slideSwipe';
+import { listenForSlideNavigation } from './slideNavigation';
 
 receiveOfficeFile(async (bytes, paper, turn) => {
   const viewer = await PptxViewer.open(bytes, paper, {
@@ -10,7 +10,7 @@ receiveOfficeFile(async (bytes, paper, turn) => {
   if (!viewer.slideCount) throw new Error('Empty presentation');
   paper.style.width = `${viewer.slideWidth}px`;
   paper.style.height = `${viewer.slideHeight}px`;
-  const stopSwipes = viewer.slideCount > 1 ? listenForSlideSwipes('preview', turn) : undefined;
-  window.addEventListener('pagehide', () => { stopSwipes?.(); viewer.destroy(); }, { once: true });
+  const stopNavigation = viewer.slideCount > 1 ? listenForSlideNavigation('preview', turn) : undefined;
+  window.addEventListener('pagehide', () => { stopNavigation?.(); viewer.destroy(); }, { once: true });
   return { width: viewer.slideWidth, count: viewer.slideCount, show: page => viewer.renderSlide(page - 1) };
 });

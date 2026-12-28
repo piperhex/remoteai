@@ -5,7 +5,7 @@ import { node, row } from './library-gestures';
 import { launchOptions, modes, sample, start, startupTimeout, type Mode, type View }
   from './library-presentations-support';
 import { enterDiscovery, pressAndHold } from './mind-map-support';
-import { swipeSlide } from './project-presentation-support';
+import { swipeSlide, wheelSlide } from './project-presentation-support';
 
 test.use({ launchOptions });
 
@@ -34,13 +34,14 @@ async function checkNarrowWindow(view: View, mode: Mode) {
 async function navigate(view: View, mode: Mode) {
   const { host, frame, capture } = view;
   const count = host.locator('.presentation-navigation span');
-  const review = frame.locator('.pptxv-para:visible').filter({ hasText: 'Review' }).first();
+  const canvas = frame.locator('.pptxv-viewport');
+  const review = canvas.locator('.pptxv-para:visible').filter({ hasText: '交付清单 / Review' }).first();
   // The fixture contains a blocked external image. Keep the warning in the initial capture only.
   const dismiss = frame.getByText('全部关闭', { exact: true }).first();
   if (await dismiss.isVisible()) await dismiss.click();
   await expect(count).toHaveText('1 / 2');
   if (view.phone) await swipeSlide(frame.locator('.pptxv-stage-wrap'), 'left', .89);
-  else await host.getByRole('button', { name: '下一页' }).click();
+  else await wheelSlide(canvas, 1);
   await expect(count).toHaveText('2 / 2');
   await expect(review).toBeVisible();
   if (mode !== 'phone') {
@@ -58,6 +59,11 @@ async function navigate(view: View, mode: Mode) {
     await expect(host).toHaveAttribute('data-fullscreen', 'true');
     await expect(count).toHaveText('2 / 2');
     await capture('fullscreen');
+    await wheelSlide(canvas, -1);
+    await expect(count).toHaveText('1 / 2');
+    await capture('fullscreen-wheel-up');
+    await wheelSlide(canvas, 1);
+    await expect(count).toHaveText('2 / 2');
     await host.locator('.pf-fullscreen-toggle').click();
     await expect(host).toHaveAttribute('data-fullscreen', 'false');
   } else await capture('second');

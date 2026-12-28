@@ -11,6 +11,11 @@ export const save = (page: Page) => page.locator('.presentation-save');
 export const title = (page: Page, hasText: string) =>
   editor(page).locator('p.pptxv-para:visible').filter({ hasText }).last();
 
+export async function wheelSlide(surface: Locator, step: 1 | -1) {
+  await surface.hover();
+  await surface.page().mouse.wheel(0, step * 100);
+}
+
 /** Use real touch input across the sandbox boundary, including slide images and the surrounding canvas. */
 export async function swipeSlide(surface: Locator, direction: 'left' | 'right', height = 0.5) {
   const page = surface.page();

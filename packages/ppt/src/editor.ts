@@ -11,7 +11,7 @@ import type {
 import styles from './editor.less';
 import { installCompactEditor } from './compact/controls';
 import { presentationRenderers } from './embeddedMedia';
-import { listenForSlideSwipes } from './slideSwipe';
+import { listenForSlideNavigation } from './slideNavigation';
 
 const limits = {
   maxInputBytes: maxPresentationBytes, maxUncompressedBytes: 128 * 1024 * 1024,
@@ -135,11 +135,11 @@ function commands(viewer: PptxViewerInstance, port: MessagePort, inputVersion: (
       case 'next': viewer.next(); break;
     }
   };
-  const stopSwipes = listenForSlideSwipes('editor', step => {
+  const stopNavigation = listenForSlideNavigation('editor', step => {
     if (step === 1) viewer.next();
     else viewer.prev();
   });
-  window.addEventListener('pagehide', () => { stopSwipes(); port.close(); viewer.destroy(); }, { once: true });
+  window.addEventListener('pagehide', () => { stopNavigation(); port.close(); viewer.destroy(); }, { once: true });
 }
 
 async function open(input: OpenPresentationFrame, port: MessagePort) {

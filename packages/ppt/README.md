@@ -68,7 +68,12 @@ When upgrading the viewer, review the `viewerControls` build hook for sheet refr
 print availability. Recheck focus and unsent comments across keyboard resizes, nested Insert dialogs,
 all five bottom buttons and the transition to the wide editor. Run the host checks below before exporting.
 
-## Touch navigation
+## Slide navigation
+
+Roll the wheel down over the preview or the editor canvas to advance, and up to go back. A continuous
+trackpad gesture turns one slide. When a slide is taller than the viewport, scroll to the edge and
+start a new gesture to turn the page. Modified wheel gestures, text editing and side panels keep their
+usual behavior.
 
 Swipe left for the next slide and right for the previous slide. The preview accepts a swipe anywhere
 in the document frame, including below the slide. It sends a single step to the same navigation handler

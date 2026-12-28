@@ -4,6 +4,7 @@ import { strFromU8, unzipSync } from 'fflate';
 import { openFrame, touchInput } from './browser.mjs';
 import { buildScript } from './build.mjs';
 import { checkEmbeddedMedia } from './embeddedMedia.mjs';
+import { checkEditorWheel, checkPreviewWheel, checkZoomedWheel } from './slideWheel.mjs';
 import { legacySlideXml } from '../src/legacySlide.mjs';
 
 const preview = await buildScript('preview');
@@ -326,6 +327,9 @@ test('keeps the editor out of the initial preview and ships redistribution notic
 });
 
 test('embedded video survives touch playback, saving, reopening and menu gestures', t => checkEmbeddedMedia(t, editor));
+test('the preview turns once per vertical wheel gesture', t => checkPreviewWheel(t, preview));
+test('the wheel scrolls a tall slide before turning at its edge', t => checkZoomedWheel(t, preview));
+test('the wheel changes slides on the canvas and leaves inline edits alone', t => checkEditorWheel(t, editor));
 
 test('renders an offline preview and changes slides on the private port', async t => {
   const { page, frame, errors } = await openFrame(t, { source: preview, preview: true });
