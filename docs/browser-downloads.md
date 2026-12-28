@@ -8,16 +8,26 @@ owns the transfer, so blob URLs are not fetched again through a separate HTTP cl
 Progress, speed, pause/resume and completion are reflected in the download manager. Completed files
 offer Open and Reveal. Files are stored under the system Downloads directory in
 `Remote AI/<download-id>/<filename>` to avoid overwriting files with the same name. Completed-file
-records survive application restarts; unfinished transfers cannot resume after the browser process exits.
+records survive application restarts. Unfinished transfers cannot resume after the browser process exits.
 
-For downloads with an original HTTP or HTTPS address, choose **Copy link** in the file actions menu.
-On mobile, tap **Copy link** beside the download status. Copying preserves query parameters and leaves
-confirmation, pause and retry state unchanged. The link may expire or require a sign-in on another device.
+## Copy a download link
+
+On desktop, open the file's **⋮** menu and choose **Copy link**. On mobile, tap **Copy link** beside
+the download status. In a hosted session the link goes to the clipboard on the device viewing the page.
+Copying leaves confirmation, pause and retry state unchanged. If the clipboard is unavailable, the
+download stays in place and you can try again.
+
+The action appears for downloads with an original HTTP or HTTPS address, including website PDFs saved
+from the viewer. It preserves query parameters and their encoding, and drops the page fragment.
+A signed link can grant access to the file, expire or require a sign-in on another device.
 Generated files, local paths and older records without a source URL have no link to copy.
 
 Windows keeps browser download links protected for the current user and publishes only availability
-in progress events. Native uses device secure storage for completed links. Removing the record removes
-the saved link. PDF previews publish the download link only when the user saves the file.
+in progress events. Native uses device secure storage for completed links. If that storage is unavailable,
+the link remains available for the current session. Removing a download record also removes its saved link.
+Windows and Native omit links from private browsing sessions.
+
+## Web browser limits
 
 The regular Web client's external iframe downloads remain controlled by the user's host browser.
 Web application JavaScript cannot approve the host browser's insecure downloads or observe their
@@ -30,16 +40,18 @@ Run the desktop download unit tests with the repository Vitest configuration, Ru
 tests and formatting, the desktop production build, i18n and boundary checks, and Web download tests.
 The real WebView2 fixture covers local/remote modes, light/default and dark/enlarged typography,
 insecure blob confirmation, saved bytes, HTTP progress and pause/resume, clipboard contents, link removal,
-ordinary downloads and discard. The clipboard check writes a local test URL.
+ordinary downloads and discard. The fixture writes a local test URL to the clipboard and saves sample
+files under the system Downloads directory, even when the test removes their entries from the list.
 
 Start Vite using `apps/desktop/scripts/vite.website-tabs.config.ts` on port 1552, then compile the fixture:
 
 ```powershell
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --test codex_switch_lib_tests --no-run
 node apps/desktop/scripts/test-browser-downloads.mjs <compiled-test-executable>
+node --experimental-strip-types apps/desktop/scripts/test-browser-downloads.mjs <compiled-test-executable> --pdf
 ```
 
 The runner uses its own app identity, a LAN HTTP server on port 18329 and CDP ports 9371/9372.
 It closes its native process and server after each run. Its CDP connections preserve the native download
-delegate with `noDefaults: true`; Playwright's default download override would bypass WebView2 events.
+delegate with `noDefaults: true`. Playwright's default download override would bypass WebView2 events.
 Screenshots and diagnostics are written to `.codex-tmp/browser-downloads/`.
