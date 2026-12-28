@@ -46,7 +46,7 @@ it('negotiates conversation tools without starting the interactive GUI or exposi
   const result = await new ChatOperations().execute({ kind: 'request', id: 'tool-connect', method: 'connect',
     body: { protocolVersion: chatHandshake.protocolVersion, conversationToolsOnly: true } });
   expect(result.data).toEqual({ protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true,
-    agentProjectsV1: true });
+    conversationAccessV1: true, agentProjectsV1: true });
   expect(guiApi.connect).not.toHaveBeenCalled();
 });
 

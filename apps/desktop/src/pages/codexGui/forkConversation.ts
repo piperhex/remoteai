@@ -19,7 +19,7 @@ interface ForkHost {
   patch: (patch: Partial<GuiState>) => void;
   report: (error: unknown) => void;
   selectionGeneration: () => number;
-  modelSettings: Pick<ThreadModelSettings, "ready" | "created">;
+  modelSettings: Pick<ThreadModelSettings, "ready" | "created" | "access" | "scopedAccess">;
   select: (threadId: string) => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -46,11 +46,12 @@ export async function forkGuiConversation(host: ForkHost, threadId: string, turn
     const selection = state.selected === threadId ? state.settings : await host.modelSettings.ready(threadId);
     const boundary = turn ?? await latestForkTurn(host, threadId);
     if (!canForkConversation({ ...host.getSnapshot(), forking: undefined }, threadId)) return false;
+    const access = host.modelSettings.scopedAccess(threadId);
     const { thread } = await guiApi.request<{ thread: Thread }>({ operation: "fork", threadId,
-      turnId: boundary.id, access: state.settings.access, cwd: state.projectOverrides[threadId] });
+      turnId: boundary.id, access: host.modelSettings.access(threadId), cwd: state.projectOverrides[threadId] });
     host.patch({ conversations: { ...host.getSnapshot().conversations, [thread.id]: conversation(thread) },
       threads: [thread, ...host.getSnapshot().threads.filter((entry) => entry.id !== thread.id)] });
-    host.modelSettings.created(thread.id, { model: selection.model, effort: selection.effort });
+    host.modelSettings.created(thread.id, { model: selection.model, effort: selection.effort, ...(access && { access }) });
     if (generation === host.selectionGeneration()) {
       host.patch({ archived: false, search: "" });
       await host.select(thread.id);

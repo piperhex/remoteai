@@ -9,7 +9,7 @@ const INTERRUPT_EVENT_TIMEOUT: Duration = Duration::from_secs(10);
 const INTERRUPT_EVENT_POLL: Duration = Duration::from_millis(20);
 
 impl Client {
-    pub(super) async fn context_snapshot(&self, id: &str) -> Result<Value> {
+    pub(in crate::codex_gui) async fn context_snapshot(&self, id: &str) -> Result<Value> {
         let mut params = json!({"threadId": id, "excludeTurns": true});
         crate::codex_gui::home::scope_thread_request("thread/resume", &mut params);
         self.request_raw("thread/resume", params).await

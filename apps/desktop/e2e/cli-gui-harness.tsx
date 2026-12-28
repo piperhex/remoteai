@@ -28,7 +28,8 @@ import styles from '../../../shared/conversation/styles.module.less';
 import { RemoteGuiTools } from '../../../shared/conversation/remote/RemoteGuiTools';
 import { RemoteGuiProject } from '../../../shared/conversation/remote/RemoteGuiProject';
 import { useRemoteCliInstaller } from '../../../shared/conversation/remote/useRemoteCliInstaller';
-import { getGuiController } from '../src/pages/codexGui/session';
+import { getGuiController, retainGuiSession } from '../src/pages/codexGui/session';
+import { guiComposer } from '../src/pages/codexGui/composerBridge';
 import { guiToolRequest } from '../src/remoteChat/guiTools';
 import { isDesktopApp } from '../src/api/backend';
 import { readDroppedFiles, subscribeFileDrop } from '../src/pages/codexGui/fileDrop';
@@ -59,6 +60,12 @@ await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styl
 setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
+const scopedComposer = mode !== 'local' && params.has('inheritedAccess');
+if (scopedComposer) {
+  const release = retainGuiSession();
+  window.addEventListener('pagehide', release, { once: true });
+  await getGuiController().connect();
+}
 const concurrent = params.has('concurrent');
 if (params.has('sideChat')) fixture.codexThreads.splice(0, fixture.codexThreads.length, mainSideChatThread);
 let accountSettings = poolSettings;
@@ -147,7 +154,14 @@ const controller = new ChatController(events => ({ start() {
         ?? fixture.codexThreads.find(thread => thread.id === body.threadId) ?? sidebarCodexThread, body) as T;
     if (body?.operation === 'models' || body?.operation === 'modelsRefresh') {
       modelRequests.push(body);
+      if (scopedComposer) {
+        const composer = await guiComposer.read(body.threadId ?? null);
+        return { data: composer.models, composer } as T;
+      }
       return { data: fixture.models() } as T;
+    }
+    if (scopedComposer && body?.operation === 'composerSet') {
+      return await guiComposer.update((body as { settings?: unknown }).settings, body.threadId ?? null) as T;
     }
     return { data: [], nextCursor: null } as T;
   },

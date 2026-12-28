@@ -36,7 +36,7 @@ import { asyncAnswerText, pendingAsyncQuestions, withAsyncAnswer } from "../../.
 import { compactUnavailableReason } from "./composerOptions";
 import { rememberTurnDetails } from "../../../../../shared/conversation/turnDetailsStorage";
 import { trackProcessingApproval } from "../../../../../shared/conversation/processingApprovals";
-import { initialState, savePreferences } from "./preferences";
+import { initialState, savePreferences, type ComposerState } from "./preferences";
 import { ThreadModelSettings } from "./threadModelSettings";
 import { modelSelectionError } from "../../../../../shared/conversation/modelSelection";
 import { GuiModelCatalog } from "./modelCatalog";
@@ -137,7 +137,7 @@ export class GuiController {
     const conversations = this.conversationCache.trim(this.state, this.capacityRetry.retainedThreads());
     if (conversations !== this.state.conversations) this.patch({ conversations });
   }
-  private patch = (patch: Partial<GuiState>, notify = true, streaming = false) => {
+  private patch = (patch: Partial<ComposerState>, notify = true, streaming = false) => {
     if (this.disposed) return;
     const previous = this.state;
     this.state = { ...this.state, ...patch };
@@ -164,7 +164,8 @@ export class GuiController {
   clearError = () => this.patch({ error: "" });
   readonly capacityRetry = new CapacityRetry({ getSnapshot: this.getSnapshot, patch: this.patch,
     send: (threadId, canSend) => sendCapacityRetry({ getSnapshot: this.getSnapshot, patch: this.patch,
-      selection: (id) => this.modelSettings.ready(id), catalogGuard: () => this.modelCatalog.guard(),
+      selection: async (id) => ({ ...await this.modelSettings.ready(id), access: this.modelSettings.access(id) }),
+      catalogGuard: () => this.modelCatalog.guard(),
       acceptTurn: (id, turn) => this.acceptTurn(id, turn), report: this.report, refresh: () => this.refresh(false, false),
       flushQueue: () => Object.keys(this.state.queued).forEach(id => void this.queue.flush(id)),
     }, threadId, canSend) });
@@ -311,11 +312,20 @@ export class GuiController {
 
   refresh = (more = false, force = !more) => this.lists.refresh(more, force);
   filter = (search: string, archived: boolean) => this.lists.filter(search, archived);
-  settings = (settings: Partial<Settings>) => {
+  settings = (settings: Partial<Settings>, accessThread = this.state.selected) => {
     if (settings.cwd) settings = { ...settings, cwd: projectDisplayPath(settings.cwd) };
+    const scopedAccess = settings.access && this.modelSettings.scopedAccess(accessThread);
+    if (scopedAccess && settings.access) {
+      this.modelSettings.change({ access: settings.access }, accessThread);
+      if (accessThread !== this.state.selected) return;
+    }
+    const preferredAccess = scopedAccess ? this.state.preferredAccess : settings.access ?? this.state.preferredAccess;
+    if (settings.access && accessThread !== this.state.selected) {
+      settings = { ...settings, access: this.modelSettings.scopedAccess(this.state.selected) ?? preferredAccess };
+    }
     const modelChanged = settings.model !== undefined || settings.effort !== undefined;
     // Publish combined permission/model changes only after the model choice has been resolved.
-    this.patch({ settings: { ...this.state.settings, ...settings } }, !modelChanged);
+    this.patch({ preferredAccess, settings: { ...this.state.settings, ...settings } }, !modelChanged);
     if (modelChanged) this.modelSettings.change({
       ...(settings.model !== undefined ? { model: settings.model } : {}),
       ...(settings.effort !== undefined ? { effort: settings.effort } : {}),

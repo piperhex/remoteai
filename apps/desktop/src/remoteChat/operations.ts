@@ -562,7 +562,8 @@ export class ChatOperations {
   private async connect(body: unknown) {
     validateChatHandshake(body);
     if (isConversationToolsHandshake(body)) {
-      return { protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true, agentProjectsV1: true };
+      return { protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true,
+        conversationAccessV1: true, agentProjectsV1: true };
     }
     try {
       const approvals = await guiApi.connect({ reuseExisting: true });

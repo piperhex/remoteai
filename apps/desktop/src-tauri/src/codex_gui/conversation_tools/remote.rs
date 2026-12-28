@@ -51,7 +51,7 @@ fn target(
     Ok(identity)
 }
 
-/// Pass only model inheritance metadata. The remote host owns permission checks, cwd and receipts.
+/// Pass only resolved choices. The destination owns policy checks, cwd and receipts.
 fn payload(params: &Value, tool: &Tool) -> Value {
     let arguments = params
         .get("arguments")
@@ -59,6 +59,9 @@ fn payload(params: &Value, tool: &Tool) -> Value {
         .unwrap_or_else(|| json!({}));
     let mut call = json!({"name":params["name"], "arguments":arguments});
     if let Tool::Mutate(super::protocol::Mutation::Create(args)) = tool {
+        if let Some(access) = args.inherited_access {
+            call["inheritedAccess"] = json!(access);
+        }
         if let Some(caller) = &args.caller {
             call["_meta"] = json!({"x-codex-turn-metadata":{"model":caller.model,"reasoning_effort":caller.effort}});
         }
@@ -194,6 +197,24 @@ mod tests {
             "requestId":"original","message":"work","cwd":"/remote/project"
         },"_meta":{"x-codex-turn-metadata":{"model":"caller-model","reasoning_effort":"high"}}});
         assert_eq!(payload(&params, &tool), expected);
+    }
+
+    #[test]
+    fn only_the_resolved_mode_crosses_computers() {
+        let params = json!({"name":"gui_create_conversation","arguments":{"requestId":"x","message":"hi"},
+            "inheritedAccess":"danger-full-access",
+            "_meta":{"x-codex-turn-metadata":{"thread_id":"private","sandbox_mode":"danger-full-access"}}});
+        let mut tool = protocol::parse(&params).unwrap();
+        assert!(payload(&params, &tool).get("inheritedAccess").is_none());
+        let Tool::Mutate(protocol::Mutation::Create(args)) = &mut tool else {
+            panic!()
+        };
+        args.inherited_access = Some(crate::codex_gui::protocol::AccessMode::ReadOnly);
+        assert_eq!(
+            payload(&params, &tool),
+            json!({"name":"gui_create_conversation",
+            "arguments":{"requestId":"x","message":"hi"},"inheritedAccess":"read-only"})
+        );
     }
 
     #[test]

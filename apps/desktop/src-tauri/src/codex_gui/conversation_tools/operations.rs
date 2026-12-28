@@ -7,6 +7,7 @@ use super::{
     protocol::{Create, Mutation, Send},
     Error, Result,
 };
+use crate::codex_gui::protocol::AccessMode;
 use crate::codex_gui::{
     connection::Connection, model_settings, protocol::GuiRequest,
     title_generation::MAX_PROMPT_CHARS, workspaces,
@@ -16,7 +17,12 @@ use model_settings::ModelSelection;
 /// The host service and pure state-machine tests use the same operation ordering.
 pub(super) trait Backend {
     async fn request(&self, method: &str, params: Value) -> Result<Value>;
-    async fn save_model(&self, id: &str, selection: &ModelSelection) -> Result<()>;
+    async fn save_settings(
+        &self,
+        id: &str,
+        selection: &ModelSelection,
+        access: AccessMode,
+    ) -> Result<()>;
     fn generate_title(&self, id: &str, prompt: String);
 }
 
@@ -34,8 +40,14 @@ impl Backend for GuiBackend<'_> {
         Ok(response)
     }
 
-    async fn save_model(&self, id: &str, selection: &ModelSelection) -> Result<()> {
-        model_settings::persist_created(self.app.clone(), id.to_owned(), selection.clone()).await?;
+    async fn save_settings(
+        &self,
+        id: &str,
+        selection: &ModelSelection,
+        access: AccessMode,
+    ) -> Result<()> {
+        model_settings::persist_created(self.app.clone(), id.to_owned(), selection.clone(), access)
+            .await?;
         Ok(())
     }
 
@@ -46,6 +58,7 @@ impl Backend for GuiBackend<'_> {
 
 pub(super) struct PreparedCreate {
     pub params: Value,
+    pub access: AccessMode,
     pub selection: ModelSelection,
     pub message: String,
     pub title: Option<String>,
@@ -93,10 +106,11 @@ pub(super) async fn execute(
 
 pub(super) async fn prepare_create(root: PathBuf, args: Create) -> Result<PreparedCreate> {
     let selection = super::selection::resolve(&args)?;
+    let access = args.inherited_access.unwrap_or(AccessMode::WorkspaceWrite);
     let mut request = GuiRequest::Start {
         cwd: args.cwd,
         model: Some(selection.model.clone()),
-        access: crate::codex_gui::protocol::AccessMode::WorkspaceWrite,
+        access,
     };
     let mut params = tauri::async_runtime::spawn_blocking(move || {
         workspaces::prepare_request(&mut request, &root)?;
@@ -107,6 +121,7 @@ pub(super) async fn prepare_create(root: PathBuf, args: Create) -> Result<Prepar
     params["config"] = json!({"model_reasoning_effort": selection.effort});
     Ok(PreparedCreate {
         params,
+        access,
         selection,
         message: args.message,
         title: args.title.map(|title| title.trim().to_owned()),
@@ -123,7 +138,10 @@ pub(super) async fn create(
     entry
         .update(json!({"threadId":id, "status":"unknown"}))
         .await?;
-    backend.save_model(id, &prepared.selection).await?;
+    let effective = super::inheritance::destination_access(prepared.access, &response)?;
+    backend
+        .save_settings(id, &prepared.selection, effective)
+        .await?;
     if let Some(title) = &prepared.title {
         backend
             .request("thread/name/set", json!({"threadId":id, "name":title}))

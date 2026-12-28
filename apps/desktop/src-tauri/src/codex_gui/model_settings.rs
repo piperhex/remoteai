@@ -1,4 +1,5 @@
 //! Model choices belong to a conversation; the draft has its own defaults.
+use super::protocol::AccessMode;
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
@@ -47,6 +48,9 @@ pub(crate) struct ModelSelection {
 pub(crate) struct ModelSettingsSnapshot {
     thread_id: Option<String>,
     selection: Option<ModelSelection>,
+    // Only conversations with an independent access setting override the normal GUI preference.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    access: Option<AccessMode>,
     revision: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     live_update: Option<LiveModelUpdate>,
@@ -100,6 +104,7 @@ fn read(root: &Path, thread_id: Option<String>) -> Result<ModelSettingsSnapshot>
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(ModelSettingsSnapshot {
             thread_id,
             selection: None,
+            access: None,
             revision: 0,
             live_update: None,
         }),
@@ -107,20 +112,26 @@ fn read(root: &Path, thread_id: Option<String>) -> Result<ModelSettingsSnapshot>
     }
 }
 
-fn save(
+fn save_settings(
     root: &Path,
     thread_id: Option<String>,
     selection: ModelSelection,
+    access: Option<AccessMode>,
 ) -> Result<ModelSettingsSnapshot> {
     validate_model(&selection.model)?;
     let previous = read(root, thread_id.clone())?;
-    if previous.selection.as_ref() == Some(&selection) {
+    if access.is_some() && thread_id.is_none() {
+        return Err(ModelSettingsError::Invalid);
+    }
+    let access = access.or(previous.access);
+    if previous.selection.as_ref() == Some(&selection) && previous.access == access {
         return Ok(previous);
     }
     let path = settings_path(root, thread_id.as_deref())?;
     let snapshot = ModelSettingsSnapshot {
         thread_id,
         selection: Some(selection),
+        access,
         revision: previous
             .revision
             .checked_add(1)
@@ -144,10 +155,11 @@ pub(crate) fn validate_model(model: &str) -> Result<()> {
     Ok(())
 }
 
-async fn access(
+async fn settings_snapshot(
     app: AppHandle,
     thread_id: Option<String>,
     selection: Option<ModelSelection>,
+    access: Option<AccessMode>,
 ) -> Result<ModelSettingsSnapshot> {
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<ModelSettingsState>();
@@ -162,14 +174,14 @@ async fn access(
         let Some(selection) = selection else {
             return read(&root, thread_id);
         };
-        save(&root, thread_id, selection)
+        save_settings(&root, thread_id, selection, access)
     })
     .await
     .map_err(|_| ModelSettingsError::Storage)?
 }
 
 pub(super) async fn draft_selection(app: AppHandle) -> Result<Option<ModelSelection>> {
-    Ok(access(app, None, None).await?.selection)
+    Ok(settings_snapshot(app, None, None, None).await?.selection)
 }
 
 #[tauri::command]
@@ -177,7 +189,7 @@ pub(crate) async fn codex_gui_model_settings(
     app: AppHandle,
     thread_id: Option<String>,
 ) -> std::result::Result<ModelSettingsSnapshot, String> {
-    access(app, thread_id, None)
+    settings_snapshot(app, thread_id, None, None)
         .await
         .map_err(|error| error.to_string())
 }
@@ -187,10 +199,11 @@ pub(super) async fn persist_created(
     app: AppHandle,
     thread_id: String,
     selection: ModelSelection,
+    access: AccessMode,
 ) -> super::Result<()> {
     let state = app.state::<ModelSettingsState>();
     let _write = state.writes.lock().await;
-    let snapshot = access(app.clone(), Some(thread_id), Some(selection))
+    let snapshot = settings_snapshot(app.clone(), Some(thread_id), Some(selection), Some(access))
         .await
         .map_err(|_| super::GuiError::Rpc)?;
     super::web::publish(&app, CHANGED_EVENT, &snapshot);
@@ -202,12 +215,18 @@ pub(crate) async fn codex_gui_set_model_settings(
     app: AppHandle,
     thread_id: Option<String>,
     selection: ModelSelection,
+    access: Option<AccessMode>,
 ) -> std::result::Result<ModelSettingsSnapshot, String> {
     let state = app.state::<ModelSettingsState>();
     let _write = state.writes.lock().await;
-    let mut snapshot = access(app.clone(), thread_id.clone(), Some(selection.clone()))
-        .await
-        .map_err(|error| error.to_string())?;
+    let mut snapshot = settings_snapshot(
+        app.clone(),
+        thread_id.clone(),
+        Some(selection.clone()),
+        access,
+    )
+    .await
+    .map_err(|error| error.to_string())?;
     if let Some(thread_id) = thread_id {
         if let Ok(client) = super::connected(&app.state::<super::GuiState>()).await {
             snapshot.live_update = Some(client.update_live_model(&thread_id, &selection).await);

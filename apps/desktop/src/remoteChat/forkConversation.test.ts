@@ -10,7 +10,7 @@ import { pinRemoteThread } from './threadActions';
 
 const host = vi.hoisted(() => ({ getSnapshot: vi.fn(), connect: vi.fn(), refresh: vi.fn(), pin: vi.fn(),
   receiveThreadListEvent: vi.fn(),
-  select: vi.fn(), modelSettings: { ready: vi.fn(), created: vi.fn() } }));
+  select: vi.fn(), modelSettings: { ready: vi.fn(), created: vi.fn(), access: vi.fn(), scopedAccess: vi.fn() } }));
 vi.mock('../pages/codexGui/session', () => ({ getGuiController: () => host }));
 vi.mock('../../../../shared/conversation/api', () => ({ guiApi: { request: vi.fn() } }));
 vi.mock('../pages/codexGui/sidebarBridge', () => ({ guiSidebar: { observe: vi.fn(), subscribeCatalog: vi.fn() } }));
@@ -24,6 +24,7 @@ beforeEach(() => {
   state = { ...initialState(), connection: 'ready', selected: 'unrelated',
     projectOverrides: { source: 'D:/override' } };
   host.getSnapshot.mockImplementation(() => state);
+  host.modelSettings.access.mockReturnValue(state.settings.access);
   host.modelSettings.ready.mockResolvedValue({ model: 'source-model', effort: 'high' });
   host.refresh.mockResolvedValue(undefined);
   vi.mocked(guiApi.request).mockImplementation(async request => ({ thread: request.operation === 'fork' ? fork : source }));
@@ -45,6 +46,17 @@ it('forks the latest host history once, inherits source settings, and leaves the
   expect(host.modelSettings.ready).toHaveBeenLastCalledWith('fork');
   expect(state.selected).toBe('unrelated');
   expect(host.select).not.toHaveBeenCalled();
+});
+
+it('branches a restricted thread independently of the full access chat open on the PC', async () => {
+  state.settings = { ...state.settings, access: 'danger-full-access' };
+  host.modelSettings.access.mockReturnValue('read-only');
+  host.modelSettings.scopedAccess.mockReturnValue('read-only');
+  await forkRemoteConversation(source.id);
+  expect(host.modelSettings.access).toHaveBeenCalledWith(source.id);
+  expect(guiApi.request).toHaveBeenLastCalledWith(expect.objectContaining({ operation: 'fork', access: 'read-only' }));
+  expect(host.modelSettings.created).toHaveBeenCalledWith('fork', expect.objectContaining({ access: 'read-only' }));
+  expect(state.settings.access).toBe('danger-full-access');
 });
 
 it.each([

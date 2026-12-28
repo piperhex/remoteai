@@ -194,7 +194,7 @@ pub(crate) enum GuiRequest {
     },
 }
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "kebab-case")]
 pub(crate) enum AccessMode {
     ReadOnly,

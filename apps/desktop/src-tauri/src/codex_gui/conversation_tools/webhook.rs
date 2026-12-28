@@ -158,6 +158,7 @@ async fn prepare_mutation(app: &AppHandle, client: &Connection, call: Call) -> R
                 model: None,
                 effort: None,
                 caller: Some(default_model(app, client).await?),
+                inherited_access: None,
             }))
         }
         _ => Err(Error::Invalid),

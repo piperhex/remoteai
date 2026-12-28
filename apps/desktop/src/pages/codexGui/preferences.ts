@@ -20,7 +20,10 @@ function readThreadStates(value: unknown): Record<string, ThreadReadState> {
   }));
 }
 
-export function initialState(): GuiState {
+// Keep a tool-created conversation's access separate from the normal new-chat preference.
+export type ComposerState = GuiState & { preferredAccess?: Settings["access"] };
+
+export function initialState(): ComposerState {
   let settings = DEFAULT_SETTINGS;
   let pins: string[] = [];
   let projects: string[] = [];
@@ -49,11 +52,11 @@ export function initialState(): GuiState {
     projectOverrides, pinnedProjects, threadReadState, grouping: loadGrouping() };
 }
 
-export function savePreferences(state: GuiState) {
+export function savePreferences(state: ComposerState) {
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({ cwd: state.settings.cwd,
       selected: state.phone ? null : state.selected,
-      access: state.settings.access,
+      access: state.preferredAccess ?? state.settings.access,
       pins: state.pins, projects: state.projects, pinnedProjects: state.pinnedProjects,
       projectOverrides: state.projectOverrides, threadReadState: state.threadReadState }));
   } catch { /* A storage failure must not prevent an in-memory conversation. */ }

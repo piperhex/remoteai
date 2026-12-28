@@ -80,7 +80,7 @@ fn dispatch_gui_command(app: AppHandle, command: &str, args: Value) -> Result<Va
         )),
         "codex_gui_set_model_settings" => serialize(block_on(
             codex_gui::model_settings::codex_gui_set_model_settings(
-                app, argument(&args, "threadId")?, argument(&args, "selection")?,
+                app, argument(&args, "threadId")?, argument(&args, "selection")?, argument(&args, "access")?,
             ),
         )),
         "agent_hub_p2p_settings" => serialize(block_on(crate::remote_chat::p2p::read(app))),

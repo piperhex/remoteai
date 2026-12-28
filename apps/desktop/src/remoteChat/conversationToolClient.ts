@@ -1,4 +1,5 @@
 import type { GuiCloudIdentity } from '../../../../shared/conversation/remote/types';
+import type { AccessMode } from '../../../../shared/conversation/types';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { CHAT_PROTOCOL_VERSION } from '../../../../shared/remote-chat/handshake';
 import { GUI_CONVERSATION_TOOL_OPERATION, type ConversationToolReply } from './conversationToolProtocol';
@@ -13,7 +14,7 @@ export interface ConversationToolCall {
   identity: GuiCloudIdentity;
   deviceId: string;
   expiresAt: number;
-  params: { name: string; arguments?: unknown };
+  params: { name: string; arguments?: unknown; inheritedAccess?: AccessMode };
 }
 
 type Connection = Pick<ChatConnection, 'request' | 'start' | 'stop'>;
@@ -26,6 +27,7 @@ export class ToolPeer {
   users = 0;
   private active = true;
   projects = false;
+  conversationAccess = false;
   private readonly fail: (error: Error) => void;
 
   constructor(call: Pick<ConversationToolCall, 'identity' | 'deviceId'>, dial: Dial,
@@ -44,12 +46,13 @@ export class ToolPeer {
     this.ready = ready.then(async () => {
       if (!this.active) throw new Error(UNAVAILABLE);
       const host = await this.connection.request<{
-        conversationToolsV1?: boolean; agentProjectsV1?: boolean;
+        conversationToolsV1?: boolean; agentProjectsV1?: boolean; conversationAccessV1?: boolean;
       }>('connect', {
         protocolVersion: CHAT_PROTOCOL_VERSION, conversationToolsOnly: true,
       });
       if (host?.conversationToolsV1 !== true) throw new Error(UNSUPPORTED);
       this.projects = host.agentProjectsV1 === true;
+      this.conversationAccess = host.conversationAccessV1 === true;
     });
     this.connection.start();
   }
@@ -97,6 +100,9 @@ export class ConversationToolClient {
     try {
       await Promise.race([peer.ready, deadline]);
       if (project && !peer.projects) throw new Error(UNSUPPORTED);
+      // An older host would silently create a writable thread even for a read-only caller.
+      if (call.params.inheritedAccess && call.params.inheritedAccess !== 'workspace-write'
+        && !peer.conversationAccess) throw new Error(UNSUPPORTED);
       if (this.closed || expired || Date.now() >= call.expiresAt) throw new Error(TIMEOUT);
       const claimed = await Promise.race([this.claimDispatch(call.id), deadline]);
       if (!claimed || this.closed) throw new Error(UNAVAILABLE);

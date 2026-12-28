@@ -5,7 +5,7 @@ import { once } from "node:events";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { connectAppServer } from "./fixtures/codex-app-server-client.mjs";
+import { connectLoopbackAppServer } from "./fixtures/codex-app-server-client.mjs";
 import { guiContextCatalog } from "./fixtures/gui-context-catalog.mjs";
 
 assert.ok(process.argv[2], "Pass the Codex executable path");
@@ -19,6 +19,7 @@ const tools = JSON.parse(await readFile(new URL(
   "../apps/desktop/src-tauri/src/codex_gui/conversation_tools/tools.json", import.meta.url), "utf8"));
 const requests = [];
 const calls = [];
+const snapshots = [];
 const authorizations = [];
 const createArguments = { requestId: "create-model-smoke", message: "Model choice smoke",
   title: "Initial title smoke", model: "fixture-other", effort: "low" };
@@ -34,7 +35,7 @@ const expectedCalls = [
   } },
 ];
 
-function mcp(message, response, authorized) {
+async function mcp(message, response, authorized) {
   authorizations.push(authorized);
   if (message.id === undefined) { response.writeHead(202).end(); return; }
   let result;
@@ -43,6 +44,16 @@ function mcp(message, response, authorized) {
       serverInfo: { name: "codex_gui", version: "1.0.0" } };
   } else if (message.method === "tools/call") {
     calls.push(message.params);
+    if (message.params.name === "gui_create_conversation") {
+      const meta = message.params._meta["x-codex-turn-metadata"];
+      const snapshot = await client.rpc("thread/resume", { threadId: meta.thread_id, excludeTurns: true });
+      assert.equal(snapshot.thread.id, meta.thread_id);
+      assert.equal(snapshot.thread.status.type, "active");
+      assert.equal(snapshot.sandbox.type, "dangerFullAccess");
+      assert.equal(snapshot.approvalPolicy, "never");
+      assert.equal(meta.sandbox_mode, "danger-full-access");
+      snapshots.push(meta.turn_id);
+    }
     result = { content: [{ type: "text", text: JSON.stringify({ conversations: [], total: 0 }) }] };
   } else result = tools;
   response.writeHead(200, { "Content-Type": "application/json" })
@@ -72,7 +83,7 @@ const server = createServer(async (request, response) => {
   let raw = "";
   for await (const chunk of request) raw += chunk;
   const body = JSON.parse(raw);
-  if (request.url === "/mcp") mcp(body, response, request.headers.authorization === "Bearer fixture");
+  if (request.url === "/mcp") await mcp(body, response, request.headers.authorization === "Bearer fixture");
   else model(body, response);
 });
 server.listen(0, "127.0.0.1");
@@ -90,7 +101,7 @@ requires_openai_auth = false
 supports_websockets = false
 `);
 // MCP and the normal GUI overrides must all follow app-server, or the CLI drops the root overrides.
-const client = connectAppServer({ executable: resolve(process.argv[2]), home, cwd: home, overrides: [
+const client = connectLoopbackAppServer({ executable: resolve(process.argv[2]), home, cwd: home, overrides: [
   `mcp_servers.codex_gui.url="${base}/mcp"`,
   'mcp_servers.codex_gui.http_headers={ Authorization = "Bearer fixture" }',
 ] });
@@ -102,9 +113,11 @@ try {
   await client.rpc("config/mcpServer/reload");
   for (let index = 0; index < 2; index++) {
     if (index) await client.rpc("thread/resume", { threadId: thread.id, config: {} });
-    const { turn } = await client.rpc("turn/start", { threadId: thread.id,
+    // The live turn can override the initial thread policy. Only the fixture MCP tools are called.
+    const { turn } = await client.rpc("turn/start", { threadId: thread.id, sandboxPolicy: { type: "dangerFullAccess" },
       input: [{ type: "text", text: "查询正在运行的对话", text_elements: [] }] });
     await client.waitFor((event) => event.method === "turn/completed" && event.params.turn.id === turn.id);
+    if (!index) assert.deepEqual(snapshots, [turn.id]);
   }
   for (const request of requests) {
     for (const tool of tools.tools) {
@@ -122,8 +135,9 @@ try {
   const caller = calls[0]._meta["x-codex-turn-metadata"];
   // Exercise the CLI contract used by the Rust creation path and a subsequent tool-driven follow-up.
   for (const selection of [{ model: caller.model, effort: caller.reasoning_effort }, createArguments]) {
-    const { thread: child } = await client.rpc("thread/start", { cwd: home, model: selection.model,
-      sandbox: "workspace-write", approvalPolicy: "never", config: { model_reasoning_effort: selection.effort } });
+    const { thread: child, sandbox } = await client.rpc("thread/start", { cwd: home, model: selection.model,
+      sandbox: "danger-full-access", approvalPolicy: "never", config: { model_reasoning_effort: selection.effort } });
+    assert.equal(sandbox.type, "dangerFullAccess");
     if (selection.title) {
       const before = requests.length;
       await client.rpc("thread/name/set", { threadId: child.id, name: selection.title });
@@ -143,6 +157,8 @@ try {
       for (const request of requests.slice(start)) {
         assert.equal(request.model, selection.model);
         assert.equal(request.reasoning.effort, selection.effort);
+        const meta = JSON.parse(request.client_metadata["x-codex-turn-metadata"]);
+        assert.equal(meta.sandbox_mode, "danger-full-access");
       }
       if (selection.title) {
         const saved = await client.rpc("thread/read", { threadId: child.id });
@@ -151,7 +167,7 @@ try {
     }
   }
   assert.ok(authorizations.length >= 3 && authorizations.every(Boolean), "MCP authentication missing");
-  console.log("PASS: GUI MCP exposes remote device selection and preserves conversation titles and model choices.");
+  console.log("PASS: GUI MCP exposes remote device selection and preserves titles, model and live access.");
 } finally {
   await client.close();
   server.closeAllConnections(); server.close();

@@ -28,8 +28,9 @@ beforeEach(async () => {
   const listeners = new Set<(snapshot: ModelSettingsSnapshot) => void>();
   api = {
     read: vi.fn(async threadId => saved.get(threadId) ?? { threadId, selection: null, revision: 0 }),
-    write: vi.fn(async (threadId, selection) => {
-      const snapshot = { threadId, selection, revision: (saved.get(threadId)?.revision ?? 0) + 1 };
+    write: vi.fn(async (threadId, { access, ...selection }) => {
+      const snapshot = { threadId, selection, access: access ?? saved.get(threadId)?.access,
+        revision: (saved.get(threadId)?.revision ?? 0) + 1 };
       saved.set(threadId, snapshot); listeners.forEach(listener => listener(snapshot)); return snapshot;
     }),
     subscribe: async listener => { listeners.add(listener); return () => { listeners.delete(listener); }; },
@@ -48,6 +49,55 @@ beforeEach(async () => {
   await pc.modelSettings.ready(null);
 });
 afterEach(() => { cleanup.forEach(stop => stop()); pc.dispose(); });
+
+it('uses the granted access for tool-created chats without changing other chats or the draft', async () => {
+  pc.settings({ access: 'danger-full-access' });
+  saved.set('child', { threadId: 'child', selection: { model: 'model', effort: 'low' },
+    revision: 1, access: 'workspace-write' });
+  await pc.select('child');
+  expect(pc.getSnapshot().settings.access).toBe('workspace-write');
+  expect((await bridge.read('child')).settings.access).toBe('workspace-write');
+  expect((await bridge.read('other')).settings.access).toBe('danger-full-access');
+  expect((await bridge.read(null)).settings.access).toBe('danger-full-access');
+  pc.settings({ effort: 'high' });
+  await pc.modelSettings.ready('child');
+  expect(pc.getSnapshot().settings.access).toBe('workspace-write');
+  await bridge.update({ access: 'read-only' }, 'child');
+  expect(pc.getSnapshot().settings.access).toBe('read-only');
+  await pc.select('other');
+  expect(pc.getSnapshot().settings.access).toBe('danger-full-access');
+  await bridge.update({ access: 'workspace-write' }, 'child');
+  expect(pc.getSnapshot().settings.access).toBe('danger-full-access');
+  await pc.select('child');
+  expect(pc.getSnapshot().settings.access).toBe('workspace-write');
+  pc.settings({ access: 'read-only' });
+  await pc.modelSettings.ready('child');
+  expect(saved.get('child')?.access).toBe('read-only');
+  pc.newConversation();
+  await pc.modelSettings.ready(null);
+  expect(pc.getSnapshot().settings.access).toBe('danger-full-access');
+  expect(JSON.parse(localStorage.getItem('codex-switch:gui')!).access).toBe('danger-full-access');
+});
+
+it('never leaks a full-access child into a restricted PC draft or an unrelated remote view', async () => {
+  pc.settings({ access: 'read-only' });
+  saved.set('child', { threadId: 'child', selection: { model: 'model', effort: 'high' },
+    revision: 1, access: 'danger-full-access' });
+  await pc.select('child');
+  expect(pc.getSnapshot().settings.access).toBe('danger-full-access');
+  expect((await bridge.read()).settings.access).toBe('read-only');
+  expect((await bridge.read('other')).settings.access).toBe('read-only');
+  // Reconnecting clients can navigate back before the host has ever seen the child.
+  const draft = await bridge.update({ model: 'model', effort: 'high', access: 'danger-full-access' }, null);
+  expect(draft.settings).toMatchObject({ effort: 'high', access: 'read-only' });
+  await bridge.update({ effort: 'low' });
+  expect(pc.getSnapshot().settings.access).toBe('danger-full-access');
+  await bridge.update({ access: 'workspace-write' }, null);
+  expect(pc.getSnapshot().settings.access).toBe('danger-full-access');
+  pc.newConversation();
+  await pc.modelSettings.ready(null);
+  expect(pc.getSnapshot().settings.access).toBe('workspace-write');
+});
 
 it('isolates phone settings from the PC conversation and its new-conversation defaults', async () => {
   await pc.select('pc'); pc.settings({ effort: 'low' });

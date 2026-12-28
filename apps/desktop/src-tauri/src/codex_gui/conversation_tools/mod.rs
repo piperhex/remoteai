@@ -3,6 +3,7 @@
 pub(crate) mod browser_capture_smoke;
 mod browser_tools;
 mod http;
+mod inheritance;
 mod journal;
 mod operations;
 mod protocol;
@@ -123,7 +124,11 @@ async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
         return browser_tools::execute(app, params).await;
     }
     let destination = protocol::route(&mut params)?;
-    let tool = protocol::parse(&params)?;
+    let mut tool = protocol::parse(&params)?;
+    if let protocol::Tool::Mutate(protocol::Mutation::Create(args)) = &mut tool {
+        let client = connected(&app.state::<GuiState>()).await?;
+        args.inherited_access = inheritance::caller_access(&client, &params).await?;
+    }
     if let Some(device_id) = destination {
         return remote::call(app, device_id, &params, &tool).await;
     }

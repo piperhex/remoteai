@@ -190,7 +190,8 @@ export const Composer = forwardRef<ComposerHandle, {
           {hub?.external ? <AgentAccess classes={{ trigger: modeStyles.trigger, panel: modeStyles.panel,
             heading: modeStyles.heading, option: modeStyles.option, copy: modeStyles.copy, check: modeStyles.check }} />
             : <AccessPicker value={state.settings.access}
-              disabled={false} onChange={(access: AccessMode) => controller.settings({ access })} />}
+              disabled={Boolean(state.modelSettingsLoading)}
+              onChange={(access: AccessMode) => controller.settings({ access })} />}
         </div>
         <div className={styles.modelControls}>
           <div className={styles.composerSecondary}>

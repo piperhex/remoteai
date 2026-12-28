@@ -36,7 +36,7 @@ export class ComposerBridge {
     this.binding = binding;
     if (this.pendingSettings) {
       const { model, effort, access } = this.value.settings;
-      binding.settings({ model, effort, access });
+      binding.settings({ model, effort, access }, null);
     }
     this.pendingSettings = false;
     const update = () => {
@@ -51,7 +51,8 @@ export class ComposerBridge {
 
   private publish(models: Model[], selection: ComposerSettings, syncing = false) {
     const catalogTimedOut = this.binding?.modelCatalog.timedOut || undefined;
-    const settings = { ...resolveModelSelection(models, selection), access: selection.access,
+    const settings = { ...resolveModelSelection(models, selection),
+      access: this.binding?.modelSettings.access(null) ?? selection.access,
       ...(this.value.settings.speed ? { speed: this.value.settings.speed } : {}) };
     if (models === this.value.models && settings.model === this.value.settings.model
       && settings.effort === this.value.settings.effort && settings.access === this.value.settings.access
@@ -74,7 +75,7 @@ export class ComposerBridge {
     const previous = this.scoped.get(threadId);
     speed ??= previous?.settings.speed;
     const selection = this.binding!.modelSettings.selection(threadId);
-    const settings = { ...selection, access: this.value.settings.access, ...(speed && { speed }) };
+    const settings = { ...selection, access: this.binding!.modelSettings.access(threadId), ...(speed && { speed }) };
     const syncing = Boolean(this.value.syncing || this.binding!.modelSettings.loading(threadId));
     const { catalogTimedOut } = this.value;
     if (previous && previous.models === this.value.models && previous.syncing === syncing
@@ -147,6 +148,10 @@ export class ComposerBridge {
   async update(input: unknown, threadId?: string | null): Promise<ComposerSnapshot> {
     const patch = composerPatch(input);
     const current = await this.read(threadId);
+    // Remote v1 clients copy a complete model/effort/access tuple back to the draft on navigation.
+    // The access picker sends its own patch. Do not turn a scoped tuple into a global preference.
+    const restore = threadId === null && patch.model !== undefined && patch.effort !== undefined
+      && patch.speed === undefined;
     const currentCatalog = this.binding?.modelCatalog.guard();
     const selected = current.models.find((model) => model.model === (patch.model ?? current.settings.model));
     if (!selected) throw new Error(uiText("client.composer.thisModelIsNoLongerAvailablePleaseChooseAnother"));
@@ -170,12 +175,15 @@ export class ComposerBridge {
       if (currentCatalog && !currentCatalog()) throw new Error(uiText("client.composer.theModelHasChangedReviewItAndChooseAgain"));
       if (threadId !== undefined) {
         if (!this.binding) throw new Error(uiText("client.composer.theComputerIsNotReadyYetPleaseTryAgainShortly"));
-        if (patch.access !== undefined) this.binding.settings({ access: patch.access });
+        if (patch.access !== undefined && !restore) {
+          this.binding.settings({ access: patch.access }, threadId);
+          if (this.binding.modelSettings.scopedAccess(threadId)) await this.binding.modelSettings.ready(threadId);
+        }
         if (patch.model !== undefined || patch.effort !== undefined) {
           this.binding.modelSettings.change({ model: normalized.model, effort: normalized.effort }, threadId);
           await this.binding.modelSettings.ready(threadId);
         }
-      } else if (this.binding) this.binding.settings(normalized);
+      } else if (this.binding) this.binding.settings(normalized, null);
       else this.pendingSettings = true;
       if (threadId === undefined) this.publish(current.models, normalized);
     }

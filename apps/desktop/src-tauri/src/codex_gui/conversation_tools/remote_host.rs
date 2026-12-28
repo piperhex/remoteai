@@ -25,9 +25,17 @@ impl TryFrom<Value> for HostConversationTool {
         {
             return Err(Error::Invalid.to_string());
         }
-        protocol::parse(&params)
-            .map(Self)
-            .map_err(|error| error.to_string())
+        let mut tool = protocol::parse(&params).map_err(|error| error.to_string())?;
+        // Only the authenticated PC adapter can supply this envelope field. Older peers omit it.
+        if let Some(access) = params.get("inheritedAccess") {
+            let protocol::Tool::Mutate(protocol::Mutation::Create(args)) = &mut tool else {
+                return Err(Error::Invalid.to_string());
+            };
+            args.inherited_access = Some(
+                serde_json::from_value(access.clone()).map_err(|_| Error::Invalid.to_string())?,
+            );
+        }
+        Ok(Self(tool))
     }
 }
 
@@ -53,6 +61,27 @@ pub(crate) async fn codex_gui_conversation_tool(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn validates_inheritance_only_in_the_host_envelope() {
+        let mut params =
+            json!({"name":"gui_create_conversation","arguments":{"requestId":"r","message":"hi"}});
+        for mode in ["read-only", "workspace-write", "danger-full-access"] {
+            params["inheritedAccess"] = json!(mode);
+            let call = HostConversationTool::try_from(params.clone()).unwrap();
+            let protocol::Tool::Mutate(protocol::Mutation::Create(args)) = call.0 else {
+                panic!()
+            };
+            assert_eq!(json!(args.inherited_access), mode);
+        }
+        params["inheritedAccess"] = json!("unrecognized");
+        assert!(HostConversationTool::try_from(params).is_err());
+        assert!(
+            HostConversationTool::try_from(json!({"name":"gui_list_running_conversations",
+            "inheritedAccess":"danger-full-access"}))
+            .is_err()
+        );
+    }
 
     #[test]
     fn only_accepts_valid_conversation_calls_for_this_computer() {

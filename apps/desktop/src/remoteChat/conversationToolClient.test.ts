@@ -23,11 +23,28 @@ function fixture(handle: (method: string, body: unknown) => Promise<unknown>) {
 
 afterEach(() => vi.useRealTimers());
 
+it.each(['read-only', 'danger-full-access'] as const)('requires support before sending %s to another PC', async access => {
+  const job = call();
+  job.params.inheritedAccess = access;
+  const old = fixture(async () => ({ conversationToolsV1: true }));
+  const rejected = old.client.request(job);
+  old.links[0].events.ready();
+  await expect(rejected).rejects.toThrow('REMOTE_CONVERSATION_UNSUPPORTED');
+  expect(old.claim).not.toHaveBeenCalled();
+  const current = fixture(async method => method === 'connect'
+    ? { conversationToolsV1: true, conversationAccessV1: true } : { ok: true, value: 'sent' });
+  const sent = current.client.request(job);
+  current.links[0].events.ready();
+  await expect(sent).resolves.toBe('sent');
+  expect(current.request).toHaveBeenLastCalledWith('request', { operation: 'guiConversationTool', params: job.params });
+});
+
 it('uses the selected computer, shares concurrent setup, and forwards each call and receipt once', async () => {
   const receipt = { status: 'sent', threadId: 'remote-thread', turnId: 'remote-turn' };
   const { client, dial, links, request } = fixture(async method =>
     method === 'connect' ? { conversationToolsV1: true } : { ok: true, value: receipt });
   const first = call();
+  first.params.inheritedAccess = 'workspace-write';
   const second = call('gui_list_running_conversations');
   const writes = Promise.all([client.request(first), client.request(second)]);
   expect(dial).toHaveBeenCalledTimes(1);

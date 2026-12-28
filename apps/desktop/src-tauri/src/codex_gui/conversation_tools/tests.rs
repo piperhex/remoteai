@@ -27,10 +27,18 @@ impl Backend for Fake {
         result
     }
 
-    async fn save_model(&self, id: &str, selection: &ModelSelection) -> Result<()> {
-        self.request("save/model", json!({"threadId":id, "selection":selection}))
-            .await
-            .map(|_| ())
+    async fn save_settings(
+        &self,
+        id: &str,
+        selection: &ModelSelection,
+        access: crate::codex_gui::protocol::AccessMode,
+    ) -> Result<()> {
+        self.request(
+            "save/model",
+            json!({"threadId":id, "selection":selection,"access":access}),
+        )
+        .await
+        .map(|_| ())
     }
 
     fn generate_title(&self, id: &str, prompt: String) {
@@ -56,7 +64,7 @@ fn send() -> Send {
 }
 
 fn thread(active: bool) -> Value {
-    json!({"thread":{"id":"target", "status":{"type":if active { "active" } else { "idle" }},
+    json!({"sandbox":{"type":"workspaceWrite"},"thread":{"id":"target", "status":{"type":if active { "active" } else { "idle" }},
         "turns":if active { json!([{"id":"turn-one", "status":"inProgress", "items":[]}]) } else { json!([]) }}})
 }
 
@@ -74,6 +82,7 @@ fn selection() -> ModelSelection {
 fn prepared(params: Value) -> operations::PreparedCreate {
     operations::PreparedCreate {
         params,
+        access: crate::codex_gui::protocol::AccessMode::WorkspaceWrite,
         selection: selection(),
         message: "补充要求".into(),
         title: None,
@@ -90,7 +99,7 @@ fn creation_prompt() -> Value {
 fn saved_model() -> (&'static str, Value, Result<Value>) {
     (
         "save/model",
-        json!({"threadId":"target", "selection":selection()}),
+        json!({"threadId":"target", "selection":selection(),"access":"workspace-write"}),
         Ok(json!({})),
     )
 }
@@ -331,6 +340,7 @@ async fn creation_checkpoints_thread_before_sending_and_reports_uncertain_outcom
         model: None,
         effort: None,
         caller: Some(selection()),
+        inherited_access: None,
     });
     let Claim::New(mut entry) = journal.claim(root.path(), &mutation).await.unwrap() else {
         panic!("not new")
@@ -398,6 +408,7 @@ async fn successful_creation_returns_a_durable_receipt_without_resending() {
         model: None,
         effort: None,
         caller: Some(selection()),
+        inherited_access: None,
     });
     let Claim::New(mut entry) = journal.claim(root.path(), &mutation).await.unwrap() else {
         panic!("not new")

@@ -43,6 +43,8 @@ pub(super) struct Create {
     // Runtime metadata is not a tool argument or part of the durable retry fingerprint.
     #[serde(skip)]
     pub caller: Option<ModelSelection>,
+    #[serde(skip)]
+    pub inherited_access: Option<crate::codex_gui::protocol::AccessMode>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
