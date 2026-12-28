@@ -238,6 +238,7 @@ for (const mode of modes) {
       const root = panel(page);
       const rows = root.locator('aside [aria-label="收件箱"]');
       await expect(rows.getByRole('button')).toHaveCount(2);
+      await expect(root.locator('header').getByRole('button')).toHaveAccessibleName('刷新');
       await expect(root.getByRole('article')).toContainText('网络超时');
       const bodySize = await root.getByRole('textbox').evaluate(el => getComputedStyle(el).fontSize);
       await expect(root.getByRole('article')).toHaveCSS('font-size', bodySize);
