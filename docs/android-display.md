@@ -10,10 +10,10 @@ locally for this account and server, including a switch back to this computer. R
 or reopening the app restores that choice. If the computer goes offline, wait for it to reconnect or
 choose another computer. Each computer keeps its own Android device selection.
 
-Point at the app and roll the mouse wheel up to spread two fingers or down to pinch them together.
-Apps that support pinch gestures zoom around the pointer. The toolbar zoom changes the size of the
-preview separately. To use remote input and pinch gestures, update Remote AI on the computer
-connected to the phone as well as the viewing client.
+Roll the mouse wheel over the app to scroll. In apps that support two-finger gestures, hold **Ctrl**
+and roll up to zoom in or down to zoom out around the pointer. Release **Ctrl** to scroll again.
+The toolbar zoom changes the size of the preview separately. To use remote input and pinch gestures,
+update Remote AI on the computer connected to the phone as well as the viewing client.
 
 ## Connecting a device
 
@@ -234,8 +234,8 @@ the app is a third-party package again before uninstalling it.
 - The viewing computer checks window ownership before forwarding input. On the remote host, each viewer
   is bound to its authenticated connection, display and active video lease. A local window on that
   host is unnecessary. Changing viewers releases both held contacts and rejects late input.
-  Sessions advertising `supportsPinch` accept paired coordinates for two scrcpy touch IDs.
-  Older sessions continue to receive the original scroll events.
+  Ctrl+wheel sends paired coordinates for two scrcpy touch IDs to sessions advertising `supportsPinch`.
+  Plain wheel input and older sessions use scroll events.
 - Android Home, Recents and device volume keys can affect other displays and are disabled. Back, mouse,
   wheel and physical key events go through the selected display's control channel. The default keyboard
   relies on the Android key map. Computer input sends committed text over a private ADB pipe after
@@ -384,8 +384,8 @@ finish the hardware suite before rebuilding its Rust executables, which are lock
 For mouse controls, set `REMOTEAI_ANDROID_EMULATOR` to a booted test emulator, then run
 `node crates/android-display/scripts/test-gestures.mjs`. The temporary app marks taps and uses
 Android's scale detector to resize a disc. The desktop local, remote and Web tests inspect decoded
-pixels after each tap and wheel direction. Add `--tauri` to exercise the native input gate and
-verify that a second viewer cannot reuse the first viewer's token. The script removes the test app.
+pixels after each tap, plain scroll and Ctrl+wheel gesture. Add `--tauri` to exercise the native input
+gate and verify that a second viewer cannot reuse the first viewer's token. The script removes the test app.
 
 On an authorized Android 12+ test device, open Google Clock on the world clock tab and leave
 the city search empty. Use the builds above. The browser tests use Chromium composition events

@@ -35,10 +35,36 @@ const span = (event: Pinch) => Math.hypot(event.x2 - event.x, event.y2 - event.y
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); });
 
-it.each([[-100, 0], [3, 1], [-1, 2]])('maps wheel delta %i in mode %i to a centered pinch', async (delta, mode) => {
+it('scrolls the Android app without Ctrl and preserves both wheel axes', async () => {
+  const { wheel, events, stop } = setup();
+  try {
+    wheel(100);
+    wheel(-100, { deltaX: 50 });
+    wheel(0, { deltaX: -50 });
+    await vi.advanceTimersByTimeAsync(250);
+    expect(events()).toEqual([
+      expect.objectContaining({ kind: 'scroll', x: 300, y: 640, dy: -2048 }),
+      expect.objectContaining({ kind: 'scroll', dx: -1024, dy: 2048 }),
+      expect.objectContaining({ kind: 'scroll', dx: 1024 }),
+    ]);
+  } finally { stop(); }
+});
+
+it('lifts both fingers before the next plain wheel event and cancels pending zoom frames', async () => {
+  const { wheel, events, stop } = setup();
+  try {
+    wheel(-100, { ctrlKey: true });
+    wheel(100);
+    await vi.advanceTimersByTimeAsync(250);
+    expect(events().map(event => event.kind === 'pinch' ? event.action : event.kind)).toEqual([0, 2, 1, 'scroll']);
+    expect(events().at(-1)).toMatchObject({ dy: -2048 });
+  } finally { stop(); }
+});
+
+it.each([[-100, 0], [3, 1], [-1, 2]])('pinches at the cursor for Ctrl+wheel %i in mode %i', async (delta, mode) => {
   const { wheel, touches, events, stop } = setup();
   try {
-    wheel(delta, { deltaMode: mode });
+    wheel(delta, { ctrlKey: true, deltaMode: mode });
     await vi.advanceTimersByTimeAsync(250);
     const frames = touches();
     expect(frames).toEqual(events());
@@ -58,7 +84,7 @@ it('preserves two distinct move frames across a slow link and keeps corner gestu
   const { wheel, touches, inputs, stop } = setup(true, new Promise(resolve => { finish = resolve; }));
   try {
     for (let i = 0; i < 20; i++) {
-      wheel(-4, { clientX: 459, clientY: 689 });
+      wheel(-4, { ctrlKey: true, clientX: 459, clientY: 689 });
       await vi.advanceTimersByTimeAsync(5);
     }
     await vi.advanceTimersByTimeAsync(250);
@@ -84,7 +110,7 @@ it.each([300, 420, 640])('keeps both contacts above the Android scale threshold 
       canvas.height = landscape ? 720 : 1280;
       for (const delta of [100, -100]) {
         const start = touches().length;
-        wheel(delta, { clientX: 280, clientY: 370 });
+        wheel(delta, { ctrlKey: true, clientX: 280, clientY: 370 });
         await vi.advanceTimersByTimeAsync(250);
         const frames = touches().slice(start);
         expect(frames.length).toBeGreaterThan(3);
@@ -101,18 +127,18 @@ it.each([300, 420, 640])('keeps both contacts above the Android scale threshold 
 it('separates pinching from a drag, ends on blur and cancels timers on a tab change', async () => {
   const { wheel, pointer, events, stop } = setup();
   try {
-    wheel(-100);
+    wheel(-100, { ctrlKey: true });
     pointer('pointerdown');
-    wheel(100);
+    wheel(100, { ctrlKey: true });
     pointer('pointerup');
-    wheel(100);
+    wheel(100, { ctrlKey: true });
     window.dispatchEvent(new Event('blur'));
     await vi.advanceTimersByTimeAsync(300);
     expect(events().map(event => [event.kind, 'action' in event && event.action])).toEqual([
       ['pinch', 0], ['pinch', 2], ['pinch', 1], ['touch', 0], ['touch', 1],
       ['pinch', 0], ['pinch', 2], ['pinch', 1],
     ]);
-    wheel(-100);
+    wheel(-100, { ctrlKey: true });
     stop();
     const count = events().length;
     await vi.advanceTimersByTimeAsync(300);
@@ -121,10 +147,10 @@ it('separates pinching from a drag, ends on blur and cancels timers on a tab cha
   } finally { stop(); }
 });
 
-it('keeps legacy hosts on their supported input protocol', async () => {
+it.each([true, false])('keeps legacy hosts on the scroll protocol with ctrlKey=%s', async ctrlKey => {
   const { wheel, events, stop } = setup(false);
   try {
-    wheel(-100);
+    wheel(-100, { ctrlKey });
     await vi.advanceTimersByTimeAsync(250);
     expect(events()).toEqual([{ kind: 'scroll', x: 300, y: 640, width: 720, height: 1280, dx: -0, dy: 2048 }]);
   } finally { stop(); }

@@ -10,7 +10,7 @@ import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
-/** A disposable emulator target. The blue disc responds only to Android's scale detector. */
+/** A disposable emulator target. Android scroll events move the disc and the scale detector resizes it. */
 public final class Gestures extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -20,7 +20,7 @@ public final class Gestures extends Activity {
     static final class Pad extends View implements ScaleGestureDetector.OnScaleGestureListener {
         final ScaleGestureDetector detector;
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        float scale = 1, tapX = -100, tapY = -100;
+        float scale = 1, tapX = -100, tapY = -100, scrollOffset;
         int fingers;
         boolean single;
 
@@ -28,6 +28,14 @@ public final class Gestures extends Activity {
             super(context);
             detector = new ScaleGestureDetector(context, this);
             detector.setQuickScaleEnabled(false);
+        }
+
+        @Override public boolean onGenericMotionEvent(MotionEvent e) {
+            if (e.getActionMasked() != MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(e);
+            // Move one visible step per tick so the decoded frame shows the Android scroll direction.
+            scrollOffset += Math.signum(e.getAxisValue(MotionEvent.AXIS_VSCROLL)) * getHeight() * .08f;
+            invalidate();
+            return true;
         }
 
         @Override public boolean onTouchEvent(MotionEvent e) {
@@ -55,6 +63,7 @@ public final class Gestures extends Activity {
         @Override protected void onDraw(Canvas c) {
             float w = getWidth(), h = getHeight(), r = w * .24f * scale;
             c.drawColor(0xfff4f8ff);
+            c.translate(0, scrollOffset);
             paint.setColor(0xffc8d7ee);
             for (float x = 0; x <= w; x += w / 16) {
                 for (float y = 0; y <= h; y += w / 16) c.drawCircle(x, y, 2, paint);

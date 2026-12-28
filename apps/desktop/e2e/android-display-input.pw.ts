@@ -14,21 +14,55 @@ async function gestureMarks(canvas: Locator) {
   return canvas.evaluate((node: HTMLCanvasElement) => {
     const { width, height } = node;
     const { data } = node.getContext('2d')!.getImageData(0, 0, width, height);
-    let disc = 0, leftTap = 0, rightTap = 0, contacts = 0;
+    let disc = 0, discRows = 0, leftTap = 0, rightTap = 0, contacts = 0;
     for (let i = 0; i < data.length; i += 16) {
       const r = data[i], g = data[i + 1], b = data[i + 2];
-      if (b - r > 100 && b - g > 70) disc++;
+      if (b - r > 100 && b - g > 70) {
+        disc++;
+        discRows += Math.floor(i / 4 / width);
+      }
       if (r - g > 70 && g - b > 40) {
         if ((i / 4) % width < width / 2) leftTap++;
         else rightTap++;
       }
       if (g - r > 80 && g - b > 12) contacts++;
     }
-    return { disc, leftTap, rightTap, contacts };
+    return { disc, discY: discRows / Math.max(1, disc) / height, leftTap, rightTap, contacts };
   });
 }
 
-for (const mode of modes) test(mode + ' Android accepts taps and wheel pinch gestures', async ({ page, context }) => {
+async function verifyWheel(page: Page, canvas: Locator, shot: Shot) {
+  const initial = await gestureMarks(canvas);
+  const browserScale = await page.evaluate(() => window.devicePixelRatio);
+  await canvas.hover();
+  await page.mouse.wheel(0, 100);
+  await expect.poll(async () => (await gestureMarks(canvas)).discY).toBeLessThan(initial.discY - .05);
+  const scrolled = await gestureMarks(canvas);
+  expect(scrolled.disc / initial.disc).toBeCloseTo(1, 1);
+  expect(scrolled.contacts).toBeLessThan(100);
+  await shot('scroll-down');
+  await page.keyboard.down('Control');
+  try {
+    await page.mouse.wheel(0, -100);
+    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeGreaterThan(initial.disc * 1.12);
+    await expect.poll(async () => (await gestureMarks(canvas)).contacts).toBeGreaterThan(300);
+    await page.waitForTimeout(300);
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBe(browserScale);
+    await shot('in');
+    const zoomed = await gestureMarks(canvas);
+    await page.mouse.wheel(0, 100);
+    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeLessThan(zoomed.disc * .9);
+    await page.waitForTimeout(300);
+    await shot('out');
+  } finally {
+    await page.keyboard.up('Control');
+  }
+  await page.mouse.wheel(0, -100);
+  await expect.poll(async () => Math.abs((await gestureMarks(canvas)).discY - initial.discY)).toBeLessThan(.02);
+  await shot('scroll-up');
+}
+
+for (const mode of modes) test(mode + ' Android scroll and Ctrl+wheel pinch gestures', async ({ page, context }) => {
   const emulator = process.env.REMOTEAI_ANDROID_EMULATOR;
   test.skip(!emulator || emulator !== process.env.REMOTEAI_ANDROID_SERIAL || first !== 'ai.remote.display.test.gestures',
     'Requires the isolated Android scale detector fixture');
@@ -53,24 +87,14 @@ for (const mode of modes) test(mode + ' Android accepts taps and wheel pinch ges
     await tap(canvas, .25, .25);
     await expect.poll(async () => (await gestureMarks(canvas)).leftTap).toBeGreaterThan(150);
     await shot('tap');
-    const initial = await gestureMarks(canvas);
-    await canvas.hover();
-    await page.mouse.wheel(0, -100);
-    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeGreaterThan(initial.disc * 1.12);
-    await expect.poll(async () => (await gestureMarks(canvas)).contacts).toBeGreaterThan(300);
-    await page.waitForTimeout(300);
-    await shot('in');
-    const zoomed = await gestureMarks(canvas);
-    await page.mouse.wheel(0, 100);
-    await expect.poll(async () => (await gestureMarks(canvas)).disc).toBeLessThan(zoomed.disc * .9);
-    await page.waitForTimeout(300);
-    await shot('out');
+    await verifyWheel(page, canvas, shot);
     // A stuck secondary contact would prevent the next tap from reaching the Android view.
     await tap(canvas, .75, .25);
     await expect.poll(async () => (await gestureMarks(canvas)).rightTap).toBeGreaterThan(150);
     const inputs = bridge.calls.filter(request => request.action === 'input');
     expect(new Set(inputs.map(input => input.binding)).size).toBe(1);
-    expect(inputs.flatMap(input => input.events).some(event => event.kind === 'scroll')).toBe(false);
+    const scrolls = inputs.flatMap(input => input.events).filter(event => event.kind === 'scroll');
+    expect(scrolls.map(event => Math.sign(event.dy))).toEqual([-1, 1]);
     await expect(canvas).toBeVisible();
   } catch (error) {
     bridge.report();
