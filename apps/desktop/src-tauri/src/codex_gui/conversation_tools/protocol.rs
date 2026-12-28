@@ -51,6 +51,9 @@ pub(super) struct Send {
     pub request_id: String,
     pub thread_id: String,
     pub message: String,
+    // Set only by the authenticated webhook adapter. Preserve existing MCP retry fingerprints.
+    #[serde(skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub expected_cwd: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

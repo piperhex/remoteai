@@ -11,6 +11,8 @@ use tokio::sync::Mutex;
 
 #[path = "model_tests.rs"]
 mod model_tests;
+#[path = "project_tests.rs"]
+mod project_tests;
 #[path = "title_tests.rs"]
 mod title_tests;
 
@@ -48,6 +50,7 @@ fn send() -> Send {
     Send {
         request_id: "request-one".into(),
         thread_id: "target".into(),
+        expected_cwd: None,
         message: "补充要求".into(),
     }
 }
@@ -98,6 +101,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         json!({"requestId":"one", "threadId":"../private", "message":"hello"}),
         json!({"requestId":"one", "threadId":"target", "message":" "}),
         json!({"requestId":"one", "threadId":"target", "message":"x", "access":"danger-full-access"}),
+        json!({"requestId":"one", "threadId":"target", "message":"x", "expectedCwd":"/repo"}),
         json!({"requestId":"one", "threadId":"target", "message":"x".repeat(64_001)}),
         json!({"threadId":"target", "message":"hello"}),
     ] {

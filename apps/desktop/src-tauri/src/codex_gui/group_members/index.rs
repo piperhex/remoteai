@@ -26,6 +26,19 @@ pub(in crate::codex_gui) async fn load(
     .map_err(|_| GuiError::GroupMembers)?
 }
 
+/// Use the same unarchived membership and explicit folder removals as the Agent Hub sidebar.
+pub(in crate::codex_gui) fn project_paths(
+    home: &Path,
+    root: &Path,
+    mut overrides: std::collections::HashMap<String, String>,
+) -> rusqlite::Result<impl Iterator<Item = String>> {
+    let rows = read(home, root, false)?;
+    Ok(rows.into_iter().filter_map(move |row| {
+        let path = overrides.remove(&row.id).unwrap_or(row.cwd);
+        (!path.is_empty()).then_some(path)
+    }))
+}
+
 fn read(home: &Path, root: &Path, archived: bool) -> rusqlite::Result<Vec<IndexRow>> {
     let connection = storage::open(home)?;
     storage::functions(&connection, root)?;

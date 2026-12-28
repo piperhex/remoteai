@@ -5,20 +5,23 @@ import { hookAddress, secureServer, settingsPath, webhookClient } from '../../..
 
 const host = 'https://app.example.test/service';
 const id = '00000000-0000-4000-8000-000000000001';
+const deviceId = '00000000-0000-4000-8000-000000000003';
+const computers = [{ deviceId, name: 'Studio', connected: true, projects: true }];
+const dot = { name: 'Dot', deviceId };
 const key = 'whk_' + 'example'.padEnd(43, '0');
 
 describe('Webhook client', () => {
-  it('keeps the endpoint pinned to the signed-in service and selected device', async () => {
-    expect(settingsPath(id)).toBe('/api/v1/devices/' + id + '/webhooks');
+  it('keeps the endpoint pinned to the signed-in service and current account', async () => {
+    expect(settingsPath).toBe('/api/v1/account/webhooks');
     expect(hookAddress(host + '/', id)).toBe(host + '/api/v1/webhooks/' + id);
     expect(hookAddress('https://codex.onepiper.cloud', id)).toBe('https://codex.onepiper.cloud/api/v1/webhooks/' + id);
-    expect(() => settingsPath('../devices')).toThrow();
+    await expect(webhookClient(host, vi.fn()).create({ name: 'a', deviceId: '../devices' })).rejects.toThrow();
     expect(() => hookAddress(host, '?key=example')).toThrow();
     expect(secureServer('http://127.0.0.1:18080')).toBe(true);
     const send = vi.fn();
     for (const base of ['http://pc.example.test', 'http://localhost.example.test', 'file:///tmp',
       host + '?hint=1', host + '#login', 'https://user:pass@app.example.test']) {
-      await expect(webhookClient(base, send).create('Dot')).rejects.toMatchObject({ key: 'client.webhooks.secure' });
+      await expect(webhookClient(base, send).create(dot)).rejects.toMatchObject({ key: 'client.webhooks.secure' });
     }
     expect(send).not.toHaveBeenCalled();
   });
@@ -26,13 +29,13 @@ describe('Webhook client', () => {
   it('uses the public HTTPS gateway for new keys, rotation, stored hooks and all external examples', async () => {
     const publicBaseUrl = 'https://hooks.example.org:8443/relay/';
     const address = publicBaseUrl + 'api/v1/webhooks/' + id;
-    const hook = { id, name: 'Dot', enabled: true, createdAt: 'today', lastUsedAt: null };
+    const hook = { id, ...dot, enabled: true, createdAt: 'today', lastUsedAt: null };
     for (const service of [host, 'https://admin.lan', 'http://127.0.0.1:8080']) {
       const transport = vi.fn().mockResolvedValueOnce({ status: 201, data: { id, key, publicBaseUrl } })
         .mockResolvedValueOnce({ status: 200, data: { id, key, publicBaseUrl } })
-        .mockResolvedValueOnce({ status: 200, data: { hooks: [hook], messages: [], connected: true, publicBaseUrl } });
+        .mockResolvedValueOnce({ status: 200, data: { hooks: [hook], messages: [], computers, publicBaseUrl } });
       const client = webhookClient(service, transport);
-      expect(await client.create('Dot')).toEqual({ id, key, address });
+      expect(await client.create(dot)).toEqual({ id, key, address });
       expect(await client.rotate(id)).toEqual({ id, key, address });
       const snapshot = await client.snapshot();
       expect(snapshot.hooks).toEqual([{ ...hook, address }]);
@@ -43,7 +46,7 @@ describe('Webhook client', () => {
         expect(example).not.toContain(key);
       }
       expect(transport.mock.calls).toEqual([
-        [{ action: 'create', name: 'Dot' }], [{ action: 'rotate', id }], [undefined],
+        [{ action: 'create', ...dot }], [{ action: 'rotate', id }], [undefined],
       ]);
     }
   });
@@ -59,7 +62,7 @@ describe('Webhook client', () => {
       expect(hookAddress(publicBaseUrl, id)).toBeUndefined();
       const send = vi.fn().mockResolvedValue({ status: 201, data: { id, key, publicBaseUrl } });
       // An invalid override must not fall back to the signed-in origin or hide an already-issued key.
-      const issued = await webhookClient(host, send).create('Dot');
+      const issued = await webhookClient(host, send).create(dot);
       expect(issued.key).toBe(key);
       expect(issued.address).toBeUndefined();
     }
@@ -69,11 +72,11 @@ describe('Webhook client', () => {
 
   it('keeps the key out of snapshots and all copyable examples when switching languages', async () => {
     const transport = vi.fn().mockResolvedValueOnce({ status: 201, data: { id, key } })
-      .mockResolvedValueOnce({ status: 200, data: { hooks: [], messages: [], connected: false } });
+      .mockResolvedValueOnce({ status: 200, data: { hooks: [], messages: [], computers } });
     const webhooks = webhookClient(host, transport);
-    const issued = await webhooks.create('  Dot  ');
+    const issued = await webhooks.create({ name: '  Dot  ', deviceId });
     expect(issued).toEqual({ id, key, address: host + '/api/v1/webhooks/' + id });
-    expect(transport).toHaveBeenCalledWith({ action: 'create', name: 'Dot' });
+    expect(transport).toHaveBeenCalledWith({ action: 'create', ...dot });
     expect(JSON.stringify(await webhooks.snapshot())).not.toContain(key);
     const language = getLanguage();
     try {
@@ -112,13 +115,58 @@ describe('Webhook client', () => {
   it('rejects invalid credentials, mismatched records, and invalid destinations in replies', async () => {
     const send = vi.fn().mockResolvedValueOnce({ status: 201, data: { id, key: 'bad' } })
       .mockResolvedValueOnce({ status: 200, data: {
-        id: '00000000-0000-4000-8000-000000000002', hookId: id, source: 'Dot', title: 'Review',
+        id: '00000000-0000-4000-8000-000000000002', deviceId, hookId: id, source: 'Dot', title: 'Review',
         message: 'body', createdAt: '2026-12-27T01:30:00Z', handled: false,
       } })
       .mockResolvedValueOnce({ status: 200, data: { conversations: [{ threadId: '../a', name: 'a' }] } });
     const webhooks = webhookClient(host, send);
-    await expect(webhooks.create('Dot')).rejects.toThrow();
+    await expect(webhooks.create(dot)).rejects.toThrow();
     await expect(webhooks.open(id)).rejects.toThrow();
-    await expect(webhooks.conversations('')).rejects.toThrow();
+    await expect(webhooks.conversations(id, '')).rejects.toThrow();
+  });
+  it('uses a computer for project discovery and a trusted entry ID for conversation discovery', async () => {
+    const cwd = '/git/empty';
+    const page = { projects: [{ name: 'No history', cwd }], nextCursor: '50' };
+    const send = vi.fn().mockResolvedValueOnce({ status: 200, data: page })
+      .mockResolvedValueOnce({ status: 201, data: { id, key } })
+      .mockResolvedValueOnce({ status: 200, data: { id, defaultCwd: '' } })
+      .mockResolvedValueOnce({ status: 200, data: { conversations: [] } })
+      .mockResolvedValueOnce({ status: 409, data: { error: 'project_mismatch' } });
+    const client = webhookClient(host, send);
+    expect(await client.projects(deviceId, 'empty')).toEqual(page);
+    await client.create({ ...dot, cwd });
+    await client.setProject(id, '');
+    await client.conversations(id, 'review', 'next');
+    const draft = { id, message: 'review', threadId: 'wrong' };
+    await expect(client.forward(draft)).rejects.toMatchObject({ key: 'client.webhooks.projectMismatch' });
+    expect(send.mock.calls.map(([request]) => request)).toEqual([
+      { action: 'projects', deviceId, search: 'empty' }, { action: 'create', ...dot, cwd },
+      { action: 'setProject', id, cwd: '' }, { action: 'conversations', id, search: 'review', cursor: 'next' },
+      { action: 'forward', ...draft },
+    ]);
+  });
+
+  it('combines every account page and counts pending messages even outside the first page', async () => {
+    const item = { id, deviceId, hookId: id, source: 'Dot', title: 't', message: 'm', createdAt: 'now', handled: true };
+    const older = { ...item, id: deviceId, deviceId: id, handled: false };
+    const send = vi.fn().mockResolvedValueOnce({ status: 200, data: { pending: 9 } })
+      .mockResolvedValueOnce({ status: 200, data: { computers, hooks: [], messages: [item], nextCursor: id } })
+      .mockResolvedValueOnce({ status: 200, data: { messages: [older] } });
+    const client = webhookClient(host, send);
+    await client.pending.refresh();
+    expect(client.pending.snapshot()).toBe(9);
+    expect((await client.snapshot()).messages).toEqual([item, older]);
+    expect(client.pending.snapshot()).toBe(1);
+    expect(send.mock.calls).toEqual([[{ action: 'pending' }], [undefined], [{ action: 'older', id }]]);
+  });
+
+  it('does not follow a repeated cursor or trust unscoped snapshots on old servers', async () => {
+    const item = { id, deviceId, hookId: id, source: 'Dot', title: 't', message: 'm', createdAt: 'now', handled: true };
+    const send = vi.fn().mockResolvedValueOnce({ status: 200, data: { connected: true, hooks: [], messages: [] } })
+      .mockResolvedValue({ status: 200, data: { computers, hooks: [], messages: [item], nextCursor: id } });
+    const client = webhookClient(host, send);
+    await expect(client.snapshot()).rejects.toThrow();
+    await expect(client.snapshot()).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(3);
   });
 });

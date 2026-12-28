@@ -32,7 +32,7 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
             app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "document")?,
         ))),
         "cloud_webhooks" => serialize(block_on(crate::cloud::webhooks::cloud_webhooks(
-            app, argument(&args, "identity")?, argument(&args, "deviceId")?, argument(&args, "request")?,
+            app, argument(&args, "identity")?, argument(&args, "request")?,
         ))),
         "account_auth_json" => serialize(crate::commands::account_auth_json(&app, &argument::<String>(&args, "id")?)),
         "claude_account_request" => serialize(block_on(crate::claude_accounts::claude_account_request(

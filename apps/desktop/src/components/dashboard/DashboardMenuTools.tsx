@@ -25,6 +25,7 @@ import type { ThemeMode } from "../../utils/themeMode";
 import { NotificationPanel } from "./NotificationPanel";
 import type { LoungeAccount } from '../../../../../shared/lounge/types';
 import { CloudAccountMenu } from './CloudAccountMenu';
+import { badgeCount } from '../../../../../shared/webhooks/pending';
 
 interface MenuActions {
   checkForUpdates: () => void;
@@ -36,6 +37,7 @@ interface MenuActions {
   openFeedback: () => void;
   openHelp: () => void;
   openNotificationLink: (link: string) => void;
+  openWebhookInbox: () => void;
   openRepository: () => void;
   openSettings: () => void;
   syncCloud: () => void;
@@ -47,6 +49,7 @@ interface DashboardMenuToolsProps {
   cloud: ReturnType<typeof useCloudAuth>;
   loungeUser?: LoungeAccount;
   cloudContent: ReturnType<typeof useCloudContent>;
+  webhookPending: number;
   language: Language;
   onToggleThemeMode: () => void;
   t: Translate;
@@ -120,6 +123,7 @@ export function DashboardMenuTools(options: DashboardMenuToolsProps) {
     t,
     themeMode,
   } = options;
+  const pending = badgeCount(options.webhookPending);
   const unreadCount = cloudContent.notifications.filter((notification) => {
     if (!cloudContent.lastNotificationSeenAt) return true;
     return new Date(notification.updatedAt).getTime()
@@ -143,14 +147,20 @@ export function DashboardMenuTools(options: DashboardMenuToolsProps) {
       <Popover placement="bottomRight" trigger="click" open={cloudContent.notificationsOpen}
         styles={{ body: { paddingInline: 0 } }}
         content={<NotificationPanel language={language} notifications={cloudContent.notifications}
+          webhookPending={pending} onOpenWebhook={() => {
+            cloudContent.setNotificationsOpen(false);
+            actions.openWebhookInbox();
+          }}
           onOpenLink={actions.openNotificationLink} t={t} />}
         onOpenChange={(open) => {
           cloudContent.setNotificationsOpen(open);
           if (open) cloudContent.markNotificationsSeen();
         }}>
-        <button type="button" className="notification-button" aria-label={t("notification.title")}>
+        <button type="button" className="notification-button" aria-label={t("notification.title")}
+          aria-description={pending ? String(pending) : undefined}>
           <Bell size={18} />
-          {unreadCount > 0 && <span className="notification-unread-badge" aria-hidden="true" />}
+          {pending > 0 ? <span className="notification-webhook-count" aria-hidden="true">{pending}</span>
+            : unreadCount > 0 && <span className="notification-unread-badge" aria-hidden="true" />}
         </button>
       </Popover>
       <ThemeModeButton mode={themeMode} onToggle={onToggleThemeMode} t={t} />

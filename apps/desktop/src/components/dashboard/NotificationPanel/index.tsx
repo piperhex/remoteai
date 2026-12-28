@@ -2,12 +2,16 @@ import { getLocale } from "../../../i18n";
 import type { Translate } from "../../../i18n";
 import type { Language } from "../../../i18n";
 import type { CloudNotification } from "../../../types";
+import { Webhook, ChevronRight } from "lucide-react";
+import { displayText } from "../../../../../../shared/localization/messages";
 import styles from "./index.module.less";
 
 interface NotificationPanelProps {
   language: Language;
   notifications: CloudNotification[];
   onOpenLink: (link: string) => void;
+  webhookPending: number;
+  onOpenWebhook: () => void;
   t: Translate;
 }
 
@@ -22,15 +26,23 @@ function normalizeHttpUrl(value: string | undefined) {
   }
 }
 
-export function NotificationPanel({ language, notifications, onOpenLink, t }: NotificationPanelProps) {
+export function NotificationPanel(props: NotificationPanelProps) {
+  const { language, notifications, onOpenLink, webhookPending, onOpenWebhook, t } = props;
   return (
     <section className={styles.notificationPanel} aria-label={t("notification.title")}>
       <div className={styles.notificationPanelHeader}>
         <strong>{t("notification.title")}</strong>
-        <span>{t("notification.count", { count: notifications.length })}</span>
+        {!webhookPending && <span>{t("notification.count", { count: notifications.length })}</span>}
       </div>
       <div className={styles.notificationList}>
-        {notifications.length ? notifications.map((notification) => {
+        {webhookPending > 0 && <button type="button" className={styles.webhook} onClick={onOpenWebhook}>
+          <Webhook size="1.3em" />
+          <strong>{displayText('client.webhooks.title')}</strong>
+          <span>{webhookPending}</span>
+          {displayText('client.webhooks.openInbox')}
+          <ChevronRight size="1.2em" />
+        </button>}
+        {notifications.map((notification) => {
           const title = language === "zh" ? notification.titleZh : notification.titleEn;
           const content = language === "zh" ? notification.contentZh : notification.contentEn;
           const linkLabel = (language === "zh"
@@ -55,7 +67,10 @@ export function NotificationPanel({ language, notifications, onOpenLink, t }: No
               )}
             </article>
           );
-        }) : <div className={styles.notificationEmpty}>{t("notification.empty")}</div>}
+        })}
+        {!notifications.length && !webhookPending && <div className={styles.notificationEmpty}>
+          {t("notification.empty")}
+        </div>}
       </div>
     </section>
   );

@@ -1,4 +1,4 @@
-//! Device-scoped inbox and hook administration. The renderer never receives account credentials.
+//! Account-wide inbox and hook administration. The renderer never receives account credentials.
 use super::{base_url, cloud_request, cloud_snapshot, GuiCloudIdentity};
 use reqwest::{blocking::Client, redirect::Policy, Method};
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,22 @@ const UNAVAILABLE: &str = "webhooks_unavailable";
 pub(crate) enum HookRequest {
     Create {
         name: String,
+        device_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    Pending,
+    Older {
+        id: Uuid,
+    },
+    Projects {
+        device_id: Uuid,
+        search: Option<String>,
+        cursor: Option<String>,
+    },
+    SetProject {
+        id: Uuid,
+        cwd: String,
     },
     Rotate {
         id: Uuid,
@@ -45,6 +61,7 @@ pub(crate) enum HookRequest {
         id: Uuid,
     },
     Conversations {
+        id: Uuid,
         search: Option<String>,
         cursor: Option<String>,
     },
@@ -98,7 +115,6 @@ fn client() -> Result<Client, String> {
 fn exchange<R: Runtime>(
     app: &AppHandle<R>,
     identity: GuiCloudIdentity,
-    device_id: Uuid,
     request: Option<HookRequest>,
 ) -> Result<HookResponse, String> {
     let (mut settings, mut credentials) = cloud_snapshot(app)?;
@@ -129,7 +145,7 @@ fn exchange<R: Runtime>(
         &mut settings,
         &mut credentials,
         method,
-        &format!("/api/v1/devices/{device_id}/webhooks"),
+        "/api/v1/account/webhooks",
         body,
     )?;
     let status = response.status().as_u16();
@@ -146,10 +162,9 @@ fn exchange<R: Runtime>(
 pub(crate) async fn cloud_webhooks<R: Runtime>(
     app: AppHandle<R>,
     identity: GuiCloudIdentity,
-    device_id: Uuid,
     request: Option<HookRequest>,
 ) -> Result<HookResponse, String> {
-    tauri::async_runtime::spawn_blocking(move || exchange(&app, identity, device_id, request))
+    tauri::async_runtime::spawn_blocking(move || exchange(&app, identity, request))
         .await
         .map_err(|_| UNAVAILABLE.to_owned())?
         .map_err(|_| UNAVAILABLE.to_owned())
@@ -196,20 +211,26 @@ mod tests {
                 tauri::async_runtime::block_on(cloud_webhooks(
                     app,
                     identity,
-                    device,
-                    Some(HookRequest::Create { name: "Dot".into() }),
+                    Some(HookRequest::Create {
+                        name: "Dot".into(),
+                        device_id: device,
+                        cwd: None,
+                    }),
                 ))
             })
         };
         for changed in [false, true] {
             let task = start();
-            let mut req = fixture.recv(&format!("/api/v1/devices/{device}/webhooks"));
+            let mut req = fixture.recv("/api/v1/account/webhooks");
             assert_eq!(req.method(), &tiny_http::Method::Post);
             assert!(req.headers().iter().any(
                 |h| h.field.equiv("Authorization") && h.value.as_str() == "Bearer access-first"
             ));
             let data: Value = serde_json::from_reader(req.as_reader()).unwrap();
-            assert_eq!(data, json!({"action": "create", "name": "Dot"}));
+            assert_eq!(
+                data,
+                json!({"action": "create", "name": "Dot","deviceId":device})
+            );
             if changed {
                 fixture.login("second");
             }
@@ -246,12 +267,15 @@ mod tests {
     }
 
     #[test]
-    fn admin_requests_cannot_escape_the_device_endpoint() {
+    fn admin_requests_cannot_escape_the_account_endpoint() {
         for value in [
             json!({"action":"create","name":"Dot","owner":"other"}),
             json!({"action":"rotate","id":"../another"}),
             json!({"action":"conversation.stop","turnId":"t"}),
             json!({"action":"get","url":"https://other.test"}),
+            json!({"action":"conversations","deviceId":Uuid::new_v4()}),
+            json!({"action":"projects","deviceId":"../pc"}),
+            json!({"action":"setProject","id":Uuid::new_v4(),"cwd":"/code","deviceId":Uuid::new_v4()}),
         ] {
             assert!(serde_json::from_value::<HookRequest>(value).is_err());
         }

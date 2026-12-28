@@ -76,6 +76,11 @@ pub(super) async fn execute(
     };
     match result {
         Ok(receipt) => Ok(receipt),
+        Err(Error::ProjectMismatch) => {
+            entry
+                .update(json!({"status":"failed", "error":"project_mismatch"}))
+                .await
+        }
         Err(error) => {
             let mut receipt = entry.receipt();
             receipt["error"] = json!(error.to_string());
@@ -157,11 +162,13 @@ pub(super) async fn send(backend: &impl Backend, args: Send, entry: &mut Entry) 
     if response["thread"]["id"] != *id {
         return Err(Error::Changed);
     }
+    require_project(&response["thread"], args.expected_cwd.as_deref())?;
     if response["thread"]["status"]["type"] != "active" {
         // No permission or model override: preserve the target conversation's own settings.
         response = backend
             .request("thread/resume", json!({"threadId":id}))
             .await?;
+        require_project(&response["thread"], args.expected_cwd.as_deref())?;
     }
     let active = active_turn(id, &response)?;
     let mut params = prompt(id, args.message);
@@ -180,6 +187,21 @@ pub(super) async fn send(backend: &impl Backend, args: Send, entry: &mut Entry) 
     entry
         .update(json!({"threadId":id, "turnId":turn_id, "status":status}))
         .await
+}
+
+/// Check the actual workspace, including after an idle thread resumes. Never move a thread to match a request.
+pub(super) fn require_project(thread: &Value, expected: Option<&str>) -> Result<()> {
+    use crate::codex_gui::platform::comparable_path;
+    if let Some(expected) = expected {
+        let actual = thread["cwd"]
+            .as_str()
+            .filter(|path| !path.is_empty())
+            .ok_or(Error::ProjectMismatch)?;
+        if comparable_path(actual) != comparable_path(expected) {
+            return Err(Error::ProjectMismatch);
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn active_turn<'a>(id: &str, response: &'a Value) -> Result<Option<&'a str>> {

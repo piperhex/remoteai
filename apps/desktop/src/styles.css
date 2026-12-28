@@ -160,6 +160,8 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
   transition: color .18s ease, background .18s ease, border-color .18s ease;
 }
 .sidebar-tabs button > svg { flex: 0 0 auto; }
+.sidebar-tabs .lounge-nav-icon .lounge-nav-badge { top: -7px; right: -10px; }
+.toolbox-tabs .lounge-nav-icon:has(.lounge-nav-badge) { margin-inline-end: 8px; }
 .sidebar-tabs button:hover { color: var(--green-dark); background: var(--green-soft); }
 .sidebar-tabs button.selected {
   border-color: rgba(var(--green-rgb), .18);
@@ -249,6 +251,25 @@ button:focus-visible { outline: 3px solid rgba(45, 131, 87, .24); outline-offset
 .cloud-sync-menu-button:hover:not(:disabled),
 .update-ready-button:hover { color: var(--green-dark); background: var(--green-soft); transform: translateY(-1px); }
 .cloud-sync-menu-button:disabled { opacity: .55; cursor: default; }
+.menu-tools .notification-button:has(.notification-webhook-count) {
+  width: auto;
+  padding-inline: .4em 1.12em;
+}
+.notification-webhook-count {
+  position: absolute;
+  top: -.13em;
+  right: -.08em;
+  min-width: 1.55em;
+  padding-inline: .32em;
+  border-radius: 1em;
+  background: #e24c4b;
+  color: white;
+  font-weight: 600;
+  font-size: .75em;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
 .notification-unread-badge { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border: 1px solid #f5fafc; border-radius: 50%; background: #e24c4b; box-shadow: 0 1px 3px rgba(130, 25, 20, .35); }
 .update-install-badge { position: absolute; top: 1px; right: 1px; width: 7px; height: 7px; border: 1px solid #f5fafc; border-radius: 50%; background: #e24c4b; box-shadow: 0 1px 3px rgba(130, 25, 20, .35); }
 .update-ready-button { color: var(--green-dark); background: transparent; box-shadow: none; }

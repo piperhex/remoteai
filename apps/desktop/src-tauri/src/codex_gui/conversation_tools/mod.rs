@@ -26,6 +26,8 @@ use super::{connected, GuiState};
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum Error {
+    #[error("project_mismatch")]
+    ProjectMismatch,
     #[error("对话请求无效，请检查消息、项目目录和模型设置。")]
     Invalid,
     #[error("无法读取当前对话的模型设置，请指定模型和推理强度后重试。")]

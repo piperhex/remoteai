@@ -25,6 +25,10 @@ enum ServerMessage {
         #[serde(rename = "deviceId")]
         device_id: String,
     },
+    WebhookChanged {
+        #[serde(rename = "deviceId")]
+        device_id: String,
+    },
     WebhookCall {
         #[serde(rename = "commandId")]
         command_id: String,
@@ -82,7 +86,7 @@ enum ServerMessage {
     },
     Authenticated {
         #[serde(rename = "deviceId")]
-        _device_id: String,
+        device_id: String,
     },
     SwitchAccount {
         #[serde(rename = "commandId")]
@@ -166,7 +170,7 @@ fn run_connection(
         capabilities.push("remote-command");
     }
     if hooks.enabled {
-        capabilities.push("webhooks-v1");
+        capabilities.extend(["webhooks-v1", "webhooks-account-v1"]);
     }
     #[cfg(windows)]
     capabilities.extend(["screen-power", "screen-power-status"]);
@@ -225,12 +229,10 @@ fn run_connection(
                     .map_err(|error| format!("Invalid remote control message: {error}"))?;
                 match message {
                     ServerMessage::WebhookMessage { device_id } => {
-                        if hooks.enabled
-                            && device_id == config.device_id
-                            && config.webhook_session.current(app)
-                        {
-                            crate::codex_gui::web::publish(app, "webhook-message", device_id);
-                        }
+                        hooks.notify(app, device_id, true)
+                    }
+                    ServerMessage::WebhookChanged { device_id } => {
+                        hooks.notify(app, device_id, false)
                     }
                     ServerMessage::WebhookCall {
                         command_id,
@@ -347,7 +349,11 @@ fn run_connection(
                         command_id,
                         GuiAccountSelection::Provider(provider_id),
                     )?,
-                    ServerMessage::Authenticated { .. } => backoff.reset(),
+                    ServerMessage::Authenticated { device_id } => {
+                        backoff.reset();
+                        // Catch up after a reconnect without showing an alert for earlier deliveries.
+                        hooks.notify(app, device_id, false);
+                    }
                 }
             }
             Ok(Message::Ping(payload)) => {

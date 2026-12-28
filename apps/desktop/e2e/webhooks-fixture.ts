@@ -1,35 +1,49 @@
 import { expect, type Page } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
-import type { InboxEntry, Webhook, WebhookRequest } from '../../../shared/webhooks/protocol';
+import type { InboxEntry, Project, Webhook, WebhookRequest } from '../../../shared/webhooks/protocol';
 import { cloudStorage, enterDiscovery, preferences, startDesktop, startWeb } from './mind-map-support';
 
 export type Mode = 'local' | 'remote' | 'web';
 export const local = '00000000-0000-4000-8000-000000000001';
 export const remote = '00000000-0000-4000-8000-000000000002';
 export const demoKey = 'whk_' + 'example'.padEnd(43, '0');
-const device = { deviceId: remote, name: 'Office PC', platform: 'windows', online: true, capabilities: ['webhooks-v1'] };
+const device = { deviceId: remote, name: 'Office PC', platform: 'windows', online: true,
+  capabilities: ['webhooks-v1', 'webhooks-account-v1'] };
+export const reviews = 'D:\\Projects\\reviews';
+const sampleProjects: Record<string, Project[]> = {
+  [local]: [{ name: '远程助手', cwd: 'C:\\Code\\remoteai' }],
+  [remote]: [{ name: '代码评审', cwd: reviews }, { name: '空项目', cwd: 'D:\\Projects\\empty' }],
+};
 const createdAt = '2026-12-27T01:30:00Z';
 const message = '评审完成，发现两处需要确认的问题。\n\n1. 保存前需要检查名称是否为空。\n2. 网络超时后，重新提交可能产生重复记录。';
 
 export class HookFixture {
   hooks: Webhook[] = [];
   messages: InboxEntry[] = [];
-  targets: string[] = [];
+  projects = structuredClone(sampleProjects);
+  projectPageSize = 50;
+  inactive = new Set<string>();
+  pushWeb?: (type: string) => void;
+  catalogReply?: unknown;
+  loadingProjects?: Promise<void>;
   requests: WebhookRequest[] = [];
   connected = true;
   status = 200;
   problem?: string;
   publicBaseUrl?: string | null;
 
+  create(deviceId: string, name = 'Dot', cwd?: string) {
+    this.reply({ action: 'create', name, deviceId, cwd });
+  }
+
   receive(count = 1) {
     this.messages = Array.from({ length: count }, (_, index) => ({
-      id: randomUUID(), hookId: this.hooks[0].id, title: '代码评审 · PR #' + (42 + index),
+      id: randomUUID(), deviceId: this.hooks[0].deviceId, hookId: this.hooks[0].id, title: '代码评审 · PR #' + (42 + index),
       source: this.hooks[0].name, message, createdAt, handled: index === 2,
     }));
   }
 
-  reply(deviceId: string, request?: WebhookRequest) {
-    this.targets.push(deviceId);
+  reply(request?: WebhookRequest) {
     if (request) this.requests.push(request);
     return { status: this.status, data: this.status === 200 ? this.data(request) : { error: this.problem } };
   }
@@ -37,13 +51,26 @@ export class HookFixture {
   private data(request?: WebhookRequest) {
     const { publicBaseUrl } = this;
     if (!request) return {
-      connected: this.connected, hooks: this.hooks, publicBaseUrl,
+      computers: [device, { deviceId: local, name: 'Studio PC' }].map(({ deviceId, name }) => {
+        const connected = this.connected && !this.inactive.has(deviceId);
+        return { deviceId, name, connected, projects: connected };
+      }),
+      hooks: this.hooks, publicBaseUrl,
       messages: this.messages.map(item => ({ ...item, message: item.message.substring(0, 24) })),
     };
     const { action } = request;
+    if (action === 'pending') return { pending: this.messages.filter(item => !item.handled).length };
+    if (action === 'projects') {
+      const search = request.search ?? '';
+      const filtered = this.projects[request.deviceId].filter(p => (p.name + p.cwd).includes(search));
+      const offset = Number(request.cursor ?? 0);
+      const end = offset + this.projectPageSize;
+      return { projects: filtered.slice(offset, end), nextCursor: end < filtered.length ? String(end) : null };
+    }
     if (action === 'create') {
       const id = randomUUID();
-      this.hooks.unshift({ id, createdAt, name: request.name, enabled: true, lastUsedAt: null });
+      this.hooks.unshift({ id, createdAt, name: request.name, enabled: true, lastUsedAt: null,
+        deviceId: request.deviceId, defaultCwd: request.cwd });
       return { id, key: demoKey, publicBaseUrl };
     }
     if (action === 'conversations') {
@@ -51,12 +78,19 @@ export class HookFixture {
         { threadId: 'thread-1', name: '同步服务的异常处理', cwd: 'D:\\Projects\\sync' },
         { threadId: 'thread-2', name: '改进合并请求的检查流程', cwd: 'D:\\Projects\\reviews' },
       ];
-      return { conversations: items.filter(item => item.name.includes(request.search || '')), nextCursor: null };
+      const hook = this.messages.find(item => item.id === request.id)?.hookId;
+      const cwd = this.hooks.find(item => item.id === hook)?.defaultCwd;
+      return { conversations: items.filter(item => (!cwd || item.cwd === cwd)
+        && item.name.includes(request.search || '')), nextCursor: null };
     }
     const id = request.id;
     if (action === 'rotate') return { id, key: 'whk_' + 'rotated'.padEnd(43, '0'), publicBaseUrl };
     const hook = this.hooks.find(item => item.id === id);
     if (hook) {
+      if (action === 'setProject') {
+        hook.defaultCwd = request.cwd || undefined;
+        return { id, defaultCwd: request.cwd };
+      }
       if (action === 'delete') this.hooks = this.hooks.filter(item => item.id !== id);
       else hook.enabled = action === 'enable';
       return { id };
@@ -78,11 +112,22 @@ export async function start(page: Page, mode: Mode, fixture: HookFixture, size =
   if (mode === 'web') {
     await startWeb(page);
     await page.route('https://map.test/devices', route => route.fulfill({ json: { devices: [device] } }));
-    await page.route('https://map.test/api/v1/devices/*/webhooks', async route => {
+    await page.routeWebSocket('wss://map.test/device-switch', socket => {
+      socket.onMessage(message => {
+        const input = JSON.parse(String(message));
+        if (input.type !== 'subscribe-devices') return;
+        if (input.capabilities?.includes('webhooks-account-v1')) {
+          fixture.pushWeb = type => socket.send(JSON.stringify({ type }));
+        }
+        socket.send(JSON.stringify({ type: 'devices-snapshot', devices: [device] }));
+      });
+    });
+    await page.route('https://map.test/api/v1/account/webhooks', async route => {
       const call = route.request();
       expect(call.headers().authorization).toBe('Bearer fixture');
-      const id = new URL(call.url()).pathname.split('/')[4];
-      const { status, data } = fixture.reply(id, call.postData() ? call.postDataJSON() : undefined);
+      const request = call.postData() ? call.postDataJSON() as WebhookRequest : undefined;
+      if (request?.action === 'projects') await fixture.loadingProjects;
+      const { status, data } = fixture.reply(request);
       await route.fulfill({ status, json: data });
     });
   } else {
@@ -92,10 +137,18 @@ export async function start(page: Page, mode: Mode, fixture: HookFixture, size =
         currentDeviceId: local, currentDeviceName: 'Studio PC', currentDevicePlatform: 'windows',
         identity: { baseUrl: 'https://map.test', userId: 'fixture' }, devices: [device],
       };
+      if (command === 'plugin:event|emit_to' && (args as { event: string }).event.startsWith('webhook-projects-')) {
+        fixture.catalogReply = args;
+        return null;
+      }
       if (command !== 'cloud_webhooks') return;
-      const input = args as { deviceId: string; request?: WebhookRequest; identity: unknown };
+      const input = args as { request?: WebhookRequest; identity: unknown };
+      expect(input).not.toHaveProperty('deviceId');
       expect(input.identity).toEqual({ baseUrl: 'https://map.test', userId: 'fixture' });
-      return fixture.reply(input.deviceId, input.request);
+      if (input.request?.action === 'projects' && fixture.loadingProjects) {
+        return fixture.loadingProjects.then(() => fixture.reply(input.request));
+      }
+      return fixture.reply(input.request);
     };
     await startDesktop(page, storage, () => ({}));
   }

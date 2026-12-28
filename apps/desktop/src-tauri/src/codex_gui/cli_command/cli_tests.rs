@@ -2,6 +2,7 @@
 mod fixture;
 mod paged_history;
 mod side_chat;
+mod webhook;
 
 use serde_json::{json, Value};
 use std::{path::Path, process::Stdio, time::Duration};

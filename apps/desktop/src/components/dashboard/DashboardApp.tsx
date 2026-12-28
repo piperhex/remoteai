@@ -75,7 +75,9 @@ import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagn
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
 import { DesktopPorts } from "../../pages/discovery/DesktopPorts";
-import { WebhookAlerts } from "../../pages/discovery/WebhookAlerts";
+import { WebhookAlerts } from "../../../../../shared/webhooks/WebhookAlerts";
+import { OPEN_INBOX, useWebhookPending } from "../../../../../shared/webhooks/pending";
+import { useDesktopWebhookClient } from "../../pages/discovery/useDesktopWebhookClient";
 import type { RemoteToolHost } from "../../pages/discovery/ToolHost";
 import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
 import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
@@ -339,8 +341,6 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
-  const [webhookDevice, setWebhookDevice] = useState<string>();
-  useEffect(() => { if (page !== 'webhooks') setWebhookDevice(undefined); }, [page]);
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
   const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | DocumentModule>();
@@ -712,6 +712,8 @@ export function DashboardApp() {
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
   const sshHosts = useSshHosts(JSON.stringify(computers.identity));
+  const webhooks = useDesktopWebhookClient(computers.identity);
+  const webhookPending = useWebhookPending(webhooks?.pending);
   const refreshUsage = useCallback((id: string) => {
     void manager.refreshUsage(id);
   }, [manager.refreshUsage]);
@@ -1334,7 +1336,7 @@ export function DashboardApp() {
       onSystemPrompts={isAccountManagementPage(page) ? () => setPage("systemPrompts") : undefined}
       navigation={sidebarNavigationEnabled ? undefined : {
         page, onPageChange: setPage, downloadOwner,
-        mailUnread, loungeUnread: lounge.state.unread, loungeAvailable: cloud.state.authenticated }}>
+        mailUnread, webhookPending, loungeUnread: lounge.state.unread, loungeAvailable: cloud.state.authenticated }}>
       {sidebarNavigationEnabled && <>
         <button type="button" className="refresh-all" onClick={() => setPage("dreamSkin")}>
           <Palette size={15} /><span>{t("nav.dreamSkin")}</span>
@@ -1376,7 +1378,7 @@ export function DashboardApp() {
     </>
   );
   const menuTools = (
-    <DashboardMenuTools actions={{
+    <DashboardMenuTools webhookPending={webhookPending} actions={{
       checkForUpdates: () => void checkForUpdates(),
       downloadAndroidApk: () => void downloadAndroidApk(),
       openAbout,
@@ -1386,6 +1388,10 @@ export function DashboardApp() {
       openFeedback: () => setShowFeedback(true),
       openHelp,
       openNotificationLink: openExternalLink,
+      openWebhookInbox: () => {
+        if (page === "webhooks") window.dispatchEvent(new Event(OPEN_INBOX));
+        else setPage("webhooks");
+      },
       openRepository,
       openSettings: () => setPage("settings"),
       syncCloud: () => void syncCloud(),
@@ -1422,8 +1428,8 @@ export function DashboardApp() {
       },
     }}>
       <HostedNotificationCenter />
-      <WebhookAlerts active={page === 'webhooks'}
-        openLocal={id => { setWebhookDevice(id); setPage('webhooks'); }} />
+      {webhooks && <WebhookAlerts key={JSON.stringify(computers.identity)} active={page === 'webhooks'}
+        openInbox={() => setPage('webhooks')} />}
       <DiscoveryReferenceProvider owner={downloadOwner || LOCAL_DOWNLOAD_OWNER} page={page}
         openChat={() => setPage('codexGui')} report={notify}>
       <BrowserNavigationProvider downloadOwner={downloadOwner || LOCAL_DOWNLOAD_OWNER} onOpen={() => {
@@ -1458,7 +1464,7 @@ export function DashboardApp() {
             <DashboardNavigation collapsed={navigationStyle.sidebarCollapsed} pinned={discoveryPins.pinned}
               downloadOwner={downloadOwner}
               loungeUnread={lounge.state.unread}
-              mailUnread={mailUnread}
+              mailUnread={mailUnread} webhookPending={webhookPending}
               loungeAvailable={cloud.state.authenticated}
               onPageChange={setPage} page={page} t={t} variant="sidebar" />
           </aside>
@@ -1611,9 +1617,10 @@ export function DashboardApp() {
           {page === "downloads" && <DownloadsPage auth={cloud.state}
             onBack={downloadsFromNotes ? () => setPage('notes') : undefined}
             onOpenMap={read => { mindMap.openDownload(read); setPage('mind-map'); }} />}
-          {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t} />}
+          {page === "discovery" && <DiscoveryPage pins={discoveryPins} onOpen={setPage} t={t}
+            webhookPending={webhookPending} />}
           {page === "webhooks" && <Suspense fallback={null}>
-            <DesktopWebhooks computers={computers} inboxDevice={webhookDevice} onBack={() => setPage("discovery")}
+            <DesktopWebhooks computers={computers} client={webhooks} onBack={() => setPage("discovery")}
               onOpenThread={target => setThreadRequest({
                 ...target, requestId: `webhook-${++threadRequestNumber.current}`,
               })} />

@@ -1,39 +1,12 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+import { button, dialog, open, panel, shot } from './webhooks-ui';
 import { demoKey, HookFixture, local, remote, start, type Mode } from './webhooks-fixture';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
-async function shot(page: Page, name: string) {
-  await expect(page.locator('.adm-toast-mask')).toHaveCount(0);
-  await page.evaluate(async () => {
-    // Ant Design starts its entrance animation one frame after mounting the overlay.
-    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
-    const transitions = document.getAnimations().filter(animation => {
-      const timing = animation.effect?.getComputedTiming();
-      return animation.playState === 'running' && timing && timing.endTime < 1500;
-    });
-    await Promise.allSettled(transitions.map(animation => animation.finished));
-  });
-  await page.screenshot({
-    path: '../../.artifacts/webhooks/screenshots/' + name + '.png', animations: 'disabled', caret: 'initial',
-  });
-}
-const button = (root: Locator | Page, name: string) => root.getByRole('button', { name, exact: true });
-const panel = (page: Page) => page.getByRole('region', { name: 'Webhook', exact: true });
-const dialog = (page: Page) => page.getByRole('dialog');
-
-async function open(page: Page, mode: Mode, fixture: HookFixture, size = 14, dark = false) {
-  await start(page, mode, fixture, size, dark);
-  const entry = button(page, 'Webhook');
-  await entry.scrollIntoViewIfNeeded();
-  if (size === 14 && !dark) await shot(page, mode + '-discovery');
-  await entry.click();
-  await expect(panel(page)).toBeVisible({ timeout: 25_000 });
-}
-
 async function create(page: Page, mode: Mode, fixture: HookFixture) {
   const root = panel(page);
   await button(root, '创建 Webhook').click();
-  await expect(dialog(page)).toContainText(mode === 'local' ? 'Studio PC' : 'Office PC');
+  await expect(dialog(page)).toContainText(mode === 'web' ? 'Office PC' : 'Studio PC');
   const name = dialog(page).getByRole('textbox');
   await name.fill('Dot');
   await expect(name).toHaveCSS('font-size', mode === 'web' ? '14px' : '12px');
@@ -75,7 +48,7 @@ async function review(page: Page, mode: Mode, fixture: HookFixture) {
   }]);
   await root.getByText('代码评审 · PR #43', { exact: true }).click();
   await button(root, '新建对话').click();
-  await dialog(page).getByPlaceholder('目标电脑上的绝对路径', { exact: false }).fill('D:\\Projects\\reviews');
+  await dialog(page).getByPlaceholder('输入项目的绝对路径', { exact: false }).fill('D:\\Projects\\reviews');
   await button(dialog(page), '确认发送').hover();
   await shot(page, mode + '-new');
   await button(dialog(page), '确认发送').click();
@@ -107,7 +80,8 @@ for (const mode of modes) {
     await dialog(page).getByRole('button', { name: /^删\s*除$/ }).click();
     await expect(root.getByText('暂无 Webhook')).toBeVisible();
     expect(fixture.messages).toHaveLength(3);
-    expect(new Set(fixture.targets)).toEqual(new Set([mode === 'local' ? local : remote]));
+    expect(fixture.requests.find(input => input.action === 'create'))
+      .toMatchObject({ deviceId: mode === 'web' ? remote : local });
     await root.getByRole('button', { name: /^收件箱/ }).click();
     await button(root, '查看对话').click();
     await expect(root).toHaveCount(0);
@@ -162,7 +136,7 @@ for (const mode of modes) for (const dark of [false, true]) {
 
 test('incoming reviews notify the PC without changing the Agent Hub computer or sending a prompt', async ({ page }) => {
   const fixture = new HookFixture();
-  fixture.reply(local, { action: 'create', name: 'Dot' });
+  fixture.create(local);
   fixture.receive();
   await start(page, 'remote', fixture);
   const receive = () => page.evaluate(detail => {
@@ -176,7 +150,7 @@ test('incoming reviews notify the PC without changing the Agent Hub computer or 
   await button(page, '查看收件箱').click();
   const root = panel(page);
   await expect(root.getByRole('article')).toContainText('PR #42');
-  expect(fixture.targets.at(-1)).toBe(local);
+  await expect(root.getByRole('article')).toContainText('Studio PC');
   fixture.messages.unshift({ ...fixture.messages[0], id: remote, title: 'New review' });
   await receive();
   await expect(root.getByText('New review')).toBeVisible();
@@ -188,7 +162,7 @@ test('incoming reviews notify the PC without changing the Agent Hub computer or 
 
 test('a previous server is explained and a failed handoff preserves the edited review', async ({ page }) => {
   const fixture = new HookFixture();
-  fixture.reply(local, { action: 'create', name: 'Dot' });
+  fixture.create(local);
   fixture.receive();
   fixture.status = 404;
   await open(page, 'local', fixture);
@@ -210,25 +184,22 @@ test('a previous server is explained and a failed handoff preserves the edited r
   expect(fixture.messages[0].handled).toBe(false);
 });
 
-test('the device picker switches inboxes independently and preserves offline access', async ({ page }) => {
+test('a shared inbox stays readable after the conversation host goes offline', async ({ page }) => {
   const fixture = new HookFixture();
   await open(page, 'local', fixture);
   const root = panel(page);
   await expect(button(root, '创建 Webhook')).toBeVisible();
   await shot(page, 'local-empty');
-  await root.getByTitle('Studio PC').click();
-  const office = page.getByRole('button', { name: /^Office PC/ });
-  await expect(office).toBeVisible();
-  await office.hover();
-  await shot(page, 'local-device');
-  fixture.reply(remote, { action: 'create', name: 'Dot' });
+  fixture.create(remote);
   fixture.receive();
-  fixture.connected = false;
-  await office.click();
+  fixture.inactive.add(remote);
+  await button(root, '刷新').click();
   await expect(root.getByRole('article')).toContainText('网络超时');
   await expect(button(root, '新建对话')).toBeDisabled();
   await expect(button(root, '追加到对话')).toBeDisabled();
-  expect(fixture.targets.at(-1)).toBe(remote);
+  await expect(root.locator('header')).toContainText('所有电脑共享');
+  await expect(root.locator('header')).not.toContainText('Office PC');
+  await expect(root.locator('header')).not.toContainText('Studio PC');
   await button(root, '删除').click();
   await dialog(page).getByRole('button', { name: /^删\s*除$/ }).click();
   await expect(root.getByText('还没有收到消息')).toBeVisible();
@@ -261,8 +232,7 @@ for (const mode of modes) {
     const variant = [mode, dark ? 'dark' : 'light', size].join('-');
     test(variant + ' shows fit and overflow states with keyboard and mouse access', async ({ page }) => {
       const fixture = new HookFixture();
-      fixture.reply(local, { action: 'create', name: 'Dot' });
-      fixture.targets = [];
+      fixture.create(local);
       fixture.receive(2);
       await open(page, mode, fixture, size, dark);
       const root = panel(page);

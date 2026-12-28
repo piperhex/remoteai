@@ -11,6 +11,7 @@ const CONCURRENT_CALLS: usize = 4;
 
 pub(super) struct Host {
     pub enabled: bool,
+    device_id: String,
     session: HookSession,
     permits: Arc<Semaphore>,
     sender: mpsc::Sender<(Value, OwnedSemaphorePermit)>,
@@ -22,11 +23,24 @@ impl Host {
         let (sender, receiver) = mpsc::channel();
         Self {
             enabled: crate::cloud::webhooks::secure_endpoint(&config.websocket_url, true),
+            device_id: config.device_id.clone(),
             session: config.webhook_session.clone(),
             permits: Arc::new(Semaphore::new(CONCURRENT_CALLS)),
             sender,
             receiver,
         }
+    }
+
+    pub fn notify(&self, app: &AppHandle, device_id: String, delivered: bool) {
+        if !self.enabled || self.device_id != device_id || !self.session.current(app) {
+            return;
+        }
+        let name = if delivered {
+            "webhook-message"
+        } else {
+            "webhook-changed"
+        };
+        crate::codex_gui::web::publish(app, name, device_id);
     }
 
     pub fn submit(&self, app: &AppHandle, command_id: &str, request: Value) -> bool {

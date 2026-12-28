@@ -30,6 +30,12 @@ fn stale_stop_cannot_interrupt_a_later_turn() {
 #[test]
 fn webhook_controls_allow_only_typed_local_conversation_calls() {
     for request in [
+        json!({"action":"project.list","cursor":"50","search":"saved"}),
+        json!({
+            "action":"conversation.append","requestId":"hook-x-2","message":"continue","threadId":"th","cwd":"/repo"
+        }),
+        json!({"action":"conversation.read","threadId":"th","cwd":"/repo"}),
+        json!({"action":"conversation.list","cwd":"/repo"}),
         json!({"action":"conversation.create","requestId":"hook-x-1","message":"start"}),
         json!({"action":"conversation.append","requestId":"hook-x-2","message":"continue","threadId":"th"}),
         json!({"action":"conversation.list","search":"review"}),
@@ -42,6 +48,8 @@ fn webhook_controls_allow_only_typed_local_conversation_calls() {
         );
     }
     for request in [
+        json!({"action":"project.list","cwd":"/private"}),
+        json!({"action":"project.list","threadId":"th"}),
         json!({"action":"message","message":"review"}),
         json!({"action":"conversation.create","message":"start"}),
         json!({"action":"conversation.create","requestId":"r","message":"hi","access":"full"}),
@@ -62,6 +70,22 @@ fn webhook_controls_allow_only_typed_local_conversation_calls() {
     ] {
         assert!(validate_project(Some(path)).is_err());
     }
+}
+
+#[test]
+fn scoped_calls_do_not_follow_sibling_directories_or_detached_chats() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().to_string_lossy();
+    let actual = json!({"cwd":path});
+    assert!(operations::require_project(&actual, Some(&path)).is_ok());
+    assert!(operations::require_project(&json!({"cwd":""}), Some(&path)).is_err());
+    assert!(operations::require_project(&json!({}), Some(&path)).is_err());
+    assert!(operations::require_project(&actual, Some(&format!("{path}-other"))).is_err());
+    assert!(operations::require_project(&actual, None).is_ok());
+    #[cfg(windows)]
+    assert!(operations::require_project(&json!({"cwd":r"\\?\F:\Repo"}), Some("f:/repo/")).is_ok());
+    let failed = public_receipt(json!({"status":"failed","error":"project_mismatch"}));
+    assert_eq!(failed, json!({"error":"project_mismatch"}));
 }
 
 #[test]
