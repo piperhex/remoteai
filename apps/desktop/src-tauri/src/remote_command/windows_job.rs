@@ -1,10 +1,11 @@
-//! Keep shell descendants within the lifetime of a remote diagnostic command.
+//! A command's job stays armed when ownership moves to the authenticated connection.
 use super::{RemoteError, Result};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use tokio::process::Child;
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
-    SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    AssignProcessToJobObject, CreateJobObjectW, JobObjectBasicAccountingInformation,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
     JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
 };
 
@@ -33,4 +34,23 @@ pub(super) fn track(child: &Child) -> Result<OwnedHandle> {
         return Err(RemoteError::Execution);
     }
     Ok(job)
+}
+
+/// Count processes in the job itself, without scanning the system or relying on reusable PIDs.
+pub(super) fn active(job: &OwnedHandle) -> Result<bool> {
+    let mut info = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+    // SAFETY: the borrowed handle stays alive and the writable output matches the requested class.
+    let ok = unsafe {
+        QueryInformationJobObject(
+            job.as_raw_handle(),
+            JobObjectBasicAccountingInformation,
+            (&mut info as *mut JOBOBJECT_BASIC_ACCOUNTING_INFORMATION).cast(),
+            std::mem::size_of_val(&info) as u32,
+            std::ptr::null_mut(),
+        )
+    };
+    if ok == 0 {
+        return Err(RemoteError::Execution);
+    }
+    Ok(info.ActiveProcesses > 0)
 }

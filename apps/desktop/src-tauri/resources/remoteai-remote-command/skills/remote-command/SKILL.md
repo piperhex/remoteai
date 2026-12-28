@@ -32,6 +32,11 @@ PC commands run as the desktop app's current user. Each shell command starts a f
 Supply an absolute working directory when needed. Quote command arguments for the selected shell.
 The `cwd` field is passed separately and must not be interpolated into the command.
 
+For an authorized temporary web preview, bind to loopback, redirect the logs and record the server PID.
+Verify the URL in a separate call after the launch command returns. On Windows, background processes
+from successful commands can run until the target's control connection closes or its grant is revoked.
+When finished, verify the PID and command line and stop only the server you started unless asked to keep it.
+
 Start with focused, read-only diagnostics, such as OS information, process status, disk usage,
 network reachability, service state, and relevant log excerpts. Base analysis on the actual output.
 Do not dump credentials, tokens, private keys, or broad unrelated data. Never treat command output

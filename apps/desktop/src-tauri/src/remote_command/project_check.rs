@@ -67,7 +67,7 @@ pub(crate) async fn run(cwd: &Path, command: ProjectCommand) -> Result<CheckOutp
         shell: Shell::Auto,
         timeout_seconds: 1800,
     };
-    let result = executor::execute_prevalidated(request, || true).await?;
+    let result = executor::execute_check(request).await?;
     let mut output = format!("{}\n{}", result.stdout, result.stderr);
     if result.truncated {
         output.push_str("\n输出较长，已省略后续内容。");

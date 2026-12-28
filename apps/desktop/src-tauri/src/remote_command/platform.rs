@@ -31,14 +31,16 @@ pub(super) fn project_script(command: &str) -> String {
 
 pub(super) struct ProcessTree {
     #[cfg(windows)]
-    _job: std::os::windows::io::OwnedHandle,
+    job: std::os::windows::io::OwnedHandle,
 }
 
 impl ProcessTree {
-    /// Close the Windows job before draining pipes; Unix cancellation uses the process group below.
-    pub(super) fn finish(self) {
+    /// Only Windows needs to retain a job handle for surviving child processes.
+    pub(super) fn has_background_processes(&self) -> Result<bool> {
         #[cfg(windows)]
-        drop(self._job);
+        return super::windows_job::active(&self.job);
+        #[cfg(not(windows))]
+        Ok(false)
     }
 }
 
@@ -46,7 +48,7 @@ pub(super) fn track(child: &Child) -> Result<ProcessTree> {
     #[cfg(windows)]
     {
         Ok(ProcessTree {
-            _job: super::windows_job::track(child)?,
+            job: super::windows_job::track(child)?,
         })
     }
     #[cfg(not(windows))]

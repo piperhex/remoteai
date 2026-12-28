@@ -35,7 +35,8 @@ fn tool_entry_runs_eight_controlled_shells_concurrently() {
             workers.push(thread::spawn(move || {
                 let output =
                     tauri::async_runtime::block_on(executor::execute(command.command, || true))
-                        .unwrap();
+                        .unwrap()
+                        .output;
                 assert!(!output.timed_out, "STDIO serialized the commands");
                 request
                     .respond(tiny_http::Response::from_string(

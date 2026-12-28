@@ -88,6 +88,10 @@ fn started(root: &Path, id: usize) -> bool {
 // These tests assert the number of process slots held across all authenticated hosts.
 static TEST_SLOTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+#[cfg(windows)]
+#[path = "windows_host_tests.rs"]
+mod windows;
+
 #[test]
 fn agent_command_requires_a_live_grant_and_crosses_the_control_socket_exactly_once() {
     let _slots = TEST_SLOTS.lock().unwrap();

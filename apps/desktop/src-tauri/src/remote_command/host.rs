@@ -8,11 +8,13 @@ use std::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc,
     },
+    time::{Duration, Instant},
 };
 
 // Shared across reconnecting control sockets until old processes actually terminate.
 static EXECUTING: AtomicUsize = AtomicUsize::new(0);
 const MAX_RECENT_COMMAND_IDS: usize = super::protocol::MAX_CONCURRENT_COMMANDS * 4;
+const BACKGROUND_CHECK_INTERVAL: Duration = Duration::from_secs(1);
 
 struct ExecutionGuard;
 impl ExecutionGuard {
@@ -39,7 +41,25 @@ pub(crate) fn enabled() -> bool {
 
 struct ActiveCommand {
     cancelled: Arc<AtomicBool>,
-    result: mpsc::Receiver<Value>,
+    result: mpsc::Receiver<CompletedCommand>,
+}
+
+struct CompletedCommand {
+    reply: Value,
+    background: Option<BackgroundCommand>,
+}
+
+/// The target's authenticated connection owns surviving processes, independently of command slots.
+struct BackgroundCommand {
+    processes: executor::Background,
+    grant: (PathBuf, String, String),
+}
+
+impl BackgroundCommand {
+    fn authorized(&self) -> bool {
+        let (root, id, token) = &self.grant;
+        state::authorized(root, id, token)
+    }
 }
 
 impl ActiveCommand {
@@ -60,8 +80,19 @@ impl ActiveCommand {
                 let result = tauri::async_runtime::block_on(executor::execute(request, || {
                     !allowed.load(Ordering::Acquire) && state::authorized(&root, &id, &token)
                 }));
-                // A disconnected session intentionally discards its result.
-                if sender.send(response(command_id, result)).is_err() {
+                let (result, background) = match result {
+                    Ok(run) => (Ok(run.output), run.background),
+                    Err(error) => (Err(error), None),
+                };
+                let completed = CompletedCommand {
+                    reply: response(command_id, result),
+                    background: background.map(|processes| BackgroundCommand {
+                        processes,
+                        grant: (root, id, token),
+                    }),
+                };
+                // A disconnected session drops both the result and any remaining processes.
+                if sender.send(completed).is_err() {
                     eprintln!("remote command result discarded after connection closed");
                 }
             })
@@ -71,6 +102,24 @@ impl ActiveCommand {
             result: receiver,
         })
     }
+
+    fn take_reply(&self, id: &str, jobs: &mut HashMap<String, BackgroundCommand>) -> Option<Value> {
+        let completed = match self.result.try_recv() {
+            Ok(completed) => completed,
+            Err(mpsc::TryRecvError::Empty) => return None,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                return Some(response(id.to_owned(), Err(RemoteError::Execution)));
+            }
+        };
+        if let Some(background) = completed.background {
+            // Cancel or revocation may have arrived while the successful result was queued.
+            if self.cancelled.load(Ordering::Acquire) || !background.authorized() {
+                return Some(response(id.to_owned(), Err(RemoteError::Cancelled)));
+            }
+            jobs.insert(id.to_owned(), background);
+        }
+        Some(completed.reply)
+    }
 }
 
 type Grant = super::Result<(PathBuf, String, String)>;
@@ -78,6 +127,8 @@ type Grant = super::Result<(PathBuf, String, String)>;
 pub(crate) struct CommandHost {
     agents: agent_hub::Actions,
     active: HashMap<String, ActiveCommand>,
+    background: HashMap<String, BackgroundCommand>,
+    last_cleanup: Instant,
     recent: VecDeque<String>,
 }
 
@@ -86,6 +137,8 @@ impl CommandHost {
         Self {
             agents,
             active: HashMap::new(),
+            background: HashMap::new(),
+            last_cleanup: Instant::now(),
             recent: VecDeque::new(),
         }
     }
@@ -111,7 +164,10 @@ impl CommandHost {
         policy: (usize, Grant),
     ) -> Option<Value> {
         // Replayed IDs must not run twice or complete the original request with a busy error.
-        if self.active.contains_key(&command_id) || self.recent.contains(&command_id) {
+        if self.active.contains_key(&command_id)
+            || self.background.contains_key(&command_id)
+            || self.recent.contains(&command_id)
+        {
             return None;
         }
         match self.start(&command_id, request, policy) {
@@ -150,21 +206,19 @@ impl CommandHost {
         Ok(None)
     }
 
-    pub(crate) fn cancel(&self, command_id: &str) {
+    pub(crate) fn cancel(&mut self, command_id: &str) {
         if let Some(command) = self.active.get(command_id) {
             command.cancelled.store(true, Ordering::Release);
         }
+        self.background.remove(command_id);
     }
 
     pub(crate) fn responses(&mut self) -> Vec<Value> {
+        self.cleanup_background();
         let mut responses = Vec::new();
         self.active.retain(|id, command| {
-            let reply = match command.result.try_recv() {
-                Ok(reply) => reply,
-                Err(mpsc::TryRecvError::Empty) => return true,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    response(id.clone(), Err(RemoteError::Execution))
-                }
+            let Some(reply) = command.take_reply(id, &mut self.background) else {
+                return true;
             };
             responses.push(reply);
             self.recent.push_back(id.clone());
@@ -172,6 +226,15 @@ impl CommandHost {
         });
         self.trim_recent();
         responses
+    }
+
+    fn cleanup_background(&mut self) {
+        if self.background.is_empty() || self.last_cleanup.elapsed() < BACKGROUND_CHECK_INTERVAL {
+            return;
+        }
+        self.last_cleanup = Instant::now();
+        self.background
+            .retain(|_, command| command.processes.active() && command.authorized());
     }
 
     fn trim_recent(&mut self) {
