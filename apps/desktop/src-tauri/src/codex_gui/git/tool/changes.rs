@@ -25,6 +25,9 @@ pub(crate) struct Change {
     pub conflict: bool,
     pub version: String,
     pub submodule: bool,
+    /// Only offered by hosts that can remove an unchanged addition in the same delete operation.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub unstage_on_delete: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reference_changed: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -61,14 +64,19 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
         &["rev-parse", "--path-format=absolute", "--git-path", "index"],
     )?;
     let index_stamp = stamp(Path::new(&index));
-    let submodules = super::repositories::index_links(root)?;
+    let metadata = super::repositories::index_metadata(root)?;
     let files = parse(&result.stdout)?
         .into_iter()
         .map(|mut file| {
-            file.submodule = submodules.contains_key(&file.path);
+            file.submodule = metadata.links.contains_key(&file.path);
+            file.unstage_on_delete =
+                file.status == "A " && !file.submodule && !metadata.unchecked.contains(&file.path);
             let mut hash = Sha256::new();
+            if file.unstage_on_delete {
+                hash.update(b"unstage-on-delete");
+            }
             if file.submodule {
-                file.index_gitlink = submodules.get(&file.path).cloned().flatten();
+                file.index_gitlink = metadata.links.get(&file.path).cloned().flatten();
                 hash.update(format!("{:?}", file.index_gitlink));
             }
             if file.submodule && super::repositories::initialized(root, &file.path) {
@@ -151,6 +159,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Vec<Change>> {
             conflict: status.contains('U') || matches!(status, "AA" | "DD"),
             version: String::new(),
             submodule: false,
+            unstage_on_delete: false,
             reference_changed: None,
             index_gitlink: None,
             worktree_gitlink: None,

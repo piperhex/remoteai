@@ -13,7 +13,9 @@ use std::{
 #[serde(rename_all = "camelCase")]
 pub(crate) enum Action {
     Rollback,
+    // Old clients only confirmed a worktree deletion.
     Delete,
+    DeleteAndUnstageAdded,
 }
 
 fn parents(path: &str) -> impl Iterator<Item = &str> {
@@ -213,6 +215,65 @@ fn remove_from_index(transaction: &IndexTransaction, root: &Path, paths: &[Strin
     Ok(())
 }
 
+/// Check the whole batch before touching any file. A previously deleted path may still have
+/// a staged copy, and a missing skip-worktree entry can even appear clean in Git status.
+fn confirmed_additions(
+    root: &Path,
+    current: &changes::Changes,
+    paths: &[String],
+) -> Result<Vec<String>> {
+    let mut added = Vec::new();
+    for file in current
+        .files
+        .iter()
+        .filter(|file| paths.binary_search(&file.path).is_ok())
+    {
+        if file.submodule || file.status.ends_with('D') || file.status == "D " {
+            return Err(GitError::Changed);
+        }
+        fs::symlink_metadata(root.join(&file.path)).map_err(|_| GitError::Changed)?;
+        if file.unstage_on_delete {
+            added.push(file.path.clone());
+        }
+    }
+    Ok(added)
+}
+
+/// Never force-remove a staged version: Git must still see the same file on disk when it
+/// updates the temporary index.
+fn delete_and_unstage_added(
+    transaction: &IndexTransaction,
+    root: &Path,
+    current: &changes::Changes,
+    paths: &[String],
+) -> Result<()> {
+    let added = confirmed_additions(root, current, paths)?;
+    if added.is_empty() {
+        return remove_files(root, paths);
+    }
+    let status = transaction
+        .command(root)
+        .args([
+            "rm",
+            "--cached",
+            "--quiet",
+            "--pathspec-file-nul",
+            "--pathspec-from-file",
+        ])
+        .arg(transaction.pathspec(&added)?)
+        .status()
+        .map_err(|_| GitError::Unavailable)?;
+    if !status.success() {
+        return Err(GitError::Changed);
+    }
+    transaction.verify()?;
+    for path in paths {
+        // A missing file can no longer confirm the match. Keep the real index on any failure.
+        fs::remove_file(root.join(path)).map_err(|_| GitError::Operation)?;
+    }
+    transaction.publish()
+}
+
 pub(super) fn rollback(
     transaction: &IndexTransaction,
     root: &Path,
@@ -274,5 +335,8 @@ pub(super) fn execute(
     match action {
         Action::Rollback => rollback(&transaction, root, head, &paths),
         Action::Delete => remove_files(root, &paths),
+        Action::DeleteAndUnstageAdded => {
+            delete_and_unstage_added(&transaction, root, &current, &paths)
+        }
     }
 }

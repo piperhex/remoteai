@@ -21,30 +21,44 @@ pub(crate) struct Entry {
 }
 
 pub(super) fn paths(root: &Path) -> Result<BTreeSet<String>> {
-    Ok(index_links(root)?.into_keys().collect())
+    Ok(index_metadata(root)?.links.into_keys().collect())
+}
+
+#[derive(Default)]
+pub(super) struct IndexMetadata {
+    pub links: BTreeMap<String, Option<String>>,
+    // Status may report a clean worktree for skip-worktree and assume-unchanged entries.
+    pub unchecked: BTreeSet<String>,
 }
 
 /// Keep unmerged gitlinks discoverable without treating a conflict stage as a selected revision.
-pub(super) fn index_links(root: &Path) -> Result<BTreeMap<String, Option<String>>> {
-    let result = run(root, &["ls-files", "--stage", "-z"])?;
+pub(super) fn index_metadata(root: &Path) -> Result<IndexMetadata> {
+    let result = run(root, &["ls-files", "--stage", "-v", "-z"])?;
     if !result.status.success() {
         return Err(GitError::Repository);
     }
     let text = std::str::from_utf8(&result.stdout).map_err(|_| GitError::File)?;
-    let mut paths = BTreeMap::new();
-    for entry in text
-        .split('\0')
-        .filter(|entry| entry.starts_with("160000 "))
-    {
+    let mut index = IndexMetadata::default();
+    for entry in text.split_terminator('\0') {
+        let (tag, entry) = entry.split_once(' ').ok_or(GitError::File)?;
+        if tag == "H" && !entry.starts_with("160000 ") {
+            continue;
+        }
         let (metadata, path) = entry.split_once('\t').ok_or(GitError::File)?;
+        if tag != "H" {
+            index.unchecked.insert(path.to_owned());
+        }
+        let Some(link) = metadata.strip_prefix("160000 ") else {
+            continue;
+        };
         validate_path(path)?;
-        let (id, stage) = metadata["160000 ".len()..]
-            .split_once(' ')
-            .ok_or(GitError::File)?;
+        let (id, stage) = link.split_once(' ').ok_or(GitError::File)?;
         super::commit_files::validate_commit(id)?;
-        paths.insert(path.to_owned(), (stage == "0").then(|| id.to_owned()));
+        index
+            .links
+            .insert(path.to_owned(), (stage == "0").then(|| id.to_owned()));
     }
-    Ok(paths)
+    Ok(index)
 }
 
 /// A missing submodule directory must never resolve to its enclosing repository.

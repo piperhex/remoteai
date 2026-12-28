@@ -23,6 +23,11 @@ project scripts, publish branches or fetch remote changes.
 - Right-click or hold a file to open its menu. A file action targets that file even if
   other checkboxes remain selected. Change lists group paths per checkout without modifying
   the index. Ignore a new file either locally or through the repository's .gitignore.
+- **Delete file** also unstages a newly added file when Git confirms its working copy still
+  matches the staged version. If you edited it after staging, the staged version remains
+  available for commit. Staged changes to existing files and renames are also kept. The
+  confirmation shows the effect for each staged file, including files in a collapsed folder.
+  Files deleted earlier keep their previous staging state.
 - **Stashes and shelves** saves the entire selected files. A Git stash records its own
   staging and working trees. The shared index may contain changes to other files. These
   are excluded from both stash trees. Use a stash for partially staged files. A shelf
@@ -91,6 +96,11 @@ original Git methods for older hosts, disable selection-sensitive mixed commits 
 hosts and do not silently retry a new write as a legacy operation. Legacy task-review snapshots
 retain their original command kinds. No HTTP routes were added.
 
+Hosts mark eligible changes with `unstageOnDelete`. Only a confirmation covering such a
+change sends `deleteAndUnstageAdded` through the existing file action method. With an older
+host or client, `delete` continues to remove only the working copy. The host checks the
+selected versions again under the index lock and rejects a stale selection.
+
 Run from the project root with the Web and Native checkouts present.
 
 ```sh
@@ -107,7 +117,11 @@ From `apps/desktop`, use the repository browser wrapper and bundled Chromium.
 
 ```sh
 node ../../scripts/test-playwright.mjs --config scripts/playwright.chat.config.ts git-workflows.pw.ts git-sync.pw.ts git-staging.pw.ts git-timeline.pw.ts git-pr-target.pw.ts
+node ../../scripts/test-playwright.mjs --config scripts/playwright.git-update.config.ts
 ```
+
+For deletion and safe update checks in desktop and mobile Web, run
+`node scripts/run.mjs playwright --config scripts/playwright.git-update.config.ts` from `apps/web`.
 
 The browser fixtures use in-memory transports. Rust tests use disposable Git repositories
 and local remotes. The Android application fixture and mobile checks are described in
