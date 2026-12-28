@@ -24,7 +24,7 @@ export function serve(request, response) {
   return true;
 }
 
-async function verifyAttachment({ child, page, expect }) {
+async function verifyAttachment({ child, page, expect, scenario, verifyCopy }) {
   const before = await cached();
   await child.getByText('PDF attachment').click();
   await expect(page.getByRole('button', { name: '保留', exact: true })).toBeVisible();
@@ -34,11 +34,21 @@ async function verifyAttachment({ child, page, expect }) {
   await expect.poll(cached).toHaveLength(before.length + 1);
   expect(await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'))).toHaveLength(0);
   expect(await list(page)).toHaveLength(0);
+  const download = page.locator('.pm-browser-page:not([hidden]) .file-pdf-download');
+  await download.click();
+  await expect(download).toHaveAccessibleName('已加入下载管理。');
   await page.getByRole('button', { name: '关闭 Example.PDF', exact: true }).click();
   await expect.poll(cached).toEqual(before);
+  await page.getByRole('button', { name: '下载管理', exact: true }).click();
+  const row = page.getByRole('article', { name: 'Example.PDF', exact: true });
+  await verifyCopy(page, row, scenario, { state: 'pdf', expected: new URL('/attachment', child.url()).href });
+  await row.getByRole('button', { name: '文件操作：Example.PDF' }).click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await expect(row).toHaveCount(0);
+  await page.getByRole('button', { name: '浏览器', exact: true }).click();
 }
 
-async function verifyPdf({ child, page, expect, scenario }) {
+async function verifyPdf({ child, page, expect, scenario, verifyNoLink }) {
   const before = await cached();
   await child.getByText('PDF data').click();
   await expect(page.locator(canvas)).toBeInViewport();
@@ -61,6 +71,7 @@ async function verifyPdf({ child, page, expect, scenario }) {
   await page.getByRole('button', { name: '下载管理', exact: true }).click();
   const row = page.getByRole('article', { name: 'Report.pdf', exact: true });
   await expect(row.locator('.dw-source')).toContainText('内置浏览器');
+  await verifyNoLink(page, row);
   await row.getByRole('button', { name: '打开', exact: true }).click();
   await expect(page.locator(canvas)).toBeInViewport();
   await expect(button).toBeDisabled();

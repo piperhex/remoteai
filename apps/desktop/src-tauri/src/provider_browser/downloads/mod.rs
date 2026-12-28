@@ -1,5 +1,7 @@
 //! Browser-owned transfers use the application's download list without re-fetching blob URLs.
 mod files;
+#[cfg(any(test, windows))]
+mod links;
 #[cfg(windows)]
 pub(crate) use files::completed_icon;
 pub(crate) use files::preview_path;
@@ -30,6 +32,12 @@ pub(crate) struct Snapshot {
     id: String,
     name: String,
     origin: String,
+    #[serde(default)]
+    can_copy_link: bool,
+    // Signed URLs must never travel with progress events or the shared task index.
+    #[cfg(windows)]
+    #[serde(skip)]
+    download_url: Option<String>,
     status: Status,
     received: u64,
     size: u64,
@@ -54,6 +62,7 @@ impl Snapshot {
     #[cfg(windows)]
     fn new(id: String, path: &std::path::Path, uri: &str, pending: bool) -> Self {
         use std::time::{SystemTime, UNIX_EPOCH};
+        let download_url = links::download_url(uri);
         Self {
             id,
             name: path
@@ -64,6 +73,8 @@ impl Snapshot {
             origin: url::Url::parse(uri.strip_prefix("blob:").unwrap_or(uri))
                 .map(|url| url.origin().ascii_serialization())
                 .unwrap_or_default(),
+            can_copy_link: download_url.is_some(),
+            download_url,
             status: if pending {
                 Status::Paused
             } else {
@@ -95,6 +106,7 @@ pub(crate) enum Action {
     Remove,
     Open,
     Reveal,
+    CopyLink,
     #[cfg(windows)]
     SavePdf,
 }
@@ -139,26 +151,46 @@ pub(crate) async fn browser_download_action(
     }
     let app = webview.app_handle().clone();
     #[cfg(windows)]
+    if matches!(action, Action::CopyLink) {
+        use tauri_plugin_clipboard_manager::ClipboardExt;
+        let link = links::resolve(&app, id)
+            .await
+            .map_err(|error| error.to_string())?;
+        return tauri::async_runtime::spawn_blocking(move || app.clipboard().write_text(link))
+            .await
+            .map_err(|_| Error::Unavailable.to_string())?
+            .map(|()| None)
+            .map_err(|_| Error::Unavailable.to_string());
+    }
+    #[cfg(windows)]
     if matches!(action, Action::SavePdf) {
         return windows::pdf::save(&app, id)
             .await
             .map(Some)
             .map_err(|error| error.to_string());
     }
-    hosted_action(app, id, action).await.map(|()| None)
+    hosted_action(app, id, action).await.map(|_| None)
 }
 
 pub(crate) async fn hosted_action(
     app: tauri::AppHandle,
     id: String,
     action: Action,
-) -> std::result::Result<(), String> {
+) -> std::result::Result<Option<String>, String> {
     if uuid::Uuid::parse_str(&id).is_err() {
         return Err(Error::Invalid.to_string());
     }
     #[cfg(windows)]
     if matches!(action, Action::SavePdf) {
         return Err(Error::Invalid.to_string());
+    }
+    #[cfg(windows)]
+    if matches!(action, Action::CopyLink) {
+        // The hosted client must write its own clipboard, never the host computer's.
+        return links::resolve(&app, id)
+            .await
+            .map(Some)
+            .map_err(|error| error.to_string());
     }
     if matches!(action, Action::Open | Action::Reveal) {
         #[cfg(windows)]
@@ -170,12 +202,21 @@ pub(crate) async fn hosted_action(
         return tauri::async_runtime::spawn_blocking(move || files::open(&app, &id, action, path))
             .await
             .map_err(|_| Error::Unavailable.to_string())?
+            .map(|()| None)
             .map_err(|error| error.to_string());
     }
     #[cfg(windows)]
-    return windows::control(&app, id, action)
-        .await
-        .map_err(|error| error.to_string());
+    {
+        windows::control(&app, id.clone(), action)
+            .await
+            .map_err(|error| error.to_string())?;
+        if matches!(action, Action::Remove) {
+            links::forget(app, id)
+                .await
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(None)
+    }
     #[cfg(not(windows))]
     Err(Error::Unavailable.to_string())
 }

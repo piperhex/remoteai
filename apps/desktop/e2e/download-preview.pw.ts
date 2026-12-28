@@ -74,6 +74,7 @@ for (const mode of ['local', 'remote', 'web']) for (const dark of [false, true])
 }
 
 test('a website PDF or transient blob opens before publishing any download', async ({ page }) => {
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   const bytes = samplePdf().toString('base64');
   await page.route('**/pdf-fixture', route => route.fulfill({ contentType: 'text/html', body:
     `<a href="/project.PDF?token=fixture">PDF</a><button onclick="openBlob()">Blob</button>
@@ -96,16 +97,26 @@ test('a website PDF or transient blob opens before publishing any download', asy
     const button = active(page).locator('.file-pdf-download');
     await expect(button).toBeEnabled();
     expect(await page.evaluate(() => window.browserFiles.list())).toHaveLength(0);
-    if (link === 'Blob') {
-      await button.click();
-      await expect(button).toHaveAccessibleName('已加入下载管理。');
-      await expect(button).toBeDisabled();
-      const files = await page.evaluate(() => window.browserFiles.list());
-      expect(files).toHaveLength(1);
-      expect(files[0].name).toBe(name);
-      expect(await page.evaluate(id => window.browserFiles.read(id), files[0].id)).toBe(bytes);
-    }
+    await button.click();
+    await expect(button).toHaveAccessibleName('已加入下载管理。');
+    await expect(button).toBeDisabled();
+    const files = await page.evaluate(() => window.browserFiles.list());
+    expect(files).toHaveLength(1);
+    expect(files[0].name).toBe(name);
+    expect(await page.evaluate(id => window.browserFiles.read(id), files[0].id)).toBe(bytes);
     await page.getByRole('button', { name: `关闭 ${name}`, exact: true }).click();
+    await page.getByRole('button', { name: '下载管理', exact: true }).click();
+    await row(page, name).getByRole('button', { name: /^文件操作/ }).click();
+    await expect(page.getByRole('menuitem', { name: '删除' })).toBeVisible();
+    const copy = page.getByRole('menuitem', { name: '复制链接' });
+    if (link === 'Blob') await expect(copy).toHaveCount(0);
+    else {
+      await copy.click();
+      expect(await page.evaluate(() => navigator.clipboard.readText()))
+        .toBe(new URL('/project.PDF?token=fixture', page.url()).href);
+      await page.evaluate(() => window.clearBrowserDownloadFixture());
+      await page.getByRole('button', { name: '浏览器', exact: true }).click();
+    }
   }
 });
 
@@ -155,6 +166,11 @@ test.describe('mobile web', () => {
       await expect(page.locator('.ant-message-notice, .download-flight')).toHaveCount(0);
       await page.screenshot({ path: prefix + '-saved.png' });
       await page.getByRole('button', { name: '下载管理', exact: true }).tap();
+      await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+      await page.getByRole('button', { name: '复制链接' }).tap();
+      await expect(page.getByText('已复制链接', { exact: true })).toBeVisible();
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(new URL('/Report.pdf', page.url()).href);
+      await page.screenshot({ path: prefix + '-link.png', animations: 'disabled', caret: 'initial' });
       const choices = page.getByRole('button', { name: '打开方式', exact: true });
       await choices.tap();
       const menu = page.getByRole('menuitem', { name: '在内置浏览器中打开' });

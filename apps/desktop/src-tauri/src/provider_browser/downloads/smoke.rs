@@ -23,6 +23,7 @@ fn browser_download_fixture() {
         .any_thread()
         .manage(crate::download_files::DownloadFileState::default())
         .manage(crate::codex_gui::file_preview::PreviewSessions::default())
+        .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
         .on_page_load(crate::provider_browser::handle_page_load)
         .invoke_handler(tauri::generate_handler![

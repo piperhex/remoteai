@@ -4,10 +4,14 @@ import type { BrowserDownloadAction } from '../../../../shared/downloads/browser
 import type { DownloadTask } from '../../../../shared/downloads/types';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn(), update: vi.fn(async (_task: DownloadTask) => {}), unlisten: vi.fn(),
+  hosted: false, copy: vi.fn(),
   snapshot: vi.fn((): DownloadTask[] => []),
   unregister: vi.fn(), listener: undefined as undefined | ((event: { payload: BrowserDownloadSnapshot }) => void),
   control: undefined as undefined | ((id: string, action: BrowserDownloadAction) => Promise<void>) }));
-vi.mock('../../../../shared/platform/localBackend', () => ({ invoke: mocks.invoke, isHostedWebApp: false }));
+vi.mock('../../../../shared/platform/localBackend', () => ({
+  invoke: mocks.invoke, get isHostedWebApp() { return mocks.hosted; },
+}));
+vi.mock('../../../../shared/clipboard', () => ({ copyText: mocks.copy }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: vi.fn(async (_name, listener) => {
   mocks.listener = listener; return mocks.unlisten;
 }) }));
@@ -26,6 +30,38 @@ const snapshot = (sequence: number): BrowserDownloadSnapshot => ({ id: 'native',
   origin: 'http://lan.test', createdAt: 1, status: 'downloading', received: sequence * 100, size: 1000,
   awaitingConfirmation: false, canResume: true, sequence });
 beforeEach(() => { vi.clearAllMocks(); mocks.invoke.mockResolvedValue([]); mocks.update.mockResolvedValue(); });
+
+it('writes a hosted download to the viewing browser clipboard only on request', async () => {
+  mocks.hosted = true;
+  const stop = await connectBrowserDownloads(vi.fn());
+  try {
+    expect(mocks.copy).not.toHaveBeenCalled();
+    const url = 'https://files.test/report?token=abc%2Bdef&x=2&x=1';
+    mocks.invoke.mockResolvedValueOnce(url);
+    await mocks.control!('hosted', 'copyLink');
+    expect(mocks.copy).toHaveBeenCalledExactlyOnceWith(url);
+    for (const invalid of [null, 'file:///private', 'https://user:pass@example.test/']) {
+      mocks.invoke.mockResolvedValueOnce(invalid);
+      await expect(mocks.control!('hosted', 'copyLink')).rejects.toThrow('client.downloads.browser.unavailable');
+    }
+    expect(mocks.copy).toHaveBeenCalledTimes(1);
+  } finally { stop(); mocks.hosted = false; }
+});
+
+it('copies by task ID without interrupting recovery or disclosing signed URLs in task metadata', async () => {
+  vi.useFakeTimers();
+  const settings = vi.spyOn(browserRetrySettings, 'read').mockReturnValue({ maxRetries: 2, intervalSeconds: 3 });
+  const stop = await connectBrowserDownloads(vi.fn());
+  try {
+    mocks.listener!({ payload: { ...snapshot(1), status: 'failed', retryable: true, canCopyLink: true } });
+    await vi.advanceTimersByTimeAsync(1);
+    expect(mocks.update.mock.lastCall?.[0].browser).toMatchObject({ id: 'native', canCopyLink: true });
+    await mocks.control!('native', 'copyLink');
+    expect(mocks.invoke).toHaveBeenCalledWith('browser_download_action', { id: 'native', action: 'copyLink' });
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(mocks.invoke).toHaveBeenCalledWith('browser_download_action', { id: 'native', action: 'autoRetry' });
+  } finally { stop(); settings.mockRestore(); vi.useRealTimers(); }
+});
 
 it('automatically resumes only recoverable interruptions and keeps manual pauses and confirmations', async () => {
   vi.useFakeTimers();
@@ -75,7 +111,8 @@ it('ignores queued and late progress after the user removes a download', async (
 });
 
 it('recovers a missed completion from the normal host refresh only once and stops on unmount', async () => {
-  const progress = { ...snapshot(1), name: 'report.xlsx', size: 45828, received: 45828, canResume: false };
+  const progress = { ...snapshot(1), name: 'report.xlsx', size: 45828, received: 45828,
+    canResume: false, canCopyLink: true };
   const finished = { ...progress, status: 'completed' as const, sequence: 2 };
   const notify = vi.fn();
   mocks.invoke.mockResolvedValueOnce([progress]);
@@ -87,8 +124,10 @@ it('recovers a missed completion from the normal host refresh only once and stop
   await nativeDownloadSynchronization.refresh([]);
   await vi.waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(2));
   expect(mocks.update.mock.calls[1][0]).toMatchObject({
-    status: 'completed', message: '', received: 45828, browser: { sequence: 2, canResume: false },
+    status: 'completed', message: '', received: 45828, browser: { sequence: 2, canResume: false, canCopyLink: true },
   });
+  await mocks.control!('native', 'copyLink');
+  expect(mocks.invoke).toHaveBeenCalledWith('browser_download_action', { id: 'native', action: 'copyLink' });
   mocks.listener!({ payload: finished });
   await nativeDownloadSynchronization.refresh([]);
   stop();

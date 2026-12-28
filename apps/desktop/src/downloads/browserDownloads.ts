@@ -2,6 +2,8 @@ import { invoke, isHostedWebApp } from '../../../../shared/platform/localBackend
 import { listen } from '@tauri-apps/api/event';
 import { downloadManager } from '../../../../shared/downloads/manager';
 import { registerBrowserDownloads } from '../../../../shared/downloads/browserTasks';
+import { copyText } from '../../../../shared/clipboard';
+import { downloadUrl } from '../../../../shared/downloads/downloadUrl';
 import { DownloadSpeed } from '../../../../shared/downloads/downloadSpeed';
 import { uiText } from '../../../../shared/localization/uiText';
 import type { DownloadTask } from '../../../../shared/downloads/types';
@@ -14,6 +16,7 @@ export interface BrowserDownloadSnapshot {
   status: 'paused' | 'downloading' | 'completed' | 'failed';
   received: number; size: number; createdAt: number; sequence: number;
   awaitingConfirmation: boolean; canResume: boolean;
+  canCopyLink?: boolean;
   retryable?: boolean;
 }
 
@@ -28,7 +31,7 @@ export function browserDownloadTask(value: BrowserDownloadSnapshot): DownloadTas
     source: { owner: LOCAL_DOWNLOAD_OWNER, deviceId: 'local', deviceName, scope: 'computer', path: value.name },
     status: value.status, received: value.received, size, createdAt: value.createdAt,
     completedAt: value.status === 'completed' ? Date.now() : undefined, message: snapshotMessage(value, false),
-    browser: { id: value.id, sequence: value.sequence,
+    browser: { id: value.id, sequence: value.sequence, canCopyLink: value.canCopyLink,
       awaitingConfirmation: value.awaitingConfirmation, canResume: value.canResume } };
 }
 
@@ -73,6 +76,13 @@ export async function connectBrowserDownloads(notify: (notice: BrowserDownloadNo
     });
   };
   const unregister = registerBrowserDownloads(async (id, action) => {
+    if (action === 'copyLink') {
+      const result = await invoke<string | null>('browser_download_action', { id, action });
+      if (!isHostedWebApp) return;
+      const url = downloadUrl(result);
+      if (!url) throw new Error('client.downloads.browser.unavailable');
+      return copyText(url);
+    }
     if (action !== 'open' && action !== 'reveal') recovery?.cancel(id);
     if (action === 'remove') removed.add(id);
     try {

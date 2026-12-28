@@ -128,6 +128,15 @@ pub(super) fn unseal(bytes: &[u8]) -> Result<Configuration> {
     Ok(config)
 }
 pub(crate) fn protect(bytes: &mut [u8], encrypt: bool) -> Result<Vec<u8>> {
+    protect_with_scope(bytes, encrypt, CRYPTPROTECT_LOCAL_MACHINE)
+}
+
+/// Keep personal data accessible only to the current Windows user, not the service.
+pub(crate) fn protect_for_user(bytes: &mut [u8], encrypt: bool) -> Result<Vec<u8>> {
+    protect_with_scope(bytes, encrypt, 0)
+}
+
+fn protect_with_scope(bytes: &mut [u8], encrypt: bool, scope: u32) -> Result<Vec<u8>> {
     let input = CRYPT_INTEGER_BLOB {
         cbData: bytes.len() as u32,
         pbData: bytes.as_mut_ptr(),
@@ -145,7 +154,7 @@ pub(crate) fn protect(bytes: &mut [u8], encrypt: bool) -> Result<Vec<u8>> {
                 ptr::null(),
                 ptr::null(),
                 ptr::null(),
-                CRYPTPROTECT_LOCAL_MACHINE | CRYPTPROTECT_UI_FORBIDDEN,
+                scope | CRYPTPROTECT_UI_FORBIDDEN,
                 &mut output,
             )
         } else {

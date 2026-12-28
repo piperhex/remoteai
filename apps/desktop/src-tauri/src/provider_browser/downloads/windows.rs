@@ -1,4 +1,4 @@
-use super::{files, Action, Error, Result, Snapshot, Status};
+use super::{files, links, Action, Error, Result, Snapshot, Status};
 use std::{cell::RefCell, collections::HashMap, path::PathBuf};
 use tauri::{AppHandle, Emitter};
 use webview2_com::{
@@ -18,6 +18,7 @@ struct Transfer {
     paused_by_user: bool,
     path: PathBuf,
     preview: Option<pdf::Preview>,
+    link_write: Option<tauri::async_runtime::JoinHandle<()>>,
 }
 
 // COM interfaces never leave their owning UI apartment. Commands dispatch onto that apartment.
@@ -26,6 +27,7 @@ thread_local! { static TRANSFERS: RefCell<HashMap<String, Transfer>> = RefCell::
 pub(in crate::provider_browser) fn install(
     core: &ICoreWebView2,
     app: AppHandle,
+    incognito: bool,
 ) -> windows::core::Result<()> {
     // SAFETY: Installation and retained event callbacks run on the live WebView2 COM apartment.
     unsafe {
@@ -35,7 +37,7 @@ pub(in crate::provider_browser) fn install(
                 let Some(args) = args else {
                     return Ok(());
                 };
-                if let Err(error) = start(&app, sender.as_ref(), &args) {
+                if let Err(error) = start(&app, sender.as_ref(), &args, incognito) {
                     args.SetCancel(true)?;
                     eprintln!("Browser download setup failed: {error}");
                     return Err(error);
@@ -52,6 +54,7 @@ fn start(
     app: &AppHandle,
     sender: Option<&ICoreWebView2>,
     args: &ICoreWebView2DownloadStartingEventArgs,
+    incognito: bool,
 ) -> windows::core::Result<()> {
     // SAFETY: Invoked only by DownloadStarting on its owning COM apartment; COM strings are consumed once.
     unsafe {
@@ -78,8 +81,17 @@ fn start(
         } else {
             None
         };
-        let snapshot = Snapshot::new(id.clone(), &path, &uri, pending.is_some());
+        let mut snapshot = Snapshot::new(id.clone(), &path, &uri, pending.is_some());
+        if incognito {
+            snapshot.download_url = None;
+            snapshot.can_copy_link = false;
+        }
         observe(&operation, app, &id)?;
+        let link_write = if preview.is_none() {
+            links::archive(app, &snapshot)
+        } else {
+            None
+        };
         TRANSFERS.with_borrow_mut(|items| {
             items.insert(
                 id.clone(),
@@ -90,6 +102,7 @@ fn start(
                     paused_by_user: false,
                     path,
                     preview,
+                    link_write,
                 },
             )
         });
@@ -244,17 +257,32 @@ pub(super) async fn list(app: &AppHandle) -> Result<Vec<Snapshot>> {
     receive.await.map_err(|_| Error::Unavailable)
 }
 
+pub(super) async fn live_link(app: &AppHandle, id: String) -> Result<Option<String>> {
+    live_download(app, id, |item| item.snapshot.download_url.clone()).await
+}
+
 pub(super) async fn completed_path(app: &AppHandle, id: String) -> Result<Option<PathBuf>> {
+    live_download(app, id, |item| {
+        (item.snapshot.status == Status::Completed).then(|| item.path.clone())
+    })
+    .await
+}
+
+async fn live_download<T: Send + 'static>(
+    app: &AppHandle,
+    id: String,
+    read: fn(&Transfer) -> Option<T>,
+) -> Result<Option<T>> {
     let (send, receive) = tokio::sync::oneshot::channel();
     app.run_on_main_thread(move || {
-        let path = TRANSFERS.with_borrow(|items| {
+        let value = TRANSFERS.with_borrow(|items| {
             items
                 .get(&id)
-                .filter(|item| item.preview.is_none() && item.snapshot.status == Status::Completed)
-                .map(|item| item.path.clone())
+                .filter(|item| item.preview.is_none())
+                .and_then(read)
         });
-        if send.send(path).is_err() {
-            eprintln!("Browser download path receiver closed");
+        if send.send(value).is_err() {
+            eprintln!("Browser download receiver closed");
         }
     })
     .map_err(|_| Error::Unavailable)?;
@@ -265,6 +293,11 @@ pub(super) async fn control(app: &AppHandle, id: String, action: Action) -> Resu
     let (send, receive) = tokio::sync::oneshot::channel();
     let events = app.clone();
     app.run_on_main_thread(move || {
+        let write = if matches!(action, Action::Remove) {
+            TRANSFERS.with_borrow_mut(|items| items.get_mut(&id)?.link_write.take())
+        } else {
+            None
+        };
         let result = execute(&id, action);
         // A rejected automatic resume still produces a snapshot for the remaining retry budget.
         let result = if result.is_ok() || matches!(action, Action::AutoRetry) {
@@ -272,12 +305,20 @@ pub(super) async fn control(app: &AppHandle, id: String, action: Action) -> Resu
         } else {
             result
         };
-        if send.send(result.map_err(|_| Error::Unavailable)).is_err() {
+        if send
+            .send((result.map_err(|_| Error::Unavailable), write))
+            .is_err()
+        {
             eprintln!("Browser download action receiver closed");
         }
     })
     .map_err(|_| Error::Unavailable)?;
-    receive.await.map_err(|_| Error::Unavailable)?
+    let (result, write) = receive.await.map_err(|_| Error::Unavailable)?;
+    // A fast removal must not leave a late link write behind.
+    if let Some(write) = write {
+        write.await.map_err(|_| Error::Unavailable)?;
+    }
+    result
 }
 
 fn execute(id: &str, action: Action) -> windows::core::Result<()> {

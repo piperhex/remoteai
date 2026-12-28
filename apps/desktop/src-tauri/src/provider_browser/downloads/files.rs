@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use tauri::{AppHandle, Manager};
 use tauri_plugin_opener::OpenerExt;
 
-fn record(app: &AppHandle, id: &str) -> Result<PathBuf> {
+pub(super) fn record(app: &AppHandle, id: &str) -> Result<PathBuf> {
     Ok(app
         .path()
         .app_data_dir()

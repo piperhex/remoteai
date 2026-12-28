@@ -64,7 +64,7 @@ pub(super) fn configure_headers(
                     )?;
                 }
                 super::super::zoom::install(&view.controller(), app.clone(), event.clone())?;
-                super::super::downloads::windows::install(&core, app.clone())?;
+                super::super::downloads::windows::install(&core, app.clone(), incognito)?;
                 super::super::data_windows::install_capture(
                     &core,
                     app.clone(),
