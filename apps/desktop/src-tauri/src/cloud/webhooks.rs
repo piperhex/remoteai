@@ -23,6 +23,18 @@ pub(crate) enum HookRequest {
         #[serde(skip_serializing_if = "Option::is_none")]
         cwd: Option<String>,
     },
+    CreateUnbound {
+        name: String,
+    },
+    SetTarget {
+        id: Uuid,
+        device_id: Uuid,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cwd: Option<String>,
+    },
+    ClearTarget {
+        id: Uuid,
+    },
     Pending,
     Older {
         id: Uuid,
@@ -263,6 +275,31 @@ mod tests {
             ("wss://example.test", false, false),
         ] {
             assert_eq!(secure_endpoint(url, socket), accepted, "{url}");
+        }
+    }
+
+    #[test]
+    fn webhook_target_changes_are_explicit_and_typed() {
+        let id = Uuid::new_v4();
+        let device = Uuid::new_v4();
+        for value in [
+            json!({"action":"createUnbound","name":"Dot"}),
+            json!({"action":"setTarget","id":id,"deviceId":device}),
+            json!({"action":"setTarget","id":id,"deviceId":device,"cwd":"/repo"}),
+            json!({"action":"clearTarget","id":id}),
+        ] {
+            let request: HookRequest = serde_json::from_value(value.clone()).unwrap();
+            assert_eq!(serde_json::to_value(request).unwrap(), value);
+        }
+        for value in [
+            json!({"action":"create","name":"Dot"}),
+            json!({"action":"createUnbound","name":"Dot","cwd":"/repo"}),
+            json!({"action":"setTarget","id":id}),
+            json!({"action":"setTarget","id":id,"deviceId":"not-a-pc"}),
+            json!({"action":"clearTarget","id":id,"deviceId":device}),
+            json!({"action":"forward","id":id,"message":"go","deviceId":device}),
+        ] {
+            assert!(serde_json::from_value::<HookRequest>(value).is_err());
         }
     }
 

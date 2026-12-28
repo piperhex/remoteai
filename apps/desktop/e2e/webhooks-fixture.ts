@@ -28,6 +28,8 @@ export class HookFixture {
   loadingProjects?: Promise<void>;
   requests: WebhookRequest[] = [];
   connected = true;
+  deviceRouting = true;
+  extraComputers: { deviceId: string; name: string }[] = [];
   status = 200;
   problem?: string;
   publicBaseUrl?: string | null;
@@ -36,9 +38,10 @@ export class HookFixture {
     this.reply({ action: 'create', name, deviceId, cwd });
   }
 
-  receive(count = 1) {
+  receive(count = 1, deviceId = this.hooks[0].deviceId) {
+    if (!deviceId) throw new Error('An unbound webhook needs a device ID');
     this.messages = Array.from({ length: count }, (_, index) => ({
-      id: randomUUID(), deviceId: this.hooks[0].deviceId, hookId: this.hooks[0].id, title: '代码评审 · PR #' + (42 + index),
+      id: randomUUID(), deviceId, hookId: this.hooks[0].id, title: '代码评审 · PR #' + (42 + index),
       source: this.hooks[0].name, message, createdAt, handled: index === 2,
     }));
   }
@@ -51,26 +54,29 @@ export class HookFixture {
   private data(request?: WebhookRequest) {
     const { publicBaseUrl } = this;
     if (!request) return {
-      computers: [device, { deviceId: local, name: 'Studio PC' }].map(({ deviceId, name }) => {
-        const connected = this.connected && !this.inactive.has(deviceId);
-        return { deviceId, name, connected, projects: connected };
-      }),
-      hooks: this.hooks, publicBaseUrl,
+      computers: [device, { deviceId: local, name: 'Studio PC' }, ...this.extraComputers]
+        .map(({ deviceId, name }) => {
+          const connected = this.connected && !this.inactive.has(deviceId);
+          return { deviceId, name, connected, projects: connected };
+        }),
+      hooks: this.hooks.filter(item => item.deviceId !== null), publicBaseUrl,
+      unboundHooks: this.deviceRouting ? this.hooks.filter(item => item.deviceId === null) : undefined,
       messages: this.messages.map(item => ({ ...item, message: item.message.substring(0, 24) })),
     };
     const { action } = request;
     if (action === 'pending') return { pending: this.messages.filter(item => !item.handled).length };
     if (action === 'projects') {
       const search = request.search ?? '';
-      const filtered = this.projects[request.deviceId].filter(p => (p.name + p.cwd).includes(search));
+      const filtered = (this.projects[request.deviceId] ?? []).filter(p => (p.name + p.cwd).includes(search));
       const offset = Number(request.cursor ?? 0);
       const end = offset + this.projectPageSize;
       return { projects: filtered.slice(offset, end), nextCursor: end < filtered.length ? String(end) : null };
     }
-    if (action === 'create') {
+    if (action === 'create' || action === 'createUnbound') {
       const id = randomUUID();
       this.hooks.unshift({ id, createdAt, name: request.name, enabled: true, lastUsedAt: null,
-        deviceId: request.deviceId, defaultCwd: request.cwd });
+        deviceId: action === 'create' ? request.deviceId : null,
+        defaultCwd: action === 'create' ? request.cwd : undefined });
       return { id, key: demoKey, publicBaseUrl };
     }
     if (action === 'conversations') {
@@ -78,8 +84,8 @@ export class HookFixture {
         { threadId: 'thread-1', name: '同步服务的异常处理', cwd: 'D:\\Projects\\sync' },
         { threadId: 'thread-2', name: '改进合并请求的检查流程', cwd: 'D:\\Projects\\reviews' },
       ];
-      const hook = this.messages.find(item => item.id === request.id)?.hookId;
-      const cwd = this.hooks.find(item => item.id === hook)?.defaultCwd;
+      const entry = this.messages.find(item => item.id === request.id);
+      const cwd = this.hooks.find(item => item.id === entry?.hookId && item.deviceId === entry.deviceId)?.defaultCwd;
       return { conversations: items.filter(item => (!cwd || item.cwd === cwd)
         && item.name.includes(request.search || '')), nextCursor: null };
     }
@@ -87,6 +93,11 @@ export class HookFixture {
     if (action === 'rotate') return { id, key: 'whk_' + 'rotated'.padEnd(43, '0'), publicBaseUrl };
     const hook = this.hooks.find(item => item.id === id);
     if (hook) {
+      if (action === 'setTarget' || action === 'clearTarget') {
+        hook.deviceId = action === 'setTarget' ? request.deviceId : null;
+        hook.defaultCwd = action === 'setTarget' ? request.cwd : undefined;
+        return { id, deviceId: hook.deviceId, defaultCwd: hook.defaultCwd ?? '' };
+      }
       if (action === 'setProject') {
         hook.defaultCwd = request.cwd || undefined;
         return { id, defaultCwd: request.cwd };

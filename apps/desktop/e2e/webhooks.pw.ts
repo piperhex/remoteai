@@ -1,11 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, dialog, open, panel, shot } from './webhooks-ui';
+import { button, chooseComputer, dialog, open, panel, shot } from './webhooks-ui';
 import { demoKey, HookFixture, local, remote, start, type Mode } from './webhooks-fixture';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
 async function create(page: Page, mode: Mode, fixture: HookFixture) {
   const root = panel(page);
   await button(root, '创建 Webhook').click();
+  await expect(dialog(page)).toContainText('由调用方指定');
+  await chooseComputer(page, mode === 'web' ? 'Office PC' : 'Studio PC');
   await expect(dialog(page)).toContainText(mode === 'web' ? 'Office PC' : 'Studio PC');
   const name = dialog(page).getByRole('textbox');
   await name.fill('Dot');
@@ -127,6 +129,7 @@ for (const mode of modes) for (const dark of [false, true]) {
       await button(root, '刷新').click();
       await expect(root.getByText('暂不可用', { exact: true })).toBeVisible();
       await expect(button(root, '复制地址')).toHaveCount(0);
+      await expect(button(root, '复制全部示例')).toHaveCount(0);
       await expect(root.locator('pre')).toHaveCount(0);
       await expect(button(root, '停用')).toBeEnabled();
       await shot(page, variant + '-public-unavailable');

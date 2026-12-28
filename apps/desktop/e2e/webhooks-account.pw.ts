@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { demoKey, HookFixture, local, remote, reviews, start, type Mode } from './webhooks-fixture';
-import { button, dialog, open, panel, shot } from './webhooks-ui';
+import { button, checkFormScrollbar, dialog, open, panel, shot } from './webhooks-ui';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
 const sidebar = (page: Page) => page.locator('.app-sidebar, .desktop-sidebar').first();
@@ -50,7 +50,7 @@ async function createWithProject(page: Page, fixture: HookFixture, mode: Mode) {
 async function editProject(page: Page, fixture: HookFixture, mode: Mode) {
   const root = panel(page);
   await button(root, '管理 Webhook').click();
-  await button(root, '设置默认项目').click();
+  await button(root, '设置电脑和项目').click();
   const modal = dialog(page);
   await expect(modal.getByText('空项目')).toBeVisible();
   await expect(modal.getByText('远程助手')).toHaveCount(0);
@@ -62,7 +62,7 @@ async function editProject(page: Page, fixture: HookFixture, mode: Mode) {
   expect(fixture.requests.filter(input => input.action === 'setProject')).toEqual([
     { action: 'setProject', id: fixture.hooks[0].id, cwd: 'D:\\Projects\\empty' },
   ]);
-  await button(root, '设置默认项目').click();
+  await button(root, '设置电脑和项目').click();
   await button(modal, '不指定项目').click();
   await save(page).click();
   await expect(root.getByText('不指定项目')).toBeVisible();
@@ -252,7 +252,7 @@ for (const mode of modes) for (const size of [14, 20]) for (const dark of [false
     if (await root.locator('aside').isVisible()) await root.locator('aside').getByText('Dot').click();
     let ready!: () => void;
     fixture.loadingProjects = new Promise(resolve => { ready = resolve; });
-    await button(root, '设置默认项目').click();
+    await button(root, '设置电脑和项目').click();
     const modal = dialog(page);
     const results = modal.getByRole('group', { name: 'Office PC' });
     await expect(results).toHaveAttribute('aria-busy', 'true');
@@ -275,6 +275,8 @@ for (const mode of modes) for (const size of [14, 20]) for (const dark of [false
     await button(results, '加载更多').click();
     await expect(results.getByText('Team 14')).toBeVisible();
     expect((await metrics()).overflows).toBe(true);
+    await expect(list).toHaveCSS('scrollbar-color', 'auto');
+    await checkFormScrollbar(page);
     await list.hover();
     await page.mouse.wheel(0, 2600);
     await expect(results.getByText('Team 14')).toBeInViewport();

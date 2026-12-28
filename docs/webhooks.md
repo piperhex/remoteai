@@ -5,25 +5,31 @@
 桌面客户端的顶部铃铛也可直接打开收件箱。角标最多显示 **99**，没有待处理消息时隐藏。
 查看消息不会改变状态。标记为已处理、确认转发成功、恢复待处理或删除后，各端的数量会同步更新。
 
-## 创建 Webhook 和设置默认项目
+## 选择执行电脑和默认项目
 
 1. 选择 **创建 Webhook**，输入便于识别来源的名称，例如「Dot 代码评审」。
-2. 可选 **选择项目**。按名称或目录搜索，选择项目时会一并确定对话所在的电脑。两台电脑上的同名项目会分开列出。
-   不指定项目时，桌面端优先使用本机，网页优先使用支持项目的在线电脑。创建前请核对「对话所在电脑」。
-3. 创建后复制地址和密钥。密钥只显示一次，关闭前请保存到调用方的密钥管理器。
-4. 在 **管理 Webhook → 设置默认项目** 中可改选这台电脑的其他项目，或选择「不指定项目」并保存来清除默认值。
-   同一账号的电脑都能修改。不同 Webhook 可以分别指定默认项目。
+2. 每个 Webhook 都有独立的 **执行电脑** 设置。新建时默认 **由调用方指定**，每次发消息、查项目或操作对话都必须传
+   `deviceId`。即使只有一台电脑在线也不会自动选择。若只允许使用某台电脑，请直接选中它，无需选择项目。
+3. 可选 **选择项目**，按名称或目录搜索。在尚未固定电脑时选中项目，会一并固定到项目所在的电脑。
+   固定电脑后只显示该电脑的项目。选择「不指定项目」只会清除默认目录，仍使用原电脑。
+4. 创建后复制地址和密钥。密钥只显示一次，关闭前请保存到调用方的密钥管理器。
+5. 在 **管理 Webhook → 设置电脑和项目** 中随时换电脑或恢复「由调用方指定」。换电脑时旧项目会清除，
+   也可以在保存前选新项目。已收到的消息保留当时的目标电脑，转发和查看对话仍使用原电脑。
 
-**每把密钥都有该电脑的全部 Webhook 权限**，包括列出项目、查看其他 Codex 对话和直接发送指令。
-默认项目用于确定操作目录，调用方可以用 `cwd` 覆盖单次请求的目录。请只把密钥交给可信的应用。
-要在另一台电脑执行对话操作，请为那台电脑的项目创建新的 Webhook。推送会发给所有电脑，对话操作只在指定电脑执行一次。
-可以单独停用、启用、重置密钥或删除 Webhook。重置后旧密钥立即失效。删除 Webhook 或移除电脑会保留已收到的消息。
+**修改执行电脑会立即改变现有密钥的权限范围。** 固定后只能查询和使用该电脑。解除绑定后，
+持有密钥的应用可列出此账号的所有电脑，在其中任一台上查看项目、读取 Codex 对话或直接发送指令。
+只把密钥交给可信的应用。可以单独停用、启用、重置密钥或删除 Webhook。重置后旧密钥立即失效。
+移除电脑会撤销固定在该电脑上的密钥。未固定的密钥和已收到的消息保留。
 
-## 让 Dot 先把 CR 发到收件箱
+## 查询设备列表
 
 Dot 在外部服务器或其他设备上运行时，使用创建页复制的公网 HTTPS 地址。
 默认服务的地址格式为 `https://codex.onepiper.cloud/api/v1/webhooks/{hookId}`。
 请求由云端转发，无需在电脑上开放端口。页面上的调用示例会使用同一个地址。
+
+在 **管理 Webhook** 中选中要使用的条目，点击 **调用示例** 右侧的 **复制全部示例**，
+可以直接把本 Webhook 的使用说明交给 Agent。说明包含每项操作的用途、标题示例、请求参数和 cURL 命令。
+密钥仍需单独配置。只调用完成当前任务所需的接口，避免执行无关的创建、追加或停止操作。
 
 将复制的地址配置为 `WEBHOOK_URL`，将密钥配置为保密变量 `WEBHOOK_KEY`。
 发送方使用 HTTPS POST，请求头为 `Authorization: Bearer <密钥>` 和 `Content-Type: application/json`。
@@ -33,16 +39,49 @@ Dot 在外部服务器或其他设备上运行时，使用创建页复制的公�
 curl --fail-with-body "$WEBHOOK_URL" \
   -H "Authorization: Bearer $WEBHOOK_KEY" \
   -H 'Content-Type: application/json' \
-  --data '{
-    "action": "message",
-    "requestId": "dot-pr42-review-7",
-    "title": "PR #42 · 代码评审",
-    "message": "保存前缺少空值检查。请确认超时后重试是否会重复创建记录。"
-  }'
+  --data-binary @- <<'JSON'
+{"action":"device.list"}
+JSON
 ```
 
-成功时返回 `{"status":"received","messageId":"…","requestId":"dot-pr42-review-7"}`。
+```json
+{
+  "deviceId": null,
+  "devices": [
+    { "deviceId": "00000000-0000-4000-8000-000000000001", "name": "Studio PC", "connected": true, "projects": true },
+    { "deviceId": "00000000-0000-4000-8000-000000000002", "name": "Office PC", "connected": false, "projects": false }
+  ]
+}
+```
+
+- `device.list` 无需传电脑 ID。顶层 `deviceId` 为 `null` 时，可从 `devices` 选择电脑。
+  后文的 `DEVICE_ID` 需替换为目标电脑的实际 UUID。名称相同也请按 ID 区分。没有电脑时返回空数组。
+- 顶层 `deviceId` 有值时，列表只返回绑定的电脑。其他操作可以省略 `deviceId`，也可以传相同的 ID。
+  指定其他电脑会被拒绝。
+- `connected` 表示此刻可向该电脑发送对话指令。`projects` 表示可查询项目及使用项目筛选。
+  离线电脑仍可作为收件箱消息的目标。查询列表不会唤醒电脑。
+
+## 让 Dot 先把 CR 发到收件箱
+
+```bash
+curl --fail-with-body "$WEBHOOK_URL" \
+  -H "Authorization: Bearer $WEBHOOK_KEY" \
+  -H 'Content-Type: application/json' \
+  --data-binary @- <<'JSON'
+{
+  "action": "message",
+  "deviceId": "DEVICE_ID",
+  "requestId": "dot-pr42-review-7",
+  "title": "PR #42 · 代码评审",
+  "message": "保存前缺少空值检查。请确认超时后重试是否会重复创建记录。"
+}
+JSON
+```
+
+成功时返回 `{"status":"received","messageId":"…","requestId":"dot-pr42-review-7","deviceId":"…"}`。
 服务端只保存一条共享消息。所有电脑离线时仍可投递，重新上线后可在收件箱中查看。
+选定的电脑决定这条消息后续转发到哪里。同一账号的所有新版电脑和桌面 Web 都能看到消息和提醒。
+可选的 `title` 用作收件箱标题。新建对话时同名字段用作对话标题，追加时只传正文和对话 ID 等必要参数。
 消息不会自动启动任务。查看全文后可直接标为已处理，或选择「新建对话」「追加到对话」，编辑要发给助手的内容后确认发送。
 收到发送回执才会标记为已发送。此后可从原消息查看对话、复制对话 ID，或删除收件箱中的副本。
 
@@ -54,11 +93,14 @@ curl --fail-with-body "$WEBHOOK_URL" \
 curl --fail-with-body "$WEBHOOK_URL" \
   -H "Authorization: Bearer $WEBHOOK_KEY" \
   -H 'Content-Type: application/json' \
-  --data '{"action":"project.list"}'
+  --data-binary @- <<'JSON'
+{"action":"project.list","deviceId":"DEVICE_ID"}
+JSON
 ```
 
 ```json
 {
+  "deviceId": "00000000-0000-4000-8000-000000000001",
   "projects": [
     { "name": "代码评审", "cwd": "D:\\Projects\\reviews" },
     { "name": "空项目", "cwd": "D:\\Projects\\empty" }
@@ -75,10 +117,13 @@ curl --fail-with-body "$WEBHOOK_URL" \
 ## 用同一地址和密钥直接操作对话
 
 目标电脑需要运行支持 Webhook 的 Remote AI 客户端，登录对应账号并能使用 Agent Hub 中的 Codex。
-沿用上面的请求头，按需要替换 JSON 正文。每个操作的可复制示例也在「管理 Webhook」中。
+沿用上面的请求头，按需要替换 JSON 正文。下表示例假定已固定电脑。
+未固定时，在下表每条请求中加入 `"deviceId":"DEVICE_ID"`，例如
+`{"action":"conversation.list","deviceId":"00000000-0000-4000-8000-000000000001"}`。
+成功响应会带上实际使用的 `deviceId`。
 
 - 省略 `cwd` 时，新建、列表、读取、追加和停止对话均使用此 Webhook 的默认项目。列表只返回该目录的对话。
-  从收件箱转发时，新建对话会预填目录，追加时会在该项目中查找对话。
+  从收件箱转发时，只有消息的目标电脑仍与当前绑定一致，才会预填默认项目或按项目筛选对话。
 - 设置项目不会自动指定某条对话。先用 `conversation.list` 查找 `threadId`。读取、追加或停止时，
   如果 ID 所属目录与请求项目不符，返回 HTTP 409 和 `project_mismatch`。请重新选择对话，或明确传入其所属目录。
 - 例如 `{"action":"conversation.list","cwd":"D:\\Projects\\empty"}` 只对本次查询生效。
@@ -95,14 +140,18 @@ curl --fail-with-body "$WEBHOOK_URL" \
 
 用返回的实际 ID 替换 `THREAD_ID` 和 `TURN_ID`。读取结果最多含最近 20 条文字消息，每条最多 4,000 个字符，
 总计最多 32,000 个字符。新建对话使用目标电脑的默认模型和工作区写入权限，追加时沿用原对话设置。
-调用方不能通过密钥更改目标电脑、管理密钥或代替用户批准权限请求。
+调用方不能通过密钥更改绑定设置、管理密钥或代替用户批准权限请求。
 
 ## 重试和容量
 
 - 创建和追加必须提供 `requestId`。投递消息时也建议提供。使用 1–64 个英文字母、数字、下划线或连字符。
-  为每个新操作生成新 ID，重试时沿用原 ID、操作、项目目录和内容。消息去重依赖收件记录，对话去重依赖目标电脑的本地记录。
+  为每个新操作生成新 ID，重试时沿用原电脑、ID、操作、项目目录和内容。消息去重依赖收件记录。
+  新建和追加会在服务端记录请求对应的电脑，并由该电脑在本地去重。重试时改换电脑会返回 409 和 `request_conflict`。
 - 单次请求最多 128 KiB，消息正文最多 64,000 个 UTF-8 字节，标题最多 120 个字符。
-  每台电脑最多 20 个 Webhook 和 500 条消息，已处理的消息仍计入容量。每个 Webhook 每分钟最多 60 次调用。
+  每台电脑最多固定 20 个 Webhook 和接收 500 条消息，每个账号另可创建 20 个未固定的 Webhook。
+  已处理的消息仍计入容量。每个 Webhook 每分钟最多 60 次调用，查询设备列表也计入次数。
+- 缺少设备 ID、ID 格式错误、与固定电脑不符分别返回 400 和 `device_required`、`invalid_device`、`device_mismatch`。
+  设备不存在、不属于此账号或为手机时返回 404 和 `unknown_device`。离线或不可用时不会自动改发到其他电脑。
 - 400 或 415 表示参数或正文格式错误，401 表示密钥无效或已停用，413 表示请求体过大。
   409 可能表示容量已满、请求 ID 冲突、轮次已改变或发送结果不确定。429 时请稍后再试。
 - 503 表示设备或服务暂不可用，对话指令不会排队等待电脑上线。遇到 `unknown_outcome`、504 或网络中断，
@@ -120,19 +169,34 @@ curl --fail-with-body "$WEBHOOK_URL" \
 没有可用的公网地址时，页面隐藏地址复制和调用示例，仍可查看收件箱、保存刚生成的密钥或停用 Webhook。
 旧客户端会忽略新字段，使用独立公网入口时需同步更新客户端。
 
-1. 现有数据库已启用 Webhook 时，应用[共享收件箱升级脚本][account-migration]。此前没有 Webhook 表的部署，
-   请先执行[初始升级脚本][migration]。空库初始化包含两次升级。现有密钥、地址和历史消息保持有效。
+1. 已有共享收件箱的数据库先应用[执行电脑升级脚本][target-migration]。更早的数据库请依次补齐
+   [初始升级][migration]、[共享收件箱升级][account-migration]、[执行电脑升级][target-migration]。
+   空库初始化已包含三次升级。原有密钥、地址、默认项目及历史消息保持有效，原有 Hook 仍固定到原电脑。
 2. 更新 Go 服务和 [Kong 路由][gateway]。新版客户端使用 `GET/POST /api/v1/account/webhooks`，通过账号 JWT 鉴权。
    旧版客户端仍可使用 `GET/POST /api/v1/devices/{deviceId}/webhooks`，仅查看该电脑的记录。
    外部端点 `POST /api/v1/webhooks/{hookId}` 将 Bearer 请求头原样交给 Go 验证 Webhook 密钥。
    服务器只保存密钥摘要。对外启用 HTTPS 和 WSS。明文连接仅用于本机回环测试。
-3. 再更新 PC 客户端和桌面版 Web。旧服务器缺少账号接口时，页面提示升级，不会混用不同范围的收件箱。
+3. 全部服务实例更新后，再更新 PC 客户端和桌面版 Web。管理接口的 `hooks` 保留原格式，
+   新增 `unboundHooks` 返回未固定的 Webhook，旧客户端仍能打开共享收件箱和管理已固定的 Webhook。
+   新客户端在旧服务器上继续使用固定电脑和原项目设置，不显示查询设备或修改绑定的功能。
+   旧服务器缺少账号接口时，页面提示升级，不会混用不同范围的收件箱。
    新版 PC 在 `/device-switch` 声明 `webhooks-v1` 和 `webhooks-account-v1`，桌面版 Web 订阅后者。
    新消息触发 `webhook-message`，其他更改触发 `webhook-changed`。旧版 PC 仅收到自己原有的投递提醒。
 4. 多实例部署可用共享 Redis 转发刷新通知。通知不包含正文、密钥或项目目录。
    对话和项目指令沿用现有实时连接，请将管理、外部调用和目标电脑的连接路由到同一控制服务实例。
    电脑不在线时，收件、查看和处理消息仍可用。
 
+登录后的账号管理接口继续使用 `POST /api/v1/account/webhooks`，需要账号 JWT。以下操作只供账号本人管理，
+Webhook 密钥不能调用。原来的 `create` 和 `setProject` 仍可使用。
+
+| 操作 | 管理请求 |
+| --- | --- |
+| 固定到电脑，可选默认项目 | `{"action":"create","name":"Dot","deviceId":"DEVICE_ID","cwd":"/work/reviews"}` |
+| 允许调用方逐次指定电脑 | `{"action":"createUnbound","name":"Dot"}` |
+| 设置或更换电脑，省略目录会清除旧项目 | `{"action":"setTarget","id":"HOOK_ID","deviceId":"DEVICE_ID"}` |
+| 解除绑定并清除默认项目 | `{"action":"clearTarget","id":"HOOK_ID"}` |
+
 [migration]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/sql/20261227-webhooks.sql
 [account-migration]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/sql/20261228-account-webhooks.sql
+[target-migration]: https://github.com/piperhex/remoteai-admin/blob/8ba3bdbf78e6e77d5964281fa17d5ce6257b55e3/sql/20261228-webhook-targets.sql
 [gateway]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/kong/existing-kong.example.yml

@@ -20,6 +20,26 @@ export const button = (root: Locator | Page, name: string) => root.getByRole('bu
 export const panel = (page: Page) => page.getByRole('region', { name: 'Webhook', exact: true });
 export const dialog = (page: Page) => page.getByRole('dialog');
 
+export async function checkFormScrollbar(page: Page) {
+  const body = dialog(page).locator('.ant-modal-body');
+  await expect.poll(() => body.evaluate(container => {
+    const form = container.firstElementChild!;
+    return {
+      nested: container.scrollHeight > container.clientHeight + 1,
+      color: getComputedStyle(form).scrollbarColor,
+      width: getComputedStyle(form, '::-webkit-scrollbar').width,
+    };
+  })).toEqual({ nested: false, color: 'auto', width: '8px' });
+}
+
+export const computerSelect = (page: Page) => dialog(page).locator('.ant-select-selector')
+  .filter({ has: page.getByRole('combobox', { name: '执行电脑' }) });
+
+export async function chooseComputer(page: Page, name: string) {
+  await computerSelect(page).click();
+  await page.getByRole('option').filter({ hasText: name }).click();
+}
+
 export async function open(page: Page, mode: Mode, fixture: HookFixture, size = 14, dark = false) {
   await start(page, mode, fixture, size, dark);
   const entry = button(page.getByRole('group', { name: 'Webhook', exact: true }), 'Webhook');
