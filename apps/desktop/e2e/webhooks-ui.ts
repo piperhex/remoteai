@@ -7,8 +7,8 @@ export async function shot(page: Page, name: string) {
     // Ant Design starts its entrance animation one frame after mounting the overlay.
     await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const transitions = document.getAnimations().filter(animation => {
-      const timing = animation.effect?.getComputedTiming();
-      return animation.playState === 'running' && timing && timing.endTime < 1500;
+      const endTime = animation.effect?.getComputedTiming().endTime;
+      return animation.playState === 'running' && typeof endTime === 'number' && endTime < 1500;
     });
     await Promise.allSettled(transitions.map(animation => animation.finished));
   });

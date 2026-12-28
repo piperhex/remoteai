@@ -27,6 +27,7 @@ export class HookFixture {
   catalogReply?: unknown;
   loadingProjects?: Promise<void>;
   requests: WebhookRequest[] = [];
+  openedUrls: string[] = [];
   connected = true;
   deviceRouting = true;
   extraComputers: { deviceId: string; name: string }[] = [];
@@ -144,6 +145,10 @@ export async function start(page: Page, mode: Mode, fixture: HookFixture, size =
   } else {
     const storage = cloudStorage();
     storage.accountHost = (command, args) => {
+      if (command === 'plugin:opener|open_url') {
+        fixture.openedUrls.push((args as { url: string }).url);
+        return null;
+      }
       if (command === 'codex_gui_devices') return {
         currentDeviceId: local, currentDeviceName: 'Studio PC', currentDevicePlatform: 'windows',
         identity: { baseUrl: 'https://map.test', userId: 'fixture' }, devices: [device],
