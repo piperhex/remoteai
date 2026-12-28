@@ -8,18 +8,24 @@ import type { RpcRequest } from '../../../../../shared/remote-chat/protocol';
 import { CONNECTION_ERRORS } from '../../../../../shared/remote-chat/connectionErrors';
 import { acknowledgedMessages } from '../../remoteChat/acknowledgedMessages';
 import { ChatOperations } from '../../remoteChat/operations';
+import { desktopProjectRelay } from '../../remoteChat/desktopProjectRelay';
 import { remoteQueue } from '../../remoteChat/queue';
 import { guiComposer } from '../codexGui/composerBridge';
 import { retainGuiSession } from '../codexGui/session';
 
+/** Only an explicit project selection needs a peer connection for the project tools. */
+export function localProjectConnection(events: ConnectionEvents) {
+  return localAgentConnection(events, true);
+}
+
 /** Use the same local Agent Hub queue and permissions, with a separate view and no network transport. */
-export function localAgentConnection(events: ConnectionEvents) {
+export function localAgentConnection(events: ConnectionEvents, remoteProjects = false) {
   let current: { operations: ChatOperations; owner: string; dispose: () => void } | undefined;
   return {
     start() {
       if (current) return;
       const owner = randomUUID();
-      const operations = new ChatOperations();
+      const operations = new ChatOperations(undefined, remoteProjects ? desktopProjectRelay() : undefined);
       const receive = (event: GuiEvent) => {
         if (current?.owner !== owner) return;
         const visible = operations.views.event(owner, operations.prepareEvent(event));

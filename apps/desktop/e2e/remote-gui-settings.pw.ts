@@ -96,13 +96,19 @@ async function selectImageModels(page: Page, host: Page, screenshot: string) {
   return { imageTab, input, provider, model };
 }
 
+const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({
+  args: ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'],
+  ignoreDefaultArgs: ['--hide-scrollbars'],
+}) });
+
 for (const scenario of [
   { width: 1440, font: 14, mode: 'light', blocked: false },
   { width: 960, font: 20, mode: 'dark', blocked: true },
 ] as const) {
-  test(`remote settings persist on the selected computer at ${scenario.width}px ${scenario.font}px ${scenario.mode}`,
+  const view = `${scenario.width}px ${scenario.font}px ${scenario.mode}`;
+  caretTest(`remote settings persist on the selected computer at ${view}`,
     async ({ context, page }, info) => {
-      test.setTimeout(90_000);
+      caretTest.setTimeout(90_000);
       const errors: string[] = [];
       page.on('pageerror', error => errors.push(error.message));
       const hosts = await Promise.all(['computer-one', 'computer-two'].map(async device => {
@@ -168,9 +174,12 @@ for (const scenario of [
       await page.screenshot({ path: info.outputPath('desktop-remote-settings-context.png'), animations: 'disabled' });
       await dialog(page).getByRole('tab', { name: '消息发送', exact: true }).click();
       const queue = dialog(page).getByRole('switch', { name: '待发送', exact: true });
-      await expect(dialog(page).getByRole('switch', { name: '在本地使用其他电脑的 Agent' })).not.toBeChecked();
+      const localAgents = dialog(page).getByRole('switch', { name: '在本地使用其他电脑的 Agent' });
+      await expect(localAgents).toBeChecked();
       await expect(queue).toBeChecked(); await queue.click(); await expect(queue).not.toBeChecked();
-      await page.screenshot({ path: info.outputPath('desktop-remote-settings-messages.png'), animations: 'disabled' });
+      await expect(localAgents).toBeChecked();
+      await page.screenshot({ path: info.outputPath('desktop-remote-settings-messages.png'),
+        animations: 'disabled', caret: 'initial' });
       await dialog(page).getByRole('tab', { name: '界面', exact: true }).click();
       await dialog(page).getByRole('switch').click();
       const font = dialog(page).getByRole('spinbutton', { name: '字体大小', exact: true });
@@ -279,10 +288,6 @@ test('manage the Agent Hub data folder on the selected host', async ({ context, 
   }
 });
 
-const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({
-  args: ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'],
-  ignoreDefaultArgs: ['--hide-scrollbars'],
-}) });
 for (const remote of [false, true]) {
   caretTest(`settings page search on ${remote ? 'remote' : 'local'} desktop`, async ({ page }, info) => {
     caretTest.setTimeout(120_000);

@@ -80,7 +80,7 @@ async function invoke(command: string, args: NativeArgs) {
   }
   if (command === 'agent_hub_local_agents') {
     if (typeof args.enabled === 'boolean') localStorage.setItem('test-local-agents', String(args.enabled));
-    return localStorage.getItem('test-local-agents') === 'true';
+    return (localStorage.getItem('test-local-agents') ?? 'true') === 'true';
   }
   if (command === 'agent_hub_run_command' && parameters.has('localAgent')) {
     return window.runAgentCommand(args.request);
@@ -163,6 +163,8 @@ async function invoke(command: string, args: NativeArgs) {
         currentDevicePlatform: 'windows', currentDeviceIpAddress: '192.168.0.15',
         devices: [...devices.map((device, index) => ({ ...device, ipAddress: '192.168.0.' + (20 + index),
           capabilities: index === 1 ? [] : ['remote-command'] })),
+        ...(parameters.has('projectRemote') ? [{ deviceId: '00000000-0000-4000-8000-000000000001',
+          name: 'Windows 工作站', platform: 'windows', online: true, capabilities: ['remote-command'] }] : []),
         ...Array.from({ length: parameters.has('moreHosts') ? 22 : 0 }, (_, index) => ({
           deviceId: 'host-' + index, name: 'Studio ' + (index + 1), platform: 'linux', online: true,
           capabilities: ['remote-command'],

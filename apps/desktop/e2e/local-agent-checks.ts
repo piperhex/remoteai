@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { fileURLToPath } from 'node:url';
 import { checkPickerCaret, openDeviceDisconnect, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
@@ -44,15 +44,30 @@ export async function checkLocalAgentMenu(page: Page, endpoint: string, view: { 
   const before = page.getByRole('menuitemradio', { name: /^本地/ });
   await waitForPicker(before);
   await expect(before).toHaveAttribute('aria-checked', 'true');
+  await expect(localEntry(page)).toHaveText('本地');
+  await expect(page.locator('[data-agent-for="computer-one"]')).toHaveText('本地');
+  await expect(page.getByRole('menuitemradio', { name: /Offline PC/ })).toContainText('离线');
+  await expect(page.locator('[data-agent-for="offline"]')).toHaveCount(0);
+  await capture(page, prefix + '-default');
+  await before.click();
+  await expect(submenu(page)).toHaveCount(0);
+  await settings(page);
+  await expect(setting(page)).toBeChecked();
+  await capture(page, prefix + '-setting-on');
+  await setting(page).click();
+  await expect(setting(page)).not.toBeChecked();
+  await capture(page, prefix + '-setting-off');
+  await close(page);
+  await page.reload();
+  await trigger(page).click();
+  await waitForPicker(before);
   await expect(localEntry(page)).toHaveCount(0);
   await capture(page, prefix + '-disabled');
   await before.click();
   await settings(page);
   await expect(setting(page)).not.toBeChecked();
-  await capture(page, prefix + '-setting-off');
   await setting(page).click();
   await expect(setting(page)).toBeChecked();
-  await capture(page, prefix + '-setting-on');
   await close(page);
   await page.reload();
   await trigger(page).click();
@@ -73,6 +88,22 @@ export async function checkLocalAgentMenu(page: Page, endpoint: string, view: { 
   await expect(submenu(page).getByText('Studio 22', { exact: true })).toBeInViewport();
   await capture(page, prefix + '-last');
   await checkSearch(page, prefix);
+  await trigger(page).click();
+  const other = page.locator('[data-agent-for="computer-two"]:visible');
+  await waitForPicker(other);
+  await other.click();
+  const own = submenu(page).getByRole('menuitemradio').first();
+  await expect(own).toContainText('Home PC');
+  await expect(own).toContainText('本地');
+  await expect(own).toBeEnabled();
+  await expect(office(page)).toBeDisabled();
+  await expect(office(page)).not.toContainText('远程命令未开启');
+  await expect(page.getByText('请选择在线电脑，并在两台电脑上启用远程命令。')).toHaveCount(1);
+  await capture(page, prefix + '-unavailable');
+  await own.press('Escape');
+  await expect(other).toBeFocused();
+  await other.press('ArrowUp');
+  await expect(page.getByRole('menuitemradio', { name: /Office PC/ })).toBeFocused();
 }
 
 async function checkMenuTrack(page: Page, overflow: boolean) {
@@ -87,14 +118,19 @@ async function checkMenuTrack(page: Page, overflow: boolean) {
 }
 
 async function checkLanguages(page: Page, prefix: string) {
-  const module = fileURLToPath(new URL('../../../shared/localization/uiText.ts', import.meta.url));
+  const shared = fileURLToPath(new URL('../../../shared/', import.meta.url)).replaceAll('\\', '/');
   for (const language of ['en', 'ru', 'ja', 'zh'] as const) {
-    const labels = await page.evaluate(async ([url, locale]) => {
-      const { setGuiLanguage, uiText }: typeof import('../../../shared/localization/uiText') = await import(url);
+    const labels = await page.evaluate(async ([root, locale]) => {
+      const { setGuiLanguage, uiText }: typeof import('../../../shared/localization/uiText') =
+        await import(root + 'localization/uiText.ts');
+      const { saveGlobalFontSize, MAX_FONT_SIZE }: typeof import('../../../shared/appearance/fontSize') =
+        await import(root + 'appearance/fontSize.ts');
+      saveGlobalFontSize(locale === 'ru' ? MAX_FONT_SIZE : 20);
       setGuiLanguage(locale);
-      return { title: uiText('client.localAgent.choose'), reason: uiText('client.localAgent.unavailable'),
+      return { title: uiText('client.localAgent.choose'), local: uiText('client.git.local'),
+        reason: uiText('client.localAgent.unavailable'),
         status: uiText('client.mobile.notConnected') };
-    }, [`/@fs/${module.replaceAll('\\', '/')}`, language] as const);
+    }, [`/@fs/${shared}`, language] as const);
     const list = page.getByRole('menu', { name: labels.title });
     const unavailable = list.getByRole('menuitemradio', { name: /Home PC/ });
     await expect(unavailable).toHaveAccessibleDescription(`${labels.reason} · ${labels.status}`);
@@ -104,7 +140,24 @@ async function checkLanguages(page: Page, prefix: string) {
     expect(await name.evaluate(node => node.clientHeight <= Math.ceil(parseFloat(getComputedStyle(node).lineHeight))))
       .toBe(true);
     await capture(page, prefix + '-' + language);
+    await list.getByRole('menuitemradio').first().press('Escape');
+    const mode = page.locator('[data-agent-for=""]:visible');
+    await expect(mode).toHaveText(labels.local);
+    await expect(mode).toBeFocused();
+    await expectSingleLineMode(mode);
+    await mode.press('ArrowRight');
+    await expect(list.getByRole('menuitemradio').first()).toBeFocused();
   }
+}
+
+async function expectSingleLineMode(mode: Locator) {
+  const dimensions = await mode.evaluate(button => {
+    const label = button.querySelector('span')!;
+    const panel = button.closest('[role="menu"]')!.parentElement!;
+    return { width: panel.offsetWidth, lines: label.offsetHeight / parseFloat(getComputedStyle(label).lineHeight) };
+  });
+  expect(dimensions.width).toBeLessThanOrEqual(400);
+  expect(dimensions.lines).toBeCloseTo(1, 1);
 }
 
 async function checkSearch(page: Page, prefix: string) {
@@ -233,7 +286,6 @@ export async function checkLocalAgent(page: Page, endpoint: string, relay: boole
   await page.goto('/e2e/remote-gui-harness.html?settings&localAgent&socket=' + socket + (relay ? '&dark&font=20' : ''));
   await settings(page);
   if (relay) await page.getByRole('switch', { name: '待发送', exact: true }).click();
-  await setting(page).click();
   await expect(setting(page)).toBeChecked();
   await close(page);
   await openLocal(page);
@@ -243,6 +295,11 @@ export async function checkLocalAgent(page: Page, endpoint: string, relay: boole
   await thread.click();
   await expect(page.locator('.chat-connection-status')).toContainText(relay ? 'Relay' : 'P2P');
   await expect(trigger(page)).toHaveAttribute('aria-label', '切换主机：本地 · Office PC');
+  await trigger(page).click();
+  await waitForPicker(localEntry(page));
+  await expect(localEntry(page)).toHaveText('远程');
+  await capture(page, prefix + '-agent');
+  await localEntry(page).press('Escape');
   await checkLinkedAgent(page, prefix);
   await send(page, '请完善 slow 模块的重试策略和测试。');
   await expect.poll(() => host.evaluate(() => window.remoteAgentHost.received))

@@ -1,4 +1,5 @@
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { testText } from '../../../scripts/i18n-fixture.mjs';
 import { checkProxySettings } from './proxy-websocket-checks';
 import { checkAccountPhoneMenu, checkPickerCaret, scrollPicker, waitForPicker }
   from '../../../shared/testing/phonePicker.mts';
@@ -897,7 +898,9 @@ test('searches hosts beside the project picker and stays usable during slow disc
     await search.fill('office');
     await search.press('ArrowDown');
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Codex GUI：Office PC' })).toBeVisible();
+    await expect(page.getByRole('region', {
+      name: testText('client.agentHub.workspace', { device: 'Office PC' }), exact: true,
+    })).toBeVisible();
     await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.getByRole('button', { name: '切换主机：Office PC', exact: true }).click();
@@ -1035,7 +1038,9 @@ test('keeps the account panel and device dropdown compact and responsive during 
   await page.evaluate(() => window.remoteGuiFixture.releaseDirectory());
   await search.press('Escape');
   await chooseComputer(page, 'Office PC');
-  await expect(page.getByRole('region', { name: 'Codex GUI：Office PC' })).toBeVisible();
+  await expect(page.getByRole('region', {
+    name: testText('client.agentHub.workspace', { device: 'Office PC' }), exact: true,
+  })).toBeVisible();
   await expect(page.getByRole('alert')).toContainText('电脑的聊天连接尚未就绪');
   await expect(page.getByRole('button', { name: '发送消息', exact: true })
     .and(page.locator(':enabled'))).toHaveCount(0);

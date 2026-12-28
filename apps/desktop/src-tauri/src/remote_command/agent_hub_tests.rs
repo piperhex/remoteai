@@ -21,13 +21,14 @@ fn action(ticket: Uuid) -> CommandRequest {
 }
 
 #[test]
-fn activation_is_explicit_persistent_and_fails_closed_on_damage() {
+fn enabled_by_default_respects_explicit_preferences_and_fails_closed_on_damage() {
     let file = std::env::temp_dir().join(format!("agent-setting-{}.json", Uuid::new_v4()));
+    assert!(preference(&file, None).unwrap());
+    assert!(!file.exists());
+    assert!(!preference(&file, Some(false)).unwrap());
     assert!(!preference(&file, None).unwrap());
     assert!(preference(&file, Some(true)).unwrap());
     assert!(preference(&file, None).unwrap());
-    assert!(!preference(&file, Some(false)).unwrap());
-    assert!(!preference(&file, None).unwrap());
     fs::write(&file, b"\"true\"").unwrap();
     assert!(preference(&file, None).is_err());
     fs::remove_file(file).unwrap();

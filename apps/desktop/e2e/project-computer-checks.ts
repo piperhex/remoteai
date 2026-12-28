@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { checkProjectReview } from './project-computer-review';
 import { assertSurfaceReadable } from './chat-surface-theme-checks';
-import { checkPickerCaret, scrollPicker } from '../../../shared/testing/phonePicker.mts';
+import { checkPickerCaret, scrollPicker, waitForPicker } from '../../../shared/testing/phonePicker.mts';
 import type {} from './project-computer-host';
 import type {} from './local-agent-host';
 
@@ -22,6 +22,108 @@ async function computer(page: Page, socket: string, agent: boolean, many: boolea
 
 type Scenario = { local: boolean; dark: boolean; font: number; engine: 'Codex' | 'Claude' | 'Gemini' };
 
+type Capture = (name: string) => Promise<unknown>;
+
+function projectMenu(page: Page, local: boolean) {
+  const host = page.getByRole('button', { name: /^切换主机：/ });
+  const modeButton = page.locator(`[data-agent-for="${local ? '' : viewer}"]:visible`);
+  const menu = page.getByRole('menu', { name: '选择运行 Agent 的电脑' });
+  const office = menu.getByRole('menuitemradio', { name: /Office PC/ });
+  const selector = page.locator('.cli-gui-engine:visible');
+  const more = page.getByRole('button', { name: '更多项目选项' });
+  const dialog = page.getByRole('dialog', { name: /在 Windows 工作站 上选择项目/ });
+  const bound = page.getByRole('button', { name: '选择远程项目', exact: true }).filter({ hasText: 'storefront' });
+  const closeMore = async () => {
+    if (await more.isVisible() && await more.getAttribute('aria-expanded') === 'true') await more.click();
+  };
+  return { host, modeButton, menu, office, selector, more, dialog, bound, closeMore };
+}
+
+async function startSelection(page: Page, options: { local: boolean; many: boolean; capture: Capture }) {
+  const { local, many, capture } = options;
+  const { host, modeButton, menu, office, selector } = projectMenu(page, local);
+  if (!local) {
+    await host.click();
+    await page.getByRole('menuitemradio', { name: /Office PC/ }).getByText('Office PC').click();
+    await expect(menu).toHaveCount(0);
+    await expect(selector).toContainText('Codex GUI', { timeout: 30_000 });
+    await expect(host).toHaveAccessibleName('切换主机：Office PC');
+    await expect(page.getByRole('button', { name: '项目电脑', exact: true })).toHaveCount(0);
+    await host.click();
+    const active = page.locator('[data-agent-for="computer-one"]:visible');
+    await waitForPicker(active);
+    await active.click();
+    await expect(office).toHaveAttribute('aria-checked', 'true');
+    await office.click();
+    await expect(host).toHaveAccessibleName('切换主机：Office PC');
+    await expect(menu).toBeHidden();
+  }
+  await host.click();
+  await waitForPicker(modeButton);
+  await expect(modeButton).toHaveText('本地');
+  await assertSurfaceReadable(modeButton);
+  await capture('hosts');
+  await modeButton.locator('span').click();
+  await expect(office).toBeEnabled();
+  const own = menu.getByRole('menuitemradio').first();
+  await expect(own).toHaveAccessibleName(local ? /^本机/ : /Windows 工作站/);
+  await expect(own).toHaveAttribute('aria-checked', 'true');
+  await expect(own).toContainText('本地');
+  await expect(menu.getByRole('menuitemradio', { name: /Offline PC/ })).toBeDisabled();
+  await expect(menu.getByRole('menuitemradio', { name: /Home PC/ })).toBeDisabled();
+  await expect(menu).not.toContainText('Pixel');
+  const search = page.getByRole('textbox', { name: '搜索主机' });
+  await capture('computers');
+  await scrollPicker(page, menu);
+  expect(await menu.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(many);
+  expect(await menu.evaluate(el => Math.round(el.parentElement!.getBoundingClientRect().right
+    - el.getBoundingClientRect().right))).toBe(0);
+  if (many) await capture('last');
+  await checkPickerCaret(office, search);
+  await search.fill('Office');
+  await search.press('ArrowDown');
+  await expect(office).toBeFocused();
+  await office.press('Escape');
+  await expect(modeButton).toBeFocused();
+  await modeButton.locator('svg').click();
+  await office.click();
+}
+
+async function checkReselection(page: Page, local: boolean, capture: Capture) {
+  const { host, modeButton, office, dialog, more, bound } = projectMenu(page, local);
+  await host.click();
+  await waitForPicker(modeButton);
+  await expect(modeButton).toHaveText('远程');
+  await assertSurfaceReadable(modeButton);
+  await capture('remote');
+  await modeButton.locator('span').click();
+  await expect(office).toHaveAttribute('aria-checked', 'true');
+  await office.click();
+  await expect(page.locator('.pe-footer input')).toHaveValue('F:/projects/storefront');
+  await dialog.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  if (await more.isVisible() && !await bound.isVisible()) await more.click();
+  await expect(bound).toBeEnabled();
+}
+
+async function checkDirectClick(page: Page, local: boolean, capture: Capture) {
+  const { host, modeButton, menu, bound } = projectMenu(page, local);
+  await page.getByRole('button', { name: '关闭终端 1', exact: true }).click();
+  await host.click();
+  await waitForPicker(modeButton);
+  await expect(modeButton).toHaveText('远程');
+  const row = page.getByRole('menuitemradio', { name: local ? /^本地/ : /Office PC/ });
+  await row.locator('svg').first().click();
+  await expect(menu).toHaveCount(0);
+  await expect(host).toHaveAccessibleName(local ? '切换主机：本地' : '切换主机：Office PC');
+  await expect(bound).toBeHidden();
+  await host.click();
+  await waitForPicker(modeButton);
+  await expect(modeButton).toHaveText('本地');
+  await expect(row).toHaveAttribute('aria-checked', 'true');
+  await capture('direct');
+}
+
 export async function checkProjectComputer(page: Page, endpoint: string, { local, dark, font, engine }: Scenario) {
   const codex = engine === 'Codex';
   const mode = local ? 'local' : 'remote';
@@ -41,51 +143,12 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   });
   await page.bringToFront();
   await page.setViewportSize({ width: font === 14 ? 1430 : 990, height: 930 });
-  await page.addInitScript(() => localStorage.setItem('test-local-agents', 'true'));
-  await page.goto(`/e2e/remote-gui-harness.html?settings&transportVersion=2&projectViewer&localAgent`
+  await page.goto(`/e2e/remote-gui-harness.html?settings&transportVersion=2&localAgent`
+    + (local ? '&projectViewer' : '&projectRemote') + (many ? '&moreHosts' : '')
     + `&socket=${socket}&font=${font}`
     + (dark ? '&dark' : ''));
-  await page.getByRole('button', { name: /^切换主机：/ }).click();
-  if (local) await page.getByRole('menuitem', { name: /^本地/ }).click();
-  await page.getByRole('menuitemradio', { name: /Office PC/ }).click();
-  const selector = page.locator('.cli-gui-engine:visible');
-  await expect(selector).toContainText('Codex GUI', { timeout: 30_000 });
-  if (!codex) {
-    await selector.click();
-    await page.getByRole('menuitem', { name: engine + ' GUI' }).click();
-    await expect(selector).toContainText(engine + ' GUI');
-  }
-  const more = page.getByRole('button', { name: '更多项目选项' });
-  const trigger = page.getByRole('button', { name: '项目电脑', exact: true });
-  const open = async () => {
-    if (await more.isVisible() && !await trigger.isVisible()) await more.click();
-    await trigger.click({ timeout: 10_000 });
-  };
-  await open();
-  const menu = page.getByRole('menu', { name: '项目电脑' });
-  const windows = menu.getByRole('menuitemradio', { name: /Windows 工作站/ });
-  await expect(windows).toBeEnabled({ timeout: 15_000 });
-  await expect(menu.getByRole('menuitemradio', { name: /Office PC/ })).toHaveAttribute('aria-checked', 'true');
-  await expect(menu.getByRole('menuitemradio', { name: /MacBook/ })).toBeDisabled();
-  await expect(menu.getByRole('menuitemradio', { name: /^Linux/ })).toBeDisabled();
-  await expect(menu).not.toContainText('Pixel');
-  const search = page.getByRole('textbox', { name: '搜索主机' });
-  await expect(search).toBeFocused();
-  await capture('computers');
-  await scrollPicker(page, menu);
-  expect(await menu.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(many);
-  expect(await menu.evaluate(el => Math.round(el.parentElement!.getBoundingClientRect().right
-    - el.getBoundingClientRect().right))).toBe(0);
-  if (many) await capture('last');
-  await checkPickerCaret(windows, search);
-  await search.fill('Windows');
-  await search.press('ArrowDown');
-  await expect(windows).toBeFocused();
-  await windows.press('Escape');
-  await expect(trigger).toBeFocused();
-  await open();
-  await windows.click();
-  const dialog = page.getByRole('dialog', { name: /在 Windows 工作站 上选择项目/ });
+  const { selector, more, dialog, bound, closeMore } = projectMenu(page, local);
+  await startSelection(page, { local, many, capture });
   await expect(dialog).toBeVisible({ timeout: 30_000 });
   const folder = page.getByRole('option', { name: /storefront/ }).first();
   await expect(folder).toBeVisible({ timeout: 30_000 });
@@ -93,20 +156,28 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   await capture('folder');
   await dialog.getByRole('button', { name: '选择文件夹' }).click();
   await expect(dialog).toBeHidden();
-  const bound = page.getByRole('button', { name: '项目 · Windows 工作站', exact: true });
+  await expect(selector).toContainText('Codex GUI', { timeout: 30_000 });
+  if (!codex) {
+    await selector.click();
+    await page.getByRole('menuitem', { name: engine + ' GUI' }).click();
+    await expect(selector).toContainText(engine + ' GUI');
+  }
+  if (font === 20) await expect(more).toBeVisible();
   if (await more.isVisible() && !await bound.isVisible()) await more.click();
   await expect(bound).toBeVisible();
   await expect(page.getByText('windows-main', { exact: true }).first()).toBeVisible();
   await assertSurfaceReadable(bound);
+  await page.mouse.move(5, 5);
+  await expect(page.getByRole('tooltip').filter({ hasNot: page.getByRole('dialog') })).toHaveCount(0);
   await capture('bound');
-  await bound.click();
-  await windows.click();
-  await expect(page.locator('.pe-footer input')).toHaveValue('F:/projects/storefront');
-  await dialog.getByRole('button', { name: '取消', exact: true }).click();
-  await expect(dialog).toBeHidden();
-  if (await more.isVisible() && !await bound.isVisible()) await more.click();
-  await expect(bound).toBeEnabled();
+  await closeMore();
+  await checkReselection(page, local, capture);
   const input = page.getByRole('textbox', { name: '聊天消息', exact: true });
+  if (font === 20) {
+    if (dark) await input.focus();
+    else await input.click();
+    await expect(more).toHaveAttribute('aria-expanded', 'false');
+  }
   await input.fill('%README');
   const mentions = page.getByRole('menu', { name: '项目文件', exact: true });
   await expect(mentions.getByRole('menuitem', { name: /README.md/ }).first()).toBeVisible();
@@ -131,6 +202,7 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   }
   if (await more.isVisible() && !await bound.isVisible()) await more.click();
   await expect(bound).toBeDisabled();
+  await closeMore();
   const prompt = page.getByText('文件修改', { exact: true }).first();
   await expect(prompt).toBeVisible();
   await expect(page.locator('.chat-approval pre').first()).toContainText('+ npm run dev');
@@ -147,7 +219,7 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   }
   if (font === 14) {
     await page.getByRole('button', { name: '文件浏览', exact: true }).first().click();
-    await page.getByRole('treeitem', { name: 'notes.txt', exact: true }).click();
+    await page.getByRole('treeitem', { name: 'notes.txt', exact: true }).click({ timeout: 15_000 });
     const file = page.getByRole('textbox', { name: '文件内容', exact: true });
     await expect(file).toContainText('Windows project notes');
     await file.fill('Saved on Windows');
@@ -166,12 +238,13 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   await expect.poll(() => target.evaluate(() => window.projectFixture.operations
     .find(op => op.operation === 'guiTerminalOpen')))
     .toMatchObject({ cwd: 'F:/projects/storefront' });
-  await expect(page.locator('.xterm-rows')).toContainText('Windows PowerShell');
+  await expect(page.locator('.xterm-rows')).toContainText('Windows PowerShell', { timeout: 15_000 });
   await capture('terminal');
   const machine = await agent.evaluate(() => window.projectFixture.operations);
   expect(machine.some(op =>
     ['guiTerminalOpen', 'projectDirectories', 'projectFiles', 'projectFileWrite', 'guiTaskReview']
       .includes(String(op.operation)))).toBe(false);
+  if (font === 14) await checkDirectClick(page, local, capture);
   await page.goto('about:blank');
   await agent.close(); await target.close();
 }

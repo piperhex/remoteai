@@ -10,21 +10,26 @@ import type { GuiCloudIdentity } from '../../../../../../shared/conversation/rem
 import { browserDirectoryStorage } from '../../../../../../shared/chat/directory/storage';
 
 const HISTORY_REFRESH_MS = 15_000;
+type GuiTarget = ChatTarget & {
+  localAgent?: boolean;
+  localConnection?: ConstructorParameters<typeof ChatController>[0];
+};
 
 export function useRemoteGui(identity: GuiCloudIdentity, deviceId: string, active: boolean,
-  options: boolean | (ChatTarget & { localAgent?: boolean }) = active) {
-  const { selected = active, phone, drafts, localAgent, documentChat } =
+  options: boolean | GuiTarget = active) {
+  const { selected = active, phone, drafts, localAgent, localConnection, documentChat } =
     typeof options === 'boolean' ? { selected: options } : options;
   const controller = useMemo(() => {
     const target = { localAgent, documentChat };
-    const value = new ChatController(events => desktopChatConnection(identity, deviceId, events, target),
+    const connect = localConnection ?? (events => desktopChatConnection(identity, deviceId, events, target));
+    const value = new ChatController(connect,
       undefined, createBrowserHistoryVersions(), { sshProfiles: createDesktopSshProfiles(identity), drafts });
     if (phone) value.setPhone(phone);
     value.documentChat = !!documentChat;
     if (!documentChat) value.directoryStorage = browserDirectoryStorage(
       JSON.stringify([identity.baseUrl, identity.userId]), chatStorageId(deviceId, phone));
     return value;
-  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts, localAgent, documentChat]);
+  }, [identity.baseUrl, identity.userId, deviceId, phone?.deviceId, drafts, localAgent, localConnection, documentChat]);
   useEffect(() => { if (phone) controller.setPhone(phone); }, [controller, phone]);
   controller.deferToolDetails = true;
   controller.pagedTurnReviews = true;

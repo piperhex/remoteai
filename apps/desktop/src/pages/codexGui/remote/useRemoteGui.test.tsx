@@ -76,6 +76,25 @@ it('retains history and previews across browser navigation while pausing hidden 
   await act(async () => { finish(pagedHistoryDelta(thread)); });
 });
 
+it('uses the in-process connection when this computer runs the agent for a remote project', async () => {
+  const stop = vi.fn();
+  const localConnection = vi.fn((events: ConnectionEvents) => ({
+    start() { events.mode('direct'); events.ready(); }, stop,
+    request: <T,>(method: string) => fixture.request(method) as Promise<T>,
+  }));
+  function OnThisComputer() {
+    chat = useRemoteGui(identity, 'this', true, { localConnection });
+    return null;
+  }
+  await act(async () => root.render(<OnThisComputer />));
+  expect(localConnection).toHaveBeenCalledOnce();
+  expect(chat.state.mode).toBe('direct');
+  expect(fixture.start).not.toHaveBeenCalled();
+  await render(true);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(fixture.start).toHaveBeenCalledOnce();
+});
+
 it('releases history and previews when another computer is selected without stopping its connection', async () => {
   await render(true);
   fixture.request.mockResolvedValue(pagedHistoryDelta(thread));

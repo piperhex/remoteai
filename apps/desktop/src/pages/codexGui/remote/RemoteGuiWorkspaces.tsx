@@ -10,16 +10,20 @@ export function RemoteGuiWorkspaces(props: WorkspaceProps & { current: GuiComput
   const [visited, setVisited] = useState<GuiComputer[]>([]);
   const { current, sshDevice, active, ...workspace } = props;
   // Command-backed views are temporary. Do not turn them into direct sessions after leaving Local.
+  const here = workspace.computers.localDevice?.deviceId;
   const agent = workspace.computers.localAgents?.current;
-  const devices = visited.filter(device => device.deviceId !== agent?.deviceId);
-  for (const host of [current, sshDevice]) {
-    if (host && host.deviceId !== agent?.deviceId
+  // Ports and Android tools still use the first-level computer, even when chat runs elsewhere.
+  const tools = workspace.onToolHost ? workspace.computers.current : null;
+  const devices = visited.filter(device => device.deviceId !== agent?.deviceId && device.deviceId !== here);
+  for (const host of [current, sshDevice, tools]) {
+    if (host && host.deviceId !== agent?.deviceId && host.deviceId !== here
       && !devices.some(device => device.deviceId === host.deviceId)) devices.push(host);
   }
   if (devices.length !== visited.length || devices.some((device, index) => device !== visited[index])) {
     setVisited(devices);
   }
-  return (agent ? [...devices, agent] : devices).map(device => {
+  const temporary = agent ?? (current?.deviceId === here ? current : null);
+  return (temporary ? [...devices, temporary] : devices).map(device => {
     const selected = device.deviceId === current?.deviceId;
     const localAgent = agent?.deviceId === device.deviceId;
     const disconnect = () => {
@@ -29,7 +33,8 @@ export function RemoteGuiWorkspaces(props: WorkspaceProps & { current: GuiComput
     return <div key={JSON.stringify([device.deviceId, localAgent])} hidden={!selected} style={{ height: '100%' }}>
       <Suspense fallback={<p role="status">{uiText("client.workspaceActions.connectingToTheComputer")}</p>}>
         <RemoteGuiWorkspace {...workspace} acceptBrowserAnnotation={workspace.acceptBrowserAnnotation && selected}
-          computers={localAgent ? { ...workspace.computers, current: device } : workspace.computers}
+          onToolHost={device.deviceId === tools?.deviceId ? workspace.onToolHost : undefined}
+          computers={{ ...workspace.computers, current: selected ? current : device }}
           device={selected && current ? current : device} active={active && selected}
           selected={selected} localAgent={localAgent} disconnect={disconnect} />
       </Suspense>

@@ -61,7 +61,7 @@ export function GuiWorkspace(props: {
     choose(destination || null);
   }, [target, computers.devices, computers.identity, choose, localAgent?.deviceId]);
   // A local agent selection changes only Agent Hub. Other dashboard tools keep their own computer.
-  const remote = hasLocalBackend ? localAgent ?? computers.current : null;
+  const remote = hasLocalBackend ? computers.workspaceHost : null;
   const localActive = props.active && !remote;
   const scope = JSON.stringify([computers.identity?.baseUrl, computers.identity?.userId]);
   const links = useDeviceConnections(scope, computers.devices);

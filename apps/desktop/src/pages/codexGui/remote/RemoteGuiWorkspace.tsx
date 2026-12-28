@@ -9,6 +9,7 @@ import { useChatTarget } from '../../../../../../shared/remote-chat/useChatTarge
 import { useRemoteDeviceConnection } from '../../../../../../shared/remote-chat/deviceConnections';
 import { chatStorageId } from '../../../../../../shared/remote-chat/devices';
 import { useRemoteGui } from './useRemoteGui';
+import { localProjectConnection } from '../../discovery/localAgentConnection';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
 import { useDreamSkin } from '../useDreamSkin';
 import { RemoteGuiSidebar } from './RemoteGuiSidebar';
@@ -54,7 +55,8 @@ export default function RemoteGuiWorkspace(props: {
   const [syncing, setSyncing] = useState(false);
   const target = useChatTarget(props.selected ?? active, computers.phone, device.deviceId);
   const { phone } = target;
-  const chat = useRemoteGui(identity, device.deviceId, active, { ...target, localAgent: props.localAgent });
+  const chat = useRemoteGui(identity, device.deviceId, active, { ...target, localAgent: props.localAgent,
+    localConnection: device.deviceId === computers.localDevice?.deviceId ? localProjectConnection : undefined });
   useRemoteDeviceConnection({ hostId: device.deviceId, mode: chat.state.mode, target,
     disconnect: props.disconnect, chooseHost: () => computers.choose(device) });
   const [workspaceCwd, setWorkspaceCwd] = useState('');
@@ -63,11 +65,11 @@ export default function RemoteGuiWorkspace(props: {
   const scope = JSON.stringify([identity.baseUrl, identity.userId, device.deviceId]);
   const { ready, portManagerSupported, androidDisplaySupported, connectionIssue } = chat.state;
   useEffect(() => {
-    if (!props.selected || !props.onToolHost) return;
+    if (!props.onToolHost) return;
     const { android, ports } = chat.controller.guiTools;
     props.onToolHost({ scope, android, ports, ready, portManagerSupported, androidDisplaySupported, connectionIssue });
     return () => props.onToolHost?.();
-  }, [props.selected, props.onToolHost, scope, chat.controller, ready,
+  }, [props.onToolHost, scope, chat.controller, ready,
     portManagerSupported, androidDisplaySupported, connectionIssue]);
   useDesktopDownloads({ identity, device, controller: chat.controller });
   const project = chat.controller.projectClients.forWorkspace(workspaceCwd);

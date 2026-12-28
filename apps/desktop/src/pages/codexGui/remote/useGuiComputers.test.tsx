@@ -4,6 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '../../../api/backend';
 import { useGuiComputers } from './useGuiComputers';
+import { agentSelection, availableAgent } from '../../../../../../shared/conversation/guiAgentSelection';
 import type { GuiCloudIdentity, GuiDeviceDirectory } from '../../../../../../shared/conversation/remote/types';
 
 vi.mock('../../../api/backend', () => ({ invoke: vi.fn(), isDesktopApp: true, hasLocalBackend: true }));
@@ -66,7 +67,7 @@ it('stops timers on leaving the page and can return to local even when a refresh
   expect(invoke).toHaveBeenCalledTimes(count); expect(result.current).toBeNull();
 });
 
-it('requires opt-in and a current online computer with Remote Command, independent of ordinary host selection', async () => {
+it('honors the local setting and requires an online agent with Remote Command', async () => {
   const agent = { ...device, capabilities: ['remote-command'] };
   const other = { ...device, deviceId: 'direct' };
   const phone = { ...agent, deviceId: 'phone', platform: 'android' };
@@ -76,7 +77,7 @@ it('requires opt-in and a current online computer with Remote Command, independe
   expect(result.localAgents).toBeUndefined();
   options.localAgents = true;
   await render();
-  expect(result.localAgents?.available(phone)).toBe(false);
+  expect(availableAgent(phone)).toBe(false);
   for (const entry of [phone, other, offline, { ...other, capabilities: ['remote-command'] }]) {
     await act(async () => result.localAgents?.choose(entry));
     expect(result.localAgents?.current).toBeUndefined();
@@ -87,10 +88,96 @@ it('requires opt-in and a current online computer with Remote Command, independe
   expect(result.current).toBeNull();
   expect(result.phone).toBeUndefined();
   expect(result.localAgents?.current).toEqual(agent);
-  expect(result.localAgents?.label).toContain('Work PC');
+  expect(agentSelection(result).label).toContain('Work PC');
   await act(async () => result.choose(agent));
   expect(result.current).toEqual(agent);
   expect(result.localAgents?.current).toBeUndefined();
+});
+
+const project = { ...device, deviceId: '00000000-0000-4000-8000-000000000001',
+  name: 'Project PC', capabilities: ['remote-command'] };
+const agent = { ...device, capabilities: ['remote-command'] };
+
+it('opens the selected agent for a remote project, then uses the project PC itself on a direct click', async () => {
+  vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project, agent] });
+  await render();
+  await act(async () => result.chooseAgent?.(project, agent));
+  expect(result.current).toEqual(project);
+  expect(result.workspaceHost).toEqual(agent);
+  expect(result.agentRequest).toEqual({ agentId: agent.deviceId, project });
+  const finishPrevious = result.finishAgentRequest;
+  await act(async () => result.chooseAgent?.(project, project));
+  await act(async () => finishPrevious?.());
+  expect(result.current).toEqual(project);
+  expect(result.workspaceHost).toEqual(project);
+  expect(result.agentRequest).toEqual({ agentId: project.deviceId, project: null });
+  await act(async () => result.finishAgentRequest?.());
+  expect(result.agentRequest).toBeUndefined();
+  expect(result.workspaceHost).toEqual(project);
+  await act(async () => result.choose(null));
+  expect(result.workspaceHost).toBeNull();
+});
+
+it('can use this PC as the agent for a different project and clears the selection on an account switch', async () => {
+  vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project] });
+  await render();
+  await act(async () => result.chooseAgent?.(project, null));
+  expect(result.current).toEqual(project);
+  expect(result.workspaceHost).toEqual(result.localDevice);
+  expect(result.agentRequest).toEqual({ agentId: 'this', project });
+  options.identity = { ...identity, userId: 'another-user' };
+  await render();
+  expect(result.workspaceHost).toBeNull();
+  expect(result.agentRequest).toBeUndefined();
+});
+
+it.each(['other account', 'changed device id'] as const)(
+  'forgets the local relay after a directory change (%s) instead of connecting to the old local ID', async change => {
+    const initial = { ...directory(), devices: [project] };
+    vi.mocked(invoke).mockResolvedValue(initial);
+    await render();
+    await act(async () => result.chooseAgent?.(project, null));
+    expect(result.workspaceHost?.deviceId).toBe('this');
+    vi.mocked(invoke).mockResolvedValueOnce(change === 'other account'
+      ? { ...initial, identity: { ...identity, userId: 'other' } }
+      : { ...initial, currentDeviceId: 're-registered' });
+    await act(async () => result.refresh());
+    expect(result.workspaceHost).toBeNull();
+    expect(result.agentRequest).toBeUndefined();
+    await act(async () => result.refresh());
+    expect(result.current).toBeNull();
+  },
+);
+
+it('rechecks both computers against the current directory without restricting direct host switches', async () => {
+  vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project, agent] });
+  await render();
+  const phone = { ...agent, platform: 'android' };
+  for (const devices of [
+    [project, device], [project, phone], [project, { ...agent, online: false }],
+    [project], [{ ...project, online: false }, agent], [{ ...project, capabilities: [] }, agent],
+  ]) {
+    vi.mocked(invoke).mockResolvedValueOnce({ ...directory(), devices });
+    await act(async () => result.refresh());
+    await act(async () => result.chooseAgent?.(project, agent));
+    expect(result.workspaceHost).toBeNull();
+    expect(result.agentRequest).toBeUndefined();
+  }
+  await act(async () => result.chooseAgent?.(project, project));
+  expect(result.workspaceHost?.deviceId).toBe(project.deviceId);
+});
+
+it('preserves a remote project choice when the optional Local entry is disabled', async () => {
+  vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project, agent] });
+  options.localAgents = true;
+  await render();
+  await act(async () => result.chooseAgent?.(project, agent));
+  options.localAgents = false;
+  await render();
+  expect(result.workspaceHost).toEqual(agent);
+  expect(result.agentRequest?.project).toEqual(project);
+  await act(async () => result.choose(device));
+  expect(result.agentRequest).toBeUndefined();
 });
 
 it('keeps a disconnected agent selected without rerouting, and forgets it when disabled or signed out', async () => {

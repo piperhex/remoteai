@@ -2,19 +2,21 @@ import { uiText } from "../../../../../../shared/localization/uiText";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../../../api/backend';
 import { hasLocalBackend } from '../../../../../../shared/platform/localBackend';
-import { chatPhones, currentPhone, isAndroidDevice } from '../../../../../../shared/remote-chat/devices';
-import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation, GuiDeviceDirectory } from '../../../../../../shared/conversation/remote/types';
+import { chatPhones, currentPhone } from '../../../../../../shared/remote-chat/devices';
+import { projectDeviceId } from '../../../../../../shared/remote-chat/projectComputer';
+import { availableAgent, resolveAgentChoice } from '../../../../../../shared/conversation/guiAgentSelection';
+import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation, GuiDeviceDirectory }
+  from '../../../../../../shared/conversation/remote/types';
 
 const DEVICE_REFRESH_MS = 15_000;
 const scopeOf = (identity: GuiCloudIdentity | null) => identity ? `${identity.baseUrl}\n${identity.userId}` : '';
-const available = (device: GuiComputer) => device.online && !isAndroidDevice(device)
-  && device.capabilities?.includes('remote-command') === true;
 
 interface ComputerDirectory extends GuiComputerNavigation {
   identity: GuiCloudIdentity | null;
   localName?: string;
   localDevice?: GuiComputer;
   mappingDevices: GuiComputer[];
+  workspaceHost: GuiComputer | null;
 }
 
 export function useGuiComputers(options: {
@@ -23,6 +25,7 @@ export function useGuiComputers(options: {
   const [directory, setDirectory] = useState<GuiDeviceDirectory | null>(null);
   const [selected, setSelected] = useState<{
     scope: string; device: GuiComputer | null; phone?: GuiComputer; agent?: GuiComputer;
+    request?: GuiComputerNavigation['agentRequest']; localId?: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -48,8 +51,15 @@ export function useGuiComputers(options: {
       pending = true; setLoading(true);
       try {
         const result = await invoke<GuiDeviceDirectory>('codex_gui_devices');
-        if (!cancelled && scopeOf(result.identity) === scope) { setDirectory(result); setError(''); }
-        else if (!cancelled) { setDirectory(null); setError(uiText("client.workspaceActions.signInAgainToViewOtherComputers")); }
+        if (cancelled) return;
+        if (scopeOf(result.identity) !== scope) {
+          setDirectory(null); setSelected(null);
+          setError(uiText("client.workspaceActions.signInAgainToViewOtherComputers"));
+          return;
+        }
+        // A re-registered local endpoint must never be treated as a remote computer.
+        setSelected(value => value?.localId && value.localId !== result.currentDeviceId ? null : value);
+        setDirectory(result); setError('');
       } catch { if (!cancelled) setError(uiText("client.workspaceActions.couldNotLoadTheComputerListPleaseTryAgain")); }
       finally { pending = false; if (!cancelled) setLoading(false); }
     };
@@ -63,10 +73,10 @@ export function useGuiComputers(options: {
     ? chatPhones(directory.phones ?? []) : [], [directory, scope]);
   const selection = selected?.scope === scope ? selected : null;
   useEffect(() => {
-    if (!options.localAgents) setSelected(value => value?.agent ? null : value);
+    if (!options.localAgents) setSelected(value => value?.agent && !value.device ? null : value);
   }, [options.localAgents]);
   const devices = directory && scopeOf(directory.identity) === scope ? directory.devices : [];
-  const agent = selection?.agent && (devices.find(entry => entry.deviceId === selection.agent?.deviceId)
+  const agent = selection?.agent && (mappingDevices.find(entry => entry.deviceId === selection.agent?.deviceId)
     ?? { ...selection.agent, online: false });
   const current = selection?.device
     ? directory?.devices.find(entry => entry.deviceId === selection.device?.deviceId)
@@ -79,15 +89,28 @@ export function useGuiComputers(options: {
     }
     setSelected({ scope, device, phone });
   }, [scope, directory, phones]);
+  const localAgent = !current && options.localAgents ? agent : undefined;
+  const request = selection?.request;
   return {
+    workspaceHost: current ? agent ?? current : localAgent ?? null,
+    agentRequest: request,
+    finishAgentRequest: () => setSelected(value => value && value.request === request
+      ? { ...value, request: undefined } : value),
+    chooseAgent: (computer, candidate) => {
+      const choice = resolveAgentChoice({ devices, localDevice }, computer, candidate);
+      if (!choice) return;
+      setSelected({ scope, device: choice.project, request: choice.request,
+        localId: candidate ? undefined : choice.agent.deviceId,
+        agent: choice.request.project ? choice.agent : undefined });
+    },
     localAgents: options.localAgents && scope ? {
-      current: agent, label: agent && uiText('client.localAgent.via', { computer: agent.name }),
-      title: uiText('client.localAgent.choose'), hint: uiText('client.localAgent.hint'),
-      unavailable: uiText('client.localAgent.unavailable'), available,
+      current: localAgent,
       choose: candidate => {
         const host = devices.find(entry => entry.deviceId === candidate.deviceId);
-        if (host && host.deviceId !== localDevice?.deviceId && available(host)) {
-          setSelected({ scope, device: null, agent: host });
+        if (host && host.deviceId !== localDevice?.deviceId && availableAgent(host)) {
+          setSelected({ scope, device: null, agent: host, localId: localDevice?.deviceId,
+            request: localDevice && projectDeviceId(localDevice.deviceId)
+              ? { agentId: host.deviceId, project: localDevice } : undefined });
         }
       },
     } : undefined,

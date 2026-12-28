@@ -43,7 +43,7 @@ function Harness() {
   const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({ active: true, localAgents, identity: { baseUrl: 'https://fixture.test', userId: 'owner' },
     login: () => {} });
-  const device = computers.localAgents?.current ?? computers.current;
+  const device = computers.workspaceHost;
   const links = useDeviceConnections('owner', computers.devices);
   return <BrowserNavigationProvider onOpen={() => setBrowser(true)}>
     <ApplicationTypography><ConfigProvider theme={discover || retention || new URLSearchParams(location.search).has('settings')

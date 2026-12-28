@@ -20,7 +20,7 @@ async function dashboard(page: Page, hosted: boolean) {
   } else await nativeShell(page);
   await localBackend(page);
   await page.routeWebSocket('wss://fixture.test/**', () => {});
-  let enabled = false;
+  let enabled = true;
   const identity = { userId: 'owner', baseUrl: 'https://fixture.test' };
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args = {} } = route.request().postDataJSON();
@@ -72,14 +72,17 @@ for (const hosted of [false, true]) {
     await picker.click();
     const local = page.getByRole('menuitemradio', { name: /^本地/ });
     await waitForPicker(local);
-    await capture('off');
+    await expect(page.locator('[data-agent-for=""]')).toHaveText('本地');
+    await expect(page.locator('[data-agent-for="office"]')).toHaveText('本地');
+    await expect(page.getByRole('menuitemradio', { name: /Laptop/ })).toContainText('离线');
+    await capture('default');
     await local.click();
+    await expect(page.getByRole('menu', { name: '主机列表' })).toBeHidden();
+    await expect(page.getByRole('menu', { name: '选择运行 Agent 的电脑' })).toHaveCount(0);
     await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
     await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
     await page.getByRole('tab', { name: '消息发送', exact: true }).click();
     const toggle = page.getByRole('switch', { name: '在本地使用其他电脑的 Agent' });
-    await expect(toggle).not.toBeChecked();
-    await toggle.click();
     await expect(toggle).toBeChecked();
     await capture('settings');
     await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();

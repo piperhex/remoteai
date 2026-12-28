@@ -143,7 +143,7 @@ fn preference(file: &Path, enabled: Option<bool>) -> Result<bool> {
     }
     match fs::read(file) {
         Ok(bytes) => serde_json::from_slice(&bytes).map_err(|_| RemoteError::Storage),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(true),
         Err(_) => Err(RemoteError::Storage),
     }
 }

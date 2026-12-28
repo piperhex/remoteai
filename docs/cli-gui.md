@@ -14,9 +14,12 @@ are shown as unavailable. Archived conversations are read-only.
 
 ## Use Codex, Claude or Gemini with a project on another computer
 
-On desktop, select another computer as the local Agent or connect directly to that computer. On desktop
-Web, connect to the computer running the agent. Start a new **Codex GUI**, **Claude GUI** or **Gemini GUI**
-conversation. Open **Project computer** above the composer and choose an online desktop and a folder.
+On desktop and desktop Web, open the host menu above the composer and find the computer with the project.
+Clicking its name or icon selects that computer and its own agent. To use another agent, click **Local**,
+**Remote** or the arrow on the right of the row, choose the computer that will run the agent, and pick a
+project folder. Start a **Codex GUI**, **Claude GUI** or **Gemini GUI** conversation.
+The desktop app also lists the current computer as **Local**. Using another computer's agent for a local
+project is enabled by default and respects a saved preference to turn it off.
 Both computers need a current Remote AI client, the same account and Remote Command enabled.
 For browser verification, connect the Chrome browser assistant on the project computer and keep the
 desired profile available.
@@ -28,7 +31,7 @@ for these sessions. Images still follow the usual attachment policy. Changing th
 after sending requires a new conversation. The original single-computer workflow is unchanged.
 
 - Both hosts negotiate `agentProjectsV1`. The agent advertises `codexProjectsV1` for Codex GUI and
-  `geminiProjectsV1` for Gemini GUI. With an older agent, only supported engines offer project selection.
+  `geminiProjectsV1` for Gemini GUI. An unsupported agent prompts you to update before choosing a folder.
   Switching a draft to an unsupported engine stops before any message is sent.
   Project identity includes the computer ID, so two machines can have different checkouts at the same path.
 - A private tool server handles project work. The agent's local shell and local file tools are disabled.

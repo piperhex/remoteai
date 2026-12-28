@@ -6,6 +6,7 @@ import { ChatController } from '../../../../../../shared/remote-chat/client/cont
 import type { ChatConnection } from '../../../../../../shared/remote-chat/client/connection';
 import type { GitRequest, GitStatus } from '../../../../../../shared/remote-chat/gitWorkspace';
 import { RemoteGuiProject } from '../../../../../../shared/conversation/remote/RemoteGuiProject';
+import { ProjectComputerPicker } from '../../../../../../shared/conversation/remote/ProjectComputerPicker';
 import type { GuiComputerNavigation } from '../../../../../../shared/conversation/remote/types';
 import { gitApi } from '../../../../../../shared/conversation/gitApi';
 import { saveProject } from '../../../../../../shared/conversation/projectCatalog';
@@ -23,9 +24,9 @@ let controller: ChatController;
 let status: GitStatus;
 const request = vi.fn<ChatConnection['request']>();
 
-function Harness({ active = true }: { active?: boolean }) {
+function Harness({ active = true, computers = navigation }: { active?: boolean; computers?: GuiComputerNavigation }) {
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
-  return <RemoteGuiProject state={state} controller={controller} computers={navigation} active={active} />;
+  return <RemoteGuiProject state={state} controller={controller} computers={computers} active={active} />;
 }
 const render = (active = true) => act(async () => root.render(<Harness active={active} />));
 const button = (label: string) => Array.from(document.querySelectorAll<HTMLButtonElement>('button'))
@@ -146,6 +147,60 @@ it('waits for an active connection and keeps workspace changes outside existing 
   await render(); expect(request).toHaveBeenCalledOnce();
   Object.assign(controller.snapshot(), { selected: { id: 'existing', cwd: original.cwd } });
   await render(); expect(button('切换 Git 分支')).toBeUndefined();
+});
+
+const projectKey = 'remoteai-project://00000000-0000-4000-8000-000000000001/F:/project';
+const agent = { deviceId: 'agent', name: 'Office PC', platform: 'windows', online: true };
+
+it.each(['denied', 'offline', 'removed', 'phone', 'failed'])(
+  'does not browse an unauthorized project or fall back to the agent’s files when access is %s', async reason => {
+    const computer = { ...agent, deviceId: '00000000-0000-4000-8000-000000000001', name: 'Project PC' };
+    const load = vi.spyOn(controller, 'loadRemoteComputers');
+    if (reason === 'failed') load.mockRejectedValue(new Error('unavailable'));
+    else load.mockResolvedValue(reason === 'removed' ? [] : [{
+      ...computer, platform: reason === 'phone' ? 'android' : computer.platform,
+      online: reason !== 'offline', available: reason !== 'denied',
+    }]);
+    const connect = vi.spyOn(controller.projectClients, 'forDevice');
+    const choose = vi.fn();
+    await act(async () => root.render(<ProjectComputerPicker controller={controller} computer={computer}
+      choose={choose} close={vi.fn()} />));
+    expect(document.querySelector('[role="alert"]')?.textContent).toBeTruthy();
+    expect(connect).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+    expect(choose).not.toHaveBeenCalled();
+  },
+);
+
+it('drops a previous cross-computer draft only for a direct click on the active, connected agent', async () => {
+  const finishAgentRequest = vi.fn();
+  const computers = { ...navigation, current: agent, finishAgentRequest,
+    agentRequest: { agentId: agent.deviceId, project: null } };
+  const draw = (active: boolean, current = agent) => act(async () =>
+    root.render(<Harness active={active} computers={{ ...computers, current }} />));
+  Object.assign(controller.snapshot(), { ready: false, draftProject: { cwd: projectKey, label: 'project' } });
+  await draw(true);
+  Object.assign(controller.snapshot(), { ready: true });
+  await draw(false);
+  await draw(true, { ...agent, deviceId: 'other' });
+  expect(finishAgentRequest).not.toHaveBeenCalled();
+  expect(controller.snapshot().draftProject?.cwd).toBe(projectKey);
+  await draw(true);
+  expect(controller.snapshot().draftProject).toBeNull();
+  expect(finishAgentRequest).toHaveBeenCalled();
+});
+
+it('starts a fresh direct chat without changing the project of an existing cross-computer conversation', async () => {
+  const selected = { id: 'fixed', cwd: projectKey };
+  Object.assign(controller.snapshot(), { selected, threads: [selected], draftProject: null });
+  const finishAgentRequest = vi.fn();
+  await act(async () => root.render(<Harness computers={{ ...navigation, current: agent, finishAgentRequest,
+    agentRequest: { agentId: agent.deviceId, project: null } }} />));
+  expect(controller.snapshot().selected).toBeNull();
+  expect(controller.snapshot().draftProject).toBeNull();
+  expect(selected.cwd).toBe(projectKey);
+  expect(request).not.toHaveBeenCalledWith('request', expect.objectContaining({ operation: 'guiProjectSelect' }));
+  expect(finishAgentRequest).toHaveBeenCalled();
 });
 
 it('searches remote projects, ignores this computer’s saved names, and selects a folder', async () => {
