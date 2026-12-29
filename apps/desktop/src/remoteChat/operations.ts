@@ -1,6 +1,7 @@
 import { fileDownloadByteLimit, imagePreviewByteLimit, textPreviewByteLimit, videoByteLimit }
   from '../../../../shared/remote-chat/policy';
 import { remoteAttachments } from '../../../../shared/remote-chat/composerAttachments';
+import { validateChatImages } from '../../../../shared/remote-chat/attachments';
 import { type ProjectRelay, receiveProjectOperation } from './projectRelay';
 import { PROJECT_UNAVAILABLE } from '../../../../shared/remote-chat/projectComputer';
 import { guiApi } from '../../../../shared/conversation/api';
@@ -519,6 +520,7 @@ export class ChatOperations {
     const sidePrompt = body.operation === 'sideChat' && (body.action === 'create' || body.action === 'send');
     if (body.operation === 'start' || body.operation === 'send' || sidePrompt) {
       const settings = await guiComposer.validateSend({
+        ...(sidePrompt ? { sideChat: true } : {}),
         threadId: typeof body.threadId === 'string' ? body.threadId : undefined,
         model: typeof body.model === 'string' ? body.model : undefined,
         effort: typeof body.effort === 'string' ? body.effort : undefined,
@@ -530,7 +532,12 @@ export class ChatOperations {
       // Resolve any project move on the host. A side chat never changes the session's primary view.
       delete body.cwd;
       if (body.action === 'create') applyProjectOverride(body);
-      return guiApi.request(body as Extract<Request, { operation: 'sideChat' }>);
+      if (body.action === 'send') {
+        body.transferMode = mode === 'direct' ? 'direct' : 'relay';
+        if (Array.isArray(body.images)) validateChatImages(body.images, mode);
+      }
+      const result = await guiApi.request(body as Extract<Request, { operation: 'sideChat' }>);
+      return typeof body.sideId === 'string' ? this.images.prepare(result, body.sideId) : result;
     }
     // The existing typed Rust boundary validates directories, thread ids, inputs and approval replies.
     const sidebarVersion = guiSidebar.version();
@@ -587,14 +594,17 @@ export class ChatOperations {
       this.titles.refreshSettings();
       return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
         portStreamsV1: true, portManagerV1: true, androidDisplayV1: true, guiToolWatchV1: true,
-        conversationViewsV1: true, taskRecoveryV1: true, sideChatV1: true,
+        conversationViewsV1: true, taskRecoveryV1: true, sideChatV1: true, sideChatInputsV1: true,
         runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
         agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true };
     } catch (error) { throw new Error(guiConnectionError(error)); }
   }
 
   prepareEvent(event: GuiEvent) {
-    if (event.method === 'thread/sideChat') return event;
+    if (event.method === 'thread/sideChat') {
+      const child = event.params.sideChat?.params.threadId;
+      return child ? this.images.prepare(event, child) : event;
+    }
     receiveRemoteThreadListEvent(event);
     chatDirectory.receive(event);
     this.liveHistory.receive(event);

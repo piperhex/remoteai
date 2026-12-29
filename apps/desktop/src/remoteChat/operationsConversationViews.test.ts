@@ -77,6 +77,26 @@ it('keeps side questions on their parent view and away from other sessions and h
   expect(host.views.event('unselected', event)).toBeUndefined();
 });
 
+it('replaces side images with the same child-scoped reference in live events and history', async () => {
+  const { host, request } = fixture();
+  const url = 'data:image/png;base64,iVBORw0KGgo=';
+  const item = { id: 'photo', type: 'userMessage', content: [{ type: 'image', url }] };
+  const turn = { id: 't', status: 'completed', items: [item] };
+  const event = host.prepareEvent({ method: 'thread/sideChat', params: { threadId: 'main',
+    sideChat: { method: 'item/completed', params: { threadId: 'child', item } } } });
+  const reference = (event.params.sideChat?.params.item?.content?.[0] as { url: string }).url;
+  expect(reference).toMatch(/^chat-image:\/\/[a-f0-9]{64}$/);
+  expect(JSON.stringify(event)).not.toContain(url);
+  vi.mocked(guiApi.request).mockResolvedValueOnce({ thread: { id: 'child', turns: [turn] }, nextCursor: null });
+  const result = await request('pc', { operation: 'sideChat', action: 'read', threadId: 'main', sideId: 'child' });
+  expect(JSON.stringify(result.data)).toContain(reference);
+  expect(JSON.stringify(result.data)).not.toContain(url);
+  vi.mocked(guiApi.request).mockResolvedValueOnce({ url });
+  const image = await request('pc', { operation: 'imagePreview', threadId: 'child', source: reference });
+  expect(image.data).toEqual({ url });
+  expect(guiApi.request).toHaveBeenLastCalledWith(expect.objectContaining({ threadId: 'child', source: url }));
+});
+
 it('only clears the exact conversation, turn and error even when two viewers share an event stream', () => {
   const retry = { errorId: 'failure', attempt: 2, retryAtMs: Date.now() + 3000 };
   const snapshot = { ...thread, turns: [{ id: 'turn', status: 'failed', items: [], connectionRetry: retry }] };

@@ -273,6 +273,24 @@ Selecting a project is optional. Hovering a selected folder reveals a removal bu
 the selection leaves the actual folder intact and applies to the next message. Project changes are disabled
 while a turn is running. Projectless conversations appear under the “无项目” group.
 
+## Side chat in AgentHub
+
+In an existing Codex conversation, press **Ctrl+Alt+S** on desktop or desktop Web.
+On a phone, open **Tools → Side chat** to bring up the bottom drawer. A new side chat
+inherits the main conversation's context and model. Choose a different model in the side
+composer to change only that chat. You can send up to eight images with or without text.
+Closing and reopening the drawer keeps the draft during the current session.
+
+Side questions can run read-only commands and inspect local images on the computer
+running Codex. The sandbox blocks writes and network access for commands. If the project
+is bound to another computer, these local tools stay off. Stopping a side reply leaves
+the main conversation running.
+
+Remote clients use `sideChatV1` to detect support. Hosts that also advertise
+`sideChatInputsV1` accept independent model choices, images and the `localTools` flag.
+With only `sideChatV1`, clients use the main model for text questions. Pending images
+remain in the draft until the user removes them or reconnects to a compatible host.
+
 ## Image input and generation in AgentHub
 
 Open **Settings → Image settings**. Each connected computer saves **Image generation** and

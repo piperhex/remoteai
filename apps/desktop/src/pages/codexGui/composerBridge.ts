@@ -190,8 +190,15 @@ export class ComposerBridge {
     return threadId === undefined ? this.value : this.publishScope(threadId);
   }
 
-  async validateSend(body: { threadId?: string; model?: string; effort?: string }) {
+  async validateSend(body: { threadId?: string; model?: string; effort?: string; sideChat?: boolean }) {
     const snapshot = await this.read(body.threadId ?? null);
+    if (body.sideChat && body.model && !snapshot.syncing) {
+      // A side question uses the same account catalog, but never rewrites the main chat's settings.
+      const selection = resolveModelSelection(snapshot.models, { model: body.model, effort: body.effort ?? '' });
+      const problem = modelSelectionError(snapshot.models, selection);
+      if (problem) throw new Error(uiText(problem));
+      return { ...snapshot.settings, ...selection };
+    }
     const error = modelSelectionError(snapshot.models, snapshot.settings);
     if (error) throw new Error(uiText(error));
     if (snapshot.syncing || !snapshot.models.length || (body.model && body.model !== snapshot.settings.model)

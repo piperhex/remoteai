@@ -68,11 +68,48 @@ impl Server {
         self.hold_next.store(true, Ordering::Release);
     }
 
+    pub fn has_held_response(&self) -> bool {
+        self.held_response.lock().unwrap().is_some()
+    }
+
     pub fn release(&self) {
+        self.release_stream(response_stream());
+    }
+
+    pub fn release_tool(&self, code_mode: bool, name: &str, args: Value) {
+        let call = format!("call_{name}");
+        let response = format!("resp_{name}");
+        let item = if code_mode {
+            let render = if name == "view_image" {
+                "image"
+            } else {
+                "text"
+            };
+            json!({"id":format!("ct_{name}"), "type":"custom_tool_call", "call_id":call,
+                "namespace":"functions", "name":"exec",
+                "input":format!("{render}(await tools.{name}({args}))"), "status":"completed"})
+        } else {
+            json!({"id":format!("fc_{name}"), "type":"function_call", "call_id":call,
+                "name":name, "arguments":args.to_string(), "status":"completed"})
+        };
+        let stream = [
+            json!({"type":"response.created","response":{"id":response,"status":"in_progress"}}),
+            json!({"type":"response.output_item.added","output_index":0,"item":item}),
+            json!({"type":"response.output_item.done","output_index":0,"item":item}),
+            json!({"type":"response.completed","response":{"id":response,"status":"completed",
+                "output":[item],"usage":{"input_tokens":10,"output_tokens":5,"total_tokens":15}}}),
+        ]
+        .iter()
+        .map(|event| format!("data: {event}\n\n"))
+        .collect();
+        self.release_stream(stream);
+    }
+
+    fn release_stream(&self, stream: String) {
         let request = self.held_response.lock().unwrap().take().unwrap();
         request
             .respond(
-                Response::from_string(response_stream())
+                Response::from_string(stream)
                     .with_header(Header::from_bytes("Content-Type", "text/event-stream").unwrap()),
             )
             .unwrap();

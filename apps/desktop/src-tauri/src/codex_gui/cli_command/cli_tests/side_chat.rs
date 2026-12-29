@@ -1,15 +1,22 @@
 //! Verify real Codex history isolation while the main turn is waiting on the model.
 use super::{fixture, model_catalog, write_config, Client, TIMEOUT};
 use crate::codex_gui::side_chat;
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::path::Path;
 use tokio::time::{sleep, timeout, Duration};
 
 const MODEL: &str = "gui-proxy-fixture";
+const VISION_MODEL: &str = "side-vision-fixture";
 
 async fn start(client: &mut Client, thread: &str, text: &str) -> String {
-    let params =
-        side_chat::turn_params(thread.into(), text.into(), Some(MODEL.into()), None).unwrap();
+    let params = side_chat::turn_params(side_chat::Prompt {
+        side_id: thread.into(),
+        text: text.into(),
+        model: Some(MODEL.into()),
+        ..Default::default()
+    })
+    .unwrap();
     let result = client.rpc("turn/start", params).await;
     result["turn"]["id"].as_str().unwrap().to_owned()
 }
@@ -21,7 +28,8 @@ async fn ask(client: &mut Client, thread: &str, text: &str) {
 
 async fn wait_for_request(server: &fixture::Server, count: usize) {
     timeout(TIMEOUT, async {
-        while server.response_count() < count {
+        // The URL arrives before the server finishes reading and storing the request body.
+        while server.response_count() < count || !server.has_held_response() {
             sleep(Duration::from_millis(10)).await;
         }
     })
@@ -29,14 +37,14 @@ async fn wait_for_request(server: &fixture::Server, count: usize) {
     .unwrap();
 }
 
-async fn resume(client: &mut Client, id: &str, parent: &str) {
+async fn resume(client: &mut Client, id: &str, parent: &str, local_tools: bool) {
     // The host rechecks the on-disk relationship on every send, including the very first one.
     let meta = client
         .rpc("thread/read", json!({"threadId":id,"includeTurns":false}))
         .await;
     assert_eq!(meta["thread"]["id"], id);
     assert!(side_chat::belongs_to(&meta["thread"], parent));
-    let mut params = side_chat::thread_params(id, Some(MODEL));
+    let mut params = side_chat::thread_params(id, Some(MODEL), local_tools);
     let config = client
         .rpc("config/read", json!({"includeLayers": false}))
         .await;
@@ -67,8 +75,8 @@ async fn real_cli_side_chat_inherits_active_parent_without_writing_back() {
     server.hold_next();
     let running = start(&mut client, parent, "main-running").await;
     wait_for_request(&server, 2).await;
-    let child = attach(&mut client, parent, home.path()).await;
-    resume(&mut client, &child, parent).await;
+    let child = attach(&mut client, parent, home.path(), false).await;
+    resume(&mut client, &child, parent, false).await;
     ask(&mut client, &child, "side-only").await;
     client
         .rpc(
@@ -82,14 +90,14 @@ async fn real_cli_side_chat_inherits_active_parent_without_writing_back() {
     check_history(&mut client, parent, &child).await;
     client.stop().await;
     let mut client = Client::start(executable, home.path()).await;
-    resume(&mut client, &child, parent).await;
+    resume(&mut client, &child, parent, false).await;
     ask(&mut client, &child, "side-follow-up").await;
     check_interrupt(&mut client, &server, &child, parent).await;
     client.stop().await;
     check_requests(&server.bodies.lock().unwrap());
 }
 
-async fn attach(client: &mut Client, parent: &str, home: &Path) -> String {
+async fn attach(client: &mut Client, parent: &str, home: &Path, local_tools: bool) -> String {
     let meta = client
         .rpc(
             "thread/read",
@@ -97,7 +105,7 @@ async fn attach(client: &mut Client, parent: &str, home: &Path) -> String {
         )
         .await;
     assert!(side_chat::supported(&meta["thread"], parent));
-    let mut fork = side_chat::fork_params(parent, Some(MODEL), None);
+    let mut fork = side_chat::fork_params(parent, Some(MODEL), None, local_tools);
     let config = client
         .rpc("config/read", json!({"includeLayers":false,"cwd":home}))
         .await;
@@ -106,6 +114,156 @@ async fn attach(client: &mut Client, parent: &str, home: &Path) -> String {
     let child = result["thread"]["id"].as_str().unwrap();
     assert!(side_chat::belongs_to(&result["thread"], parent));
     child.to_owned()
+}
+
+/// Responses Lite moves the tool declarations into an additional_tools input item.
+/// Attached threads can also inherit the parent's declarations and then revoke specific tools.
+fn check_local_tools(body: &Value, enabled: bool) -> bool {
+    let tools = body["input"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["type"] == "additional_tools")
+        .map_or(&body["tools"], |item| &item["tools"]);
+    let entries = tools.as_array().map(Vec::as_slice).unwrap_or_default();
+    let code_mode = entries.iter().any(|tool| tool["name"] == "functions");
+    for name in ["exec_command", "view_image"] {
+        let active = if code_mode {
+            let revoked = body["input"].as_array().unwrap().iter().any(|item| {
+                item["role"] == "developer"
+                    && item["content"]
+                        .to_string()
+                        .contains(&format!("- Tool: tools.{name}"))
+            });
+            !revoked
+                && tools
+                    .to_string()
+                    .contains(&format!("declare const tools: {{ {name}("))
+        } else {
+            entries.iter().any(|item| item["name"] == name)
+        };
+        assert_eq!(active, enabled, "Unexpected availability of {name}");
+    }
+    code_mode
+}
+
+#[tokio::test]
+#[ignore = "Set CODEX_GUI_TEST_CLI to an installed Codex binary; loopback fixture only"]
+async fn real_cli_side_chat_accepts_an_image_and_runs_a_local_command() {
+    let executable = std::env::var_os("CODEX_GUI_TEST_CLI").unwrap();
+    let executable = Path::new(&executable);
+    let mut catalog = model_catalog(executable).await;
+    let mut vision = catalog["models"][0].clone();
+    vision["slug"] = json!(VISION_MODEL);
+    vision["display_name"] = json!("Side vision fixture");
+    catalog["models"].as_array_mut().unwrap().push(vision);
+    let server = fixture::Server::local(catalog);
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        home.path().join("local-tool-fixture.txt"),
+        "side-chat-tool-ok",
+    )
+    .unwrap();
+    write_config(home.path(), &server.url);
+    let mut client = Client::start(executable, home.path()).await;
+    let started = client
+        .rpc(
+            "thread/start",
+            json!({"cwd":home.path(),"model":MODEL,
+        "sandbox":"read-only","approvalPolicy":"never"}),
+        )
+        .await;
+    let parent = started["thread"]["id"].as_str().unwrap();
+    ask(&mut client, parent, "parent").await;
+    let child = attach(&mut client, parent, home.path(), true).await;
+    resume(&mut client, &child, parent, true).await;
+    ask_with_image(&mut client, &server, &child, home.path()).await;
+    let page = client
+        .rpc("thread/turns/list", side_chat::turns_params(&child, None))
+        .await;
+    // Leave the parent model unspecified so an accidental change cannot be hidden by the test.
+    let follow_up = client
+        .rpc(
+            "turn/start",
+            json!({"threadId":parent,"input":[{"type":"text","text":"parent again"}]}),
+        )
+        .await;
+    client
+        .completed(follow_up["turn"]["id"].as_str().unwrap())
+        .await;
+    client.stop().await;
+    check_image_turn(&page, &server.bodies.lock().unwrap());
+}
+
+async fn ask_with_image(client: &mut Client, server: &fixture::Server, child: &str, home: &Path) {
+    let png = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/32x32.png"));
+    let image = format!("data:image/png;base64,{}", STANDARD.encode(png));
+    let local_image = home.join("local-tool-fixture.png");
+    let other = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/icons/128x128.png"));
+    std::fs::write(&local_image, other).unwrap();
+    server.hold_next();
+    let params = side_chat::turn_params(side_chat::Prompt {
+        side_id: child.to_owned(),
+        model: Some(VISION_MODEL.into()),
+        local_tools: true,
+        images: vec![image],
+        ..Default::default()
+    })
+    .unwrap();
+    let result = client.rpc("turn/start", params).await;
+    wait_for_request(server, 2).await;
+    let code_mode = check_local_tools(&server.bodies.lock().unwrap()[1], true);
+    let command = if cfg!(windows) {
+        "Get-Content -LiteralPath local-tool-fixture.txt"
+    } else {
+        "cat local-tool-fixture.txt"
+    };
+    server.hold_next();
+    server.release_tool(code_mode, "exec_command", json!({"cmd":command}));
+    wait_for_request(server, 3).await;
+    server.release_tool(code_mode, "view_image", json!({"path":local_image}));
+    client
+        .completed(result["turn"]["id"].as_str().unwrap())
+        .await;
+}
+
+fn check_image_turn(page: &Value, bodies: &[Value]) {
+    assert_eq!(bodies[0]["model"], MODEL);
+    assert_eq!(bodies[1]["model"], VISION_MODEL);
+    assert_eq!(bodies[2]["model"], VISION_MODEL);
+    assert_eq!(bodies[3]["model"], VISION_MODEL);
+    assert_eq!(bodies[4]["model"], MODEL);
+    let main = bodies[4]["input"].to_string();
+    assert!(!main.contains("side-chat-tool-ok"));
+    assert!(!main.contains("local-tool-fixture"));
+    assert!(!main.contains("input_image"));
+    assert!(bodies[1]["input"].to_string().contains("input_image"));
+    assert!(page["data"].to_string().contains("data:image/"), "{page}");
+    let mut turn = page["data"][0].clone();
+    side_chat::visible_turn(&mut turn);
+    let items = turn["items"].as_array().unwrap();
+    assert!(items
+        .iter()
+        .any(|item| item["type"] == "commandExecution" && item["status"] == "completed"));
+    assert!(items.iter().any(|item| item["type"] == "imageView"));
+    assert!(!turn.to_string().contains("local-tool-fixture"));
+    assert!(!turn.to_string().contains("side-chat-tool-ok"));
+    for (body, expected) in [
+        (&bodies[2], "side-chat-tool-ok"),
+        (&bodies[3], "input_image"),
+    ] {
+        assert!(
+            body["input"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|item| matches!(
+                    item["type"].as_str(),
+                    Some("function_call_output" | "custom_tool_call_output")
+                ) && item["output"].to_string().contains(expected)),
+            "Missing tool response: {expected}"
+        );
+    }
 }
 
 async fn check_interrupt(client: &mut Client, server: &fixture::Server, child: &str, parent: &str) {
@@ -139,11 +297,7 @@ async fn check_interrupt(client: &mut Client, server: &fixture::Server, child: &
 
 fn check_requests(bodies: &[Value]) {
     for index in [2, 4, 5] {
-        let tools = &bodies[index]["tools"];
-        assert!(
-            tools.is_null() || tools.as_array().is_some_and(Vec::is_empty),
-            "Side tools: {tools}"
-        );
+        check_local_tools(&bodies[index], false);
     }
     let input = |n: usize| bodies[n]["input"].to_string();
     for marker in ["main-first", "main-running", "side-only"] {

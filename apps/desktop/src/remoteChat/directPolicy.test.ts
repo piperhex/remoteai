@@ -4,7 +4,7 @@ import { DEFAULT_CHAT_POLICY, MIB, checkDownloadSize, checkFileUploadSize, getCh
   imagePreviewByteLimit, setChatConnectionMode, setChatPolicy, textPreviewByteLimit, videoByteLimit }
   from '../../../../shared/remote-chat/policy';
 import { Assembler, chunks } from '../../../../shared/remote-chat/framing';
-import { validateChatImages } from '../../../../shared/remote-chat/attachments';
+import { MAX_CHAT_IMAGE_CHARS, validateChatImages } from '../../../../shared/remote-chat/attachments';
 import { ChatOperations } from './operations';
 import { guiApi } from '../../../../shared/conversation/api';
 import { pickChatImages } from '../../../../shared/remote-chat/views/pickChatImages';
@@ -53,6 +53,29 @@ it('retains the received path when a P2P fragment waits for an earlier Relay fra
   delivery.accept({ kind: 'data', sequence: 1, text: 'earlier relay fragment' }, vi.fn(), 'relay');
   expect(accept).toHaveBeenNthCalledWith(1, 'earlier relay fragment', 'relay');
   expect(accept).toHaveBeenNthCalledWith(2, 'large direct fragment', 'direct');
+});
+
+it('enforces the actual transport on side images and drops the sender’s working directory', async () => {
+  const host = new ChatOperations();
+  const request = (mode: 'direct' | 'relay', image: string) => host.execute({
+    kind: 'request', method: 'request', id: 'side-' + mode + image.length,
+    body: { operation: 'sideChat', action: 'send', threadId: 'main', sideId: 'child', text: '',
+      transferMode: mode === 'direct' ? 'relay' : 'direct', images: [image], cwd: '/other', localTools: true },
+  }, mode);
+  const image = 'data:image/png;base64,' + 'A'.repeat(MAX_CHAT_IMAGE_CHARS);
+  try {
+    vi.mocked(guiApi.request).mockResolvedValue({ turn: { id: 't', status: 'inProgress', items: [] } });
+    expect((await request('relay', image)).error).toBeTruthy();
+    expect((await request('direct', '/private.png')).error).toBeTruthy();
+    expect(guiApi.request).not.toHaveBeenCalled();
+    for (const mode of ['direct', 'relay'] as const) {
+      const source = mode === 'direct' ? image : 'data:image/png;base64,iVBORw0KGgo=';
+      expect((await request(mode, source)).error).toBeUndefined();
+      const call = vi.mocked(guiApi.request).mock.lastCall?.[0];
+      expect(call).toMatchObject({ action: 'send', sideId: 'child', transferMode: mode, localTools: true });
+      expect(call).not.toHaveProperty('cwd');
+    }
+  } finally { host.release(); }
 });
 
 it('isolates concurrent P2P and Relay previews on the same host', async () => {

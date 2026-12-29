@@ -45,6 +45,8 @@ import { GuiSetupAlerts } from "./codexGui/GuiSetupAlerts";
 import { useCliInstaller } from "./codexGui/useCliInstaller";
 import { DetailsWorkspace } from "../../../../shared/conversation/DetailsWorkspace";
 import { SideChatWorkspace } from '../../../../shared/conversation/sideChat/SideChatWorkspace';
+import { readClipboardImages } from './codexGui/clipboardImages';
+import { readDroppedFiles, subscribeFileDrop } from './codexGui/fileDrop';
 import { guiApi } from '../../../../shared/conversation/api';
 import { ConversationChangesButton } from "../../../../shared/conversation/ConversationChangesButton";
 import { useGuiLayout } from "./codexGui/useGuiLayout";
@@ -172,7 +174,9 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={hub.id}>
     {!hub.external && !hub.state.origin && !state.archived && <SideChatWorkspace
-      client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'}
+      client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'} models={state.models}
+      readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
+      nativeFileDrop={isDesktopApp ? { subscribe: subscribeFileDrop, readFiles: readDroppedFiles } : undefined}
       cwd={state.selected ? state.projectOverrides[state.selected] : undefined} settings={state.settings} />}
     <ChatFileReferencesProvider>
     <div className={`${styles.page} ${collapsed ? styles.collapsed : ""}`}
