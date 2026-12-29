@@ -24,6 +24,7 @@ pub(super) type Socket = TlsStream<TcpStream>;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Offer {
     version: u8,
+    cursor_shape: bool,
     policy: Policy,
     token: String,
     cert_sha256: String,
@@ -48,6 +49,9 @@ pub(super) struct Hello {
     pub mode: Mode,
     pub hevc: bool,
     pub avc: bool,
+    // Old receivers understand position records only. Never send them a shape record.
+    #[serde(default)]
+    pub cursor_shape: bool,
 }
 
 pub(super) struct Connection {
@@ -104,6 +108,7 @@ impl Identity {
     ) -> Offer {
         Offer {
             version: VERSION,
+            cursor_shape: true,
             policy,
             token: URL_SAFE_NO_PAD.encode(self.token),
             cert_sha256: self.pin.clone(),
@@ -188,6 +193,7 @@ mod tests {
             },
             hevc: true,
             avc: false,
+            cursor_shape: false,
         };
         assert!(a.accepts(&hello));
         assert!(!b.accepts(&hello));
@@ -205,5 +211,23 @@ mod tests {
     async fn rejects_oversized_lengths_before_allocating_or_reading() {
         let mut bytes: &[u8] = &[255, 255, 255, 255];
         assert!(read_json::<Control>(&mut bytes).await.is_err());
+    }
+
+    #[test]
+    fn cursor_images_require_explicit_support_on_both_peers() {
+        let host = Identity::new().unwrap();
+        let offer = host.offer(Policy::Usb, Some(40000), vec![], 123);
+        assert_eq!(serde_json::to_value(&offer).unwrap()["cursorShape"], true);
+        let mut body = serde_json::json!({
+            "version": 1, "token": offer.token, "clientId": URL_SAFE_NO_PAD.encode([0u8; 32]),
+            "mode": {"width":3200,"height":2136,"fps":144}, "hevc":true,"avc":false
+        });
+        let old: Hello = serde_json::from_value(body.clone()).unwrap();
+        assert!(host.accepts(&old) && !old.cursor_shape);
+        body["cursorShape"] = serde_json::json!(true);
+        let current: Hello = serde_json::from_value(body.clone()).unwrap();
+        assert!(host.accepts(&current) && current.cursor_shape);
+        body["cursorShape"] = serde_json::json!(1);
+        assert!(serde_json::from_value::<Hello>(body).is_err());
     }
 }

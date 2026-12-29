@@ -106,6 +106,8 @@ mod web_session_login;
 mod webview_windows;
 #[cfg(target_os = "windows")]
 mod windows_client_processes;
+#[cfg(windows)]
+mod windows_icon;
 #[cfg(target_os = "windows")]
 mod windows_plugin_host;
 #[cfg(all(test, windows))]

@@ -1,5 +1,6 @@
 //! Only an authenticated owner session can initiate a tablet display. The coordinator
 //! grant bounds its lifetime. Pixels and input stay on USB or the local LAN.
+mod cursor;
 mod input;
 mod lease;
 mod media;

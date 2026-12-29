@@ -1,7 +1,8 @@
 //! One access unit per record. Never skip a reference frame at the sender.
 //! A stalled receiver gets a fresh encoder and keyframe on the same display.
 use super::{
-    input::{Cursor, Input},
+    cursor,
+    input::Input,
     wire::{self, Connection, Control, Hello},
     Failure, Mode, Route, Status,
 };
@@ -98,7 +99,7 @@ pub(super) async fn stream(
     let (mut input, mut output) = tokio::io::split(&mut conn.socket);
     let (sender, receiver) = mpsc::channel(48);
     let mut pump = Pump {
-        input: Input::start(display, mode),
+        input: Input::start(display, &conn.hello),
         receiver,
         status,
         refresh,
@@ -164,6 +165,7 @@ impl Pump<'_> {
         encoder: &mut Encoder,
         output: &mut (impl AsyncWrite + Unpin),
     ) -> io::Result<Exit> {
+        let mut pointer = cursor::Sender::default();
         let mut timer = interval(Duration::from_millis(500));
         timer.set_missed_tick_behavior(MissedTickBehavior::Skip);
         loop {
@@ -179,8 +181,8 @@ impl Pump<'_> {
                 }
                 changed = self.input.cursor.changed() => {
                     if changed.is_err() { return Ok(Exit::Retry); }
-                    let cursor = *self.input.cursor.borrow_and_update();
-                    timeout(WRITE_LIMIT, send_cursor(output, cursor)).await??;
+                    let cursor = self.input.cursor.borrow_and_update().clone();
+                    timeout(WRITE_LIMIT, pointer.send(output, cursor)).await??;
                 }
                 _ = timer.tick() => {
                     if self.stats.stalled(self.profile.fps) || encoder.power_changed() {
@@ -269,14 +271,6 @@ async fn send_frame(output: &mut (impl AsyncWrite + Unpin), frame: &[u8]) -> io:
     output.write_u32(frame.len() as u32).await?;
     output.write_all(frame).await?;
     output.flush().await
-}
-
-async fn send_cursor(output: &mut (impl AsyncWrite + Unpin), (x, y): Cursor) -> io::Result<()> {
-    let mut packet = [0u8; 12];
-    packet[..4].copy_from_slice(&(-1i32).to_be_bytes());
-    packet[4..8].copy_from_slice(&x.to_be_bytes());
-    packet[8..].copy_from_slice(&y.to_be_bytes());
-    output.write_all(&packet).await
 }
 
 struct Feedback {
