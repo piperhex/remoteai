@@ -213,11 +213,13 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
           onOpen={() => setView('conversation')} />
       </header>
       <div className="cli-gui-codex-content" data-engine={hub.engine}>
-      {cli.state.error && <Alert className={styles.error} message={cliErrorText(cli.state.error)}
-        type="error" closable onClose={() => cli.controller.patch({ error: '' })} />}
       {accountRequired && view === 'conversation' && installer.version && <GuiAccountNotice className={styles.error} />}
-      {error && <Alert className={styles.error} message={formatRemoteError(language, error)}
-        type="error" closable onClose={controller.clearError} />}
+      {(cli.state.error || error) && <div className={view === 'conversation' ? styles.conversationErrors : undefined}>
+        {cli.state.error && <Alert className={styles.error} message={cliErrorText(cli.state.error)}
+          type="error" closable onClose={() => cli.controller.patch({ error: '' })} />}
+        {error && <Alert className={styles.error} message={formatRemoteError(language, error)}
+          type="error" closable onClose={controller.clearError} />}
+      </div>}
       <GuiSetupAlerts computerUseSetup={state.computerUseSetup} computerUseProgress={state.computerUseProgress}
         unattendedSetup={state.unattendedSetup} />
       {navigationApproval && <button className={styles.pendingBanner} onClick={() => {

@@ -56,6 +56,7 @@ const nativeFileDrop = mode === 'remote' && isDesktopApp
 const dark = params.has('dark');
 if (params.has('skin')) saveGuiSkin({ mode: 'custom', themeId: 'layout-fixture', overlayOpacity: 0.35 });
 await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styles.css'));
+if (mode === 'web') await import('../../web/src/chat/desktopScrollbars.less');
 (mode === 'web' ? setThemeMode : applyThemeMode)(dark ? 'dark' : 'light');
 setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
@@ -81,6 +82,12 @@ let runningEvent: (event: GuiEvent) => void = () => {};
 saveProject({ path: 'F:/projects/remoteai', name: 'Remote AI' });
 const controller = new ChatController(events => ({ start() {
   if (params.has('sideChat')) sideChatFixture.subscribe(events.event);
+  if (params.has('deliveryNotice')) Object.assign(window, { reportDeliveryIssue: (error: string) => {
+    const threadId = controller.snapshot().selected?.id;
+    if (!threadId) throw new Error('Select a conversation before reporting a delivery issue');
+    events.delivery?.({ threadId, requestId: 'test-send', phase: 'unknown' });
+    events.error(error);
+  } });
   Object.assign(window, { reconnectGui: () => {
     events.mode('offline');
     requestAnimationFrame(() => { events.mode('relay'); events.ready(); });
@@ -259,6 +266,7 @@ function MobilePages() {
   </div>;
 }
 if (mode !== 'local') controller.start();
+else if (params.has('deliveryNotice')) Object.assign(window, { reportDeliveryIssue: getGuiController().report });
 if (mode !== 'local') Object.assign(window, { emitRemoteGuiEvent: runningEvent });
 if (params.has('historyFixture')) Object.assign(window, { historyPending: () => controller.snapshot().historyLoading });
 Object.assign(window, { cliFixture: fixture, cliModelRequests: modelRequests, setCliLanguage: setInterfaceLanguage });
