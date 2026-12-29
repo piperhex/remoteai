@@ -10,7 +10,8 @@ mod compare;
 #[cfg(test)]
 mod guard_tests;
 mod mapping;
-mod network;
+pub(super) mod network;
+pub(super) mod project;
 pub(super) use mapping::configured as mapped_repositories;
 mod refs;
 mod remotes;
@@ -53,6 +54,15 @@ struct Source {
     rename_all_fields = "camelCase"
 )]
 enum Operation {
+    StartProject {
+        task: Box<project::Task>,
+    },
+    ProjectStatus {
+        job: String,
+    },
+    CancelProject {
+        job: String,
+    },
     Inspect,
     Scan,
     Init {
@@ -158,6 +168,9 @@ enum Operation {
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum Response {
+    Project {
+        reply: project::Reply,
+    },
     Repository {
         repository: Box<Repository>,
     },
@@ -209,6 +222,15 @@ struct Upstream {
 }
 
 impl Request {
+    pub(super) fn is_project(&self) -> bool {
+        matches!(
+            self.action,
+            Operation::StartProject { .. }
+                | Operation::ProjectStatus { .. }
+                | Operation::CancelProject { .. }
+        )
+    }
+
     pub(super) fn is_read(&self) -> bool {
         matches!(
             self.action,

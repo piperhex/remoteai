@@ -42,7 +42,7 @@ import { encodeTokenSummary, QUOTA_HISTORY_FORMAT } from '../../../../shared/rem
 import { readTokenSummary } from './tokenSummary';
 import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION } from '../../../../shared/remote-chat/contextSettings';
 import { contextSettingsRequest } from './contextSettings';
-import { gitWorkflowRead } from '../../../../shared/remote-chat/gitExtras/protocol';
+import { GIT_WORKFLOW, gitWorkflowRead } from '../../../../shared/remote-chat/gitExtras/protocol';
 import { GUI_TOOL_OPERATIONS } from '../../../../shared/remote-chat/guiTools';
 import { LIST_PORTS } from '../../../../shared/port-manager/protocol';
 import { ANDROID_DISPLAY, transientAndroidRequest } from '../../../../shared/android-display/protocol';
@@ -194,9 +194,9 @@ export class ChatOperations {
     const operation = routed ? String(payload.operation) : outer.operation;
     const { attachments } = outer;
     const serialized = JSON.stringify([request.method, request.body]);
-    // Retry matching must not retain SSH credentials or uploaded file contents in the response cache.
+    // Retry matching must not retain Git or SSH credentials or uploaded file contents in the response cache.
     const fingerprint = routed || operation === 'agentProjectTool'
-      || operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE
+      || operation === GUI_CONVERSATION_TOOL_OPERATION || operation === AGENT_STAGE || operation === GIT_WORKFLOW
       || operation === 'discoveryDocument' || Array.isArray(attachments) || operation === 'cliGui'
       || operation === DICTATION_OPERATION || operation === SYNC_OPERATION || operation === ANDROID_DISPLAY
       || (typeof operation === 'string' && operation.startsWith('guiTerminalSsh'))

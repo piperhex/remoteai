@@ -12,6 +12,7 @@ mod mcp;
 mod mcp_stream;
 mod messages;
 mod platform;
+pub(crate) use platform::{spawn as spawn_child, stop as stop_child};
 pub(crate) mod project;
 pub(crate) mod project_check;
 mod protocol;

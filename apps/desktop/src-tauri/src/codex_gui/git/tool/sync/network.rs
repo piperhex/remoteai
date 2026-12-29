@@ -7,7 +7,7 @@ use std::{
     process::{Command, Stdio},
 };
 
-fn command(root: &Path, clone: bool, read: bool) -> Command {
+pub(super) fn command(root: &Path, clone: bool, read: bool) -> Command {
     let mut command = command_options(root, read);
     let protocols = if clone {
         "ssh:https"
@@ -37,7 +37,9 @@ fn command(root: &Path, clone: bool, read: bool) -> Command {
 }
 
 pub(super) fn run(root: &Path, args: &[&str], error: GitError) -> Result<()> {
-    let status = command(root, args.first() == Some(&"clone"), false)
+    let mut git = command(root, args.first() == Some(&"clone"), false);
+    configure_transfer(&mut git, root, args)?;
+    let status = git
         .args(args)
         .stdout(Stdio::null())
         .status()
@@ -49,11 +51,91 @@ pub(super) fn run(root: &Path, args: &[&str], error: GitError) -> Result<()> {
     }
 }
 
+/// Use an independent process for each endpoint when a repository has saved
+/// credentials. An SSH identity for one origin must never reach another remote.
+pub(in crate::codex_gui::git::tool) fn fetch_all(root: &Path) -> Result<()> {
+    let markers = super::run(
+        root,
+        &[
+            "config",
+            "--local",
+            "--name-only",
+            "--get-regexp",
+            r"^remoteai\.[0-9a-f]+\.login$",
+        ],
+    )?;
+    if markers.stdout.is_empty() {
+        return run(
+            root,
+            &["fetch", "--all", "--no-recurse-submodules"],
+            GitError::Network,
+        );
+    }
+    let remotes = output(root, &["remote"])?;
+    let mut append = false;
+    let mut failed = false;
+    for name in remotes.lines() {
+        if skip_fetch(root, name)? {
+            continue;
+        }
+        let mut args = vec!["fetch", "--no-recurse-submodules"];
+        if append {
+            args.push("--append");
+        }
+        args.extend(["--", name]);
+        match run(root, &args, GitError::Network) {
+            Ok(()) => append = true,
+            Err(GitError::Network) => failed = true,
+            Err(error) => return Err(error),
+        }
+    }
+    if failed {
+        Err(GitError::Network)
+    } else {
+        Ok(())
+    }
+}
+
+fn skip_fetch(root: &Path, remote: &str) -> Result<bool> {
+    for setting in ["skipFetchAll", "skipDefaultUpdate"] {
+        let key = format!("remote.{remote}.{setting}");
+        let flag = super::run(root, &["config", "--bool", "--get", &key])?;
+        match flag.status.code() {
+            Some(0) => return Ok(flag.stdout.trim_ascii() == b"true"),
+            Some(1) => continue,
+            _ => return Err(GitError::Network),
+        }
+    }
+    Ok(false)
+}
+
+pub(in crate::codex_gui::git::tool) fn configure_transfer(
+    git: &mut Command,
+    root: &Path,
+    args: &[&str],
+) -> Result<()> {
+    let Some(index) = args
+        .iter()
+        .position(|arg| *arg != "-c" && !arg.contains('='))
+    else {
+        return Ok(());
+    };
+    let push = args[index] == "push";
+    if !push && args[index] != "fetch" {
+        return Ok(());
+    }
+    if let Some(remote) = args.windows(2).find(|pair| pair[0] == "--") {
+        super::project::use_saved(git, root, remote[1], push)?;
+    }
+    Ok(())
+}
+
 /// A remote can be configured to fetch from one repository and push to another. Query the
 /// actual push endpoint so a matching fetch ref cannot authorize a different destination.
 pub(super) fn confirm_tip(root: &Path, destination: &Destination, push: bool) -> Result<()> {
     let reference = format!("refs/heads/{}", destination.target);
     let mut git = command(root, false, true);
+    super::project::use_saved(&mut git, root, &destination.remote, push)?;
     let alias;
     let remote = if push {
         let endpoint = output(

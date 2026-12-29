@@ -7,7 +7,7 @@ use tokio::process::{Child, Command};
 static SPAWN_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Keep concurrent remote commands from inheriting each other's capture pipes on macOS.
-pub(super) async fn spawn(command: &mut Command) -> std::io::Result<Child> {
+pub(crate) async fn spawn(command: &mut Command) -> std::io::Result<Child> {
     // macOS creates pipes and sets CLOEXEC separately (rust-lang/rust#95584).
     // Only process creation is serialized; commands execute and drain concurrently.
     #[cfg(target_os = "macos")]
@@ -100,7 +100,7 @@ pub(super) fn command(shell: &Shell, script: &str) -> Result<Command> {
     Ok(command)
 }
 
-pub(super) async fn stop(child: &mut Child, pid: u32) {
+pub(crate) async fn stop(child: &mut Child, pid: u32) {
     #[cfg(windows)]
     let result = {
         let system = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());

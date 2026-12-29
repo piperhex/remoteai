@@ -1,12 +1,12 @@
 import type { GitClient } from '../../../shared/remote-chat/gitTypes';
-import type { SyncRepository, SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
-import { gitFixtureFlags, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
+import type { SyncClient, SyncRepository, SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
+import { recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
 
 const FIXTURE_REMOTE = 'https://example.invalid/project.git';
 export const FETCHED_TIP = 'b8a4c118'.padEnd(40, 'b');
 
 /** All write operations stay in memory. The recorded calls expose accidental cross-repository writes. */
-export function syncFixture(client: GitClient, params: GitFixtureFlags = gitFixtureFlags()): GitClient['sync'] {
+export function syncFixture(client: GitClient, params: GitFixtureFlags, project: SyncClient): GitClient['sync'] {
   let initialized = !params.has('syncNewFolder');
   const baseRepository = client.repository;
   const records = new Map<string, SyncRepository>();
@@ -56,6 +56,12 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags = gitFixt
     return result;
   }
   return async (cwd, request) => {
+    if (['startProject', 'projectStatus', 'cancelProject'].includes(request.action)) {
+      // Do not capture credentials in the fixture's call log.
+      const response = await project(cwd, request);
+      if (response.kind === 'project' && response.reply.kind === 'created') initialized = true;
+      return response;
+    }
     if (request.action === 'inspect') {
       const value = await inspect(cwd);
       const repository = typeof structuredClone === 'function' ? structuredClone(value)

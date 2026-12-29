@@ -51,6 +51,8 @@ mod revision_tests;
 mod settings;
 mod staging;
 mod sync;
+pub(crate) use sync::project::answer_ssh_prompt;
+pub(super) use sync::project::ProjectJobs;
 #[cfg(test)]
 mod tests;
 mod timeline;
@@ -358,8 +360,18 @@ pub(crate) async fn codex_gui_git_tool(
         None => None,
     };
     let guard = state.0.clone();
+    let jobs = state.1.clone();
     let activity = app.state::<crate::codex_gui::GuiState>().workspaces.clone();
     tauri::async_runtime::spawn_blocking(move || {
+        // Progress and cancellation must remain reachable while a checkout owns a write reservation.
+        let request = match request {
+            Request::Sync { cwd, request } if request.is_project() => {
+                return request
+                    .project(cwd, jobs, activity, guard)
+                    .map(Response::Sync);
+            }
+            request => request,
+        };
         let mut reservation = workspace;
         access::with_guard(&guard, request.access(), || {
             let _files = file_activity::reserve(&request, &activity)?;

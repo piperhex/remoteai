@@ -127,7 +127,7 @@ pub(super) type Result<T> = std::result::Result<T, GitError>;
 
 /// Reads may overlap; mutations (including undo) exclude every reader and writer.
 #[derive(Default)]
-pub(crate) struct GitState(pub(super) Arc<RwLock<()>>);
+pub(crate) struct GitState(pub(super) Arc<RwLock<()>>, Arc<tool::ProjectJobs>);
 
 #[derive(Deserialize)]
 #[serde(

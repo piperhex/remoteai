@@ -26,7 +26,8 @@ afterEach(() => vi.useRealTimers());
 
 it('keeps every Git mutation on the authenticated, deduplicated command path', () => {
   for (const [tool, action] of [['workspace', 'applyPatch'], ['staging', 'commit'], ['timeline', 'acceptSide'],
-    ['sync', 'push'], ['checks', 'run'], ['workspace', 'prMerge'], ['workspace', 'manageTree'],
+    ['sync', 'push'], ['sync', 'startProject'], ['sync', 'cancelProject'],
+    ['checks', 'run'], ['workspace', 'prMerge'], ['workspace', 'manageTree'],
     ['unknown', 'inspect'], ['sync', 'unsupported'], ['workspace', 'acceptFiles']]) {
     const input = workflow(tool, action);
     expect(gitWorkflowRead(input)).toBe(false);
@@ -40,7 +41,8 @@ it('keeps every Git mutation on the authenticated, deduplicated command path', (
 
 it('recognizes queries without weakening replay checks for other operations', () => {
   for (const [tool, action] of [['workspace', 'trees'], ['workspace', 'acceptPreview'], ['timeline', 'fileHistory'],
-    ['sync', 'preview'], ['staging', 'diff'], ['workspace', 'diffContext'], ['checks', 'snapshot']]) {
+    ['sync', 'preview'], ['sync', 'projectStatus'], ['staging', 'diff'], ['workspace', 'diffContext'],
+    ['checks', 'snapshot']]) {
     const input = workflow(tool, action);
     expect(gitWorkflowRead(input)).toBe(true);
     expect(isAgentCommand('request', input)).toBe(false);
@@ -90,6 +92,29 @@ it('deduplicates writes and refuses a different payload bound to the same reques
   expect(retry.data).toEqual(once.data);
   await expect(ops.execute({ ...request, body: workflow('sync', 'push') }, 'relay', 'account')).rejects.toThrow();
   expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it('routes login before a directory is chosen and does not retain credentials for retries', async () => {
+  const ops = new ChatOperations();
+  const token = 'fixture-authentication-data';
+  const body = { operation: GIT_WORKFLOW, tool: 'sync', cwd: '', request: {
+    action: 'startProject', task: { kind: 'login', server: 'https://gitlab.com', provider: 'gitlab', token },
+  } };
+  const request = { id: 'login', kind: 'request' as const, method: 'request' as const, body };
+  const reply = { kind: 'project', reply: { kind: 'started', job: 'job' } };
+  vi.mocked(invoke).mockResolvedValue(reply);
+  const first = await ops.execute(request, 'relay', 'account');
+  const retry = await ops.execute(request, 'direct', 'account');
+  expect(first.data).toEqual(reply);
+  expect(retry.data).toEqual(reply);
+  expect(invoke).toHaveBeenCalledTimes(1);
+  expect(invoke).toHaveBeenCalledWith('codex_gui_git_tool', {
+    request: { operation: 'sync', cwd: '', request: body.request },
+  });
+  expect(JSON.stringify([...ops['cache']])).not.toContain(token);
+  const changed = { ...body.request, task: { ...body.request.task, token: token + '-different' } };
+  await expect(ops.execute({ ...request, body: { ...body, request: changed } }, 'direct', 'account'))
+    .rejects.toThrow('Request id reused');
 });
 
 it('allows slow Git workflows to finish across reconnect-safe RPC deadlines', async () => {

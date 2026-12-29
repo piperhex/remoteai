@@ -2,6 +2,10 @@ import { useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, Input, theme } from 'antd';
 import { ProjectPicker } from '../src/pages/codexGui/ProjectPicker';
+import { localGitClient } from '../src/pages/codexGui/localGitClient';
+import { gitProjectFixture } from '../../../shared/testing/gitProjectFixture';
+import { GIT_WORKFLOW } from '../../../shared/remote-chat/gitExtras/protocol';
+import type { SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
 import { RemoteProjectPicker } from '../../../shared/conversation/remote/RemoteProjectPicker';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
 import { guiApi } from '../../../shared/conversation/api';
@@ -14,7 +18,7 @@ import { useGuiLanguage } from '../../../shared/localization/useGuiLanguage';
 import { setLanguage } from '../../../shared/localization/browserClient';
 import { applyThemeMode } from '../src/utils/themeMode';
 import { setThemeMode } from '../../web/src/theme/preference';
-import { explorerRoot, explorerCalls, explorerRequest } from './project-explorer-fixture';
+import { explorerRoot, explorerCalls, explorerRequest, explorerShortcuts } from './project-explorer-fixture';
 import 'antd/dist/reset.css';
 
 const params = new URLSearchParams(location.search);
@@ -32,11 +36,32 @@ if (mode === 'web') {
 }
 setLanguage('zh');
 saveGlobalFontSize(Number(params.get('font') ?? 14));
+if (params.has('many')) {
+  for (let index = 1; index <= 22; index++) projects.push({ cwd: `${explorerRoot}/studio-${index}`, label: `studio-${index}` });
+}
 for (const project of projects) saveProject({ path: project.cwd, name: project.label });
-guiApi.request = explorerRequest;
+async function loadFixture<T>(request: object): Promise<T> {
+  if (params.has('keys') && 'directory' in request && request.directory === explorerShortcuts.home) {
+    const directory = request.directory;
+    const entries = ['id_ed25519', 'id_ed25519.pub'].map(name => ({
+      name, path: directory + '/' + name, directory: false,
+    }));
+    return { directory, parent: 'C:/Users', entries, truncated: false } as T;
+  }
+  return explorerRequest<T>(request);
+}
+guiApi.request = loadFixture;
+const sync = gitProjectFixture();
+localGitClient.sync = sync;
 const controller = new ChatController(() => ({ start() {}, stop() {},
-  request: <T,>(_method: string, body: object) => 'operation' in body && body.operation === 'guiProjects'
-    ? Promise.resolve(projects as T) : explorerRequest<T>(body),
+  request: async <T,>(_method: string, body: object) => {
+    if ('operation' in body && body.operation === GIT_WORKFLOW) {
+      const { cwd, request } = body as { cwd: string; request: SyncRequest };
+      return await sync(cwd, request) as T;
+    }
+    if ('operation' in body && body.operation === 'guiProjects') return projects as T;
+    return loadFixture<T>(body);
+  },
 }));
 Object.assign(controller.snapshot(), { ready: !disabled, draftProject: projects[0] });
 Object.assign(window, { explorerCalls, setExplorerLanguage: setLanguage });

@@ -197,11 +197,7 @@ pub(super) fn pull(
     update::preflight(root)?;
     destination.verify(root)?;
     if all_remotes {
-        network::run(
-            root,
-            &["fetch", "--all", "--no-recurse-submodules"],
-            GitError::Network,
-        )?;
+        network::fetch_all(root)?;
     } else {
         network::run(
             root,

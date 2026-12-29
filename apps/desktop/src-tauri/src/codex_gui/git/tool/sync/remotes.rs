@@ -66,7 +66,7 @@ fn valid_scp(input: &str) -> bool {
         && !path.contains(['@', ':', '?', '#'])
 }
 
-fn validate_url(input: &str) -> Result<()> {
+pub(super) fn validate_url(input: &str) -> Result<()> {
     let valid = input.len() <= 2048
         && !input.contains(['\\', '\0'])
         && !has_private_marker(input)
@@ -193,7 +193,7 @@ pub(super) fn remove(root: &Path, name: &str, version: &str) -> Result<()> {
     apply(root, &["remote", "remove", "--", name], REMOTE_FAILED)
 }
 
-fn require_project(cwd: &Path) -> Result<()> {
+pub(super) fn require_project(cwd: &Path) -> Result<()> {
     if cwd.parent().is_none()
         || cwd
             .components()

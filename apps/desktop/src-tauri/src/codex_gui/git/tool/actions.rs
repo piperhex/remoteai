@@ -51,28 +51,29 @@ impl ActionRequest {
 }
 
 pub(super) fn run(root: &Path, args: &[&str]) -> Result<bool> {
-    command_options(root, false)
-        .args([
-            "-c",
-            "credential.interactive=false",
-            "-c",
-            "merge.autoStash=false",
-            "-c",
-            "rebase.autoStash=false",
-            "-c",
-            "submodule.recurse=false",
-            "-c",
-            "core.editor=false",
-        ])
-        .env("GIT_MERGE_AUTOEDIT", "no")
-        .env("GIT_SEQUENCE_EDITOR", "false")
-        .args(args)
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .map(|status| status.success())
-        .map_err(|_| GitError::Unavailable)
+    let mut git = command_options(root, false);
+    super::sync::network::configure_transfer(&mut git, root, args)?;
+    git.args([
+        "-c",
+        "credential.interactive=false",
+        "-c",
+        "merge.autoStash=false",
+        "-c",
+        "rebase.autoStash=false",
+        "-c",
+        "submodule.recurse=false",
+        "-c",
+        "core.editor=false",
+    ])
+    .env("GIT_MERGE_AUTOEDIT", "no")
+    .env("GIT_SEQUENCE_EDITOR", "false")
+    .args(args)
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null())
+    .status()
+    .map(|status| status.success())
+    .map_err(|_| GitError::Unavailable)
 }
 
 pub(super) fn switch(root: &Path, target: &str) -> Result<()> {
@@ -125,12 +126,10 @@ fn fetch(root: &Path, remote: Option<&str>) -> Result<()> {
     if output(root, &["remote"])?.is_empty() {
         return Err(GitError::Remote);
     }
-    let mut args = vec!["fetch", "--no-recurse-submodules"];
-    match remote {
-        Some(remote) => args.extend(["--", remote]),
-        None => args.push("--all"),
-    }
-    if run(root, &args)? {
+    let Some(remote) = remote else {
+        return super::sync::network::fetch_all(root);
+    };
+    if run(root, &["fetch", "--no-recurse-submodules", "--", remote])? {
         Ok(())
     } else {
         Err(GitError::Network)

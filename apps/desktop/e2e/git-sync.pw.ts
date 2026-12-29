@@ -19,6 +19,7 @@ async function open(page: Page, mode: Mode, width: Width, flags = '') {
     height: width === 'wide' ? 960 : 880 });
   await page.goto('/e2e/workspace-drawer-harness.html?mode=' + mode + '&workflows'
     + (width === 'narrow' ? '&dark&font=20' : '&font=14') + flags);
+  await expect(button(page, mode === 'web' ? '打开工具' : '打开 Git')).toBeVisible({ timeout: 60_000 });
   if (mode === 'web') {
     await button(page, '打开工具').click();
     await button(page, 'Git').click();
@@ -191,6 +192,51 @@ test('new project setup validates clone options and initializes the selected fol
   await expect(modal).toHaveCount(0);
   await expect(button(page, '切换分支')).toBeEnabled();
   expect(await calls(page)).toEqual([{ cwd: 'C:/project', request: { action: 'init', branch: 'trunk' } }]);
+});
+
+for (const mode of ['local', 'remote', 'web'] as const) {
+  for (const width of ['wide', 'narrow'] as const) {
+    test(mode + '-' + width + ' manages Git login for the selected repository', async ({ page }, info) => {
+      await open(page, mode, width);
+      await button(page, '推送 Push').click();
+      const modal = dialog(page);
+      await expect(button(modal, '推送 Push')).toBeEnabled();
+      await button(modal, '远程仓库').click();
+      await button(modal, '管理登录').click();
+      const secret = modal.getByLabel('访问令牌或密码', { exact: true });
+      await expect(button(modal, '登录并保存')).toBeDisabled();
+      await modal.getByLabel('用户名', { exact: true }).fill('alex');
+      await secret.fill('fixture');
+      await button(modal, '测试连接').click();
+      await expect(modal).toContainText('连接成功');
+      await secret.focus();
+      await shot(page, info, mode + '-' + width + '-manage-login');
+      await button(modal, '登录并保存').click();
+      await expect(modal).toContainText('登录信息已保存');
+      await expect(secret).toHaveValue('');
+      await button(modal, '忘记登录信息').click();
+      await button(page.locator('.ant-popconfirm:visible'), '忘记登录信息').click();
+      await expect(modal).toContainText('已移除为此仓库保存的登录信息');
+      expect(await calls(page)).toEqual([fetched()]);
+    });
+  }
+}
+
+test('existing folder clone supports signing in before checkout', async ({ page }, info) => {
+  await open(page, 'local', 'wide', '&syncNewFolder');
+  await button(page, '创建或克隆仓库').click();
+  const modal = dialog(page);
+  await button(modal.locator('.git-sync-tabs'), '克隆仓库').click();
+  await modal.getByRole('textbox', { name: '仓库地址' }).fill('https://github.com/team/private.git');
+  await button(modal, '登录').click();
+  await modal.getByLabel('访问令牌或密码', { exact: true }).fill('fixture');
+  await button(modal, '测试连接').click();
+  await expect(modal).toContainText('连接成功');
+  await shot(page, info, 'local-wide-clone-login');
+  await button(modal.locator('.ant-modal-footer'), '克隆仓库').click();
+  await expect(modal).toHaveCount(0);
+  await expect(button(page, '切换分支')).toBeEnabled();
+  expect(await calls(page)).toEqual([]);
 });
 
 test('publishes with an added remote, preserves the selected branch and does not republish', async ({ page }, info) => {

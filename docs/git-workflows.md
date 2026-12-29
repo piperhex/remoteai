@@ -5,6 +5,34 @@ phone view in an offline document with a scoped bridge. All repository mutations
 the computer that owns the project. Opening the Git panel does not contact GitHub, run
 project scripts, publish branches or fetch remote changes.
 
+## Start a Git project
+
+Open the project picker and select **New Git project** below **New project**. Choose an empty
+folder on the project computer, or enter the name of a new folder under an existing directory.
+
+- **Create empty repository** initializes the selected folder on the branch you name.
+  The default is `main`. You can work locally without signing in. To publish your first
+  commit, open **Remotes**, add the URL of an existing remote repository and save it.
+  Choose **Manage login** on that remote, then **Log in and save** with credentials
+  that allow pushing. Review the destination in **Push** and publish the branch.
+- **Clone repository** suggests a folder based on the repository name. Paste an HTTPS or
+  SSH URL and select **Test connection**. Git first tries the project computer's credentials.
+  Choose **Log in** to provide a username and access token or an SSH key path and passphrase.
+  Keep passwords and tokens out of the URL. For SSH, check the first host fingerprint with
+  the server administrator before trusting it. The private key stays on the project computer.
+- Choose **GitHub** or **GitLab** to browse repositories. Enter a token with permission to
+  list and read the repositories you need. For GitHub.com, Git Credential Manager on the
+  project computer also supports browser authorization. Open the authorization page and
+  enter the displayed code. Search the loaded repositories or load more, then select a
+  repository, check the destination and choose **Clone repository**.
+
+Select **Remember this repository’s login on the project computer** to reuse a login for
+fetch and push in this checkout. The project computer stores it in its credential store and
+uses it only for the matching remote URL. In **Remotes**, choose **Manage login** to test,
+replace or forget it. Private submodules and separate push URLs may need their own credentials.
+Signing out of the repository browser ends that session. Saved repository logins remain until
+you remove them.
+
 ## Everyday work
 
 - Open **Changes** and select files, or select only staged files. Review a file in unified
@@ -57,8 +85,8 @@ project scripts, publish branches or fetch remote changes.
 
 Use the branch menu for branches, tags, remotes and directory mappings. A new repository
 can be initialized in an existing directory. Cloning requires an empty destination and supports
-shallow history. New remote addresses accept HTTPS or SSH, including SCP-style SSH. Configure
-credentials through the host's usual Git tools. Multiple push URLs require local configuration.
+shallow history. New remote addresses accept HTTPS or SSH, including SCP-style SSH.
+Multiple push URLs require local configuration.
 
 The toolbar can show totals across repositories. Confirm the actual repositories, source and
 destination branches, commits and files in the transfer dialog. The outgoing preview uses
@@ -101,6 +129,11 @@ original Git methods for older hosts, disable selection-sensitive mixed commits 
 hosts and do not silently retry a new write as a legacy operation. Legacy task-review snapshots
 retain their original command kinds. No HTTP routes were added.
 
+The project picker uses `startProject`, `projectStatus` and `cancelProject` on the sync tool.
+Only status requests are repeatable reads. On a lost connection, inspect the destination
+before retrying. Project creation and in-app login require a host that supports these actions.
+The Git panel retains the original init and system-credential clone requests for older hosts.
+
 Hosts mark eligible changes with `unstageOnDelete`. Only a confirmation covering such a
 change sends `deleteAndUnstageAdded` through the existing file action method. With an older
 host or client, `delete` continues to remove only the working copy. The host checks the
@@ -123,7 +156,16 @@ From `apps/desktop`, use the repository browser wrapper and bundled Chromium.
 ```sh
 node ../../scripts/test-playwright.mjs --config scripts/playwright.chat.config.ts git-workflows.pw.ts git-sync.pw.ts git-staging.pw.ts git-timeline.pw.ts git-pr-target.pw.ts
 node ../../scripts/test-playwright.mjs --config scripts/playwright.git-update.config.ts
+node ../../scripts/test-playwright.mjs --config scripts/playwright.project-explorer.config.ts git-project.pw.ts
 ```
+
+For Web and phone layouts, run `npm run test:browser -- --config scripts/playwright.mobile-project-picker.config.ts`
+from `apps/web`. To exercise private remotes, run `python scripts/test-git-project.py <test-binary>`
+from `apps/desktop` with the compiled `codex_switch_lib_tests` executable. The script uses
+Python 3.11 or later with asyncssh, bcrypt and cryptography. It starts disposable loopback
+HTTPS and SSH servers and uses test accounts for the repository lists, clone, fetch and push.
+It also creates a project in an empty folder and checks that its first push needs a login,
+sets the upstream when authenticated and requires credentials again after forgetting the login.
 
 For deletion and safe update checks in desktop and mobile Web, run
 `node scripts/run.mjs playwright --config scripts/playwright.git-update.config.ts` from `apps/web`.

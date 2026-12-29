@@ -116,6 +116,9 @@ use tauri::Manager;
 use tauri_plugin_deep_link::DeepLinkExt;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    if codex_gui::git::tool::answer_ssh_prompt() {
+        return;
+    }
     if desktop_open::invalid_shell_launch(std::env::args_os()) {
         return;
     }
