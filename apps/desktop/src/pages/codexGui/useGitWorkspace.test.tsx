@@ -41,7 +41,7 @@ it("loads worktree choices after a pending status read without running two reads
   }] });
   let pending!: Promise<void>;
   await act(async () => { pending = current.refresh(); });
-  await act(async () => { await current.refresh(true); await current.refresh(true); });
+  await act(async () => { await current.refresh('worktrees'); await current.refresh('worktrees'); });
   expect(request).toHaveBeenCalledTimes(1);
   await act(async () => { finish(status); await pending; });
   expect(request).toHaveBeenCalledTimes(2);

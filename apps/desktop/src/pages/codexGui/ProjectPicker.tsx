@@ -19,13 +19,15 @@ import layout from '../../../../../shared/conversation/styles.module.less';
 interface ProjectPickerProps {
   value: string; projects: string[]; disabled: boolean;
   onChange: (cwd: string) => void; onError: (error: unknown) => void;
-  gitEnabled?: boolean; onBusyChange?: (busy: boolean) => void; hostPicker?: ReactNode;
+  draft: boolean; onBusyChange: (busy: boolean) => void; hostPicker?: ReactNode;
+  projectRunning?: boolean; branchDisabled?: boolean;
   actions?: ReactNode; running?: boolean; active?: boolean; dropTarget?: RefObject<HTMLElement>;
   dropState?: { dragging: boolean; reading: boolean };
 }
 
 export function ProjectPicker({ value, projects, disabled, onChange, onError,
-  gitEnabled, onBusyChange, hostPicker, actions, running = false, active = true,
+  draft, onBusyChange, hostPicker, actions, running = false, active = true,
+  projectRunning = running, branchDisabled = disabled,
   dropTarget, dropState }: ProjectPickerProps) {
   const [creating, setCreating] = useState(false);
   const [gitProject, setGitProject] = useState(false);
@@ -47,11 +49,11 @@ export function ProjectPicker({ value, projects, disabled, onChange, onError,
   };
   const folderDrop = useProjectFolderDrop({ target: dropTarget ?? bar,
     allowFileAttachments: true,
-    enabled: !dropState && active && Boolean(gitEnabled) && !disabled && !creating && !browsing && !gitProject,
+    enabled: !dropState && active && draft && !disabled && !creating && !browsing && !gitProject,
     onFolder: path => create({ path, name: projectName(path) }), onError });
   const drop = dropState ?? folderDrop;
   const trailing = <>
-    {!running && !(gitEnabled && onBusyChange) && !hostPicker && <span className={layout.localLabel}>
+    {!running && !draft && !hostPicker && <span className={layout.localLabel}>
       {isDesktopApp ? uiText("client.git.local") : uiText("client.conversation.remoteAiHost")}</span>}
     {hostPicker}
   </>;
@@ -66,10 +68,11 @@ export function ProjectPicker({ value, projects, disabled, onChange, onError,
         onChange={onChange} onClear={() => onChange('')} onOpen={() => setSaved(readProjects())}
         onBrowse={() => setBrowsing(true)} onGit={() => setGitProject(true)}
         onAdd={() => setCreating(true)} addLabel={uiText("client.conversation.newProject")} />
-      {(gitEnabled === false || running) && <ConversationWorkspaceStatus key={value} cwd={value}
-        enabled={active} />}
-      {!running && gitEnabled && onBusyChange && <WorkspacePicker key={value} cwd={value} disabled={disabled}
-        onChange={onChange} onBusyChange={onBusyChange} />}
+      {draft && !running
+        ? <WorkspacePicker key={value} cwd={value} disabled={disabled} enabled={active}
+          projectRunning={projectRunning} onChange={onChange} onBusyChange={onBusyChange} />
+        : <ConversationWorkspaceStatus key={value} cwd={value} enabled={active} disabled={branchDisabled}
+          projectRunning={projectRunning} onBusyChange={onBusyChange} />}
       {actions}
     </ProjectBar>
     {creating && <CreateProjectDialog disabled={disabled} onCreate={create} onError={onError}

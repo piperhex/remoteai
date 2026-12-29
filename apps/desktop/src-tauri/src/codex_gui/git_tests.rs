@@ -3,6 +3,23 @@ use std::fs;
 
 struct Repo(PathBuf);
 impl Repo {
+    fn git(&self, args: &[&str]) -> String {
+        output(&self.0, args).unwrap_or_else(|error| panic!("{args:?}: {error}"))
+    }
+
+    fn remote(&self, remote: &Repo) {
+        self.git(&["remote", "add", "origin", &execution_path(&remote.0)]);
+    }
+
+    fn checkout_remote(&self, reference: &str, local: &str) -> Result<GitStatus> {
+        let request = serde_json::from_value(serde_json::json!({
+            "operation": "switchRemote", "cwd": execution_path(&self.0),
+            "reference": reference, "localBranch": local,
+        }))
+        .unwrap();
+        execute(request, &self.0)
+    }
+
     fn new() -> Self {
         let root = std::env::temp_dir().join(format!("csw-git-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).unwrap();
@@ -197,7 +214,169 @@ fn worktree_choices_are_opt_in_and_preserve_ambiguous_branch_names() {
     let request = GitRequest::Status {
         cwd: root,
         include_worktrees: true,
+        include_remote_branches: false,
     };
     let list = execute(request, &repo.0).unwrap().worktrees.unwrap();
     assert_eq!(list.len(), 2);
+}
+
+#[test]
+fn remote_refs_are_opt_in_and_fetch_does_not_change_the_checkout() {
+    let local = Repo::new();
+    let remote = Repo::new();
+    remote.git(&["branch", "topic/one"]);
+    local.remote(&remote);
+    let root = execution_path(&local.0);
+    assert!(workspace_status(&local.0, true)
+        .unwrap()
+        .remote_branches
+        .unwrap()
+        .is_empty());
+    let request =
+        serde_json::from_value(serde_json::json!({"operation":"fetch","cwd":root})).unwrap();
+    let fetched = execute(request, &local.0).unwrap();
+    assert_eq!(fetched.branch.as_deref(), Some("main"));
+    assert_eq!(fetched.branches.len(), 1);
+    assert!(fetched
+        .remote_branches
+        .unwrap()
+        .iter()
+        .any(|item| item.name == "origin/topic/one"));
+    local.git(&["remote", "set-head", "origin", "main"]);
+    let old = serde_json::to_value(status(&local.0).unwrap()).unwrap();
+    assert!(old.get("remoteBranches").is_none());
+    let request = serde_json::from_value(serde_json::json!({
+        "operation": "status", "cwd": root, "includeRemoteBranches": true
+    }))
+    .unwrap();
+    let expanded = execute(request, &local.0).unwrap();
+    let options = expanded.remote_branches.unwrap();
+    assert_eq!(options.len(), 2);
+    assert_eq!(options[1].reference, "refs/remotes/origin/topic/one");
+    assert_eq!(options[1].local_branch, "topic/one");
+    assert!(options[1].create && !options[1].occupied);
+}
+
+#[test]
+fn remote_checkout_reuses_tracking_branches_without_moving_them_or_discarding_edits() {
+    let local = Repo::new();
+    let remote = Repo::new();
+    let reference = "refs/remotes/origin/topic/one";
+    remote.git(&["branch", "topic/one"]);
+    local.remote(&remote);
+    local.git(&["fetch", "origin"]);
+    local.git(&["branch", "origin/topic/one"]);
+    fs::write(local.0.join("untracked.txt"), "keep").unwrap();
+    let state = local.checkout_remote(reference, "topic/one").unwrap();
+    assert_eq!(state.branch.as_deref(), Some("topic/one"));
+    assert_eq!(
+        local.git(&["rev-parse", "--symbolic-full-name", "@{upstream}"]),
+        reference
+    );
+    local.git(&["commit", "--allow-empty", "-m", "local work"]);
+    let tip = local.git(&["rev-parse", "HEAD"]);
+    switch(&local.0, "main", false).unwrap();
+    local.checkout_remote(reference, "topic/one").unwrap();
+    assert_eq!(local.git(&["rev-parse", "HEAD"]), tip);
+    local.git(&["branch", "-m", "alias"]);
+    switch(&local.0, "main", false).unwrap();
+    assert!(local.checkout_remote(reference, "topic/one").is_err());
+    local.checkout_remote(reference, "alias").unwrap();
+    assert_eq!(
+        fs::read_to_string(local.0.join("untracked.txt")).unwrap(),
+        "keep"
+    );
+    assert_eq!(local.git(&["rev-parse", "HEAD"]), tip);
+}
+
+#[test]
+fn remote_checkout_revalidates_destinations_and_respects_other_worktrees() {
+    let local = Repo::new();
+    let remote = Repo::new();
+    let reference = "refs/remotes/origin/main";
+    local.remote(&remote);
+    local.git(&["fetch", "origin"]);
+    local.git(&["remote", "set-head", "origin", "main"]);
+    let original = local.git(&["rev-parse", "HEAD"]);
+    for invalid in [
+        "--detach",
+        "refs/heads/main",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/ghost/main",
+    ] {
+        assert!(local.checkout_remote(invalid, "main-origin").is_err());
+    }
+    assert!(local
+        .checkout_remote(reference, "--discard-changes")
+        .is_err());
+    assert!(local.checkout_remote(reference, "main").is_err());
+    assert!(local.checkout_remote(reference, "unrelated").is_err());
+    let selected = local.checkout_remote(reference, "main-origin").unwrap();
+    assert_eq!(selected.branch.as_deref(), Some("main-origin"));
+    assert_eq!(local.git(&["rev-parse", "refs/heads/main"]), original);
+    switch(&local.0, "main", false).unwrap();
+    let path = local.0.join("linked");
+    local.git(&["worktree", "add", &execution_path(&path), "main-origin"]);
+    let options = workspace_status(&local.0, true)
+        .unwrap()
+        .remote_branches
+        .unwrap();
+    assert_eq!(options.len(), 1);
+    assert!(options[0].occupied && !options[0].create);
+    assert!(matches!(
+        local.checkout_remote(reference, "main-origin"),
+        Err(GitError::Checkout)
+    ));
+    assert_eq!(tool::current_branch(&local.0).as_deref(), Some("main"));
+}
+
+#[test]
+fn remote_checkout_avoids_branch_prefix_collisions_and_handles_nested_remote_names() {
+    let local = Repo::new();
+    let remote = Repo::new();
+    local.git(&["branch", "topic"]);
+    local.git(&["branch", "topic-one-team-origin"]);
+    local.git(&["branch", "release/one"]);
+    remote.git(&["branch", "topic/one"]);
+    remote.git(&["branch", "release"]);
+    local.git(&["remote", "add", "team/origin", &execution_path(&remote.0)]);
+    local.git(&["fetch", "team/origin"]);
+    let topic = "refs/remotes/team/origin/topic/one";
+    local
+        .checkout_remote(topic, "topic-one-team-origin-2")
+        .unwrap();
+    assert_eq!(
+        local.git(&["rev-parse", "--symbolic-full-name", "@{upstream}"]),
+        topic
+    );
+    let release = "refs/remotes/team/origin/release";
+    local
+        .checkout_remote(release, "release-team-origin")
+        .unwrap();
+    assert_eq!(
+        local.git(&["rev-parse", "--symbolic-full-name", "@{upstream}"]),
+        release
+    );
+}
+
+#[test]
+fn refused_remote_checkout_keeps_local_files_and_does_not_create_a_branch() {
+    let local = Repo::new();
+    let remote = Repo::new();
+    remote.git(&["switch", "-c", "topic"]);
+    fs::write(remote.0.join("file.txt"), "remote").unwrap();
+    remote.git(&["commit", "-am", "remote"]);
+    local.remote(&remote);
+    local.git(&["fetch", "origin"]);
+    fs::write(local.0.join("file.txt"), "local").unwrap();
+    assert!(matches!(
+        local.checkout_remote("refs/remotes/origin/topic", "topic"),
+        Err(GitError::Checkout)
+    ));
+    assert_eq!(
+        fs::read_to_string(local.0.join("file.txt")).unwrap(),
+        "local"
+    );
+    assert_eq!(status(&local.0).unwrap().branches.len(), 1);
+    assert_eq!(tool::current_branch(&local.0).as_deref(), Some("main"));
 }

@@ -5,6 +5,34 @@ test.beforeEach(async ({ page }) => {
 });
 
 for (const mode of ['local', 'remote', 'web']) {
+  test(`${mode}: an idle conversation can fetch and switch remote branches without losing its draft`, async ({ page }) => {
+    await page.goto(`/e2e/conversation-workspace-harness.html?mode=${mode}`, { waitUntil: 'domcontentloaded' });
+    const button = page.getByRole('button', { name: '切换 Git 分支', exact: true });
+    const input = page.getByRole('textbox', { name: 'Draft' });
+    await expect(button).toBeDisabled();
+    await input.fill('保留草稿');
+    await page.getByRole('button', { name: 'Finish turn', exact: true }).click();
+    await button.click();
+    const menu = page.getByRole('menu', { name: 'Git 分支' });
+    await expect(menu.getByText('本地分支', { exact: true })).toBeVisible();
+    await expect(menu.getByText('远程分支', { exact: true })).toBeVisible();
+    await expect(menu.getByRole('menuitemradio', { name: /origin\/feature\/search/ })).toBeEnabled();
+    await page.getByRole('button', { name: '获取 Fetch' }).click();
+    const search = page.getByRole('textbox', { name: '搜索分支' });
+    await search.fill('FIX/');
+    await expect(menu.getByRole('menuitemradio')).toHaveCount(1);
+    await menu.getByRole('menuitemradio', { name: /origin\/fix\/layout/ }).click();
+    await expect(button).toHaveText('fix/layout');
+    await expect(input).toHaveValue('保留草稿');
+    await button.click();
+    await expect(menu.getByRole('menuitemradio', { name: /origin\/fix\/layout/ })).toBeDisabled();
+    await expect(menu.getByRole('menuitemradio', { checked: true })).toHaveCount(1);
+    await expect(menu.getByRole('menuitemradio', { name: /origin\/fix\/layout/ })).toContainText('当前分支');
+    await menu.getByRole('menuitemradio', { name: 'main', exact: true }).click();
+    await expect(button).toHaveText('main');
+    await expect(input).toHaveValue('保留草稿');
+  });
+
   test(`${mode}: the host picker distinguishes computers with the same name`, async ({ page }) => {
     await page.goto(`/e2e/conversation-workspace-harness.html?mode=${mode}`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: /切换主机/ }).click();
