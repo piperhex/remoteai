@@ -55,6 +55,19 @@ fn may_join(sessions: &HashMap<String, Session>, group: Option<&str>, display: &
         })
 }
 
+#[cfg(windows)]
+pub(super) fn require_idle() -> Result<()> {
+    let sessions = SESSIONS
+        .get_or_init(Default::default)
+        .lock()
+        .map_err(|_| DesktopError::Platform)?;
+    if sessions.values().any(live) {
+        Err(DesktopError::Busy)
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 pub(super) fn begin_session(
     display: super::monitors::Monitor,

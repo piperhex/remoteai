@@ -9,7 +9,8 @@ for the same directory. Keep the installer backup in place until the next attemp
 Interactive x64 installers select **Install the virtual display driver** by default.
 Clear the option to skip it. Declining administrator approval still allows application setup to finish.
 
-Remote AI uses this driver for privacy mode and screen-off capture. It keeps the virtual display
+Remote AI uses this driver for [tablet displays](remote-desktop.md#tablet-display),
+privacy mode and screen-off capture. It keeps the virtual display
 disabled until needed and restores the previous layout afterwards. To install it later, enable
 **Privacy screen** while the host screen is on. Restart Windows if prompted.
 

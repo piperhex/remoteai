@@ -75,6 +75,7 @@ import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagn
 import { DownloadsPage } from "../../pages/DownloadsPage";
 import { PortMappingsPage } from "../../pages/portMappings/PortMappingsPage";
 import { DesktopPorts } from "../../pages/discovery/DesktopPorts";
+import { tabletHost } from "../../remoteDesktop/tabletHost";
 import { useAndroidHost } from "../../../../../shared/android-display/useAndroidHost";
 import { WebhookAlerts } from "../../../../../shared/webhooks/WebhookAlerts";
 import { OPEN_INBOX, useWebhookPending } from "../../../../../shared/webhooks/pending";
@@ -82,6 +83,7 @@ import { useDesktopWebhookClient } from "../../pages/discovery/useDesktopWebhook
 import type { RemoteToolHost } from "../../pages/discovery/ToolHost";
 import { DiscoveryPage } from "../../pages/discovery/DiscoveryPage";
 import { useDiscoveryPins } from "../../pages/discovery/useDiscoveryPins";
+import { tabletDisplayAvailable } from "../../pages/discovery/tools";
 import { useSshHosts } from "../../../../../shared/terminal/workspace/useSshHosts";
 import { MappingSessions } from "../../pages/portMappings/MappingSessions";
 import { DesktopAgent } from "../../pages/discovery/DesktopAgent";
@@ -220,6 +222,7 @@ const noteDrop = isDesktopApp ? {
 } : undefined;
 const MemoAccountsPage = memo(AccountsPage);
 const DesktopRemoteDesktopPage = lazy(() => import("../../pages/DesktopRemoteDesktopPage"));
+const DesktopTabletDisplayPage = lazy(() => import("../../pages/DesktopTabletDisplayPage"));
 const DesktopAndroid = lazy(() => import("../../pages/discovery/DesktopAndroid"));
 const DesktopWebhooks = lazy(() => import("../../pages/discovery/DesktopWebhooks"));
 const DesktopSshPage = lazy(() => import("../../pages/ssh/DesktopSshPage"));
@@ -345,6 +348,9 @@ function dashboardTitle(page: DashboardPage, t: Translate, options: {
 export function DashboardApp() {
   const browserDownloadMessages = useBrowserDownloads();
   const [page, setPage] = useState<DashboardPage>("codexGui");
+  useEffect(() => {
+    if (page === "tablet-display" && !tabletDisplayAvailable) setPage("discovery");
+  }, [page]);
   const [downloadsFromNotes, setDownloadsFromNotes] = useState(false);
   useEffect(() => { if (page !== 'downloads') setDownloadsFromNotes(false); }, [page]);
   const [browserReturnPage, setBrowserReturnPage] = useState<'mailbox' | 'lounge' | DocumentModule>();
@@ -667,11 +673,16 @@ export function DashboardApp() {
   const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({
     localAgents,
-    active: ["accounts", "codexGui", "portMappings", "ports", "android-display", "remoteDesktop",
+    active: ["accounts", "codexGui", "portMappings", "ports", "tablet-display", "android-display", "remoteDesktop",
       "ssh", "browser", "webhooks"].includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
+  const { baseUrl: tabletServer, userId: tabletOwner } = computers.identity ?? {};
+  useEffect(() => {
+    tabletHost.setAccount(tabletServer && tabletOwner ? { baseUrl: tabletServer, userId: tabletOwner } : null);
+    return () => tabletHost.setAccount(null);
+  }, [tabletServer, tabletOwner]);
   const androidHost = useAndroidHost({
     owner: JSON.stringify([computers.identity?.baseUrl, computers.identity?.userId]),
     devices: computers.devices, active: page === "android-display", allowLocal: true,
@@ -1433,7 +1444,7 @@ export function DashboardApp() {
           </aside>
         )}
         <header className="app-menu" hidden={sidebarNavigationEnabled &&
-          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "android-display", "webhooks",
+          ["codexGui", "coze", "lounge", "browser", "remoteDesktop", "portMappings", "ports", "tablet-display", "android-display", "webhooks",
             "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)}>
           {!sidebarNavigationEnabled && (
             <button type="button" className="brand" onClick={openRepository}
@@ -1442,7 +1453,7 @@ export function DashboardApp() {
               <span className="brand-name">Remote AI</span>
             </button>
           )}
-          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "android-display", "webhooks",
+          {!["codexGui", "coze", "browser", "remoteDesktop", "portMappings", "ports", "tablet-display", "android-display", "webhooks",
             "ssh", "discovery", "mind-map", "notes", "boards", "workbooks", "presentations"].includes(page)
             && <AnnouncementBanner link={announcementLink}
             onOpenLink={openAnnouncementLink}
@@ -1457,7 +1468,7 @@ export function DashboardApp() {
 
         <main className={page === "accounts" ? "accounts-main"
           : page === "browser" || page === "ssh" || page === "remoteDesktop" || page === "ports"
-            || page === "android-display" || page === "webhooks"
+            || page === "android-display" || page === "tablet-display" || page === "webhooks"
             ? "browser-desktop-main"
           : page === "lounge" || page === "mailbox" || page === "mind-map" || page === "notes"
             || page === "boards" || page === "workbooks" || page === "presentations"
@@ -1472,7 +1483,7 @@ export function DashboardApp() {
               : page === "sessions" ? "sessions-main"
               : page === "codexConfig" ? codexConfigStyles.main : undefined}>
           {!['settings', 'tokens', 'dreamSkin', 'codexGui', 'coze', 'logDiagnostics', 'downloads', 'lounge', 'browser',
-            'remoteDesktop', 'portMappings', 'ports', 'android-display', 'ssh', 'discovery', 'mailbox', 'mind-map', 'webhooks',
+            'remoteDesktop', 'portMappings', 'ports', 'android-display', 'tablet-display', 'ssh', 'discovery', 'mailbox', 'mind-map', 'webhooks',
             'notes', 'boards', 'workbooks', 'presentations']
             .includes(page) && (
           <>
@@ -1600,6 +1611,9 @@ export function DashboardApp() {
             </Suspense>
           </RetainedView>
           {page === "portMappings" && <PortMappingsPage key={JSON.stringify(computers.identity)} computers={computers} />}
+          {tabletDisplayAvailable && page === "tablet-display" && <Suspense fallback={null}>
+            <DesktopTabletDisplayPage computers={computers} onBack={() => setPage("discovery")} />
+          </Suspense>}
           {page === "android-display" && <Suspense fallback={null}>
             <DesktopAndroid computers={computers} host={toolHost} selection={androidHost}
               onBack={() => setPage("discovery")}

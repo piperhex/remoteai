@@ -47,7 +47,12 @@ fn apply(id: &str, change: Change) -> Result<Snapshot> {
             return Err(DesktopError::Denied);
         }
         #[cfg(windows)]
-        return session.security.apply(change);
+        {
+            if session.extension().is_some() {
+                return Err(DesktopError::Denied);
+            }
+            session.security.apply(change)
+        }
         #[cfg(not(windows))]
         Err(DesktopError::Platform)
     })

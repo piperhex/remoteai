@@ -13,9 +13,13 @@ mod clipboard_revision;
 pub(crate) mod clipboard_stream;
 pub(crate) mod displays;
 #[cfg(windows)]
+pub(crate) mod extension;
+#[cfg(windows)]
 pub(crate) mod input_desktop;
 pub(crate) mod input_focus;
 mod keyboard;
+#[cfg(windows)]
+mod lan;
 mod lease;
 #[cfg(target_os = "macos")]
 mod macos;
@@ -373,6 +377,10 @@ pub(crate) async fn remote_desktop_renew(
         // the live control channel before it closes, so lease polling must not close it first.
         with_lease(&id, |session| {
             session.deadline = lease::deadline(Some(expires_at))?;
+            #[cfg(windows)]
+            if let Some(guardian) = session.privacy.as_mut().filter(|g| g.extension().is_some()) {
+                guardian.send("ping")?;
+            }
             Ok(())
         })
     })

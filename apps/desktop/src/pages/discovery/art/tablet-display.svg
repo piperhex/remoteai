@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 480" width="720" height="480" fill="none">
+  <defs>
+    <radialGradient id="sky" cx=".42" cy=".32" r=".84">
+      <stop stop-color="#366cab"/><stop offset=".76" stop-color="#122e57"/><stop offset="1" stop-color="#0c203d"/>
+    </radialGradient>
+    <linearGradient id="edge" x2=".9" y2="1">
+      <stop stop-color="#e1edff"/><stop offset=".45" stop-color="#9ab8e2"/><stop offset="1" stop-color="#304672"/>
+    </linearGradient>
+    <linearGradient id="water" x2=".88" y2=".96">
+      <stop stop-color="#126fc8"/><stop offset=".54" stop-color="#15c9da"/><stop offset="1" stop-color="#6942bc"/>
+    </linearGradient>
+    <linearGradient id="wave" x2="1" y2=".2">
+      <stop stop-color="#2ee4ce"/><stop offset=".5" stop-color="#6cacff"/><stop offset="1" stop-color="#b683ff"/>
+    </linearGradient>
+    <filter id="blur" x="-50%" y="-100%" width="200%" height="300%"><feGaussianBlur stdDeviation="15"/></filter>
+    <clipPath id="wide"><rect x="90" y="82" width="374" height="222" rx="8"/></clipPath>
+    <clipPath id="pad"><rect x="344" y="204" width="293" height="184" rx="13"/></clipPath>
+    <g id="landscape">
+      <path d="M65 60h600v350H65z" fill="url(#water)"/>
+      <path d="M48 170q92 88 208 21t211 16q90 54 223-49v244H48" fill="url(#wave)"/>
+      <path d="M35 183q100 95 219 34t211 25q92 59 214-22v190H35" fill="#4233a4" fill-opacity=".66"/>
+      <path d="M55 214q91 48 240 9t186 59q93 67 193-33v163H55" fill="#203785"/>
+      <path d="M57 299q150-87 273-9t188 22q82-27 159 18v86H57" fill="#173366"/>
+      <path d="M400 249h77l31 28v55h-108z" fill="none"/>
+    </g>
+  </defs>
+  <path d="M0 0h720v480H0z" fill="url(#sky)"/>
+  <ellipse cx="378" cy="403" rx="276" ry="23" fill="#040f29" filter="url(#blur)"/>
+  <path d="M243 308h69l9 72 44 9v7H184v-7l50-9z" fill="url(#edge)"/>
+  <rect x="73" y="65" width="408" height="259" rx="22" fill="#0a1934" stroke="url(#edge)" stroke-width="6"/>
+  <g clip-path="url(#wide)"><use href="#landscape"/></g>
+  <rect x="130" y="117" width="142" height="97" rx="8" fill="#deefff" opacity=".95"/>
+  <path d="M130 145h142" stroke="#b2cde5" stroke-width="3"/>
+  <circle cx="144" cy="131" r="4" fill="#5c8ab8"/><circle cx="157" cy="131" r="4" fill="#8bbddf"/>
+  <path d="M149 165h87m-87 15h64m-64 15h39" stroke="#5684c8" stroke-width="6" stroke-linecap="round"/>
+  <rect x="326" y="186" width="329" height="221" rx="29" fill="#0c1831" stroke="url(#edge)" stroke-width="6"/>
+  <g clip-path="url(#pad)"><use href="#landscape"/></g>
+  <path d="M278 167c71 0 85 98 159 98m-24-25 24 25-25 22" stroke="#fff" stroke-width="11"
+    stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M458 378h64" stroke="#fff" stroke-width="4" stroke-linecap="round" opacity=".85"/>
+</svg>

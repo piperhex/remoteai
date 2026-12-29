@@ -1,14 +1,16 @@
 import { BarChart3, Bot, Cable, EthernetPort, FileSpreadsheet, FolderOpen, Mail, Network,
-  NotebookPen, Presentation, Projector, ShieldCheck, Webhook } from 'lucide-react';
+  NotebookPen, Presentation, Projector, ShieldCheck, Tablet, Webhook } from 'lucide-react';
 import { AndroidMenuIcon } from '../../../../../shared/navigation/AndroidMenuIcon';
 import { RemoteDesktopMenuIcon } from '../../../../../shared/navigation/RemoteDesktopMenuIcon';
 import { SshIcon } from '../../../../../shared/terminal/SshIcon';
 import { displayText } from '../../../../../shared/localization/messages';
-import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
+import { hasLocalBackend, isHostedWebApp } from '../../../../../shared/platform/localBackend';
+import { canInitiateTablet } from '../../../../../shared/navigation/tabletInitiator';
 import { LogDiagnosticsIcon } from '../../components/dashboard/LogDiagnosticsIcon';
 import type { Translate } from '../../i18n';
 import remoteDesktop from './art/remoteDesktop.webp';
 import androidDisplay from './art/android-display.svg';
+import tabletDisplay from './art/tablet-display.svg';
 import portMappings from './art/portMappings.webp';
 import ports from './art/ports.webp';
 import ssh from './art/ssh.webp';
@@ -28,6 +30,8 @@ import boards from './art/boards.svg';
 const tools = [
   { page: 'remoteDesktop', icon: RemoteDesktopMenuIcon, image: remoteDesktop, backend: true,
     label: () => displayText('client.remoteDesktop.remoteDesktop') },
+  { page: 'tablet-display', icon: Tablet, image: tabletDisplay, backend: true,
+    label: () => displayText('client.tabletDisplay.title') },
   { page: 'android-display', icon: AndroidMenuIcon, image: androidDisplay, backend: true,
     label: () => displayText('client.discovery.connectPhone') },
   { page: 'portMappings', icon: Cable, image: portMappings, backend: true,
@@ -54,8 +58,11 @@ const tools = [
 ] as const;
 
 export type DiscoveryTool = typeof tools[number]['page'];
-export const discoveryTools = tools.filter(tool => !tool.backend || hasLocalBackend);
+export const tabletDisplayAvailable = hasLocalBackend && (!isHostedWebApp || canInitiateTablet);
+export const discoveryTools = tools.filter(tool => !tool.backend || hasLocalBackend)
+  .filter(tool => tool.page !== 'tablet-display' || tabletDisplayAvailable);
 
 export function isDiscoveryTool(value: string): value is DiscoveryTool {
+  if (value === 'tablet-display') return tabletDisplayAvailable;
   return tools.some(tool => tool.page === value);
 }
