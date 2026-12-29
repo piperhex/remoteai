@@ -15,7 +15,9 @@
 .toolbarAppearance :global(.ant-segmented-item-selected) { color: #15331f; background: #fff; box-shadow: 0 1px 4px rgba(24,45,31,.08); }
 .toolbarOverlay { width: clamp(150px, 14vw, 220px); min-width: 0; display: flex; align-items: center; gap: 7px; }
 .toolbarOverlay :global(.ant-slider) { min-width: 52px; flex: 1; margin: 5px 3px; }
-.toolbarOverlay > b { width: 30px; flex: 0 0 auto; color: var(--ink); font-size: 10px; text-align: right; }
+.toolbarOverlay > b {
+  width: 3em; flex: 0 0 auto; color: var(--ink); font-size: 10px; text-align: right; white-space: nowrap;
+}
 .toolbarSpacer { min-width: 4px; flex: 1 1 auto; }
 .toolbarActions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
 .toolbarActions :global(.ant-btn) { height: 28px; padding-inline: 9px; font-size: 10px; }

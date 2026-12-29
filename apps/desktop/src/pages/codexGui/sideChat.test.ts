@@ -3,10 +3,12 @@ import { expect, it, vi } from 'vitest';
 import type { GuiEvent, Turn } from '../../../../../shared/conversation/types';
 import type { SideChatClient, SideChatRequest } from '../../../../../shared/conversation/sideChat/protocol';
 import { SideChatSessions } from '../../../../../shared/conversation/sideChat/session';
+import { testModels } from '../../../../../shared/conversation/testing/models';
 
 const options = { settings: { model: 'test-model', effort: 'high' }, cwd: 'C:/work' };
 const active: Turn = { id: 'answer', status: 'inProgress', items: [] };
 const done: Turn = { ...active, status: 'completed', items: [{ type: 'agentMessage', id: 'item', text: 'done' }] };
+const photo = { id: 'photo', url: 'data:image/png;base64,iVBORw0KGgo=' };
 
 function fixture() {
   const listeners = new Set<(event: GuiEvent) => void>();
@@ -58,6 +60,16 @@ it('forks lazily once, checks both ids and can only stop the side turn', async (
   expect(listeners.size).toBe(0);
 });
 
+it('keeps a compact one-line title without truncating the submitted text', async () => {
+  const { session, requests } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  const text = '项目\n  ' + '📷'.repeat(90);
+  session.draft(text);
+  await session.send(options);
+  expect(session.snapshot().messages?.thread.preview).toEqual('项目 ' + '📷'.repeat(45));
+  expect(requests.at(-1)).toMatchObject({ action: 'send', text });
+});
+
 it('does not revive a turn completed before its acknowledgement or a slow history read', async () => {
   const { session, emit, api } = fixture();
   await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
@@ -93,6 +105,96 @@ it('retains separate drafts when switching between parents and between side chat
   await back.select();
   expect(back.snapshot().draft).toBe('draft for new chat');
   close?.();
+});
+
+it('sends image-only questions on the selected model, retaining the choice independently of the parent', async () => {
+  const { session, requests, emit, sessions } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  const selection = { model: 'next-model', effort: 'low' };
+  const main = { settings: { model: 'gpt-test', effort: 'high' }, models: testModels };
+  session.chooseModel(selection);
+  session.addImages([photo]);
+  await session.send(main);
+  expect(requests[1]).toMatchObject({ action: 'create', model: selection.model, localTools: true });
+  expect(requests[2]).toMatchObject({ action: 'send', sideId: 'side', text: '', ...selection,
+    images: [photo.url], localTools: true });
+  expect(session.snapshot()).toMatchObject({ draft: '', images: [], selection });
+  expect(main.settings).toEqual({ model: 'gpt-test', effort: 'high' });
+  emit('main', 'side', done);
+  session.addImages([photo]);
+  session.draft('attached');
+  await session.select();
+  expect(session.snapshot()).toMatchObject({ images: [], draft: '', selection: undefined });
+  expect(sessions.get('other').snapshot()).toMatchObject({ images: [], selection: undefined });
+  await session.select('side');
+  expect(session.snapshot()).toMatchObject({ images: [photo], draft: 'attached', selection });
+  session.removeImage(photo.id);
+  await session.send(main);
+  expect(requests.at(-1)).toMatchObject({ ...selection, action: 'send', text: 'attached' });
+  expect(requests.at(-1)).not.toHaveProperty('images');
+});
+
+it('restores the effort from a grouped model until another side model is chosen', async () => {
+  const { session, requests, emit } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  const settings = { model: 'gpt-test-low', effort: 'high' };
+  const models = testModels.map(model => ({ ...model, effortSuffix: model.model === 'gpt-test' }));
+  session.draft('inherited');
+  await session.send({ settings, models });
+  expect(requests.at(-1)).toMatchObject({ action: 'send', model: 'gpt-test', effort: 'low' });
+  emit('main', 'side', done);
+  session.chooseModel({ model: 'next-model', effort: 'high' });
+  session.draft('my choice');
+  await session.send({ settings, models });
+  expect(requests.at(-1)).toMatchObject({ action: 'send', model: 'next-model', effort: 'high' });
+  expect(settings).toEqual({ model: 'gpt-test-low', effort: 'high' });
+});
+
+it('permits text with the main settings if a reconnected host no longer supports side models', async () => {
+  const { session, requests } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  session.chooseModel({ model: 'next-model', effort: 'low' });
+  session.addImages([photo]);
+  session.draft('send this after removing the image');
+  await session.send({ ...options, enhanced: false });
+  expect(requests).toHaveLength(1);
+  session.removeImage(photo.id);
+  await session.send({ ...options, enhanced: false });
+  expect(requests.at(-1)).toMatchObject({ ...options.settings, action: 'send',
+    text: 'send this after removing the image' });
+  expect(requests.at(-1)).not.toHaveProperty('localTools');
+  expect(requests.at(-1)).not.toHaveProperty('images');
+});
+
+it('keeps the complete draft on failure and rejects stale, oversized or legacy submissions', async () => {
+  const { session, api, requests } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  expect(() => session.addImages(Array(9).fill(photo))).toThrow();
+  expect(() => session.addImages([{ ...photo, url: '/private.png' }])).toThrow();
+  session.addImages([photo]);
+  session.draft('keep this');
+  const selection = { model: 'next-model', effort: 'high' };
+  session.chooseModel(selection);
+  await session.send({ ...options, enhanced: false });
+  await session.send({ ...options, models: testModels.slice(0, 1) });
+  expect(requests).toHaveLength(1);
+  api.mockResolvedValueOnce({ supported: true, id: 'side' }).mockRejectedValueOnce(new Error('offline'));
+  await session.send({ ...options, models: testModels });
+  expect(session.snapshot()).toMatchObject({ draft: 'keep this', images: [photo], selection,
+    issue: 'client.sideChat.sendFailed' });
+  await session.send({ ...options, models: testModels });
+  expect(requests.filter(row => row.action === 'create')).toHaveLength(1);
+  expect(requests.at(-1)).toMatchObject({ images: [photo.url], text: 'keep this' });
+});
+
+it('continues to use the original text-only payload with a legacy host', async () => {
+  const { session, requests } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  session.draft('text');
+  await session.send({ ...options, enhanced: false });
+  expect(requests[1]).not.toHaveProperty('localTools');
+  expect(requests[2]).toEqual({ operation: 'sideChat', threadId: 'main', action: 'send',
+    sideId: 'side', text: 'text', ...options.settings });
 });
 
 it('rejects a returned parent id, keeps failed drafts and never falls back to a main message', async () => {
@@ -143,6 +245,29 @@ it('continues a pending first send exactly once across a fast parent switch', as
   expect(back.snapshot().messages?.thread).toMatchObject({ id: 'child', preview: 'question' });
   expect(back.snapshot().draft).toBe('');
   stop?.();
+});
+
+it('recovers a reply missed while the drawer was closed during an image upload', async () => {
+  const { session, close, emit, api, requests } = fixture();
+  await vi.waitFor(() => expect(session.snapshot().loading).toBe(false));
+  let finish!: (result: unknown) => void;
+  api.mockResolvedValueOnce({ supported: true, id: 'side' })
+    .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  session.addImages([photo]);
+  const sending = session.send(options);
+  await vi.waitFor(() => expect(requests.at(-1)?.action).toBe('send'));
+  close?.();
+  session.release();
+  emit('main', 'side', done);
+  const hide = session.activate();
+  await Promise.resolve();
+  finish({ turn: active });
+  await sending;
+  await vi.waitFor(() => expect(session.snapshot().messages?.turns).toEqual([done]));
+  expect(session.snapshot().messages?.activeTurn).toBeNull();
+  expect(session.snapshot().images).toHaveLength(0);
+  expect(requests.map(request => request.action)).toEqual(['list', 'create', 'send', 'read']);
+  hide?.();
 });
 
 it('keeps pages ordered without duplicates and rejects a mismatched result', async () => {

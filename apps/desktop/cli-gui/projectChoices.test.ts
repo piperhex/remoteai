@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import type { ProjectEntry } from '../../../shared/chat/directory/projects';
-import { localProjectPaths, remoteProjectChoices, type ProjectSources } from '../../../shared/cli-gui/projectChoices';
+import { desktopProjectChoices, localProjectPaths, remoteProjectChoices, type ProjectSources }
+  from '../../../shared/cli-gui/projectChoices';
 import type { CliSession, ExternalEngine } from '../../../shared/cli-gui/types';
 import { projectKey } from '../../../shared/remote-chat/projectComputer';
 import { emptySidebar } from '../../../shared/remote-chat/sidebar';
@@ -41,6 +42,19 @@ it('keeps saved labels and discovers paged remote projects before individual con
   expect(result[0]).toEqual(saved);
   expect(result.map(item => item.cwd)).toEqual(['D:\\Saved', 'D:/Pinned', 'D:/Codex', 'D:/New', 'D:/Codex-page',
     'D:/Claude', 'D:/Gemini', 'D:/Claude-page', 'D:/Gemini-page']);
+});
+
+it('shows edited labels before opening the picker, scoped to the agent and behind saved names', () => {
+  const sidebar = { ...emptySidebar(), projects: [
+    { ...project('project:d:/codex'), label: 'Inbox' },
+    { ...project('project:D:/Not-loaded'), label: 'Archive' },
+  ] };
+  sidebar.threads['D:/Moved'] = { cwd: 'D:/New', projectName: 'Work', title: '', running: false };
+  const state = { ...host, sidebar, threads: [...host.threads, thread(projectKey(computer, 'D:/Codex'))] };
+  expect(desktopProjectChoices(state, undefined, []).map(row => row.label))
+    .toEqual(['Inbox', 'Work', 'Removed', 'Archive']);
+  expect(desktopProjectChoices(state, undefined, [{ cwd: 'D:/Codex', label: 'Saved' }])[0].label).toBe('Saved');
+  expect(desktopProjectChoices(state, undefined, [], computer)).toEqual([{ cwd: 'D:/Codex', label: 'Codex' }]);
 });
 
 it('only unwraps projects from the selected project computer, keeping Windows path aliases distinct by device', () => {

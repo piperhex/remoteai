@@ -6,12 +6,17 @@ import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
 import { RemoteGuiSidebar } from '../src/pages/codexGui/remote/RemoteGuiSidebar';
 import { CodexGuiPage } from '../src/pages/CodexGuiPage';
 import { getGuiController } from '../src/pages/codexGui/session';
+import { saveGrouping } from '../src/pages/codexGui/groupActions';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { createDirectoryFixture, directoryFixtureGrouping } from '../../../shared/testing/directoryFixture';
+import { readGroupIcon } from '../../../shared/chat/groups/icon';
 import { createProjectFixture } from '../../../shared/testing/projectFixture';
 import { chatDirectory } from '../src/remoteChat/directory';
+import { changeRemoteProject } from '../src/remoteChat/projectActions';
+import { loadProjectExplorer } from '../src/pages/codexGui/projectExplorerClient';
+import { readRemoteProjects } from '../src/remoteChat/projects';
 import { guiSidebar } from '../src/pages/codexGui/sidebarBridge';
 import { DESKTOP_QUERY } from '../../../shared/layout/useDesktopLayout';
 import { uiText } from '../../../shared/localization/uiText';
@@ -28,8 +33,30 @@ await (mode === 'web' ? import('../../web/src/styles.css') : import('../src/styl
 setInterfaceLanguage('zh'); saveGlobalFontSize(params.has('large') ? 20 : 14);
 (mode === 'web' ? setThemeMode : applyThemeMode)(dark ? 'dark' : 'light');
 const projects = params.has('projects');
+if (!projects && mode === 'local') {
+  // The compact wire fixture has a one-pixel icon. Local preferences require normalized group icons.
+  const groups = await Promise.all(directoryFixtureGrouping.groups.map(async group => {
+    const image = await (await fetch(group.icon)).blob();
+    const icon = await readGroupIcon(new File([image], 'group.png', { type: image.type }));
+    return { ...group, icon };
+  }));
+  saveGrouping({ ...directoryFixtureGrouping, groups });
+}
 const fixture = projects ? createProjectFixture(body => chatDirectory.request(body)) : createDirectoryFixture();
-const controller = new ChatController(events => ({ request: fixture.request,
+async function request<T>(method: string, value?: unknown): Promise<T> {
+  const body = value as Record<string, unknown>;
+  if (projects && method === 'request') {
+    if (body.operation === 'guiProjects') return readRemoteProjects() as T;
+    if (body.operation === 'projectDirectories') {
+      return await loadProjectExplorer(String(body.directory), body.includeFiles === true) as T;
+    }
+    if (['guiProjectPin', 'guiProjectEdit', 'guiProjectRemove'].includes(String(body.operation))) {
+      return await changeRemoteProject(body) as T;
+    }
+  }
+  return fixture.request<T>(method, value);
+}
+const controller = new ChatController(events => ({ request,
   start: () => {
     fixture.listen(events.event);
     if (projects) chatDirectory.subscribe(event =>
@@ -38,8 +65,7 @@ const controller = new ChatController(events => ({ request: fixture.request,
   }, stop() {} }));
 controller.compactDirectory = mode === 'web' && !window.matchMedia(DESKTOP_QUERY).matches;
 const device = { deviceId: 'directory-fixture', name: '测试电脑', online: true, platform: 'windows' };
-if (!projects) getGuiController().patch({ grouping: directoryFixtureGrouping });
-else if (mode !== 'local') guiSidebar.attach(getGuiController());
+if (projects && mode !== 'local') guiSidebar.attach(getGuiController());
 Object.assign(window, { directoryFixture: fixture, directoryController: controller,
   emitSidebarEvent: guiSidebar.receive.bind(guiSidebar) });
 

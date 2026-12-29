@@ -2,14 +2,23 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { invoke } from '../../../api/backend';
+import { invoke, loadDreamSkinStatus, loadDreamSkinThemePreview } from '../../../api/backend';
 import { setGuiLanguage, uiText } from '../../../../../../shared/localization/uiText';
 import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../../shared/remote-chat/guiSettings';
 import { p2pFixture } from '../../../../../../shared/remote-chat/testing/p2pFixture';
 import type { MappingReport, P2pSnapshot } from '../../../../../../shared/remote-chat/p2pSettings';
 import { RemoteGuiSettingsDialog } from './RemoteGuiSettingsDialog';
 
-vi.mock('../../../api/backend', () => ({ invoke: vi.fn(), hasLocalBackend: true }));
+vi.mock('../../../api/backend', () => ({
+  invoke: vi.fn(), hasLocalBackend: true, isHostedWebApp: false,
+  loadDreamSkinResourcesStatus: vi.fn().mockResolvedValue({ phase: 'unsupported', installed: false }),
+  loadDreamSkinStatus: vi.fn().mockResolvedValue({ savedThemes: [{ id: 'local-skin', name: 'Local' }] }),
+  loadDreamSkinThemePreview: vi.fn().mockResolvedValue('data:image/png;base64,preview'),
+}));
+vi.mock('../../../dreamSkinBuiltIns', () => ({ BUILT_IN_DREAM_SKIN_IDS: new Set(), BUILT_IN_DREAM_SKIN_THEMES: [] }));
+vi.mock('../../../api/guiToolUpdates', async () => ({
+  watchLocalGuiTool: (await import('../../../remoteChat/toolFeed.fixture')).initialAndUpdates,
+}));
 vi.mock('../../../../../../shared/platform/localBackend', async () => await import('../../../api/backend'));
 vi.mock('../../../hooks/useLanguage', () => ({ useLanguage: () => ({ t: (key: string) => key }) }));
 
@@ -38,6 +47,8 @@ beforeEach(() => {
   vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {} }));
   const original = window.getComputedStyle;
   vi.spyOn(window, 'getComputedStyle').mockImplementation(element => original(element));
+  vi.mocked(loadDreamSkinStatus).mockClear();
+  vi.mocked(loadDreamSkinThemePreview).mockClear();
   vi.mocked(invoke).mockReset();
   client = { home: { read: vi.fn(), change: vi.fn(), load: vi.fn(), mutate: vi.fn() }, accounts: vi.fn().mockResolvedValue(catalog),
     imageReuse: { read: vi.fn().mockResolvedValue(true), write: vi.fn(async (_scope, value: boolean) => value) },
@@ -177,6 +188,44 @@ it('keeps one dialog while loading remote accounts and prevents saving an incomp
   await click(footerButton('保存'));
   expect(client.autoSwitch.write).toHaveBeenCalledExactlyOnceWith(settings);
   expect(invoke).not.toHaveBeenCalled();
+});
+
+it('saves the theme and skin on this PC even when the remote account settings are unavailable', async () => {
+  vi.mocked(client.accounts).mockRejectedValue(new Error('offline'));
+  vi.mocked(client.autoSwitch.read).mockRejectedValue(new Error('offline'));
+  const option = (name: string) => [...document.querySelectorAll<HTMLElement>('.ant-segmented-item')]
+    .find(element => element.textContent === name)!;
+  await render();
+  await click(tab(uiText('client.configLabels.theme')));
+  await click(option(uiText('client.workspaceSettings.dark')));
+  expect(JSON.parse(localStorage.getItem('codex-switch:gui-theme')!)).toEqual({ mode: 'dark', color: null });
+  expect(loadDreamSkinStatus).not.toHaveBeenCalled();
+  await click(tab(uiText('client.workspaceSettings.skinTab')));
+  await click(option(uiText('client.configHelp.saved')));
+  await click(document.querySelector<HTMLButtonElement>('article button')!);
+  expect(loadDreamSkinThemePreview).toHaveBeenCalledWith('local-skin');
+  expect(JSON.parse(localStorage.getItem('codex-switch:gui-skin')!)).toMatchObject({
+    mode: 'custom', themeId: 'local-skin',
+  });
+  await click(footerButton('完成'));
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it('keeps theme and background tabs distinct and updates their local scope hints on language changes', async () => {
+  const panel = () => document.querySelector('.ant-tabs-tabpane-active')?.textContent;
+  await render();
+  for (const language of ['en', 'ja', 'ru', 'zh'] as const) {
+    await act(async () => setGuiLanguage(language));
+    const theme = uiText('client.configLabels.theme');
+    const skin = uiText('client.workspaceSettings.skinTab');
+    expect(skin).not.toBe(theme);
+    await click(tab(theme));
+    expect(panel()).toContain(uiText('client.workspaceSettings.themeScope'));
+    await click(tab(skin));
+    expect(panel()).toContain(uiText('client.workspaceSettings.skinScope'));
+  }
+  expect(client.autoSwitch.write).not.toHaveBeenCalled();
 });
 
 it('retains client preferences after a remote account failure and retries without exposing host errors', async () => {

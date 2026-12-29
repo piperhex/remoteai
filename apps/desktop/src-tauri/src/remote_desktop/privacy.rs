@@ -25,6 +25,8 @@ enum Mode {
     Hidden,
     #[cfg(windows)]
     ScreenOff,
+    #[cfg(windows)]
+    Extend(super::extension::Mode),
 }
 
 #[derive(Deserialize, Serialize)]
@@ -56,6 +58,26 @@ struct GuardianProcess {
 impl Guardian {
     pub fn is_privacy(&self) -> bool {
         matches!(self.mode, Mode::Privacy | Mode::Hidden)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn extension(&self) -> Option<super::extension::Mode> {
+        if let Mode::Extend(mode) = self.mode {
+            Some(mode)
+        } else {
+            None
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn extend(
+        runtime: &Path,
+        mode: super::extension::Mode,
+    ) -> Result<(Self, monitors::Monitor)> {
+        let (guardian, id) = Self::prepare_mode(runtime, String::new(), Mode::Extend(mode))?;
+        let display = find_display(&id)?;
+        mode.check_display(&display.info)?;
+        Ok((guardian, display))
     }
 
     fn prepare_mode(runtime: &Path, original: String, mode: Mode) -> Result<(Self, String)> {
@@ -118,6 +140,14 @@ impl GuardianProcess {
             command.arg("--screen-off-capture").stderr(Stdio::inherit());
         }
         #[cfg(windows)]
+        if let Mode::Extend(size) = mode {
+            command.arg("--extend").args([
+                size.width.to_string(),
+                size.height.to_string(),
+                size.fps.to_string(),
+            ]);
+        }
+        #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             // The guardian must outlive a service worker's kill-on-close job.
@@ -148,6 +178,15 @@ impl GuardianProcess {
             .map_err(|_| DesktopError::Privacy)?;
         if display.is_empty() || display.len() > 128 {
             return Err(DesktopError::Privacy);
+        }
+        #[cfg(windows)]
+        if matches!(mode, Mode::Extend(_)) {
+            match display.as_str() {
+                "!busy" => return Err(DesktopError::Busy),
+                "!mode" => return Err(DesktopError::Resolution),
+                value if value.starts_with(r"\\.\DISPLAY") => {}
+                _ => return Err(DesktopError::Privacy),
+            }
         }
         guardian.display = display;
         Ok(Arc::new(Mutex::new(guardian)))
@@ -232,11 +271,11 @@ fn prepare_mode(id: &str, runtime: &Path, mode: Mode) -> Result<()> {
 /// Apply host-owned privacy before any capture or automatic unlock, never after viewer connection.
 #[cfg(windows)]
 pub(super) fn prepare_saved(id: &str, runtime: &Path) -> Result<Option<Snapshot>> {
-    let enabled =
-        super::with_lease(id, |session| {
-            Ok(session.permissions.control
-                && session.security.snapshot()?.privacy_screen == Some(true))
-        })?;
+    let enabled = super::with_lease(id, |session| {
+        Ok(session.extension().is_none()
+            && session.permissions.control
+            && session.security.snapshot()?.privacy_screen == Some(true))
+    })?;
     if !enabled {
         return Ok(None);
     }
@@ -245,6 +284,38 @@ pub(super) fn prepare_saved(id: &str, runtime: &Path) -> Result<Option<Snapshot>
     let snapshot = commit(id)?;
     super::auto_unlock::connect_saved();
     Ok(Some(snapshot))
+}
+
+/// Clone the process handle to keep blocking display changes outside the global lease lock.
+#[cfg(windows)]
+pub(super) fn extension_command(id: &str, rotate: bool) -> Result<DisplayInfo> {
+    let (process, display_id, mut wanted) = super::with_lease(id, |session| {
+        let guard = session.privacy.as_ref().ok_or(DesktopError::Denied)?;
+        let mode = guard.extension().ok_or(DesktopError::Denied)?;
+        Ok((
+            Arc::clone(&guard.process),
+            session.display.info.id.clone(),
+            mode,
+        ))
+    })?;
+    process
+        .lock()
+        .map_err(|_| DesktopError::Privacy)?
+        .acknowledged(if rotate { "rotate" } else { "verify" })?;
+    if rotate {
+        std::mem::swap(&mut wanted.width, &mut wanted.height);
+    }
+    let display = find_display(&display_id)?;
+    wanted.check_display(&display.info)?;
+    super::with_session(id, |session| {
+        let guard = session.privacy.as_mut().ok_or(DesktopError::Denied)?;
+        if !Arc::ptr_eq(&process, &guard.process) {
+            return Err(DesktopError::Expired);
+        }
+        guard.mode = Mode::Extend(wanted);
+        session.display = display;
+        Ok(session.display.info.clone())
+    })
 }
 
 fn find_display(id: &str) -> Result<monitors::Monitor> {

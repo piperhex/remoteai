@@ -13,6 +13,19 @@ pub(super) fn new(executable: &Path) -> Command {
     command
 }
 
+/// Use the same shell discovery for the GUI app server and its loopback integration tests.
+pub(super) async fn app_server(executable: &Path) -> Command {
+    let mut command = new(executable);
+    command.arg("app-server");
+    #[cfg(windows)]
+    if let Ok(Some(shell)) =
+        tokio::task::spawn_blocking(super::platform::sandbox_shell_fallback).await
+    {
+        command.env("CODEX_POWERSHELL_PATH", shell);
+    }
+    command
+}
+
 fn merged_bypass(values: [Option<OsString>; 2]) -> OsString {
     let mut rules = Vec::new();
     for value in values.into_iter().flatten() {

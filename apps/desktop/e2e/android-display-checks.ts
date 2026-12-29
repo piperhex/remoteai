@@ -6,7 +6,7 @@ export const second = process.env.REMOTEAI_ANDROID_SECOND!;
 type Shot = (state: string) => Promise<void>;
 
 export function selectors(page: Page) {
-  const entry = page.getByRole('button', { name: 'Android 副屏', exact: true });
+  const entry = page.getByRole('button', { name: '连接手机', exact: true });
   const panel = page.getByRole('region', { name: 'Android 副屏', exact: true });
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const search = panel.getByRole('textbox', { name: '搜索应用' });
@@ -250,7 +250,7 @@ export async function checkInput(page: Page, bridge: Bridge, shot: Shot) {
   await page.waitForTimeout(460);
   await shot('portrait');
   expect(await panel.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThan(2);
-  const split = panel.getByRole('separator');
+  const split = panel.getByRole('separator', { name: '调整应用栏宽度' });
   const bounds = (await split.boundingBox())!;
   await page.mouse.move(bounds.x + 3, bounds.y + 55);
   await page.mouse.down();
@@ -407,8 +407,11 @@ async function checkInterruption(page: Page, bridge: Bridge, shot: Shot, id: str
   const count = panel.locator('footer');
   await expect(count).toHaveText('运行中 2');
   bridge.reportInterruption(id);
-  await button('刷新设备和应用').click();
+  // Let the host subscription see the interruption before a manual refresh. Otherwise it can
+  // miss the entire simulated outage and suppress the identical recovery snapshot.
   await expect(button('重启会话')).toBeVisible({ timeout: 10_000 });
+  await expect(panel.locator('[data-resize]')).toHaveCount(0);
+  await button('刷新设备和应用').click();
   await expect(tabs).toHaveCount(2);
   await expect(tabs.last()).toHaveAttribute('aria-selected', 'true');
   await expect(count).toHaveText('运行中 1');
@@ -421,6 +424,7 @@ async function checkInterruption(page: Page, bridge: Bridge, shot: Shot, id: str
   await shot('interrupted');
   await checkInterruptedInfo(page, bridge, shot);
   await expect(count).toHaveText('运行中 2');
+  await expect(panel.locator('[data-resize]')).toHaveCount(3);
   await expect(button('切换横屏')).toBeEnabled();
   await expect(row(second)).toHaveAttribute('data-active', 'true');
   expect((await bridge.state()).sessions[1].id).toBe(id);

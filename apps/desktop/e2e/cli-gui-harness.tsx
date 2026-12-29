@@ -16,7 +16,7 @@ import { ApplicationTypography } from '../../../shared/appearance/ApplicationTyp
 import { saveGlobalFontSize } from '../../../shared/appearance/fontSize';
 import { setInterfaceLanguage } from '../../../shared/localization/interfaceLanguage';
 import { translate, type Translate } from '../src/i18n';
-import { mainSideChatThread, sideChatFixture } from './workspace-side-chat-fixture';
+import { mainSideChatThread, sideChatFixture, sideChatModels } from './workspace-side-chat-fixture';
 import type { SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import { demoTaskReview } from './demo-task-review';
@@ -33,6 +33,7 @@ import { guiComposer } from '../src/pages/codexGui/composerBridge';
 import { guiToolRequest } from '../src/remoteChat/guiTools';
 import { isDesktopApp } from '../src/api/backend';
 import { readDroppedFiles, subscribeFileDrop } from '../src/pages/codexGui/fileDrop';
+import { readClipboardImages } from '../src/pages/codexGui/clipboardImages';
 import { runningFixtureMetrics, runningFixtureThreads, runningFixtureSidebar } from './running-conversations-fixture';
 import type { GuiEvent } from '../../../shared/conversation/types';
 import { SIDEBAR_EVENT } from '../../../shared/remote-chat/sidebar';
@@ -61,6 +62,12 @@ if (mode === 'web') await import('../../web/src/chat/desktopScrollbars.less');
 setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
+if (params.has('antigravitySlider')) {
+  const { sample, sampleProvider } = await import('../../../shared/accounts/testing/antigravityAccount');
+  const provider = sampleProvider(sample);
+  fixture.accounts.read = async () => ({ running: true, selection: { kind: 'provider', id: provider.id },
+    choices: [{ kind: 'provider', id: provider.id, name: provider.name, detail: provider.model, available: true }] });
+}
 const scopedComposer = mode !== 'local' && params.has('inheritedAccess');
 if (scopedComposer) {
   const release = retainGuiSession();
@@ -96,7 +103,9 @@ const controller = new ChatController(events => ({ start() {
 }, stop() {},
   request: async <T,>(method: string, value?: unknown): Promise<T> => {
     const body = value as (DemoHistoryRequest & { threadId?: string; archived?: boolean }) | undefined;
-    if (params.has('sideChat') && method === 'connect') return { ...basicChatHandshake, sideChatV1: true } as T;
+    if (params.has('sideChat') && method === 'connect') {
+      return { ...basicChatHandshake, sideChatV1: true, sideChatInputsV1: !params.has('legacySide') } as T;
+    }
     if (body?.operation === 'cliGui') return fixture.transport.request<T>((body as { request: CliRequest }).request);
     if (body?.operation === 'sideChat') return sideChatFixture.request<T>(body as SideChatRequest);
     if (body?.operation === 'guiProjects') return [{ cwd: 'F:/projects/remoteai', label: 'Remote AI' }] as T;
@@ -165,7 +174,8 @@ const controller = new ChatController(events => ({ start() {
         const composer = await guiComposer.read(body.threadId ?? null);
         return { data: composer.models, composer } as T;
       }
-      return { data: fixture.models() } as T;
+      const models = fixture.models();
+      return { data: params.has('sideChat') ? sideChatModels(models, params.has('sideCatalog')) : models } as T;
     }
     if (scopedComposer && body?.operation === 'composerSet') {
       return await guiComposer.update((body as { settings?: unknown }).settings, body.threadId ?? null) as T;
@@ -242,6 +252,7 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
           renderUserMessage={mode === 'remote' ? props => <RemoteUserMessage {...props}
             controller={controller} state={state} active={active} /> : undefined}
           nativeFileDrop={nativeFileDrop}
+          readClipboardImages={nativeFileDrop && params.has('sideChat') ? readClipboardImages : undefined}
           headerActions={mode === 'web' && !desktop
             ? <WebChatTools client={controller.guiTools} active connected={state.ready}
               cwd={state.selected?.cwd ?? state.draftProject?.cwd ?? ''} deviceName={device.name} />

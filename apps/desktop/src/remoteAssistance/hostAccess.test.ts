@@ -40,6 +40,11 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   expect(access.denied('helper', { ...base, method: 'respond' })?.error).toBeTruthy();
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'privacy' } })?.error)
     .toBeTruthy();
+  for (const action of ['tabletV1', 'extendV1']) {
+    const request = { ...base, body: { operation: 'remoteDesktop', action } };
+    expect(access.denied('helper', request)?.error).toBeTruthy();
+    expect(access.denied('owner', request)).toBeUndefined();
+  }
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'open' } })).toBeUndefined();
   expect(access.denied('owner', { ...base, body: { operation: 'send' } })).toBeUndefined();
 });

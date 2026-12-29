@@ -5,11 +5,14 @@ import { removeSavedProject } from "../../../../../shared/conversation/projectCa
 import type { GuiState, ListResponse, Thread } from "../../../../../shared/conversation/types";
 import { forgetGroupedProject, forgetGroupedThread } from './groupActions';
 import { distinctProjectPaths, projectDisplayPath, projectIdentity } from '../../../../../shared/chat/projectPaths';
+import { editGuiProject } from './editProject';
+import type { ProjectEdit } from '../../../../../shared/chat/projectEdit';
 
-interface ProjectHost {
+export interface ProjectHost {
   getSnapshot: () => GuiState;
   patch: (patch: Partial<GuiState>) => void;
   report: (error: unknown) => void;
+  setWorkspaceBusy: (busy: boolean) => void;
 }
 
 const RECENT_PROJECT_LIMIT = 20;
@@ -53,6 +56,8 @@ function removalPatch(state: GuiState, path: string, listed: Thread[]): Partial<
 export class GuiProjects {
   constructor(private host: ProjectHost) {}
 
+  edit = (path: string, edit: ProjectEdit) => editGuiProject(this.host, path, edit);
+
   /** Applies a validated remote folder without changing the desktop's selected conversation. */
   selectRemote = (cwd: string, threadId?: string, removeFromGroup = false) => {
     const state = this.host.getSnapshot();
@@ -84,7 +89,9 @@ export class GuiProjects {
 
   remove = async (path: string) => {
     const before = this.host.getSnapshot();
-    if (!path || before.removingProject || before.sending || before.connection !== "ready") return false;
+    if (!path || before.removingProject || before.workspaceBusy || before.sending || before.connection !== "ready") {
+      return false;
+    }
     this.host.patch({ removingProject: path });
     try {
       // Include older pages and archived chats, regardless of the sidebar's current search or tab.

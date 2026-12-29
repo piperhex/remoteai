@@ -118,9 +118,15 @@ it('coalesces simultaneous chat and mapping, retains the shared link until the l
   expect(Socket.all).toHaveLength(1);
   expect(wire.links).toHaveLength(1);
   expect(sent()).toHaveLength(1);
-  reply(sent()[0], { ...mappingHandshake, fileBulkV1: true });
+  reply(sent()[0], { ...mappingHandshake, fileBulkV1: true, guiToolWatchV1: true });
   await handshake; await tick();
   expect(mapping.snapshot().ready).toBe(true);
+  expect(chat.client.supportsGuiToolWatch).toBe(true);
+  const accounts = start().client;
+  expect(accounts.supportsGuiToolWatch).toBe(true);
+  expect(sent()).toHaveLength(1);
+  accounts.stop();
+  expect(accounts.supportsGuiToolWatch).toBe(false);
   link.mode('direct');
   expect(chat.handlers.mode).toHaveBeenLastCalledWith('direct');
   expect(chat.handlers.ready).toHaveBeenCalledOnce();

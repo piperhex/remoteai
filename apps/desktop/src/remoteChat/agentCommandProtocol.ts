@@ -8,7 +8,7 @@ const commands = new Set([
   'goalSet', 'goalClear', 'retryCapacity', 'retryStream', 'recoveryDecide', 'petReplySend',
   'queueEnqueue', 'queueSendNow', 'queueRemove', 'queueFlush', 'queueEdit', 'queueMoveUp', 'queueMoveDown',
   'editMessage', 'deleteMessage', 'rename', 'archive', 'unarchive', 'delete', 'threadPin',
-  'guiProjectSelect', 'guiProjectPin', 'guiProjectRemove', 'guiAccountSelect', 'composerSet',
+  'guiProjectSelect', 'guiProjectPin', 'guiProjectEdit', 'guiProjectRemove', 'guiAccountSelect', 'composerSet',
   'guiTerminalOpen', 'guiTerminalWrite', 'guiTerminalWriteBinary', 'guiTerminalClose', 'guiTerminalSshOpen',
   'guiTerminalSshProfileSave', 'guiTerminalSshProfileRemove', 'guiTerminalSshEnsureX11',
   'guiGitAction', 'guiGitRevision', 'guiGitCommit', 'guiGitFileAction', 'guiGitResolveConflict',

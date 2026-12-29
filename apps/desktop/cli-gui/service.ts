@@ -10,7 +10,7 @@ import { permission, session } from './mapping';
 import { CliWorkspaces } from './workspaces';
 import { agentDirectory, projectConfiguration } from './project';
 import { claudeAccountEnvironment, selectedClaudeAccount } from './claudeAccounts';
-import { cliRequestEffort } from '../../../shared/cli-gui/modelSelection';
+import { cliRequestEffort, cliRouteSelection } from '../../../shared/cli-gui/modelSelection';
 import { CliImages } from './images';
 import { CliImageHistory, HISTORY_PAGE_SIZE } from './imageHistory';
 import { boundedCliHistory } from '../../../shared/cli-gui/historyWindow';
@@ -269,11 +269,10 @@ export class CliService {
     const previous = bridge.selection(routeId);
     const model = request.model ?? previous?.model;
     const models = await bridge.models();
-    const chosen = models.find(entry => entry.id === model);
+    const chosen = cliRouteSelection(models, model,
+      request.effort ?? (previous && previous.model === model ? previous.effort : undefined));
     if (!chosen) throw new Error('client.cliGui.accountUnavailable');
-    const effort = cliRequestEffort(chosen,
-      request.effort ?? (previous?.model === chosen.id ? previous.effort : undefined));
-    await bridge.update(routeId, chosen.id, effort);
+    await bridge.update(routeId, chosen.model.id, cliRequestEffort(chosen.model, chosen.effort));
   }
 
   private async geminiProject(agent?: PaseoAgent | null) {
@@ -347,12 +346,12 @@ export class CliService {
     const local = agentDirectory(request.cwd);
     const discoveryCwd = await this.workspaces.directory(local);
     const catalog = await this.catalog(client, request.engine, discoveryCwd);
-    const chosen = catalog.models.find(model => model.id === request.model);
+    const chosen = cliRouteSelection(catalog.models, request.model, request.effort);
     if (!chosen
       || request.mode && !catalog.modes.some(mode => mode.id === request.mode)) {
       throw new Error('client.cliGui.unavailable');
     }
-    const effort = cliRequestEffort(chosen, request.effort);
+    const effort = cliRequestEffort(chosen.model, chosen.effort);
     const labels = { ...OWNERSHIP, ...(request.backing && { remoteaiBacking: '1' }),
       ...(project.mcpServers && { remoteaiProject: request.cwd }),
       ...(request.phone && { remoteaiPhoneId: request.phone.deviceId }) };
@@ -374,8 +373,8 @@ export class CliService {
     // CLI model aliases stay native; the private bridge selects the actual account model.
     const cwd = await this.workspaces.directory(local, true);
     const routeId = project.mcpServers && request.engine === 'gemini'
-      ? await bridge.route(request.model, effort, { cwd, readOnly: request.mode === 'plan' })
-      : await bridge.route(request.model, effort);
+      ? await bridge.route(chosen.model.id, effort, { cwd, readOnly: request.mode === 'plan' })
+      : await bridge.route(chosen.model.id, effort);
     const agent = await client.agents.create({ cwd,
       labels: { ...labels, remoteaiRoute: routeId }, env: bridge.environment(request.engine, routeId),
       config: { provider: `${request.engine}/${nativeModel}`, modeId: request.mode, ...project } });

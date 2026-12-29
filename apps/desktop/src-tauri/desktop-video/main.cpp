@@ -26,7 +26,7 @@ Config parse(int argc, char** argv) {
     const std::string_view codec = argc == 8 ? argv[7] : "h264";
     if (width < 2 || height < 2 || width > 16384 || height > 16384
         || width * height > 16'777'216 || width % 2 || height % 2
-        || fps < 1 || fps > 144 || bitrate < 200'000 || bitrate > 32'000'000 || monitor == 0
+        || fps < 1 || fps > 144 || bitrate < 200'000 || bitrate > 64'000'000 || monitor == 0
         || (backend != "gpu" && backend != "gdi" && backend != "dxgi" && backend != "gdi-gpu")
         || (codec != "h264" && codec != "h265")) throw std::runtime_error("invalid settings");
     const auto capture = backend == "dxgi" ? CaptureBackend::Dxgi

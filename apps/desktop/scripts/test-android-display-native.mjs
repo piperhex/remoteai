@@ -167,13 +167,17 @@ async function verify(page, measurements) {
     const { verifyPackages } = await import('./android-package-checks.mjs');
     return verifyPackages(page, { serial, apk, output, state });
   }
-  const entry = button('Android 副屏');
+  const entry = button('连接手机');
   await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
   await entry.click();
   const panel = page.getByRole('region', { name: 'Android 副屏', exact: true });
   const tabs = panel.getByRole('tab');
   const canvas = panel.locator('canvas[data-ready=true]');
   await expect(button('选择 Android 设备')).toHaveAttribute('title', serial);
+  if (process.argv[3] === '--resize') {
+    const { verifyResolution } = await import('./android-resize-checks.mjs');
+    return verifyResolution(page, { serial, app: apps[0], state, output });
+  }
   if (checkIme) {
     const { testPinyin } = await import('./android-pinyin-checks.mjs');
     return testPinyin(page, { state, pid: child.pid, output, app: apps[0] });

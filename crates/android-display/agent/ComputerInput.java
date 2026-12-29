@@ -3,6 +3,7 @@ package ai.remote.display;
 import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.hardware.display.DisplayManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -24,18 +25,20 @@ final class ComputerInput {
     private static final String CONTINUATION = ":";
     private final Display display;
     private final String packageName;
+    private final PackageManager packages;
     private EditorCaret previousCaret;
 
-    private ComputerInput(Display display, String packageName) {
+    private ComputerInput(Display display, String packageName, PackageManager packages) {
         this.display = display;
         this.packageName = packageName;
+        this.packages = packages;
     }
 
     static void serve(Context context, int displayId, String name, String packageName) throws Exception {
         if (displayId <= 0 || Build.VERSION.SDK_INT < 31) return;
         Display display = context.getSystemService(DisplayManager.class).getDisplay(displayId);
         if (display == null || !name.equals(display.getName())) return;
-        ComputerInput editor = new ComputerInput(display, packageName);
+        ComputerInput editor = new ComputerInput(display, packageName, context.getPackageManager());
         HandlerThread callbacks = new HandlerThread("DisplayInput");
         callbacks.start();
         try (BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII))) {
@@ -69,15 +72,16 @@ final class ComputerInput {
             info.eventTypes = 0;
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
-            AccessibilityNodeInfo field = new EditorFocus(ui, display.getDisplayId(), packageName).find();
-            return field != null && insert(field, text);
+            EditorFocus focus = new EditorFocus(ui, display.getDisplayId(), packageName, packages);
+            AccessibilityNodeInfo field = focus.find();
+            return field != null && insert(focus, field, text);
         } finally {
             UiAutomation.class.getMethod("disconnect").invoke(ui);
         }
     }
 
-    private boolean acceptsInput(AccessibilityNodeInfo field) {
-        if (!display.isValid() || !field.refresh() || !packageName.equals(field.getPackageName())) return false;
+    private boolean acceptsInput(EditorFocus focus, AccessibilityNodeInfo field) {
+        if (!display.isValid() || !field.refresh() || !focus.belongsToWindow(field)) return false;
         if (!field.isVisibleToUser() || !field.isEnabled() || !field.isEditable() || !field.isFocused()) return false;
         if (EditorFocus.sensitive(field)) return false;
         return field.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT);
@@ -88,8 +92,8 @@ final class ComputerInput {
         return field.isShowingHintText() || value == null ? "" : value.toString();
     }
 
-    private boolean insert(AccessibilityNodeInfo field, String text) {
-        if (!acceptsInput(field)) return false;
+    private boolean insert(EditorFocus focus, AccessibilityNodeInfo field, String text) {
+        if (!acceptsInput(focus, field)) return false;
         String before = contents(field);
         int offset = previousCaret == null ? -1 : previousCaret.continuingOffset(field, before);
         previousCaret = null;
@@ -101,7 +105,7 @@ final class ComputerInput {
         Bundle change = new Bundle();
         change.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, edit.value);
         if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, change)) return false;
-        return restoreCaret(field, before, edit);
+        return restoreCaret(focus, field, before, edit);
     }
 
     private static boolean canSelect(AccessibilityNodeInfo field) {
@@ -110,10 +114,10 @@ final class ComputerInput {
 
     // Web editors can apply SET_TEXT asynchronously and reset the caret to the beginning.
     // Only poll the same field, never resend the text or move the caret in a different value.
-    private boolean restoreCaret(AccessibilityNodeInfo field, String before, FieldEdit edit) {
+    private boolean restoreCaret(EditorFocus focus, AccessibilityNodeInfo field, String before, FieldEdit edit) {
         boolean appended = edit.caret == edit.value.length();
         long deadline = SystemClock.uptimeMillis() + EDIT_WAIT_MS;
-        while (acceptsInput(field)) {
+        while (acceptsInput(focus, field)) {
             String current = contents(field);
             if (edit.value.equals(current)) {
                 if (field.getTextSelectionStart() == edit.caret && field.getTextSelectionEnd() == edit.caret) {
@@ -121,7 +125,7 @@ final class ComputerInput {
                 }
                 // Some providers only expose SET_SELECTION once the field contains text.
                 if (!canSelect(field) || !setCaret(field, edit.caret)) return appended;
-                if (acceptsInput(field) && edit.value.equals(contents(field))) {
+                if (acceptsInput(focus, field) && edit.value.equals(contents(field))) {
                     previousCaret = EditorCaret.remember(field, edit);
                 }
                 return true;

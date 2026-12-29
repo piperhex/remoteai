@@ -24,7 +24,8 @@ export class AssistanceHostAccess {
     if (!invitation) return undefined;
     const body = request.body as Record<string, unknown> | undefined;
     if (assistanceStore.allows(invitation) && request.method === 'request'
-      && ((body?.operation === DESKTOP_OPERATION && body.action !== 'privacy')
+      && ((body?.operation === DESKTOP_OPERATION && body.action !== 'privacy'
+        && body.action !== 'tabletV1' && body.action !== 'extendV1')
         || desktopControl(request, owns))) return undefined;
     return { kind: 'response', id: request.id, error: '本次协助仅允许远程桌面操作。' };
   }

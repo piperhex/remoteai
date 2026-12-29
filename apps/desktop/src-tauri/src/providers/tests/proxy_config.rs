@@ -10,6 +10,37 @@
     }
 
     #[test]
+    fn provider_disable_rollback_preserves_a_newer_route_and_unrelated_settings() {
+        let paths = test_paths();
+        let original = ManagerStateFile {
+            active_provider_id: Some("previous".into()),
+            ..Default::default()
+        };
+        let mut current = ManagerStateFile {
+            local_proxy_listen_on_all_interfaces: true,
+            ..Default::default()
+        };
+        write_state(&paths, &current).unwrap();
+        restore_disabled_provider(&paths, &original).unwrap();
+        let restored = read_state(&paths);
+        assert_eq!(restored.active_provider_id.as_deref(), Some("previous"));
+        assert!(restored.local_proxy_listen_on_all_interfaces);
+
+        current.active_provider_id = Some("new".into());
+        write_state(&paths, &current).unwrap();
+        assert!(clear_selected_provider(&paths, Some("previous")).is_err());
+        assert_eq!(read_state(&paths).active_provider_id.as_deref(), Some("new"));
+        restore_disabled_provider(&paths, &original).unwrap();
+        assert_eq!(read_state(&paths).active_provider_id.as_deref(), Some("new"));
+        current.active_provider_id = None;
+        current.active_account_id = Some("codex".into());
+        write_state(&paths, &current).unwrap();
+        restore_disabled_provider(&paths, &original).unwrap();
+        assert!(read_state(&paths).active_provider_id.is_none());
+        fs::remove_dir_all(paths.codex_home.parent().unwrap()).unwrap();
+    }
+
+    #[test]
     fn startup_restores_the_official_config_when_the_proxy_is_off() {
         let paths = test_paths();
         let official_config = "model = \"gpt-5.5\"\n";

@@ -19,7 +19,7 @@ export function GuiThemeSettings() {
   return <section className={styles.panel} aria-label={uiText("client.workspaceSettings.themeSettings")}>
     <div className={styles.card}>
     <h3>{uiText("client.workspaceSettings.appearance")}</h3>
-    <p className={styles.hint}>{uiText("client.workspaceSettings.chooseAnAppearanceForCodexGuiChangesAreSavedAutomatically")}</p>
+    <p className={styles.hint}>{uiText("client.workspaceSettings.themeScope")}</p>
     <Segmented<GuiTheme["mode"]> className={styles.modes} block
       aria-label={uiText("client.workspaceSettings.codexGuiAppearance")} value={settings.mode}
       options={THEME_MODES.map(({ value, label, icon: Icon }) => ({ value,

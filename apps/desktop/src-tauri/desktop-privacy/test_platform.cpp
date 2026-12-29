@@ -37,6 +37,7 @@ public:
     std::string prepare() override { created = true; std::cerr << "prepare\n"; return "test-display"; }
     void commit() override { active = true; std::cerr << "disconnect\n"; }
     void verify() override {}
+    bool rotate() override { return true; }
     void restore(bool lock) override {
         if (!created) return;
         recovery.run(active && lock, [&] { lock_session(); },
@@ -45,6 +46,13 @@ public:
 };
 std::unique_ptr<PrivacyPlatform> privacy_platform() { return std::make_unique<FakePlatform>(); }
 #ifdef _WIN32
+std::unique_ptr<PrivacyPlatform> extension_platform(ExtensionMode mode) {
+    const auto settings = mode.settings();
+    if (settings.find("<width>3200</width><height>2136</height><refresh_rate>144</refresh_rate>") == std::string::npos
+        || settings.find("<width>2136</width><height>3200</height>") == std::string::npos)
+        throw std::invalid_argument("invalid tablet settings");
+    return std::make_unique<FakePlatform>();
+}
 std::unique_ptr<PrivacyPlatform> screen_off_platform() { return std::make_unique<FakePlatform>(); }
 #endif
 bool platform_command(int, char**) { return false; }

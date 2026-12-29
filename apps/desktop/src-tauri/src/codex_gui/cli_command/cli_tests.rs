@@ -177,9 +177,8 @@ struct Client {
 
 impl Client {
     async fn start(executable: &Path, home: &Path) -> Self {
-        let mut command = super::new(executable);
+        let mut command = super::app_server(executable).await;
         command
-            .arg("app-server")
             .env("CODEX_HOME", home)
             .current_dir(home)
             .stdin(Stdio::piped())

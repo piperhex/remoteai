@@ -1,16 +1,16 @@
 import { expect, type Page, type TestInfo } from '@playwright/test';
 
-async function openDashboard(page: Page, endpoint: string, remote: boolean) {
+export async function openDashboard(page: Page, endpoint: string, host?: Page, blocked = true) {
   await page.route('**/src/remoteChat/sessionCipher.ts*', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace(/import \{ isDesktopApp \} from [^;]+;/, 'const isDesktopApp = false;');
     return route.fulfill({ response, body });
   });
   await page.routeWebSocket('wss://fixture.test/**', () => {});
-  const query = '&socket=' + encodeURIComponent(endpoint);
-  if (remote) {
-    const host = await page.context().newPage();
-    await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one&blocked=true' + query);
+  const query = '&transportVersion=2&socket=' + encodeURIComponent(endpoint);
+  if (host) {
+    await host.goto('/e2e/chat-harness.html?role=desktop&demo&device=computer-one'
+      + '&blocked=' + blocked + query);
     await expect(host.locator('#status')).toHaveText('registered');
     await page.bringToFront();
   }
@@ -19,6 +19,11 @@ async function openDashboard(page: Page, endpoint: string, remote: boolean) {
     localStorage.setItem('codex-switch:theme-mode', 'light');
   });
   await page.goto('/e2e/remote-gui-harness.html?ports' + query);
+}
+
+export async function checkSettingsSearch(page: Page, info: TestInfo, endpoint: string, remote: boolean) {
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await openDashboard(page, endpoint, remote ? await page.context().newPage() : undefined);
   if (remote) {
     await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
     await page.getByRole('group', { name: '端口管理' }).getByRole('button', { name: '端口管理', exact: true }).click();
@@ -29,11 +34,6 @@ async function openDashboard(page: Page, endpoint: string, remote: boolean) {
     await expect(panel.getByRole('table')).toBeVisible({ timeout: 25_000 });
   }
   await page.locator('.app-sidebar').getByRole('button', { name: '设置', exact: true }).click();
-}
-
-export async function checkSettingsSearch(page: Page, info: TestInfo, endpoint: string, remote: boolean) {
-  await page.setViewportSize({ width: 1360, height: 860 });
-  await openDashboard(page, endpoint, remote);
   const header = page.locator('.settings-topbar');
   const search = header.getByRole('searchbox');
   const links = header.getByRole('link');

@@ -216,6 +216,7 @@ mod tests {
     include!("tests/gui_aggregate.rs");
     include!("tests/gui_runtime_isolation.rs");
     include!("tests/gui_runtime.rs");
+    mod antigravity_routing;
     mod responses_ws;
     include!("tests/git_message.rs");
     include!("tests/gui_system_prompts.rs");

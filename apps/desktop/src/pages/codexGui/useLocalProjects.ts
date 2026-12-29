@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GuiState } from '../../../../../shared/conversation/types';
 import { PROJECT_DESKTOP, type ProjectPage, type ProjectRow } from '../../../../../shared/chat/directory/projects';
 import { useProjectPages } from '../../../../../shared/chat/directory/useProjectPages';
-import { codexIndex, readProjectIndex, readSummaries } from './projectIndex';
+import { codexIndex, pinnedChatCounts, readProjectIndex, readSummaries } from './projectIndex';
 import type { GuiController } from './controller';
 import { phoneThreads } from '../../../../../shared/conversation/phoneThreads';
 
@@ -48,5 +48,7 @@ export function useLocalProjects(state: GuiState, controller: GuiController) {
   }, [controller, archived]);
   const pages = useProjectPages({ ready: ready && !state.loading, archived, projects: index?.headings(),
     load, sending: state.sending });
-  return { pages, indexed: !!index };
+  const pinnedCounts = useMemo(() => pinnedChatCounts(state, index),
+    [index, state.pins, state.threads, state.grouping, state.projectOverrides]);
+  return { pages, indexed: !!index, pinnedCounts };
 }
