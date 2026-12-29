@@ -2,6 +2,17 @@
 
 Keep all instructions in this `AGENTS.md` file in English.
 
+## Project Documentation
+
+- Write and commit only essential technical documentation and publication-ready promotional material,
+  including project introductions. This applies to READMEs, `docs/` and guides elsewhere in the repository.
+  Keep content concise and update an existing guide when it covers the topic.
+- Keep work plans, session notes, investigation logs, test and benchmark reports, review screenshots,
+  video generation scripts, storyboards and narration drafts out of commits. Store temporary work in an
+  ignored directory such as `.artifacts/`.
+- Review each document and attachment before staging. Preserve assets used by the main README or official
+  website. Include other documentation assets only when a retained guide requires them.
+
 ## Script Organization
 
 - Keep maintenance, build and test scripts and executable tool configurations in the owning repository
