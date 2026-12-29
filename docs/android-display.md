@@ -132,10 +132,17 @@ computer. The composition and candidate keys stay local. The app receives the se
 and its on-screen keyboard stays hidden. Backspace, arrows and selection shortcuts still operate in
 Android. Explicit paste sends plain text. The phone's keyboard settings and clipboard are unchanged.
 
-The device helper checks the target display, window, app and focused field for every edit. If Android
-reports a container as focused, the helper looks inside it for a single focused editor. It leaves the
-text untouched if the target is ambiguous. Android's accessibility editing actions replace the current
-selection. If an editor resets the cursor to the beginning, the helper restores the insertion point.
+The device helper checks the target display, window, app and focused field for every edit. When Android
+reports a container as focused, only one editor in that view may receive the text. A web page can still
+report its own focus after you return to a native reply box. The helper checks which view has keyboard
+focus and leaves the text untouched if the field is ambiguous.
+
+On some phones, Settings opens its search box in a separate system app. Computer input works there
+when Android identifies the system search activity in the same Settings task on the secondary display.
+Switch back to the phone keyboard if the device cannot confirm this.
+
+Android's accessibility editing actions replace the current selection. If an editor resets the cursor
+to the beginning, the helper restores the insertion point.
 It can carry that correction over to the next edit for up to five seconds in the same unchanged field.
 A tap or navigation key cancels the correction. The helper never retries a text replacement.
 
@@ -441,9 +448,11 @@ video. The suite opens Android Settings as a second app to check isolation and r
 check persistence. It covers all three clients with light and dark themes at both font sizes.
 
 On an isolated Android 12+ emulator, run `node crates/android-display/scripts/test-gestures.mjs --ime`.
-The local, remote and desktop Web tests type into a standard field and a virtual reply editor. They
-verify a Chinese word and a separate punctuation mark in the decoded video, move the cursor with Home
-and insert text at the beginning. They also check that ambiguous focus and password fields reject edits.
+The local, remote and desktop Web tests switch from a standard field to a virtual reply editor while
+another view still reports focus. They verify the original field stays unchanged, a Chinese word and
+separate punctuation appear once even with a delayed acknowledgement, and Home moves the next
+insertion to the beginning.
+Two focused editors in the same view and password fields must still reject edits.
 
 For the screen-off regression, use an isolated Android 13+ emulator with **Stay awake** off, a
 15-second screen timeout and the main screen already off. Run

@@ -3,6 +3,7 @@ package ai.remote.display.test;
 import android.app.Activity;
 import android.content.Context;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
@@ -18,9 +19,16 @@ public final class Editors extends Activity {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setFocusableInTouchMode(true);
         // Distinct backgrounds make the first decoded frame identifiable before any text arrives.
-        panel.addView(new Field(this, "Search", "ABC", 0xffedf2fa), row());
-        panel.addView(new Reply(this, "Reply", false), row());
-        panel.addView(new Reply(this, "Ambiguous focus", true), row());
+        Field search = new Field(this, "Search", "ABC", 0xffedf2fa) {
+            @Override public void onInitializeAccessibilityNodeInfo(AccessibilityNodeInfo node) {
+                super.onInitializeAccessibilityNodeInfo(node);
+                // Model a WebView retaining its DOM focus when the containing view regains input.
+                if (getRootView().findFocus() instanceof Reply) node.setFocused(true);
+            }
+        };
+        panel.addView(search, row());
+        panel.addView(new Reply(this, "Reply", false, search), row());
+        panel.addView(new Reply(this, "Ambiguous focus", true, null), row());
         Field password = new Field(this, "Password", null, 0xffd4dce8);
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         panel.addView(password, row());
@@ -62,11 +70,14 @@ public final class Editors extends Activity {
     private static final class Reply extends Field {
         private static final int EDITOR = 1;
         private static final int SECOND = 2;
+        private static final int SLOW_REPLY_MS = 2200;
         private final boolean ambiguous;
+        private final View retained;
 
-        Reply(Context context, String hint, boolean ambiguous) {
+        Reply(Context context, String hint, boolean ambiguous, View retained) {
             super(context, hint, "北京!", ambiguous ? 0xfffff1ed : 0xffbfd8f8);
             this.ambiguous = ambiguous;
+            this.retained = retained;
         }
 
         private final AccessibilityNodeProvider provider = new AccessibilityNodeProvider() {
@@ -77,6 +88,7 @@ public final class Editors extends Activity {
                     node.setClassName(View.class.getName());
                     node.setEditable(false);
                     node.removeAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT);
+                    if (retained != null) node.addChild(retained);
                     node.addChild(Reply.this, EDITOR);
                     if (ambiguous) node.addChild(Reply.this, SECOND);
                 } else {
@@ -89,8 +101,12 @@ public final class Editors extends Activity {
 
             @Override public boolean performAction(int id, int action, Bundle arguments) {
                 if (id != EDITOR || !Reply.this.performAccessibilityAction(action, arguments)) return false;
-                // WebView contenteditable can put the caret at the start even for an append.
-                if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) setSelection(0);
+                if (action == AccessibilityNodeInfo.ACTION_SET_TEXT) {
+                    // A busy Android service can acknowledge a successful follow-up edit late.
+                    if ("北京!".contentEquals(getText())) SystemClock.sleep(SLOW_REPLY_MS);
+                    // WebView contenteditable can put the caret at the start even for an append.
+                    setSelection(0);
+                }
                 return true;
             }
         };

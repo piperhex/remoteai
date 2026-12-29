@@ -10,16 +10,14 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread;
 use std::time::Duration;
 
-// The first reply also includes starting app_process and loading the Android framework.
-// Keep this below the viewer lease without extending waits during normal typing.
-const FIRST_EDIT_TIMEOUT: Duration = Duration::from_secs(5);
-const EDIT_TIMEOUT: Duration = Duration::from_secs(2);
+// Every edit reconnects to Android's automation service, even in an existing app_process.
+// Allow a delayed acknowledgement without resending text. Stay below the eight-second viewer lease.
+const EDIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One worker per active viewer. Dropping it closes the ADB transport even if its pipe is stuck.
 pub(crate) struct Editor {
     edits: SyncSender<Vec<u8>>,
     replies: Receiver<bool>,
-    reply_timeout: Duration,
     last_accepted: Option<u64>,
     _process: Process,
 }
@@ -56,7 +54,6 @@ impl Editor {
         Ok(Self {
             edits,
             replies,
-            reply_timeout: FIRST_EDIT_TIMEOUT,
             last_accepted: None,
             _process: process,
         })
@@ -69,9 +66,8 @@ impl Editor {
             .map_err(|_| Error::InputUnavailable)?;
         let accepted = self
             .replies
-            .recv_timeout(self.reply_timeout)
+            .recv_timeout(EDIT_TIMEOUT)
             .map_err(|_| Error::InputUnavailable)?;
-        self.reply_timeout = EDIT_TIMEOUT;
         self.last_accepted = accepted.then_some(sequence);
         Ok(accepted)
     }

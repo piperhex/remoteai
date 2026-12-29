@@ -10,11 +10,13 @@ import java.security.NoSuchAlgorithmException;
 final class EditorCaret {
     private static final int MAX_AGE_MS = 5000;
     private final long created = SystemClock.elapsedRealtime();
+    private final String packageName;
     private final long source;
     private final byte[] digest;
     private final int offset;
 
-    private EditorCaret(long source, byte[] digest, int offset) {
+    private EditorCaret(String packageName, long source, byte[] digest, int offset) {
+        this.packageName = packageName;
         this.source = source;
         this.digest = digest;
         this.offset = offset;
@@ -23,7 +25,8 @@ final class EditorCaret {
     static EditorCaret remember(AccessibilityNodeInfo field, FieldEdit edit) {
         if (!atStart(field)) return null;
         try {
-            return new EditorCaret(sourceOf(field), fingerprint(edit.value), edit.caret);
+            return new EditorCaret(field.getPackageName().toString(), EditorFocus.sourceOf(field),
+                    fingerprint(edit.value), edit.caret);
         } catch (ReflectiveOperationException | SecurityException | NoSuchAlgorithmException unavailable) {
             // Without a stable source identity we must rely on Android's live selection.
             return null;
@@ -31,9 +34,11 @@ final class EditorCaret {
     }
 
     int continuingOffset(AccessibilityNodeInfo field, String value) {
-        if (!atStart(field) || SystemClock.elapsedRealtime() - created > MAX_AGE_MS) return -1;
+        if (!packageName.equals(field.getPackageName()) || !atStart(field)) return -1;
+        if (SystemClock.elapsedRealtime() - created > MAX_AGE_MS) return -1;
         try {
-            if (source == sourceOf(field) && MessageDigest.isEqual(digest, fingerprint(value))) return offset;
+            if (source != EditorFocus.sourceOf(field)) return -1;
+            if (MessageDigest.isEqual(digest, fingerprint(value))) return offset;
         } catch (ReflectiveOperationException | SecurityException | NoSuchAlgorithmException unavailable) {
             // A platform that restricts node identity cannot safely restore an offset.
         }
@@ -42,12 +47,6 @@ final class EditorCaret {
 
     private static boolean atStart(AccessibilityNodeInfo field) {
         return field.getTextSelectionStart() == 0 && field.getTextSelectionEnd() == 0;
-    }
-
-    // Accessibility window IDs can change on reconnect. The source ID includes both the host
-    // view and its virtual descendant. Bounds or a widget class alone cannot identify a field.
-    private static long sourceOf(AccessibilityNodeInfo field) throws ReflectiveOperationException {
-        return (long) AccessibilityNodeInfo.class.getMethod("getSourceNodeId").invoke(field);
     }
 
     private static byte[] fingerprint(String value) throws NoSuchAlgorithmException {
