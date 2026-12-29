@@ -151,7 +151,8 @@ export class ThreadModelSettings {
     if (snapshot.revision < (this.entries.get(threadId)?.revision ?? -1)) return;
     this.entries.set(threadId, snapshot);
     this.failed.delete(threadId);
-    this.show(threadId, true);
+    // Composer defaults can still be loading. Only saved settings should change a restored queue.
+    this.show(threadId, snapshot.selection !== null || snapshot.access !== undefined);
   };
 
   private load(threadId: string | null): Promise<void> {

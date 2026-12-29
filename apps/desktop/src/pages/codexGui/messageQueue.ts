@@ -74,9 +74,14 @@ export class MessageQueue {
   };
   updateSettings = (threadId: string, settings: Partial<Pick<Settings, "model" | "effort" | "access">>) => {
     const messages = this.list(threadId);
-    if (!messages.some((item) => !item.busy)) return;
-    // Keep dispatched batches stable and apply changes only to this conversation's waiting messages.
-    this.update(threadId, messages.map((item) => item.busy ? item : { ...item, ...settings }));
+    // Refreshing unchanged settings must not turn a queue read into a durable write.
+    const updated = messages.map(item => {
+      if (item.busy) return item;
+      const { model = item.model, effort = item.effort, access = item.access } = settings;
+      if (model === item.model && effort === item.effort && access === item.access) return item;
+      return { ...item, model, effort, access };
+    });
+    if (updated.some((item, index) => item !== messages[index])) this.update(threadId, updated);
   };
   take = (threadId: string, id: string): MessageInput | undefined => {
     const item = this.list(threadId).find((message) => message.id === id);

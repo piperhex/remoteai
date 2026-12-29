@@ -2,12 +2,13 @@
 use super::prompt::AttachmentKind;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, path::Path, time::Duration};
 use tauri::{AppHandle, Manager};
 
 const MAX_SNAPSHOT_BYTES: usize = 256 * 1024 * 1024;
 const MAX_THREADS: usize = 1000;
 const MAX_MESSAGES: usize = 100;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[derive(Debug, thiserror::Error)]
 pub(super) enum QueueError {
@@ -141,7 +142,7 @@ fn connect(root: &Path) -> Result<Connection> {
     let connection =
         Connection::open(root.join("codex-gui-outbox.db")).map_err(|_| QueueError::Storage)?;
     connection
-        .busy_timeout(std::time::Duration::from_secs(5))
+        .busy_timeout(BUSY_TIMEOUT)
         .map_err(|_| QueueError::Storage)?;
     connection.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;
         CREATE TABLE IF NOT EXISTS outbox (id INTEGER PRIMARY KEY CHECK(id=1), payload TEXT NOT NULL);")
@@ -190,31 +191,44 @@ fn save(connection: &mut Connection, mut snapshot: QueueSnapshot) -> Result<Queu
     Ok(snapshot)
 }
 
-/// Compact legacy snapshots once, using the same revision guard as a normal write.
-fn restore(connection: &mut Connection) -> Result<(QueueSnapshot, bool)> {
-    let snapshot = read(connection)?;
+/// A readable outbox must stay available even when legacy cleanup cannot write.
+fn restore(mut connection: Connection) -> Result<(QueueSnapshot, bool)> {
+    let snapshot = read(&connection)?;
     if !snapshot.threads.values().any(Vec::is_empty) {
         return Ok((snapshot, false));
     }
-    match save(connection, snapshot) {
-        // A concurrent writer has already compacted the newer snapshot.
-        Err(QueueError::Conflict) => Ok((read(connection)?, false)),
-        result => result.map(|saved| (saved, true)),
+    // Each operation owns its connection. Never wait behind a writer for optional cleanup.
+    if connection.busy_timeout(Duration::ZERO).is_err() {
+        return Ok((snapshot, false));
     }
+    match save(&mut connection, snapshot) {
+        Ok(saved) => Ok((saved, true)),
+        // Another writer may have advanced the revision. Propagate genuine read failures.
+        Err(_) => Ok((read(&connection)?, false)),
+    }
+}
+
+fn access_store(
+    mut connection: Connection,
+    snapshot: Option<QueueSnapshot>,
+    publish: impl FnOnce(u64),
+) -> Result<QueueSnapshot> {
+    let (current, changed) = match snapshot {
+        Some(snapshot) => (save(&mut connection, snapshot)?, true),
+        None => restore(connection)?,
+    };
+    if changed {
+        publish(current.revision);
+    }
+    Ok(current)
 }
 
 async fn access(app: AppHandle, snapshot: Option<QueueSnapshot>) -> Result<QueueSnapshot> {
     tauri::async_runtime::spawn_blocking(move || {
         let root = app.path().app_data_dir().map_err(|_| QueueError::Storage)?;
-        let mut connection = connect(&root)?;
-        let (current, changed) = match snapshot {
-            Some(snapshot) => (save(&mut connection, snapshot)?, true),
-            None => restore(&mut connection)?,
-        };
-        if changed {
-            super::web::publish(&app, "codex-gui-queue-changed", current.revision);
-        }
-        Ok(current)
+        access_store(connect(&root)?, snapshot, |revision| {
+            super::web::publish(&app, "codex-gui-queue-changed", revision);
+        })
     })
     .await
     .map_err(|_| QueueError::Storage)?
@@ -242,6 +256,8 @@ mod tests {
     use super::*;
     use serde_json::json;
 
+    mod recovery;
+
     fn draft() -> serde_json::Value {
         json!({
             "id":"message","clientId":"phone-receipt","text":"follow up","images":[],"skills":[],
@@ -262,7 +278,7 @@ mod tests {
             .execute("INSERT INTO outbox VALUES (1, ?1)", [legacy.to_string()])
             .unwrap();
 
-        let (restored, changed) = restore(&mut connection).unwrap();
+        let (restored, changed) = restore(connect(root.path()).unwrap()).unwrap();
         assert!(changed);
         let expected = json!({"revision":43,"threads":{"pending":[draft()]}});
         assert_eq!(serde_json::to_value(restored).unwrap(), expected);
@@ -273,8 +289,7 @@ mod tests {
         ));
         drop(connection);
 
-        let mut reopened = connect(root.path()).unwrap();
-        let (restored, changed) = restore(&mut reopened).unwrap();
+        let (restored, changed) = restore(connect(root.path()).unwrap()).unwrap();
         assert!(!changed);
         assert_eq!(serde_json::to_value(restored).unwrap(), expected);
     }
