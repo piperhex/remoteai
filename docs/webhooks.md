@@ -27,9 +27,11 @@ Dot 在外部服务器或其他设备上运行时，使用创建页复制的公�
 默认服务的地址格式为 `https://codex.onepiper.cloud/api/v1/webhooks/{hookId}`。
 请求由云端转发，无需在电脑上开放端口。页面上的调用示例会使用同一个地址。
 
-在 **管理 Webhook** 中选中要使用的条目，点击 **调用示例** 右侧的 **复制全部示例**，
-可以直接把本 Webhook 的使用说明交给 Agent。说明包含每项操作的用途、标题示例、请求参数和 cURL 命令。
-密钥仍需单独配置。只调用完成当前任务所需的接口，避免执行无关的创建、追加或停止操作。
+在 **管理 Webhook** 中选中要使用的条目。**复制示例** 复制当前操作，**复制全部示例** 会一并复制
+每项操作的用途、参数和 cURL 命令。固定电脑后，示例会注明电脑名称，并在请求中填入实际的 `deviceId`。
+设置了默认项目时，全部八种操作还会填入项目的绝对路径 `cwd`。只固定电脑时不传 `cwd`。
+更换电脑或项目后请重新复制。示例包含电脑和目录信息，请只提供给可信的应用，密钥仍需单独配置。
+只调用完成当前任务所需的接口，避免执行无关的创建、追加或停止操作。
 
 将复制的地址配置为 `WEBHOOK_URL`，将密钥配置为保密变量 `WEBHOOK_KEY`。
 发送方使用 HTTPS POST，请求头为 `Authorization: Bearer <密钥>` 和 `Content-Type: application/json`。
@@ -54,9 +56,10 @@ JSON
 }
 ```
 
-- `device.list` 无需传电脑 ID。顶层 `deviceId` 为 `null` 时，可从 `devices` 选择电脑。
+- `device.list` 无需传电脑 ID。可选传入 `deviceId`，只查询该电脑。顶层 `deviceId` 仍表示密钥的绑定，
+  为 `null` 时，可从 `devices` 选择电脑。
   后文的 `DEVICE_ID` 需替换为目标电脑的实际 UUID。名称相同也请按 ID 区分。没有电脑时返回空数组。
-- 顶层 `deviceId` 有值时，列表只返回绑定的电脑。其他操作可以省略 `deviceId`，也可以传相同的 ID。
+- 顶层 `deviceId` 有值时，列表只返回绑定的电脑。所有操作都可以省略 `deviceId`，也可以传相同的 ID。
   指定其他电脑会被拒绝。
 - `connected` 表示此刻可向该电脑发送对话指令。`projects` 表示可查询项目及使用项目筛选。
   离线电脑仍可作为收件箱消息的目标。查询列表不会唤醒电脑。
@@ -71,6 +74,7 @@ curl --fail-with-body "$WEBHOOK_URL" \
 {
   "action": "message",
   "deviceId": "DEVICE_ID",
+  "cwd": "D:\\Projects\\reviews",
   "requestId": "dot-pr42-review-7",
   "title": "PR #42 · 代码评审",
   "message": "保存前缺少空值检查。请确认超时后重试是否会重复创建记录。"
@@ -78,7 +82,9 @@ curl --fail-with-body "$WEBHOOK_URL" \
 JSON
 ```
 
-成功时返回 `{"status":"received","messageId":"…","requestId":"dot-pr42-review-7","deviceId":"…"}`。
+将 `cwd` 换成目标电脑上的本地绝对路径，或删除这一行以沿用默认设置。Windows 路径中的每个反斜杠
+在 JSON 里写成 `\\`。成功时返回 `status: "received"`、`messageId`、`requestId` 和 `deviceId`。
+传了非空 `cwd` 时，回执也会返回这个目录。该选择只属于这条消息，不会更改 Webhook 设置。
 服务端只保存一条共享消息。所有电脑离线时仍可投递，重新上线后可在收件箱中查看。
 投递时的电脑是这条消息转发时的默认选择。同一账号的所有新版电脑和桌面 Web 都能看到消息和提醒。
 可选的 `title` 用作收件箱标题。新建对话时同名字段用作对话标题，追加时只传正文和对话 ID 等必要参数。
@@ -95,7 +101,8 @@ JSON
 1. 在 **新建对话** 或 **追加到对话** 中选择一台在线的 **执行电脑**。原电脑离线时可手动改选。
    本次选择只用于这条消息，不会修改 Webhook 的绑定、默认项目或密钥权限。
 2. 展开 **项目**，按名称或目录搜索这台电脑上已有的项目。列表显示完整目录，方便区分同名项目。
-   如果原电脑仍是 Webhook 绑定的电脑，会预选它的默认项目。换电脑会清除之前选的项目。
+   在消息原电脑上优先选中发送方指定的 `cwd`，即使后来更改了 Webhook 的默认项目。
+   消息未指定项目时，若 Webhook 仍绑定原电脑，则预选当前默认项目。换电脑后需重新选择项目。
 3. **新建对话** 可以选还没有对话的项目，或选 **不指定项目** 使用独立工作目录。
    **追加到对话** 只显示所选项目的对话，选 **全部项目** 可在这台电脑上跨项目搜索。
    更换电脑或项目后需要重新选择对话，已编辑的消息会保留。
@@ -131,15 +138,25 @@ JSON
 
 每页最多 50 个项目。可传入 `search` 按项目名称或目录搜索。有下一页时，沿用搜索条件，把返回的
 `nextCursor` 原样传入 `cursor`。`defaultCwd` 为空字符串表示未设置默认项目。
-`project.list` 始终列出可用项目，不受默认项目过滤。项目目录为本地绝对路径，不支持网络共享路径。
+`device.list` 和 `project.list` 可以附带 `cwd`。返回的 `cwd` 表示本次请求提供的目录，不表示已验证该目录存在。
+`project.list` 仍列出可用项目，不受 `cwd` 或默认项目过滤。项目目录为本地绝对路径，不支持网络共享路径。
 
 ## 用同一地址和密钥直接操作对话
 
 目标电脑需要运行支持 Webhook 的 Remote AI 客户端，登录对应账号并能使用 Agent Hub 中的 Codex。
-沿用上面的请求头，按需要替换 JSON 正文。下表示例假定已固定电脑。
-未固定时，在下表每条请求中加入 `"deviceId":"DEVICE_ID"`，例如
-`{"action":"conversation.list","deviceId":"00000000-0000-4000-8000-000000000001"}`。
-成功响应会带上实际使用的 `deviceId`。
+沿用上面的请求头，按需要替换 JSON 正文。例如，要查询上面 Studio PC 的「代码评审」项目，
+可以同时传入从 `device.list` 取得的电脑 ID 和从 `project.list` 取得的项目目录。
+
+```json
+{
+  "action": "conversation.list",
+  "deviceId": "00000000-0000-4000-8000-000000000001",
+  "cwd": "D:\\Projects\\reviews"
+}
+```
+
+下表以已固定电脑且沿用默认项目为例。未固定电脑时，每条请求都要传 `deviceId`。成功响应会带上实际使用的 `deviceId`。
+传入 `cwd` 只影响这次操作，不会修改默认项目。
 
 - 省略 `cwd` 时，新建、列表、读取、追加和停止对话均使用此 Webhook 的默认项目。列表只返回该目录的对话。
 - 设置项目不会自动指定某条对话。先用 `conversation.list` 查找 `threadId`。读取、追加或停止时，
@@ -163,7 +180,8 @@ JSON
 ## 重试和容量
 
 - 创建和追加必须提供 `requestId`。投递消息时也建议提供。使用 1–64 个英文字母、数字、下划线或连字符。
-  为每个新操作生成新 ID，重试时沿用原电脑、ID、操作、项目目录和内容。消息去重依赖收件记录。
+  为每个新操作生成新 ID，重试时沿用原电脑、ID、操作、项目目录和内容。消息去重依赖收件记录，
+  同一个 `requestId` 改用其他项目投递会返回 409 和 `request_conflict`。
   新建和追加会在服务端记录请求对应的电脑，并由该电脑在本地去重。重试时改换电脑会返回 409 和 `request_conflict`。
 - 单次请求最多 128 KiB，消息正文最多 64,000 个 UTF-8 字节，标题最多 120 个字符。
   每台电脑最多固定 20 个 Webhook 和接收 500 条消息，每个账号另可创建 20 个未固定的 Webhook。
@@ -187,9 +205,10 @@ JSON
 没有可用的公网地址时，页面隐藏地址复制和调用示例，仍可查看收件箱、保存刚生成的密钥或停用 Webhook。
 旧客户端会忽略新字段，使用独立公网入口时需同步更新客户端。
 
-1. 已支持执行电脑设置的数据库应用[收件箱转发升级脚本][forward-migration]。更早的数据库请依次补齐
-   [初始升级][migration]、[共享收件箱升级][account-migration]、[执行电脑升级][target-migration]、
-   [收件箱转发升级][forward-migration]。空库初始化已包含四次升级。原有密钥、地址、默认项目及历史消息保持有效。
+1. 已支持收件箱转发的数据库在备份后执行[消息项目升级脚本][message-project-migration]。
+   更早的数据库先按顺序补齐[初始升级][migration]、[共享收件箱升级][account-migration]、
+   [执行电脑升级][target-migration]、[收件箱转发升级][forward-migration]。
+   空库初始化已包含以上升级。原有密钥、地址、默认项目及历史消息保持有效。
 2. 更新 Go 服务和 [Kong 路由][gateway]。新版客户端使用 `GET/POST /api/v1/account/webhooks`，通过账号 JWT 鉴权。
    旧版客户端仍可使用 `GET/POST /api/v1/devices/{deviceId}/webhooks`，仅查看该电脑的记录。
    外部端点 `POST /api/v1/webhooks/{hookId}` 将 Bearer 请求头原样交给 Go 验证 Webhook 密钥。
@@ -197,6 +216,9 @@ JSON
 3. 全部服务实例更新后，再更新 PC 客户端和桌面版 Web。管理接口的 `hooks` 保留原格式，
    新增 `unboundHooks` 返回未固定的 Webhook，旧客户端仍能打开共享收件箱和管理已固定的 Webhook。
    未返回 `unboundHooks` 时，客户端继续使用固定电脑，不显示查询设备或修改绑定的功能。
+   账号接口返回 `requestTargets: true` 后，所有对外请求都可以带 `deviceId` 和 `cwd`。
+   旧服务器未声明支持时，示例仍注明实际电脑和默认项目，只在对话请求里传 `cwd`。
+   旧版 `device.list` 不传 `deviceId`，未支持设备选择的服务器也不传此字段。
    仅当账号接口返回 `forwardTargets: true` 时，收件箱才允许改选电脑和按项目筛选对话。
    旧服务器继续使用 `conversations` 和 `forward`，在原电脑上新建或追加。新操作失败时不会自动改用旧操作。
    旧服务器缺少账号接口时，页面提示升级，不会混用不同范围的收件箱。
@@ -229,4 +251,5 @@ Webhook 密钥不能调用。原来的 `create` 和 `setProject` 仍可使用。
 [account-migration]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/sql/20261228-account-webhooks.sql
 [target-migration]: https://github.com/piperhex/remoteai-admin/blob/8ba3bdbf78e6e77d5964281fa17d5ce6257b55e3/sql/20261228-webhook-targets.sql
 [forward-migration]: https://github.com/piperhex/remoteai-admin/blob/cceca2c33100652e504eaea95af05c44a247fcb3/sql/20261228-webhook-forwarding.sql
+[message-project-migration]: https://github.com/piperhex/remoteai-admin/blob/5c97064d9d0742373fcfbb883e4bc15723df50e2/sql/20261229-webhook-message-project.sql
 [gateway]: https://github.com/piperhex/remoteai-admin/blob/76757f27b33f320a1d3cdc9610b0682d2daf09c3/kong/existing-kong.example.yml

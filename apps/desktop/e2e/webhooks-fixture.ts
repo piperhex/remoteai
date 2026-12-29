@@ -32,6 +32,7 @@ export class HookFixture {
   openedUrls: string[] = [];
   connected = true;
   deviceRouting = true;
+  requestTargets = true;
   extraComputers: { deviceId: string; name: string }[] = [];
   status = 200;
   problem?: string;
@@ -70,6 +71,7 @@ export class HookFixture {
         }),
       hooks: this.hooks.filter(item => item.deviceId !== null), publicBaseUrl,
       forwardTargets: this.forwardTargets || undefined,
+      requestTargets: this.requestTargets || undefined,
       unboundHooks: this.deviceRouting ? this.hooks.filter(item => item.deviceId === null) : undefined,
       messages: this.messages.map(item => ({ ...item, message: item.message.substring(0, 24) })),
     };

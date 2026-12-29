@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { getLanguage, setLanguage, t } from '../../../../../shared/localization/browserClient';
-import { allExamples, operations, requestExample } from '../../../../../shared/webhooks/examples';
+import { allExamples, operations, requestExample, type ExampleTarget } from '../../../../../shared/webhooks/examples';
 import { hookAddress, secureServer, settingsPath, webhookClient } from '../../../../../shared/webhooks/protocol';
 
 const host = 'https://app.example.test/service';
@@ -9,6 +9,36 @@ const deviceId = '00000000-0000-4000-8000-000000000003';
 const computers = [{ deviceId, name: 'Studio', connected: true, projects: true }];
 const dot = { name: 'Dot', deviceId };
 const key = 'whk_' + 'example'.padEnd(43, '0');
+const cwd = 'D:\\Projects\\代码评审 A';
+const fixedTarget = { routing: 'fixed', deviceId, deviceName: 'Studio', cwd, requestTargets: true } as const;
+
+function samplePayload(command: string) {
+  const payload = command.match(/--data-binary @- <<'JSON'\n([\s\S]+)\nJSON$/);
+  expect(payload).not.toBeNull();
+  return JSON.parse(payload![1]) as Record<string, unknown>;
+}
+
+function checkExampleTarget(command: string, target: ExampleTarget, action: string) {
+  const body = samplePayload(command);
+  expect(body.action).toBe(action);
+  if (target.routing === 'request') {
+    expect(body.deviceId).toBe(action === 'device.list' ? undefined : 'DEVICE_ID');
+    expect(body).not.toHaveProperty('cwd');
+    expect(command).not.toContain('Studio');
+    expect(command).not.toContain(cwd);
+    return body;
+  }
+  expect(command).toContain(t('client.webhooks.target'));
+  expect(command).toContain(t('client.webhooks.defaultProject'));
+  expect(command).toContain('Studio');
+  expect(command).toContain(deviceId);
+  expect(command).toContain(cwd);
+  expect(command).not.toContain('DEVICE_ID');
+  const sendId = target.routing === 'fixed' && (target.requestTargets || action !== 'device.list');
+  expect(body.deviceId).toBe(sendId ? deviceId : undefined);
+  expect(body.cwd).toBe(target.requestTargets || action.startsWith('conversation.') ? cwd : undefined);
+  return body;
+}
 
 describe('Webhook client', () => {
   it('keeps the endpoint pinned to the signed-in service and current account', async () => {
@@ -40,7 +70,7 @@ describe('Webhook client', () => {
       const snapshot = await client.snapshot();
       expect(snapshot.hooks).toEqual([{ ...hook, address }]);
       for (const operation of operations) {
-        const example = requestExample(snapshot.hooks[0].address!, operation.action);
+        const example = requestExample(snapshot.hooks[0].address!, operation.action, fixedTarget);
         expect(example).toContain(address);
         expect(example).not.toContain(service);
         expect(example).not.toContain(key);
@@ -84,7 +114,7 @@ describe('Webhook client', () => {
         setLanguage(locale);
         expect(getLanguage()).toBe(locale);
         for (const operation of operations) {
-          const example = requestExample(issued.address!, operation.action);
+          const example = requestExample(issued.address!, operation.action, fixedTarget);
           expect(example).toContain('Authorization: Bearer $WEBHOOK_KEY');
           expect(example).toContain('"action": "' + operation.action + '"');
           expect(example).not.toContain(key);
@@ -118,8 +148,13 @@ describe('Webhook client', () => {
     try {
       for (const locale of ['zh', 'en', 'ja', 'ru'] as const) {
         setLanguage(locale);
-        for (const routing of ['fixed', 'request', 'legacy'] as const) {
-          const text = allExamples(address, routing);
+        const targets: ExampleTarget[] = [
+          fixedTarget, { ...fixedTarget, requestTargets: false }, { routing: 'request' },
+          { ...fixedTarget, routing: 'legacy', requestTargets: false },
+        ];
+        for (const target of targets) {
+          const { routing } = target;
+          const text = allExamples(address, target);
           expect(text).toContain(t('client.webhooks.guideIntro'));
           expect(text).toContain(t('client.webhooks.guideTitle'));
           expect(text).toContain(t('client.webhooks.guideRetry'));
@@ -129,16 +164,12 @@ describe('Webhook client', () => {
           expect(text.includes('device.list')).toBe(routing !== 'legacy');
           for (const { action, label, hint } of operations) {
             if (routing === 'legacy' && action === 'device.list') continue;
-            const command = requestExample(address, action, routing);
+            const command = requestExample(address, action, target);
             expect(commands).toContain(command);
             expect(text).toContain(`## ${t(label)} · ${action}\n\n${t(hint)}`);
             expect(command).toContain(address);
             expect(command).toContain('Authorization: Bearer $WEBHOOK_KEY');
-            const payload = command.match(/--data-binary @- <<'JSON'\n([\s\S]+)\nJSON$/);
-            expect(payload).not.toBeNull();
-            const body = JSON.parse(payload![1]);
-            expect(body.action).toBe(action);
-            expect(body.deviceId).toBe(routing === 'request' && action !== 'device.list' ? 'DEVICE_ID' : undefined);
+            const body = checkExampleTarget(command, target, action);
             if (action === 'message') expect(body.title).toBe(t('client.webhooks.sampleTitle'));
             else if (action === 'conversation.create') expect(body.title).toBe(t('client.webhooks.sampleChatTitle'));
             else expect(body).not.toHaveProperty('title');
@@ -150,19 +181,44 @@ describe('Webhook client', () => {
     }
   });
 
+  it('uses a known computer without inventing a project or including other webhook fields', () => {
+    const address = hookAddress(host, id)!;
+    const target = { ...fixedTarget, deviceName: undefined, cwd: '', key, name: 'Private integration' };
+    const guide = allExamples(address, target);
+    expect(guide).not.toContain(key);
+    expect(guide).not.toContain(target.name);
+    for (const { action } of operations) {
+      const command = requestExample(address, action, target);
+      expect(guide).toContain(command);
+      expect(command).not.toContain(t('client.webhooks.defaultProject'));
+      const payload = samplePayload(command);
+      expect(payload.deviceId).toBe(deviceId);
+      expect(payload).not.toHaveProperty('cwd');
+    }
+  });
+
+  it('keeps multiline computer names inside a shell comment and special paths in quoted JSON', () => {
+    const target = { ...fixedTarget, deviceName: 'Studio\r\nnext\u2028line', cwd: "/project/'$HOME $(echo test)`x`" };
+    const command = requestExample(hookAddress(host, id)!, 'message', target);
+    expect(command.split('\n')[0]).toContain('Studio  next line');
+    expect(command.split('\n')[1]).toMatch(/^curl /);
+    expect(samplePayload(command)).toMatchObject({ cwd: target.cwd, deviceId });
+  });
+
   it('keeps older account snapshots valid and requires explicit changes to the scope of a key', async () => {
     const fixed = { id, ...dot, enabled: true, createdAt: '2026-12-26', lastUsedAt: null };
     const unbound = { ...fixed, id: deviceId, deviceId: null, createdAt: '2026-12-28', key };
     const legacy = { computers, messages: [], hooks: [fixed] };
     const send = vi.fn().mockResolvedValueOnce({ status: 200, data: legacy })
-      .mockResolvedValueOnce({ status: 200, data: { ...legacy, unboundHooks: [unbound] } })
+      .mockResolvedValueOnce({ status: 200, data: { ...legacy, unboundHooks: [unbound], requestTargets: true } })
       .mockResolvedValueOnce({ status: 201, data: { id, key } })
       .mockResolvedValueOnce({ status: 200, data: { id, deviceId, defaultCwd: '/code' } })
       .mockResolvedValueOnce({ status: 200, data: { id, deviceId: null, defaultCwd: '' } });
     const client = webhookClient(host, send);
-    expect((await client.snapshot()).deviceRouting).toBe(false);
+    expect(await client.snapshot()).toMatchObject({ deviceRouting: false, requestTargets: false });
     const snapshot = await client.snapshot();
     expect(snapshot.deviceRouting).toBe(true);
+    expect(snapshot.requestTargets).toBe(true);
     expect(snapshot.hooks.map(hook => hook.deviceId)).toEqual([null, deviceId]);
     expect(JSON.stringify(snapshot)).not.toContain(key);
     await client.create({ name: ' Dot ', deviceId: null });
