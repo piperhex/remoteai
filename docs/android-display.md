@@ -10,10 +10,34 @@ locally for this account and server, including a switch back to this computer. R
 or reopening the app restores that choice. If the computer goes offline, wait for it to reconnect or
 choose another computer. Each computer keeps its own Android device selection.
 
-Roll the mouse wheel over the app to scroll. In apps that support two-finger gestures, hold **Ctrl**
+Press the mouse wheel over the app to go back. Right-clicking the image does nothing by default.
+Right-clicking an app in the sidebar or a tab still opens its menu.
+Roll the wheel to scroll. In apps that support two-finger gestures, hold **Ctrl**
 and roll up to zoom in or down to zoom out around the pointer. Release **Ctrl** to scroll again.
 The toolbar zoom changes the size of the preview separately. To use remote input and pinch gestures,
 update Remote AI on the computer connected to the phone as well as the viewing client.
+
+## Key mapping
+
+Open an app and choose **Key mapping** (the gamepad icon) in its toolbar.
+
+- Choose **Add mapping**, press a single key, then select an Android action such as **Back**,
+  **Enter** or a direction. You can also press the middle or right mouse button in the key field.
+- To target an on-screen button, click its position in the preview and press a key.
+  Select the marker and click again to move it, or use the arrow keys for fine adjustments.
+  Edits in the preview never tap the app.
+  Points use a fraction of the image width and height, so they follow changes in preview size.
+  If an app rearranges its controls after rotation, move the points to match the new layout.
+- Choose **Save**. The change takes effect immediately. With the app image focused, hold a mapped
+  key to keep a finger down and release it to lift. Only one direct touch or drag can be active
+  at a time. Switching focus releases held controls.
+- Turn off **Enable custom mappings** to type normally without losing assignments. The default
+  middle-click shortcut remains available while mappings are paused. Choose **Restore defaults**
+  and **Save** to remove custom assignments. **Cancel** discards unsaved edits.
+
+The viewer saves mappings locally for each account, computer, Android device and app. They follow
+the app into a detached window on the same client. Other browsers and computers keep their own settings.
+The primary button still taps and drags. Tab and Esc retain their focus and navigation functions.
 
 ## Connecting a device
 
@@ -403,6 +427,11 @@ For mouse controls, set `REMOTEAI_ANDROID_EMULATOR` to a booted test emulator, t
 Android's scale detector to resize a disc. The desktop local, remote and Web tests inspect decoded
 pixels after each tap, plain scroll and Ctrl+wheel gesture. Add `--tauri` to exercise the native input
 gate and verify that a second viewer cannot reuse the first viewer's token. The script removes the test app.
+
+Run `node crates/android-display/scripts/test-gestures.mjs --keymap` on the same isolated emulator
+to check middle-click Back, right-click behavior, key recording, key presses and held touches in decoded
+video. The suite opens Android Settings as a second app to check isolation and reopens the test app to
+check persistence. It covers all three clients with light and dark themes at both font sizes.
 
 For the screen-off regression, use an isolated Android 13+ emulator with **Stay awake** off, a
 15-second screen timeout and the main screen already off. Run

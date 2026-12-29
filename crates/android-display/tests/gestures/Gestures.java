@@ -6,15 +6,31 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
 import android.view.View;
 
 /** A disposable emulator target. Android scroll events move the disc and the scale detector resizes it. */
 public final class Gestures extends Activity {
+    private Pad pad;
+
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
-        setContentView(new Pad(this));
+        pad = new Pad(this);
+        setContentView(pad);
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (event.getAction() == KeyEvent.ACTION_UP) pad.back = !pad.back;
+        } else if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+            pad.enter = event.getAction() == KeyEvent.ACTION_DOWN;
+        } else {
+            return super.dispatchKeyEvent(event);
+        }
+        pad.invalidate();
+        return true;
     }
 
     static final class Pad extends View implements ScaleGestureDetector.OnScaleGestureListener {
@@ -22,7 +38,7 @@ public final class Gestures extends Activity {
         final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         float scale = 1, tapX = -100, tapY = -100, scrollOffset;
         int fingers;
-        boolean single;
+        boolean single, back, enter, held;
 
         Pad(Context context) {
             super(context);
@@ -44,7 +60,9 @@ public final class Gestures extends Activity {
                 single = false;
                 fingers = e.getPointerCount();
             }
-            if (single && e.getActionMasked() == MotionEvent.ACTION_UP) {
+            held = single && e.getActionMasked() != MotionEvent.ACTION_UP
+                && e.getActionMasked() != MotionEvent.ACTION_CANCEL;
+            if (single) {
                 tapX = e.getX();
                 tapY = e.getY();
             }
@@ -79,8 +97,11 @@ public final class Gestures extends Activity {
             paint.setTextSize(w * .105f);
             c.drawText(Math.round(scale * 100) + "%", w / 2, h / 2 + w * .037f, paint);
             paint.setTypeface(Typeface.DEFAULT);
-            paint.setColor(0xffec6b1c);
+            paint.setColor(held ? 0xffcc267b : 0xffec6b1c);
             c.drawCircle(tapX, tapY, w * .035f, paint);
+            paint.setColor(0xffcc267b);
+            if (back) c.drawCircle(.25f * w, .72f * h, w * .05f, paint);
+            if (enter) c.drawCircle(.75f * w, .72f * h, w * .05f, paint);
             paint.setColor(0xff129575);
             for (int i = 0; i < fingers; i++) c.drawCircle(w * (.46f + .08f * i), h * .84f, w * .027f, paint);
         }

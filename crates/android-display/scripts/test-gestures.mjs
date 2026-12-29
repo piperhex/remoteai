@@ -68,7 +68,8 @@ function build() {
 
 function exercise() {
   const env = { ...process.env, REMOTEAI_ANDROID_SERIAL: serial, REMOTEAI_ANDROID_FIRST: app,
-    REMOTEAI_ANDROID_SECOND: app, REMOTEAI_ANDROID_SCREEN_OFF: screenOff ? '1' : '0' };
+    REMOTEAI_ANDROID_SECOND: process.argv[2] === '--keymap' ? 'com.android.settings' : app,
+    REMOTEAI_ANDROID_SCREEN_OFF: screenOff ? '1' : '0' };
   const cwd = join(root, 'apps/desktop');
   if (process.argv[2] === '--tauri') {
     execFileSync('cargo', ['test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--test',
@@ -78,8 +79,10 @@ function exercise() {
   }
   execFileSync('cargo', ['build', '--locked', '--manifest-path', 'crates/android-display/Cargo.toml',
     '--example', 'test-host'], { ...options, cwd: root });
+  const tests = process.argv[2] === '--keymap' ? ['android-display-keymap.pw.ts', ...process.argv.slice(3)]
+    : ['android-display-input.pw.ts', '--grep', 'wheel pinch gestures'];
   execFileSync(process.execPath, ['../../scripts/test-playwright.mjs', '--config',
-    'scripts/playwright.android-display.config.ts', 'android-display-input.pw.ts', '--grep', 'wheel pinch gestures'],
+    'scripts/playwright.android-display.config.ts', ...tests],
   { ...options, env, cwd });
   if (screenOff) checkScreenOff();
 }
