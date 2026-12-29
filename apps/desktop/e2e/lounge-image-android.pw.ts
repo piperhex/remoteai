@@ -7,6 +7,7 @@ import { pair } from './attachment-android';
 import { AttachmentBroker } from './lounge-attachments-support';
 import { enter, rejectImageAndRetry, sendImage, slowImage } from './lounge-image-source';
 import { imageDevice } from './lounge-image-device';
+import { galleryMessages, galleryPictures } from './lounge-gallery-support';
 import { nativePreviewReader, previewSource, type OutgoingImage } from './lounge-image-preview-source';
 
 function sendingProbe(group: boolean) {
@@ -118,6 +119,45 @@ for (const scope of ['direct', 'group']) {
 }
 
 for (const [theme, font] of [['light', '1.0'], ['dark', '1.3']]) {
+  test(`Android ${theme} at ${font} pages through lounge photos by touch and hardware keys`, async ({ page }) => {
+    test.setTimeout(180_000);
+    const device = imageDevice(process.env.LOUNGE_ANDROID_SERIAL!);
+    const images = await galleryPictures(page);
+    const [group, first, other, text, last] = galleryMessages(images);
+    const host = await coordinator(new AttachmentBroker());
+    const capture = async (name: string, previous: boolean, next: boolean) => {
+      const left = await device.find('上一个', 1, previous);
+      const right = await device.find('下一个', 1, next);
+      const { width, height } = await device.capture(`gallery-${theme}-${font}-${name}`);
+      expect(left[1]).toBe(right[1]); expect(left[2]).toBeLessThan(right[0]);
+      expect(Math.abs(left[0] - (width - right[2]))).toBeLessThanOrEqual(1);
+      expect(Math.abs((left[1] + left[3]) / 2 - height / 2)).toBeLessThanOrEqual(1);
+    };
+    try {
+      await device.verify(host.port, font, async () => {
+        if (theme === 'light') await device.tap('Light fixture');
+        await device.tap('在线交流'); await device.tap('与 bob 私聊');
+        host.send(group); host.send({ ...first, images: [images[0]] });
+        await device.tap('查看图片');
+        await capture('single', false, false);
+        host.send(other); host.send(text); host.send({ ...last, images: images.slice(1) });
+        await capture('first', false, true);
+        await device.press('DPAD_RIGHT'); await capture('middle', true, true);
+        await device.tap('下一个'); await capture('last', true, false);
+        await device.press('DPAD_LEFT'); await device.find('下一个', 1, true);
+        await device.tap('上一个'); await device.find('上一个', 1, false);
+        await device.tap('返回聊天'); await device.find('查看图片');
+        await device.tap('添加内容'); await device.tap('历史记录');
+        await device.tap('查看图片'); await device.find('上一个');
+        await device.press('DPAD_LEFT'); await device.press('DPAD_LEFT');
+        await device.find('上一个', 1, false);
+        await device.press('DPAD_RIGHT'); await capture('history', true, true);
+        await device.press('BACK'); await device.find('历史记录');
+        await device.tap('返回聊天'); await device.find('返回聊天列表');
+      });
+    } finally { host.close(); }
+  });
+
   test(`Android ${theme} at ${font} shows a preview before receiving original bytes`, async ({ context, page }) => {
     test.setTimeout(180_000);
     const device = imageDevice(process.env.LOUNGE_ANDROID_SERIAL!);
