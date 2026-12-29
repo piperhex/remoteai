@@ -174,6 +174,10 @@ async function verify(page, measurements) {
   const tabs = panel.getByRole('tab');
   const canvas = panel.locator('canvas[data-ready=true]');
   await expect(button('选择 Android 设备')).toHaveAttribute('title', serial);
+  if (process.argv[3] === '--resize') {
+    const { verifyResolution } = await import('./android-resize-checks.mjs');
+    return verifyResolution(page, { serial, app: apps[0], state, output });
+  }
   if (checkIme) {
     const { testPinyin } = await import('./android-pinyin-checks.mjs');
     return testPinyin(page, { state, pid: child.pid, output, app: apps[0] });

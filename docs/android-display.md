@@ -58,6 +58,11 @@ The primary button still taps and drags. Tab and Esc retain their focus and navi
 4. Choose **Switch to landscape** or **Switch to portrait** in the toolbar to resize just the selected
    Android display. The other tabs and phone screen keep their own orientation. You can also change
    direction under **More → Display settings** and preview the width and height before applying.
+   Drag the right edge to change the width, the bottom edge to change the height, or the lower-right
+   corner to change both. The preview shows the new resolution. Release to apply it without restarting
+   the app, or press Esc to cancel. You can also focus an edge and use the corresponding arrow keys.
+   Changing the size this way switches the selected tab to **Custom resolution**. To follow the window
+   size again, select **Match window size** in **Display settings**.
    Use the toolbar to fit or zoom the image, save a PNG, adjust playback or expand the player.
    Drag the divider or use its arrow keys to resize the sidebar. Double-click restores its initial 264 CSS pixels.
 5. Close a tab to release the corresponding display. If you close the selected tab, another live
@@ -376,6 +381,7 @@ $env:REMOTEAI_ANDROID_SECOND = 'com.google.android.deskclock'
 cargo test --locked --manifest-path crates/android-display/Cargo.toml --test physical -- --ignored --nocapture
 cargo build --locked --manifest-path crates/android-display/Cargo.toml --example test-host
 npm run test:android-display -w @codex-switch/desktop -- android-display.pw.ts
+npm run test:android-display -w @codex-switch/desktop -- android-display-resize.pw.ts
 npm run test:android-display -w @codex-switch/desktop -- android-display-tabs.pw.ts android-display-recovery.pw.ts
 ```
 
@@ -406,6 +412,10 @@ npm run build:desktop
 cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --test codex_switch_lib_tests --no-run
 node apps/desktop/scripts/test-android-display-native.mjs '<path-to-codex_switch_lib_tests.exe>'
 ```
+
+Append `--resize` to the last command to test just the three resize handles with Google Calculator.
+This checks the decoded frames, the live session and Android's reported display dimensions after each
+drag, and confirms that the primary display retains its original resolution.
 
 The isolated test profile uses the configured main window and a loopback preview of the production bundle.
 It keeps a hidden browser tab in the dashboard during reordering, cross-window drops and menu transfers.
