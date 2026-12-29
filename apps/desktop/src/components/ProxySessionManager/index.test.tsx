@@ -13,7 +13,13 @@ import type { ProxySession, ProxySessionHeaders, ProxySessionRequest } from "../
 import { LogDiagnosticsPage, type LogDiagnosticsTab } from "../../pages/LogDiagnosticsPage";
 import { DashboardNavigation, type DashboardPage } from "../dashboard/DashboardNavigation";
 
-// This complete navigation/poll lifecycle renders several real tables. Keep
+import { updates } from "../../remoteChat/toolFeed.fixture";
+
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).initialAndUpdates,
+}));
+
+// This complete navigation/subscription lifecycle renders several real tables. Keep
 // its pending-request assertions, allowing for jsdom's rendering cost on CI.
 const SESSION_FLOW_TIMEOUT_MS = 10_000;
 
@@ -88,7 +94,7 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-it("opens proxy logs inline and allows navigation while a single poll remains pending", async () => {
+it("opens proxy logs inline and allows navigation while a manual refresh remains pending", async () => {
   const load = vi.mocked(loadProxySessions).mockResolvedValue([session]);
   await act(async () => root.render(<Fixture />));
   expect(load).not.toHaveBeenCalled();
@@ -104,48 +110,47 @@ it("opens proxy logs inline and allows navigation while a single poll remains pe
   expect(document.querySelector(".ant-modal-mask")).toBeNull();
   expect(document.body.textContent).toContain("providers.proxy.sessionsConversationUnknown");
 
-  load.mockResolvedValueOnce([{ ...session, title: "GUI 对话名称" }]);
-  await act(async () => vi.advanceTimersByTime(2_000));
+  await act(async () => updates.push("proxySessions", [{ ...session, title: "GUI 对话名称" }]));
   expect(document.querySelector('strong[title="GUI 对话名称"]')).not.toBeNull();
 
-  let completePoll: (sessions: ProxySession[]) => void = () => {};
-  load.mockImplementationOnce(() => new Promise((resolve) => { completePoll = resolve; }));
-  await act(async () => vi.advanceTimersByTime(2_000));
+  let completeRefresh: (sessions: ProxySession[]) => void = () => {};
+  load.mockImplementationOnce(() => new Promise((resolve) => { completeRefresh = resolve; }));
+  await act(async () => button("providers.proxy.sessionsRefresh").click());
   await act(async () => vi.advanceTimersByTime(6_000));
-  expect(load).toHaveBeenCalledTimes(3);
+  expect(load).toHaveBeenCalledTimes(2);
   await act(async () => logOption("errorLogs.title").click());
   expect(logOption("errorLogs.title").checked).toBe(true);
   expect(container.querySelector('section[aria-label="providers.proxy.sessionsTitle"]')).toBeNull();
   await act(async () => vi.advanceTimersByTime(4_000));
-  expect(load).toHaveBeenCalledTimes(3);
+  expect(load).toHaveBeenCalledTimes(2);
   const table = container.querySelector("table")!;
   await act(async () => button("nav.accounts").click());
   expect(table.isConnected).toBe(true);
   expect(table.closest("[hidden]")).not.toBeNull();
-  await act(async () => completePoll([{ ...session, title: "GUI 对话名称" }]));
+  await act(async () => completeRefresh([{ ...session, title: "GUI 对话名称" }]));
   await act(async () => vi.advanceTimersByTime(4_000));
-  expect(load).toHaveBeenCalledTimes(3);
+  expect(load).toHaveBeenCalledTimes(2);
   load.mockResolvedValueOnce([{ ...session, title: "新对话名称" }]);
   await openProxySessions();
-  expect(load).toHaveBeenCalledTimes(4);
+  expect(load).toHaveBeenCalledTimes(3);
   expect(document.querySelector('strong[title="新对话名称"]')).not.toBeNull();
 }, SESSION_FLOW_TIMEOUT_MS);
 
-it("stops request detail polling when switching log views", async () => {
+it("stops request detail updates when switching log views", async () => {
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
   const loadDetails = vi.mocked(loadProxySessionRequests).mockResolvedValue([]);
   await act(async () => root.render(<Fixture />));
   await openProxySessions();
   await act(async () => button("providers.proxy.sessionsRequestDetails").click());
   expect(loadDetails).toHaveBeenCalledExactlyOnceWith(session.id, "summary");
-  let completePoll: (requests: []) => void = () => {};
-  loadDetails.mockImplementationOnce(() => new Promise((resolve) => { completePoll = resolve; }));
-  await act(async () => vi.advanceTimersByTime(2_000));
+  let completeRefresh: (requests: []) => void = () => {};
+  loadDetails.mockImplementationOnce(() => new Promise((resolve) => { completeRefresh = resolve; }));
+  await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="providers.proxy.sessionsRefresh"]')!.click());
   await act(async () => vi.advanceTimersByTime(6_000));
   expect(loadDetails).toHaveBeenCalledTimes(2);
   await act(async () => logOption("errorLogs.title").click());
   expect(document.querySelector('[role="dialog"]')).toBeNull();
-  await act(async () => completePoll([]));
+  await act(async () => completeRefresh([]));
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(loadDetails).toHaveBeenCalledTimes(2);
 });
@@ -171,7 +176,7 @@ it("reads unmasked fields only for the inspected request, including repeated and
     responseHeaders: [], upstream: [],
   };
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
-  const list = vi.mocked(loadProxySessionRequests).mockResolvedValue([pending, legacy]);
+  vi.mocked(loadProxySessionRequests).mockResolvedValue([pending, legacy]);
   const read = vi.mocked(loadProxySessionHeaders).mockResolvedValueOnce(headers).mockResolvedValue({
     ...headers, responseHeaders: [["Transfer-Encoding", "chunked"]],
     upstream: [
@@ -191,8 +196,7 @@ it("reads unmasked fields only for the inspected request, including repeated and
   expect(panel.textContent).toContain("a=1; b=2");
   await act(async () => vi.advanceTimersByTime(2_000));
   expect(read).toHaveBeenCalledTimes(1);
-  list.mockResolvedValue([completed, legacy]);
-  await act(async () => vi.advanceTimersByTime(2_000));
+  await act(async () => updates.push("proxyRequests", [completed, legacy]));
   expect(read).toHaveBeenCalledTimes(2);
   const cookies = [...panel.querySelectorAll("dt")].filter(item => item.textContent === "Set-Cookie");
   expect(cookies.map(item => item.nextElementSibling?.textContent)).toEqual(["a=one", "b=two"]);
@@ -236,7 +240,7 @@ it("ignores late header reads and retries failed reads without displaying intern
 it("coalesces intermediate revisions while a header read is still pending", async () => {
   const revision = (headerRevision: number) => ({ ...request, http: { ...request.http!, headerRevision } });
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
-  const list = vi.mocked(loadProxySessionRequests).mockResolvedValue([revision(1)]);
+  vi.mocked(loadProxySessionRequests).mockResolvedValue([revision(1)]);
   let release!: (value: ProxySessionHeaders) => void;
   const read = vi.mocked(loadProxySessionHeaders)
     .mockImplementationOnce(() => new Promise(resolve => { release = resolve; }))
@@ -246,8 +250,7 @@ it("coalesces intermediate revisions while a header read is still pending", asyn
   await act(async () => button("providers.proxy.sessionsRequestDetails").click());
   await act(async () => button("#42").click());
   for (const update of [2, 3, 4]) {
-    list.mockResolvedValue([revision(update)]);
-    await act(async () => vi.advanceTimersByTime(2_000));
+    await act(async () => updates.push("proxyRequests", [revision(update)]));
     expect(read).toHaveBeenCalledTimes(1);
   }
   await act(async () => release({ requestHeaders: [["Cookie", "stale"]], responseHeaders: [], upstream: [] }));
@@ -261,7 +264,7 @@ it("keeps the selected request live and restores the user's columns after closin
   localStorage.setItem(key, JSON.stringify(["conversation", "context"]));
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
   const legacy = { id: 41, startedAt: 1, responseTimeMs: 505, response: "earlier response" };
-  const details = vi.mocked(loadProxySessionRequests).mockResolvedValue([request, legacy]);
+  vi.mocked(loadProxySessionRequests).mockResolvedValue([request, legacy]);
   await act(async () => root.render(<Fixture />));
   await openProxySessions();
   const before = tableHeaders(container);
@@ -283,8 +286,9 @@ it("keeps the selected request live and restores the user's columns after closin
   await act(async () => tab("providers.proxy.sessionsRequestResponse").click());
   expect(panel.textContent).toContain("providers.proxy.conversationResponsePending");
   const finished = { ...request, responseTimeMs: 3400, statusCode: 429, response: "partial <script>1</script>" };
-  details.mockResolvedValue([{ ...request, id: 43 }, finished, legacy]);
-  await act(async () => vi.advanceTimersByTime(2_000));
+  vi.mocked(loadProxySessionRequests).mockResolvedValueOnce([finished]);
+  await act(async () => updates.push("proxyRequests", [{ ...request, id: 43 }, { ...finished, response: undefined }, legacy]));
+  expect(loadProxySessionRequests).toHaveBeenLastCalledWith(session.id, { request: finished.id });
   expect(panel.querySelector("pre")?.textContent).toBe(finished.response);
   expect(panel.querySelector("script")).toBeNull();
   await act(async () => button("#41").click());
@@ -457,7 +461,7 @@ it("reveals folded JSON matches and keeps the search position when switching to 
   expect(load).toHaveBeenCalledTimes(2);
 }, SESSION_FLOW_TIMEOUT_MS);
 
-it("opens error logs by default and stops their polling when switching log views during a request", async () => {
+it("opens error logs by default and stops their updates when switching log views during a request", async () => {
   const load = vi.mocked(listErrorLogs)
     .mockResolvedValue({ entries: [], hasMore: false, total: 0, page: 1, snapshotId: null });
   vi.mocked(loadProxySessions).mockResolvedValue([session]);
@@ -469,14 +473,14 @@ it("opens error logs by default and stops their polling when switching log views
   await act(async () => button("settings.logs.export").click());
   expect(exportLogs).toHaveBeenCalledOnce();
 
-  let completePoll: (page: Awaited<ReturnType<typeof listErrorLogs>>) => void = () => {};
-  load.mockImplementationOnce(() => new Promise((resolve) => { completePoll = resolve; }));
-  await act(async () => vi.advanceTimersByTime(6_000));
+  let completeRefresh: (page: Awaited<ReturnType<typeof listErrorLogs>>) => void = () => {};
+  load.mockImplementationOnce(() => new Promise((resolve) => { completeRefresh = resolve; }));
+  await act(async () => button("errorLogs.refresh").click());
   expect(load).toHaveBeenCalledTimes(2);
   await act(async () => logOption("nav.proxySessions").click());
   expect(logOption("nav.proxySessions").checked).toBe(true);
   expect(button("settings.logs.export")).toBeUndefined();
-  await act(async () => completePoll({ entries: [], hasMore: false, total: 0, page: 1, snapshotId: null }));
+  await act(async () => completeRefresh({ entries: [], hasMore: false, total: 0, page: 1, snapshotId: null }));
   await act(async () => vi.advanceTimersByTime(4_000));
   expect(load).toHaveBeenCalledTimes(2);
 
@@ -488,14 +492,13 @@ it("keeps the selected raw log record readable while new logs arrive", async () 
   const entry = { id: 7, createdAt: "2026-10-22T01:02:03Z", source: "proxy" as const,
     message: "upstream failed: <script>test</script>", statusCode: 502 };
   const page = { entries: [entry], hasMore: false, total: 1, page: 1, snapshotId: 7 };
-  const load = vi.mocked(listErrorLogs).mockResolvedValue(page);
+  vi.mocked(listErrorLogs).mockResolvedValue(page);
   await act(async () => root.render(<Fixture />));
   await act(async () => button("logDiagnostics.title").click());
   await act(async () => button("errorLogs.view").click());
   expect(JSON.parse(document.querySelector('[role="dialog"] pre')!.textContent!)).toEqual(entry);
   expect(document.querySelector('[role="dialog"] script')).toBeNull();
-  load.mockResolvedValue({ ...page, entries: [{ ...entry, id: 8, message: "new failure" }], snapshotId: 8 });
-  await act(async () => vi.advanceTimersByTime(2_000));
+  await act(async () => updates.push("errorLogs", { ...page, entries: [{ ...entry, id: 8, message: "new failure" }], snapshotId: 8 }));
   expect(container.textContent).toContain("new failure");
   expect(JSON.parse(document.querySelector('[role="dialog"] pre')!.textContent!)).toEqual(entry);
   await act(async () => button("errorLogs.close").click());

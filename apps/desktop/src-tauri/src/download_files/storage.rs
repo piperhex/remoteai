@@ -12,7 +12,10 @@ use std::{
 };
 
 #[derive(Default)]
-pub(crate) struct DownloadFileState(Mutex<HashMap<PathBuf, Arc<Mutex<Download>>>>);
+pub(crate) struct DownloadFileState(
+    Mutex<HashMap<PathBuf, Arc<Mutex<Download>>>>,
+    pub(super) super::push::Hub,
+);
 pub(super) struct Download {
     pub lease: Option<super::sessions::Lease>,
     pub directory: PathBuf,
@@ -28,7 +31,7 @@ impl DownloadFileState {
     pub(super) fn get(&self, root: &Path, id: &str) -> Result<Arc<Mutex<Download>>> {
         self.entry(root, disk::directory(root, id)?, Some(id))
     }
-    // Polling knows only the hashed directory. Resolve it under the same lock as a writer so
+    // Listing knows only the hashed directory. Resolve it under the same lock as a writer so
     // snapshots never open a live record.json while it is being replaced on Windows.
     fn entry(
         &self,

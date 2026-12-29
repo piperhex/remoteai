@@ -1,7 +1,7 @@
 import {
-  fetchResetCredits, isHostedWebApp, loadAccounts, loadAccountTokenUsage, loadLocalProxyStatus, loadProviders,
+  fetchResetCredits, loadAccounts, loadAccountTokenUsage, loadLocalProxyStatus, loadProviders,
   loadProviderTokenUsage, queryProviderBalance, queryProviderUsage, refreshAccountUsage,
-  subscribeToBackendEvents, subscribeToProviderEvents, subscribeToTokenUsageChanges,
+  subscribeToBackendEvents, subscribeToProviderBalance, subscribeToProviderEvents, subscribeToTokenUsageChanges,
 } from '../api/backend';
 import { quotaDisplayApi, type QuotaAverage, type QuotaDisplayStatus } from '../api/quotaDisplay';
 import type {
@@ -30,6 +30,11 @@ class UsageCache<T> {
   private revision = 0;
 
   clear() { this.revision += 1; this.entry = undefined; }
+
+  publish(key: string, ttl: number, value: T) {
+    this.revision += 1;
+    this.entry = { key, until: Date.now() + ttl, result: { value, failed: false } };
+  }
 
   async query(key: string, ttl: number, force: boolean, fetch: () => Promise<T>): Promise<CachedResult<T>> {
     if (!force && this.entry?.key === key && this.entry.until > Date.now()) return this.entry.result;
@@ -161,6 +166,8 @@ async function readSnapshot(force: boolean): Promise<PetUsageSnapshot> {
     await refreshRoutingAccounts(context);
     context = await readRoutingContext();
   }
+  watchBalance(!context.proxy?.concurrentAccountRoutingEnabled && context.provider?.kind === 'custom'
+    && context.provider.balancePlatform ? context.provider.id : undefined);
   if (context.proxy?.concurrentAccountRoutingEnabled) return readConcurrent(context, force);
   if (context.provider?.kind === 'custom') return readProvider(context.provider, force);
   if (context.provider?.kind === 'openai') {
@@ -179,6 +186,28 @@ async function readSnapshot(force: boolean): Promise<PetUsageSnapshot> {
 let snapshotCache: { value: PetUsageSnapshot; until: number } | undefined;
 let pending: { promise: Promise<PetUsageSnapshot>; force: boolean } | undefined;
 let revision = 0;
+const listeners = new Set<() => void>();
+let detach: (() => void) | undefined;
+let usageChanged = false;
+let balanceWatch: { id: string; stop: () => void } | undefined;
+
+function watchBalance(id?: string) {
+  if (balanceWatch?.id === id) return;
+  balanceWatch?.stop();
+  balanceWatch = undefined;
+  if (!id || !listeners.size) return;
+  const stop = subscribeToProviderBalance(id, value => {
+    if (balanceWatch?.stop !== stop) return;
+    balanceCache.publish(id, BALANCE_TTL_MS, value);
+    invalidateSnapshot();
+    if (!pending?.force) notify();
+  });
+  balanceWatch = { id, stop };
+}
+
+function notify() {
+  listeners.forEach(listener => listener());
+}
 
 function invalidateSnapshot() {
   revision += 1;
@@ -208,25 +237,56 @@ function readUsage(force: boolean): Promise<PetUsageSnapshot> {
       : pending.promise.then(() => readUsage(true), () => readUsage(true));
   }
   if (!force && snapshotCache && snapshotCache.until > Date.now()) return Promise.resolve(snapshotCache.value);
-  const promise = currentSnapshot(force).finally(() => { pending = undefined; });
+  const promise = currentSnapshot(force).finally(() => {
+    pending = undefined;
+    if (usageChanged) {
+      usageChanged = false;
+      invalidateSnapshot();
+      notify();
+    }
+  });
   pending = { promise, force };
+  // Other active viewers should also receive the result of an explicit refresh.
+  if (force) void promise.then(notify, () => undefined);
   return promise;
 }
 
-function subscribe(listener: () => void) {
-  const changed = () => { invalidateSnapshot(); listener(); };
+function listen() {
+  const changed = () => { invalidateSnapshot(); notify(); };
   const providerChanged = () => {
+    watchBalance();
     balanceCache.clear(); upstreamCache.clear(); accountTotalsCache.clear(); providerTotalsCache.clear(); changed();
   };
   const statsChanged = () => {
-    if (!pending && (!snapshotCache || snapshotCache.until <= Date.now())) listener();
+    accountTotalsCache.clear();
+    providerTotalsCache.clear();
+    // Conflate changes during a slow read, keeping the final token update even inside the TTL.
+    if (pending) usageChanged = true;
+    else changed();
   };
-  // Hosted compatibility events are synthetic 2.5s polls. The pet already refreshes every minute.
-  const stops = isHostedWebApp ? [] : [subscribeToBackendEvents(changed, changed),
+  const stops = [subscribeToBackendEvents(changed, changed),
     subscribeToProviderEvents(providerChanged), subscribeToTokenUsageChanges(statsChanged)];
   const quotaChange = 'quota-display-preference-changed';
   window.addEventListener(quotaChange, changed);
   return () => { stops.forEach(stop => stop()); window.removeEventListener(quotaChange, changed); };
+}
+
+function subscribe(listener: () => void) {
+  const receive = () => listener();
+  if (!listeners.size) {
+    // Events while detached were not observed. Reopen from the current local routing state.
+    invalidateSnapshot();
+    accountTotalsCache.clear();
+    providerTotalsCache.clear();
+    detach = listen();
+  }
+  listeners.add(receive);
+  return () => {
+    if (!listeners.delete(receive) || listeners.size) return;
+    watchBalance();
+    detach?.();
+    detach = undefined;
+  };
 }
 
 export const desktopPetUsageSource: PetUsageSource = {

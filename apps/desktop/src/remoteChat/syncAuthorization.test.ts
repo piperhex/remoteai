@@ -37,6 +37,18 @@ it('binds native transfers and polling to the authenticated owner and direct pat
     .rejects.toThrow('CONVERSATION_SYNC_INVALID');
 });
 
+it('waits for one terminal acknowledgement and preserves the old immediate status path', async () => {
+  const sync = await service();
+  invoke.mockResolvedValueOnce('job');
+  await sync.request(start, owner);
+  const request = { action: 'nativePoll', id: 'job', waitForCompletion: true };
+  await expect(sync.request({ request }, { ...owner, owner: 'other' })).rejects.toThrow('CONVERSATION_SYNC_INVALID');
+  await sync.request({ request }, owner);
+  expect(invoke).toHaveBeenLastCalledWith('codex_conversation_sync_native_confirm', { id: 'job' });
+  await sync.request({ request: { action: 'nativePoll', id: 'job' } }, owner);
+  expect(invoke).toHaveBeenLastCalledWith('codex_conversation_sync_native_poll', { id: 'job' });
+});
+
 it('drains a job that finishes opening after its owner disconnects', async () => {
   const sync = await service();
   let resolve!: (id: string) => void;

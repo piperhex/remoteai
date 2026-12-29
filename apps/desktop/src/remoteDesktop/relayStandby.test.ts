@@ -18,6 +18,28 @@ function fixture() {
 }
 afterEach(() => vi.useRealTimers());
 
+it('subscribes once for relay candidates until the backup is ready or the session closes', async () => {
+  vi.useFakeTimers();
+  const pc = Object.assign(new EventTarget(), {
+    setRemoteDescription: vi.fn(), createAnswer: vi.fn(async () => ({ sdp: 'answer' })),
+    setLocalDescription: vi.fn(), close: vi.fn(), connectionState: 'connecting', iceGatheringState: 'complete',
+  });
+  const signal = vi.fn(async () => ({ candidates: [], generation: 1, sdp: 'offer' }));
+  const stop = vi.fn(), watch = vi.fn(() => stop);
+  const standby = new DesktopRelayStandby({ createPeer: () => pc as unknown as RTCPeerConnection,
+    iceServers: [{ urls: ['turn:relay'] }], signal, watch, activate: vi.fn(), failed: vi.fn() });
+  standby.update(true);
+  await vi.advanceTimersByTimeAsync(20_000);
+  expect(watch).toHaveBeenCalledExactlyOnceWith({ relayStandby: { generation: 1 } },
+    expect.any(Function), expect.any(Function));
+  expect(signal).toHaveBeenCalledTimes(2);
+  expect(signal).toHaveBeenLastCalledWith({ relayStandby: { action: 'signal', generation: 1 },
+    answer: 'answer', candidates: [] });
+  standby.close();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('keeps the retained relay alive and activates it without waiting for signaling', async () => {
   const f = fixture(), backup = peer();
   f.standby.retain(backup); f.standby.update(true);

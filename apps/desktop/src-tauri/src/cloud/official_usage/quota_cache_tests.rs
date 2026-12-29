@@ -1,13 +1,6 @@
 use super::*;
 use serde_json::json;
 
-fn scope(user: &str) -> QuotaScope {
-    QuotaScope {
-        base_url: "https://quota.test".into(),
-        user_id: user.into(),
-    }
-}
-
 fn estimate(remaining: f64, capacity: Option<f64>) -> serde_json::Value {
     json!({ "remainingUsd": remaining, "capacityUsd": capacity, "consumedUsd": 10,
         "declinePercent": 20, "startPercent": 80, "remainingPercent": 60, "startTs": 0, "endTs": 10 })
@@ -55,7 +48,6 @@ fn concurrent_totals_require_every_selected_account_and_preserve_unknown_capacit
                 },
             ),
         ])),
-        ..QuotaCache::new()
     };
     let total = cache.selected(&["a".into(), "b".into()]).unwrap();
     assert_eq!(total.remaining_usd, 50.0);
@@ -68,51 +60,31 @@ fn concurrent_totals_require_every_selected_account_and_preserve_unknown_capacit
 }
 
 #[test]
-fn refresh_is_single_flight_and_backed_off_after_failure() {
-    let mut cache = QuotaCache::new();
-    let owner = scope("owner");
-    let now = Instant::now();
-    assert!(cache.select(&owner, now));
-    assert!(!cache.select(&owner, now + REFRESH_INTERVAL));
-    cache.finish(&owner, now, Some(HashMap::new()));
-    assert!(!cache.select(&owner, now + Duration::from_secs(5)));
-    assert!(cache.select(&owner, now + REFRESH_INTERVAL));
-    cache.finish(&owner, now + REFRESH_INTERVAL, None);
-    assert!(cache.quotas.is_none());
-    assert!(!cache.select(&owner, now + REFRESH_INTERVAL + Duration::from_secs(5)));
-}
-
-#[test]
-fn switching_cloud_accounts_or_servers_discards_cached_and_late_results() {
-    let mut cache = QuotaCache::new();
-    let first = scope("first");
-    let mut second = scope("second");
-    let now = Instant::now();
-    cache.select(&first, now);
-    assert!(cache.select(&second, now));
-    cache.finish(&first, now, Some(HashMap::new()));
-    assert!(cache.running);
-    assert!(cache.quotas.is_none());
-    cache.finish(&second, now, Some(HashMap::new()));
-    second.base_url = "https://other.test".into();
-    assert!(cache.select(&second, now));
-    assert!(cache.quotas.is_none());
-}
-
-#[test]
-fn returning_to_an_account_does_not_accept_an_earlier_request() {
-    let mut cache = QuotaCache::new();
-    let first = scope("first");
-    let second = scope("second");
-    let now = Instant::now();
-    cache.select(&first, now);
-    cache.select(&second, now + Duration::from_secs(1));
-    let latest = now + Duration::from_secs(2);
-    cache.select(&first, latest);
-    cache.finish(&first, now, Some(HashMap::new()));
-    assert!(cache.running);
-    assert!(cache.quotas.is_none());
-    cache.finish(&first, latest, Some(HashMap::new()));
-    assert!(!cache.running);
-    assert!(cache.quotas.is_some());
+fn retired_snapshots_cannot_enter_a_new_login_even_for_the_same_user() {
+    let fixture = crate::cloud::credential_tests::Fixture::new();
+    let old = fixture.credentials();
+    let snapshot = || {
+        serde_json::from_value(json!({
+            "status": "ready", "updatedAt": 10, "accounts": [{
+                "accountId": "account", "accountLabel": "Account", "tokens": 100, "costUsd": 5,
+                "remainingUsd": 20, "devices": []
+            }]
+        }))
+        .unwrap()
+    };
+    save_quotas(&old, &snapshot());
+    let app = fixture.app.handle();
+    let read = || {
+        let epoch = credential_session::epoch(app).unwrap();
+        let cache = epoch.quotas.lock().unwrap();
+        cache.selected(&["account".into()])
+    };
+    assert_eq!(read().unwrap().remaining_usd, 20.0);
+    fixture.login("second");
+    assert!(read().is_none());
+    fixture.login("first");
+    save_quotas(&old, &snapshot());
+    assert!(read().is_none());
+    save_quotas(&fixture.credentials(), &snapshot());
+    assert!(read().is_some());
 }

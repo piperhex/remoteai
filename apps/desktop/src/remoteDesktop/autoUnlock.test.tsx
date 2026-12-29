@@ -53,12 +53,12 @@ it.each(['alice', 'PC\\alice'])(
   expect(localStorage.length).toBe(0); expect(sessionStorage.length).toBe(0);
 });
 
-it('waits for an in-flight status poll before saving, with no overlapping calls or lost edits', async () => {
+it('waits for a legacy status read before saving, with no overlapping calls or lost edits', async () => {
   vi.useFakeTimers();
   await act(async () => root.render(<Security />));
-  await act(async () => security.receive({ ...base.value, autoUnlock: { enabled: true, status: 'unlocking' } }));
   let finish!: (value: DesktopSecurity) => void;
   receive.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => security.receive({ ...base.value, autoUnlock: { enabled: true, status: 'unlocking' } }));
   await act(async () => vi.advanceTimersByTimeAsync(1500));
   expect(receive).toHaveBeenCalledTimes(1);
   let saved!: Promise<boolean>;

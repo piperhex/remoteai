@@ -2,8 +2,13 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { hostedFetch } from '../../../../shared/platform/localBackend';
 import { openHostedChannel, type HostedChannel } from '../../../../shared/platform/hostedChannel';
+import { hostedServer } from './hostedEvents.test.fixture';
 
-vi.mock('../../../../shared/platform/localBackend', () => ({ hostedFetch: vi.fn() }));
+vi.mock('../../../../shared/platform/localBackend', () => ({
+  hostedFetch: vi.fn(), isHostedWebApp: true,
+  HostedAccessRejected: class extends Error {},
+  requestWithHostedWebApiKey: (run: (key: string) => Promise<unknown>) => run(''),
+}));
 type Reader = { id: string; token: string; cursor: number };
 type Request = { action: string; id?: string; streams?: Reader[] };
 const channels: HostedChannel<unknown>[] = [];
@@ -20,10 +25,16 @@ function server(poll: (readers: Reader[], init: RequestInit) => Promise<Response
     if (request.action === 'open') return reply({ id: `stream-${++nextId}`, token: `owner-${nextId}`, result: null });
     if (request.action === 'close') return reply(null);
     if (request.action === 'invoke') return reply('sent');
-    expect(request.action).toBe('pollMany');
-    const readers = request.streams!;
+    throw new Error('unexpected HTTP request');
+  });
+  hostedServer(async (request, socket) => {
+    if (socket.sent.length === 1) socket.ready();
+    const readers = request.streams;
     batches.push(readers);
-    return poll(readers, init);
+    try {
+      const response = await poll(readers, { signal: socket.abort.signal });
+      socket.batch((await response.json()).result);
+    } catch { socket.disconnect(); }
   });
 }
 async function open(count: number, onEvent = vi.fn(), onState = vi.fn()) {
@@ -32,10 +43,10 @@ async function open(count: number, onEvent = vi.fn(), onState = vi.fn()) {
 }
 afterEach(async () => {
   await Promise.all(channels.splice(0).map(channel => channel.close()));
-  batches.length = 0; nextId = 0; vi.clearAllMocks();
+  batches.length = 0; nextId = 0; vi.clearAllMocks(); vi.unstubAllGlobals();
 });
 
-it('eight idle channels occupy one poll while a mutation completes, with separate ownership and cursors', async () => {
+it('eight idle channels share one subscription with independent ownership and acknowledgement cursors', async () => {
   let release!: () => void;
   let active = 0; let peak = 0;
   const onEvent = vi.fn();
@@ -75,9 +86,9 @@ it('joining and closing channels does not cancel another reader or deliver to a 
   await channels[0].close();
   expect(signal?.aborted).toBe(false);
   release();
-  await vi.waitFor(() => expect(batches).toHaveLength(2));
-  expect(onEvent).toHaveBeenCalledExactlyOnceWith('stream-2', 'event');
-  expect(batches[1].map(reader => reader.id).sort()).toEqual(['stream-2', 'stream-3']);
+  await vi.waitFor(() => expect(onEvent).toHaveBeenCalledExactlyOnceWith('stream-2', 'event'));
+  await vi.waitFor(() => expect(batches.at(-1)?.find(reader => reader.id === 'stream-2')?.cursor).toBe(1));
+  expect(batches.at(-1)?.map(reader => reader.id).sort()).toEqual(['stream-2', 'stream-3']);
 });
 
 it('an expired member fails independently and does not stop healthy channels', async () => {

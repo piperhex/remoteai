@@ -204,8 +204,9 @@ paths are implemented but have not received equivalent live platform verificatio
   preserves unrelated configuration, rejects conflicting entries and leaves partial failures repairable.
 - Windows registers the native host for the current user. Credential storage inherits the user's
   AppData ACL; Unix credential directories are restricted before token or temporary files are written.
-- Tauri commands delegate filesystem, process and connection work to blocking workers. The marketplace
-  polls only while active, permits one refresh at a time and ignores obsolete responses after actions.
+- Tauri commands delegate filesystem, process and connection work to blocking workers. While active,
+  the marketplace subscribes to `chromePluginStatus` for each enabled home. It reads the status once
+  if subscriptions are unavailable and ignores obsolete results after actions or leaving the page.
 
 Chrome's required host permissions cover HTTP(S) websites, so ordinary installations request permission
 once and do not display an extra prompt for each website. The all-site mode applies to authenticated

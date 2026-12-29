@@ -198,7 +198,21 @@ test('a background sync of the same draft keeps its rename dialog valid', async 
   await page.clock.install();
   const cloud = new Directory();
   const storage = await startNotes(page, { mode: 'web', cloud });
+  let notify: (() => void) | undefined;
+  await page.routeWebSocket('wss://map.test/api/v1/client-updates', socket => {
+    socket.onMessage(raw => {
+      const frame = JSON.parse(String(raw));
+      if (frame.type === 'ping') return socket.send(JSON.stringify({ type: 'pong' }));
+      expect(frame.type).toBe('subscribe');
+      expect(frame.topics).toContain('directories');
+      socket.send(JSON.stringify({ type: 'ready', topics: frame.topics }));
+      notify = () => socket.send(JSON.stringify({
+        type: 'snapshot', topic: 'directories', data: { changed: ['notes'] },
+      }));
+    });
+  });
   await visit(page, 'web');
+  await expect.poll(() => Boolean(notify)).toBe(true);
   storage.offline = true;
   await page.locator('.notes-add').click();
   await title(page).fill(original);
@@ -211,7 +225,7 @@ test('a background sync of the same draft keeps its rename dialog valid', async 
   await input(page).fill(renamed);
   expect(cloud.entries.size).toBe(0);
   storage.offline = false;
-  await page.clock.fastForward(30_000);
+  notify!();
   await expect(row(page, original)).toContainText('本机副本');
   const [published] = cloud.list().entries;
   await expect(input(page)).toHaveValue(renamed);

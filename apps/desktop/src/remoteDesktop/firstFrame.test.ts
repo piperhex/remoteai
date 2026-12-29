@@ -6,14 +6,12 @@ afterEach(() => vi.useRealTimers());
 
 async function connection() {
   vi.useFakeTimers();
-  const events = new Map<string, EventListener>();
   let frames = 0;
-  const pc = { addEventListener: vi.fn((name: string, callback: EventListener) => events.set(name, callback)),
-    removeEventListener: vi.fn(), close: vi.fn(), setRemoteDescription: vi.fn(),
+  const pc = Object.assign(new EventTarget(), { close: vi.fn(), setRemoteDescription: vi.fn(),
     createAnswer: vi.fn(async () => ({ sdp: 'answer' })), setLocalDescription: vi.fn(),
     connectionState: 'connecting', iceGatheringState: 'complete',
     getStats: vi.fn(async () => new Map([['video', { id: 'video', type: 'inbound-rtp', kind: 'video',
-      timestamp: Date.now(), bytesReceived: 1000, framesDecoded: frames, frameWidth: 2560, frameHeight: 1440 }]])) };
+      timestamp: Date.now(), bytesReceived: 1000, framesDecoded: frames, frameWidth: 2560, frameHeight: 1440 }]])) });
   const options = { client: { open: vi.fn(async () => ({ sdp: 'offer', iceServers: [] })),
     signal: vi.fn(async () => ({ candidates: [] })), settings: vi.fn(), close: vi.fn() },
     createPeer: () => pc as unknown as RTCPeerConnection, stream: vi.fn(), stats: vi.fn(), status: vi.fn(),
@@ -22,8 +20,8 @@ async function connection() {
   await receiver.start(DEFAULT_SETTINGS);
   const track = { id: 'video', kind: 'video' };
   const stream = { getTracks: () => [track] } as unknown as MediaStream;
-  events.get('track')!(Object.assign(new Event('track'), { track, streams: [stream] }));
-  pc.connectionState = 'connected'; events.get('connectionstatechange')!(new Event('connectionstatechange'));
+  pc.dispatchEvent(Object.assign(new Event('track'), { track, streams: [stream] }));
+  pc.connectionState = 'connected'; pc.dispatchEvent(new Event('connectionstatechange'));
   await vi.advanceTimersByTimeAsync(0);
   return { receiver, options, pc, stream, frames: (value: number) => { frames = value; } };
 }

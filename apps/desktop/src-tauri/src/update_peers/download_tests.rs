@@ -149,6 +149,7 @@ fn service(path: &std::path::Path, key: &str) -> Arc<Service> {
         reporter: None,
         cache: Arc::new(Cache::new(path.into(), key.into())),
         broker: watch::channel(None).0,
+        availability: watch::channel(None).0,
         mirror_base: watch::channel(None).0,
         uploads: Arc::new(Semaphore::new(2)),
         downloads: Semaphore::new(1),

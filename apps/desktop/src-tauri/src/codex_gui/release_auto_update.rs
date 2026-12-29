@@ -5,7 +5,6 @@ use crate::codex_gui::{client::Client, protocol::GuiEvent, releases::Executable,
 use std::{sync::atomic::Ordering, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
 
-const CHECK_INTERVAL: Duration = Duration::from_secs(30 * 60);
 const IDLE_CHECK_TIMEOUT: Duration = Duration::from_secs(2);
 
 pub(super) fn start(app: AppHandle) {
@@ -18,15 +17,14 @@ pub(super) fn start(app: AppHandle) {
             eprintln!("Codex GUI update initialization failed");
             return;
         }
-        let mut timer = tokio::time::interval(CHECK_INTERVAL);
-        timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let updates = app.state::<CliUpdateState>();
         loop {
-            let updates = app.state::<CliUpdateState>();
-            tokio::select! {
-                _ = timer.tick() => {}
-                _ = updates.resume.notified() => timer.reset(),
-            }
-            if let Err(error) = cycle(&app).await {
+            let outcome = tokio::select! {
+                version = updates.triggers.changed() => cycle(&app, version.as_deref()).await,
+                _ = updates.resume.notified() => cycle(&app, None).await,
+                _ = updates.triggers.idle() => apply_ready(&app).await,
+            };
+            if let Err(error) = outcome {
                 eprintln!("Codex GUI automatic update deferred: {error}");
             }
         }
@@ -40,15 +38,18 @@ pub(super) async fn snapshot(app: &AppHandle) -> Result<CliStatus> {
         .map_err(|error| errors::failure("run installation worker", &error, GuiError::Install))?
 }
 
-async fn cycle(app: &AppHandle) -> Result<()> {
+async fn cycle(app: &AppHandle, announced: Option<&str>) -> Result<()> {
     let state = app.state::<CliUpdateState>();
-    let Ok(_download) = state.download.try_lock() else {
-        return Ok(());
-    };
+    let _download = state.download.lock().await;
     // First installation stays an explicit user action.
     let current = snapshot(app).await?;
     if current.version.is_none() || current.policy != UpdatePolicy::Automatic {
         return Ok(());
+    }
+    if let (Some(release), Some(installed)) = (announced, current.version.as_deref()) {
+        if !super::store::newer(release, installed) {
+            return Ok(());
+        }
     }
     let worker_app = app.clone();
     let checked = tauri::async_runtime::spawn_blocking(move || check(&worker_app))
@@ -74,14 +75,18 @@ async fn cycle(app: &AppHandle) -> Result<()> {
 /// A failed online check still allows an already cached update to be applied while idle.
 pub(super) async fn apply_ready(app: &AppHandle) -> Result<()> {
     let current = snapshot(app).await?;
-    let outcome = match eligible_version(&current) {
-        Some(version) => activate_idle(app, version, Activation::Automatic)
-            .await
-            .map(|_| ()),
-        None => Ok(()),
+    let state = app.state::<CliUpdateState>();
+    let eligible = eligible_version(&current);
+    state.triggers.waiting(eligible.is_some());
+    let outcome = match eligible {
+        Some(version) => activate_idle(app, version, Activation::Automatic).await,
+        None => Ok(false),
     };
+    if matches!(outcome, Ok(true)) {
+        state.triggers.waiting(false);
+    }
     super::publish_status(app).await?;
-    outcome
+    outcome.map(|_| ())
 }
 
 fn eligible_version(current: &CliStatus) -> Option<&str> {

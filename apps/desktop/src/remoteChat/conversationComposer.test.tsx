@@ -32,7 +32,9 @@ beforeEach(async () => {
   } }, models: [{ ...testModels[0], id: 'astra', model: 'astra' }],
     selection: { model: 'astra', effort: 'high', access: 'workspace-write' },
     contextSettings: { read: vi.fn(), write: vi.fn() }, readUsage: vi.fn(),
-    readConversationMetrics: vi.fn(),
+    readConversationMetrics: vi.fn().mockResolvedValue({
+      totalOutputTokens: 0, totalOutputTimeMs: 0, outputRequestCount: 0,
+    }),
     goals: { load: vi.fn(), clear: vi.fn() }, goalBusy: false,
     catalog: { skills: [], loaded: true, loading: false, error: '', refresh: vi.fn() }, cwd: '/remote/project',
     compactReason: null, compacting: false, compact: vi.fn(), loadFiles: vi.fn(),

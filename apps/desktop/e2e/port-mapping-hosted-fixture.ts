@@ -1,7 +1,13 @@
 import type { Page } from '@playwright/test';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 
 /** Run the hosted listener adapters over their regular HTTP interface using the harness's port registry. */
 export async function mockHostedMappingServer(page: Page) {
+  const streams = new Map<string, { token: string; events: never[] }>();
+  await hostedEventsFixture({ streams }).route(page);
+  await page.exposeFunction('registerHostedMappingStream', (id: string) => {
+    streams.set(id, { token: 'fixture', events: [] });
+  });
   await page.route('**/e2e/port-forwarding-harness.html?*', async route => {
     const response = await route.fetch();
     const body = (await response.text()).replace('</head>',
@@ -21,15 +27,12 @@ export async function mockHostedMappingServer(page: Page) {
       const local = (request: object) => invoke('codex_gui_terminal_link', { request });
       if (action === 'open' && command === 'hosted_mapping_open') {
         const result = await local(args.request) as { id: string };
+        await (window as unknown as { registerHostedMappingStream(id: string): Promise<void> })
+          .registerHostedMappingStream(result.id);
         return success({ id: result.id, token: 'fixture', result });
       }
       if (action === 'close') {
         return success(await local({ type: id.startsWith('udp-') ? 'udpClose' : 'stop', scope: id }));
-      }
-      if (action === 'pollMany') {
-        return new Promise<Response>((_, reject) => {
-          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
-        });
       }
       if (command !== 'hosted_mapping_request') throw new Error('Unexpected hosted request');
       return success(await local({ ...args.request, scope: id }));

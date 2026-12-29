@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { test, expect, type Page, type TestInfo } from '@playwright/test';
 import { DEMO_ACCOUNTS } from '../src/demo';
 
@@ -14,6 +15,7 @@ async function fixture(page: Page, providers: object[] = []) {
   let claude = claudeId;
   let fail = false;
   const calls: Array<{ command: string; args: { request?: { action: string; id?: string } } }> = [];
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args } = route.request().postDataJSON();
     calls.push({ command, args });
@@ -23,7 +25,6 @@ async function fixture(page: Page, providers: object[] = []) {
       active: account.accountSource === 'claudeCode' ? account.id === claude : account.id === selected.id }));
     else if (command === 'list_providers') result = providers;
     else if (command === 'list_aggregate_apis') result = [];
-    else if (command === 'codex_gui_events') result = { cursor: { streamId: 'fixture', sequence: 0 }, events: [] };
     else if (command === 'claude_account_request') {
       await new Promise(resolve => setTimeout(resolve, 350));
       if (fail) { await route.fulfill({ json: { ok: false, error: 'client.officialAccounts.authOverride' } }); return; }

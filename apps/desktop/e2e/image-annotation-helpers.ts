@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, type Page } from '@playwright/test';
 
 export async function localCommands(page: Page) {
@@ -8,6 +9,7 @@ export async function localCommands(page: Page) {
       { id: 'answer', type: 'agentMessage', text: `![界面截图](${source})` },
     ] }] };
   const sent: unknown[] = [];
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args = {} } = route.request().postDataJSON();
     let result: unknown = {};
@@ -16,7 +18,6 @@ export async function localCommands(page: Page) {
     if (command === 'codex_gui_queue_read') result = { revision: 0, threads: {} };
     if (command === 'codex_gui_queue_save') result = args.snapshot;
     if (command === 'codex_gui_model_settings') result = { threadId: null, selection: null, revision: 0 };
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: 1 }, events: [] };
     if (command === 'codex_gui_request') {
       const request = args.request;
       let data: unknown = { data: [], nextCursor: null };

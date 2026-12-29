@@ -9,7 +9,18 @@ import { uiText } from "../../../../shared/localization/uiText";
 const DEFAULT_WEEKS = 10;
 const DEFAULT_REFRESH_SECONDS = 60;
 
-export async function readTokenSummary(requestedWeeks: unknown): Promise<TokenSummary> {
+/** Local counters can change independently. Reload cloud estimates only on a range or directory change. */
+export interface OfficialUsageCache {
+  current?: { startTs: number; value: ReturnType<typeof loadOfficialUsage> };
+}
+
+function officialUsage(startTs: number, cache?: OfficialUsageCache) {
+  if (!cache) return loadOfficialUsage(startTs);
+  if (cache.current?.startTs !== startTs) cache.current = { startTs, value: loadOfficialUsage(startTs) };
+  return cache.current.value;
+}
+
+export async function readTokenSummary(requestedWeeks: unknown, cache?: OfficialUsageCache): Promise<TokenSummary> {
   if (requestedWeeks !== undefined && (typeof requestedWeeks !== 'number'
     || !Number.isInteger(requestedWeeks) || requestedWeeks < MIN_SUMMARY_WEEKS
     || requestedWeeks > MAX_SUMMARY_WEEKS)) throw new Error('请选择 1 至 52 周。');
@@ -19,7 +30,7 @@ export async function readTokenSummary(requestedWeeks: unknown): Promise<TokenSu
   const startTs = Math.floor(startOfCalendar(weeks).getTime() / 1000);
   const [usage, official] = await Promise.all([
     readDashboardQuery({ startTs, thresholdTokens, maxAgeMs: 0 }),
-    loadOfficialUsage(startTs).catch(() => null),
+    officialUsage(startTs, cache).catch(() => null),
   ]);
   const recent = usage.entries;
   const endTs = usage.endTs;

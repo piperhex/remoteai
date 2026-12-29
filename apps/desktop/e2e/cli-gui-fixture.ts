@@ -1,4 +1,4 @@
-import type { CliCatalog, CliHistory, CliRequest, CliSession, CliTransport } from '../../../shared/cli-gui/types';
+import type { CliCatalog, CliChange, CliHistory, CliRequest, CliSession, CliTransport } from '../../../shared/cli-gui/types';
 import type { GuiAccountsClient, SelectableGuiAccount } from '../../../shared/remote-chat/guiAccounts';
 import type { Thread, Model } from '../../../shared/conversation/types';
 import type { GitStatus } from '../../../shared/remote-chat/gitWorkspace';
@@ -71,13 +71,13 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
     catalogOverride = catalog;
     for (const session of sessions) { session.model = model(session); session.effort = undefined; }
   };
-  const listeners = new Set<() => void>();
-  const notify = () => listeners.forEach(listener => listener());
+  const listeners = new Set<(change?: CliChange) => void>();
+  const notify = (change?: CliChange) => listeners.forEach(listener => listener(change));
   const setInstallProgress = (engine: string, value: InstallationProgress) => {
-    installing.add(engine); progress.set(engine, value); notify();
+    installing.add(engine); progress.set(engine, value); notify({ runtime: true });
   };
   const finishInstall = (engine: string) => {
-    installing.delete(engine); progress.delete(engine); installed.add(engine); notify();
+    installing.delete(engine); progress.delete(engine); installed.add(engine); notify({ runtime: true });
   };
   const request = async (input: CliRequest): Promise<unknown> => {
     calls.push(input);
@@ -211,7 +211,7 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
     older?: CliHistory['entries']) => {
     const session = sessions.find(value => value.id === `${engine}-history`)!;
     if (older) olderPages.set(session.id, older);
-    session.status = status; entries.set(session.id, items); notify();
+    session.status = status; entries.set(session.id, items); notify({ engine, id: session.id, history: true });
   };
   return { transport, calls, accounts, models, failSendOnce, setInstallProgress, finishInstall, setHistory, setCatalog,
     codex, codexThreads, codexPrompts };

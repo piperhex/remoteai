@@ -1,6 +1,6 @@
 import { invoke, isDesktopApp } from '../../../../shared/platform/localBackend';
 import {
-  latestInstaller, msixVersionParts, type InstallerArch, type InstallerRelease,
+  latestInstaller, msixVersionParts, selectInstaller, type InstallerArch, type InstallerRelease,
 } from '../../../../shared/downloads/chatGptInstaller';
 
 interface InstalledPackage { version: string; arch: InstallerArch }
@@ -16,11 +16,12 @@ export function availableUpdate(installed: InstalledPackage, installer: Installe
     ? { version: installed.version, installer } : null;
 }
 
-export async function checkChatGptUpdate(signal: AbortSignal) {
+export async function checkChatGptUpdate(signal: AbortSignal, manifest?: unknown) {
   if (!isDesktopApp) return null;
   const installed = await invoke<InstalledPackage | null>('installed_chatgpt_package');
   if (!installed || signal.aborted) return null;
   // Store builds can precede the standalone MSIX release by hours.
-  const installer = await latestInstaller(installed.arch, signal);
+  const installer = manifest === undefined
+    ? await latestInstaller(installed.arch, signal) : selectInstaller(manifest, installed.arch);
   return signal.aborted ? null : availableUpdate(installed, installer);
 }

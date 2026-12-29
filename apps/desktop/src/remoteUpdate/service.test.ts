@@ -21,16 +21,19 @@ it('acknowledges download once, keeps status responsive and installs only the co
   api.download.mockImplementation((progress) => {
     progress(42); return new Promise<void>((resolve) => { downloaded = resolve; });
   });
-  const service = new RemoteUpdateService('1.0.0', api);
+  const notify = vi.fn();
+  const service = new RemoteUpdateService('1.0.0', { ...api, notify });
   await service.request('check');
   expect(await service.request('install', '2.0.0')).toMatchObject({ phase: 'downloading' });
   await flush();
   expect(await service.request('status')).toMatchObject({ phase: 'downloading', progress: 42 });
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'downloading', progress: 42 }));
   await service.request('install', '2.0.0');
   expect(api.download).toHaveBeenCalledOnce();
   downloaded(); await flush();
   expect(api.install).toHaveBeenCalledExactlyOnceWith('2.0.0');
   expect(await service.request('status')).toMatchObject({ phase: 'installing' });
+  expect(notify).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'installing', progress: 100 }));
 });
 
 it('requires a fresh confirmation if a newer version appears before download', async () => {

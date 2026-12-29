@@ -13,6 +13,7 @@ import { enterDiscovery, preferences, startWeb } from './mind-map-support';
 declare global {
   interface Window {
     androidHost: (request: object, remoteOwner?: string) => Promise<unknown>;
+    observeAndroidState: (owner?: string) => Promise<unknown>;
     androidCapture?: string;
   }
 }
@@ -93,7 +94,13 @@ export function deviceBridge() {
 }
 
 export type Bridge = ReturnType<typeof deviceBridge>;
-type DashboardBridge = Pick<Bridge, 'request'>;
+type DashboardBridge = Pick<Bridge, 'request'> & { observeState?: () => Promise<HostState> };
+
+async function exposeAndroidHost(page: Page, bridge: DashboardBridge) {
+  await page.exposeFunction('androidHost', bridge.request);
+  await page.exposeFunction('observeAndroidState', (owner?: string) =>
+    bridge.observeState ? bridge.observeState() : bridge.request({ action: 'state' }, owner));
+}
 
 export async function relay(context: BrowserContext) {
   await context.route('**/src/nativeRtc/connection.ts*', route => route.fulfill({
@@ -127,10 +134,11 @@ async function remoteHost(page: Page, bridge: DashboardBridge, endpoint: string,
   await host.route('**/src/remoteChat/sessionCipher.ts*', route => route.fulfill({
     contentType: 'application/javascript', body: 'export const desktopSessionCrypto = {};',
   }));
-  await host.exposeFunction('androidHost', bridge.request);
+  await exposeAndroidHost(host, bridge);
   await host.addInitScript(() => {
     window.demoHostRequest = async (message, owner, dispatch) => {
-      if (message.method === 'connect') return { ...dispatch(message) as object, androidDisplayV1: true };
+      if (message.method === 'connect') return { ...dispatch(message) as object,
+        androidDisplayV1: true, guiToolWatchV1: true };
       const body = message.body as { operation?: string; request: object };
       if (body?.operation === 'guiAndroidDisplayV1') return window.androidHost(body.request, owner);
       return dispatch(message);
@@ -198,7 +206,7 @@ export async function dashboard(page: Page, bridge: DashboardBridge, endpoint: s
     await remoteHost(page, { request: async () => ({ devices: [], sessions: [] }) }, endpoint, 'computer-two');
   }
   // In desktop remote mode use an empty local host so fallback cannot make the assertions pass.
-  await page.exposeFunction('androidHost', mode === 'local' ? bridge.request : () => ({ devices: [], sessions: [] }));
+  await exposeAndroidHost(page, mode === 'local' ? bridge : { request: async () => ({ devices: [], sessions: [] }) });
   if (mode === 'web') await webDashboard(page, endpoint, options.manyHosts);
   else await desktopDashboard(page, endpoint, options);
 }

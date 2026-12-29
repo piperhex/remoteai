@@ -5,8 +5,9 @@ import {
   fetchCloudNotifications,
 } from "../api/backend";
 import type { CloudAnnouncement, CloudFaq, CloudNotification } from "../types";
+import { subscribeClientUpdate } from '../../../../shared/realtime/topicStore';
+import { refreshTokenCostPresetsOnce } from '../utils/tokenCostPresetStartup';
 
-const ANNOUNCEMENT_REFRESH_INTERVAL_MS = 60 * 60 * 1000;
 const LAST_NOTIFICATION_SEEN_KEY = "codex-switch:last-notification-seen-at";
 
 function hasLocalizedAnnouncementContent(announcement: CloudAnnouncement) {
@@ -102,18 +103,45 @@ export function useCloudContentLifecycle(
     setNotifications,
   } = cloudContent;
   useEffect(() => {
-    setAnnouncement(null);
-    setNotifications([]);
-    setFaqs([]);
-    void loadAnnouncement();
-    void loadNotifications();
-    void loadFaqs();
-    const timer = window.setInterval(() => void loadAnnouncement(), ANNOUNCEMENT_REFRESH_INTERVAL_MS);
-    return () => {
+    const invalidate = () => {
       announcementRequestId.current += 1;
       notificationRequestId.current += 1;
       faqRequestId.current += 1;
-      window.clearInterval(timer);
     };
+    const reset = () => {
+      invalidate();
+      setAnnouncement(null);
+      setNotifications([]);
+      setFaqs([]);
+    };
+    reset();
+    const subscriptions = [
+      subscribeClientUpdate('reset', reset),
+      subscribeClientUpdate('unavailable', () => {
+        void loadAnnouncement();
+        void loadNotifications();
+        void loadFaqs();
+        void refreshTokenCostPresetsOnce();
+      }),
+      subscribeClientUpdate('announcement', data => {
+        const result = data as CloudAnnouncement;
+        if (!result || typeof result.enabled !== 'boolean') return;
+        if ([result.content, result.contentZh, result.contentEn].some(text =>
+          text != null && typeof text !== 'string')) return;
+        announcementRequestId.current++;
+        setAnnouncement(result.enabled && hasLocalizedAnnouncementContent(result) ? result : null);
+      }),
+      subscribeClientUpdate('notifications', data => {
+        if (!Array.isArray(data) || !data.every(item => typeof item?.id === 'string')) return;
+        notificationRequestId.current++;
+        setNotifications(data);
+      }),
+      subscribeClientUpdate('faqs', data => {
+        if (!Array.isArray(data) || !data.every(item => typeof item?.id === 'string')) return;
+        faqRequestId.current++;
+        setFaqs(data);
+      }),
+    ];
+    return () => { invalidate(); subscriptions.forEach(stop => stop()); };
   }, [cloudBaseUrl, loadAnnouncement, loadFaqs, loadNotifications]);
 }

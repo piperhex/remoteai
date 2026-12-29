@@ -312,6 +312,15 @@ fn record_proxy_session_first_response(
     persist_proxy_session(session_id, Some(request_id));
 }
 
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+static CONVERSATION_TIMING_REVISION: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+#[cfg(any(target_os = "windows", target_os = "macos", test))]
+pub(crate) fn conversation_timing_revision() -> u64 {
+    CONVERSATION_TIMING_REVISION.load(std::sync::atomic::Ordering::Acquire)
+}
+
 fn finish_proxy_session_request(session_id: &str, request_id: u64, response_time_ms: u64) {
     if let Ok(mut sessions) = proxy_sessions().lock() {
         if let Some(session) = sessions.get_mut(session_id) {
@@ -326,6 +335,10 @@ fn finish_proxy_session_request(session_id: &str, request_id: u64, response_time
             session.last_seen_at = unix_now();
         }
     }
+    // Accounting can be published before the request guard drops. Wake the existing timing
+    // subscription after releasing the session lock, without opening another accounting query.
+    #[cfg(any(target_os = "windows", target_os = "macos", test))]
+    CONVERSATION_TIMING_REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
     persist_proxy_session(session_id, Some(request_id));
 }
 

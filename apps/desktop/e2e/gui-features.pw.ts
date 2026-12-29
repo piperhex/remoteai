@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from "../scripts/hosted-ws-fixture.mjs";
 import { test, expect, type Page } from "@playwright/test";
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { checkAccountPhoneMenu, checkPickerCaret, openDeviceDisconnect, scrollPicker, waitForPicker }
@@ -32,6 +33,7 @@ async function mockCommands(page: Page, migrationError?: string, grouped = false
     ...sourceThread, sessionId: `source-${index}`, title: `项目历史对话 ${index + 1}`,
   }))] : [sourceThread];
   await page.route("https://fonts.googleapis.com/**", (route) => route.abort());
+  await hostedEventsFixture().route(page);
   await page.route("**/__codex_switch__/api/invoke", async (route) => {
     const body = route.request().postDataJSON() as { command: string; args?: Record<string, unknown> };
     const { command, args = {} } = body;
@@ -74,7 +76,6 @@ async function mockCommands(page: Page, migrationError?: string, grouped = false
     if (command === "codex_gui_connect") result = [];
     if (command === "codex_gui_queue_read") result = { revision: 0, threads: {} };
     if (command === "codex_gui_queue_save") result = args.snapshot;
-    if (command === "codex_gui_events") result = { cursor: { streamId: "test", sequence: 1 }, reset: false, events: [] };
     if (command === "codex_gui_model_settings") result = { threadId: null, selection: null, revision: 0 };
     if (command === "codex_gui_scheduled_tasks") result = [task];
     if (command === "list_market_skills") {

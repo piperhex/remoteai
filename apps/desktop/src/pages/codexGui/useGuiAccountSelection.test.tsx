@@ -7,6 +7,7 @@ import { DEMO_ACCOUNTS } from "../../demo";
 import { subscribeGuiEvent } from "../../../../../shared/conversation/webEvents";
 import { selectedGuiEntries, useGuiAccountSelection, type GuiAccountSelection } from "./useGuiAccountSelection";
 import { useUsageStatus } from "./useUsageStatus";
+import { updates } from "../../remoteChat/toolFeed.fixture";
 import { visibleAccountError } from '../../../../../shared/conversation/GuiAccountPrompt';
 import { uiText } from '../../../../../shared/localization/uiText';
 import { MODEL_CATALOG_ERROR } from '../../../../../shared/remote-chat/composer';
@@ -20,9 +21,13 @@ vi.mock("../../api/backend", () => ({ invoke: vi.fn(), loadAggregateApis: vi.fn(
   hasLocalBackend: true, isHostedWebApp: false }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 vi.mock("../../../../../shared/conversation/webEvents", () => ({ subscribeGuiEvent: vi.fn() }));
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).updates.watch,
+}));
 let root: Root;
 let container: HTMLDivElement;
 let selection: ReturnType<typeof useGuiAccountSelection>;
+let status: ReturnType<typeof useUsageStatus>;
 let active: boolean;
 const stop = vi.fn();
 const first = { ...DEMO_ACCOUNTS[0], id: "first", active: false };
@@ -32,7 +37,7 @@ const claude = { ...DEMO_ACCOUNTS[0], id: `claude_${'a'.repeat(32)}`, accountSou
 
 function Fixture() {
   selection = useGuiAccountSelection({ active, accounts: [claude, first, second], providers: [] });
-  useUsageStatus(active);
+  status = useUsageStatus(active);
   return <output>{selection.accounts.find((account) => account.active && account.accountSource !== 'claudeCode')?.id}</output>;
 }
 const render = () => act(async () => root.render(<Fixture />));
@@ -110,7 +115,7 @@ it("ignores shared active flags and does not mutate the shared catalog", () => {
     .toBe(false);
 });
 
-it("keeps usage polling responsive during a GUI switch and rejects overlapping switches", async () => {
+it("keeps receiving usage during a GUI switch and rejects overlapping switches", async () => {
   await render();
   expect(container.textContent).toBe("first");
   let finish!: (selection: GuiAccountSelection) => void;
@@ -121,8 +126,9 @@ it("keeps usage polling responsive during a GUI switch and rejects overlapping s
   expect(await selection.switchProvider("third")).toBe(false);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
   expect(container.textContent).toBe("first");
-  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "codex_gui_usage_summary").length)
-    .toBeGreaterThan(1);
+  await act(async () => updates.push("usageSummary", { totalTokens: 150, estimatedCostUsd: 0.2 }));
+  expect(status.usage?.totalTokens).toBe(150);
+  expect(vi.mocked(invoke).mock.calls.filter(([command]) => command === "codex_gui_usage_summary")).toHaveLength(0);
   await act(async () => { finish({ kind: "account", id: "second" }); await switching; });
   expect(container.textContent).toBe("second");
   expect(invoke).toHaveBeenCalledWith("codex_gui_switch_account", { selection: { kind: "account", id: "second" } });

@@ -6,7 +6,7 @@ import App from "./App";
 import { isDesktopApp } from '../../../shared/platform/localBackend';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
 import { installBrowserDefaultsGuard } from '../../../shared/browser/installBrowserDefaultsGuard';
-import { refreshTokenCostPresetsOnce, subscribeToTokenCostPresetStorage } from "./utils/tokenCostPresetStartup";
+import { subscribeToTokenCostPresetStorage } from "./utils/tokenCostPresetStartup";
 import { RemoteChatHost } from "./remoteChat/useChatHost";
 import { startRemoteUpdateBridge } from "./remoteUpdate/bridge";
 import { applyThemeMode, loadThemeMode } from "./utils/themeMode";
@@ -38,7 +38,6 @@ if (!currentWindowRoute && isDesktopApp) {
   if (import.meta.hot) import.meta.hot.dispose(() => { void updates.then((stop) => stop()); });
 }
 const stopPresetStorage = subscribeToTokenCostPresetStorage();
-if (!currentWindowRoute && isDesktopApp) void refreshTokenCostPresetsOnce();
 if (import.meta.hot) import.meta.hot.dispose(stopPresetStorage);
 document.documentElement.classList.toggle("floating-usage-page", currentWindowRoute === "bubble");
 document.documentElement.classList.toggle("token-usage-page", currentWindowRoute === "token-usage");

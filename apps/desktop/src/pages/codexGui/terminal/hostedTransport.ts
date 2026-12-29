@@ -52,6 +52,28 @@ export async function closeHostedTerminal(id: string) {
   finally { sessions.delete(id); }
 }
 
+/** The child receives only metrics for its authenticated parent SSH channel. */
+export function watchHostedSsh<T>(id: string, receive: (data: T) => void, unavailable: () => void) {
+  const session = sessions.get(id);
+  if (!session || session.closing) { unavailable(); return () => {}; }
+  let stopped = false;
+  let channel: HostedChannel<null> | undefined;
+  const failed = () => {
+    if (stopped) return;
+    stopped = true;
+    unavailable();
+  };
+  void openHostedChannel<null, T>({
+    parent: session.channel, command: 'hosted_ssh_monitor_open',
+    onEvent: sample => { if (!stopped && sessions.get(id) === session) receive(sample); },
+    onState: state => { if (state === 'closed') failed(); },
+  }).then(opened => {
+    if (stopped) void opened.close().catch(() => undefined);
+    else channel = opened;
+  }).catch(failed);
+  return () => { stopped = true; void channel?.close().catch(() => undefined); };
+}
+
 export async function sshToolInvoke<T = void>(command: string, args: Record<string, unknown>): Promise<T> {
   if (!isHostedWebApp) return nativeInvoke<T>(command, args);
   const channel = await openHostedChannel<null, never>({ command: 'hosted_ssh_tools_open', onEvent: () => {} });

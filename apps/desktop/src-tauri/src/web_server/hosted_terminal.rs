@@ -14,7 +14,10 @@ const CLOSED: &str = "client.ssh.closed";
 pub(super) fn supports_open(command: &str) -> bool {
     matches!(
         command,
-        "codex_gui_terminal_open" | "codex_gui_ssh_open" | "hosted_ssh_tools_open"
+        "codex_gui_terminal_open"
+            | "codex_gui_ssh_open"
+            | "hosted_ssh_tools_open"
+            | "hosted_ssh_monitor_open"
     )
 }
 
@@ -53,6 +56,33 @@ pub(super) fn open(
             Ok(result)
         }
         "codex_gui_ssh_open" => open_ssh(app, args, stream),
+        "hosted_ssh_monitor_open" => {
+            // The authenticated parent owns the SSH id. Never accept it from a browser payload.
+            let id = super::hosted_streams::attach_ssh_monitor(&args, stream)?;
+            let client = app.state::<Arc<Client>>().inner().clone();
+            let channel = stream.channel("onSample");
+            let weak = Arc::downgrade(stream);
+            let worker = tauri::async_runtime::spawn(async move {
+                loop {
+                    match client.monitor(&id).await {
+                        Ok(value) => {
+                            if channel.send(value).is_err() {
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            if let Some(stream) = weak.upgrade() {
+                                stream.close(CLOSED);
+                            }
+                            break;
+                        }
+                    }
+                    tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                }
+            });
+            stream.set_cleanup(Box::new(move || worker.abort()));
+            Ok(Value::Null)
+        }
         "hosted_ssh_tools_open" => {
             stream.set_resource(SSH_TOOLS, String::new())?;
             Ok(Value::Null)

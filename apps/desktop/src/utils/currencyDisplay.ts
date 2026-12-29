@@ -7,7 +7,7 @@ const CURRENCY_RATES_KEY = "codex-switch:display-currency-rates";
 const CURRENCY_ALIASES: Record<string, string> = { "$": "USD", "美元": "USD", "美金": "USD",
   RMB: "CNY", "人民币": "CNY", "元": "CNY", "￥": "CNY" };
 
-function validCurrency(value: unknown): value is CloudCurrencyRate {
+export function validCurrency(value: unknown): value is CloudCurrencyRate {
   if (!value || typeof value !== "object") return false;
   const rate = value as Partial<CloudCurrencyRate>;
   return typeof rate.code === "string" && typeof rate.name === "string"

@@ -11,7 +11,6 @@ const rustSource = readFileSync(sourcePath, "utf8");
 const overlaySource = rustSource.slice(rustSource.indexOf('r#"') + 3, rustSource.lastIndexOf('"#;'))
   .replace("__CODEX_SWITCH_SERVICE_TIER__", '"default"');
 const stateKey = "__CODEX_SWITCH_SPEED_SELECTOR__";
-const refreshIntervalMs = 5000;
 
 class Element {
   constructor() {
@@ -119,8 +118,8 @@ function createHarness({ dark = false, binding, fastModeAllowed = true, speedBin
     flushTimeouts() {
       for (const [id, callback] of timeouts) { timeouts.delete(id); callback(); }
     },
-    poll() {
-      for (const timer of intervals.values()) if (timer.delay === refreshIntervalMs) timer.callback();
+    render() {
+      for (const timer of intervals.values()) timer.callback();
     },
   };
 }
@@ -130,7 +129,7 @@ function update(harness, overrides = {}) {
   return harness.usage.querySelector("[data-trailing-balance]");
 }
 
-test("daily usage renders and keeps polling without Fast controls, and respects the display setting", () => {
+test("daily usage renders from one snapshot and pushes without Fast controls, respecting the display setting", () => {
   const harness = createHarness({ fastModeAllowed: false });
   harness.flushTimeouts();
   update(harness, { primaryRemainingPercent: 80 });
@@ -139,10 +138,10 @@ test("daily usage renders and keeps polling without Fast controls, and respects 
   assert.equal(harness.usage.hidden, false);
   assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "1.2K");
   assert.equal(selector.querySelector("[data-speed-controls]").hidden, true);
-  harness.poll();
-  harness.poll();
+  harness.render();
+  harness.render();
   harness.state.syncAll();
-  assert.equal(harness.requests, 2);
+  assert.equal(harness.requests, 1);
   assert.equal(harness.usage.hidden, false);
   update(harness, { enabled: false });
   assert.equal(harness.usage.hidden, true);
@@ -170,7 +169,7 @@ test("expires disconnected usage instead of presenting old zero tokens and full 
   update(harness, { totalTokens: 0, estimatedCostUsd: 0, primaryRemainingPercent: 100 });
   harness.advance(30000);
   delete harness.window.codexSwitchRequestUsageSummary;
-  harness.poll();
+  harness.render();
   assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "--");
   assert.equal(harness.usage.querySelector("[data-today-cost]").textContent, "待更新");
   assert.equal(harness.usage.querySelector("[data-trailing-balance]").hidden, true);
@@ -254,11 +253,11 @@ test("switches between provider costs and official quota without retaining the p
   assert.doesNotMatch(harness.usage.title, /主用量余额/);
 });
 
-test("keeps polling single-flight while rendering remains available", () => {
+test("keeps the initial request single-flight during re-rendering and reinjection", () => {
   const harness = createHarness();
   harness.flushTimeouts();
   for (let index = 0; index < 5; index += 1) {
-    harness.poll();
+    harness.render();
     harness.window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__();
     harness.state.syncAll();
   }
@@ -266,41 +265,48 @@ test("keeps polling single-flight while rendering remains available", () => {
   assert.equal(harness.state.usagePending, true);
   assert.equal(harness.document.querySelectorAll("[data-codex-switch-speed-selector]").length, 1);
   update(harness, { providerEstimatedCost: { amountUsd: 2 } });
-  harness.poll();
-  assert.equal(harness.requests, 2);
+  harness.render();
+  harness.window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__();
+  assert.equal(harness.requests, 1);
 });
 
-test("resumes polling after a failed response or a disconnected binding", () => {
+test("does not retry failed reads or revive invalid accounting on a health check", () => {
   const harness = createHarness();
-  update(harness, { providerEstimatedCost: { amountUsd: 4 } });
   harness.flushTimeouts();
-  harness.state.completeUsageRequest();
-  assert.equal(harness.usage.querySelector("[data-trailing-balance]").textContent, "API 4 USD");
-  harness.poll();
-  assert.equal(harness.requests, 2);
+  update(harness, { providerEstimatedCost: { amountUsd: 4 } });
+  harness.state.completeUsageRequest(true);
+  harness.state.usageHeartbeat();
+  harness.render();
+  assert.equal(harness.usage.querySelector("[data-trailing-balance]").hidden, true);
+  assert.equal(harness.requests, 1);
+  update(harness, { providerEstimatedCost: { amountUsd: 6 } });
+  assert.equal(harness.usage.querySelector("[data-trailing-balance]").textContent, "API 6 USD");
   const disconnected = createHarness({ binding() { throw new Error("Disconnected"); } });
   disconnected.flushTimeouts();
   assert.equal(disconnected.state.usagePending, false);
-  disconnected.poll();
-  assert.equal(disconnected.requests, 2);
+  disconnected.advance(120000);
+  disconnected.render();
+  assert.equal(disconnected.requests, 1);
 });
 
-test("retries an unacknowledged request after the deadline instead of remaining stale forever", () => {
+test("expires a lost acknowledgement locally and recovers from a host push without a retry loop", () => {
   const harness = createHarness();
   harness.flushTimeouts();
   harness.advance(14999);
-  harness.poll();
+  harness.render();
   assert.equal(harness.requests, 1);
+  assert.equal(harness.state.usagePending, true);
   harness.advance(1);
-  harness.poll();
-  assert.equal(harness.requests, 2);
+  harness.render();
+  assert.equal(harness.state.usagePending, false);
+  assert.equal(harness.requests, 1);
   update(harness, { totalTokens: 6789 });
   assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "6.8K");
-  harness.poll();
-  assert.equal(harness.requests, 3);
+  harness.render();
+  assert.equal(harness.requests, 1);
 });
 
-test("refreshes when visible again and accepts pushed updates between polls", () => {
+test("visibility changes and healthy idle periods need no daily accounting requests", () => {
   const harness = createHarness();
   harness.flushTimeouts();
   update(harness);
@@ -309,23 +315,34 @@ test("refreshes when visible again and accepts pushed updates between polls", ()
   assert.equal(harness.requests, 1);
   harness.document.hidden = false;
   harness.document.dispatch("visibilitychange");
-  assert.equal(harness.requests, 2);
+  for (let tick = 0; tick < 30; tick++) {
+    harness.advance(5000);
+    assert.equal(harness.state.usageHeartbeat(), true);
+    harness.render();
+  }
+  assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "1.2K");
+  assert.equal(harness.requests, 1);
   update(harness, { totalTokens: 5000 });
   update(harness, { totalTokens: 6000 });
   assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "6K");
-  assert.equal(harness.requests, 2);
+  assert.equal(harness.requests, 1);
 });
 
-test("clears old observers and all timers when reinstalling or disabling the overlay", () => {
+test("replaces version 25 polling and clears old observers and timers on disable", () => {
   const harness = createHarness();
   const oldState = harness.state;
-  oldState.version = 0;
+  oldState.version = 25;
+  oldState.usageTimer = 99;
+  harness.intervals.set(99, { delay: 5000, callback: oldState.requestUsage });
+  oldState.onUsageVisible = oldState.requestUsage;
+  harness.document.addEventListener("visibilitychange", oldState.onUsageVisible);
   harness.window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__();
   assert.equal(oldState.installed, false);
   assert.equal(oldState.observer.disconnected, true);
-  assert.equal(harness.intervals.size, 2);
+  assert.equal(harness.intervals.size, 1);
+  assert.equal(harness.intervals.has(99), false);
   assert.equal(harness.timeouts.size, 1);
-  assert.equal(harness.document.listeners.get("visibilitychange").size, 1);
+  assert.equal(harness.document.listeners.get("visibilitychange").size, 0);
   oldState.requestUsage();
   assert.equal(harness.requests, 0);
   const activeState = harness.state;
@@ -386,18 +403,20 @@ test("updates language during a failed usage refresh without clearing data or ov
   update(harness, { language: "en", providerEstimatedCost: { amountUsd: 1.25, aggregated: true } });
   const previousUsage = harness.state.usage;
   harness.flushTimeouts();
+  assert.equal(harness.requests, 0, "a host snapshot before the first paint already initialized the overlay");
+  harness.state.requestUsage();
   harness.state.updateLanguage("ru");
   assert.equal(harness.state.usagePending, true);
   assert.equal(harness.state.usage, previousUsage);
   assert.match(harness.document.querySelector("[data-speed-button]").attributes["aria-label"], /Быстрый режим/);
   assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "1.2K");
   assert.match(harness.usage.title, /Общая стоимость API за сегодня: 1\.25 USD/);
-  for (let index = 0; index < 5; index += 1) harness.poll();
+  for (let index = 0; index < 5; index += 1) harness.render();
   assert.equal(harness.requests, 1);
   harness.state.completeUsageRequest();
   assert.equal(harness.state.usage, previousUsage);
-  harness.poll();
-  assert.equal(harness.requests, 2);
+  harness.render();
+  assert.equal(harness.requests, 1);
   update(harness, { language: "ru", totalTokens: 5000 });
   assert.equal(harness.usage.querySelector("[data-today-tokens]").textContent, "5K");
   assert.equal(harness.state.usagePending, false);

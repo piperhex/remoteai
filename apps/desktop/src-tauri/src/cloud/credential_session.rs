@@ -9,6 +9,7 @@ pub(super) struct SessionEpoch {
     pub(super) refresh: super::refresh_flight::RefreshFlight,
     pub(super) ssh_cache: super::ssh_profiles::cache::SessionCache,
     pub(super) mail_http: super::mailbox::MailHttp,
+    pub(super) quotas: Mutex<official_usage::QuotaCache>,
 }
 
 impl Default for SessionEpoch {
@@ -18,6 +19,7 @@ impl Default for SessionEpoch {
             refresh: Default::default(),
             ssh_cache: Default::default(),
             mail_http: Default::default(),
+            quotas: Default::default(),
         }
     }
 }
@@ -77,7 +79,7 @@ fn lifecycle<R: Runtime>(app: &tauri::AppHandle<R>) -> tauri::State<'_, Lifecycl
     app.state::<Lifecycle>()
 }
 
-fn epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Arc<SessionEpoch>, String> {
+pub(super) fn epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<Arc<SessionEpoch>, String> {
     lifecycle(app)
         .epoch
         .lock()
@@ -99,6 +101,7 @@ pub(super) fn expire_cloud_epoch<R: Runtime>(app: &tauri::AppHandle<R>) -> Resul
         .epoch
         .lock()
         .map_err(|_| SessionError::Unavailable.to_string())? = Arc::default();
+    client_updates::invalidate(app);
     if let Some(listener) = app.try_state::<BrowserSessionChanged>() {
         (listener.0)();
     }

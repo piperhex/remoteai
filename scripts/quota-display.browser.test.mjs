@@ -3,15 +3,18 @@ import { test } from 'node:test';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import path from 'node:path';
-import { build } from 'vite';
+import { build, loadConfigFromFile } from 'vite';
 import react from '@vitejs/plugin-react';
 import { chromium } from '@playwright/test';
 import { testBrowserLaunchOptions } from './test-browser.mjs';
+import { hostedEventsFixture } from '../apps/desktop/scripts/hosted-ws-fixture.mjs';
 
 test('shared quota toggle persists in desktop and hosted modes with a cloud adaptation', async () => {
   const root = path.resolve(import.meta.dirname, '..');
   const output = path.join(root, '.codex-tmp/quota-display-preview');
-  await build({ configFile: false, root, plugins: [react()], logLevel: 'warn',
+  const desktop = await loadConfigFromFile({ command: 'build', mode: 'production' },
+    path.join(root, 'apps/desktop/scripts/vite.config.ts'));
+  await build({ configFile: false, root, resolve: desktop.config.resolve, plugins: [react()], logLevel: 'warn',
     build: { outDir: output, emptyOutDir: true, rollupOptions: { input: 'scripts/fixtures/quota-display.html' } } });
   const server = createServer(async (request, response) => {
     try {
@@ -27,18 +30,40 @@ test('shared quota toggle persists in desktop and hosted modes with a cloud adap
   try {
     for (const mode of ['local', 'hosted', 'cloud']) {
       const context = await browser.newContext({ viewport: { width: 1280, height: 500 } });
+      const events = hostedEventsFixture();
+      if (mode === 'hosted') await events.route(context);
       await context.addInitScript(mode => {
         const usage = (primary, secondary) => ({
           primary: { remainingPercent: primary, usedPercent: 100 - primary, windowMinutes: 300 },
           secondary: { remainingPercent: secondary, usedPercent: 100 - secondary, windowMinutes: 10080 },
         });
         const calls = [];
+        const callbacks = new Map();
+        const listeners = new Map();
+        let sequence = 0;
+        const quota = () => {
+          const enabled = localStorage.getItem('quota-average') === 'true';
+          return { enabled, average: enabled ? { usage: usage(69, 75), totalAccounts: 3,
+            primaryAccounts: 3, secondaryAccounts: 3, stale: false } : null };
+        };
         const invoke = async (command, args = {}) => {
           calls.push(command);
-          const enabled = localStorage.getItem('quota-average') === 'true';
-          if (command === 'get_quota_display_status') return { enabled,
-            average: enabled ? { usage: usage(69, 75), totalAccounts: 3,
-              primaryAccounts: 3, secondaryAccounts: 3, stale: false } : null };
+          if (command === 'plugin:event|listen') {
+            listeners.set(args.handler, args.event);
+            return args.handler;
+          }
+          if (command === 'plugin:event|unlisten') return listeners.delete(args.eventId);
+          if (command === 'set_gui_tool_watch' && args.input) {
+            const payload = args.input.operation === 'quotaDisplay'
+              ? { watchId: args.watchId, data: quota() } : { watchId: args.watchId, unavailable: true };
+            // Tauri delivers notifications over IPC after the registration has left the renderer.
+            queueMicrotask(() => {
+              for (const [id, event] of listeners) {
+                if (event === 'gui-tool-updated') callbacks.get(id)?.({ id, event, payload });
+              }
+            });
+          }
+          if (command === 'get_quota_display_status') return quota();
           if (command === 'set_quota_display_all_accounts') {
             localStorage.setItem('quota-average', String(args.enabled));
             return { quotaDisplayAllAccounts: args.enabled };
@@ -66,16 +91,27 @@ test('shared quota toggle persists in desktop and hosted modes with a cloud adap
           if (command === 'fetch_reset_credits') return { credits: [] };
           return {};
         };
-        window.__quotaFixture = { invoke, calls };
-        if (mode === 'local') window.__TAURI_INTERNALS__ = {
-          invoke, transformCallback: () => 1, unregisterCallback: () => undefined,
-        };
+        window.__quotaFixture = { invoke, calls, quota };
+        if (mode === 'local') {
+          window.__TAURI_INTERNALS__ = {
+            invoke, transformCallback: callback => { callbacks.set(++sequence, callback); return sequence; },
+            unregisterCallback: id => callbacks.delete(id),
+            metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+          };
+          window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: (_, id) => listeners.delete(id) };
+        }
       }, mode);
       const page = await context.newPage();
       const errors = [];
       page.on('pageerror', error => errors.push(error.message));
       await page.route('**/__codex_switch__/api/invoke', async route => {
         const { command, args } = route.request().postDataJSON();
+        if (command === 'set_gui_tool_watch') {
+          const status = await page.evaluate(() => window.__quotaFixture.quota());
+          events.watch(args, input => input.operation === 'quotaDisplay' ? status : undefined);
+          await route.fulfill({ json: { ok: true, result: null } });
+          return;
+        }
         const result = await page.evaluate(({ command, args }) => window.__quotaFixture.invoke(command, args),
           { command, args }).catch(async error => {
           if (!error.message.includes('Execution context was destroyed')) throw error;
@@ -91,7 +127,13 @@ test('shared quota toggle persists in desktop and hosted modes with a cloud adap
       if (mode === 'cloud') {
         assert.equal(await toggle.isDisabled(), true);
       } else {
-        await page.waitForFunction(() => document.querySelector('#quota-display-all-accounts')?.disabled === false);
+        await page.waitForFunction(() => document.querySelector('#quota-display-all-accounts')?.disabled === false,
+          undefined, { timeout: 8_000 }).catch(async error => {
+          const calls = await page.evaluate(() => window.__quotaFixture.calls);
+          throw new Error(JSON.stringify({ mode, calls, errors, events: events.stats }), { cause: error });
+        });
+        assert(!(await page.evaluate(() => window.__quotaFixture.calls)).includes('get_quota_display_status'));
+        if (mode === 'hosted') assert.equal(events.stats.gui, 1);
         assert.equal(await toggle.getAttribute('aria-checked'), 'false');
         await toggle.click();
         await page.waitForFunction(() => document.querySelector('#quota-display-all-accounts')?.getAttribute('aria-checked') === 'true');

@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { cloudStorage, enterDiscovery, preferences, startDesktop } from './mind-map-support';
@@ -198,7 +199,6 @@ function editingHost() {
     if (command === 'get_local_proxy_status') return { running: true, port: 15722 };
     if (command === 'get_recent_proxy_session_latency') return { requestCount: 0, outputRequestCount: 0 };
     if (command === 'codex_gui_account_selection') return { kind: 'provider', id: profile.id };
-    if (command === 'codex_gui_events') return { events: [], cursor: { streamId: 'fixture', sequence: 0 } };
     if (command === 'get_app_info') return { version: 'test', codexHome: 'C:/fixture' };
     if (command.startsWith('list_') || command.startsWith('fetch_cloud_')) return [];
     return undefined;
@@ -210,6 +210,7 @@ async function openEditorHost(page: Page, host: Host, fixture: ReturnType<typeof
   await page.route(/^https:\/\//, route => route.abort());
   await page.addInitScript(() => localStorage.setItem('codex-switch:navigation-style', 'sidebar'));
   if (host === 'hosted-web') {
+    await hostedEventsFixture().route(page);
     await page.route('**/__codex_switch__/api/invoke', async route => {
       const { command, args } = route.request().postDataJSON();
       const result = command === 'get_cloud_auth_state'

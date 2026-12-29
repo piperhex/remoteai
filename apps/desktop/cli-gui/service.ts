@@ -388,12 +388,22 @@ export class CliService {
 
   private async watch(agent: PaseoAgentHandle) {
     if (this.watches.has(agent.id)) return;
-    const unsubscribe = agent.timeline.subscribe(() => {
+    const history = () => {
       const provider = agent.current()?.provider;
       if (provider === 'claude' || provider === 'gemini') this.changed({ engine: provider, id: agent.id, history: true });
+    };
+    const timeline = agent.timeline.subscribe(history);
+    // Permissions and terminal state can change without adding a timeline entry.
+    const state = () => JSON.stringify([agent.status, agent.pendingPermissions?.map(permission => permission.id)]);
+    let last = state();
+    const stopState = agent.subscribe?.(update => {
+      if (update.kind !== 'upsert') return;
+      const next = state();
+      if (last !== next) { last = next; history(); }
     });
+    const unsubscribe = () => { stopState?.(); timeline(); };
     this.watches.set(agent.id, unsubscribe);
-    try { await unsubscribe.ready; }
+    try { await timeline.ready; }
     catch (error) { unsubscribe(); this.watches.delete(agent.id); throw error; }
   }
 

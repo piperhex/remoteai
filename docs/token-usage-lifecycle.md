@@ -5,6 +5,14 @@ The older review baseline was rechecked against the working implementation befor
 
 ## Behavior and ownership
 
+The current [client update transport](client-updates.md) replaces timed dashboard reads with
+`token-usage-updated` and `accounts-changed` notifications. On entry the refresh preference limits
+the age of a reusable snapshot. A change notification requests fresh data through the single-flight
+loader. Remote views subscribe to the selected computer. Local visibility checks still protect
+hidden windows. The measurements below document the earlier implementation.
+
+### Historical baseline
+
 - Updated 2026-11-02: `DashboardApp` mounts the lazy Token Usage panel on its first visible visit,
   then retains chart instances and interaction state across tab changes. Hidden/minimized windows
   pause polling, drawing and animation without disposing charts. Reopening reuses a fresh cached

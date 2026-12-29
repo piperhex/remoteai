@@ -202,6 +202,16 @@ fn dispatch_extended_command(app: AppHandle, command: &str, args: Value) -> Resu
             argument(&args, "language")?,
         ))),
         "get_cloud_auth_state" => serialize(block_on(crate::cloud::get_cloud_auth_state(app))),
+        "get_cloud_client_updates" => serialize(block_on(crate::cloud::get_cloud_client_updates(app))),
+        "set_gui_tool_watch" => serialize(block_on(crate::gui_tool_watch::subscribe(
+            app, argument(&args, "watchId")?, argument(&args, "input")?, Some(argument(&args, "connectionId")?),
+        ))),
+        "set_usage_subscription" => serialize(block_on(crate::usage_subscription::subscribe(
+            app, argument(&args, "policy")?, Some(argument(&args, "connectionId")?),
+        ))),
+        "set_cloud_screen_power_watch" => serialize(block_on(crate::cloud::subscribe_screen_power(
+            app, argument(&args, "deviceId")?, argument(&args, "watchId")?, Some(argument(&args, "connectionId")?),
+        ))),
         "get_saved_cloud_login" => serialize(block_on(crate::cloud::get_saved_cloud_login(app))),
         "set_cloud_base_url" => serialize(block_on(crate::cloud::set_cloud_base_url(
             app,

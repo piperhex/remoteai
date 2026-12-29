@@ -4,6 +4,10 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
         "download_file_action" => serialize(block_on(crate::download_files::download_file_action(
             app, argument(&args, "request")?,
         ))),
+        "set_download_watch" => serialize(block_on(crate::download_files::push::subscribe(
+            app, argument(&args, "client")?, argument(&args, "watchId")?, argument(&args, "enabled")?,
+            Some(argument(&args, "connectionId")?),
+        ))),
         "browser_downloads" => serialize(block_on(crate::provider_browser::downloads::hosted_list(&app))),
         "browser_download_action" => serialize(block_on(crate::provider_browser::downloads::hosted_action(
             app, argument(&args, "id")?, argument(&args, "action")?,

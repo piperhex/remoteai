@@ -11,6 +11,8 @@ import { createDesktopPacketCompression } from './packetCompression';
 import { parseMessage, type ConnectionMode, type IceServer, type Signal }
   from '../../../../shared/remote-chat/protocol';
 import { ChatOperations } from './operations';
+import { ToolUpdateHost } from './toolUpdates';
+import { DesktopUpdateHost } from '../remoteDesktop/hostUpdates';
 import { desktopProjectRelay } from './desktopProjectRelay';
 import { guiComposer } from '../pages/codexGui/composerBridge';
 import { COMPOSER_EVENT } from '../../../../shared/remote-chat/composer';
@@ -45,6 +47,7 @@ export class ChatHost {
   private pendingIncoming = 0;
   private readonly leases = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly links = new Map<string, ChatLink>();
+  private readonly toolUpdates = new Map<string, ToolUpdateHost | DesktopUpdateHost>();
   // Link lifetime scopes this opt-out, even if a later GUI session reuses the same session ID.
   private readonly conversationToolLinks = new WeakSet<ChatLink>();
   private readonly bulkSources = new Map<string, BulkSource>();
@@ -104,7 +107,6 @@ export class ChatHost {
     if (event.type === 'bulk') {
       this.links.get(event.sessionId)?.bulk?.receive(event.bytes, 'relay'); return;
     }
-    if (event.type === 'reset' || event.type === 'disconnected') assistanceStore.setEventsOnline(false);
     if (event.type === 'reset') { this.resetSessions(); return; }
     if (event.type === 'disconnected') {
       this.diagnosticsEnabled = false;
@@ -123,6 +125,8 @@ export class ChatHost {
 
   private resetSessions() {
     this.assistance.reset();
+    for (const updates of this.toolUpdates.values()) updates.close();
+    this.toolUpdates.clear();
     for (const source of this.bulkSources.values()) source.close();
     this.bulkSources.clear();
     for (const relay of this.fileRelays.values()) relay.close();
@@ -181,12 +185,7 @@ export class ChatHost {
 
   private async receive(data: string) {
     const message = parseMessage(data);
-    if (message.type === 'registered') {
-      assistanceStore.setEventsOnline(message.assistanceEvents === true);
-      assistanceStore.invalidate();
-      return;
-    }
-    if (message.type === 'assistance-changed') {
+    if (message.type === 'registered' || message.type === 'assistance-changed') {
       assistanceStore.invalidate();
       return;
     }
@@ -236,10 +235,13 @@ export class ChatHost {
     this.operations.desktop.register(sessionId, (message.desktopIceServers ?? message.iceServers) as IceServer[],
       typeof message.expiresAt === 'number' ? message.expiresAt : undefined);
     const generation = this.generation;
+    const restricted = this.assistance.restricted(sessionId);
     const [keys, directPaths] = await Promise.all([
-      createDesktopKeyPair(), this.assistance.restricted(sessionId) ? undefined : loadDesktopPaths(),
+      createDesktopKeyPair(), restricted ? undefined : loadDesktopPaths(),
     ]);
-    if (this.closed || generation !== this.generation) { keys.secret.fill(0); return; }
+    if (this.closed || generation !== this.generation || restricted !== this.assistance.restricted(sessionId)) {
+      keys.secret.fill(0); return;
+    }
     const fileRelay = new FileRelay({ sessionId,
       createSocket: () => new NativeFileSocket(),
       record: bytes => this.links.get(sessionId)?.bulk?.receive(bytes, 'relay'),
@@ -249,6 +251,8 @@ export class ChatHost {
         sendBatch: records => this.transport.sendBulk(sessionId, records) },
     });
     const attempts = new ConnectionAttempts();
+    // Only the authenticated coordinator may grant a stable terminal namespace.
+    const terminalOwner = typeof message.terminalOwner === 'string' ? message.terminalOwner : sessionId;
     const link = new ChatLink({
       attempts,
       ...desktopSessionCrypto,
@@ -269,13 +273,15 @@ export class ChatHost {
       error: () => this.drop(sessionId),
       message: (request) => {
         if (request.kind !== 'request' || this.closed || this.links.get(sessionId) !== link) return;
-        const denied = this.assistance.denied(sessionId, request);
+        const updates = this.toolUpdates.get(sessionId);
+        const denied = this.assistance.denied(sessionId, request,
+          updates instanceof DesktopUpdateHost ? updates.owns : undefined);
         if (denied) { void link.send(denied).catch(() => link.close()); return; }
         if (request.method === 'connect' && isConversationToolsHandshake(request.body)) {
           this.conversationToolLinks.add(link);
         }
-        // This namespace is added by Rust from its cloud identity, never from a mobile request.
-        const terminalOwner = typeof message.terminalOwner === 'string' ? message.terminalOwner : sessionId;
+        const watched = updates?.handle(request);
+        if (watched) { void link.send(watched).catch(() => link.close()); return; }
         const bulk = request.method === 'request'
           && (request.body as { operation?: string })?.operation === BULK_OPERATION;
         const response = bulk ? this.bulkSources.get(sessionId)!.execute(request)
@@ -289,6 +295,19 @@ export class ChatHost {
     });
     keys.secret.fill(0);
     this.links.set(sessionId, link);
+    if (restricted) {
+      this.toolUpdates.set(sessionId, new DesktopUpdateHost(
+        body => this.operations.desktop.request(body, sessionId),
+        event => link.send({ kind: 'event', event }),
+      ));
+    } else {
+      this.toolUpdates.set(sessionId, new ToolUpdateHost(
+        (body, official) => this.operations.readSubscription(body, link.connectionMode, sessionId, terminalOwner, official),
+        event => link.send({ kind: 'event', event }),
+        (...args) => this.operations.watchProjectArchive(sessionId, ...args),
+        (...args) => this.operations.watchProjectTool(sessionId, ...args),
+      ));
+    }
     this.fileRelays.set(sessionId, fileRelay); fileRelay.configure(message.fileRelay);
     this.operations.attachMappingStreams(sessionId, link);
     this.bulkSources.set(sessionId, new BulkSource(link, sessionId));
@@ -314,6 +333,7 @@ export class ChatHost {
   }
 
   private drop(sessionId: string, reason?: 'host-keyring') {
+    this.toolUpdates.get(sessionId)?.close(); this.toolUpdates.delete(sessionId);
     this.assistance.release(sessionId);
     this.bulkSources.get(sessionId)?.close(); this.bulkSources.delete(sessionId);
     this.fileRelays.get(sessionId)?.close(); this.fileRelays.delete(sessionId);
@@ -331,7 +351,8 @@ export class ChatHost {
 
   close() {
     if (this.closed) return;
-    assistanceStore.setEventsOnline(false);
+    for (const updates of this.toolUpdates.values()) updates.close();
+    this.toolUpdates.clear();
     this.assistance.close();
     for (const sessionId of this.links.keys()) this.endSession(sessionId);
     this.closed = true;

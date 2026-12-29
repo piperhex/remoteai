@@ -117,8 +117,10 @@ export function TokenUsageHeatmap({
     if (!active) return;
     let subscribed = true;
     let refreshing = false;
+    let dirty = false;
     const refresh = async () => {
-      if (refreshing) return;
+      if (refreshing) { dirty = true; return; }
+      dirty = false;
       refreshing = true;
       try {
         const startTs = Math.floor(startOfCalendar(weeks).getTime() / 1000);
@@ -141,13 +143,13 @@ export function TokenUsageHeatmap({
         if (subscribed) setError(String(nextError));
       } finally {
         refreshing = false;
+        if (subscribed && dirty) void refresh();
         if (subscribed) setLoading(false);
       }
     };
 
     setLoading(true);
     void refresh();
-    const timer = window.setInterval(() => void refresh(), refreshSeconds * 1000);
     const unsubscribe = subscribeToTokenUsageChanges(() => void refresh());
     const refreshStoredMultiplier = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage
@@ -164,7 +166,6 @@ export function TokenUsageHeatmap({
     window.addEventListener("storage", refreshStoredMultiplier);
     return () => {
       subscribed = false;
-      window.clearInterval(timer);
       unsubscribe();
       window.removeEventListener(TOKEN_COST_CUSTOM_RULES_EVENT, refresh);
       window.removeEventListener(TOKEN_COST_REFERENCE_MODEL_EVENT, refresh);

@@ -28,20 +28,45 @@ async function setup(labels = {}) {
     rewindConversation: vi.fn(async () => { latest = ''; }),
   };
   const subscription = Object.assign(vi.fn(), { ready: Promise.resolve() });
+  const changed = vi.fn();
+  const stopState = vi.fn();
+  const subscribe = vi.fn((_listener: (update: { kind: 'upsert' }) => void) => stopState);
+  const timeline = vi.fn((_listener: () => void) => subscription);
   const agent = {
     id: current.id, current: () => current, status: 'idle', archivedAt: null as string | null,
     pendingPermissions: [] as { id: string }[], refresh: async () => ({ agent: current }),
     reload: vi.fn(async () => { latest = 'provider-id'; return { agent: current }; }),
     send: vi.fn(async (_text: string, input: { messageId: string }) => { latest = input.messageId; }),
-    timeline: { subscribe: () => subscription, refetch: vi.fn(async () => page()) },
+    subscribe, timeline: { subscribe: timeline, refetch: vi.fn(async () => page()) },
   };
   const client = { agents: { ref: () => agent }, controls } as unknown as SessionClient;
   const service = new CliService({ root, connect: async () => client, close: async () => {}, install() {},
     status: async () => ({ status: 'ready', version: 'fixture' }),
-    accountBridge: async () => { throw new Error('Unexpected proxy'); } }, vi.fn());
+    accountBridge: async () => { throw new Error('Unexpected proxy'); } }, changed);
   cleanup.push(async () => { await service.close(); await rm(root, { recursive: true, force: true }); });
-  return { service, current, agent, controls, page };
+  return { service, current, agent, controls, page, changed, stopState, subscription };
 }
+
+it('publishes status, permission and timeline changes once per watched agent and detaches both listeners', async () => {
+  const { service, agent, changed, stopState, subscription } = await setup();
+  await service.request({ ...target, action: 'read' });
+  await service.request({ ...target, action: 'read' });
+  expect(agent.subscribe).toHaveBeenCalledOnce();
+  expect(agent.timeline.subscribe).toHaveBeenCalledOnce();
+  const update = () => agent.subscribe.mock.calls[0][0]({ kind: 'upsert' });
+  agent.status = 'running';
+  update();
+  agent.pendingPermissions.push({ id: 'confirm' });
+  update();
+  update();
+  agent.pendingPermissions.length = 0;
+  update();
+  agent.timeline.subscribe.mock.calls[0][0]();
+  expect(changed.mock.calls).toEqual(Array.from({ length: 4 }, () => [{ ...target, history: true }]));
+  await service.close();
+  expect(stopState).toHaveBeenCalledOnce();
+  expect(subscription).toHaveBeenCalledOnce();
+});
 
 it('advertises session controls only for Claude and confirms a mode change with the running agent', async () => {
   const { service, controls, current } = await setup();

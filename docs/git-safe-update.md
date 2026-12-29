@@ -21,7 +21,9 @@ Once restoration has started, inspect the backup before acknowledging the result
   recovery record is cleared. Native autostash safety references are removed using their stable name
   and expected object ID after successful restoration. Existing stashes remain.
 - All commands remain under the existing workspace mutation guard and execute on a blocking worker,
-  outside the Windows UI thread. Polling continues to use the existing single-flight request hook.
+  outside the Windows UI thread. The active Git view subscribes to repository, changes and history
+  snapshots from the host. It renews subscriptions after an operation and supports manual refresh.
+  An older host can supply a one-time read when subscriptions are unavailable.
 
 ## Task activity after a restart
 

@@ -28,7 +28,7 @@ it('uses the same host switch as the PC and reads the confirmed mode', async () 
   expect(invoke).toHaveBeenLastCalledWith('codex_gui_set_request_speed', { speed: 'normal', threadId: null });
 });
 
-it('coalesces a slow poll and serializes a subsequent mode change after it', async () => {
+it('coalesces a slow read and serializes a subsequent mode change after it', async () => {
   let resolve!: (value: typeof normal) => void;
   vi.mocked(invoke).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
   const bridge = new RequestSpeedBridge();
@@ -44,7 +44,7 @@ it('coalesces a slow poll and serializes a subsequent mode change after it', asy
   expect(invoke).toHaveBeenCalledTimes(2);
 });
 
-it('publishes PC changes through events and polling and stops after the last subscriber leaves', async () => {
+it('publishes PC changes through events without polling and stops after the last subscriber leaves', async () => {
   vi.useFakeTimers();
   const stopEvents = vi.fn();
   vi.mocked(subscribeGuiEvent).mockResolvedValue(stopEvents);
@@ -58,10 +58,13 @@ it('publishes PC changes through events and polling and stops after the last sub
   await bridge.read();
   expect(listener).toHaveBeenLastCalledWith('fast', null, true);
   vi.mocked(invoke).mockResolvedValue(normal);
-  await vi.advanceTimersByTimeAsync(5_000);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  vi.mocked(subscribeGuiEvent).mock.calls[0][2]!();
+  await bridge.read();
   expect(listener).toHaveBeenLastCalledWith('normal', null, true);
   stop();
-  expect(stopEvents).toHaveBeenCalledOnce();
+  expect(stopEvents).toHaveBeenCalledTimes(3);
   const requests = vi.mocked(invoke).mock.calls.length;
   await vi.advanceTimersByTimeAsync(10_000);
   expect(invoke).toHaveBeenCalledTimes(requests);
@@ -105,7 +108,7 @@ it('refuses a host reply for the wrong conversation', async () => {
   await expect(new RequestSpeedBridge().read('selected')).rejects.toThrow();
 });
 
-it('refreshes the original conversation when its event races a stale poll', async () => {
+it('refreshes the original conversation when its event races a stale read', async () => {
   const bridge = new RequestSpeedBridge();
   const listener = vi.fn();
   let resolve!: (value: unknown) => void;

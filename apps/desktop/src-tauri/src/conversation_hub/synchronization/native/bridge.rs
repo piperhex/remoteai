@@ -5,7 +5,6 @@ use super::{
     BulkContext, Error, Job, Port, Result, State, Target,
 };
 use serde::Deserialize;
-use std::sync::atomic::Ordering;
 use tauri::{Manager, Webview};
 use uuid::Uuid;
 
@@ -176,7 +175,7 @@ async fn forward(
             .send(ack, &job.cancelled)
             .await
             .map_err(|_| Error::Unavailable)?;
-        job.written.store(offset, Ordering::Release);
+        job.advance(offset);
     }
     Ok(())
 }

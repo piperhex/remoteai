@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from "../scripts/hosted-ws-fixture.mjs";
 import type { BrowserContext } from "@playwright/test";
 import type { ModelSettingsSnapshot } from "../src/pages/codexGui/threadModelSettings";
 import type { ModelSelection } from "../../../shared/conversation/modelSelection";
@@ -7,7 +8,7 @@ import type { Model, ThreadTokenUsage } from '../../../shared/conversation/types
 
 export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpdate"]) {
   const saved = new Map<string | null, ModelSettingsSnapshot>();
-  const events: { name: string; payload: unknown }[] = [];
+  const events = hostedEventsFixture();
   const sends: Record<string, unknown>[] = [];
   const contextDefaults: Record<string, number> = { first: 128_000, second: 400_000 };
   const contextOverrides: Record<string, number> = {};
@@ -31,10 +32,11 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
       ({ reasoningEffort, description: "" })),
   }));
   async function attach(context: BrowserContext) {
+    await events.route(context);
     await context.route("**/__codex_switch__/api/invoke", async (route) => {
       const { command, args } = route.request().postDataJSON() as {
         command: string; args: { threadId?: string; selection: ModelSelection;
-          cursor?: { sequence: number }; request: Record<string, unknown>; snapshot: QueueSnapshot; speed: RequestSpeed;
+          request: Record<string, unknown>; snapshot: QueueSnapshot; speed: RequestSpeed;
           model: string; capacity: number | null };
       };
       let result: unknown = {};
@@ -84,8 +86,6 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
         events.push({ name: "codex-gui-model-settings-changed", payload: snapshot });
         result = snapshot;
       }
-      if (command === "codex_gui_events") result = { cursor: { streamId: "test", sequence: events.length },
-        reset: false, events: args.cursor ? events.slice(args.cursor.sequence) : [] };
       if (command === "codex_gui_request") {
         const request = args.request;
         let data: unknown = {};

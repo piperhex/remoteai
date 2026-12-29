@@ -1,37 +1,19 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  installDreamSkinCommunityTheme, installDreamSkinMarketTheme, loadDreamSkinResourcesStatus,
+  installDreamSkinCommunityTheme, installDreamSkinMarketTheme,
   loadDreamSkinStatus, loadDreamSkinThemePreview, retryDreamSkinResources,
 } from "../../api/backend";
 import { BUILT_IN_DREAM_SKIN_IDS } from "../../dreamSkinBuiltIns";
-import type { DreamSkinCommunityTheme, DreamSkinMarketTheme, DreamSkinResourcesStatus } from "../../types";
+import type { DreamSkinCommunityTheme, DreamSkinMarketTheme } from "../../types";
 import type { CatalogState } from "../dreamSkin/types";
 import { saveGuiSkin, type GuiSkin } from "./guiSkin";
 
-const RESOURCE_REFRESH_MS = 1_000;
+import { useSkinResources } from "../dreamSkin/useSkinResources";
 
-function useSkinResources() {
-  const [resources, setResources] = useState<DreamSkinResourcesStatus | null>(null);
+function useResourceDownload() {
   const [refresh, setRefresh] = useState(0);
-  useEffect(() => {
-    let disposed = false;
-    let timer: number | undefined;
-    const poll = async () => {
-      try {
-        const next = await loadDreamSkinResourcesStatus();
-        if (disposed) return;
-        setResources(next);
-        if (!["ready", "error", "unsupported"].includes(next.phase)) {
-          timer = window.setTimeout(() => void poll(), RESOURCE_REFRESH_MS);
-        }
-      } catch {
-        if (!disposed) setResources({ phase: "error", installed: false, downloadedBytes: 0 });
-      }
-    };
-    void poll();
-    return () => { disposed = true; window.clearTimeout(timer); };
-  }, [refresh]);
+  const [resources, setResources] = useSkinResources(refresh);
   const retry = async () => {
     try { setResources(await retryDreamSkinResources()); setRefresh((value) => value + 1); }
     catch { setResources({ phase: "error", installed: false, downloadedBytes: 0 }); }
@@ -40,7 +22,7 @@ function useSkinResources() {
 }
 
 export function useGuiSkinLibrary(catalog: Pick<CatalogState, "refreshMarket" | "setCommunityThemes">) {
-  const resourceState = useSkinResources();
+  const resourceState = useResourceDownload();
   const [savedThemes, setSavedThemes] = useState<Awaited<ReturnType<typeof loadDreamSkinStatus>>["savedThemes"]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

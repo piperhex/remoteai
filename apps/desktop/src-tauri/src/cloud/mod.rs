@@ -53,6 +53,8 @@ mod authentication_session;
 mod browser_extensions;
 mod browser_profiles;
 pub(crate) use browser_profiles::{browser_profile_session, BrowserSessionChanged};
+mod client_updates;
+pub(crate) use client_updates::*;
 mod cloud_response;
 mod common;
 mod content;

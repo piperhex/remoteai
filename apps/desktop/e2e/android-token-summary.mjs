@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
+import { setTimeout as wait } from 'node:timers/promises';
 import path from 'node:path';
 import { adb, apiUrl, output, prepare, serverState, waitFor, waitText, tap, input, screenshot, hasText, nodes }
   from './android-chat-driver.mjs';
@@ -35,8 +36,12 @@ try {
   await waitText('Token 类型累计');
   assert.equal(await hasText('2FA'), false, 'summary hides bottom tabs');
   await screenshot('token-summary-overview');
+  // This demo host lacks guiToolWatchV1. A legacy read must stay idle until the user asks again.
   const initial = await count();
-  await waitFor(async () => await count() > initial, 'automatic summary refresh');
+  await wait(2500);
+  assert.equal(await count(), initial, 'no timed fallback reads');
+  await tap('刷新 Token 汇总');
+  await waitFor(async () => await count() === initial + 1, 'manual summary refresh');
   for (const title of ['短 / 长上下文消耗', '普通 / 快速模式消耗', '每日 Token 热力图', '每日 Token 趋势',
     'Provider 消耗排行', '模型消耗排行', '账户消耗排行']) {
     await waitFor(async () => {
@@ -69,7 +74,7 @@ try {
   await waitText('移动端聊天体验');
   assert.ok(await hasText('2FA'));
   report.passed = true;
-  console.log('PASS: avatar entry, all summary panels, polling, tab hiding, pending-request return, Android Back');
+  console.log('PASS: avatar entry, all summary panels, manual refresh, tab hiding, pending-request return, Android Back');
 } catch (error) {
   report.error = String(error);
   await screenshot('token-summary-failed');

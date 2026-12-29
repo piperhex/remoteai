@@ -1,7 +1,7 @@
 import { randomUUID } from '../../../../shared/crypto/randomUUID';
 import { invoke } from '@tauri-apps/api/core';
 import type { SyncTransfer } from '../../../../shared/conversation/sync/types';
-import { monitorSync, type NativeSyncProgress } from './syncProgress';
+import { confirmSync, monitorSync } from './syncProgress';
 
 /** Forward between two remote hosts in Rust; the coordinating desktop never sees archive payloads. */
 export async function transferNativeBridge(options: SyncTransfer): Promise<boolean> {
@@ -23,11 +23,9 @@ export async function transferNativeBridge(options: SyncTransfer): Promise<boole
     signal.throwIfAborted();
     sourceJob = await source.request<string>({ action: 'nativeStart', direction: 'send', id: sourceBundle.id,
       ...identity, transferId: first.transferId, epoch: first.epoch });
-    await monitorSync({ signal, offset, size: identity.size, progress,
-      read: () => invoke<NativeSyncProgress>('codex_conversation_sync_native_poll', { id: localJob }) });
+    await monitorSync({ id: localJob, signal, offset, size: identity.size, progress });
     for (const [host, id] of [[source, sourceJob], [destination, destinationJob]] as const) {
-      await monitorSync({ signal, offset, size: identity.size, progress: () => {},
-        read: () => host.request<NativeSyncProgress>({ action: 'nativePoll', id }) });
+      await confirmSync(host, id, identity.size, signal);
     }
     return true;
   } finally {

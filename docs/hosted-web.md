@@ -59,9 +59,18 @@ Use a hostname and certificate appropriate for your network. The example does no
 install a trust root, or change the client's listening settings. Keep the HTTP upstream private to
 the trusted network/proxy as appropriate. An untrusted certificate is not a substitute for trusted HTTPS.
 
-The proxy must allow long-held API requests (at least 30 seconds), avoid caching API responses, and
-support streaming downloads. No API key belongs in a URL or proxy configuration. Cross-origin
-redirects are rejected by the browser transport. Do not strip `Origin` to bypass source checks.
+The proxy must allow long-held API requests (at least 30 seconds), avoid caching API responses and
+support streaming downloads. Pass WebSocket upgrades for `/api/v1/hosted-events` to the same listener.
+Preserve `Host`, `Origin` and the upgrade handshake. Set proxy idle timeouts above the host's
+70-second liveness window. The host sends a ping every 20 seconds. The LAN key goes in the first
+subscription frame when required. Keep keys out of URLs, logs and proxy configuration. The browser
+rejects cross-origin redirects. Do not strip `Origin` to bypass source checks.
+
+The `gui` channel carries GUI events and private watch results. The `streams` channel delivers
+terminal and other stream frames with per-stream cursors. Reconnecting restores subscriptions and
+recovers current state after replay gaps. Browser clients never restart periodic HTTP reads after a
+disconnect. Upgrade the serving desktop before serving the new browser bundle.
+See [client updates](client-updates.md) for the cloud and host interfaces.
 
 ## Remaining browser differences
 

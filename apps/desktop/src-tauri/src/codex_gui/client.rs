@@ -320,6 +320,7 @@ impl Client {
                         .await
                         .retain(|_, approval| approval.params["turnId"] != id);
                 }
+                super::releases::updates::announcements::turn_completed(&self.app);
             }
             self.observe_connection_retry(&mut event).await;
             super::push_notifications::identify(&mut event, &self.notification_session);
@@ -428,6 +429,9 @@ impl Client {
         match self.live_history.lock() {
             Ok(mut history) => history.receive(&event),
             Err(_) => eprintln!("Codex GUI live history is unavailable"),
+        }
+        if event.id.is_none() {
+            crate::gui_tool_watch::tool_event(&self.app, &event.method, &event.params);
         }
         super::web::publish(&self.app, "codex-gui-event", event);
     }

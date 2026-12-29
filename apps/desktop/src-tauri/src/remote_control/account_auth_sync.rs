@@ -12,6 +12,10 @@ pub(super) fn receive<R: Runtime>(
     config: &crate::cloud::RemoteControlConfig,
     account_ids: Vec<String>,
 ) {
+    // Older servers only signal a rotation. New servers send the account itself.
+    if crate::cloud::account_updates_active(app) {
+        return;
+    }
     let app = app.clone();
     let access_token = config.access_token.clone();
     tauri::async_runtime::spawn(async move {

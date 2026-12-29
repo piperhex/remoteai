@@ -4,9 +4,10 @@ import { createProjectBrowserClient } from '../../../../../../shared/project-bro
 import { projectDownloads } from '../../../../../../shared/project-browser/downloads';
 import type { TerminalFiles } from '../../../../../../shared/terminal/pathFiles';
 import { localProjectBrowserHost } from '../localProjectBrowserHost';
+import { watchLocalGuiTool } from '../../../api/guiToolUpdates';
 
 const browser = createProjectBrowserClient(request => guiApi.request(request),
-  projectDownloads(request => guiApi.request(request)));
+  projectDownloads(request => guiApi.request(request), undefined, watchLocalGuiTool));
 
 export const localTerminalFiles: TerminalFiles = {
   browser,

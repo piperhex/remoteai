@@ -1,7 +1,9 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, test } from '@playwright/test';
 
 test('selects goal mode from slash search and removes the capsule without losing text', async ({ page }) => {
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort());
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async (route) => {
     const { command, args = {} } = route.request().postDataJSON();
     let result: unknown = {};
@@ -9,7 +11,6 @@ test('selects goal mode from slash search and removes the capsule without losing
     if (command === 'codex_gui_connect') result = [];
     if (command === 'codex_gui_queue_read') result = { revision: 0, threads: {} };
     if (command === 'codex_gui_queue_save') result = args.snapshot;
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: 1 }, reset: false, events: [] };
     if (command === 'codex_gui_model_settings') result = { threadId: null, selection: null, revision: 0 };
     if (command === 'codex_gui_usage_summary') result = { totalTokens: 0, estimatedCostUsd: 0,
       primaryRemainingPercent: null, primaryRemainingAggregated: false, providerEstimatedCost: null };

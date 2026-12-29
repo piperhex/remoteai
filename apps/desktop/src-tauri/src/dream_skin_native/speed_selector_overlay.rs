@@ -1,8 +1,7 @@
 const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
   window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__ = () => {
     const stateKey = "__CODEX_SWITCH_SPEED_SELECTOR__";
-    const overlayVersion = 25;
-    const usageRefreshMs = 5000;
+    const overlayVersion = 26;
     const usageRequestTimeoutMs = 15000;
     const usageStaleMs = 30000;
     const initialTier = __CODEX_SWITCH_SERVICE_TIER__;
@@ -13,7 +12,8 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       if (installed) installed.installed = false;
       installed?.observer?.disconnect();
       if (installed?.timer) clearInterval(installed.timer);
-      if (installed?.usageTimer) clearInterval(installed.usageTimer);
+      // Version 25 and earlier installed a separate accounting interval.
+      if (installed?.usageTimer != null) clearInterval(installed.usageTimer);
       if (installed?.initialUsageTimer) clearTimeout(installed.initialUsageTimer);
       if (installed?.onUsageVisible) document.removeEventListener("visibilitychange", installed.onUsageVisible);
       installed?.usageNode?.remove();
@@ -33,16 +33,14 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       if (!existing.pendingTier) existing.tier = initialTier;
       existing.fastModeAllowed = fastModeAllowed;
       existing.syncAll?.();
-      existing.requestUsage?.();
       return;
     }
     removeSelectors();
     const state = {
       installed: true, version: overlayVersion, tier: initialTier, fastModeAllowed, language: "zh",
       observer: null, timer: null,
-      usageTimer: null, initialUsageTimer: null, usagePending: false, usageRequestedAt: 0,
-      usageUpdatedAt: null, usageStale: true,
-      onUsageVisible: null,
+      initialUsageTimer: null, usagePending: false, usageRequestedAt: 0,
+      usageHeartbeatAt: null, usageStale: true, usageFailed: false,
       pendingTier: null, previousTier: null, selectionError: false, syncAll: null,
       completeSelection: null, completeUsageRequest: null, updateUsage: null, requestUsage: null,
       updateLanguage: null, usageNode: null,
@@ -225,8 +223,27 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
       state.language = language;
       syncAll();
     };
-    state.completeUsageRequest = () => { state.usagePending = false; state.usageRequestedAt = 0; };
+    const markStale = () => {
+      if (state.usageStale) return;
+      state.usageStale = true;
+      syncAll();
+    };
+    state.completeUsageRequest = (failed = false) => {
+      state.usagePending = false;
+      state.usageRequestedAt = 0;
+      if (failed) { state.usageFailed = true; markStale(); }
+    };
+    // The existing host health check renews freshness without reloading accounting.
+    state.usageHeartbeat = () => {
+      if (!state.installed || window[stateKey] !== state) return false;
+      if (!state.usageFailed && state.usageHeartbeatAt !== null) {
+        state.usageHeartbeatAt = Date.now();
+        if (state.usageStale) { state.usageStale = false; syncAll(); }
+      }
+      return true;
+    };
     state.updateUsage = summary => {
+      if (!state.installed || window[stateKey] !== state) return;
       state.completeUsageRequest();
       if (Object.hasOwn(copy, summary?.language)) state.language = summary.language;
       const totalTokens = summary?.totalTokens;
@@ -255,19 +272,15 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
           }
           : null,
       };
-      state.usageUpdatedAt = Date.now();
+      state.usageHeartbeatAt = Date.now();
+      state.usageFailed = false;
       state.usageStale = false;
       syncAll();
     };
     state.requestUsage = () => {
-      if (!state.usageStale && Date.now() - state.usageUpdatedAt >= usageStaleMs) {
-        state.usageStale = true;
-        syncAll();
-      }
       if (!state.installed || window[stateKey] !== state
         || typeof window.codexSwitchRequestUsageSummary !== "function") return;
       const now = Date.now();
-      // Retry lost acknowledgements without overlapping ordinary polling requests.
       if (state.usagePending && now - state.usageRequestedAt < usageRequestTimeoutMs) return;
       state.usagePending = true;
       state.usageRequestedAt = now;
@@ -275,7 +288,7 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
         window.codexSwitchRequestUsageSummary("refresh");
       } catch {
         // A disconnected binding can throw before the request reaches the host.
-        state.completeUsageRequest();
+        state.completeUsageRequest(true);
       }
     };
     state.completeSelection = (tier, succeeded) => {
@@ -424,6 +437,10 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
         return;
       }
       if (!state.installed || window[stateKey] !== state) return;
+      // A lost binding can expire a pending snapshot. Only a reattachment or a host push recovers it.
+      const now = Date.now();
+      if (state.usagePending && now - state.usageRequestedAt >= usageRequestTimeoutMs) state.completeUsageRequest(true);
+      if (!state.usageStale && now - state.usageHeartbeatAt >= usageStaleMs) markStale();
       const anchors = document.querySelectorAll('[data-composer-navigation-target="reasoning"]');
       const anchor = [...anchors].find(node => node.getClientRects().length > 0);
       // React can move the model picker to another wrapper without removing our old sibling.
@@ -440,11 +457,11 @@ const CODEX_SPEED_SELECTOR_OVERLAY: &str = r#"
     state.observer = new MutationObserver(render);
     state.observer.observe(document.documentElement, { childList: true, subtree: true });
     state.timer = setInterval(render, 1000);
-    state.usageTimer = setInterval(state.requestUsage, usageRefreshMs);
-    state.onUsageVisible = () => { if (!document.hidden) state.requestUsage(); };
-    document.addEventListener("visibilitychange", state.onUsageVisible);
     render();
-    state.initialUsageTimer = setTimeout(state.requestUsage, 0);
+    state.initialUsageTimer = setTimeout(() => {
+      state.initialUsageTimer = null;
+      if (state.usageHeartbeatAt === null) state.requestUsage();
+    }, 0);
   };
   window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__();
 "#;

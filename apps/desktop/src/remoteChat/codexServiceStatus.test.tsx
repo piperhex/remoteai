@@ -2,6 +2,7 @@
 import { act, StrictMode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { clearClientUpdates, publishClientUpdate } from '../../../../shared/realtime/topicStore';
 import { useCodexServiceStatus } from '../../../../shared/codex-status/useCodexServiceStatus';
 import { DEFAULT_REFRESH_MINUTES, refreshMinutes, saveStatusRefreshMinutes }
   from '../../../../shared/codex-status/preferences';
@@ -29,7 +30,7 @@ beforeEach(() => {
   host = document.createElement('div'); root = createRoot(host);
 });
 afterEach(async () => {
-  await act(async () => root.unmount()); vi.useRealTimers(); vi.unstubAllGlobals();
+  await act(async () => root.unmount()); clearClientUpdates(); vi.useRealTimers(); vi.unstubAllGlobals();
 });
 
 it.each(['direct', 'relay'] as const)('fetches on the selected host through %s', async mode => {
@@ -54,24 +55,28 @@ it('only shows operational when both services are healthy', () => {
   for (const invalid of [NaN, 0, -1, 1.5, 61]) expect(refreshMinutes(invalid)).toBe(DEFAULT_REFRESH_MINUTES);
 });
 
-it('polls every five minutes, applies settings, and stops when inactive', async () => {
-  const read = vi.fn<ReadCodexServiceStatus>().mockResolvedValue(normal);
+it('renders pushed status at the selected frequency without polling and stops when inactive', async () => {
+  const read = vi.fn<ReadCodexServiceStatus>();
+  publishClientUpdate('codex-status', normal);
   await render(read);
-  expect(host.textContent).toBe('operational'); expect(read).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toBe('operational');
+  await act(async () => publishClientUpdate('codex-status', { api: 'disrupted', cli: 'operational' }));
   await act(async () => vi.advanceTimersByTimeAsync(299_999));
-  expect(read).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toBe('operational');
   await act(async () => vi.advanceTimersByTimeAsync(1));
-  expect(read).toHaveBeenCalledTimes(2);
+  expect(host.textContent).toBe('disrupted');
   await act(async () => saveStatusRefreshMinutes(1));
-  const before = read.mock.calls.length;
+  await act(async () => publishClientUpdate('codex-status', normal));
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(read).toHaveBeenCalledTimes(before + 1);
+  expect(host.textContent).toBe('operational');
   await render(read, false);
-  await act(async () => vi.advanceTimersByTimeAsync(300_000));
-  expect(read).toHaveBeenCalledTimes(before + 1);
+  await act(async () => vi.advanceTimersByTimeAsync(3_600_000));
+  expect(host.textContent).toBe('unknown');
+  expect(read).not.toHaveBeenCalled();
 });
 
-it('keeps one request in flight and ignores the previous computer response', async () => {
+it('reads once for a legacy host and ignores late results after a push or host change', async () => {
+  publishClientUpdate('unavailable', null);
   let finish!: (value: CodexServiceStatus) => void;
   const oldRead = vi.fn<ReadCodexServiceStatus>(() => new Promise(resolve => { finish = resolve; }));
   await render(oldRead);
@@ -81,10 +86,8 @@ it('keeps one request in flight and ignores the previous computer response', asy
   await render(read);
   await act(async () => finish(normal));
   expect(host.textContent).toBe('disrupted');
-  read.mockRejectedValue(new Error('offline'));
-  await act(async () => vi.advanceTimersByTimeAsync(300_000));
-  expect(host.textContent).toBe('unknown');
-  read.mockResolvedValue(normal);
-  await act(async () => vi.advanceTimersByTimeAsync(300_000));
+  await act(async () => publishClientUpdate('codex-status', normal));
+  await act(async () => vi.advanceTimersByTimeAsync(3_600_000));
   expect(host.textContent).toBe('operational');
+  expect(read).toHaveBeenCalledOnce();
 });

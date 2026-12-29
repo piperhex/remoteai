@@ -133,6 +133,8 @@ it('refreshes the closed summary without overlapping reads and keeps device navi
   let finish!: (snapshot: GuiAccountsSnapshot) => void;
   vi.mocked(client.read).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
   await act(async () => vi.advanceTimersByTime(60_000));
+  expect(client.read).toHaveBeenCalledTimes(1);
+  await act(async () => vi.mocked(client.subscribe).mock.calls[0][0]());
   expect(client.read).toHaveBeenCalledTimes(2);
   await act(async () => vi.advanceTimersByTime(120_000));
   expect(client.read).toHaveBeenCalledTimes(2);

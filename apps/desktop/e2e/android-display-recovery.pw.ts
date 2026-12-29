@@ -181,8 +181,7 @@ async function returnInterrupted(page: Page, bridge: Bridge, id: string, referen
   // remains alive so we can verify there was no launch or restart on return.
   const before = bridge.calls.length;
   bridge.reportInterruption(id);
-  // The dashboard polls every five seconds. Allow a whole interval and the
-  // request trip to the host before timing the child window's UI update.
+  // Allow the host to observe the change and send it to the still-subscribed child window.
   await expect.poll(() => bridge.calls.slice(before).some(call => call.action === 'state'),
     { timeout: 8_000 }).toBe(true);
   const message = '画面连接已断开，请检查设备连接。';

@@ -4,6 +4,8 @@ import { object } from '../../../../shared/remote-chat/protocol';
 import { GUI_TOOL_OPERATIONS } from '../../../../shared/remote-chat/guiTools';
 import { projectDeviceId, PROJECT_UNAVAILABLE } from '../../../../shared/remote-chat/projectComputer';
 import { ToolPeer } from './conversationToolClient';
+import type { ArchiveEvent } from '../../../../shared/remote-chat/archiveDownload';
+import { projectReadOperation, type ProjectToolObserver } from './projectToolUpdates';
 
 const MAX_PEERS = 4;
 const CONNECT_MS = 30_000;
@@ -51,8 +53,8 @@ export class ProjectRelay {
 
   constructor(private readonly load: () => Promise<Dial>) {}
 
-  async forward(owner: string, body: Record<string, unknown>) {
-    const { deviceId, input } = projectOperation(body);
+  private async withPeer<T>(owner: string, deviceId: string,
+    run: (peer: ToolPeer, account: GuiCloudIdentity) => Promise<T>) {
     const lease = this.owners.get(owner) ?? {};
     this.owners.set(owner, lease);
     const [account, dial] = await Promise.all([identity(), this.load()]);
@@ -71,14 +73,79 @@ export class ProjectRelay {
     if (this.peers.get(key) !== link) throw new Error(PROJECT_UNAVAILABLE);
     peer.users++;
     try {
-      return await peer.connection.request('request',
-        { operation: 'agentProjectUi', deviceId, identity: account, input });
+      return await run(peer, account);
     } finally {
       if (--peer.users === 0 && this.peers.get(key) === link) {
         link.last = Date.now();
         link.timeout = setTimeout(() => this.close(key, link), IDLE_MS);
       }
     }
+  }
+
+  async forward(owner: string, body: Record<string, unknown>) {
+    const { deviceId, input } = projectOperation(body);
+    return this.withPeer(owner, deviceId, (peer, identity) => peer.connection.request('request',
+      { operation: 'agentProjectUi', deviceId, identity, input }));
+  }
+
+  /** Keep a single authenticated project connection leased for the lifetime of the watch. */
+  watchTool(owner: string, ...[body, receive, unavailable]: Parameters<ProjectToolObserver>) {
+    const { deviceId, input } = projectOperation(body);
+    if (!projectReadOperation(input.operation)) throw new Error(PROJECT_UNAVAILABLE);
+    let active = true;
+    let detach: (() => void) | undefined;
+    const close = () => {
+      if (!active) return;
+      active = false;
+      detach?.();
+    };
+    const failed = () => {
+      if (!active) return;
+      close();
+      unavailable();
+    };
+    void this.withPeer(owner, deviceId, async (peer, identity) => {
+      if (!active) return;
+      if (!peer.projectWatches) { unavailable('legacy'); return; }
+      await new Promise<void>(resolve => {
+        const stop = peer.updates.watch({ operation: 'agentProjectUi', deviceId, identity, input },
+          data => { if (active) receive(data); }, failed, failed);
+        detach = () => { stop(); resolve(); };
+        if (!active) detach();
+      });
+    }).catch(failed);
+    return close;
+  }
+
+  /** A progress subscription can only reuse the authenticated link that opened the archive. */
+  watchArchive(owner: string, body: Record<string, unknown>, receive: (value: ArchiveEvent) => void,
+    unavailable: () => void) {
+    const input = object(body.input);
+    if (!projectDeviceId(body.deviceId) || input.operation !== 'guiArchiveProgress') {
+      throw new Error(PROJECT_UNAVAILABLE);
+    }
+    const lease = this.owners.get(owner);
+    let active = true;
+    let detach: (() => void) | undefined;
+    void identity().then(account => {
+      if (!active) return;
+      if (!lease || lease !== this.owners.get(owner)) throw new Error(PROJECT_UNAVAILABLE);
+      const key = JSON.stringify([owner, account.baseUrl, account.userId, body.deviceId]);
+      const link = this.peers.get(key);
+      if (!link?.peer.projects) throw new Error(PROJECT_UNAVAILABLE);
+      clearTimeout(link.timeout);
+      link.peer.users++;
+      const stop = link.peer.updates.watch<ArchiveEvent>({ operation: 'guiArchiveProgress',
+        transferId: input.transferId, preparationId: input.preparationId }, receive, unavailable, unavailable);
+      detach = () => {
+        stop();
+        if (--link.peer.users === 0 && this.peers.get(key) === link) {
+          link.last = Date.now();
+          link.timeout = setTimeout(() => this.close(key, link), IDLE_MS);
+        }
+      };
+    }).catch(() => { if (active) unavailable(); });
+    return () => { active = false; detach?.(); };
   }
 
   private connect({ owner, deviceId, account, key }: {

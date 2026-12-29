@@ -66,7 +66,7 @@ it("pauses polling during installation and prevents duplicate actions", async ()
 it("finishes initial status under StrictMode and retains action errors until retry", async () => {
   await act(async () => root.render(<StrictMode><Harness /></StrictMode>));
   expect(hook.status).toEqual(installed);
-  expect(vi.getTimerCount()).toBe(1);
+  expect(vi.getTimerCount()).toBe(0);
   api.remoteCommandAction.mockRejectedValueOnce("安装未完成").mockResolvedValue(installed);
   await act(async () => hook.run("install"));
   await act(async () => vi.advanceTimersByTimeAsync(5000));

@@ -90,9 +90,10 @@ Kong `/devices` JWT route (`strip_path: false`). No public route or new mapping 
 The configuration table is keyed by owner and remote device, and cascades when that device is removed.
 
 Clients sync immediately after configuration changes. On desktop, each listed computer shares one sync
-session across the management page and its chat workspace. Polling slows down for idle mappings and
-background windows. Requests are single-flight and polling stops on device removal or sign-out. Offline edits and deletions
-are persisted and retried. Stable IDs and revision-checked writes merge unrelated concurrent changes without
+session across the management page and its chat workspace. The [`port-mappings` topic](client-updates.md)
+delivers snapshots by device. If a legacy server lacks this topic, the client reads once per device.
+Device removal or sign-out ends the session. Offline edits and deletions are persisted and retried.
+Stable IDs and revision-checked writes merge unrelated concurrent changes without
 replacing the whole collection with stale local data. After a revision conflict the client fetches again and
 reapplies only its pending edits; for the same mapping, the last accepted edit wins. Unchanged old caches do
 not resurrect deleted mappings. Identical legacy local settings are imported once.

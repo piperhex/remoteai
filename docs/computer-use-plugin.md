@@ -41,7 +41,7 @@ The shield in the computer assistant card opens a compact permission dialog with
 it does not request elevation. After opting in, the first local Codex GUI entry in each Remote AI process requests
 Windows UAC confirmation. Returning to the page or reconnecting in that run never repeats the prompt, including
 after cancellation. The dialog offers an explicit retry when an attempt failed. Browser and remote connections,
-background startup, status polling and MCP tool calls never request elevation.
+background startup, status checks and MCP tool calls never request elevation.
 
 Consent starts an independent administrator broker in the same Windows account and interactive session.
 Remote AI and its conversation service keep their original privileges. Every MCP connection gets its own
@@ -80,7 +80,7 @@ permission. In **System Settings → Privacy & Security**, enable **Accessibilit
 (called **Screen & System Audio Recording** on newer macOS versions) for **Remote AI**. These let the
 assistant operate apps and inspect screenshots. The buttons request the corresponding macOS permission
 and open its settings page; only the user can grant it. Reopen the conversation afterwards, and restart
-Remote AI if macOS asks you to quit it. Status polling never requests a grant or captures the screen.
+Remote AI if macOS asks you to quit it. Status checks never request a grant or capture the screen.
 
 The managed driver inherits the app's TCC responsibility through its child-process chain and uses
 `CUA_DRIVER_HOST_BUNDLE_ID=dev.codex.switch` for attribution. It does not install or start a separate
@@ -103,9 +103,10 @@ use screenshots to verify desktop actions.
   Unsupported platforms skip setup; headless startup and browser connections never trigger it.
   Upgrades do not trigger installation of the separate unattended desktop service.
 - `computer_use` owns installation, records, downloads and process lifecycle in separate Rust modules.
-  Both Tauri commands delegate blocking work to worker threads. Status polling only checks local files
-  and serialized configuration; it neither starts a driver nor scans applications. The frontend permits
-  one status request at a time and ignores stale responses after actions or unmounting.
+  Both Tauri commands delegate blocking work to worker threads. The active marketplace subscribes to
+  `computerUseStatus` for each enabled home. Host checks read only local files and serialized configuration.
+  They never start a driver or scan applications. The page reads once if subscriptions are unavailable
+  and ignores stale results after actions or unmounting.
 - The release version and each package's official SHA-256 are pinned in code. Downloads are bounded,
   verified before extraction, and extracted through an exact filename allowlist into a staging directory.
   The installer uses the application's proxy configuration. It does not execute the upstream installer.

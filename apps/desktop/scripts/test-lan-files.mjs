@@ -113,7 +113,7 @@ try {
     const context = await browser.newContext({ acceptDownloads: true });
     const page = await context.newPage();
     await page.goto(`http://${host}:${port}`);
-    await page.evaluate(key => sessionStorage.setItem('codex-switch:hosted-web-api-key', key), fixtureKey);
+    await page.evaluate(key => localStorage.setItem('codex-switch:hosted-web-api-key', key), fixtureKey);
     const secure = await page.evaluate(() => isSecureContext);
     assert.equal(secure, host === '127.0.0.1');
     for (const kind of ['auth', 'account-json', 'compatible-json', 'sub2api-json', 'account-archive']) {

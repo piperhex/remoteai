@@ -8,7 +8,7 @@ use crate::codex_gui::model_settings::Effort;
 use crate::{models::TitleSettings, storage::read_app_settings};
 
 const SETTINGS_TIMEOUT: Duration = Duration::from_secs(5);
-const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
+pub(super) const MAX_SETTINGS_BYTES: u64 = 64 * 1024;
 const MAX_HELP_SETTINGS_BYTES: u64 = 128 * 1024;
 const TITLE_UNAVAILABLE: &str = "暂时无法获取起名设置。";
 const PRESETS_UNAVAILABLE: &str = "暂时无法获取目录预设。";
@@ -145,7 +145,8 @@ fn settings_client() -> Result<Client, SettingsError> {
 }
 
 fn load_title_settings<R: Runtime>(app: &AppHandle<R>) -> Result<TitleSettings, SettingsError> {
-    let mut title: TitleSettings = load_public_settings(app, "/chat/title-settings")?;
+    let mut title: TitleSettings = super::client_updates::cached(app, "title-settings")
+        .map_or_else(|| load_public_settings(app, "/chat/title-settings"), Ok)?;
     title.model = title.model.trim().to_owned();
     if !title.is_valid() {
         return Err(SettingsError::InvalidResponse);

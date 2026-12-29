@@ -72,10 +72,10 @@ function pollingContract<Status extends PollingStatus>({
 function lifecycleContract<Status extends PollingStatus>({
   installed, status, Harness, readRoot, readHook,
 }: Contract<Status>) {
-  it("finishes the initial check in StrictMode without waiting for the polling interval", async () => {
+  it("finishes the initial check in StrictMode without installing a data timer", async () => {
     await act(async () => readRoot().render(<StrictMode><Harness /></StrictMode>));
     expect(readHook().status).toEqual(installed);
-    expect(vi.getTimerCount()).toBe(1);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it("checks immediately after reactivation while an older request is pending", async () => {

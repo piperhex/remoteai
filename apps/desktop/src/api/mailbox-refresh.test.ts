@@ -7,29 +7,36 @@ import { MailboxSession } from '../../../../shared/mailbox/useMailboxSession';
 
 afterEach(() => { vi.useRealTimers(); });
 
-it('reschedules immediately after saving and ignores an older unread response', async () => {
+it('saves the server interval without scheduling client reads and ignores an older response', async () => {
   vi.useFakeTimers();
   let finish!: (status: InboxStatus) => void;
-  const unread = new InboxUnread(() => new Promise(resolve => { finish = resolve; }),
-    async refreshSeconds => ({ refreshSeconds }));
-  const tick = vi.fn();
-  const stop = unread.interval.schedule(tick);
+  const load = vi.fn(() => new Promise<InboxStatus>(resolve => { finish = resolve; }));
+  const unread = new InboxUnread(load, async refreshSeconds => ({ refreshSeconds }));
   const unsubscribe = unread.subscribe(() => {});
-  await vi.advanceTimersByTimeAsync(9999);
-  expect(tick).not.toHaveBeenCalled();
-  await vi.advanceTimersByTimeAsync(1);
-  expect(tick).toHaveBeenCalledTimes(1);
   const pending = unread.refresh();
   await unread.interval.save(23);
   finish({ counts: {}, refreshSeconds: 10 });
   await pending;
-  await vi.advanceTimersByTimeAsync(22999);
-  expect(tick).toHaveBeenCalledTimes(1);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(tick).toHaveBeenCalledTimes(2);
-  stop(); unsubscribe();
-  await vi.advanceTimersByTimeAsync(23000);
-  expect(tick).toHaveBeenCalledTimes(2);
+  expect(unread.interval.snapshot()).toBe(23);
+  await vi.advanceTimersByTimeAsync(3_600_000);
+  expect(load).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+  unsubscribe();
+});
+
+it('keeps the pushed status when a pre-push read completes late', async () => {
+  let finish!: (status: InboxStatus) => void;
+  const unread = new InboxUnread(() => new Promise(resolve => { finish = resolve; }));
+  unread.subscribe(() => {});
+  const pending = unread.refresh();
+  unread.receive({ counts: { a: 4 }, versions: { a: '7.23.22.4' }, refreshSeconds: 35 });
+  finish({ counts: { a: 1 }, versions: { a: '7.21.20.1' }, refreshSeconds: 10 });
+  await pending;
+  expect(unread.snapshot()).toBe(4);
+  expect(unread.interval.snapshot()).toBe(35);
+  expect(unread.cursor('a')).toBe('7.23');
+  unread.receive({ counts: { a: null } });
+  expect(unread.snapshot()).toBe(4);
 });
 
 it('retains the working interval when saving fails or the input is out of range', async () => {
@@ -74,7 +81,7 @@ it('updates the visible inbox at the same unread count and skips unchanged and u
   } finally { leave(); stop(); }
 });
 
-it('does not repeat a new search on the next legacy poll or delay an explicit refresh', async () => {
+it('does not repeat a new search on a timer or delay an explicit refresh', async () => {
   vi.useFakeTimers();
   const client = createMailboxClient(vi.fn());
   const messages = vi.fn(async (_id: string, _folder: string, before: string, options?: { query?: string }) => {
@@ -98,10 +105,10 @@ it('does not repeat a new search on the next legacy poll or delay an explicit re
     expect(session.store.snapshot().messages).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(200);
     expect(messages.mock.calls.map(call => call[2])).toEqual(['', '9']);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(messages).toHaveBeenCalledTimes(3);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(messages).toHaveBeenCalledTimes(2);
     await session.store.refresh();
-    expect(messages).toHaveBeenCalledTimes(4);
+    expect(messages).toHaveBeenCalledTimes(3);
   } finally { leave(); stop(); }
 });
 
@@ -137,7 +144,7 @@ it('coalesces unread changes during the initial page into one follow-up without 
   } finally { finish(); stop(); }
 });
 
-it('keeps monitoring a hidden inbox without relisting it on every unchanged unread poll', async () => {
+it('updates a hidden inbox only on changed push versions, with no reconciliation timer', async () => {
   vi.useFakeTimers();
   const versions = { a: '1.2.1.1' };
   const { client, stop, messages, folders, accounts } = backgroundMailbox(versions);
@@ -153,15 +160,15 @@ it('keeps monitoring a hidden inbox without relisting it on every unchanged unre
     expect(messages).toHaveBeenCalledTimes(2);
     expect(folders).toHaveBeenCalledOnce();
     await vi.advanceTimersByTimeAsync(270_000);
-    expect(messages).toHaveBeenCalledTimes(3);
-    expect(accounts).toHaveBeenCalledTimes(2);
+    expect(messages).toHaveBeenCalledTimes(2);
+    expect(accounts).toHaveBeenCalledOnce();
     stop();
     await vi.advanceTimersByTimeAsync(360_000);
-    expect(messages).toHaveBeenCalledTimes(3);
+    expect(messages).toHaveBeenCalledTimes(2);
   } finally { stop(); }
 });
 
-it('uses a bounded fallback when the server has no versions and refreshes on returning to a stale inbox', async () => {
+it('only refreshes a legacy inbox on explicit entry after it becomes stale', async () => {
   vi.useFakeTimers();
   const { client, session, stop, messages } = backgroundMailbox();
   try {
@@ -169,12 +176,11 @@ it('uses a bounded fallback when the server has no versions and refreshes on ret
     await client.inboxUnread.refresh();
     await vi.advanceTimersByTimeAsync(50_000);
     expect(messages).toHaveBeenCalledOnce();
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(messages).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(messages).toHaveBeenCalledOnce();
     const leave = session.enter(async () => {});
     await vi.advanceTimersByTimeAsync(1);
-    expect(messages).toHaveBeenCalledTimes(3);
+    expect(messages).toHaveBeenCalledTimes(2);
     leave();
   } finally { stop(); }
 });
@@ -236,6 +242,9 @@ it('checks only a failed account while the other accounts in the combined inbox 
     messages.mockClear();
     failed = false;
     await vi.advanceTimersByTimeAsync(10_000);
+    expect(messages).not.toHaveBeenCalled();
+    client.inboxUnread.receive({ versions, counts: { a: 0, b: 0 } });
+    await vi.advanceTimersByTimeAsync(1);
     expect(messages.mock.calls.map(call => call[0])).toEqual(['b']);
     expect(session.store.snapshot().partialAccountIds).toEqual([]);
     await vi.advanceTimersByTimeAsync(30_000);

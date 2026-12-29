@@ -33,6 +33,15 @@ beforeEach(async () => {
   vi.mocked(loadOfficialUsage).mockResolvedValue({ accounts: [], status: 'signedOut', updatedAt: 0 });
 });
 
+it('does not poll the cloud estimate when the PC publishes changes to local counters', async () => {
+  const cache = {};
+  await readTokenSummary(2, cache);
+  await readTokenSummary(2, cache);
+  expect(loadOfficialUsage).toHaveBeenCalledOnce();
+  await readTokenSummary(3, cache);
+  expect(loadOfficialUsage).toHaveBeenCalledTimes(2);
+});
+
 it('forwards the server estimate and range to remote clients without recalculating it', async () => {
   const official = { status: 'ready' as const, updatedAt: 123, accounts: [{
     accountId: 'official', accountLabel: 'Official account', tokens: 300, costUsd: 6, remainingUsd: 18,

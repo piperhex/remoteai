@@ -154,6 +154,9 @@ fn publish(app: &AppHandle, id: &str) -> windows::core::Result<()> {
         Ok(Some(("browser-download", item.snapshot.clone())))
     })?;
     if let Some((event, snapshot)) = value {
+        if event == "browser-download" {
+            crate::download_files::push::changed(app);
+        }
         if let Err(error) = app.emit_to("main", event, snapshot) {
             eprintln!("Browser download notification failed: {error}");
         }

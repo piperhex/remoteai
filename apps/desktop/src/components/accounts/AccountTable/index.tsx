@@ -1,3 +1,4 @@
+import { watchLocalGuiTool } from "../../../api/guiToolUpdates";
 import { uiText } from '../../../../../../shared/localization/uiText';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTableScrollHeight } from '../../../hooks/useTableScrollHeight';
@@ -432,8 +433,11 @@ export function AccountTable({
     // Persisted usage remains available while proxy status is loading or the proxy is stopped.
     if (!active) return undefined;
     let mounted = true;
+    let dirty = false;
     const refresh = async () => {
-      if (!mounted || accountUsageRefreshing.current) return;
+      if (!mounted) return;
+      if (accountUsageRefreshing.current) { dirty = true; return; }
+      dirty = false;
       accountUsageRefreshing.current = true;
       try {
         const today = new Date();
@@ -449,12 +453,11 @@ export function AccountTable({
       } finally {
         accountUsageRefreshing.current = false;
         // If pricing or visibility changed mid-request, refresh with the latest inputs after it settles.
-        if (!mounted) refreshCurrentAccountUsage.current?.();
+        if (!mounted || dirty) refreshCurrentAccountUsage.current?.();
       }
     };
     refreshCurrentAccountUsage.current = () => void refresh();
     void refresh();
-    const timer = window.setInterval(() => void refresh(), Math.max(1, tokenUsageRefreshSeconds) * 1000);
     const unsubscribe = subscribeToTokenUsageChanges(() => void refresh());
     const refreshStoredMultiplier = (event: StorageEvent) => {
       if (event.storageArea !== window.localStorage
@@ -472,7 +475,6 @@ export function AccountTable({
     return () => {
       mounted = false;
       refreshCurrentAccountUsage.current = null;
-      window.clearInterval(timer);
       unsubscribe();
       window.removeEventListener(TOKEN_COST_CUSTOM_RULES_EVENT, refresh);
       window.removeEventListener(TOKEN_COST_REFERENCE_MODEL_EVENT, refresh);
@@ -488,33 +490,22 @@ export function AccountTable({
       return undefined;
     }
     let mounted = true;
-    let refreshing = false;
-    const refresh = async () => {
-      if (refreshing) return;
-      refreshing = true;
-      try {
-        const accountIds = new Set(accounts.map((account) => account.id));
-        const counts: Record<string, number> = {};
-        (await loadProxySessions()).forEach((session) => {
-          const accountId = session.accountId;
-          if (session.concurrentRouted && session.activeRequests > 0
-            && accountId && accountIds.has(accountId)) {
-            counts[accountId] = (counts[accountId] ?? 0) + 1;
-          }
-        });
-        if (mounted) setAccountConversationCounts(counts);
-      } catch {
-        // Keep the last successful counts while the proxy session list is unavailable.
-      } finally {
-        refreshing = false;
-      }
+    const accountIds = new Set(accounts.map(account => account.id));
+    const accept = (sessions: Awaited<ReturnType<typeof loadProxySessions>>) => {
+      if (!mounted) return;
+      const counts: Record<string, number> = {};
+      sessions.forEach(session => {
+        const accountId = session.accountId;
+        if (session.concurrentRouted && session.activeRequests > 0 && accountId && accountIds.has(accountId)) {
+          counts[accountId] = (counts[accountId] ?? 0) + 1;
+        }
+      });
+      setAccountConversationCounts(counts);
     };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), 2_000);
-    return () => {
-      mounted = false;
-      window.clearInterval(timer);
-    };
+    const stop = watchLocalGuiTool({ operation: "proxySessions" }, accept, () => {
+      void loadProxySessions().then(accept).catch(() => undefined);
+    });
+    return () => { mounted = false; stop(); };
   }, [active, accounts, concurrentRoutingActive]);
   useEffect(() => {
     const accountIds = new Set(accounts.map((account) => account.id));

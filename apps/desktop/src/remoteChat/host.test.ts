@@ -8,6 +8,7 @@ import type { HostTransportEvent } from './nativeTransport';
 import { assistanceStore } from '../remoteAssistance/store';
 import { GUI_ACCOUNTS_EVENT, GUI_ACCOUNT_SELECTION_EVENT } from '../../../../shared/remote-chat/guiAccounts';
 import { CHAT_PROTOCOL_VERSION } from '../../../../shared/remote-chat/handshake';
+import { TOOL_EVENT, TOOL_UNWATCH, TOOL_WATCH } from '../../../../shared/remote-chat/toolUpdates';
 import { guiApi } from '../../../../shared/conversation/api';
 import type { GuiEvent } from '../../../../shared/conversation/types';
 
@@ -19,7 +20,8 @@ const links = vi.hoisted(() => new Map<string, {
 }>());
 const native = vi.hoisted(() => ({ receive: undefined as ((event: HostTransportEvent) => void) | undefined,
   balanceChanged: undefined as (() => void) | undefined,
-  accountChanged: undefined as (() => void) | undefined, release: vi.fn(), execute: vi.fn() }));
+  accountChanged: undefined as (() => void) | undefined, release: vi.fn(), execute: vi.fn(),
+  desktopRequest: vi.fn(), readSubscription: vi.fn() }));
 vi.mock('./guiAccountBalances', () => ({ guiAccountBalances: { subscribe: (changed: () => void) => {
   native.balanceChanged = changed; return vi.fn();
 } } }));
@@ -38,10 +40,12 @@ vi.mock('./operations', () => ({ ChatOperations: class {
   prepareEvent = (event: GuiEvent) => event;
   attachMappingStreams = vi.fn();
   release = native.release; execute = native.execute;
-  desktop = { register: vi.fn(), diagnose: vi.fn(), nativeMedia: vi.fn() };
+  desktop = { register: vi.fn(), diagnose: vi.fn(), nativeMedia: vi.fn(), request: native.desktopRequest };
+  readSubscription = native.readSubscription;
 } }));
 vi.mock('../../../../shared/remote-chat/link', () => ({ ChatLink: class {
   private closed = false;
+  readonly connectionMode = 'relay';
   send = vi.fn(async (_value: unknown) => {});
   constructor(private options: {
     sessionId: string; mode: (mode: ConnectionMode) => void; message: (request: RpcRequest) => void;
@@ -66,6 +70,7 @@ const message = async (data: object) => {
 
 beforeEach(() => {
   native.release.mockClear(); native.execute.mockReset(); invoke.mockReset(); assistanceStore.reset(false);
+  native.desktopRequest.mockReset(); native.readSubscription.mockReset();
   links.clear();
   mobileConnection.setConnected(false);
   host = new ChatHost(mobileConnection.setConnected);
@@ -74,20 +79,16 @@ afterEach(() => {
   host.close(); assistanceStore.reset(false); setChatPolicy(DEFAULT_CHAT_POLICY); vi.unstubAllGlobals();
 });
 
-it('refreshes on negotiated registration and invitation changes, falling back when the socket closes', async () => {
-  const online = vi.spyOn(assistanceStore, 'setEventsOnline');
+it('reconciles on registration and invitation changes, then waits for a new registration on disconnect', async () => {
   const invalidate = vi.spyOn(assistanceStore, 'invalidate');
   try {
     await message({ type: 'registered', assistanceEvents: true });
-    expect(online).toHaveBeenLastCalledWith(true);
     await message({ type: 'assistance-changed' });
     expect(invalidate).toHaveBeenCalledTimes(2);
     native.receive!({ type: 'disconnected', generation: 2 });
-    expect(online).toHaveBeenLastCalledWith(false);
     native.receive!({ type: 'message', generation: 3, data: JSON.stringify({ type: 'registered' }) });
     await vi.waitFor(() => expect(invalidate).toHaveBeenCalledTimes(3));
-    expect(online).toHaveBeenLastCalledWith(false);
-  } finally { online.mockRestore(); invalidate.mockRestore(); }
+  } finally { invalidate.mockRestore(); }
 });
 
 it('accepts configuration from the coordinator before pairing and while a direct session is active', async () => {
@@ -197,6 +198,59 @@ it('stays connected until the last phone disconnects and resets when the host cl
   expect(mobileConnection.getSnapshot()).toBe(false);
   links.get('second')!.mode('direct');
   expect(mobileConnection.getSnapshot()).toBe(false);
+});
+
+it('keeps owner and helper ICE events separate and drops pending helper reads when consent ends', async () => {
+  assistanceStore.reset(true);
+  const invitation = 'desktop-watch-invitation';
+  invoke.mockResolvedValueOnce({ currentDeviceId: 'host', requests: [{ id: invitation, hostDeviceId: 'host',
+    state: 'accepted', expiresAt: '2099-01-01T00:00:00Z' }] });
+  await assistanceStore.refresh();
+  await message({ type: 'peer-open', sessionId: 'helper', assistanceId: invitation, publicKey: 'test' });
+  await receive('peer-open', 'owner');
+  const helper = links.get('helper')!, owner = links.get('owner')!;
+  const ice = { operation: 'remoteDesktop', action: 'iceCandidates', id: 'view', directUpgrade: { generation: 1 } };
+  const request = (id: string, body: unknown): RpcRequest => ({ kind: 'request', id, method: 'request', body });
+  const start = (watchId: string, input: unknown = ice) => request(watchId, { operation: TOOL_WATCH, watchId, input });
+  const cancel = (watchId: string) => request('cancel-' + watchId, { operation: TOOL_UNWATCH, watchId });
+  const data = (candidate: string) => ({ candidates: [{ candidate }] });
+  const event = (candidate: string) => ({
+    kind: 'event', event: { method: TOOL_EVENT, params: { watchId: 'same', data: data(candidate) } },
+  });
+  const signal = { ...ice, action: 'signal', candidates: [], directUpgrade: { generation: 1, action: 'signal' } };
+  native.desktopRequest.mockResolvedValue(data('helper'));
+  native.readSubscription.mockResolvedValue(data('owner'));
+  owner.message(start('same'));
+  helper.message(start('same'));
+  await Promise.resolve();
+  expect(native.desktopRequest).toHaveBeenCalledExactlyOnceWith(signal, 'helper');
+  expect(native.readSubscription).toHaveBeenCalledExactlyOnceWith(signal, 'relay', 'owner', 'owner', undefined);
+  expect(helper.send).toHaveBeenCalledWith(event('helper'));
+  expect(helper.send).not.toHaveBeenCalledWith(event('owner'));
+  expect(owner.send).toHaveBeenCalledWith(event('owner'));
+  expect(owner.send).not.toHaveBeenCalledWith(event('helper'));
+  helper.message(cancel('same'));
+  expect(helper.send).toHaveBeenCalledWith({ kind: 'response', id: 'cancel-same', data: { watching: false } });
+  helper.message(request('already-cancelled', { operation: TOOL_UNWATCH, watchId: 'same' }));
+  helper.message(start('terminal', { operation: 'guiTerminalRead', id: 'private', cursor: 0 }));
+  for (const id of ['already-cancelled', 'terminal']) {
+    expect(helper.send).toHaveBeenCalledWith(expect.objectContaining({ id, error: expect.any(String) }));
+  }
+  let finish!: (value: unknown) => void;
+  native.desktopRequest.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  helper.message(start('pending'));
+  invoke.mockRejectedValueOnce('offline');
+  await assistanceStore.respond(invitation, 'end');
+  expect(native.release).toHaveBeenCalledWith('helper');
+  vi.mocked(helper.send).mockClear();
+  finish(data('late'));
+  helper.message(start('late'));
+  await Promise.resolve();
+  expect(helper.send).not.toHaveBeenCalled();
+  expect(native.desktopRequest).toHaveBeenCalledTimes(2);
+  expect(native.execute).not.toHaveBeenCalled();
+  owner.message(cancel('same'));
+  expect(owner.send).toHaveBeenCalledWith({ kind: 'response', id: 'cancel-same', data: { watching: false } });
 });
 
 it('restricts assistance RPC and broadcasts and ignores late requests after local cancellation', async () => {

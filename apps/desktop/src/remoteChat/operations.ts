@@ -39,7 +39,7 @@ import { CONVERSATION_METRICS_OPERATION, type ConversationMetrics }
   from '../../../../shared/remote-chat/conversationMetrics';
 import { TOKEN_SUMMARY_OPERATION } from '../../../../shared/remote-chat/tokenSummary';
 import { encodeTokenSummary, QUOTA_HISTORY_FORMAT } from '../../../../shared/remote-chat/tokenSummaryCodec';
-import { readTokenSummary } from './tokenSummary';
+import { readTokenSummary, type OfficialUsageCache } from './tokenSummary';
 import { CONTEXT_READ_OPERATION, CONTEXT_WRITE_OPERATION } from '../../../../shared/remote-chat/contextSettings';
 import { contextSettingsRequest } from './contextSettings';
 import { GIT_WORKFLOW, gitWorkflowRead } from '../../../../shared/remote-chat/gitExtras/protocol';
@@ -277,6 +277,23 @@ export class ChatOperations {
     for (const key of this.cache.keys()) {
       if (owner === undefined || (JSON.parse(key) as string[])[0] === owner) this.cache.delete(key);
     }
+  }
+
+  watchProjectArchive(owner: string, ...args: Parameters<import('./archiveProgress').ProjectObserver>) {
+    if (!this.projectRelay) throw new Error(PROJECT_UNAVAILABLE);
+    return this.projectRelay.watchArchive(owner, ...args);
+  }
+
+  watchProjectTool(owner: string, ...args: Parameters<import('./projectToolUpdates').ProjectToolObserver>) {
+    if (!this.projectRelay) throw new Error(PROJECT_UNAVAILABLE);
+    return this.projectRelay.watchTool(owner, ...args);
+  }
+
+  /** Subscription reads are freshly evaluated and never populate the retry-response cache. */
+  readSubscription(body: Record<string, unknown>, mode: ConnectionMode, owner: string, terminalOwner: string,
+    official?: OfficialUsageCache) {
+    if (body.operation === TOKEN_SUMMARY_OPERATION) return readTokenSummary(body.weeks, official).then(encodeTokenSummary);
+    return this.dispatch({ kind: 'request', id: 'tool-update', method: 'request', body }, { mode, owner, terminalOwner });
   }
 
   private async dispatch(request: RpcRequest,
@@ -563,13 +580,13 @@ export class ChatOperations {
     validateChatHandshake(body);
     if (isConversationToolsHandshake(body)) {
       return { protocolVersion: chatHandshake.protocolVersion, conversationToolsV1: true,
-        conversationAccessV1: true, agentProjectsV1: true };
+        conversationAccessV1: true, agentProjectsV1: true, guiToolWatchV1: true };
     }
     try {
       const approvals = await guiApi.connect({ reuseExisting: true });
       this.titles.refreshSettings();
       return { ...chatHandshake, approvals, fileBulkV1: true, filePreviewsV1: true, htmlFileStreamsV1: true,
-        portStreamsV1: true, portManagerV1: true, androidDisplayV1: true,
+        portStreamsV1: true, portManagerV1: true, androidDisplayV1: true, guiToolWatchV1: true,
         conversationViewsV1: true, taskRecoveryV1: true, sideChatV1: true,
         runningAgentsV1: true, conversationToolsV1: true, phoneChatsV1: true, agentCommandsV1: true,
         agentProjectsV1: true, codexProjectsV1: true, geminiProjectsV1: true };

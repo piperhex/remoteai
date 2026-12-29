@@ -44,11 +44,36 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   expect(access.denied('owner', { ...base, body: { operation: 'send' } })).toBeUndefined();
 });
 
+it('allows only desktop reads and cancellation IDs belonging to this assistance session', () => {
+  access.admit('helper', 'invitation');
+  const rpc = (body: unknown): RpcRequest => ({ kind: 'request', method: 'request', id: 'r', body });
+  const watch = (input: unknown) => rpc({ operation: 'guiToolWatch', watchId: 'one', input });
+  const desktop = { operation: 'remoteDesktop', id: 'd' };
+  const ice = { ...desktop, action: 'iceCandidates' };
+  for (const input of [ice, { ...ice, directUpgrade: { generation: 1 } }, { ...ice, relayStandby: { generation: 1 } },
+    { ...desktop, action: 'security', change: {} }, { ...desktop, action: 'inputFocus' },
+    { operation: 'remoteDesktop', action: 'permissions' }]) {
+    expect(access.denied('helper', watch(input))).toBeUndefined();
+  }
+  const cancel = rpc({ operation: 'guiToolUnwatch', watchId: 'one' });
+  expect(access.denied('helper', cancel, id => id === 'one')).toBeUndefined();
+  expect(access.denied('helper', cancel, id => id === 'other')?.error).toBeTruthy();
+  for (const input of [{ operation: 'guiTerminalRead' }, { operation: 'guiToolWatch', input: ice },
+    { ...desktop, action: 'privacy' }, { ...desktop, action: 'security', change: { muteHost: true } },
+    { ...ice, action: 'signal', candidates: [] }, { ...ice, relayStandby: { action: 'promote', generation: 1 } },
+    { ...ice, answer: 'write' }, { ...ice, candidates: [] }]) {
+    expect(access.denied('helper', watch(input))?.error).toBeTruthy();
+  }
+});
+
 it('drops assistance immediately on cancellation or logout, including direct connections', async () => {
   access.admit('helper', 'invitation');
   invoke.mockRejectedValueOnce('offline');
   const ending = assistanceStore.respond('invitation', 'end');
   expect(drop).toHaveBeenCalledWith('helper');
+  expect(access.denied('helper', { kind: 'request', id: 'r', method: 'request',
+    body: { operation: 'guiToolWatch', watchId: 'one',
+      input: { operation: 'remoteDesktop', id: 'd', action: 'iceCandidates' } } })?.error).toBeTruthy();
   await ending;
   expect(access.admit('new-helper', 'invitation')).toBe(false);
 });

@@ -135,6 +135,79 @@ it('does not dispatch to old hosts, disconnected sessions, or operators who sign
   expect(bridge.dial).toHaveBeenCalledTimes(1);
 });
 
+it('leases a project watch through the target identity and forwards only response events', async () => {
+  vi.useFakeTimers();
+  const { relay, request, stop } = setup();
+  request.mockResolvedValueOnce({ conversationToolsV1: true, agentProjectsV1: true, guiToolWatchV1: true })
+    .mockResolvedValueOnce({ watching: true });
+  const input = { operation: 'guiTerminalRead', id: 'shell', cursor: 4 };
+  const receive = vi.fn(), unavailable = vi.fn();
+  const close = relay.watchTool('viewer', { ...forward, input }, receive, unavailable);
+  await vi.advanceTimersByTimeAsync(180_000);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(stop).not.toHaveBeenCalled();
+  const registration = request.mock.calls[1][1] as { watchId: string };
+  expect(registration).toEqual({ operation: 'guiToolWatch', watchId: expect.any(String),
+    input: { operation: 'agentProjectUi', deviceId: pc, identity: account, input } });
+  const events = bridge.dial.mock.calls[0][2] as ConnectionEvents;
+  const data = { found: true, cursor: 5, events: [{ type: 'output' }] };
+  const event = { method: 'guiTool/updated', params: { watchId: registration.watchId, data } };
+  events.event(event);
+  close();
+  events.event(event);
+  expect(receive).toHaveBeenCalledExactlyOnceWith(data);
+  expect(unavailable).not.toHaveBeenCalled();
+  expect(request).toHaveBeenLastCalledWith('request', { operation: 'guiToolUnwatch', watchId: registration.watchId });
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(stop).toHaveBeenCalledOnce();
+});
+
+it('never registers project writes and never replays a request to an old host', async () => {
+  vi.useFakeTimers();
+  const { relay, request } = setup();
+  const receive = vi.fn(), unavailable = vi.fn();
+  expect(() => relay.watchTool('viewer', forward, receive, unavailable)).toThrow(PROJECT_UNAVAILABLE);
+  expect(() => relay.watchTool('viewer', { ...forward, input: { operation: 'guiTerminalWrite', data: 'bad' } },
+    receive, unavailable)).toThrow(PROJECT_UNAVAILABLE);
+  const close = relay.watchTool('viewer', { ...forward, input: { operation: 'guiTerminalList', cwd } },
+    receive, unavailable);
+  await vi.advanceTimersByTimeAsync(180_000);
+  expect(request).toHaveBeenCalledOnce();
+  expect(request.mock.calls[0][0]).toBe('connect');
+  expect(unavailable).toHaveBeenCalledExactlyOnceWith('legacy');
+  expect(receive).not.toHaveBeenCalled();
+  close();
+});
+
+it('forwards archive progress through the original project link and keeps it leased until release', async () => {
+  vi.useFakeTimers();
+  const { relay, request, stop } = setup();
+  const subscribed = { ...forward, input: { operation: 'guiArchiveProgress', transferId: pc, preparationId: other } };
+  const receive = vi.fn();
+  const unavailable = vi.fn();
+  const rejected = relay.watchArchive('unknown', subscribed, receive, unavailable);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(unavailable).toHaveBeenCalledOnce();
+  expect(bridge.dial).not.toHaveBeenCalled();
+  rejected();
+  await relay.forward('viewer', { ...forward, input: { operation: 'downloadOpen', transferId: pc } });
+  request.mockResolvedValueOnce({ watching: true });
+  const close = relay.watchArchive('viewer', subscribed, receive, unavailable);
+  await vi.advanceTimersByTimeAsync(180_000);
+  expect(stop).not.toHaveBeenCalled();
+  const registration = request.mock.calls.at(-1)![1] as { watchId: string };
+  expect(registration).toMatchObject({ operation: 'guiToolWatch', input: subscribed.input });
+  const events = bridge.dial.mock.calls[0][2] as ConnectionEvents;
+  const data = { preparationId: other, finished: false };
+  events.event({ method: 'guiTool/updated', params: { watchId: registration.watchId, data } });
+  expect(receive).toHaveBeenCalledWith(data);
+  close();
+  expect(request).toHaveBeenLastCalledWith('request',
+    { operation: 'guiToolUnwatch', watchId: registration.watchId });
+  await vi.advanceTimersByTimeAsync(90_000);
+  expect(stop).toHaveBeenCalledOnce();
+});
+
 it('rejects wrong origins, recursive forwarding and operations outside of project tools', async () => {
   for (const operation of ['agentProjectForward', 'agentProjectUi', 'agentProjectTool', 'guiAccountSelect',
     'guiTerminalSshProfiles', 'send', 'cliGui', 'guiBrowser', 'guiProjectSelect', 'agentCommandStage',

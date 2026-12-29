@@ -2,16 +2,30 @@ use super::*;
 
 #[test]
 fn conversation_timing_binding_keeps_request_identity_and_rejects_malformed_payloads() {
-    let expression = conversation_metrics_response(
-        r#"{"conversationId":"timing-binding-test-missing-thread","requestId":17}"#,
-    )
-    .unwrap();
+    let mut watch = ConversationTimingWatch::default();
+    let select = r#"{"conversationId":"timing-binding-test-missing-thread","requestId":17}"#;
+    assert!(watch.select(select));
+    assert!(!watch.select(select));
+    let expression = watch.0.as_ref().unwrap().response().unwrap();
     assert!(expression.contains("receiveTiming?.(\"timing-binding-test-missing-thread\", 17,"));
     assert!(expression.contains("\"outputRequestCount\":0"));
-    for payload in ["null", "{}", r#"{"conversationId":"one","requestId":-1}"#] {
-        assert!(conversation_metrics_response(payload).is_err());
+    for payload in [
+        "null",
+        "{}",
+        r#"{"conversationId":"one","requestId":-1}"#,
+        r#"{"conversationId":"bad id","requestId":18}"#,
+        r#"{"conversationId":"one","requestId":9007199254740992}"#,
+        r#"{"conversationId":"one","requestId":18,"unsubscribe":17}"#,
+    ] {
+        assert!(!watch.select(payload));
     }
-    assert!(conversation_metrics_response(&"x".repeat(513)).is_err());
+    assert!(!watch.select(&"x".repeat(513)));
+    assert_eq!(watch.0.as_ref().unwrap().request_id, 17);
+    assert!(watch.select(r#"{"conversationId":"two","requestId":18}"#));
+    assert!(!watch.select(r#"{"unsubscribe":17}"#));
+    assert_eq!(watch.0.as_ref().unwrap().conversation_id, "two");
+    assert!(!watch.select(r#"{"unsubscribe":18}"#));
+    assert!(watch.0.is_none());
     let event = json!({ "method": "Runtime.bindingCalled", "params": {
         "name": CONVERSATION_METRICS_BINDING, "payload": "{}" } });
     assert_eq!(

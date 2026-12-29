@@ -21,25 +21,22 @@ it('keeps polling single-flight and ignores results from before logout', async (
   expect(store.allows('invite')).toBe(false);
 });
 
-it('uses 60s reconciliation only after negotiation and returns to 3s polling on disconnect', async () => {
+it('expires invitations locally and only reconciles on explicit events', async () => {
   vi.useFakeTimers();
-  invoke.mockResolvedValue(reply([]));
+  invoke.mockResolvedValue(reply([{ ...invitation, expiresAt: new Date(Date.now() + 30_000).toISOString() }]));
   const stop = store.watch(true);
   try {
     await vi.advanceTimersByTimeAsync(3_000);
-    expect(invoke).toHaveBeenCalledTimes(2);
-    store.setEventsOnline(true);
+    expect(store.allows('invite')).toBe(true);
+    await vi.advanceTimersByTimeAsync(3_600_000);
+    expect(invoke).toHaveBeenCalledOnce();
+    expect(store.snapshot().requests[0].state).toBe('expired');
+    expect(store.allows('invite')).toBe(false);
     store.invalidate();
-    await vi.advanceTimersByTimeAsync(59_999);
-    expect(invoke).toHaveBeenCalledTimes(3);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(invoke).toHaveBeenCalledTimes(4);
-    store.setEventsOnline(false);
-    await vi.advanceTimersByTimeAsync(3_000);
-    expect(invoke).toHaveBeenCalledTimes(5);
+    expect(invoke).toHaveBeenCalledTimes(2);
     stop();
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(invoke).toHaveBeenCalledTimes(5);
+    store.invalidate();
+    expect(invoke).toHaveBeenCalledTimes(2);
   } finally { stop(); vi.useRealTimers(); }
 });
 

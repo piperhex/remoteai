@@ -5,7 +5,7 @@ import { useCliGui } from '../../../../../shared/cli-gui/context';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { hasLocalBackend, invoke, loadAggregateApis, subscribeToProviderEvents } from "../../api/backend";
 import type { Account, AggregateApi, Provider } from "../../types";
-import { subscribeGuiEvent } from "../../../../../shared/conversation/webEvents";
+import { listenGuiEvent } from "../../../../../shared/conversation/backendEvents";
 import { switchGuiAccount } from "./session";
 
 import type { GuiAccountSelection } from "../../../../../shared/remote-chat/guiAccounts";
@@ -42,20 +42,17 @@ export function useGuiAccountSelection(options: { active: boolean; accounts: Acc
 
   useEffect(() => {
     if (!options.active || !hasLocalBackend) return;
-    let disposed = false;
-    let stop: (() => void) | undefined;
-    void subscribeGuiEvent<GuiAccountSelection>("codex-gui-account-changed", (next) => {
-      if (disposed) return;
+    const stop = listenGuiEvent<GuiAccountSelection>("codex-gui-account-changed", (next) => {
       generation.current++;
       setSelection(next); setLoading(false); setError("");
-    }).then((unsubscribe) => {
-      if (disposed) { unsubscribe(); return; }
-      stop = unsubscribe;
-      void refresh();
-    }).catch(() => {
-      if (!disposed) { setLoading(false); setError(uiText("client.workspaceActions.accountUpdatesAreUnavailableReopenThePageToRetry")); }
+    }, {
+      ready: refresh,
+      restored: refresh,
+      failed: () => {
+        setLoading(false); setError(uiText("client.workspaceActions.accountUpdatesAreUnavailableReopenThePageToRetry"));
+      },
     });
-    return () => { disposed = true; generation.current++; stop?.(); };
+    return () => { generation.current++; stop(); };
   }, [options.active, refresh]);
 
   useEffect(() => {

@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import type { Locator, Page } from '@playwright/test';
 import { createCliGuiFixture, sidebarCodexThread, cliGitStatus } from './cli-gui-fixture';
 import type { SideChatClient } from '../../../shared/conversation/sideChat/protocol';
@@ -41,11 +42,20 @@ export async function localBackend(page: Page, ready = true,
   const modelRequests: { cacheOnly?: boolean }[] = [];
   const commands: string[] = [];
   const capacities = new Map<string, number | null>();
-  const events: { name: string; payload: unknown }[] = [];
+  const events = hostedEventsFixture();
   const unsubscribe = await options.sideChat?.subscribe(payload => events.push({ name: 'codex-gui-event', payload }));
   if (unsubscribe) page.once('close', unsubscribe);
+  const stopCli = await fixture.transport.subscribe(change => {
+    const payload = { method: 'cliGui/changed', params: change ?? {} };
+    events.push({ name: 'codex-gui-event', payload });
+    if (!page.isClosed()) void page.evaluate(event => {
+      Reflect.get(window, 'emitNativeTestEvent')?.('codex-gui-event', event);
+    }, payload).catch(error => { if (!page.isClosed()) throw error; });
+  });
+  page.once('close', stopCli);
   fixture.accounts.subscribe(() => events.push({ name: 'codex-gui-account-changed', payload: {} }));
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await events.route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args = {} } = route.request().postDataJSON();
     commands.push(command);
@@ -63,8 +73,6 @@ export async function localBackend(page: Page, ready = true,
     }
     if (command === 'codex_gui_queue_read') result = { revision: 0, threads: {} };
     if (command === 'codex_gui_queue_save') result = args.snapshot;
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: events.length },
-      reset: false, events: events.slice(args.cursor?.sequence ?? 0) };
     if (command === 'codex_gui_context_settings') {
       const capacity = capacities.has(args.threadId) ? capacities.get(args.threadId) : 128000;
       result = { capacity, appliesNextTurn: true };

@@ -16,9 +16,11 @@ function connections() {
   const state: HostState = { devices: [], sessions: [], deviceError: 'client.androidDisplay.adbMissing' };
   const actions: DeviceAction[] = [];
   const installs: DisplayRequest[] = [];
+  let reads = 0;
+  let observations = 0;
   const request = async (input: DisplayRequest) => {
     switch (input.action) {
-      case 'state': return state;
+      case 'state': reads++; return state;
       case 'installAdb':
         installs.push(input);
         state.adbInstall = 'downloading';
@@ -32,7 +34,8 @@ function connections() {
     actions.push(input);
     return {};
   };
-  return { state, actions, installs, request };
+  return { state, actions, installs, request, get reads() { return reads; }, get observations() { return observations; },
+    observeState: async () => { observations++; return state; } };
 }
 
 type Shot = ReturnType<typeof capture>;
@@ -58,8 +61,11 @@ async function checkInstaller(page: Page, host: ReturnType<typeof connections>, 
   await expect.poll(() => host.state.adbInstall).toBe('downloading');
   await expect(button('正在下载 ADB…')).toBeDisabled();
   await shot('adb-download');
+  const before = { reads: host.reads, observations: host.observations };
   host.state.adbInstall = 'verificationFailed';
   await expect(panel.getByRole('alert')).toContainText('未通过校验', { timeout: 10_000 });
+  expect(host.observations).toBeGreaterThan(before.observations);
+  expect(host.reads).toBe(before.reads);
   await expect(install).toBeEnabled();
   expect(host.installs).toEqual([{ action: 'installAdb' }]);
   await shot('adb-failed');

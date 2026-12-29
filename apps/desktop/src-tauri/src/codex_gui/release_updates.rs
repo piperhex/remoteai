@@ -8,6 +8,8 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+#[path = "release_announcements.rs"]
+pub(crate) mod announcements;
 #[path = "release_auto_update.rs"]
 mod automatic;
 
@@ -24,6 +26,7 @@ pub(crate) struct CliUpdateState {
     // Pausing must not wait for a slow background download.
     selection: tokio::sync::Mutex<()>,
     resume: tokio::sync::Notify,
+    triggers: announcements::Triggers,
 }
 
 impl CliUpdateState {

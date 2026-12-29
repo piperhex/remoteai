@@ -4,84 +4,89 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAccountAutoRefresh, useAutoRefresh } from "./useAutoRefresh";
 
+import { useUsageSubscription } from "../api/usageSubscription";
+import { publishProviderBalance } from "../api/backend";
+import { invoke } from "../../../../shared/platform/localBackend";
+import { subscribeGuiEvent } from "../../../../shared/conversation/webEvents";
+
+vi.mock("../api/backend", () => ({ publishProviderBalance: vi.fn() }));
+vi.mock("../../../../shared/platform/localBackend", () => ({
+  hasLocalBackend: true, isHostedWebApp: false, invoke: vi.fn(async () => {}),
+}));
+vi.mock("../../../../shared/conversation/webEvents", () => ({ subscribeGuiEvent: vi.fn() }));
+
 let root: Root;
 let settings: ReturnType<typeof useAutoRefresh>;
-const onRefresh = vi.fn<() => Promise<void>>();
+let current: ReturnType<typeof useAccountAutoRefresh>;
+let receive: (message: unknown) => void;
+const stop = vi.fn();
 
-function Fixture({ active = true }: { active?: boolean }) {
-  settings = useAutoRefresh(active, onRefresh);
+function Fixture({ id = "a" }: { id?: string }) {
+  settings = useAutoRefresh();
+  current = useAccountAutoRefresh();
+  useUsageSubscription(["a", "b"], ["p"], settings.enabled ? settings.seconds : null);
+  useUsageSubscription([id], [], current.enabled ? current.seconds : null);
   return null;
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  vi.resetAllMocks();
+  vi.clearAllMocks();
+  vi.mocked(subscribeGuiEvent).mockImplementation(async (_name, callback) => { receive = callback; return stop; });
   window.localStorage.clear();
-  window.localStorage.setItem("codex-switch:auto-refresh-seconds", "1");
   root = createRoot(document.createElement("div"));
 });
 
 afterEach(async () => {
   await act(async () => root.unmount());
+  await vi.advanceTimersByTimeAsync(0);
   expect(vi.getTimerCount()).toBe(0);
   window.localStorage.clear();
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-it("skips overlapping global refreshes even when the interval changes", async () => {
-  let release = () => {};
-  onRefresh.mockReturnValueOnce(new Promise<void>(resolve => { release = resolve; }));
-  onRefresh.mockResolvedValue(undefined);
+it("merges global and current interests and does not issue timed reads", async () => {
   await act(async () => root.render(<Fixture />));
-  await act(async () => { vi.advanceTimersByTime(1_000); });
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-  await act(async () => settings.updateSeconds(2));
-  await act(async () => { vi.advanceTimersByTime(10_000); });
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-  await act(async () => release());
-  await act(async () => { vi.advanceTimersByTime(2_000); });
-  expect(onRefresh).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith("set_usage_subscription", {
+    policy: { accounts: [{ id: "a", seconds: 10 }, { id: "b", seconds: 600 }],
+      providers: [{ id: "p", seconds: 600 }] }, connectionId: undefined,
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(3_600_000));
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await act(async () => { settings.updateSeconds(2); current.updateSeconds(30); });
+  expect(invoke).toHaveBeenLastCalledWith("set_usage_subscription", {
+    policy: { accounts: [{ id: "a", seconds: 2 }, { id: "b", seconds: 2 }],
+      providers: [{ id: "p", seconds: 2 }] }, connectionId: undefined,
+  });
+  receive({ id: "p", balance: { walletAmount: 1 } });
+  expect(publishProviderBalance).toHaveBeenCalledWith("p", { walletAmount: 1 });
 });
 
-it("stops polling while inactive or disabled and removes the timer on unmount", async () => {
-  onRefresh.mockResolvedValue(undefined);
+it("releases the subscription on disable and remembers preferences after remount", async () => {
   await act(async () => root.render(<Fixture />));
-  await act(async () => root.render(<Fixture active={false} />));
-  await act(async () => { vi.advanceTimersByTime(5_000); });
-  expect(onRefresh).not.toHaveBeenCalled();
-  await act(async () => root.render(<Fixture />));
-  await act(async () => settings.setEnabled(false));
-  await act(async () => { vi.advanceTimersByTime(5_000); });
-  expect(onRefresh).not.toHaveBeenCalled();
-  expect(vi.getTimerCount()).toBe(0);
-  await act(async () => settings.setEnabled(true));
-  await act(async () => { vi.advanceTimersByTime(1_000); });
-  expect(onRefresh).toHaveBeenCalledTimes(1);
-});
-
-it("keeps one refresh schedule across account changes and restores it after remount", async () => {
-  let accountSettings!: ReturnType<typeof useAccountAutoRefresh>;
-  const refresh = vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined);
-  function Account({ id }: { id: string | null }) {
-    accountSettings = useAccountAutoRefresh(id, refresh);
-    return null;
-  }
-  await act(async () => root.render(<Account id={null} />));
-  expect(accountSettings).toMatchObject({ enabled: true, seconds: 10 });
-  await act(async () => { vi.advanceTimersByTime(10_000); });
-  expect(refresh).not.toHaveBeenCalled();
-  await act(async () => root.render(<Account id="first" />));
-  await act(async () => accountSettings.updateSeconds(2));
-  await act(async () => root.render(<Account id="second" />));
-  await act(async () => { vi.advanceTimersByTime(2_000); });
-  expect(refresh).toHaveBeenCalledExactlyOnceWith("second");
-  await act(async () => accountSettings.setEnabled(false));
+  await act(async () => { settings.setEnabled(false); current.setEnabled(false); current.updateSeconds(2); });
+  expect(invoke).toHaveBeenLastCalledWith("set_usage_subscription", { policy: null, connectionId: undefined });
+  expect(stop).toHaveBeenCalledTimes(1);
   await act(async () => root.render(null));
-  await act(async () => root.render(<Account id="first" />));
-  expect(accountSettings).toMatchObject({ enabled: false, seconds: 2 });
-  await act(async () => { vi.advanceTimersByTime(2_000); });
-  expect(refresh).toHaveBeenCalledTimes(1);
-  expect(vi.getTimerCount()).toBe(0);
+  await act(async () => root.render(<Fixture id="other" />));
+  expect(current).toMatchObject({ enabled: false, seconds: 2 });
+  expect(invoke).toHaveBeenCalledTimes(2);
+  await act(async () => current.setEnabled(true));
+  expect(invoke).toHaveBeenLastCalledWith("set_usage_subscription", {
+    policy: { accounts: [{ id: "other", seconds: 2 }], providers: [] }, connectionId: undefined,
+  });
+});
+
+it("serializes account switches and unmount behind an unfinished registration", async () => {
+  let finish!: () => void;
+  vi.mocked(invoke).mockReturnValueOnce(new Promise<void>(done => { finish = done; }));
+  await act(async () => root.render(<Fixture />));
+  await act(async () => root.render(<Fixture id="b" />));
+  await act(async () => root.render(null));
+  expect(invoke).toHaveBeenCalledTimes(1);
+  await act(async () => finish());
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(invoke).toHaveBeenLastCalledWith("set_usage_subscription", { policy: null, connectionId: undefined });
 });

@@ -124,6 +124,8 @@ fn empty_folders_complete_and_expired_jobs_stop_work() {
     assert_eq!(serde_json::to_value(last).unwrap()["phase"], "finalizing");
     let job = Job {
         cancelled: AtomicBool::new(false),
+        changed: tokio::sync::Notify::new(),
+        observers: std::sync::atomic::AtomicUsize::new(0),
         state: Mutex::new(JobState {
             touched: Instant::now() - ARCHIVE_IDLE_TIMEOUT,
             progress: ArchiveProgress::default(),

@@ -1,8 +1,6 @@
 const KEY = "__CODEX_SWITCH_USAGE_STATUSLINE__";
-const VERSION = 11;
+const VERSION = 12;
 const REFRESH_MS = 1000;
-const TIMING_REFRESH_MS = 2000;
-const TIMING_TIMEOUT_MS = 10000;
 const previous = window[KEY];
 function isStatuslineEnabled() {
   const owner = window.__CODEX_SWITCH_SPEED_SELECTOR__;
@@ -46,7 +44,7 @@ const copy = {
 // i18n:usage-statusline:end
 const state = { version: VERSION, disposed: false, busy: false, registry: null,
   nextDiscovery: 0, records: new Map(), timings: new Map(), node: null, parts: [],
-  timingRequest: null, timingConversationId: null, nextTiming: 0 };
+  timingSubscription: null };
 const nativeUsage = createNativeUsageSubscription({ onChange: () => { void refresh(); } });
 const style = document.createElement("style");
 style.textContent = __USAGE_STATUSLINE_CSS__;
@@ -152,29 +150,27 @@ function readMetrics(id) {
   return metrics;
 }
 
-function requestTiming(id) {
-  if (typeof window.codexSwitchRequestConversationMetrics !== "function") return;
-  const now = Date.now();
-  const pending = state.timingRequest;
-  if (pending?.conversationId === id && now - pending.time < TIMING_TIMEOUT_MS) return;
-  if (pending?.conversationId === id) state.timings.delete(id);
-  if (state.timingConversationId === id && now < state.nextTiming) return;
+function selectTiming(id) {
+  const previous = state.timingSubscription;
+  if ((previous?.conversationId ?? null) === id) return;
+  if (!id) {
+    state.timingSubscription = null;
+    try { window.codexSwitchRequestConversationMetrics?.(JSON.stringify({ unsubscribe: previous.requestId })); }
+    catch { /* The host also releases the selection with the binding. */ }
+    return;
+  }
   // Keep identities unique across disposal and reinstallation, including within the same millisecond.
-  const requestId = Math.max(now * 1000, (window.__CODEX_SWITCH_USAGE_TIMING_REQUEST_ID__ ?? 0) + 1);
+  const requestId = Math.max(Date.now() * 1000, (window.__CODEX_SWITCH_USAGE_TIMING_REQUEST_ID__ ?? 0) + 1);
   window.__CODEX_SWITCH_USAGE_TIMING_REQUEST_ID__ = requestId;
-  const request = { conversationId: id, requestId, time: now };
-  state.timingRequest = request;
-  state.timingConversationId = id;
-  state.nextTiming = now + TIMING_REFRESH_MS;
+  state.timingSubscription = { conversationId: id, requestId };
   try {
-    window.codexSwitchRequestConversationMetrics(JSON.stringify({ conversationId: id, requestId: request.requestId }));
-  } catch { state.timingRequest = null; state.timings.delete(id); }
+    window.codexSwitchRequestConversationMetrics(JSON.stringify(state.timingSubscription));
+  } catch { state.timings.delete(id); }
 }
 
 function receiveTiming(id, requestId, timing) {
-  if (state.disposed || state.timingRequest?.conversationId !== id
-    || state.timingRequest?.requestId !== requestId) return;
-  state.timingRequest = null;
+  const subscription = state.timingSubscription;
+  if (state.disposed || !subscription || subscription.conversationId !== id || subscription.requestId !== requestId) return;
   state.timings.set(id, timing);
   if (state.timings.size > 64) state.timings.delete(state.timings.keys().next().value);
   void refresh();
@@ -184,7 +180,7 @@ async function refresh() {
   if (!isStatuslineEnabled()) { api.dispose(); return; }
   if (state.disposed || state.busy || document.hidden) return;
   const card = activeComposer();
-  if (!card) { nativeUsage.select(null); if (state.node) state.node.hidden = true; return; }
+  if (!card) { nativeUsage.select(null); selectTiming(null); if (state.node) state.node.hidden = true; return; }
   state.node ??= createStatusline();
   const dailyUsage = window.__CODEX_SWITCH_SPEED_SELECTOR__?.usageNode;
   if (dailyUsage && dailyUsage.parentElement !== state.node) state.node.append(dailyUsage);
@@ -193,25 +189,33 @@ async function refresh() {
   const id = activeConversationId(card);
   nativeUsage.select(id);
   renderMetrics(id ? state.records.get(id) : null);
-  if (!id) { state.timingRequest = null; state.timingConversationId = null; return; }
+  if (!id) { selectTiming(null); return; }
   state.busy = true;
   try {
+    selectTiming(id);
     if (!nativeUsage.supported) await discoverRegistry();
     if (!state.disposed && activeConversationId(card) === id && card.isConnected) {
-      requestTiming(id);
       renderMetrics(readMetrics(id));
     }
   } catch { if (!state.disposed) { state.registry = null; renderMetrics(null); } }
   finally { state.busy = false; }
 }
 
+// Older composers can change their active React props without a DOM mutation. This pass reads local
+// state only. The selected timing subscription stays in place until the conversation changes.
 const timer = setInterval(refresh, REFRESH_MS);
-const onVisible = () => { if (document.hidden) nativeUsage.select(null); else void refresh(); };
+const onVisible = () => {
+  if (document.hidden) { nativeUsage.select(null); selectTiming(null); }
+  else void refresh();
+};
 document.addEventListener("visibilitychange", onVisible);
-const api = { version: VERSION, refresh, receiveTiming, dispose() {
+const api = { version: VERSION, refresh, receiveTiming, rebindTiming() {
+  state.timingSubscription = null;
+  void refresh();
+}, dispose() {
   state.disposed = true; clearInterval(timer); document.removeEventListener("visibilitychange", onVisible);
-  nativeUsage.dispose();
-  state.node?.remove(); style.remove(); state.records.clear(); state.timings.clear(); state.timingRequest = null;
+  nativeUsage.dispose(); selectTiming(null);
+  state.node?.remove(); style.remove(); state.records.clear(); state.timings.clear();
   state.registry = null;
   if (window[KEY] === api) delete window[KEY];
 } };

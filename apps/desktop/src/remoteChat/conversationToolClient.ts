@@ -2,6 +2,7 @@ import type { GuiCloudIdentity } from '../../../../shared/conversation/remote/ty
 import type { AccessMode } from '../../../../shared/conversation/types';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { CHAT_PROTOCOL_VERSION } from '../../../../shared/remote-chat/handshake';
+import { GuiToolUpdates, TOOL_EVENT } from '../../../../shared/remote-chat/toolUpdates';
 import { GUI_CONVERSATION_TOOL_OPERATION, type ConversationToolReply } from './conversationToolProtocol';
 
 const UNAVAILABLE = 'REMOTE_CONVERSATION_UNAVAILABLE';
@@ -23,10 +24,12 @@ type Dial = (identity: GuiCloudIdentity, deviceId: string, events: ConnectionEve
 /** Concurrent calls to one account/device share its authenticated session and its connection slot. */
 export class ToolPeer {
   readonly connection: Connection;
+  readonly updates = new GuiToolUpdates(body => this.connection.request('request', body));
   readonly ready: Promise<void>;
   users = 0;
   private active = true;
   projects = false;
+  projectWatches = false;
   conversationAccess = false;
   private readonly fail: (error: Error) => void;
 
@@ -37,7 +40,11 @@ export class ToolPeer {
     const ready = new Promise<void>((resolve, fail) => { connected = resolve; reject = fail; });
     this.fail = reject;
     this.connection = dial(call.identity, call.deviceId, {
-      ready: connected, mode: mode => { if (this.active && mode === 'offline') disconnected?.(); }, event: () => {},
+      ready: connected, mode: mode => { if (this.active && mode === 'offline') disconnected?.(); },
+      event: raw => {
+        const event = raw as { method?: string; params?: unknown } | null;
+        if (this.active && event?.method === TOOL_EVENT) this.updates.receive(event.params);
+      },
       error: message => {
         reject(new Error(message || UNAVAILABLE));
         if (this.active) disconnected?.();
@@ -46,19 +53,22 @@ export class ToolPeer {
     this.ready = ready.then(async () => {
       if (!this.active) throw new Error(UNAVAILABLE);
       const host = await this.connection.request<{
-        conversationToolsV1?: boolean; agentProjectsV1?: boolean; conversationAccessV1?: boolean;
+        conversationToolsV1?: boolean; agentProjectsV1?: boolean; conversationAccessV1?: boolean; guiToolWatchV1?: boolean;
       }>('connect', {
         protocolVersion: CHAT_PROTOCOL_VERSION, conversationToolsOnly: true,
       });
       if (host?.conversationToolsV1 !== true) throw new Error(UNSUPPORTED);
       this.projects = host.agentProjectsV1 === true;
+      this.projectWatches = this.projects && host.guiToolWatchV1 === true;
       this.conversationAccess = host.conversationAccessV1 === true;
+      if (this.active && this.projects) this.updates.setConnected(true);
     });
     this.connection.start();
   }
 
   close() {
     this.active = false;
+    this.updates.setConnected(false);
     this.fail(new Error(UNAVAILABLE));
     this.connection.stop();
   }

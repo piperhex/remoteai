@@ -8,8 +8,6 @@ import type { GuiAccountSelection } from "../../../../../shared/remote-chat/guiA
 import { ProviderCatalogSync } from "./providerCatalogSync";
 
 const MAX_CATALOG_PAGES = 100;
-export const MODEL_CATALOG_RETRY_MS = 3000;
-const MAX_RETRY_DELAY_MS = 30_000;
 
 interface CatalogHost {
   ready: () => boolean;
@@ -36,8 +34,6 @@ export class GuiModelCatalog {
   private fingerprint?: string;
   private providerSource?: () => Promise<ModelSource>;
   private readonly providerSync = new ProviderCatalogSync();
-  private retryTimer?: ReturnType<typeof setTimeout>;
-  private retryDelay = MODEL_CATALOG_RETRY_MS;
   constructor(private readonly host: CatalogHost) {}
 
   setProviderSource(source: () => Promise<ModelSource>) { this.providerSource = source; }
@@ -90,14 +86,12 @@ export class GuiModelCatalog {
   refresh = (): Promise<void> => {
     this.cancelLoad();
     this.cacheOnly = false;
-    this.retryDelay = MODEL_CATALOG_RETRY_MS;
     return this.loadCurrent();
   };
 
   private loadCurrent = (): Promise<void> => {
     if (!this.active || !this.host.ready() || this.switching) return Promise.resolve();
     if (this.pending) return this.pending;
-    this.clearRetry();
     this.expired = false;
     this.host.failed?.("");
     const controller = this.attempt = new AbortController();
@@ -111,16 +105,13 @@ export class GuiModelCatalog {
       this.host.recovered?.();
       release();
     };
-    const done = this.load(signal, this.cacheOnly, backup).then(retry => {
+    const done = this.load(signal, this.cacheOnly, backup).then(() => {
       if (signal.aborted) return;
       if (!this.invalid) this.host.recovered?.();
-      if (retry) this.scheduleRetry();
-      else this.retryDelay = MODEL_CATALOG_RETRY_MS;
     }, error => {
       if (signal.aborted) return;
       if (this.expired) this.host.timedOut?.(error.message);
-      else if (!this.cacheOnly) this.scheduleRetry();
-      else this.host.syncing?.(false);
+      else if (this.cacheOnly) this.host.syncing?.(false);
       throw error;
     }).finally(() => {
       if (this.attempt === controller) { this.pending = undefined; this.attempt = undefined; }
@@ -132,7 +123,7 @@ export class GuiModelCatalog {
   private cancelLoad() {
     this.attempt?.abort();
     this.attempt = undefined; this.pending = undefined;
-    this.clearRetry(); this.providerSync.invalidate();
+    this.providerSync.invalidate();
   }
 
   private cancelSource() {
@@ -148,17 +139,6 @@ export class GuiModelCatalog {
     this.active = false; this.cancelSource(); this.host.failed?.("");
   };
 
-  private clearRetry() { clearTimeout(this.retryTimer); this.retryTimer = undefined; }
-
-  private scheduleRetry() {
-    if (this.cacheOnly || !this.active || !this.host.ready() || this.retryTimer) return;
-    this.retryTimer = setTimeout(() => {
-      this.retryTimer = undefined;
-      void this.loadCurrent().catch(() => { /* The catalog error remains visible while recovery continues. */ });
-    }, this.retryDelay);
-    this.retryDelay = Math.min(this.retryDelay * 2, MAX_RETRY_DELAY_MS);
-  }
-
   private async accept(models: Model[], signal: AbortSignal) {
     if (signal.aborted) return;
     const fingerprint = JSON.stringify(models);
@@ -173,12 +153,11 @@ export class GuiModelCatalog {
 
   private async load(signal: AbortSignal, cacheOnly: boolean, backup: (models: Model[]) => Promise<void>) {
     try {
-      const { models, retry } = await withModelCatalogTimeout(this.readModels(signal, cacheOnly, backup), signal);
+      const models = await withModelCatalogTimeout(this.readModels(signal, cacheOnly, backup), signal);
       if (signal.aborted) return;
       // The CLI can return an empty list after discovery times out; it is not a catalog update.
       if (!models.length && !cacheOnly) throw new Error(uiText(MODEL_CATALOG_ERROR));
       await this.accept(models, signal);
-      return retry;
     } catch (error) {
       if (signal.aborted) return;
       if (cacheOnly) {
@@ -194,15 +173,15 @@ export class GuiModelCatalog {
 
   private async readModels(signal: AbortSignal, cacheOnly: boolean, backup: (models: Model[]) => Promise<void>) {
     const configured = this.providerSource ? await this.providerSource() : null;
-    if (signal.aborted) return { models: [], retry: false };
+    if (signal.aborted) return [];
     if (Array.isArray(configured)) {
-      const updated = configured.length && !cacheOnly ? await this.providerSync.refresh(signal) : true;
-      return { models: configured, retry: !updated };
+      if (configured.length && !cacheOnly) await this.providerSync.refresh(signal);
+      return configured;
     }
     if (configured && !cacheOnly) {
-      return { models: await readUpstreamCatalog(configured, signal, backup), retry: false };
+      return readUpstreamCatalog(configured, signal, backup);
     }
-    return { models: await this.readPages(signal, cacheOnly), retry: false };
+    return this.readPages(signal, cacheOnly);
   }
 
   private async readPages(signal: AbortSignal, cacheOnly: boolean) {

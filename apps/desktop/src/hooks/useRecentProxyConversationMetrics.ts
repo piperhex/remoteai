@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { loadRecentProxySessionLatency } from "../api/backend";
 import { EMPTY_PROXY_CONVERSATION_METRICS } from "../utils/proxyConversationMetrics";
 
-const REFRESH_INTERVAL_MS = 2_000;
+import { watchLocalGuiTool } from "../api/guiToolUpdates";
 
 export function useRecentProxyConversationMetrics(enabled = true) {
   const [summary, setSummary] = useState(EMPTY_PROXY_CONVERSATION_METRICS);
@@ -22,11 +22,11 @@ export function useRecentProxyConversationMetrics(enabled = true) {
         refreshing = false;
       }
     };
-    void refresh();
-    const timer = window.setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
+    const stop = watchLocalGuiTool<Awaited<ReturnType<typeof loadRecentProxySessionLatency>>>(
+      { operation: "recentLatency" }, value => { if (active) setSummary(value); }, () => void refresh());
     return () => {
       active = false;
-      window.clearInterval(timer);
+      stop();
     };
   }, [enabled]);
   return summary;

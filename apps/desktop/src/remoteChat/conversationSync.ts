@@ -80,7 +80,15 @@ export class RemoteConversationSync {
     }
     if ((request.action !== 'nativePoll' && request.action !== 'nativeClose')
       || !this.jobs.get(options.owner)?.has(request.id)) throw new Error('CONVERSATION_SYNC_INVALID');
-    if (request.action === 'nativePoll') return invoke('codex_conversation_sync_native_poll', { id: request.id });
+    if (request.action === 'nativePoll') {
+      const command = request.waitForCompletion === true
+        ? 'codex_conversation_sync_native_confirm' : 'codex_conversation_sync_native_poll';
+      const result = await invoke(command, { id: request.id });
+      if (this.owners.get(options.owner) !== ids || !this.jobs.get(options.owner)?.has(request.id)) {
+        throw new Error('CONVERSATION_SYNC_CLOSED');
+      }
+      return result;
+    }
     await invoke('codex_conversation_sync_native_close', { id: request.id });
     this.jobs.get(options.owner)?.delete(request.id);
   }

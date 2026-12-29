@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Locator } from '@playwright/test';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 
 // Loading all three production composers can require a cold Vite transform; assertion timeouts stay unchanged.
 test.describe.configure({ timeout: 150_000 });
@@ -8,25 +9,31 @@ const sample = { totalTokens: 476730000, estimatedCostUsd: 696.49,
   primaryRemainingPercent: 74, primaryRemainingAggregated: false, providerEstimatedCost: null,
   estimatedQuota: { remainingUsd: 1193.78, capacityUsd: 1613.21 } };
 
-async function mockUsage(page: Page) {
+async function mockUsage(page: Page, holdRegistration = false) {
   page.on('pageerror', error => { throw error; });
-  let usage: unknown = sample;
-  let pending = false;
-  const releases: (() => void)[] = [];
-  const requests: string[] = [];
+  const events = hostedEventsFixture();
+  await events.route(page);
+  const watches = new Set<string>();
+  let reads = 0;
+  let registrations = 0;
+  let release = () => {};
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  const metrics = { totalOutputTokens: 300, totalOutputTimeMs: 2000, outputRequestCount: 1, estimatedCostUsd: 12.34 };
   await page.route('**/__codex_switch__/api/invoke', async route => {
-    const { command } = route.request().postDataJSON() as { command: string };
-    if (command === 'codex_gui_usage_summary') {
-      requests.push(command);
-      if (pending) await new Promise<void>(resolve => releases.push(resolve));
+    const { command, args } = route.request().postDataJSON();
+    if (command === 'set_gui_tool_watch') {
+      const { input, watchId } = args;
+      if (input?.operation === 'usageSummary') { registrations++; watches.add(watchId); }
+      if (!input) watches.delete(watchId);
+      events.watch(args, (body: { operation: string }) => body.operation === 'usageSummary' ? sample : metrics);
+      if (holdRegistration && input?.operation === 'usageSummary') await gate;
+      return route.fulfill({ json: { ok: true, result: null } });
     }
-    const result = command === 'codex_gui_usage_summary' ? usage : {
-      totalOutputTokens: 300, totalOutputTimeMs: 2000, outputRequestCount: 1, estimatedCostUsd: 12.34,
-    };
-    await route.fulfill({ json: { ok: true, result } });
+    if (command === 'codex_gui_usage_summary') reads++;
+    await route.fulfill({ json: { ok: true, result: command === 'codex_gui_usage_summary' ? sample : metrics } });
   });
-  return { requests, set: (value: unknown) => { usage = value; },
-    pause: () => { pending = true; }, release: () => releases.forEach(resolve => resolve()) };
+  return { stats: () => ({ reads, registrations, active: watches.size }), release,
+    set: (value: unknown) => events.pushWatch('usageSummary', value) };
 }
 
 async function assertAccountQuota(section: Locator) {
@@ -101,17 +108,15 @@ for (const width of [1440, 1000]) {
   });
 }
 
-test.describe('quota help during a usage refresh', () => {
+test.describe('quota help while subscription acknowledgements are pending', () => {
   test.use({ hasTouch: true });
   test('works with keyboard or touch and leaves the account menu closed', async ({ page }) => {
-    const mock = await mockUsage(page);
+    const mock = await mockUsage(page, true);
     await page.setViewportSize({ width: 1000, height: 1200 });
     await page.goto('/e2e/chat-quota-harness.html', { waitUntil: 'domcontentloaded' });
     for (const name of entries) await assertAccountQuota(page.getByTestId(name));
-    const before = mock.requests.length;
-    mock.pause();
     try {
-      await expect.poll(() => mock.requests.length, { timeout: 10_000 }).toBe(before + 4);
+      await expect.poll(mock.stats).toEqual({ reads: 0, registrations: 4, active: 4 });
       for (const name of entries) {
         const account = page.getByTestId(name).locator('.quota-account');
         const trigger = account.getByRole('button', { name: /quota@example.com/ });
@@ -141,12 +146,15 @@ test.describe('quota help during a usage refresh', () => {
   });
 });
 
-test('quota handles unavailable values, languages, polling and unmount without changing the mobile drawer', async ({ page }) => {
+test('quota handles pushed values, languages and unmount without changing the mobile drawer', async ({ page }) => {
   const mock = await mockUsage(page);
+  await page.clock.install();
   await page.setViewportSize({ width: 1440, height: 1200 });
   await page.goto('/e2e/chat-quota-harness.html', { waitUntil: 'domcontentloaded' });
   for (const name of entries) await assertAccountQuota(page.getByTestId(name));
-  expect(mock.requests).toHaveLength(4);
+  await expect.poll(mock.stats).toEqual({ reads: 0, registrations: 4, active: 4 });
+  await page.clock.fastForward(60_000);
+  expect(mock.stats()).toEqual({ reads: 0, registrations: 4, active: 4 });
   await expect(page.getByTestId('settings').locator('.cs-quota-progress'))
     .toContainText('74% · 1,193.78USD 剩余 · 1,613.21USD 总额度');
   await page.setViewportSize({ width: 390, height: 844 });
@@ -174,12 +182,10 @@ test('quota handles unavailable values, languages, polling and unmount without c
   mock.set({ ...sample, primaryRemainingPercent: null });
   for (const name of entries) await expect(page.getByTestId(name).locator('.cs-quota-estimate, .cs-quota-help'))
     .toHaveCount(0, { timeout: 10_000 });
-  mock.pause();
-  const before = mock.requests.length;
-  try {
-    await expect.poll(() => mock.requests.length, { timeout: 10_000 }).toBe(before + 4);
-    await page.getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(page.getByTestId('local')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
-  } finally { mock.release(); }
+  await page.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect.poll(() => mock.stats().active).toBe(0);
+  mock.set(sample);
+  await expect(page.getByTestId('local')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Open', exact: true })).toBeVisible();
+  expect(mock.stats().reads).toBe(0);
 });

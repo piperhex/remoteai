@@ -5,7 +5,7 @@ const COMPOSER_SYNC_PROBE: &str = r#"Boolean(
     window.__CODEX_SWITCH_COMPOSER_STATUS_OBSERVER__ &&
     typeof window.__CODEX_SWITCH_REFRESH_SPEED_SELECTOR__ === "function" &&
     (window.__CODEX_SWITCH_COMPOSER_STATUS_ALLOWED__ !== true ||
-        window.__CODEX_SWITCH_SPEED_SELECTOR__?.installed)
+        window.__CODEX_SWITCH_SPEED_SELECTOR__?.usageHeartbeat?.() === true)
 )"#;
 static RENDERER_BINDING_HEALTH: Mutex<Option<RendererBindingHealth>> = Mutex::new(None);
 static RENDERER_BINDING_INSTALL_LOCK: Mutex<()> = Mutex::new(());
@@ -76,8 +76,15 @@ fn composer_restore_expression() -> Result<String, String> {
         const fastAvailable = window.__CODEX_SWITCH_FAST_MODE_AVAILABLE__ ??
             window.__CODEX_SWITCH_FAST_MODE_ALLOWED__;
         const fastModeModels = new Set(fastAvailable ? ["available"] : []);
+        const previousOwner = window.__CODEX_SWITCH_SPEED_SELECTOR__;
         {overlay}
         {status}
+        // A fresh installation has its own initial snapshot. Rebind an existing renderer once.
+        if (previousOwner?.installed && window.__CODEX_SWITCH_SPEED_SELECTOR__ === previousOwner) {{
+            previousOwner.completeUsageRequest?.();
+            previousOwner.requestUsage?.();
+            window.__CODEX_SWITCH_USAGE_STATUSLINE__?.rebindTiming?.();
+        }}
         return true;
     }})()"#
     ))
@@ -91,7 +98,8 @@ fn restore_composer(session: &mut CdpSession) -> Result<(), String> {
 }
 
 fn renderer_sync_healthy(target: &CdpTarget, port: u16) -> bool {
-    // Proxy changes must refresh visibility even when the renderer's query cache is unchanged.
+    // Reuse the binding health probe as a one-way heartbeat for the daily overlay.
+    // Older injected versions lack this hook, forcing replacement of their polling intervals.
     let probe = format!(
         "({COMPOSER_SYNC_PROBE}) && \
          window.__CODEX_SWITCH_COMPOSER_STATUS_OBSERVER__?.proxyRunning === {}",

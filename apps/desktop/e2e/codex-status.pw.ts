@@ -1,10 +1,17 @@
 import { expect, test, type Page } from '@playwright/test';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import type { CodexServiceStatus } from '../../../shared/codex-status/status';
 import type { BrowserRequest } from '../../../shared/browser/automation';
 
 async function setup(page: Page) {
+  const events = hostedEventsFixture();
+  await events.route(page);
+  let sequence = 0;
   let value: CodexServiceStatus | null = { api: 'operational', cli: 'operational' };
+  const snapshot = () => ({ topic: 'codex-status', data: value ?? { api: 'unknown', cli: 'unknown' },
+    baseUrl: 'https://status-fixture.invalid', userId: null, sequence: ++sequence });
   const requests: string[] = [];
+  const subscriptions: string[] = [];
   const preview = await page.context().newPage();
   await preview.setViewportSize({ width: 1000, height: 700 });
   await preview.setContent('<body style="font:18px system-ui;padding:40px;color:#202c29;background:#fff">'
@@ -12,10 +19,22 @@ async function setup(page: Page) {
     + '<hr><h2>CLI</h2><p>Operational</p></body>');
   const image = (await preview.screenshot()).toString('base64');
   await preview.close();
-  const browser = (request: BrowserRequest) => request.command.action === 'open'
-    ? { tab: { id: 'test-status-page', threadId: request.threadId, url: 'https://status.openai.com/', title: 'OpenAI Status' } }
-    : { result: { url: 'https://status.openai.com/', viewport: { width: 1000, height: 700 },
-      image: { mimeType: 'image/png', data: image } } };
+  const frame = { result: { url: 'https://status.openai.com/', viewport: { width: 1000, height: 700 },
+    image: { mimeType: 'image/png', data: image } } };
+  const browser = (request: BrowserRequest) => {
+    if (request.command.action === 'open') return {
+      tab: { id: 'test-status-page', threadId: request.threadId, url: 'https://status.openai.com/', title: 'OpenAI Status' },
+    };
+    if (['snapshot', 'screenshot'].includes(request.command.action)) requests.push(request.command.action);
+    return frame;
+  };
+  const observe = (input: { operation: string; view?: unknown }, host: string) => {
+    if (input.operation !== 'browserView') return;
+    expect(input.view).toMatchObject({ kind: 'status', threadId: expect.stringMatching(/^codex-status-/),
+      tabId: 'test-status-page' });
+    subscriptions.push(host);
+    return frame;
+  };
   await page.route(/^https:\/\/fonts\.(googleapis|gstatic)\.com\//, route => route.abort());
   await page.route('**/__codex_switch__/api/invoke', route => {
     const { command, args } = route.request().postDataJSON();
@@ -25,18 +44,28 @@ async function setup(page: Page) {
       return route.fulfill({ json: { ok: value !== null, result: value, error: 'offline' } });
     }
     let result: unknown = {};
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'fixture', sequence: 1 }, events: [] };
+    if (command === 'set_gui_tool_watch') events.watch(args, (input: Parameters<typeof observe>[0]) => observe(input, 'local'));
+    if (command === 'get_cloud_client_updates') result = [snapshot()];
     if (command === 'codex_gui_request') result = { data: { data: [], nextCursor: null } };
     return route.fulfill({ json: { ok: true, result } });
   });
   await page.route('**/fixture-remote', route => {
     const body = route.request().postDataJSON();
+    if (body.operation === 'guiToolWatch') {
+      const data = observe(body.input, 'remote');
+      events.push({ name: 'codex-gui-event', payload: { method: 'guiTool/updated', params: { watchId: body.watchId, data } } });
+      return route.fulfill({ json: { watching: true } });
+    }
+    if (body.operation === 'guiToolUnwatch') return route.fulfill({ json: {} });
     if (body.operation === 'guiBrowser') return route.fulfill({ json: browser(body.request) });
     expect(route.request().postDataJSON()).toEqual({ operation: 'guiCodexServiceStatus' });
     requests.push('remote');
     return route.fulfill({ status: value ? 200 : 503, json: value ?? {} });
   });
-  return { requests, set: (next: CodexServiceStatus | null) => { value = next; } };
+  return { requests, subscriptions, set: (next: CodexServiceStatus | null) => {
+    value = next;
+    events.push({ name: 'cloud-client-update', payload: snapshot() });
+  } };
 }
 
 for (const mode of ['local', 'remote', 'web']) {
@@ -49,7 +78,7 @@ for (const mode of ['local', 'remote', 'web']) {
         { waitUntil: 'domcontentloaded' });
       const status = page.locator('.codex-service-status');
       await expect(status).toHaveText('正常');
-      expect(fixture.requests).toEqual([mode === 'local' ? 'local' : 'remote']);
+      expect(fixture.requests).toEqual([]);
       const text = page.locator('.codex-version-status');
       await expect(text).toHaveText('Codex 0.166.0·正常');
       const fontSizes = await text.evaluate(element => [...element.children].map(child => getComputedStyle(child).fontSize));
@@ -74,6 +103,9 @@ for (const mode of ['local', 'remote', 'web']) {
         await expect(browser.getByLabel('页面地址', { exact: true })).toHaveValue('https://status.openai.com/');
         await expect(browser.locator('.codex-status-preview-page img')).toBeVisible();
         if (state === 'api-disrupted') {
+          expect(fixture.subscriptions).toContain(mode === 'local' ? 'local' : 'remote');
+          await page.clock.fastForward(20_000);
+          expect(fixture.requests).toEqual([]);
           await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark' : 'light'}-browser.png`) });
         }
         await browser.getByRole('button', { name: '关闭', exact: true }).click();
@@ -90,9 +122,8 @@ for (const mode of ['local', 'remote', 'web']) {
       await expect(page.getByRole('spinbutton', { name: '刷新间隔（分钟）' })).toBeVisible();
       await page.screenshot({ path: info.outputPath(`${mode}-${dark ? 'dark' : 'light'}-settings.png`),
         animations: 'disabled' });
-      const before = fixture.requests.length;
       await page.clock.fastForward(60_000);
-      await expect.poll(() => fixture.requests.length).toBeGreaterThan(before);
+      expect(fixture.requests).toEqual([]);
     });
   }
 }

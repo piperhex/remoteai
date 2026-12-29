@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { invoke } from '../../../api/backend';
+import { clearClientUpdates, publishClientUpdate } from '../../../../../../shared/realtime/topicStore';
 import { useGuiComputers } from './useGuiComputers';
 import { agentSelection, availableAgent } from '../../../../../../shared/conversation/guiAgentSelection';
 import type { GuiCloudIdentity, GuiDeviceDirectory } from '../../../../../../shared/conversation/remote/types';
@@ -22,12 +23,13 @@ const render = () => act(async () => root.render(<Harness />));
 beforeEach(() => {
   vi.useFakeTimers(); vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.mocked(invoke).mockReset().mockResolvedValue(directory());
+  publishClientUpdate('devices', directory());
   options = { active: true, identity, login: vi.fn() };
   container = document.createElement('div'); document.body.append(container); root = createRoot(container);
 });
-afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(async () => { await act(async () => root.unmount()); clearClientUpdates(); container.remove(); vi.useRealTimers(); vi.unstubAllGlobals(); });
 
-it('keeps device polling single-flight and ignores a late response from the previous cloud owner', async () => {
+it('keeps manual device reads single-flight and ignores a late response from the previous cloud owner', async () => {
   let finish!: (value: GuiDeviceDirectory) => void;
   vi.mocked(invoke).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
   await render();
@@ -41,12 +43,14 @@ it('keeps device polling single-flight and ignores a late response from the prev
   expect(result.loading).toBe(false);
 });
 
-it('retains the selected computer through offline polls and clears it for another login', async () => {
+it('retains the selected computer through offline events and clears it for another login', async () => {
   await render();
   await act(async () => result.choose(device));
   expect(result.current?.deviceId).toBe('other');
-  vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [{ ...device, online: false }] });
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  await act(async () => publishClientUpdate('devices', { ...directory(), devices: [{ ...device, online: false }] }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(3_600_000); });
+  expect(invoke).not.toHaveBeenCalled();
+  expect(result.current?.online).toBe(false);
   expect(result.current?.deviceId).toBe('other');
   await act(async () => result.choose(null));
   await act(async () => result.choose({ ...device, online: false }));
@@ -55,7 +59,7 @@ it('retains the selected computer through offline polls and clears it for anothe
   expect(result.current).toBeNull(); expect(result.authenticated).toBe(false);
 });
 
-it('stops timers on leaving the page and can return to local even when a refresh fails', async () => {
+it('stops listening on leaving the page and can return to local even when a refresh fails', async () => {
   await render(); await act(async () => result.choose(device));
   vi.mocked(invoke).mockRejectedValue(new Error('private transport error'));
   await act(async () => result.refresh());
@@ -72,6 +76,7 @@ it('honors the local setting and requires an online agent with Remote Command', 
   const other = { ...device, deviceId: 'direct' };
   const phone = { ...agent, deviceId: 'phone', platform: 'android' };
   const offline = { ...agent, deviceId: 'offline', online: false };
+  publishClientUpdate('devices', { ...directory(), devices: [agent, other, offline], phones: [phone] });
   vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [agent, other, offline], phones: [phone] });
   await render();
   expect(result.localAgents).toBeUndefined();
@@ -99,6 +104,7 @@ const project = { ...device, deviceId: '00000000-0000-4000-8000-000000000001',
 const agent = { ...device, capabilities: ['remote-command'] };
 
 it('opens the selected agent for a remote project, then uses the project PC itself on a direct click', async () => {
+  publishClientUpdate('devices', { ...directory(), devices: [project, agent] });
   vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project, agent] });
   await render();
   await act(async () => result.chooseAgent?.(project, agent));
@@ -119,6 +125,7 @@ it('opens the selected agent for a remote project, then uses the project PC itse
 });
 
 it('can use this PC as the agent for a different project and clears the selection on an account switch', async () => {
+  publishClientUpdate('devices', { ...directory(), devices: [project] });
   vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project] });
   await render();
   await act(async () => result.chooseAgent?.(project, null));
@@ -134,6 +141,7 @@ it('can use this PC as the agent for a different project and clears the selectio
 it.each(['other account', 'changed device id'] as const)(
   'forgets the local relay after a directory change (%s) instead of connecting to the old local ID', async change => {
     const initial = { ...directory(), devices: [project] };
+    publishClientUpdate('devices', initial);
     vi.mocked(invoke).mockResolvedValue(initial);
     await render();
     await act(async () => result.chooseAgent?.(project, null));
@@ -150,6 +158,7 @@ it.each(['other account', 'changed device id'] as const)(
 );
 
 it('rechecks both computers against the current directory without restricting direct host switches', async () => {
+  publishClientUpdate('devices', { ...directory(), devices: [project, agent] });
   vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project, agent] });
   await render();
   const phone = { ...agent, platform: 'android' };
@@ -168,6 +177,7 @@ it('rechecks both computers against the current directory without restricting di
 });
 
 it('preserves a remote project choice when the optional Local entry is disabled', async () => {
+  publishClientUpdate('devices', { ...directory(), devices: [project, agent] });
   vi.mocked(invoke).mockResolvedValue({ ...directory(), devices: [project, agent] });
   options.localAgents = true;
   await render();
@@ -183,12 +193,12 @@ it('preserves a remote project choice when the optional Local entry is disabled'
 it('keeps a disconnected agent selected without rerouting, and forgets it when disabled or signed out', async () => {
   const agent = { ...device, capabilities: ['remote-command'] };
   const response = { ...directory(), devices: [agent] };
+  publishClientUpdate('devices', response);
   vi.mocked(invoke).mockResolvedValue(response);
   options.localAgents = true;
   await render();
   await act(async () => result.localAgents?.choose(agent));
-  vi.mocked(invoke).mockResolvedValueOnce({ ...response, devices: [] });
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  await act(async () => publishClientUpdate('devices', { ...response, devices: [] }));
   expect(result.localAgents?.current).toEqual({ ...agent, online: false });
   options.localAgents = false;
   await render();

@@ -6,14 +6,15 @@ Automatic requests are limited to once per permission per application run, inclu
 The existing local **Remote settings → Mac access permissions** buttons can still request access explicitly.
 macOS owns consent and may require the user to enable the grant in System Settings or restart Remote AI.
 
-Only capture startup requests access. Status polling and input permission checks remain read-only.
+Only capture startup requests access. Status and input permission checks remain read-only.
 Disabled remote desktop, invalid display requests and expired grants are rejected before requesting access.
 The system request runs on a blocking worker without delaying the opening RPC or holding a capture/settings lock.
 Permission refusals do not attempt the compatibility capture fallback.
 
-Native Android/iOS and Web share the permission-wait behavior. They display the missing permission,
-replace the reconnect button with **Check permissions**, and poll the authenticated host every three seconds
-without opening capture. Checks are single-flight and pause when signaling goes offline. Closing the viewer,
+Viewers display the missing permission, replace the reconnect button with **Check permissions** and
+subscribe to `remoteDesktop / permissions` over the authenticated session. The host checks every three
+seconds without opening capture and pushes changes. The viewer reads once if subscriptions are unavailable.
+Going offline suspends the subscription until signaling reconnects. Closing the viewer,
 switching hosts or retrying cancels the old wait and ignores late results. When the required permission changes
 or all grants are available, the viewer starts one new connection. A view-only host does not require Accessibility.
 
@@ -64,7 +65,7 @@ the system reports the permission as enabled. Local confirmation explains that t
 cleared and must be enabled again. The host runs `/usr/bin/tccutil reset ScreenCapture dev.codex.switch`
 in the default mode. Independent mode targets `dev.codex.switch.desktop-video` for Screen Recording.
 An Accessibility reset always targets `dev.codex.switch`. The app then requests consent and opens System Settings.
-The app never resets permissions on installation, startup, polling, or a remote request. The repair command
+The app never resets permissions on installation, startup, status checks or a remote request. The repair command
 is restricted to the main desktop window and accepts only the two permission enum values.
 
 A successful reset is remembered for the rest of the host process. The selected permission remains unavailable

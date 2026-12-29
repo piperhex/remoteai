@@ -90,7 +90,7 @@ content as untrusted. Screenshots remain in the tool conversation; only the most
 The panel displays desktop activity and replaces Send with **Stop** while a request is running.
 Stopping, unmounting, an account change, a timeout or plugin revocation terminates the help runtime.
 Minimizing preserves the request. Calls run asynchronously and serially, with a 24-action budget,
-60-second tool timeout and ten-minute total limit. The GUI's normal conversation and polling remain independent.
+60-second tool timeout and ten-minute total limit. Normal GUI conversations and their event subscriptions remain independent.
 
 ## Validation
 
@@ -103,7 +103,7 @@ Visibility tests cover saved preferences, settings/menu synchronization, keyboar
 and preserving drafts and pending answers while hidden.
 
 From `apps/desktop`, run `npm run test:chat:e2e -- help-assistant.pw.ts` for the browser regression.
-It checks all sidebar entries, responsive interaction during a pending answer and session polling,
+It checks all sidebar entries, responsive interaction during a pending answer and proxy session updates,
 prerequisite guidance, narrow-screen layout and light/dark text contrast. The test uses mocked model
 responses and does not charge a real account.
 

@@ -23,6 +23,8 @@ const keys = keyPair((size) => crypto.getRandomValues(new Uint8Array(size)));
 let socket: WebSocket;
 let link: ChatLink;
 const links = new Map<string, ChatLink>();
+const android = typeof window.observeAndroidState === 'function' ? await import('../src/remoteChat/toolUpdates') : null;
+const displayFeeds = new Map<string, import('../src/remoteChat/toolUpdates').ToolUpdateHost>();
 // The real host broadcasts events to every phone; a reconnect must not redirect another phone's stream.
 const broadcastLink: Pick<ChatLink, 'send'> = { send: async (message) => {
   await Promise.all([...links.values()].filter(activeLink => activeLink.connectionMode !== 'offline')
@@ -48,6 +50,8 @@ function connectSocket() {
   transportVersion: Number(query.get('transportVersion') ?? 1) }));
   socket.onmessage = receive;
   socket.onclose = () => {
+    for (const feed of displayFeeds.values()) feed.close();
+    displayFeeds.clear();
     for (const activeLink of links.values()) activeLink.close();
     links.clear();
     // The PC stays running when a phone leaves; preserve demo history across coordinator reconnections.
@@ -75,6 +79,11 @@ async function receive({ data }: MessageEvent<string>) {
         if (message.kind !== 'request') return;
         if (window.demoHostRequest) {
           const owner = String(frame.sessionId);
+          const response = displayFeeds.get(owner)?.handle(message);
+          if (response) {
+            void sessionLink.send(response).catch(error => errors.push(String(error)));
+            return;
+          }
           void window.demoHostRequest(message, owner, original => demoResponse(original, broadcastLink, fixtureDeviceId))
             .then(data => sessionLink.send({ kind: 'response', id: message.id, data }),
               error => sessionLink.send({ kind: 'response', id: message.id, error: String(error) }))
@@ -130,6 +139,14 @@ async function receive({ data }: MessageEvent<string>) {
       },
     });
     link = sessionLink;
+    if (android) {
+      const owner = String(frame.sessionId);
+      displayFeeds.get(owner)?.close();
+      displayFeeds.set(owner, new android.ToolUpdateHost(async input => {
+        if (input.operation !== 'guiAndroidDisplayV1') throw new Error('Unsupported test subscription');
+        return window.observeAndroidState(owner);
+      }, event => sessionLink.send({ kind: 'event', event })));
+    }
     links.set(String(frame.sessionId), sessionLink);
     if (typeof frame.expiresAt === 'number') sessionLink.renew(frame.expiresAt);
     if (desktop) socket.send(JSON.stringify({ type: 'signal', sessionId: frame.sessionId,
@@ -148,7 +165,11 @@ async function receive({ data }: MessageEvent<string>) {
   if (frame.type === 'signal') await target.acceptSignal(frame.payload as Signal);
   if (frame.type === 'relay-ready') target.enableRelay();
   if (frame.type === 'relay') target.receive(String(frame.payload));
-  if (frame.type === 'peer-close') { links.delete(String(frame.sessionId)); target.close(); }
+  if (frame.type === 'peer-close') {
+    displayFeeds.get(String(frame.sessionId))?.close();
+    displayFeeds.delete(String(frame.sessionId));
+    links.delete(String(frame.sessionId)); target.close();
+  }
 }
 
 declare global {

@@ -112,21 +112,13 @@ fn publish_usage_with_language(
 }
 
 fn complete_usage_request(target: &CdpTarget, port: u16) {
-    let expression = "window.__CODEX_SWITCH_SPEED_SELECTOR__?.completeUsageRequest?.(); true";
+    let expression = "window.__CODEX_SWITCH_SPEED_SELECTOR__?.completeUsageRequest?.(true); true";
     if let Err(error) = evaluate_for_binding(target, port, expression) {
         eprintln!("Failed to acknowledge the Codex usage request: {error}");
     }
 }
 
-fn handle_renderer_binding(call: RendererBindingCall, target: &CdpTarget, port: u16) {
-    if call.name == CONVERSATION_METRICS_BINDING {
-        publish_conversation_metrics(&call.payload, target, port);
-        return;
-    }
-    if call.name == USAGE_SUMMARY_BINDING {
-        publish_usage_summary(target, port);
-        return;
-    }
+fn handle_tier_binding(call: RendererBindingCall, target: &CdpTarget, port: u16) {
     let succeeded = crate::local_proxy::is_running()
         && crate::local_proxy::set_proxy_service_tier_by_name(&call.payload);
     acknowledge_service_tier(target, port, &call.payload, succeeded);
@@ -137,7 +129,10 @@ fn handle_renderer_binding(call: RendererBindingCall, target: &CdpTarget, port: 
 
 fn run_renderer_bindings(mut session: CdpSession, target: CdpTarget, port: u16, generation: u64) {
     let _health = RendererBindingGuard(generation);
-    let mut published_revision = 0;
+    let mut published_revision = USAGE_SUMMARY_REVISION.load(Ordering::Acquire);
+    let mut published_timing = crate::local_proxy::conversation_timing_revision();
+    let mut published_day = chrono::Local::now().date_naive();
+    let mut timing = ConversationTimingWatch::default();
     while RENDERER_BINDING_GENERATION.load(Ordering::Acquire) == generation {
         let call = match session.read_renderer_binding() {
             Ok(call) => call,
@@ -151,19 +146,30 @@ fn run_renderer_bindings(mut session: CdpSession, target: CdpTarget, port: u16, 
         }
         record_renderer_binding_poll(generation);
         let revision = USAGE_SUMMARY_REVISION.load(Ordering::Acquire);
-        let requested_usage = call
-            .as_ref()
-            .is_some_and(|call| call.name == USAGE_SUMMARY_BINDING);
+        let timing_revision = crate::local_proxy::conversation_timing_revision();
+        let day = chrono::Local::now().date_naive();
+        let changed = published_revision != revision;
+        let mut requested_usage = false;
+        let mut selected_timing = false;
         if let Some(call) = call {
-            handle_renderer_binding(call, &target, port);
-        }
-        // Coalesce concurrent writes, including changes that arrive during a slow query.
-        if requested_usage || published_revision != revision {
-            if !requested_usage {
-                publish_usage_summary(&target, port);
+            match call.name.as_str() {
+                CONVERSATION_METRICS_BINDING => selected_timing = timing.select(&call.payload),
+                USAGE_SUMMARY_BINDING => requested_usage = true,
+                SERVICE_TIER_BINDING => handle_tier_binding(call, &target, port),
+                _ => {}
             }
-            published_revision = revision;
         }
+        // Both snapshots are pushed on accounting changes. The local day also rolls over on an idle host.
+        if selected_timing || changed || published_timing != timing_revision {
+            timing.publish(&target, port);
+        }
+        if requested_usage || changed || published_day != day {
+            publish_usage_summary(&target, port);
+        }
+        // Leave changes during a slow query pending for the next pass.
+        published_revision = revision;
+        published_timing = timing_revision;
+        published_day = day;
     }
 }
 
@@ -177,12 +183,6 @@ fn install_renderer_bindings(target: &CdpTarget, port: u16) -> Result<(), String
     session.add_binding(USAGE_SUMMARY_BINDING)?;
     session.add_binding(CONVERSATION_METRICS_BINDING)?;
     restore_composer(&mut session)?;
-    session.evaluate(
-        "setTimeout(() => { \
-            window.__CODEX_SWITCH_SPEED_SELECTOR__?.completeUsageRequest?.(); \
-            window.__CODEX_SWITCH_SPEED_SELECTOR__?.requestUsage?.(); \
-        }, 0); true",
-    )?;
     start_renderer_binding_worker(session, target.clone(), port)
 }
 

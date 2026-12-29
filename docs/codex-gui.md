@@ -339,9 +339,10 @@ continue, interrupt and manage GUI conversations, answer permission requests and
 The selected Codex access mode and approval flow still apply. Host administration remains restricted, including
 changing the proxy's fast mode from a remote browser. All connected browsers share the host's GUI workspace.
 
-Replies, permission requests and download progress arrive through the authenticated web interface. Interrupted
-connections retry and refresh conversation state. Leaving the page stops browser polling; tasks keep running on
-the host and reconnecting loads their current state.
+Replies, permission requests and download progress arrive through the authenticated
+[`/api/v1/hosted-events` WebSocket](hosted-web.md). Interrupted connections resume with a replay cursor
+and refresh current state when needed. Leaving the page releases its subscriptions. Tasks keep running
+on the host and reconnecting loads their current state.
 
 ## Installation and storage
 
@@ -363,8 +364,10 @@ until Remote AI on the host is upgraded.
   downloaded release once idle. On phones, the existing Codex GUI update sheet explains a host pin and
   disables update actions until the pin is removed.
 
-Automatic updates are enabled by default. The host checks on startup and every 30 minutes after installation.
-Opening the local Agent Hub tab also checks for updates. Verified updates activate when the CLI is idle
+Automatic updates are enabled by default. For an installed CLI, the host checks the official source when
+the [`releases` topic](client-updates.md) announces a newer `codexCli` tag. An older server without
+this feed triggers one initial check. Opening the local Agent Hub tab can also check for updates.
+Verified updates activate when the CLI is idle
 or when Remote AI next starts, even offline. Manual updates check again for a newer release before activation.
 The newest discovered version replaces the previous pending update. An incomplete newer download never
 causes fallback to an older candidate. Pinning a version keeps this pending record separate.
@@ -461,9 +464,9 @@ to the GUI proxy's `/models` endpoint. New upstream models therefore arrive with
 capabilities instead of depending on the CLI's bundled catalog. The endpoint follows the GUI account
 selection, independently of the shared account manager. Switching GUI accounts expires the CLI's catalog
 cache; slow model responses from a previous account are rejected. Other refreshes follow Codex's cache lifetime.
-The shared desktop/phone/Web composer copies the CLI catalog every minute, after account changes,
-and when the desktop model menu opens. Refreshes are single-flight, preserve the previous list on failure,
-and do not restart running conversations. Leaving the shared GUI session stops refresh subscriptions and timers.
+The shared desktop/phone/Web composer updates its model catalog on account and Provider changes.
+Users can also refresh from the model picker. Refreshes are single-flight, preserve the previous list on
+failure and do not restart running conversations. Leaving the shared GUI session releases its subscriptions.
 
 Provider catalogs are resolved by the shared GUI session from its persisted account selection, including
 when the PC is showing another page or a remote computer. Switching sources blocks new sends until the
@@ -519,9 +522,10 @@ The controller retains complete turns for editing, continuation, and file review
 Collapsed process groups, individual activities, and structured payloads do not mount their contents.
 Tool text is limited to 8,000 characters per page to bound Markdown parsing and DOM work for oversized records.
 
-Browser event replay uses an independent cursor per browser, with a bounded in-memory log. Polls are single-flight,
-shared between conversation and download subscribers, and never scan storage. Stale cursors and server restarts
-trigger a state refresh instead of silently dropping stream fragments. Desktop events retain their native delivery.
+Hosted browsers receive conversation and download events over the `gui` channel of
+[`/api/v1/hosted-events`](hosted-web.md). Each browser resumes from its own stream ID and cursor
+in a bounded in-memory log. A replay gap or server restart triggers a state refresh. Desktop events
+retain their native delivery.
 
 The protocol was checked against `D:/github/codex/codex-rs/app-server-protocol` and the downloaded official
 release. Tests use a local Responses fixture rather than a paid model.

@@ -38,7 +38,7 @@ reference in `result.screenshot.path` plus `result.screenshot.markdown`. Tool im
 details, not automatically in the final answer. When delivering a requested screenshot, embed the returned
 Markdown image once with descriptive alt text; do not append a duplicate file link. Captures are saved in
 the host's application data `browser-screenshots` directory and remain usable after the tab closes.
-Only MCP screenshot requests save files; local/remote preview polling remains memory-only. The existing
+Only MCP screenshot requests save files. Live preview frames stay in memory. The existing
 authenticated image-preview transport serves these references in desktop local, desktop remote and web chat.
 `dispatched` acknowledges input
 delivery only; models must inspect the result. No arbitrary JavaScript tool is exposed.
@@ -55,7 +55,8 @@ origin or local files. Downloads are disabled, following the existing Provider b
 
 Local desktop previews place the native WebView in the shared browser UI. Remote desktop and web
 clients send operations through the selected computer's authenticated chat connection and display
-single-flight snapshots of that same native page. They do not load a separate copy of an AI-controlled page.
+snapshots of that same native page. The host samples the active preview and pushes changes through the
+[tool subscription](client-updates.md). Viewers release the watch when the preview closes.
 The mouse pointer and click feedback reuse the Chrome extension's pointer implementation; typing also
 highlights the field.
 
@@ -92,7 +93,7 @@ For screenshot delivery, start the same Vite and fixture servers, run the ignore
 `codex_gui::conversation_tools::browser_capture_smoke::opens_browser_capture_tool`, then run
 `node e2e/browser-capture-native.mjs`. It uses the test window's CDP port 9335 to exercise the MCP tool
 path, compares saved bytes with the image block, closes the tab and checks the image still exists.
-It also confirms that preview polling does not produce saved-image metadata. Run
+It also confirms that preview frames do not produce saved-image metadata. Run
 `npx playwright test --config scripts/playwright.browser-capture.config.ts` to render that exact saved image
 through local, remote and web reply components at 1440/light and 1024/dark. The browser test mocks
 the transport only, so it does not establish connectivity to a second physical computer.

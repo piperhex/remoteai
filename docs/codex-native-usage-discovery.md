@@ -20,7 +20,10 @@ Discovery now supports both layouts:
 - Share overlapping discovery, then re-read the live cache on later subscription attempts. Existing
   selected-thread, disconnection, disposal and stale-callback protections remain unchanged.
 
-Statusline version 11 replaces the previous injected version through the existing renderer lifecycle.
+Statusline version 12 and speed selector version 26 replace older injected controls and remove their
+accounting timers. The renderer subscribes once per selected thread. The existing local WebSocket
+worker delivers the initial timing snapshot and updates when usage changes. Its health probe also
+keeps the daily snapshot current during idle periods without reading accounting data.
 This discovery code is specific to overlays in the native Codex application. Remote AI's own desktop,
 remote and web conversations continue using their existing application usage adapters and shared
 calculations; their data contracts and appearance are unchanged.

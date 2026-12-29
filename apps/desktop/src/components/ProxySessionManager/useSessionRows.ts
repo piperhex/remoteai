@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import { useViewActive } from "../../../../../shared/RetainedView";
 import { remoteErrorText } from "../../../../../shared/localization/errors";
 
-const REFRESH_INTERVAL_MS = 2_000;
+import { watchLocalGuiTool } from "../../api/guiToolUpdates";
 
 /** Keep the last visible rows during navigation. Only idle request histories have a stable revision. */
-export function useSessionRows<T>(read: () => Promise<T[]>, errorLabel: string, revision?: string) {
+export function useSessionRows<T>(read: () => Promise<T[]>, errorLabel: string, revision?: string, sessionId?: string) {
   const active = useViewActive();
   const [rows, setRows] = useState<T[]>();
   const [refreshing, setRefreshing] = useState(false);
@@ -17,37 +17,45 @@ export function useSessionRows<T>(read: () => Promise<T[]>, errorLabel: string, 
   useEffect(() => {
     if (!active) return;
     let current = true;
+    let version = 0;
     async function update() {
+      const start = version;
       try {
         const result = await read();
-        if (!current) return;
+        if (!current || start !== version) return;
         loaded.current = revision;
         setRows(result);
         setError(null);
       } catch (cause) {
-        if (current) setError(remoteErrorText(cause instanceof Error ? cause.message : String(cause)));
+        if (current && start === version) setError(remoteErrorText(cause instanceof Error ? cause.message : String(cause)));
       } finally {
         pending.current = undefined;
         if (current) setRefreshing(false);
       }
     }
-    function poll(manual = false) {
+    function load(manual = false) {
       if (!current || pending.current || (!manual && revision && loaded.current === revision)) return;
       if (manual) setRefreshing(true);
       loaded.current = undefined;
       pending.current = update();
     }
-    refresh.current = () => poll(true);
+    refresh.current = () => load(true);
     // Re-entering before a previous read settles must not start a second read or apply stale rows.
-    void Promise.resolve(pending.current).then(() => poll());
-    const timer = window.setInterval(poll, REFRESH_INTERVAL_MS);
+    const fallback = () => { void Promise.resolve(pending.current).then(() => load()); };
+    const stop = revision ? undefined : watchLocalGuiTool<T[]>(sessionId
+      ? { operation: "proxyRequests", sessionId } : { operation: "proxySessions" }, next => {
+      if (!current) return;
+      version++; loaded.current = undefined;
+      setRows(next); setError(null); setRefreshing(false);
+    }, fallback);
+    if (revision) fallback();
     return () => {
       current = false;
       refresh.current = undefined;
       setRefreshing(false);
-      window.clearInterval(timer);
+      stop?.();
     };
-  }, [active, read, revision]);
+  }, [active, read, revision, sessionId]);
 
   const loading = refreshing || (rows == null && error == null);
   return {

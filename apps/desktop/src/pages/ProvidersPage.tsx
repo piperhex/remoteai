@@ -53,7 +53,7 @@ interface ProvidersPageProps {
   onStartProxy: () => void;
   onSave: (provider: ProviderInput, identity?: MarketIdentity | null) => Promise<Provider | null>;
   onSaveAggregateApi: (aggregate: AggregateApiInput) => Promise<AggregateApi | null>;
-  onRefreshAggregateApis: () => Promise<void>;
+  onRefreshAggregateApis: (next?: AggregateApi[]) => Promise<void>;
   onSwitchAggregateApi: (id: string) => Promise<boolean>;
   onDeleteAggregateApi: (id: string) => void;
   onSwitch: (id: string) => void;

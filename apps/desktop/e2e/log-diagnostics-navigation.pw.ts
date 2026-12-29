@@ -68,7 +68,6 @@ function backend(host: Host) {
       if (command === 'get_app_settings') return { language: 'zh', privacyMode: true };
       if (command === 'get_cloud_auth_state') return { authenticated: false };
       if (command === 'codex_gui_devices') return { currentDeviceId: 'office', devices: [] };
-      if (command === 'codex_gui_events') return { events: [] };
       if (command.startsWith('list_') || command.startsWith('fetch_cloud_')) return [];
     }
   }
@@ -177,7 +176,7 @@ async function checkInspector({ api, panel, capture, leave, back, page }: View) 
     key: 'f', ctrlKey: true, cancelable: true,
   })));
   expect(findAvailable).toBe(true);
-  // Stay on the other page for a full refresh interval.
+  // An inactive diagnostics pane cannot re-register subscriptions or fetch fresh rows.
   await page.waitForTimeout(2200);
   expect(api.reads).toEqual(before);
   await back();

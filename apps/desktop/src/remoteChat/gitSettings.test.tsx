@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createAsyncGitFixture } from '../../../../shared/remote-chat/testing/gitFixture';
+import { ToolFeed } from './toolFeed.fixture';
 import { useGitSettings } from '../../../../shared/remote-chat/useGitSettings';
 import type { GitClient, GitSettings } from '../../../../shared/remote-chat/gitTypes';
 
@@ -23,16 +24,21 @@ afterEach(async () => {
 });
 
 it('syncs both directions between viewers and restores the host setting on reopening', async () => {
+  const feed = new ToolFeed();
+  client.watch = feed.watch;
   await act(async () => root.render(<><Viewer id={0} /><Viewer id={1} /></>));
+  const push = () => act(async () => feed.push('guiGitSettings', await client.settings()));
+  await push();
   await act(async () => viewers[0].setAutoMessage(true));
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await push();
   expect(viewers[1].autoMessage).toBe(true);
   await act(async () => viewers[1].setAutoMessage(false));
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await push();
   expect(viewers[0].autoMessage).toBe(false);
   await act(async () => viewers[0].setAutoMessage(true));
   await act(async () => root.render(null));
   await act(async () => root.render(<Viewer id={0} />));
+  await push();
   expect(viewers[0].autoMessage).toBe(true);
 });
 
@@ -51,7 +57,9 @@ it('isolates computers and reloads the saved preference on reconnect', async () 
 it('does not overlap reads or let an older read overwrite a saved change', async () => {
   let finish!: (settings: GitSettings) => void;
   await act(async () => root.render(<Viewer id={0} />));
+  await act(async () => root.render(<Viewer id={0} enabled={false} />));
   vi.mocked(client.settings).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await act(async () => root.render(<Viewer id={0} />));
   await act(async () => vi.advanceTimersByTimeAsync(3000));
   expect(client.settings).toHaveBeenCalledTimes(2);
   let save!: Promise<void>;
@@ -63,7 +71,7 @@ it('does not overlap reads or let an older read overwrite a saved change', async
   expect(client.settings).toHaveBeenLastCalledWith(true);
 });
 
-it('keeps the acknowledged setting on save failure and stops polling while hidden', async () => {
+it('keeps the acknowledged setting on save failure without extra reads while hidden', async () => {
   await act(async () => root.render(<Viewer id={0} />));
   vi.mocked(client.settings).mockRejectedValueOnce(new Error('disk unavailable'));
   await act(async () => viewers[0].setAutoMessage(true));

@@ -44,8 +44,10 @@ writes and free disk space can affect the amount reclaimed.
 The read-only scan collects session identifiers and counters without opening a proxy writer. The
 server keeps a single-use scan for 15 minutes and rechecks each target before committing its transaction.
 Active sessions, sessions that received a request after the scan, and newly created sessions are protected.
-The `list_proxy_session_requests` command still accepts older calls with only a session ID. The inspector
-requests `view: "summary"` for polling and `view: { request: id }` for the selected body. It reads full
+The active inspector subscribes to `proxySessions` and to `proxyRequests` for the selected live session.
+The host pushes summaries. Idle histories can reuse the last result for the same revision.
+`list_proxy_session_requests` still accepts older calls with only a session ID. Explicit reads use
+`view: "summary"` for the list and `view: { request: id }` for the selected body. The inspector reads full
 headers separately with `get_proxy_session_headers` for the selected request. All reads omit deleted requests.
 
 ## Storage audit

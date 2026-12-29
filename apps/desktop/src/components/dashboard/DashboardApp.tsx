@@ -116,7 +116,7 @@ import { useAntigravityAccounts } from "../../../../../shared/accounts/useAntigr
 import { localAntigravityAccounts } from "../../../../../shared/accounts/antigravityAccounts";
 import type { OfficialAccountSource } from "../../../../../shared/accounts/source";
 import { ClaudeAccountModal } from "../../../../../shared/accounts/ClaudeAccountModal";
-import { localClaudeAccounts } from "../../../../../shared/accounts/claudeAccounts";
+import { localClaudeAccounts } from "../../api/claudeLogin";
 import { ProxySettingsModal } from "../modals/ProxySettingsModal";
 import { UpdateModal } from "../modals/UpdateModal";
 import { CcSwitchImportModal } from "../modals/CcSwitchImportModal";
@@ -139,12 +139,14 @@ import { buildDashboardMenuItems } from "./dashboardMenuItems";
 import { DashboardNavigation, isAccountManagementPage, type DashboardPage } from "./DashboardNavigation";
 import { useAccountManager } from "../../hooks/useAccountManager";
 import { useAppUpdate } from "../../hooks/useAppUpdate";
+import { useUsageSubscription } from "../../api/usageSubscription";
 import { useAccountAutoRefresh, useAutoRefresh } from "../../hooks/useAutoRefresh";
 import { useAccountDisplayMode } from "../../hooks/useAccountDisplayMode";
 import { useBubbleResetDisplay } from "../../hooks/useBubbleResetDisplay";
 import { useBubbleStyle } from "../../hooks/useBubbleStyle";
 import { useCloudAuth } from "../../hooks/useCloudAuth";
 import { useCloudContent, useCloudContentLifecycle } from "../../hooks/useCloudContent";
+import { useCloudUpdates } from '../../hooks/useCloudUpdates';
 import { useCloseToTray } from "../../hooks/useCloseToTray";
 import { useThirdPartyAppIntegration } from "../../hooks/useThirdPartyAppIntegration";
 import { useCcSwitchImport } from "../../hooks/useCcSwitchImport";
@@ -405,6 +407,7 @@ export function DashboardApp() {
   const mindMap = useDesktopMap(cloud.state, lounge.controller.attachments);
   const mailbox = useDesktopMailbox(cloud.state.baseUrl, cloud.state.authenticated ? cloud.state.userId : null);
   const mailUnread = useInboxUnread(mailbox?.client.inboxUnread);
+  useCloudUpdates(cloud.state, mailbox?.client.inboxUnread, cloud.load);
   const [loungeMessageTarget, setLoungeMessageTarget] = useState<LoungeReply>();
   const openLoungeFromTray = useCallback((target?: LoungeReply) => {
     setLoungeMessageTarget(target);
@@ -627,32 +630,6 @@ export function DashboardApp() {
       }
     }
   }, [configuredBalanceProviders]);
-  const refreshCurrentSelection = useCallback(async () => {
-    if (concurrentRoutingActive) {
-      await Promise.allSettled(concurrentAutoRefreshAccountIds.map(
-        (id) => manager.refreshUsage(id, true, false),
-      ));
-      return;
-    }
-    const tasks: Promise<unknown>[] = [];
-    if (activeProvider?.balancePlatform) {
-      tasks.push(queryProviderBalance(activeProvider.id));
-    }
-    if (activeAccount) {
-      tasks.push(manager.refreshUsage(activeAccount.id, true, false));
-    }
-    await Promise.allSettled(tasks);
-  }, [activeAccount, activeProvider, concurrentAutoRefreshAccountIds,
-    concurrentRoutingActive, manager.refreshUsage]);
-  const currentAutoRefreshTargetId = concurrentRoutingActive
-    ? concurrentAutoRefreshAccountIds.length
-      ? `concurrent:${concurrentAutoRefreshAccountIds.join(",")}`
-      : null
-    : activeProvider?.balancePlatform
-      ? `provider:${activeProvider.id}`
-      : activeAccount
-        ? `account:${activeAccount.id}`
-        : null;
   const currentAutoRefreshTarget = concurrentRoutingActive
     ? concurrentAutoRefreshAccountIds.length
       ? t("settings.accountAutoRefresh.concurrent", { count: concurrentAutoRefreshAccountIds.length })
@@ -669,31 +646,13 @@ export function DashboardApp() {
       // A currency refresh must not interrupt the global usage refresh.
     }
   }, []);
-  const automaticRefresh = useCallback(
-    async () => {
-      await Promise.all([
-        manager.refreshAll({ quiet: true, showSpinner: false }),
-        refreshConfiguredProviderBalances(),
-        refreshTokenCostCurrency(),
-        loadAnnouncement(),
-        loadNotifications(),
-        loadFaqs(),
-      ]);
-    },
-    [
-      loadAnnouncement,
-      loadFaqs,
-      loadNotifications,
-      manager.refreshAll,
-      refreshConfiguredProviderBalances,
-      refreshTokenCostCurrency,
-    ],
-  );
-  const autoRefresh = useAutoRefresh(true, automaticRefresh);
-  const accountAutoRefresh = useAccountAutoRefresh(
-    currentAutoRefreshTargetId,
-    () => refreshCurrentSelection(),
-  );
+  const autoRefresh = useAutoRefresh();
+  const accountAutoRefresh = useAccountAutoRefresh();
+  useUsageSubscription(manager.accounts.map(account => account.id),
+    configuredBalanceProviders.map(provider => provider.id), autoRefresh.enabled ? autoRefresh.seconds : null);
+  useUsageSubscription(concurrentRoutingActive ? concurrentAutoRefreshAccountIds : activeAccount ? [activeAccount.id] : [],
+    !concurrentRoutingActive && activeProvider?.balancePlatform ? [activeProvider.id] : [],
+    accountAutoRefresh.enabled ? accountAutoRefresh.seconds : null);
   const openLogin = useCallback((source: OfficialAccountSource = "codex") => {
     setLoginSource(source);
     setShowLogin(true);
@@ -956,10 +915,7 @@ export function DashboardApp() {
       setExportingLogs(false);
     }
   }, [notify, t]);
-  const openHelp = useCallback(() => {
-    setShowHelp(true);
-    void loadFaqs();
-  }, [loadFaqs]);
+  const openHelp = useCallback(() => setShowHelp(true), []);
 
   const sendFeedback = useCallback(async (content: string, contactEmail: string | null, images: File[]) => {
     await submitFeedback(content, manager.info?.version ?? "0.1.0", contactEmail, images);

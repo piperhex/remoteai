@@ -6,6 +6,7 @@ use tauri::{Emitter, Listener, Runtime};
 
 const REQUEST_EVENT: &str = "remote-app-update-request";
 const RESULT_EVENT: &str = "remote-app-update-result";
+const PROGRESS_EVENT: &str = "remote-app-update-progress";
 const REQUEST_LIFETIME_SECONDS: u64 = 40;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -57,6 +58,8 @@ struct UpdateResult {
 pub(super) struct UpdateBridge<R: Runtime> {
     app: tauri::AppHandle<R>,
     listener: tauri::EventId,
+    progress_listener: tauri::EventId,
+    progress: tokio::sync::watch::Receiver<Option<UpdateStatus>>,
     receiver: mpsc::Receiver<UpdateResult>,
     pending: HashMap<String, Instant>,
 }
@@ -71,9 +74,18 @@ impl<R: Runtime> UpdateBridge<R> {
                 }
             }
         });
+        // Progress is a snapshot. A burst of byte callbacks must not fill the command reply queue.
+        let (latest, progress) = tokio::sync::watch::channel(None);
+        let progress_listener = app.listen(PROGRESS_EVENT, move |event| {
+            if let Ok(status) = serde_json::from_str::<UpdateStatus>(event.payload()) {
+                latest.send_replace(Some(status));
+            }
+        });
         Self {
             app: app.clone(),
             listener,
+            progress_listener,
+            progress,
             receiver,
             pending: HashMap::new(),
         }
@@ -108,7 +120,8 @@ impl<R: Runtime> UpdateBridge<R> {
 
     pub(super) fn responses(&mut self) -> Vec<serde_json::Value> {
         self.prune();
-        self.receiver
+        let mut responses: Vec<_> = self
+            .receiver
             .try_iter()
             .filter_map(|reply| {
                 self.pending.remove(&reply.command_id)?;
@@ -117,7 +130,15 @@ impl<R: Runtime> UpdateBridge<R> {
                     "data": reply.data, "error": reply.error,
                 }))
             })
-            .collect()
+            .collect();
+        if self.progress.has_changed().unwrap_or(false) {
+            if let Some(status) = self.progress.borrow_and_update().as_ref() {
+                responses.push(serde_json::json!({
+                    "type": "app-update-progress", "data": status,
+                }));
+            }
+        }
+        responses
     }
 
     fn prune(&mut self) {
@@ -140,6 +161,7 @@ fn valid_request(id: &str, action: &UpdateAction, version: Option<&str>) -> bool
 impl<R: Runtime> Drop for UpdateBridge<R> {
     fn drop(&mut self) {
         self.app.unlisten(self.listener);
+        self.app.unlisten(self.progress_listener);
     }
 }
 

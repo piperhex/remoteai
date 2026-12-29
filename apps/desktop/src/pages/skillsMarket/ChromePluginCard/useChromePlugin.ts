@@ -3,7 +3,7 @@ import {
   chromePluginAction, chromePluginStatus, type ChromePluginAction, type ChromePluginStatus,
 } from "../../../api/chromePlugin";
 
-const REFRESH_INTERVAL_MS = 5000;
+import { watchLocalGuiTool } from "../../../api/guiToolUpdates";
 
 export function useChromePlugin(homeId: string, active: boolean) {
   const [status, setStatus] = useState<ChromePluginStatus | null>(null);
@@ -18,12 +18,12 @@ export function useChromePlugin(homeId: string, active: boolean) {
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (pushed?: ChromePluginStatus) => {
     if (loading.current || changing.current) return;
     loading.current = true;
     const started = revision.current;
     try {
-      let result = await chromePluginStatus(homeId);
+      let result = pushed ?? await chromePluginStatus(homeId);
       if (mounted.current && started === revision.current && result.supported
         && !result.installed && !attemptedInstall.current) {
         attemptedInstall.current = true;
@@ -57,15 +57,17 @@ export function useChromePlugin(homeId: string, active: boolean) {
 
   useEffect(() => {
     if (!active) return;
-    if (loading.current) pendingRefresh.current = () => void refresh();
-    else void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
+    const accept = (next?: ChromePluginStatus) => {
+      if (loading.current) pendingRefresh.current = () => void refresh(next);
+      else void refresh(next);
+    };
+    const stop = watchLocalGuiTool<ChromePluginStatus>({ operation: "chromePluginStatus", homeId }, accept, () => accept());
     return () => {
-      clearInterval(timer);
+      stop();
       pendingRefresh.current = null;
       revision.current += 1;
     };
-  }, [active, refresh]);
+  }, [active, refresh, homeId]);
 
   const run = async (action: ChromePluginAction) => {
     if (changing.current) return false;

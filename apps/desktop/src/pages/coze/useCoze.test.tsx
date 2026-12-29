@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "../../api/backend";
 import { useCoze, type CozeStatus } from "./useCoze";
 
-vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isDesktopApp: true }));
+vi.mock("../../api/backend", () => ({ invoke: vi.fn(), isDesktopApp: true, hasLocalBackend: false }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 let root: Root;
 let value: ReturnType<typeof useCoze>;
@@ -27,7 +27,7 @@ it("first entry only checks status, without silently downloading", async () => {
   expect(value.status?.installed).toBe(false);
 });
 
-it("keeps polling single-flight and stops polling when inactive", async () => {
+it("gets one initial status on old hosts and stays idle while inactive", async () => {
   let resolve!: (status: CozeStatus) => void;
   vi.mocked(invoke).mockReturnValueOnce(new Promise((finish) => { resolve = finish; }));
   await act(async () => root.render(<Fixture />));
@@ -35,10 +35,10 @@ it("keeps polling single-flight and stops polling when inactive", async () => {
   expect(invoke).toHaveBeenCalledTimes(1);
   await act(async () => resolve(idle));
   await act(async () => vi.advanceTimersByTime(1000));
-  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(1);
   await act(async () => root.render(<Fixture active={false} />));
   await act(async () => vi.advanceTimersByTime(5000));
-  expect(invoke).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(1);
 });
 
 it("reports installation failures and allows a deliberate retry", async () => {

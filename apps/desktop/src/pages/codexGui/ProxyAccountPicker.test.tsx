@@ -11,10 +11,16 @@ import detailsStyles from "../../../../../shared/conversation/ProxyAccountDetail
 import type { GuiAutoSwitchSettings } from "../../../../../shared/conversation/autoSwitchSettings";
 import type { GuiEngine } from '../../../../../shared/cli-gui/types';
 
+import { updates } from "../../remoteChat/toolFeed.fixture";
+
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).initialAndUpdates,
+}));
+
 let engine: GuiEngine;
 vi.mock('../../../../../shared/cli-gui/context', () => ({ useCliGui: () => ({ state: { engine } }) }));
 
-vi.mock("../../api/backend", () => ({ invoke: vi.fn(), queryProviderBalance: vi.fn(),
+vi.mock("../../api/backend", () => ({ invoke: vi.fn(), hasLocalBackend: false, queryProviderBalance: vi.fn(),
   subscribeToProviderBalance: vi.fn(), isHostedWebApp: false, canManageCodexConnection: true }));
 vi.mock('../../../../../shared/platform/localBackend', async () => await import('../../api/backend'));
 const account: Account = {
@@ -73,9 +79,8 @@ it('shows the entire participating pool as selected while only the assigned acco
   for (const row of [option(account.email), option('second@example.test'), option(provider.name)]) await click(row);
   expect(props.onSwitchProvider).not.toHaveBeenCalled();
   expect(props.onSwitchAccount).not.toHaveBeenCalled();
-  vi.mocked(invoke).mockResolvedValue({ ...summary, primaryRemainingPercent: null,
-    concurrent: { ...concurrent, selection: { kind: 'provider', id: provider.id } } });
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => updates.push("usageSummary", { ...summary, primaryRemainingPercent: null,
+    concurrent: { ...concurrent, selection: { kind: 'provider', id: provider.id } } }));
   expect(trigger().textContent).toContain(provider.name + 'auto');
   expect(container.textContent).not.toContain('USD');
   expect(container.querySelector('[aria-label="预估额度说明"]')).toBeNull();
@@ -218,7 +223,7 @@ it.each([
 });
 
 it.each(["custom", "openai"] as const)(
-  "keeps polling and the open list responsive while switching a %s Provider", async (kind) => {
+  "keeps the open list responsive without timed reads while switching a %s Provider", async (kind) => {
   props.providers = [{ ...provider, kind }];
   let finish!: (success: boolean) => void;
   props.onSwitchProvider = vi.fn(() => new Promise<boolean>((resolve) => { finish = resolve; }));
@@ -231,7 +236,7 @@ it.each(["custom", "openai"] as const)(
     .filter(([command]) => command === "codex_gui_usage_summary");
   expect(usageCalls()).toHaveLength(1);
   await act(async () => vi.advanceTimersByTimeAsync(10_000));
-  expect(usageCalls()).toHaveLength(3);
+  expect(usageCalls()).toHaveLength(1);
   expect(props.onSwitchProvider).toHaveBeenCalledOnce();
   expect(trigger().getAttribute("aria-expanded")).toBe("true");
   props.accounts = [{ ...account, usage: { primary: { usedPercent: 75, remainingPercent: 25 } } }];
@@ -372,7 +377,7 @@ it.each([0, 12.34, -2, null, Number.NaN])("prefers the wallet amount %s over API
   expect(trigger().querySelector('[role="progressbar"]')).toBeNull();
 });
 
-it("keeps wallet polling single-flight and the list responsive, then cleans up on page exit", async () => {
+it("receives wallet changes without polling and releases the subscription on page exit", async () => {
   let finish!: (value: ProviderBalance) => void;
   const unsubscribe = vi.fn();
   props.providers = [{ ...provider, active: true, balancePlatform: "newApi" }];
@@ -387,12 +392,15 @@ it("keeps wallet polling single-flight and the list responsive, then cleans up o
   await act(async () => finish(balance));
   expect(trigger().textContent).toContain("钱包余额 12.34 CNY");
   await act(async () => vi.advanceTimersByTimeAsync(60_000));
-  expect(queryProviderBalance).toHaveBeenCalledTimes(2);
+  expect(queryProviderBalance).toHaveBeenCalledTimes(1);
+  const changed = vi.mocked(subscribeToProviderBalance).mock.calls[0][1];
+  await act(async () => changed({ ...balance, walletAmount: 42 }));
+  expect(trigger().textContent).toContain("42");
   props.active = false;
   await render();
   await act(async () => finish({ ...balance, walletAmount: 55 }));
   await act(async () => vi.advanceTimersByTimeAsync(120_000));
-  expect(queryProviderBalance).toHaveBeenCalledTimes(2);
+  expect(queryProviderBalance).toHaveBeenCalledTimes(1);
   expect(unsubscribe).toHaveBeenCalledOnce();
   expect(trigger().textContent).not.toContain("55");
 });

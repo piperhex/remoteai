@@ -9,7 +9,7 @@ const CLI_ID: &str = "01KMKFAMWKNQ84Z1766MV08ZDE";
 const MAX_RESPONSE_BYTES: u64 = 1024 * 1024;
 const SAFE_ERROR: &str = "client.codexStatus.unknownHint";
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) enum ServiceHealth {
     Operational,
@@ -17,7 +17,7 @@ pub(crate) enum ServiceHealth {
     Unknown,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub(crate) struct CodexServiceStatus {
     api: ServiceHealth,
     cli: ServiceHealth,

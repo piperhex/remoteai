@@ -56,6 +56,9 @@ enum ServerMessage {
     },
     UpdatePeerOffer(crate::update_peers::Offer),
     UpdatePeerOffers(crate::update_peers::Offers),
+    UpdatePeerAvailable {
+        artifact: String,
+    },
     UpdatePeerUnavailable {
         #[serde(rename = "requestId")]
         request_id: String,
@@ -266,6 +269,9 @@ fn run_connection(
                     }
                     ServerMessage::UpdatePeerOffer(offer) => update_peers.offer(offer),
                     ServerMessage::UpdatePeerOffers(offers) => update_peers.offers(offers),
+                    ServerMessage::UpdatePeerAvailable { artifact } => {
+                        update_peers.available(artifact)
+                    }
                     ServerMessage::UpdatePeerUnavailable { request_id } => {
                         update_peers.unavailable(&request_id)
                     }

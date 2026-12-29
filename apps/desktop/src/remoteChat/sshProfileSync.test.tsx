@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useSshProfiles } from '../../../../shared/terminal/useSshProfiles';
+import { publishClientUpdate } from '../../../../shared/realtime/topicStore';
 import type { SshProfile, SshProfileStore } from '../../../../shared/terminal/sshProfiles';
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
@@ -46,7 +47,7 @@ it('shows a failed server read instead of silently using this browser’s profil
   } finally { await act(async () => root.unmount()); localStorage.clear(); }
 });
 
-it('keeps polling single-flight, recovers from an offline read and cleans up on close', async () => {
+it('coalesces pushed edits, recovers from an offline read and cleans up on close', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true); vi.useFakeTimers();
   let resolve!: (profiles: SshProfile[]) => void;
   const list = vi.fn<() => Promise<SshProfile[]>>().mockImplementationOnce(() => new Promise(done => { resolve = done; }))
@@ -55,15 +56,21 @@ it('keeps polling single-flight, recovers from an offline read and cleans up on 
   const root = createRoot(document.createElement('div'));
   let state!: ReturnType<typeof useSshProfiles>;
   function Fixture() { state = useSshProfiles(store); return null; }
+  const changed = () => publishClientUpdate('directories', { changed: ['ssh-profiles'] });
   try {
     await act(async () => root.render(<Fixture />));
+    await act(async () => { changed(); changed(); });
     await act(async () => vi.advanceTimersByTimeAsync(45_000));
     expect(list).toHaveBeenCalledTimes(1);
     await act(async () => resolve([{ ...profile, revision: 1 }]));
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
     expect(state.error).toBe('client.ssh.loadFailed');
     await act(async () => vi.advanceTimersByTimeAsync(15_000));
+    expect(list).toHaveBeenCalledTimes(2);
+    await act(async () => changed());
     expect(state.error).toBe(''); expect(state.profiles[0].revision).toBe(2);
   } finally { await act(async () => root.unmount()); }
+  changed();
+  expect(list).toHaveBeenCalledTimes(3);
   expect(vi.getTimerCount()).toBe(0);
 });

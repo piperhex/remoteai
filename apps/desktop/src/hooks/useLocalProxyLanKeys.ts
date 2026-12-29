@@ -4,7 +4,6 @@ import { copyLocalProxyLanApiKey, deleteLocalProxyLanApiKey, loadLocalProxyLanAp
 import type { Translate, TranslationKey } from "../i18n";
 import type { LocalProxyLanApiKey, LocalProxyLanApiKeyInput } from "../types";
 
-const USAGE_REFRESH_INTERVAL_MS = 2_000;
 const USAGE_EVENT_REFRESH_DELAY_MS = 100;
 
 interface LocalProxyLanKeysOptions {
@@ -19,7 +18,8 @@ export function useLocalProxyLanKeys({ open, notify, t }: LocalProxyLanKeysOptio
   const [saving, setSaving] = useState(false);
   const mounted = useRef(true);
   const active = useRef(open);
-  const polling = useRef(false);
+  const reading = useRef(false);
+  const dirty = useRef(false);
   const pending = useRef(false);
   const revision = useRef(0);
 
@@ -29,8 +29,10 @@ export function useLocalProxyLanKeys({ open, notify, t }: LocalProxyLanKeysOptio
   }, []);
 
   const refresh = useCallback(async () => {
-    if (polling.current || pending.current || !active.current) return;
-    polling.current = true;
+    if (!active.current) return;
+    if (reading.current || pending.current) { dirty.current = true; return; }
+    reading.current = true;
+    dirty.current = false;
     const currentRevision = revision.current;
     try {
       const result = await loadLocalProxyLanApiKeys();
@@ -41,7 +43,8 @@ export function useLocalProxyLanKeys({ open, notify, t }: LocalProxyLanKeysOptio
     } catch {
       if (mounted.current && active.current && currentRevision === revision.current) setFailed(true);
     } finally {
-      polling.current = false;
+      reading.current = false;
+      if (dirty.current && mounted.current && active.current) void refresh();
     }
   }, []);
 
@@ -49,7 +52,6 @@ export function useLocalProxyLanKeys({ open, notify, t }: LocalProxyLanKeysOptio
     active.current = open;
     if (!open) return;
     void refresh();
-    const timer = window.setInterval(() => void refresh(), USAGE_REFRESH_INTERVAL_MS);
     let eventTimer: number | undefined;
     const unsubscribe = subscribeToLocalProxyLanKeyChanges(() => {
       if (eventTimer !== undefined) return;
@@ -61,7 +63,6 @@ export function useLocalProxyLanKeys({ open, notify, t }: LocalProxyLanKeysOptio
     return () => {
       active.current = false;
       revision.current += 1;
-      window.clearInterval(timer);
       window.clearTimeout(eventTimer);
       unsubscribe();
     };
@@ -85,6 +86,7 @@ export function useLocalProxyLanKeys({ open, notify, t }: LocalProxyLanKeysOptio
       return false;
     } finally {
       pending.current = false;
+      if (dirty.current && mounted.current && active.current) void refresh();
       if (mounted.current) setSaving(false);
     }
   };

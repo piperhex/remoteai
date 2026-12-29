@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { createRequire } from 'node:module';
 import type { Request, Thread } from '../../../shared/conversation/types';
@@ -13,6 +14,7 @@ const thread: Thread = { id: 'prediction-thread', name: '预测测试', cwd: '',
 async function mockBackend(page: Page, wait?: Promise<void>) {
   const calls: Request[] = [];
   await page.route('https://fonts.googleapis.com/**', route => route.abort());
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args = {} } = route.request().postDataJSON();
     let result: unknown = {};
@@ -22,7 +24,6 @@ async function mockBackend(page: Page, wait?: Promise<void>) {
     if (command === 'codex_gui_queue_save') result = args.snapshot;
     if (command === 'codex_gui_model_settings') result = { threadId: args.threadId ?? null,
       selection: { model: 'gpt-test', effort: 'high' }, revision: 0 };
-    if (command === 'codex_gui_events') result = { cursor: { streamId: 'test', sequence: 1 }, reset: false, events: [] };
     if (command === 'codex_gui_git') result = { cwd: '', branch: null, branches: [], changedFiles: 0, isWorktree: false };
     if (command === 'codex_gui_usage_summary') result = { totalTokens: 0, estimatedCostUsd: 0,
       primaryRemainingPercent: null, primaryRemainingAggregated: false, providerEstimatedCost: null };

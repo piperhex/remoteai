@@ -1,15 +1,13 @@
 import type { LocalProxyLanApiKey, LocalProxyLanApiKeyInput } from "../types";
-import { listen } from "@tauri-apps/api/event";
+import { subscribeHostedInvalidation } from "../../../../shared/conversation/backendEvents";
 import { copyText } from "../../../../shared/clipboard";
-import { hasLocalBackend, isDesktopApp, isHostedWebApp, invoke } from "./backend";
+import { hasLocalBackend, isHostedWebApp, invoke } from "./backend";
 import { previewCopyLocalProxyLanApiKey, previewDeleteLocalProxyLanApiKey,
   previewLocalProxyLanApiKeys, previewSaveLocalProxyLanApiKey } from "./localProxyLanKeysPreview";
 
 export function subscribeToLocalProxyLanKeyChanges(onChange: () => void): () => void {
-  if (!isDesktopApp) return () => undefined;
-  // Polling remains available if native events cannot be registered.
-  const subscription = listen("local-proxy-lan-keys-updated", onChange).catch(() => () => undefined);
-  return () => { void subscription.then((unlisten) => unlisten()); };
+  if (!hasLocalBackend) return () => undefined;
+  return subscribeHostedInvalidation("local-proxy-lan-keys-updated", onChange);
 }
 
 export async function loadLocalProxyLanApiKeys(): Promise<LocalProxyLanApiKey[]> {

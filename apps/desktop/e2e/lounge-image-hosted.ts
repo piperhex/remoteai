@@ -1,14 +1,16 @@
 import { expect, type Page } from '@playwright/test';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import type { AttachmentBroker, BrokerRoute } from './lounge-attachments-support';
 
 interface Channel {
+  token: string;
   events: { sequence: number; payload: object; channel: string }[];
   send: BrokerRoute['send'];
   write?: (text: string) => void;
   close?: () => void;
 }
 
-/** Emulate only the host HTTP endpoint. The remote page uses HostedChannel and HostedLoungeSocket. */
+/** Use the regular hosted channel for HTTP operations and WebSocket delivery. */
 export async function hostedImageViewer(page: Page, broker: AttachmentBroker, dark: boolean) {
   if (dark) await page.setViewportSize({ width: 960, height: 720 });
   await page.addInitScript(() => localStorage.setItem('codex-switch:language', 'zh'));
@@ -23,6 +25,8 @@ export async function hostedImageViewer(page: Page, broker: AttachmentBroker, da
   let key = '';
   const receipts: { id: string; type: string }[] = [];
   const channels = new Map<string, Channel>();
+  const socket = hostedEventsFixture({ streams: channels });
+  await socket.route(page);
   let chat: Channel;
   const frame = (value: object) => chat.send(JSON.stringify(value));
   const bob = { id: 'bob', account: 'bob@example.test' };
@@ -45,8 +49,11 @@ export async function hostedImageViewer(page: Page, broker: AttachmentBroker, da
   function open(endpoint: string) {
     const id = crypto.randomUUID();
     const events: Channel['events'] = [];
-    const emit = (payload: object) => events.push({ channel: 'lounge', sequence: events.length + 1, payload });
-    const channel: Channel = { events, send: raw => {
+    const emit = (payload: object) => {
+      events.push({ channel: 'lounge', sequence: events.length + 1, payload });
+      socket.flush();
+    };
+    const channel: Channel = { token: 'fixture', events, send: raw => {
       const data = Buffer.from(raw).toString('base64');
       emit(Buffer.isBuffer(raw) ? { type: 'binary', data }
         : { type: 'chunk', data, offset: 0, total: Buffer.byteLength(raw) });
@@ -62,12 +69,7 @@ export async function hostedImageViewer(page: Page, broker: AttachmentBroker, da
     const request = route.request().postDataJSON();
     let result: unknown = null;
     if (request.action === 'open') result = open(request.args.endpoint);
-    if (request.action === 'pollMany') {
-      await new Promise(resolve => setTimeout(resolve, 20));
-      result = request.streams.map(({ id, cursor }: { id: string; cursor: number }) => ({
-        id, poll: { events: channels.get(id)!.events.slice(cursor), closed: false },
-      }));
-    }
+    expect(['open', 'invoke', 'close']).toContain(request.action);
     if (request.action === 'invoke') {
       expect(request.command).toBe('hosted_lounge_send');
       expect(request.args.offset).toBe(0);

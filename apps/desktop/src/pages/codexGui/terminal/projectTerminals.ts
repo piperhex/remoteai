@@ -4,11 +4,14 @@ import type { GuiCloudIdentity } from '../../../../../../shared/conversation/rem
 import { invoke, isHostedWebApp } from '../../../../../../shared/platform/localBackend';
 import { localTerminalFiles } from './pathFiles';
 import { sshApi } from './sshApi';
+import { watchLocalGuiTool } from '../../../api/guiToolUpdates';
 
 /** Local and hosted AgentHub views attach to the same PC-owned sessions as remote clients. */
 export function projectTerminals(identity: GuiCloudIdentity | null) {
   const client = createGuiToolsClient(<T>(request: object) =>
-    invoke<T>('agent_hub_terminal', { identity, request })).terminal;
+    invoke<T>('agent_hub_terminal', { identity, request }), undefined, undefined, undefined,
+    (input, receive, unavailable, disconnected) =>
+      watchLocalGuiTool(Object.assign(input, { identity }), receive, unavailable, disconnected)).terminal;
   const api = remoteTerminalApi(client);
   return { client, api: { ...api, files: localTerminalFiles, resolveLink: undefined,
     ssh: { ...client.ssh, profiles: sshApi.profiles, previewMode: sshApi.previewMode,

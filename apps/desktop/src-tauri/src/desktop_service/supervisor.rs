@@ -245,7 +245,43 @@ async fn handle(call: Call, config: &configuration::Configuration) -> Result<Val
     if call.command == "service_native_path" {
         return super::connectivity::call(call.args).await;
     }
+    if matches!(
+        call.command.as_str(),
+        "remote_desktop_permissions" | "remote_desktop_system_permissions"
+    ) {
+        // Only the service's Node process uses this pipe. Unlike the startup credentials,
+        // permission changes take effect while the supervisor is running.
+        return tokio::task::spawn_blocking(move || {
+            permission_snapshot(&call.command, &call.args, || {
+                Ok(configuration::read()?.permissions)
+            })
+        })
+        .await
+        .map_err(|_| ServiceError::Unavailable)?;
+    }
     desktop_call(call).await
+}
+
+fn permission_snapshot(
+    command: &str,
+    args: &Value,
+    current: impl FnOnce() -> Result<crate::remote_desktop::permissions::Permissions>,
+) -> Result<Value> {
+    if !args.as_object().is_some_and(|fields| fields.is_empty()) {
+        return Err(ServiceError::Denied);
+    }
+    match command {
+        "remote_desktop_permissions" => {
+            let policy = current()?;
+            Ok(json!({"enabled": policy.enabled, "control": policy.control}))
+        }
+        // The Windows desktop uses the same read-only system grants check.
+        "remote_desktop_system_permissions" => {
+            serde_json::to_value(crate::computer_use::permissions::status())
+                .map_err(|_| ServiceError::Unavailable)
+        }
+        _ => Err(ServiceError::Denied),
+    }
 }
 
 pub(super) async fn reset_worker() {
@@ -340,4 +376,45 @@ fn signature(config: &configuration::Configuration, args: &Value) -> Result<Valu
     Ok(
         json!({"key":hex(key.verifying_key().as_bytes()),"signature":hex(&key.sign(context.as_bytes()).to_bytes())}),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn service_permission_reads_follow_the_current_policy_without_allowing_writes() {
+        let policy = "remote_desktop_permissions";
+        let grants = "remote_desktop_system_permissions";
+        for (enabled, control) in [(true, false), (false, false), (true, true)] {
+            let read = || {
+                Ok(crate::remote_desktop::permissions::Permissions {
+                    enabled,
+                    control,
+                    ..Default::default()
+                })
+            };
+            assert_eq!(
+                permission_snapshot(policy, &json!({}), read).unwrap(),
+                json!({"enabled":enabled, "control":control})
+            );
+        }
+        assert!(permission_snapshot(policy, &json!({}), || Err(ServiceError::Storage)).is_err());
+        assert_eq!(
+            permission_snapshot(grants, &json!({}), || unreachable!()).unwrap(),
+            Value::Null
+        );
+        for command in [policy, grants] {
+            for args in [
+                json!({"settings":{}}),
+                json!({"request":"accessibility"}),
+                json!(null),
+            ] {
+                assert!(matches!(
+                    permission_snapshot(command, &args, || unreachable!()),
+                    Err(ServiceError::Denied)
+                ));
+            }
+        }
+    }
 }

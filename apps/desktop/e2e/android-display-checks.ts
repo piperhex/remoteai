@@ -392,7 +392,7 @@ async function checkInterruptedInfo(page: Page, bridge: Bridge, shot: Shot) {
   await expect(dialog).not.toContainText('虚拟屏幕');
   await shot('interrupted-info');
   bridge.reportInterruption();
-  // Polling should update the open dialog in place, without starting a new Android display.
+  // A host state update should refresh the open dialog without starting a new Android display.
   await expect(dialog).toContainText('虚拟屏幕 ' + (await bridge.state()).sessions[1].displayId, { timeout: 12_000 });
   await expect(dialog).not.toContainText('画面连接已断开');
   await frame(page);

@@ -1014,16 +1014,19 @@ async function performProviderBalanceQuery(id: string): Promise<ProviderBalance>
   return invoke<ProviderBalance>("query_provider_balance", { id });
 }
 
+export function publishProviderBalance(id: string, balance: ProviderBalance) {
+  window.dispatchEvent(new CustomEvent<ProviderBalanceEventDetail>(PROVIDER_BALANCE_EVENT, {
+    detail: { id, balance },
+  }));
+}
+
 export function queryProviderBalance(id: string): Promise<ProviderBalance> {
   const pending = providerBalanceRequests.get(id);
   if (pending) return pending;
 
   const request = performProviderBalanceQuery(id)
     .then((balance) => {
-      window.dispatchEvent(new CustomEvent<ProviderBalanceEventDetail>(
-        PROVIDER_BALANCE_EVENT,
-        { detail: { id, balance } },
-      ));
+      publishProviderBalance(id, balance);
       return balance;
     })
     .finally(() => providerBalanceRequests.delete(id));
@@ -2810,7 +2813,7 @@ export async function fetchCloudCurrencyRates(): Promise<CloudCurrencyRates> {
   return includeBaseCurrency(await response.json() as CloudCurrencyRates);
 }
 
-function includeBaseCurrency(rates: CloudCurrencyRates): CloudCurrencyRates {
+export function includeBaseCurrency(rates: CloudCurrencyRates): CloudCurrencyRates {
   const result = {
     ...rates,
     currencies: [

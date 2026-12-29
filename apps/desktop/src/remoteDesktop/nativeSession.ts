@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core';
+import type { WatchGuiTool } from '../../../../shared/remote-chat/toolUpdates';
 import type { IceServer } from '../../../../shared/remote-chat/protocol';
 import type {
   DesktopDisplays, DesktopInputFocus, DesktopResolution, DesktopSettings, DesktopSignal, DesktopSignalReply, DesktopStats,
@@ -10,9 +11,8 @@ import { desktopProfile } from '../../../../shared/remote-desktop/profiles';
 import { reportVideoSender } from '../../../../shared/remote-desktop/videoDiagnostics';
 import type { DesktopSecurity, DesktopSecurityChange } from '../../../../shared/remote-desktop/security';
 
-const STATUS_INTERVAL = 2000;
-const PRIVACY_POLL_INTERVAL = 250;
 const PRIVACY_TIMEOUT = 50_000;
+type Status = Partial<DesktopStats> & { closed: boolean; ice?: DiagnosticFields };
 interface PrivacyProgress { ticket: string; pending: boolean; snapshot?: DesktopDisplays }
 
 function profile(settings: DesktopSettings, displays: DesktopDisplays) {
@@ -28,13 +28,15 @@ export class NativeDesktopSession {
   private stopped = false;
   private closing?: Promise<void>;
   private displays: DesktopDisplays = {};
-  private timer?: ReturnType<typeof setTimeout>;
+  private stopStatus?: () => void;
+  private cancelChange?: () => void;
   private lastDiagnostic = '';
   private lastVideoSample?: number;
   private nativeOnly = false;
   private changingPrivacy = false;
   get allowsCaptureFallback() { return !this.nativeOnly; }
-  constructor(private settings: DesktopCaptureSettings, private readonly iceServers: IceServer[], private expiresAt?: number,
+  constructor(private readonly watch: WatchGuiTool, private settings: DesktopCaptureSettings,
+    private readonly iceServers: IceServer[], private expiresAt?: number,
     private readonly diagnostic?: ConnectionDiagnostic) {}
 
   async open() {
@@ -61,7 +63,7 @@ export class NativeDesktopSession {
       if (this.stopped) throw new Error('桌面连接已结束。');
       this.diagnostic?.('desktop-stage', { stage: 'ready', durationMs: performance.now() - started,
         ...this.captureDiagnostic() });
-      this.schedule();
+      this.observeStatus();
       return { ...offer, ...this.displays, iceServers: this.iceServers };
     } catch (error) {
       const fields = { durationMs: performance.now() - started, ...this.captureDiagnostic() };
@@ -120,17 +122,12 @@ export class NativeDesktopSession {
     const failure = change.resolution ? '分辨率未能切换，请选择其他分辨率后重试。'
       : 'client.remoteDesktop.privacyFailed';
     this.changingPrivacy = true;
+    this.stopStatus?.();
     let accepted = false;
     try {
       let progress = await invoke<PrivacyProgress>('remote_desktop_privacy', { id: this.id, ...change });
       accepted = true;
-      const until = Date.now() + PRIVACY_TIMEOUT;
-      while (progress.pending) {
-        if (this.stopped || Date.now() >= until) throw new Error(failure);
-        await new Promise(resolve => setTimeout(resolve, PRIVACY_POLL_INTERVAL));
-        if (this.stopped) throw new Error('桌面连接已结束。');
-        progress = await invoke<PrivacyProgress>('remote_desktop_privacy', { id: this.id, ticket: progress.ticket });
-      }
+      if (progress.pending) progress = await this.waitForChange(progress.ticket, failure);
       if (this.stopped) throw new Error('桌面连接已结束。');
       const snapshot = progress.snapshot;
       if (!snapshot || (change.enabled !== undefined && snapshot.privacyScreen !== change.enabled)) {
@@ -150,48 +147,72 @@ export class NativeDesktopSession {
         throw new Error(failure);
       }
       throw typeof error === 'string' ? new Error(error) : error;
-    } finally { this.changingPrivacy = false; }
+    } finally { this.changingPrivacy = false; this.observeStatus(); }
   }
+  private waitForChange(ticket: string, failure: string): Promise<PrivacyProgress> {
+    if (this.stopped || !this.id) return Promise.reject(new Error(failure));
+    return new Promise((resolve, reject) => {
+      let completed = false;
+      let stop: (() => void) | undefined;
+      const finish = (progress?: PrivacyProgress) => {
+        if (completed) return;
+        completed = true;
+        clearTimeout(deadline);
+        this.cancelChange = undefined;
+        stop?.();
+        if (progress) resolve(progress);
+        else reject(new Error(failure));
+      };
+      const cancelled = () => finish();
+      const deadline = setTimeout(cancelled, PRIVACY_TIMEOUT);
+      this.cancelChange = cancelled;
+      stop = this.watch<PrivacyProgress>({ operation: 'remoteDesktopPrivacy', id: this.id, ticket }, progress => {
+        if (progress?.ticket === ticket && !progress.pending) finish(progress);
+      }, cancelled);
+      if (completed) stop();
+    });
+  }
+
   async renew(expiresAt: number) {
+    if (this.expiresAt === expiresAt) return;
     this.expiresAt = expiresAt;
-    if (this.id && !this.stopped) await invoke('remote_desktop_renew', { id: this.id, expiresAt });
+    if (!this.id || this.stopped) return;
+    this.stopStatus?.();
+    await invoke('remote_desktop_renew', { id: this.id, expiresAt });
+    if (!this.changingPrivacy) this.observeStatus();
   }
 
-  private schedule() {
-    this.timer = setTimeout(() => { void this.refresh(); }, STATUS_INTERVAL);
-  }
-
-  private async refresh() {
-    if (this.stopped) return;
-    // The native transaction retains the lease and heartbeat. Avoid queuing status RPCs
-    // behind a first-time driver installation in the service worker.
-    if (this.changingPrivacy) { this.schedule(); return; }
-    let stage: DiagnosticFields['stage'] = 'lease-renew';
-    try {
-      if (this.expiresAt !== undefined) await this.renew(this.expiresAt);
-      stage = 'status';
-      const status = await invoke<Partial<DesktopStats> & { closed: boolean; ice?: DiagnosticFields }>(
-        'remote_desktop_stream_status', { id: this.id });
-      if (this.stopped) return;
-      const key = JSON.stringify(status.ice);
-      if (status.ice && key !== this.lastDiagnostic) {
-        this.lastDiagnostic = key;
-        this.diagnostic?.('ice-summary', { ...status.ice, transport: 'rtc' });
-      }
-      if (status.closed) this.close();
-      else if (this.diagnostic) {
-        this.lastVideoSample = reportVideoSender(this.diagnostic, status, this.lastVideoSample, this.displays);
-      }
-    } catch (error) {
-      if (this.stopped) return;
-      this.diagnostic?.('desktop-failed', { ...desktopFailure(error), stage }); this.close();
-    }
-    if (!this.stopped) this.schedule();
+  private observeStatus() {
+    if (this.stopped || !this.id || this.changingPrivacy) return;
+    this.stopStatus?.();
+    let active = true;
+    const stop = this.watch<Status>({ operation: 'remoteDesktopStatus', id: this.id, expiresAt: this.expiresAt },
+      status => {
+        if (!active || this.stopped || this.changingPrivacy) return;
+        const key = JSON.stringify(status.ice);
+        if (status.ice && key !== this.lastDiagnostic) {
+          this.lastDiagnostic = key;
+          this.diagnostic?.('ice-summary', { ...status.ice, transport: 'rtc' });
+        }
+        if (status.closed) void this.close();
+        else if (this.diagnostic) {
+          this.lastVideoSample = reportVideoSender(this.diagnostic, status, this.lastVideoSample, this.displays);
+        }
+      }, () => {
+        if (!active || this.stopped || this.changingPrivacy) return;
+        this.diagnostic?.('desktop-failed', { ...desktopFailure(''), stage: 'status' });
+        void this.close();
+      });
+    this.stopStatus = () => { active = false; stop(); this.stopStatus = undefined; };
+    if (this.stopped) this.stopStatus();
   }
 
   get closed() { return this.stopped; }
   close() {
-    this.stopped = true; clearTimeout(this.timer); return this.closeNative();
+    this.stopped = true;
+    this.stopStatus?.();
+    this.cancelChange?.();
+    return this.closeNative();
   }
   private async closeNative() {
     const id = this.id;

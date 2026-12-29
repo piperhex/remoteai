@@ -54,6 +54,17 @@ pub(super) fn write_bytes(
     bytes: &[u8],
     options: WriteOptions<'_>,
 ) -> super::model::Result<Receipt> {
+    let receipt = store_bytes(app, id, bytes, options)?;
+    super::push::changed(app);
+    Ok(receipt)
+}
+
+fn store_bytes(
+    app: &tauri::AppHandle,
+    id: &str,
+    bytes: &[u8],
+    options: WriteOptions<'_>,
+) -> super::model::Result<Receipt> {
     if bytes.is_empty() || bytes.len() > MAX_WRITE_BYTES {
         return Err(DownloadError::Invalid);
     }

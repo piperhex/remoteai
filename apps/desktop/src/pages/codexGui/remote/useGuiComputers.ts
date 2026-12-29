@@ -2,13 +2,13 @@ import { uiText } from "../../../../../../shared/localization/uiText";
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { invoke } from '../../../api/backend';
 import { hasLocalBackend } from '../../../../../../shared/platform/localBackend';
+import { subscribeClientUpdate } from '../../../../../../shared/realtime/topicStore';
 import { chatPhones, currentPhone } from '../../../../../../shared/remote-chat/devices';
 import { projectDeviceId } from '../../../../../../shared/remote-chat/projectComputer';
 import { availableAgent, resolveAgentChoice } from '../../../../../../shared/conversation/guiAgentSelection';
 import type { GuiCloudIdentity, GuiComputer, GuiComputerNavigation, GuiDeviceDirectory }
   from '../../../../../../shared/conversation/remote/types';
 
-const DEVICE_REFRESH_MS = 15_000;
 const scopeOf = (identity: GuiCloudIdentity | null) => identity ? `${identity.baseUrl}\n${identity.userId}` : '';
 
 interface ComputerDirectory extends GuiComputerNavigation {
@@ -46,27 +46,42 @@ export function useGuiComputers(options: {
     if (!hasLocalBackend || !options.active) return;
     let cancelled = false;
     let pending = false;
+    let version = 0;
+    const apply = (result: GuiDeviceDirectory) => {
+      // A re-registered local endpoint must never be treated as a remote computer.
+      setSelected(value => value?.localId && value.localId !== result.currentDeviceId ? null : value);
+      setDirectory(result); setError(''); setLoading(false);
+    };
     const read = async () => {
       if (pending || cancelled) return;
+      const started = version;
       pending = true; setLoading(true);
       try {
         const result = await invoke<GuiDeviceDirectory>('codex_gui_devices');
-        if (cancelled) return;
+        if (cancelled || started !== version) return;
         if (scopeOf(result.identity) !== scope) {
           setDirectory(null); setSelected(null);
           setError(uiText("client.workspaceActions.signInAgainToViewOtherComputers"));
           return;
         }
-        // A re-registered local endpoint must never be treated as a remote computer.
-        setSelected(value => value?.localId && value.localId !== result.currentDeviceId ? null : value);
-        setDirectory(result); setError('');
-      } catch { if (!cancelled) setError(uiText("client.workspaceActions.couldNotLoadTheComputerListPleaseTryAgain")); }
+        apply(result);
+      } catch {
+        if (!cancelled && started === version) {
+          setError(uiText("client.workspaceActions.couldNotLoadTheComputerListPleaseTryAgain"));
+        }
+      }
       finally { pending = false; if (!cancelled) setLoading(false); }
     };
     refresh.current = () => { void read(); };
-    void read();
-    const timer = scope ? setInterval(() => { void read(); }, DEVICE_REFRESH_MS) : undefined;
-    return () => { cancelled = true; clearInterval(timer); refresh.current = () => {}; };
+    const stop = subscribeClientUpdate('devices', data => {
+      const result = data as GuiDeviceDirectory;
+      if (!scope || !Array.isArray(result?.devices) || scopeOf(result.identity) !== scope) return;
+      version++;
+      apply(result);
+    });
+    const unavailable = subscribeClientUpdate('unavailable', () => { if (scope && !version) void read(); });
+    if (!scope) void read();
+    return () => { cancelled = true; stop(); unavailable(); refresh.current = () => {}; };
   }, [scope, options.active]);
 
   const phones = useMemo(() => scope && directory && scopeOf(directory.identity) === scope

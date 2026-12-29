@@ -15,12 +15,17 @@ export function useProviderData(notify: (message: string) => void) {
   const notifyRef = useRef(notify);
   notifyRef.current = notify;
   const [snapshot, setSnapshot] = useState<ProviderDataSnapshot | null>(null);
+  const incoming = useRef<AggregateApi[]>();
   const [loading, setLoading] = useState(true);
   const [controller] = useState(() => new ProviderDataController({
     loadProviders,
-    loadAggregateApis,
+    loadAggregateApis: async () => {
+      incoming.current = undefined;
+      const response = await loadAggregateApis();
+      return incoming.current ?? response;
+    },
     loadLocalProxyStatus,
-    onSnapshot: setSnapshot,
+    onSnapshot: value => setSnapshot(incoming.current ? { ...value, aggregateApis: incoming.current } : value),
     onLocalProxyStatus: (localProxy) => setSnapshot((current) => ({
       providers: current?.providers ?? [],
       aggregateApis: current?.aggregateApis ?? [],
@@ -47,5 +52,10 @@ export function useProviderData(notify: (message: string) => void) {
     loading,
     load: controller.refresh,
     setLocalProxy: controller.acceptLocalProxyStatus,
+    refreshAggregateApis: async (next?: AggregateApi[]) => {
+      if (!next) return controller.refresh();
+      incoming.current = next;
+      setSnapshot(current => current && { ...current, aggregateApis: next });
+    },
   };
 }

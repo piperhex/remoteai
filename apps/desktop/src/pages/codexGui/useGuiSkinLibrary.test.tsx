@@ -7,6 +7,12 @@ import type { DreamSkinCommunityTheme, DreamSkinMarketTheme, DreamSkinStatus } f
 import { useGuiSkin } from "./guiSkin";
 import { useGuiSkinLibrary } from "./useGuiSkinLibrary";
 
+import { updates } from "../../remoteChat/toolFeed.fixture";
+
+vi.mock("../../api/guiToolUpdates", async () => ({
+  watchLocalGuiTool: (await import("../../remoteChat/toolFeed.fixture")).initialAndUpdates,
+}));
+
 vi.mock("../../api/backend", () => ({
   loadDreamSkinStatus: vi.fn(), loadDreamSkinThemePreview: vi.fn(), loadDreamSkinResourcesStatus: vi.fn(),
   installDreamSkinMarketTheme: vi.fn(), installDreamSkinCommunityTheme: vi.fn(), retryDreamSkinResources: vi.fn(),
@@ -94,16 +100,17 @@ it("allows only one selection at a time and discards a selection after the dialo
   expect(localStorage.getItem("codex-switch:gui-skin")).toBeNull();
 });
 
-it("polls resource downloads without overlap and stops once ready", async () => {
+it("keeps pushed resource progress ahead of a late initial read without polling", async () => {
   vi.useFakeTimers();
   let finish!: (value: Awaited<ReturnType<typeof backend.loadDreamSkinResourcesStatus>>) => void;
   vi.mocked(backend.loadDreamSkinResourcesStatus).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
   await act(async () => root.render(<Fixture />));
   await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
   expect(backend.loadDreamSkinResourcesStatus).toHaveBeenCalledTimes(1);
+  await act(async () => updates.push("dreamSkinResources", { phase: "ready", installed: true, downloadedBytes: 30 }));
   await act(async () => finish({ phase: "downloading", installed: false, downloadedBytes: 10 }));
   await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
   expect(library.resources?.phase).toBe("ready");
   await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-  expect(backend.loadDreamSkinResourcesStatus).toHaveBeenCalledTimes(2);
+  expect(backend.loadDreamSkinResourcesStatus).toHaveBeenCalledOnce();
 });

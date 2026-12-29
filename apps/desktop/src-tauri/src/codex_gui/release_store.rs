@@ -118,7 +118,7 @@ pub(super) fn pending(root: &Path) -> Result<Option<ReleaseInfo>> {
     Ok(Some(candidate))
 }
 
-fn newer(candidate: &str, current: &str) -> bool {
+pub(super) fn newer(candidate: &str, current: &str) -> bool {
     match (
         semver::Version::parse(candidate),
         semver::Version::parse(current),

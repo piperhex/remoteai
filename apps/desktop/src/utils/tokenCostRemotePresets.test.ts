@@ -81,7 +81,7 @@ describe("downloaded model pricing", () => {
 
   it("fetches once per launch and retains cached data when offline", async () => {
     const invoke = vi.fn().mockRejectedValue(new Error("offline"));
-    vi.doMock("@tauri-apps/api/core", () => ({ invoke }));
+    vi.doMock("../../../../shared/platform/localBackend", () => ({ invoke }));
     const presets = await import("./tokenCostPresets");
     presets.applyTokenCostPresets(bundled);
     const { refreshTokenCostPresetsOnce } = await import("./tokenCostPresetStartup");
@@ -89,6 +89,6 @@ describe("downloaded model pricing", () => {
     await refreshTokenCostPresetsOnce();
     expect(invoke).toHaveBeenCalledTimes(1);
     expect(presets.findTokenCostPreset("gpt-6-luna")?.input).toBe(0.1);
-    vi.doUnmock("@tauri-apps/api/core");
+    vi.doUnmock("../../../../shared/platform/localBackend");
   });
 });

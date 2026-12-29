@@ -33,7 +33,7 @@ The desktop React frontend receives redacted models such as `AccountSummary`, `P
 - `apps/desktop/src/hooks/useAccountManager.ts` orchestrates loading, login, compatible JSON and `.cs` import/export, switching, deletion, and usage refreshes.
 - `apps/desktop/src/hooks/useProviderManager.ts` owns Provider profiles, model selection, local-proxy state, and quota-failover settings.
 - `apps/desktop/src/hooks/useCloudAuth.ts` owns optional backend configuration, login, logout, and synchronization.
-- `apps/desktop/src/hooks/useResetCredits.ts` owns reset-credit counts and consumption. `useAutoRefresh.ts` owns both refresh timers.
+- `apps/desktop/src/hooks/useResetCredits.ts` owns reset-credit counts and consumption. `useAutoRefresh.ts` stores the two usage refresh preferences. `useUsageSubscription` sends the selected accounts, Providers and requested intervals to the host.
 - `useFloatingBubble.ts`, `useThemeColor.ts`, `usePrivacyMode.ts`, `useBubbleResetDisplay.ts`, and `useLanguage.ts` manage UI and window preferences.
 - `apps/desktop/src/pages/` composes page layouts and does not call Tauri directly.
 - `apps/desktop/src/components/` contains presentation and local interactions. `FloatingUsageBubble.tsx` and `TokenUsageWindow.tsx` render standalone Tauri windows.
@@ -118,7 +118,7 @@ The desktop React frontend receives redacted models such as `AccountSummary`, `P
 ### Settings, Tray, and Auxiliary Windows
 
 1. App settings such as the floating bubble, theme, privacy mode, reset-time display, bubble position, and cloud profile are stored in `settings.json`.
-2. Language and the two auto-refresh timers are UI-only WebView preferences. Cross-window events keep language, theme, and bubble display synchronized.
+2. The WebView stores language and separate usage refresh settings for all accounts and the current selection. These settings control host collection through [subscriptions](client-updates.md). Cross-window events keep language, theme, and bubble display synchronized.
 3. The tray and floating-bubble context menus are rebuilt after account, usage, or Provider changes.
 4. Auxiliary Tauri windows use dedicated labels (`usage-bubble`, `token-usage`, and `login`) and must be listed in the default capability file.
 
@@ -128,7 +128,7 @@ The desktop React frontend receives redacted models such as `AccountSummary`, `P
 2. Missing input or service-mode metadata stays in an unknown category. `priority`/`fast` identify fast mode and `default`/`standard` identify standard mode. Billing multipliers do not change these token totals.
 3. Successful official-account quota refreshes append remaining primary/secondary percentages and reset times to `account-quota-history.sqlite3`. The chart starts accumulating history after this feature is installed; it cannot reconstruct earlier quota levels. Failed refreshes never create observations.
 4. Quota queries return the latest observation before the selected range as a baseline. Hourly, six-hour, and daily decreases are assigned to observation times. Resets, increases, missing values, and observation gaps longer than the selected interval are not inferred as usage. The remaining-quota view breaks the curve at those boundaries.
-5. Both analytics commands perform their complete filesystem/database work on blocking workers. Dashboard polling is single-flight, and range changes queue the latest selection while discarding obsolete results.
+5. Both analytics commands perform their complete filesystem/database work on blocking workers. The active dashboard reads on entry, range changes and `token-usage-updated` or `accounts-changed` notifications. It runs one read at a time, queues the latest selection and discards obsolete results.
 
 ### Restart ChatGPT
 
@@ -138,7 +138,7 @@ The desktop React frontend receives redacted models such as `AccountSummary`, `P
 4. Renderer recovery requires a continuous 30-second CDP outage, an active skin or running proxy, and a confirmed running desktop installation matching the executable saved in that session. A replacement installed by an updater never becomes eligible through the old session, even after the grace period. Each explicit managed launch permits at most one automatic recovery, persisted before any process is stopped. Reconnecting or restarting Remote AI does not reset that allowance. The monitor skips busy operations and rechecks the launch identity, current CDP availability, feature state, and installation before recovery. See [Windows update compatibility](chatgpt-update-compatibility.md) for the investigation and diagnostic steps.
 5. An interrupted or failed renderer launch clears the saved port while retaining the executable. Skin verification errors preserve an already working renderer channel. A startup timeout never triggers a second launch into a different installation. Pausing a skin disables recovery for that skin; a running proxy can still require the channel.
 6. The resource updater removes abandoned theme archives and staging directories before downloading, while holding its single-flight guard. Cleanup accepts only managed UUID names inside the resource cache and preserves unknown entries, the current pack, and trees containing links or Windows reparse points. This cleanup does not touch ChatGPT's own runtime directories.
-7. The Codex connection indicator sits at the start of the account management action row. While visible, it checks the live main renderer on a single-flight timer. Clicking it syncs usage when connected or attempts to reconnect when disconnected. Restarting Codex requires separate confirmation. Status reads and reconnects do not reset the recovery allowance. The desktop app and its authenticated LAN view use the same host operations.
+7. The Codex connection indicator sits at the start of the account management action row. While visible, it subscribes to `codexConnection`. The host checks the live main renderer and sends status changes. If subscriptions are unavailable, the indicator reads the status once. Clicking it syncs usage when connected or attempts to reconnect when disconnected. Restarting Codex requires separate confirmation. Status reads and reconnects do not reset the recovery allowance. The desktop app and its authenticated LAN view use the same host operations.
 
 ## Persisted Data Layout
 

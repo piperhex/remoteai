@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
-import { getActiveSession, setActiveSession } from '../../../web/src/api';
-import { signIn, signOut, store, deviceSocketMessage } from '../../../web/src/store';
+import { fetchDashboardData, getActiveSession, setActiveSession } from '../../../web/src/api';
+import { signIn, signOut, store, deviceSocketMessage, dashboardUnavailable } from '../../../web/src/store';
 import { ADMIN_REQUEST_TIMEOUT_MS } from '../../../../shared/http/requestDeadline';
 import { credentials, deferred, json } from '../../../../shared/http/testing/adminClientContract';
 
@@ -17,12 +17,17 @@ it.each(['timeout', 'offline'])('keeps a successful login when initial dashboard
     if (failure === 'offline') throw new TypeError('offline');
     return new Promise<Response>(() => undefined);
   }));
-  const pending = store.dispatch(signIn({ baseUrl: credentials().baseUrl, email: credentials().email, password: 'fixture' }));
+  const result = await store.dispatch(signIn({
+    baseUrl: credentials().baseUrl, email: credentials().email, password: 'fixture',
+  }));
+  expect(signIn.fulfilled.match(result)).toBe(true);
+  expect(fetch).toHaveBeenCalledOnce();
+  // The subscription may request a single compatibility snapshot after an upgrade failure.
+  const pending = fetchDashboardData().catch((error: Error) => store.dispatch(dashboardUnavailable(error.message)));
   await started.promise;
   expect(store.getState().data.loading).toBe(true);
   if (failure === 'timeout') await vi.advanceTimersByTimeAsync(ADMIN_REQUEST_TIMEOUT_MS);
-  const result = await pending;
-  expect(signIn.rejected.match(result)).toBe(true);
+  expect(dashboardUnavailable.match(await pending)).toBe(true);
   expect(getActiveSession()?.email).toBe(credentials().email);
   expect(store.getState().auth.session?.email).toBe(credentials().email);
   expect(store.getState().auth.submitting).toBe(false);

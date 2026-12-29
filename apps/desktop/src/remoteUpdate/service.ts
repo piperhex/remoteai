@@ -3,6 +3,7 @@ import { isUpdateBusy } from '../../../../shared/desktop-update/protocol';
 
 interface UpdateInfo { latestVersion: string; releaseNotes?: string | null }
 export interface Updater {
+  notify?: (status: DesktopUpdateStatus) => void;
   check: () => Promise<UpdateInfo | null>;
   download: (progress: (value: number | null) => void) => Promise<void>;
   install: (version: string) => Promise<void>;
@@ -22,21 +23,26 @@ export class RemoteUpdateService {
     if (action !== 'install' || !version || version !== this.state.latestVersion) {
       throw new Error('请先检查更新，再确认要安装的版本。');
     }
-    this.state = { ...this.state, phase: 'downloading', progress: null, error: null };
-    // Acknowledge the command immediately; subsequent status requests observe the background work.
+    this.update({ phase: 'downloading', progress: null, error: null });
+    // Acknowledge immediately. The host pushes subsequent progress to interested viewers.
     void this.install(version);
     return this.snapshot();
   }
 
   private snapshot(): DesktopUpdateStatus { return { ...this.state }; }
 
+  private update(patch: Partial<DesktopUpdateStatus>) {
+    this.state = { ...this.state, ...patch };
+    this.updater.notify?.(this.snapshot());
+  }
+
   private async check() {
-    this.state = { ...this.state, phase: 'checking', error: null };
+    this.update({ phase: 'checking', error: null });
     try {
       const update = await this.updater.check();
-      this.state = { ...this.state, latestVersion: update?.latestVersion ?? null,
+      this.update({ latestVersion: update?.latestVersion ?? null,
         notes: update?.releaseNotes?.slice(0, 12_000) ?? null,
-        phase: update ? 'available' : 'idle', progress: null };
+        phase: update ? 'available' : 'idle', progress: null });
     } catch {
       this.fail('检查更新失败，请稍后重试。');
     }
@@ -52,13 +58,16 @@ export class RemoteUpdateService {
         this.fail('可安装的版本已变化，请重新检查更新。');
         return;
       }
-      await this.updater.download((progress) => { this.state = { ...this.state, progress }; });
-      this.state = { ...this.state, phase: 'installing', progress: 100 };
+      await this.updater.download(value => {
+        const progress = value === null ? null : Math.floor(value);
+        if (progress !== this.state.progress) this.update({ progress });
+      });
+      this.update({ phase: 'installing', progress: 100 });
       await this.updater.install(version);
     } catch {
       this.fail('安装更新失败，请稍后重试。');
     }
   }
 
-  private fail(error: string) { this.state = { ...this.state, phase: 'error', error }; }
+  private fail(error: string) { this.update({ phase: 'error', error }); }
 }

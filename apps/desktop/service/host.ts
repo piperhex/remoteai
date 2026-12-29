@@ -51,11 +51,14 @@ async function open(id: string, message: Record<string, unknown>) {
     createPeer: () => ({ offer: async () => {}, accept: async () => {}, close: () => {} }),
     signal: send, mode: mode => { if (mode === 'offline') release(id); }, error: () => release(id),
     message: request => {
-      if (request.kind !== 'request') return;
-      void operations.execute(request, id).then(response => link.send(response)).catch(() => release(id));
+      if (request.kind !== 'request' || sessions.get(id)?.link !== link) return;
+      void operations.execute(request, id).then(response => link.send(response)).catch(() => {
+        if (sessions.get(id)?.link === link) release(id);
+      });
     },
   });
   sessions.set(id, { link, resumeToken: String(message.resumeToken), lease: setTimeout(() => release(id), 60_000) });
+  operations.attach(id, event => link.send({ kind: 'event', event }));
   operations.desktop.diagnose(id, link.reportDiagnostic);
   operations.desktop.nativeMedia(id, viewId => link.openNativeMedia(viewId));
   lease(id, message.expiresAt);

@@ -79,6 +79,27 @@ fn renderer_metrics_read_only_the_requested_thread() {
 }
 
 #[test]
+fn renderer_timing_revision_advances_when_response_finishes_after_accounting() {
+    let id = "renderer-timing-after-accounting";
+    super::super::proxy_sessions()
+        .lock()
+        .unwrap()
+        .insert(id.to_string(), session(1, vec![request(Some(100), None)]));
+    // The first accounting update cannot know the output duration yet.
+    let before = super::super::conversation_timing_revision();
+    let initial = load_session_metrics(id).unwrap();
+    super::super::finish_proxy_session_request(id, 1, 3_000);
+    let after = super::super::conversation_timing_revision();
+    let completed = load_session_metrics(id).unwrap();
+    super::super::proxy_sessions().lock().unwrap().remove(id);
+    assert_eq!(initial.output_request_count, 0);
+    assert_ne!(before, after);
+    assert_eq!(completed.output_request_count, 1);
+    assert_eq!(completed.total_output_tokens, 100);
+    assert_eq!(completed.total_output_time_ms, 2_000);
+}
+
+#[test]
 fn ttft_averages_observed_tokens_including_active_requests_without_using_first_bytes() {
     let historical = request(Some(100), Some(2_000));
     assert_eq!(

@@ -49,8 +49,9 @@ discarding older entries first. Individual previews use the same 50 MiB limit as
 
 ## Account sync and offline editing
 
-Sign in to the same account and service on both devices. The list refreshes when you open it
-and periodically while it is visible. Use the refresh button to check immediately. Workbooks
+Sign in to the same account and service on both devices. The list refreshes on entry and when
+the service announces a workbook change through the [`directories` topic](client-updates.md).
+The notification carries no workbook content. Use the refresh button to check immediately. Workbooks
 saved under that account before the upgrade join the list automatically. Signed-out desktop
 workbooks stay in a separate collection. To move one into your account, export it and import
 the file after signing in.

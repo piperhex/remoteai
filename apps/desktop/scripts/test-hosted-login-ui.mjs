@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 import { chromium } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { hostedEventsFixture } from './hosted-ws-fixture.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const app = path.join(root, 'apps/desktop');
@@ -15,16 +16,22 @@ const lan = Object.values(networkInterfaces()).flat().find(item => item?.family 
 assert.ok(lan, 'A real LAN address is required');
 await mkdir(output, { recursive: true });
 const calls = [], errors = [], external = [];
+const events = hostedEventsFixture({ key: 'fixture-lan-key', onError: error => errors.push(String(error)) });
 const settings = { codexHomes: [{ id: 'default', name: 'Fixture', path: 'C:/fixture', enabled: true }],
   providerGroups: [], accountGroups: [], themeColor: 'blue', nonProxyEnhancementsEnabled: true,
   codexUsageSummaryEnabled: true, autoDisableStatusCodes: [401, 403], networkProxy: { enabled: false } };
-const loginStatus = { loginId: 'fixture', status: 'waiting',
+const loginStatus = { loginId: 'a'.repeat(32), status: 'waiting',
   authorizationUrl: 'https://claude.ai/oauth/authorize?state=fixture' };
 function invoke(command, args) {
+  if (command === 'codex_gui_devices') return { currentDeviceId: 'local', currentDevicePlatform: 'windows', devices: [] };
+  if (command === 'agent_hub_local_agents') return false;
+  if (command === 'get_cloud_client_updates' || command === 'browser_downloads' || command === 'agent_hub_terminal') return [];
+  if (command === 'download_file_action' && args.request?.action === 'list') return [];
+  if (command === 'set_download_watch') return events.watchDownloads(args);
   if (command === 'start_login') return { authUrl: 'https://example.invalid/never-open', port: 0 };
   if (command === 'start_web_session_login') return null;
   if (command === 'open_claude_authorization') return !args.privateMode;
-  if (command === 'claude_account_request') return ['start', 'poll'].includes(args.request?.action) ? loginStatus : [];
+  if (command === 'claude_account_request') return args.request?.action === 'start' ? loginStatus : [];
   if (command === 'get_app_info') return { version: 'fixture', codexHome: 'C:/fixture', accountsDir: 'C:/fixture' };
   if (command === 'get_app_settings') return settings;
   if (command === 'get_cloud_auth_state') return { authenticated: false, baseUrl: '', userEmail: null };
@@ -32,10 +39,13 @@ function invoke(command, args) {
   if (command === 'get_codex_connection_status') return { state: 'disconnected' };
   if (command === 'get_local_proxy_status') return { running: false, port: 18080, accountIds: [], activeAccountIds: [],
     requestCount: 0, sessionCount: 0, routingRules: [], hasLanApiKey: false };
-  if (command === 'codex_gui_events' || command === 'hosted_backend_events') return { cursor: null, events: [] };
+  if (command === 'set_gui_tool_watch') return events.watch(args, input => {
+    if (input.operation === 'codexConnection') return { state: 'disconnected' };
+    if (input.operation === 'claudeLogin' && input.loginId === loginStatus.loginId) return loginStatus;
+  });
   if (command === 'codex_gui_request') return { data: [], nextCursor: null };
   if (command.startsWith('list_') || command.startsWith('browse_') || command.startsWith('fetch_cloud_')
-    || ['codex_gui_connect', 'codex_gui_devices', 'get_codex_thread_tags'].includes(command)) return [];
+    || ['codex_gui_connect', 'get_codex_thread_tags'].includes(command)) return [];
   return {};
 }
 const server = await createServer({ root: app, configFile: path.join(app, 'scripts/vite.config.ts'),
@@ -55,6 +65,7 @@ const server = await createServer({ root: app, configFile: path.join(app, 'scrip
   }],
 });
 await server.listen();
+const stop = events.attach(server.httpServer);
 const origin = `http://${lan}:${server.httpServer.address().port}`;
 let browser, page;
 async function screenshot(name) {
@@ -69,7 +80,7 @@ try {
   browser = await chromium.launch(testBrowserLaunchOptions());
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, locale: 'zh-CN' });
   await context.addInitScript(() => {
-    sessionStorage.setItem('codex-switch:hosted-web-api-key', 'fixture-lan-key');
+    localStorage.setItem('codex-switch:hosted-web-api-key', 'fixture-lan-key');
     localStorage.setItem('codex-switch:language', 'zh');
   });
   await context.route('**/*', route => {
@@ -77,8 +88,8 @@ try {
     if (requestUrl.origin === origin) return route.continue();
     external.push(requestUrl.origin); return route.abort();
   });
-  page = await context.newPage(); page.on('pageerror', error => errors.push(error.message));
-  await page.goto(origin, { waitUntil: 'load' });
+  page = await context.newPage(); page.on('pageerror', error => errors.push(error.stack ?? error.message));
+  await page.goto(origin, { waitUntil: 'domcontentloaded', timeout: 120_000 });
   await page.getByRole('button', { name: '账户管理', exact: true }).click();
   await chooseAccount();
   await page.getByText('登录页面将在运行 Remote AI 的电脑上打开。', { exact: false }).waitFor();
@@ -115,17 +126,24 @@ try {
   await page.evaluate(() => {
     localStorage.setItem('codex-switch:global-font-size', '20'); localStorage.setItem('codex-switch:theme-mode', 'dark');
   });
-  await page.reload({ waitUntil: 'load' });
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 120_000 });
   await page.getByRole('button', { name: '账户管理', exact: true }).click(); await chooseAccount();
   await screenshot('hosted-http-login-narrow-enlarged');
   assert.equal(await page.evaluate(() => isSecureContext), false);
+  assert.ok(events.stats.gui >= 2, 'the reloaded page subscribes again');
+  assert.equal(events.stats.rejected, 0);
+  assert.ok(calls.some(call => call.command === 'set_gui_tool_watch' && call.args.input?.operation === 'claudeLogin'));
+  assert.ok(!calls.some(call => ['codex_gui_events', 'hosted_backend_events'].includes(call.command)
+    || call.command === 'claude_account_request' && call.args.request?.action === 'poll'));
   assert.deepEqual(external, []); assert.deepEqual(errors, []);
   await writeFile(path.join(output, 'evidence.json'), JSON.stringify({ origin,
-    secureContext: false, calls: calls.filter(call => /login|authorization/.test(call.command)), external, errors }, null, 2));
+    secureContext: false, calls: calls.filter(call => /login|authorization/.test(call.command)), external, errors,
+    push: events.stats }, null, 2));
   console.log(JSON.stringify({ origin, screenshots: output, external, errors }));
   await context.close();
 } catch (error) {
   if (page) { await screenshot('failure'); await writeFile(path.join(output, 'failure.txt'),
-    String(error) + '\n' + await page.locator('body').innerText()); }
+    String(error) + '\n' + JSON.stringify({ errors, external, commands: calls.map(call => call.command), push: events.stats })
+      + '\n' + await page.locator('body').innerText()); }
   throw error;
-} finally { await browser?.close(); await server.close(); }
+} finally { await browser?.close(); stop(); await server.close(); }

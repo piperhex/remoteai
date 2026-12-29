@@ -3,7 +3,7 @@ import { transferNativeSync } from './syncTransfer';
 import type { SyncHost, SyncTransfer } from '../../../../shared/conversation/sync/types';
 
 const mocks = vi.hoisted(() => ({ invoke: vi.fn() }));
-vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke }));
+vi.mock('@tauri-apps/api/core', () => ({ invoke: mocks.invoke, Channel: class {} }));
 beforeEach(() => { mocks.invoke.mockReset(); });
 
 function fixture(localSource = false) {
@@ -32,6 +32,9 @@ it.each([false, true])('binds the receiver before sending, validates progress an
   expect(calls.slice(0, 2)).toEqual(localSource
     ? ['nativeStart', 'codex_conversation_sync_native_start'] : ['codex_conversation_sync_native_start', 'nativeStart']);
   expect(options.progress).toHaveBeenCalledWith(1, 1024);
+  expect(calls.filter(action => action === 'codex_conversation_sync_native_watch')).toHaveLength(1);
+  expect(calls).not.toContain('codex_conversation_sync_native_poll');
+  expect(calls.filter(action => action === 'nativePoll')).toHaveLength(1);
   expect(calls).toContain('nativeClose'); expect(calls).toContain('codex_conversation_sync_native_close');
 });
 
@@ -67,4 +70,51 @@ it('forwards between two remote hosts through the native bridge', async () => {
   expect(await transferNativeSync(options)).toBe(true);
   expect(calls.slice(0, 3)).toEqual(['destination:nativeStart', 'codex_conversation_sync_native_bridge', 'nativeStart']);
   expect(calls).toContain('destination:nativeClose'); expect(calls).toContain('nativeClose');
+});
+
+it('publishes durable progress and requests only the final remote acknowledgement', async () => {
+  const { options, remote } = fixture();
+  options.offset = 128;
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command.endsWith('_start')) return 'local-job';
+    if (command.endsWith('_watch')) {
+      for (const written of [128, 256, 256, 768]) args.onProgress.onmessage({ finished: false, written });
+      return { finished: true, written: 1024 };
+    }
+  });
+  expect(await transferNativeSync(options)).toBe(true);
+  expect(vi.mocked(options.progress).mock.calls).toEqual([[0.25, 128], [0.75, 512], [1, 256]]);
+  expect(remote.request).toHaveBeenCalledWith({ action: 'nativePoll', id: 'remote-job', waitForCompletion: true });
+});
+
+it('rejects regressing streamed progress and closes a transfer whose command is still pending', async () => {
+  const { options, remote } = fixture();
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command.endsWith('_start')) return 'local-job';
+    if (command.endsWith('_watch')) {
+      args.onProgress.onmessage({ finished: false, written: 512 });
+      args.onProgress.onmessage({ finished: false, written: 384 });
+      return new Promise(() => {});
+    }
+  });
+  await expect(transferNativeSync(options)).rejects.toThrow('CONVERSATION_SYNC_INVALID');
+  expect(remote.request).toHaveBeenCalledWith({ action: 'nativeClose', id: 'remote-job' });
+  expect(mocks.invoke).toHaveBeenCalledWith('codex_conversation_sync_native_close', { id: 'local-job' });
+});
+
+it('drops channel callbacks after an abort and releases both endpoints', async () => {
+  const { options, remote, abort } = fixture();
+  let channel!: { onmessage: (frame: object) => void };
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command.endsWith('_start')) return 'local-job';
+    if (command.endsWith('_watch')) {
+      channel = args.onProgress;
+      queueMicrotask(() => abort.abort());
+      return new Promise(() => {});
+    }
+  });
+  await expect(transferNativeSync(options)).rejects.toThrow();
+  channel.onmessage({ finished: false, written: 128 });
+  expect(options.progress).not.toHaveBeenCalled();
+  expect(remote.request).toHaveBeenCalledWith({ action: 'nativeClose', id: 'remote-job' });
 });

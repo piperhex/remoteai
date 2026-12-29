@@ -14,9 +14,9 @@ let source: ReturnType<typeof createAsyncGitFixture>;
 let workspace: ReturnType<typeof createGitWorkspaceClient>;
 let childAvailable: boolean;
 
-function Fixture() {
+function Fixture({ active = true }: { active?: boolean }) {
   panel = useRemoteGit({ client: workspace.client, cwd: project,
-    active: true, connected: true, refreshInterval: 1000 });
+    active, connected: true });
   return null;
 }
 
@@ -60,7 +60,9 @@ it('pages the selected repository and preserves mixed selection and the commit d
   expect(source.history).toHaveBeenLastCalledWith(child, 0);
   await act(async () => panel.more());
   expect(source.history).toHaveBeenLastCalledWith(child, 3);
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => vi.advanceTimersByTimeAsync(60000));
+  expect(source.history).toHaveBeenLastCalledWith(child, 3);
+  await act(async () => panel.refresh());
   expect(source.history).toHaveBeenLastCalledWith(child, 0);
   expect(panel.commits).toHaveLength(5);
   expect(panel.selected).toEqual(selected);
@@ -74,7 +76,8 @@ it('switches and pages immediately during a slow workspace scan without rescanni
   const page = await workspace.client.history(project, 0);
   let finish!: () => void;
   vi.mocked(source.history).mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve(page); }));
-  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  await act(async () => root.render(<Fixture active={false} />));
+  await act(async () => root.render(<Fixture />));
   const reads = vi.mocked(source.repository).mock.calls.length;
   await act(async () => panel.selectHistoryRepository(child));
   expect(panel.busy).toBe(false);

@@ -27,7 +27,6 @@ const SESSION_CAPTURE_SCRIPT: &str = r#"
   if (window.top !== window || location.origin !== 'https://chatgpt.com') return;
   if (window.__codexSwitchSessionCaptureStarted) return;
   window.__codexSwitchSessionCaptureStarted = true;
-  let completed = false;
 
   const encode = (value) => {
     const bytes = new TextEncoder().encode(JSON.stringify(value));
@@ -38,38 +37,103 @@ const SESSION_CAPTURE_SCRIPT: &str = r#"
     return btoa(binary).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
   };
 
-  const capture = async () => {
-    if (completed) return;
-    try {
-      const response = await fetch('/api/auth/session', {
-        credentials: 'include',
-        cache: 'no-store',
-        headers: { Accept: 'application/json' },
-      });
-      if (!response.ok) return;
-      const session = await response.json();
-      if (!session || typeof session.accessToken !== 'string' || !session.accessToken) return;
-      const payload = {
-        accessToken: session.accessToken,
-        expires: session.expires,
-        user: session.user && {
-          id: session.user.id,
-          email: session.user.email,
-        },
-        account: session.account && {
-          id: session.account.id,
-          planType: session.account.planType,
-        },
-      };
-      completed = true;
-      location.replace(`codex-switch-auth://session/__CALLBACK_NONCE__/${encode(payload)}`);
-    } catch (_) {
-      // The page is still loading or signed out. The next poll retries locally.
-    }
+  const capture = async (signal) => {
+    const response = await fetch('/api/auth/session', {
+      signal,
+      credentials: 'include',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok || signal.aborted) return;
+    const session = await response.json();
+    if (!session || typeof session.accessToken !== 'string' || !session.accessToken) return;
+    const payload = {
+      accessToken: session.accessToken,
+      expires: session.expires,
+      user: session.user && {
+        id: session.user.id,
+        email: session.user.email,
+      },
+      account: session.account && {
+        id: session.account.id,
+        planType: session.account.planType,
+      },
+    };
+    return `codex-switch-auth://session/__CALLBACK_NONCE__/${encode(payload)}`;
   };
 
-  void capture();
-  window.setInterval(() => void capture(), 1500);
+  function watchNavigation(signal, schedule) {
+    let previous = location.href;
+    const changed = () => {
+      if (previous === location.href) return;
+      previous = location.href;
+      schedule();
+    };
+    window.addEventListener('popstate', changed, { signal });
+    window.addEventListener('hashchange', changed, { signal });
+    if (window.navigation?.addEventListener) {
+      window.navigation.addEventListener('currententrychange', changed, { signal });
+      return;
+    }
+    // Older WebViews do not emit popstate when the page changes routes via history.
+    for (const name of ['pushState', 'replaceState']) {
+      const original = history[name];
+      const own = Object.getOwnPropertyDescriptor(history, name);
+      const wrapped = function (...args) {
+        const result = Reflect.apply(original, this, args);
+        changed();
+        return result;
+      };
+      try { history[name] = wrapped; } catch { continue; }
+      signal.addEventListener('abort', () => {
+        if (history[name] !== wrapped) return;
+        if (own) Object.defineProperty(history, name, own);
+        else delete history[name];
+      }, { once: true });
+    }
+  }
+
+  function start() {
+    const lifetime = new AbortController();
+    const { signal } = lifetime;
+    let reading = false;
+    let pending = false;
+    function schedule() {
+      if (signal.aborted || pending || document.hidden || document.readyState === 'loading') return;
+      pending = true;
+      if (!reading) queueMicrotask(check);
+    }
+    async function check() {
+      pending = false;
+      if (signal.aborted || document.hidden) return;
+      reading = true;
+      try {
+        const target = await capture(signal);
+        if (!target || signal.aborted) return;
+        lifetime.abort();
+        location.replace(target);
+      } catch {
+        // A failed check waits for a new navigation or foreground event.
+      } finally {
+        reading = false;
+        if (pending && !signal.aborted) queueMicrotask(check);
+      }
+    }
+    window.addEventListener('pagehide', event => {
+      lifetime.abort();
+      if (event.persisted) window.addEventListener('pageshow', start, { once: true });
+    }, { signal });
+    window.addEventListener('focus', schedule, { signal });
+    document.addEventListener('visibilitychange', schedule, { signal });
+    watchNavigation(signal, schedule);
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', schedule, { once: true, signal });
+    } else {
+      schedule();
+    }
+  }
+
+  start();
 })();
 "#;
 

@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { invoke, restartApplication } from '../../api/backend';
 import type { ComputerUsePermission, ComputerUsePermissions } from '../../api/computerUse';
 
-const REFRESH_INTERVAL_MS = 3000;
 
 export function useDesktopSystemPermissions(active: boolean) {
   const [permissions, setPermissions] = useState<ComputerUsePermissions | null>(null);
@@ -34,8 +33,9 @@ export function useDesktopSystemPermissions(active: boolean) {
       } finally { loading.current = false; }
     };
     void refresh();
-    const timer = setInterval(() => void refresh(), REFRESH_INTERVAL_MS);
-    return () => { clearInterval(timer); generation.current += 1; };
+    // Permission changes take place in the OS settings application.
+    window.addEventListener('focus', refresh);
+    return () => { window.removeEventListener('focus', refresh); generation.current += 1; };
   }, [active]);
 
   const changePermission = async (permission: ComputerUsePermission, repair: boolean) => {

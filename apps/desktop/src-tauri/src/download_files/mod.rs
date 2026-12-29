@@ -6,6 +6,7 @@ pub(crate) mod hosted;
 mod manifest;
 mod model;
 mod preview;
+pub(crate) mod push;
 pub(crate) use preview::preview_path;
 mod receiver;
 #[cfg(test)]
@@ -130,7 +131,12 @@ fn root(app: &tauri::AppHandle) -> Result<std::path::PathBuf> {
         .join("downloads"))
 }
 fn perform(app: &tauri::AppHandle, request: DownloadFileAction) -> Result<Reply> {
-    perform_owned(app, request, None)
+    let changes = push::changes(&request);
+    let reply = perform_owned(app, request, None)?;
+    if changes {
+        push::changed(app);
+    }
+    Ok(reply)
 }
 fn perform_owned(
     app: &tauri::AppHandle,

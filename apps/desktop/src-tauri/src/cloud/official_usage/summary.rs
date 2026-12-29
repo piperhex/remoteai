@@ -80,15 +80,9 @@ impl UsageSummary {
 pub(super) fn load_summary<R: Runtime>(
     app: &tauri::AppHandle<R>,
     start_ts: i64,
-    expected_scope: Option<&quota_cache::QuotaScope>,
 ) -> Result<UsageSummary, UsageError> {
     let (mut settings, mut credentials) =
         cloud_snapshot(app).map_err(|_| UsageError::Unavailable)?;
-    if expected_scope.is_some_and(|scope| {
-        quota_cache::QuotaScope::from_settings(&settings).as_ref() != Some(scope)
-    }) {
-        return Err(UsageError::Unavailable);
-    }
     if !cloud_state(&settings, &credentials).authenticated {
         return Ok(UsageSummary {
             accounts: Vec::new(),
@@ -97,7 +91,7 @@ pub(super) fn load_summary<R: Runtime>(
         });
     }
     let client = api_client().map_err(|_| UsageError::Unavailable)?;
-    let summary = cloud_request(
+    let summary: UsageSummary = cloud_request(
         app,
         &client,
         &mut settings,
@@ -112,6 +106,7 @@ pub(super) fn load_summary<R: Runtime>(
     .json()
     .map_err(|_| UsageError::Unavailable)?;
     persist_cloud_sync(app, &settings, &credentials).map_err(|_| UsageError::Unavailable)?;
+    quota_cache::save_quotas(&credentials, &summary);
     Ok(summary)
 }
 
@@ -124,7 +119,7 @@ pub(crate) async fn get_official_usage_summary<R: Runtime + 'static>(
     if start_ts < 0 || start_ts > Utc::now().timestamp() {
         return Err("请选择有效的统计时间范围。".into());
     }
-    tauri::async_runtime::spawn_blocking(move || load_summary(&app, start_ts, None))
+    tauri::async_runtime::spawn_blocking(move || load_summary(&app, start_ts))
         .await
         .map_err(|_| UsageError::Unavailable.to_string())?
         .map_err(|error| error.to_string())

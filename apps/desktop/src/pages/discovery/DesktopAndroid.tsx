@@ -5,8 +5,10 @@ import { invoke, isDesktopApp } from '../../../../../shared/platform/localBacken
 import { uiText } from '../../../../../shared/localization/uiText';
 import { selectedHost, type ToolProps } from './ToolHost';
 import { androidWindows, nativeReader } from './androidWindows';
+import { watchLocalGuiTool } from '../../api/guiToolUpdates';
 
-const local = androidClient(request => invoke('android_display', { request }), isDesktopApp ? nativeReader : undefined);
+const local = androidClient(request => invoke('android_display', { request }), isDesktopApp ? nativeReader : undefined,
+  watchLocalGuiTool);
 
 export default function DesktopAndroid(props: ToolProps & {
   selection: ReturnType<typeof useAndroidHost>; onActivate: () => void;

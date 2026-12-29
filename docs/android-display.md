@@ -100,8 +100,8 @@ Setup never changes the SDK, the system path or the phone's debugging settings.
 
 The optional `adbInstall` field on a missing-ADB state advertises host support. Only an explicit
 `installAdb` request starts setup. The request takes no URL, command or path. A single job per host
-survives switching computers or closing the page. Clients use the existing device refresh to follow
-progress and failures. A retry starts a new download only after the previous attempt has ended.
+survives switching computers or closing the page. The host includes progress and failures in device
+state updates. A retry starts a new download only after the previous attempt has ended.
 
 The host pins Platform Tools 37.0.3 for Windows x64/ARM64, macOS Intel/Apple silicon and Linux x64.
 For an update, check the stable channel in Google's [SDK repository](https://dl.google.com/android/repository/repository2-3.xml),
@@ -212,7 +212,9 @@ the app is a third-party package again before uninstalling it.
 - A short-lived Android helper loads launchable packages, labels, versions and launcher icons. The host
   caches the catalog and pages the response. The sidebar renders only visible rows plus a small overscan.
   The UI remembers the device, selected session, favorites, recent apps and volume locally. It retrieves
-  live sessions from the host. The visible page polls devices every five seconds, one request at a time.
+  live sessions through the host's `guiAndroidDisplayV1` state subscription. The host checks devices
+  every five seconds, or every second during ADB installation, and sends changes. An older host can
+  supply a one-time snapshot. The refresh button remains available.
 - Each visible workspace in `shared/android-display` mounts one player for its selected tab. The host
   issues a fresh viewer token on attachment. Every media read and input batch carries the session ID,
   token and monotonically increasing sequence number. A new attachment invalidates its predecessor

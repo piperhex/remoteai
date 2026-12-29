@@ -18,7 +18,7 @@ function Fixture({ active }: { active: boolean }) {
   return null;
 }
 
-it("stops polling on tab exit and remains single-flight while a request is pending", async () => {
+it("stops listening on tab exit and remains single-flight while a request is pending", async () => {
   vi.useFakeTimers();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const unsubscribe = vi.fn();
@@ -43,6 +43,8 @@ it("stops polling on tab exit and remains single-flight while a request is pendi
     await act(async () => root.render(<Fixture active />));
     expect(load).toHaveBeenCalledTimes(2);
     await act(async () => vi.advanceTimersByTime(2_000));
+    expect(load).toHaveBeenCalledTimes(2);
+    await act(async () => vi.mocked(subscribeToTokenUsageChanges).mock.calls.at(-1)![0]());
     expect(load).toHaveBeenCalledTimes(3);
   } finally {
     await act(async () => root.unmount());

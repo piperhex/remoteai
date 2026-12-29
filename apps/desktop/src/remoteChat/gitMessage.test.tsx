@@ -10,7 +10,7 @@ let panel: RemoteGit;
 let root: Root;
 function Fixture({ cwd = '/project', connected = true, active = true }:
   { cwd?: string; connected?: boolean; active?: boolean }) {
-  panel = useRemoteGit({ client, cwd, connected, active, refreshInterval: 1000 });
+  panel = useRemoteGit({ client, cwd, connected, active });
   return null;
 }
 beforeEach(async () => {

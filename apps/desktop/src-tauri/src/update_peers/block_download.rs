@@ -20,7 +20,6 @@ use tokio::{sync::mpsc, time::Instant};
 const ORIGIN: usize = MAX_DOWNLOAD_PEERS;
 const MIRROR: usize = ORIGIN + 1;
 const SOURCES: usize = ORIGIN + 2;
-const REFILL_INTERVAL: Duration = Duration::from_secs(12);
 const BLOCK_TIMEOUT: Duration = Duration::from_secs(25);
 const STALL_TIMEOUT: Duration = Duration::from_secs(75);
 
@@ -96,10 +95,25 @@ struct Block {
 type Job<'a> = BoxFuture<'a, (usize, Result<Source>)>;
 type Discovery<'a> = Option<BoxFuture<'a, Result<Vec<Lease>>>>;
 
+pub(super) struct PeerWatch<'a> {
+    service: &'a Service,
+    available: tokio::sync::watch::Receiver<Option<String>>,
+}
+
+impl<'a> PeerWatch<'a> {
+    pub(super) fn new(service: &'a Service) -> Self {
+        Self {
+            service,
+            available: service.availability.subscribe(),
+        }
+    }
+}
+
 struct Download<'a> {
     report: &'a mut Report,
     artifact: &'a Artifact,
     service: &'a Service,
+    available: tokio::sync::watch::Receiver<Option<String>>,
     leases: &'a mut Vec<Lease>,
     slots: Vec<Option<usize>>,
     ready: Vec<Option<Source>>,
@@ -119,7 +133,7 @@ pub(super) async fn download(
     download_recorded(
         leases,
         artifact,
-        service,
+        PeerWatch::new(service),
         (&mut Report::new(&artifact.id), progress),
     )
     .await
@@ -128,12 +142,12 @@ pub(super) async fn download(
 pub(super) async fn download_recorded(
     leases: &mut Vec<Lease>,
     artifact: &Artifact,
-    service: &Service,
+    peers: PeerWatch<'_>,
     reporting: (&mut Report, impl FnMut(usize, Option<u64>)),
 ) -> Result<Vec<u8>> {
     let (report, mut progress) = reporting;
     let (sender, blocks) = mpsc::channel(16);
-    let mut state = Download::new(leases, artifact, service, report);
+    let mut state = Download::new(leases, artifact, peers, report);
     state.start();
     if let Err(error) = receive_blocks(&mut state, &mut progress, &sender, blocks).await {
         if let Some(destination) = &state.destination {
@@ -152,7 +166,6 @@ async fn receive_blocks(
     sender: &mpsc::Sender<Block>,
     mut blocks: mpsc::Receiver<Block>,
 ) -> Result<()> {
-    let mut next_refill = Instant::now() + REFILL_INTERVAL;
     let mut discovery: Discovery<'_> = None;
     let mut last_progress = Instant::now();
     loop {
@@ -168,17 +181,19 @@ async fn receive_blocks(
                 if let Ok(leases) = found { state.add_peers(leases); }
                 discovery = None;
             }
+            changed = state.available.changed(),
+                if discovery.is_none() && state.slots.iter().any(Option::is_none) => {
+                changed.map_err(|_| Error::Unavailable)?;
+                let available = state.available.borrow_and_update();
+                if available.as_ref().is_none_or(|id| id == &state.artifact.id) {
+                    discovery = Some(state.service.find_peers(&state.artifact.id).boxed());
+                }
+            }
+            // Wake the local block scheduler so idle sources can steal a slow block.
             _ = tokio::time::sleep(Duration::from_millis(100)) => {}
         }
         if state.complete() {
             return Ok(());
-        }
-        if Instant::now() >= next_refill
-            && discovery.is_none()
-            && state.slots.iter().any(Option::is_none)
-        {
-            discovery = Some(state.service.find_peers(&state.artifact.id).boxed());
-            next_refill = Instant::now() + REFILL_INTERVAL;
         }
         state.schedule(sender);
         if last_progress.elapsed() > STALL_TIMEOUT
@@ -202,13 +217,14 @@ impl<'a> Download<'a> {
     fn new(
         leases: &'a mut Vec<Lease>,
         artifact: &'a Artifact,
-        service: &'a Service,
+        peers: PeerWatch<'a>,
         report: &'a mut Report,
     ) -> Self {
         Self {
             report,
             artifact,
-            service,
+            service: peers.service,
+            available: peers.available,
             leases,
             slots: vec![None; MAX_DOWNLOAD_PEERS],
             ready: (0..SOURCES).map(|_| None).collect(),

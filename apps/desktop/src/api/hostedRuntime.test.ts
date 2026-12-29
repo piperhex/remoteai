@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { hostedServer } from './hostedEvents.test.fixture';
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), listen: vi.fn() }));
 const browserCodec = vi.hoisted(() => ({ create: vi.fn() }));
@@ -40,15 +41,23 @@ it.each(['list_accounts', 'codex_gui_cli_status'])('authenticates %s over HTTP i
 });
 
 it('subscribes to hosted events without invoking the embedded browser event plugin', async () => {
-  fetcher.mockResolvedValue(new Response(JSON.stringify({ ok: true,
-    result: { cursor: { streamId: 'host', sequence: 0 }, events: [], reset: false } })));
+  const sockets = hostedServer((request, client) => {
+    if (request.accessKey !== 'lan-secret') { client.disconnect(4001); return; }
+    client.ready();
+    client.batch({ cursor: { streamId: 'host', sequence: 0 }, events: [], reset: false });
+  });
+  const api = await transport();
+  const stopPrompt = api.subscribeToHostedWebApiKeyRequests(request => request.resolve('lan-secret'));
   const { subscribeGuiEvent } = await import('../../../../shared/conversation/webEvents');
   const stop = await subscribeGuiEvent('codex-gui-event', vi.fn());
   try {
     expect(native.listen).not.toHaveBeenCalled();
     expect(native.invoke).not.toHaveBeenCalled();
-    expect(JSON.parse(fetcher.mock.calls[0][1].body).command).toBe('codex_gui_events');
-  } finally { stop(); }
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(sockets).toHaveLength(2);
+    expect(sockets[1].url).toBe('ws://' + window.location.host + '/api/v1/hosted-events');
+    expect(sockets[1].sent[0]).toEqual({ type: 'subscribe', channel: 'gui', viewedThreads: [], accessKey: 'lan-secret' });
+  } finally { stop(); stopPrompt(); }
 });
 
 it('preserves native IPC for the actual application window', async () => {

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useViewActive } from "../../../../../shared/RetainedView";
-import { clearErrorLogs, listErrorLogs, type ErrorLogSource } from "../../api/errorLogs";
+import { clearErrorLogs, listErrorLogs, type ErrorLogPage, type ErrorLogSource } from "../../api/errorLogs";
 import { EMPTY_LOG_PAGE, LOG_DEFAULT_PAGE_SIZE } from "./pagination";
+import { watchLocalGuiTool } from "../../api/guiToolUpdates";
 
-const LOG_REFRESH_INTERVAL_MS = 2_000;
 export type ErrorLogFilter = "all" | ErrorLogSource;
 type LogLoad = "refresh" | "poll";
 type LogOperation = LogLoad | "clear";
@@ -20,15 +20,17 @@ export function useErrorLogs() {
   const snapshotId = useRef<number | null>(null);
   const generation = useRef(0);
   const active = useRef(false);
+  const pushed = useRef(0);
   const inFlight = useRef(false);
   const pending = useRef<LogLoad | null>(null);
-  const pollingPaused = useRef(false);
+  const [paused, setPollingPaused] = useState(false);
 
   const load = useCallback(async (mode: LogLoad = "refresh"): Promise<void> => {
     if (!active.current) return;
     if (inFlight.current) { pending.current = mode; return; }
     inFlight.current = true;
     const requestGeneration = generation.current;
+    const version = pushed.current;
     const requested = currentView.current;
     setOperation(mode);
     try {
@@ -36,14 +38,16 @@ export function useErrorLogs() {
         limit: requested.pageSize, source: requested.filter === "all" ? undefined : requested.filter,
         pagination: { page: requested.page, snapshotId: requested.page === 1 ? null : snapshotId.current },
       });
-      if (!active.current || generation.current !== requestGeneration) return;
+      if (!active.current || generation.current !== requestGeneration || version !== pushed.current) return;
       snapshotId.current = result.snapshotId;
-      currentView.current = { ...requested, page: result.page };
-      setView(currentView.current);
+      if (result.page !== requested.page) {
+        currentView.current = { ...requested, page: result.page };
+        setView(currentView.current);
+      }
       setData(result);
       setError(null);
     } catch {
-      if (active.current && generation.current === requestGeneration) setError("load");
+      if (active.current && generation.current === requestGeneration && version === pushed.current) setError("load");
     } finally {
       inFlight.current = false;
       if (active.current) setOperation(null);
@@ -57,18 +61,31 @@ export function useErrorLogs() {
     if (!visible) return;
     active.current = true;
     // Resume the same snapshot without covering the retained rows with a loading mask.
-    void load(snapshotId.current == null ? "refresh" : "poll");
-    const timer = window.setInterval(() => {
-      if (!inFlight.current && !pollingPaused.current && currentView.current.page === 1) void load("poll");
-    }, LOG_REFRESH_INTERVAL_MS);
+    if (currentView.current.page !== 1) void load("poll");
     return () => {
       active.current = false;
       pending.current = null;
-      pollingPaused.current = false;
       generation.current += 1;
-      window.clearInterval(timer);
     };
   }, [load, visible]);
+
+  useEffect(() => {
+    if (!visible || paused || view.page !== 1) return;
+    let disposed = false;
+    const mode = snapshotId.current == null ? "refresh" : "poll";
+    if (mode === "refresh") setOperation(mode);
+    const current = () => !disposed && active.current && currentView.current === view;
+    const stop = watchLocalGuiTool<ErrorLogPage>({ operation: "errorLogs", limit: view.pageSize,
+      source: view.filter === "all" ? undefined : view.filter }, result => {
+      if (!current()) return;
+      pushed.current++;
+      pending.current = null;
+      snapshotId.current = result.snapshotId;
+      setData(result); setError(null);
+      setOperation(previous => previous === "clear" ? previous : null);
+    }, () => { if (current()) void load(mode); });
+    return () => { disposed = true; stop(); };
+  }, [visible, paused, view, load]);
 
   const navigate = useCallback((next: LogView) => {
     generation.current += 1;
@@ -78,8 +95,8 @@ export function useErrorLogs() {
     setData((previous) => ({ ...previous, entries: [] }));
     setError(null);
     setOperation("refresh");
-    void load();
-  }, [load]);
+    if (next.page !== 1 || paused) void load();
+  }, [load, paused]);
 
   const clear = useCallback(async () => {
     if (inFlight.current) return false;
@@ -109,6 +126,5 @@ export function useErrorLogs() {
   });
   const setFilter = (filter: ErrorLogFilter) => navigate({ ...currentView.current, filter, page: 1 });
   const refresh = () => navigate({ ...currentView.current, page: 1 });
-  const setPollingPaused = (paused: boolean) => { pollingPaused.current = paused; };
   return { ...data, ...view, operation, error, refresh, clear, changePage, setFilter, setPollingPaused };
 }

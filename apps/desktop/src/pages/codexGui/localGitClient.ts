@@ -1,3 +1,4 @@
+import { watchLocalGuiTool } from '../../api/guiToolUpdates';
 import { invoke } from '../../api/backend';
 import { guiApi } from '../../../../../shared/conversation/api';
 import type { GitClient } from '../../../../../shared/remote-chat/gitTypes';
@@ -5,7 +6,9 @@ import { gitExtensions } from '../../../../../shared/remote-chat/gitExtras/proto
 
 /** Use the same Git service as remote viewers, on this computer's native command worker. */
 export const localGitClient: GitClient = {
+  watch: watchLocalGuiTool,
   checks: {
+    watch: watchLocalGuiTool,
     snapshot: cwd => invoke('codex_gui_git_tool', { request: { operation: 'review', action: 'commitSnapshot', cwd } }),
     run: (cwd, check, revision) => invoke('codex_gui_git_tool', {
       request: { operation: 'review', action: 'run', cwd, check, revision },

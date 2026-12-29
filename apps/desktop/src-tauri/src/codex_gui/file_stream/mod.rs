@@ -1,5 +1,6 @@
 //! Task-scoped file handles with bounded reads, expiry and no whole-file buffering.
 mod archives;
+pub(crate) use archives::watch_archive;
 pub(crate) mod bulk;
 mod bulk_cipher;
 pub(crate) mod bulk_encrypted;

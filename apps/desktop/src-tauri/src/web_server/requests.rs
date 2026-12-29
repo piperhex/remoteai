@@ -4,7 +4,16 @@ fn hosted_entry(path: &str) -> bool {
     matches!(path, "index.html" | "android-display.html") || !path.contains('.')
 }
 
-fn handle_request(app: AppHandle, request: Request, security: WebRequestSecurity) {
+fn handle_request(
+    app: AppHandle,
+    request: Request,
+    security: WebRequestSecurity,
+    events: hosted_events::ServerLifetime,
+) {
+    if request.url().split('?').next() == Some(hosted_events::PATH) {
+        events.accept(app, request, &security);
+        return;
+    }
     if request.url().starts_with(file_transfers::PATH_PREFIX) {
         file_transfers::handle(app, request, &security);
         return;

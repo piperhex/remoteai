@@ -56,6 +56,7 @@ mod file_icons;
 mod floating_bubble;
 mod grok_provider;
 mod gui_terminal;
+mod gui_tool_watch;
 #[cfg(windows)]
 mod installer_lifecycle;
 mod keyboard_shortcuts;
@@ -99,6 +100,7 @@ mod task_pet;
 mod third_party_apps;
 mod totp_qr;
 mod update_peers;
+mod usage_subscription;
 mod web_server;
 mod web_session_login;
 mod webview_windows;
@@ -230,6 +232,8 @@ pub fn run() {
         .manage(conversation_hub::synchronization::native::State::default())
         .manage(coze::CozeState::default())
         .manage(codex_gui::GuiState::default())
+        .manage(std::sync::Arc::new(gui_tool_watch::Registry::default()))
+        .manage(std::sync::Arc::new(usage_subscription::Registry::default()))
         .manage(cli_gui::CliGuiState::default())
         .manage(provider_browser::automation::State::default())
         .manage(provider_browser::media::TrayState::default())
@@ -349,6 +353,7 @@ pub fn run() {
             }
             codex_gui::scheduled_tasks::start(app.handle());
             update_peers::setup(app.handle())?;
+            cloud::start_client_updates(app.handle())?;
             remote_control::start(app.handle().clone());
             remote_command::start(app.handle().clone());
             cloud::start_official_usage_reporting(app.handle().clone());
@@ -414,6 +419,7 @@ pub fn run() {
             keyboard_shortcuts::get_keyboard_shortcuts,
             keyboard_shortcuts::set_keyboard_shortcut,
             download_files::download_file_action,
+            download_files::push::set_download_watch,
             download_files::write::download_file_write,
             coze::commands::coze_status,
             coze::commands::coze_install,
@@ -715,6 +721,8 @@ pub fn run() {
             conversation_hub::synchronization::native::codex_conversation_sync_native_start,
             conversation_hub::synchronization::native::bridge::codex_conversation_sync_native_bridge,
             conversation_hub::synchronization::native::codex_conversation_sync_native_poll,
+            conversation_hub::synchronization::native::progress::codex_conversation_sync_native_watch,
+            conversation_hub::synchronization::native::progress::codex_conversation_sync_native_confirm,
             conversation_hub::synchronization::native::codex_conversation_sync_native_close,
             conversation_hub::measure_codex_thread_tokens,
             conversation_hub::discard_codex_threads,
@@ -869,6 +877,10 @@ pub fn run() {
             oauth::start_login,
             web_session_login::start_web_session_login,
             cloud::get_cloud_auth_state,
+            cloud::get_cloud_client_updates,
+            cloud::set_cloud_screen_power_watch,
+            gui_tool_watch::set_gui_tool_watch,
+            usage_subscription::set_usage_subscription,
             cloud::get_saved_cloud_login,
             cloud::fetch_cloud_announcement,
             cloud::fetch_browser_extension_market,
@@ -953,6 +965,8 @@ pub fn run() {
                     return;
                 }
                 codex_gui::shutdown(app);
+                codex_gui::web::stop_observers(app);
+                cloud::stop_client_updates(app);
                 floating_bubble::shutdown(app);
                 web_server::shutdown();
                 // Window move/resize events keep this cache current. Reading the

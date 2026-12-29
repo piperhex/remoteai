@@ -207,6 +207,24 @@ it('keeps the tab in its detached source if the target closes while acknowledgin
   expect(current().pending).toBeNull();
 });
 
+it('receives one Android host subscription for all visible windows and retires it while hidden', async () => {
+  const stop = vi.fn();
+  const call = vi.fn();
+  const client = androidClient(call, undefined, (input, receive) => {
+    expect(input).toEqual({ operation: 'guiAndroidDisplayV1', request: { action: 'state' } });
+    (receive as (value: unknown) => void)({ devices: [], sessions });
+    return stop;
+  });
+  const hub = new WorkspaceHub('devices', client, new BrowserDriver('/', vi.fn()));
+  hub.start(vi.fn());
+  hub.visible(true);
+  try {
+    await vi.waitFor(() => expect(hub.snapshot().host.sessions).toHaveLength(3));
+    expect(call).not.toHaveBeenCalled();
+  } finally { hub.visible(false); }
+  expect(stop).toHaveBeenCalledOnce();
+});
+
 it('ignores a late release after a cancellation and a subsequent fast drop', async () => {
   const open = vi.spyOn(window, 'open').mockReturnValue(null);
   const client = androidClient((async () => ({ devices: [], sessions })) as AndroidClient['call']);

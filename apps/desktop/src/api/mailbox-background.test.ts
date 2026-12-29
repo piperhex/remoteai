@@ -59,6 +59,9 @@ it.each([false, true])('keeps deep history offline and only checks the viewport 
       if (tick === 0) {
         clock.mockReturnValue(Date.now() + 60_000);
         pages.mockClear();
+        const unread = mailbox.client.inboxUnread;
+        unread.receive({ counts: { a: 0, b: 0 }, versions: { a: '1.0', b: '2.1' } });
+        unread.receive({ counts: { a: 1, b: 0 }, versions: { a: '1.1', b: '2.1' } });
         wake();
         wake();
         await idle();

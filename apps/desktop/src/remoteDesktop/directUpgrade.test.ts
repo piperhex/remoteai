@@ -53,6 +53,21 @@ function fixture(nativeMedia?: NativeMediaSession, retry?: DesktopDirectRetry) {
 }
 afterEach(() => vi.useRealTimers());
 
+it('waits for a decoded direct route without sending periodic empty signaling requests', async () => {
+  const f = fixture();
+  f.upgrade.update({ connection: 'relay' });
+  await vi.advanceTimersByTimeAsync(15_000);
+  expect(f.signal.mock.calls.map(([body]) => body.directUpgrade?.action)).toEqual(['start', 'signal']);
+  expect(f.signal.mock.calls[1][0].answer).toBe('answer');
+  f.peers[0].emit('icecandidate', { candidate: { toJSON: () => ({ candidate: 'direct' }) } });
+  await vi.advanceTimersByTimeAsync(5000);
+  expect(f.signal).toHaveBeenCalledTimes(3);
+  expect(f.signal).toHaveBeenLastCalledWith(expect.objectContaining({
+    directUpgrade: { generation: 1, action: 'signal' }, candidates: [{ candidate: 'direct' }],
+  }));
+  f.upgrade.close(); expect(vi.getTimerCount()).toBe(0);
+});
+
 it('keeps increasing cooldown when promoted peers repeatedly fall back to the working relay', async () => {
   const f = fixture(); f.upgrade.update({ connection: 'relay' });
   await vi.advanceTimersByTimeAsync(5000);

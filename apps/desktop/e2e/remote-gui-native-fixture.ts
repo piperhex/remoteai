@@ -22,6 +22,7 @@ setNativeDesktopRuntime({ createPeer: configuration => new RTCPeerConnection(con
 
 const endpoint = new URLSearchParams(location.search).get('socket')!;
 const parameters = new URLSearchParams(location.search);
+let displayFeed: import('../src/remoteChat/toolUpdates').ToolUpdateHost | undefined;
 if (parameters.has('font')) saveGlobalFontSize(Number(parameters.get('font')));
 if (parameters.has('dark')) applyThemeMode('dark');
 const syncFixture = conversationSyncFixture(new URLSearchParams());
@@ -66,6 +67,12 @@ type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: strin
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
   if (parameters.has('androidDisplay')) {
+    if (command === 'set_gui_tool_watch' && displayFeed) {
+      const { watchId, input } = args as unknown as { watchId: string; input: object | null };
+      displayFeed.handle({ kind: 'request', id: watchId, method: 'request',
+        body: { operation: input ? 'guiToolWatch' : 'guiToolUnwatch', watchId, input } });
+      return null;
+    }
     if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
     if (command === 'codex_gui_cli_status') return { version: null, release: null, policy: { mode: 'paused' } };
     if (command === 'codex_gui_model_settings') return { threadId: null, selection: null, revision: 0 };
@@ -222,6 +229,16 @@ Object.assign(window, { ...(nativeDashboard && { isTauri: true }), __TAURI_INTER
     releaseClipboard: () => { holdClipboard = false; pendingClipboard.splice(0).forEach(resolve => resolve()); },
     releaseDirectory: () => { holdDirectory = false; pendingDirectories.splice(0).forEach(resolve => resolve()); } } });
 if (parameters.has('androidDisplay')) {
+  // The transport determines whether Tauri is present at import time. Install the bridge first.
+  const { ToolUpdateHost } = await import('../src/remoteChat/toolUpdates');
+  displayFeed = new ToolUpdateHost(async input => {
+    if (input.operation !== 'guiAndroidDisplayV1') throw new Error('Unsupported test subscription');
+    return window.observeAndroidState();
+  }, async ({ params }) => {
+    for (const [id, event] of listeners) {
+      if (event === 'gui-tool-updated') callbacks.get(id)?.({ event, id, payload: params });
+    }
+  });
   // A Chromium page has no native window manager. Keep the same independent-window browser driver as Web.
   const { androidWindows, browserAndroidDriver } = await import('../src/pages/discovery/androidWindows');
   androidWindows.driver = (_group, openMain) => browserAndroidDriver(openMain);

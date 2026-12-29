@@ -3,6 +3,9 @@ import type { DailyTokenUsage, TokenUsageEntry } from "../../types";
 import type { AccountQuotaHistory, DailyTokenUsageBreakdown } from "../../../../../shared/token-usage/analytics";
 import { startOfCalendar } from "../../../../../shared/token-usage/chartUtils";
 import { createDashboardLoader } from "../../../../../shared/token-usage/dashboardLoader";
+import { subscribeToTokenUsageChanges } from "../../api/backend";
+import { hasLocalBackend } from '../../../../../shared/platform/localBackend';
+import { subscribeHostedInvalidation } from "../../../../../shared/conversation/backendEvents";
 import { readDashboardQuery } from "./dashboardQuery";
 import { useViewActive } from '../../../../../shared/RetainedView';
 
@@ -37,25 +40,18 @@ export function useDashboardData({ weeks, refreshSeconds, thresholdTokens }: Das
   useEffect(() => {
     if (!enabled) return;
     let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const interval = refreshSeconds * 1000;
-    const task = async (maxAgeMs = 0) => {
+    const task = async (maxAgeMs = 0, background = false) => {
       if (!active) return;
-      clearTimeout(timer);
-      if (!maxAgeMs) setLoading(true);
+      if (!maxAgeMs && !background) setLoading(true);
       const startTs = Math.floor(startOfCalendar(weeks).getTime() / 1000);
-      let nextRefresh = Date.now() + interval;
       try {
         const next = await readDashboardQuery({ startTs, thresholdTokens, maxAgeMs });
-        nextRefresh = next.updatedAt.getTime() + interval + 1;
         if (active) setData(current => current.updatedAt?.getTime() === next.updatedAt.getTime() ? current : next);
       } catch {
         if (active) setData(current => ({ ...current, error: true }));
       } finally {
-        if (active) {
-          setLoading(false);
-          timer = setTimeout(() => void scheduler.current(() => task(interval)), Math.max(1, nextRefresh - Date.now()));
-        }
+        if (active) setLoading(false);
       }
     };
     // A tab round trip preserves charts; only a different range invalidates the displayed scope.
@@ -67,7 +63,10 @@ export function useDashboardData({ weeks, refreshSeconds, thresholdTokens }: Das
     }
     reload.current = () => { void scheduler.current(task); };
     void scheduler.current(() => task(interval), true);
-    return () => { active = false; reload.current = () => undefined; clearTimeout(timer); };
+    const changed = () => { if (active) void scheduler.current(() => task(0, true), true); };
+    const stop = subscribeToTokenUsageChanges(changed);
+    const quota = hasLocalBackend ? subscribeHostedInvalidation('accounts-changed', changed) : undefined;
+    return () => { active = false; reload.current = () => undefined; stop(); quota?.(); };
   }, [enabled, weeks, refreshSeconds, thresholdTokens, scope]);
 
   const load = useCallback(() => reload.current(), []);

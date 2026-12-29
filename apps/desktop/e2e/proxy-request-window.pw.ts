@@ -32,13 +32,11 @@ function request(id: number) {
 
 async function history(page: Page, host: Host) {
   const reads: number[] = [];
-  let polls = 0;
   let count = limit;
-  await openDiagnostics(page, host, (command, args) => {
+  const push = await openDiagnostics(page, host, (command, args) => {
     if (command === 'list_error_logs') return { entries: [], total: 0, page: 1, hasMore: false, snapshotId: null };
     if (command === 'list_proxy_sessions') return [{ ...session, requestCount: count }];
     if (command === 'list_proxy_session_requests') {
-      polls++;
       return Array.from({ length: Math.min(limit, count) }, (_, index) => request(count - index));
     }
     if (command === 'get_proxy_session_headers') {
@@ -54,7 +52,7 @@ async function history(page: Page, host: Host) {
   const viewport = table.locator('..');
   const button = (id: number) => table.getByRole('button', { name: '#' + id, exact: true });
   await expect(table).toHaveAttribute('aria-rowcount', String(limit + 1));
-  return { panel, table, viewport, button, reads, polls: () => polls, setCount: (n: number) => { count = n; } };
+  return { panel, table, viewport, button, reads, setCount: (n: number) => { count = n; return push(session.id); } };
 }
 type History = Awaited<ReturnType<typeof history>>;
 
@@ -128,18 +126,17 @@ async function checkList(view: History, info: TestInfo) {
 }
 
 async function checkInspector(view: History, info: TestInfo) {
-  const { panel, viewport, button, reads, polls } = view;
+  const { panel, viewport, button, reads, setCount } = view;
   const page = panel.page();
   await button(1).click();
   await expect(panel.getByText('demo-1', { exact: true })).toBeVisible();
   await expect(button(1)).toBeFocused();
   await capture(info, 'inspector', view);
-  const before = polls();
   await viewport.hover();
   await page.mouse.wheel(0, -50000);
   await expect(button(500)).toBeInViewport();
   await expect(button(1)).toHaveCount(0);
-  await expect.poll(polls).toBeGreaterThan(before);
+  await setCount(limit);
   await expect(button(500)).toBeInViewport();
   expect(reads).toEqual([1]);
   await page.keyboard.press('Escape');
@@ -171,12 +168,12 @@ async function checkRefresh(view: History, info: TestInfo) {
   await expect(button(250)).toBeInViewport();
   const y = async () => (await button(250).boundingBox())!.y;
   const before = await y();
-  setCount(503);
+  await setCount(503);
   await expect(button(250).locator('../..')).toHaveAttribute('aria-rowindex', '255', { timeout: 8000 });
   expect(Math.abs(await y() - before)).toBeLessThan(1);
   await button(250).click();
   await expect(button(250)).toHaveAttribute('aria-current', 'true');
-  setCount(3);
+  await setCount(3);
   await expect(table).toHaveAttribute('aria-rowcount', '4', { timeout: 8000 });
   await expect(table.locator('th')).toHaveCount(11);
   await expect(button(3)).toBeInViewport();
@@ -243,7 +240,7 @@ for (const host of ['local', 'remote', 'hosted-web'] as const) {
     await preferences(page, 14, false);
     const view = await history(page, host);
     const { table, panel, button, reads } = view;
-    view.setCount(3);
+    await view.setCount(3);
     await expect(table).toHaveAttribute('aria-rowcount', '4', { timeout: 8000 });
     await expect(table.getByRole('columnheader', { name: '协议', exact: true })).toBeInViewport();
     await expect(table.getByRole('columnheader', { name: '首个 Token 时间' })).toBeInViewport();
@@ -276,7 +273,7 @@ const appearances = [
 
 for (const host of ['local', 'remote', 'hosted-web'] as const) for (const { dark, size } of appearances) {
   const label = [host, dark ? 'dark' : 'light', size].join('-');
-  test(label + ' virtualizes the request table and inspector while polling', async ({ page }, info) => {
+  test(label + ' virtualizes the request table and inspector during live updates', async ({ page }, info) => {
     const errors: string[] = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.setViewportSize(size > 14 ? { width: 920, height: 820 } : { width: 1440, height: 900 });

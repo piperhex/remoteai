@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createGuiToolsClient, type RemoteCliStatus } from '../../../../shared/remote-chat/guiTools';
+import { GuiToolUpdates, TOOL_UNWATCH, TOOL_WATCH } from '../../../../shared/remote-chat/toolUpdates';
 import { useGuiUpdate } from '../../../../shared/remote-chat/useGuiUpdate';
 
 const request = vi.fn();
@@ -27,12 +28,29 @@ const calls = (operation: string) => request.mock.calls.filter(([body]) => body.
 const check = async () => { await act(async () => update.check()); };
 const openConfirmation = async () => { await act(async () => update.requestInstall()); };
 
+function subscribedComputer() {
+  const control = vi.fn(async (body: Record<string, unknown>) => ({ watching: body.operation === TOOL_WATCH }));
+  const updates = new GuiToolUpdates(control);
+  updates.setConnected(true);
+  const tools = createGuiToolsClient(request, undefined, undefined, undefined, updates.watch);
+  const id = () => {
+    const latest = control.mock.calls.at(-1)?.[0];
+    expect(latest).toMatchObject({ operation: TOOL_WATCH, input: { operation: 'guiCliStatus' } });
+    return latest!.watchId;
+  };
+  const push = (data: RemoteCliStatus, watchId = id()) => act(async () => updates.receive({ watchId, data }));
+  return { tools, push, control, id, unavailable: () => act(async () => updates.receive({ watchId: id(), unavailable: true })) };
+}
+
 it('blocks mobile actions and clears an open confirmation when the computer pins a version', async () => {
-  await act(async () => root.render(<Fixture />));
+  const host = subscribedComputer();
+  await act(async () => root.render(<Fixture tools={host.tools} />));
+  await host.push(initial);
   await check(); await openConfirmation();
   expect(update.confirmation).toBe('0.156.0');
-  request.mockResolvedValue({ ...initial, policy: { mode: 'pinned', version: initial.version } });
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+  expect(calls('guiCliStatus')).toHaveLength(0);
+  await host.push({ ...initial, policy: { mode: 'pinned', version: initial.version! } });
   expect(update.message).toBe('client.cliVersions.locked');
   expect(update.canInstall).toBe(false);
   expect(update.canCheck).toBe(false);
@@ -40,8 +58,7 @@ it('blocks mobile actions and clears an open confirmation when the computer pins
   await check();
   expect(calls('guiCliInstall')).toHaveLength(0);
   expect(calls('guiCliRelease')).toHaveLength(1);
-  request.mockResolvedValue({ ...initial, policy: { mode: 'paused' }, release: { version: '0.156.0', size: 100 } });
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  await host.push({ ...initial, policy: { mode: 'paused' }, release: { version: '0.156.0', size: 100 } });
   expect(update.confirmation).toBeNull();
   expect(update.canInstall).toBe(true);
 });
@@ -61,15 +78,21 @@ it('requires confirmation and blocks install when offline or a task starts befor
 });
 
 it('does not reinstall the current version or install when status could not be read', async () => {
+  const host = subscribedComputer();
   request.mockImplementation(async ({ operation }) => operation === 'guiCliRelease'
     ? { version: initial.version, size: 100 } : initial);
-  await act(async () => root.render(<Fixture />)); await check();
+  await act(async () => root.render(<Fixture tools={host.tools} />));
+  await host.push(initial); await check();
   expect(update.canInstall).toBe(false); expect(update.message).toBe('Codex GUI 已是最新版本。');
   expect(update.checkLabel).toBe('已是最新');
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
   expect(update.message).toBe('Codex GUI 已是最新版本。');
+  expect(calls('guiCliStatus')).toHaveLength(0);
   request.mockRejectedValue(new Error('private internal path'));
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+  await host.unavailable();
+  await act(async () => { await vi.advanceTimersByTimeAsync(90_000); });
+  expect(calls('guiCliStatus')).toHaveLength(1);
+  expect(update.readable).toBe(false);
   expect(update.canInstall).toBe(false); expect(update.error).not.toContain('private internal path');
   expect(update.checkLabel).toBe('检查更新');
 });
@@ -124,34 +147,45 @@ it('ignores old computer release responses after switching computers', async () 
   expect(update.version).toBe('0.160.0'); expect(update.release).toBeNull(); expect(update.canInstall).toBe(false);
 });
 
-it('continues observing downloads after reopening and stops polling when inactive', async () => {
-  request.mockResolvedValue({ ...initial, installing: true,
+it('releases the download watch while inactive and reopens with a new subscription', async () => {
+  const host = subscribedComputer();
+  await act(async () => root.render(<Fixture tools={host.tools} />));
+  const old = host.id();
+  await host.push({ ...initial, installing: true,
     progress: { downloaded: 50, total: 100, phase: 'downloading' } });
-  await act(async () => root.render(<Fixture />));
   expect(update.progress).toBe(50); expect(update.canCheck).toBe(false);
-  await act(async () => root.render(<Fixture active={false} />));
-  const count = request.mock.calls.length;
+  await act(async () => root.render(<Fixture tools={host.tools} active={false} />));
+  expect(host.control).toHaveBeenLastCalledWith({ operation: TOOL_UNWATCH, watchId: old });
   await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-  expect(request).toHaveBeenCalledTimes(count);
-  request.mockResolvedValue({ ...initial, version: '0.156.0' });
-  await act(async () => root.render(<Fixture />));
+  expect(host.control).toHaveBeenCalledTimes(2);
+  await act(async () => root.render(<Fixture tools={host.tools} />));
+  expect(host.id()).not.toBe(old);
+  await host.push({ ...initial, version: '0.156.0' });
+  await host.push(initial, old);
+  expect(request).not.toHaveBeenCalled();
   expect(update.version).toBe('0.156.0'); expect(update.installing).toBe(false);
 });
 
-it('discards status reads started before installation and prevents duplicate installs', async () => {
-  await act(async () => root.render(<Fixture />)); await check();
+it('discards pre-install snapshots and prevents duplicate installs', async () => {
+  const host = subscribedComputer();
+  await act(async () => root.render(<Fixture tools={host.tools} />));
+  await host.push(initial); await check();
+  const old = host.id();
   let finish!: (value: RemoteCliStatus) => void;
   request.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
-  const downloading = { ...initial, installing: true,
+  const downloading: RemoteCliStatus = { ...initial, installing: true,
     progress: { downloaded: 50, total: 100, phase: 'downloading' } };
-  request.mockResolvedValue(downloading);
   await openConfirmation();
   await act(async () => { update.confirm(); update.confirm(); });
-  await act(async () => finish(initial));
+  await host.push(initial, old);
   expect(update.installing).toBe(true); expect(calls('guiCliInstall')).toHaveLength(1);
-  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  await act(async () => finish(downloading));
+  expect(host.id()).not.toEqual(old);
+  await host.push(initial, old);
   expect(update.progress).toBe(50);
+  await host.push({ ...downloading, progress: { downloaded: 75, total: 100, phase: 'downloading' } });
+  expect(update.progress).toBe(75);
+  expect(calls('guiCliStatus')).toHaveLength(0);
 });
 
 it('invalidates installation confirmation when the selected computer changes', async () => {

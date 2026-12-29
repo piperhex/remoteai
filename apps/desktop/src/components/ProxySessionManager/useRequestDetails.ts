@@ -10,11 +10,11 @@ export function useRequestDetails(session: ProxySession, t: Translate) {
   const sessionId = session.id;
   const revision = session.activeRequests ? undefined : `${session.requestCount}/${session.lastSeenAt}`;
   const read = useCallback(() => loadProxySessionRequests(sessionId, "summary"), [sessionId]);
-  return useSessionRows(read, t("providers.proxy.sessionsRequestDetailsLoadError"), revision);
+  return useSessionRows(read, t("providers.proxy.sessionsRequestDetailsLoadError"), revision, sessionId);
 }
 
 /** A keyed body tab follows the table's refreshes while streaming. Only fetch
- * the selected request, and share an in-flight read across consecutive polls. */
+ * the selected request, and share an in-flight read across consecutive snapshots. */
 export function useRequestBody(sessionId: string, summary: ProxySessionRequest, t: Translate) {
   const visible = useViewActive();
   const [body, setBody] = useState<ProxySessionRequest>();

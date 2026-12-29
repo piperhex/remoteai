@@ -1,15 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { hostedTerminalFixture } from './hosted-terminal-fixture';
 import { clickTerminalLink } from './terminal-link-actions';
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 
 test.beforeEach(async ({ page }) => {
   // Profiles are account metadata outside this isolated terminal host; never contact a user's account.
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const body = route.request().postDataJSON() as { command: string };
-    expect(['get_cloud_auth_state', 'codex_gui_events', 'codex_gui_browser']).toContain(body.command);
-    const result = body.command === 'codex_gui_events'
-      ? { cursor: { streamId: 'project-fixture', sequence: 0 }, reset: false, events: [] }
-      : body.command === 'codex_gui_browser' ? { tabs: [] } : { authenticated: false };
+    expect(['get_cloud_auth_state', 'codex_gui_browser']).toContain(body.command);
+    const result = body.command === 'codex_gui_browser' ? { tabs: [] } : { authenticated: false };
     await route.fulfill({ json: { ok: true, result } });
   });
 });
@@ -18,10 +17,12 @@ for (const enlarged of [false, true]) {
   test(`hosted HTTP terminal ${enlarged ? 'dark enlarged narrow' : 'light default'}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: enlarged ? 800 : 1280, height: 800 });
     const fixture = await hostedTerminalFixture(page);
-    await page.goto(`/e2e/hosted-terminal-harness.html${enlarged ? '?dark=1&font=20' : ''}`);
+    await page.goto(`/e2e/hosted-terminal-harness.html${enlarged ? '?dark=1&font=20' : ''}`, { waitUntil: 'domcontentloaded' });
     expect(await page.evaluate(() => window.isSecureContext)).toBe(false);
     await page.getByTestId('open-terminal').click();
     await expect(page.locator('.xterm-rows')).toContainText('PowerShell');
+    await expect.poll(() => fixture.push.acknowledgements).toBeGreaterThan(0);
+    expect(fixture.push.streams).toBe(1);
     await page.locator('.xterm-helper-textarea').focus();
     await page.keyboard.type('echo HOSTED_HTTP_OK'); await page.keyboard.press('Enter');
     await expect.poll(() => fixture.requests.filter(value => value.args?.request?.type === 'write')
@@ -52,6 +53,7 @@ test('hosted SSH project browser reads files through the client channel', async 
 });
 
 test('hosted local project file menu keeps host actions and touch parity', async ({ page }, testInfo) => {
+  await hostedEventsFixture({ key: 'hosted-terminal-smoke-test-key' }).route(page);
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/e2e/hosted-terminal-harness.html?project=1');
   await page.getByRole('button', { name: '文件浏览', exact: true }).click();
@@ -89,6 +91,7 @@ test('real hosted PTY uses authenticated same-origin streams', async ({ page }, 
   await expect.poll(async () => (await page.locator('.xterm-rows > div').allTextContents())
     .some(line => line.trim() === 'HOSTED_PTY_VERIFIED')).toBe(true);
   await page.screenshot({ path: testInfo.outputPath('real-hosted-pty-light.png') });
+  expect(calls.every(call => call.action !== 'poll' && call.action !== 'pollMany')).toBe(true);
   const resizeCount = () => calls.filter(value => value.args?.request?.type === 'resize').length;
   const initialResizes = resizeCount();
   await page.setViewportSize({ width: 800, height: 600 });

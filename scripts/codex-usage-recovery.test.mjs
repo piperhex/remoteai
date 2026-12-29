@@ -15,6 +15,7 @@ const substitutions = {
   status,
 };
 const template = sync.match(/r#"(\(\(\) => \{\{[\s\S]*?\}\}\)\(\))"#/)[1];
+const healthProbe = sync.match(/const COMPOSER_SYNC_PROBE: &str = r#"([\s\S]*?)"#;/)[1];
 const restore = (proxyRunning = true) => template.replace(/\{\{|\}\}|\{([a-z_]+)\}/g, (token, key) => {
   if (token === "{{") return "{";
   if (token === "}}") return "}";
@@ -161,7 +162,49 @@ test("logged-in OpenAI usage follows the effective local route, including port c
   } finally { await page.close(); }
 });
 
-test("typing stays responsive during an unanswered refresh and stale data recovers", async () => {
+test("an idle binding keeps usage fresh without reading accounting or timing again", async () => {
+  const page = await browser.newPage();
+  try {
+    await page.clock.install();
+    await loadComposer(page);
+    await page.evaluate(() => {
+      const identity = document.createElement("div");
+      identity.setAttribute("data-above-composer-conversation-id", "local:thread");
+      document.querySelector("section").prepend(identity);
+      window.metrics = [];
+      window.codexSwitchRequestConversationMetrics = payload => window.metrics.push(JSON.parse(payload));
+    });
+    await page.evaluate(restore());
+    await page.clock.runFor(10);
+    const first = await page.evaluate(() => window.metrics[0]);
+    assert.equal(first.conversationId, "local:thread");
+    const timing = (request, totalOutputTokens) => page.evaluate(({ request, totalOutputTokens }) => {
+      window.__CODEX_SWITCH_USAGE_STATUSLINE__.receiveTiming(request.conversationId, request.requestId,
+        { totalOutputTokens, totalOutputTimeMs: 2000, outputRequestCount: 1 });
+    }, { request, totalOutputTokens });
+    await timing(first, 110);
+    const speed = page.locator('[data-usage-metric="0"]');
+    await expect(speed).toHaveText("55.0 tok/s");
+    for (let index = 0; index < 14; index++) {
+      await page.clock.runFor(5000);
+      assert.equal(await page.evaluate(healthProbe), true);
+    }
+    await expect(page.locator("[data-today-tokens]")).toHaveText("4.79M");
+    assert.deepEqual(await page.evaluate(() => [window.usageRequests, window.metrics.length]), [1, 1]);
+    await timing(first, 120);
+    await expect(speed).toHaveText("60.0 tok/s");
+    await page.evaluate(restore());
+    await page.clock.runFor(1000);
+    assert.deepEqual(await page.evaluate(() => [window.usageRequests, window.metrics.length]), [2, 2]);
+    const second = await page.evaluate(() => window.metrics.at(-1));
+    assert.notEqual(second.requestId, first.requestId);
+    await timing(second, 140);
+    await timing(first, 500);
+    await expect(speed).toHaveText("70.0 tok/s");
+  } finally { await page.close(); }
+});
+
+test("typing stays responsive after a lost heartbeat and the next push restores stale data", async () => {
   const page = await browser.newPage();
   try {
     await page.clock.install();
@@ -171,16 +214,17 @@ test("typing stays responsive during an unanswered refresh and stale data recove
     await expect(page.locator("[data-today-tokens]")).toHaveText("4.79M");
     await page.evaluate(() => { window.summary = null; });
     await page.clock.fastForward(35000);
+    assert.equal(await page.evaluate(() => window.usageRequests), 1);
     await expect(page.locator("[data-today-cost]")).toHaveText("待更新");
     await expect(page.locator("[data-trailing-balance]")).toBeHidden();
     await page.locator("[contenteditable]").fill("Typing while synchronization is pending");
     await page.evaluate(() => {
       window.summary = { enabled: true, totalTokens: 5000000, estimatedCostUsd: 13, primaryRemainingPercent: 89 };
-      window.__CODEX_SWITCH_SPEED_SELECTOR__.completeUsageRequest();
-      window.__CODEX_SWITCH_SPEED_SELECTOR__.requestUsage();
+      window.__CODEX_SWITCH_SPEED_SELECTOR__.updateUsage(window.summary);
     });
     await expect(page.locator("[data-today-tokens]")).toHaveText("5M");
     await expect(page.locator("[data-trailing-balance]")).toHaveText("89%");
+    assert.equal(await page.evaluate(() => window.usageRequests), 1);
     await expect(page.locator("[contenteditable]")).toHaveText("Typing while synchronization is pending");
   } finally {
     await page.close();

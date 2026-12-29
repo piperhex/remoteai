@@ -1,7 +1,8 @@
 import { expect, test, type Route } from '@playwright/test';
+import { resolve } from 'node:path';
 import { officialUsageFixture } from './official-usage-fixture';
 
-test('official quota stays responsive during polling on wide and narrow screens', async ({ page }) => {
+test('official quota refreshes on directory changes and stays responsive on wide and narrow screens', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(() => {
@@ -10,6 +11,10 @@ test('official quota stays responsive during polling on wide and narrow screens'
   });
   const fixture = officialUsageFixture();
   const pending: Route[] = [];
+  const changed = (directory: string) => page.evaluate(async ({ path, directory }) => {
+    const { publishClientUpdate } = await import(/* @vite-ignore */ path);
+    publishClientUpdate('directories', { changed: [directory] });
+  }, { path: '/@fs/' + resolve('../../shared/realtime/topicStore.ts').replaceAll('\\', '/'), directory });
   let holdResponse = false;
   await page.clock.install();
   await page.route('**/__test_official_usage', async (route) => {
@@ -33,7 +38,11 @@ test('official quota stays responsive during polling on wide and narrow screens'
   await panel.getByText('Token 消耗', { exact: true }).first().click();
   holdResponse = true;
   await page.clock.fastForward(60_000);
+  await changed('workbooks');
+  expect(pending).toHaveLength(0);
+  await changed('official-usage');
   await expect.poll(() => pending.length).toBe(1);
+  await changed('official-usage');
   await page.clock.fastForward(120_000);
   expect(pending).toHaveLength(1);
   await panel.getByRole('button', { name: '设备 · alex.chen@example.com' }).click();

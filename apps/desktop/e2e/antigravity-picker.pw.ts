@@ -1,3 +1,4 @@
+import { hostedEventsFixture } from '../scripts/hosted-ws-fixture.mjs';
 import { test, expect, type Page } from '@playwright/test';
 
 const id = `antigravity_${'a'.repeat(32)}`;
@@ -5,6 +6,7 @@ const id = `antigravity_${'a'.repeat(32)}`;
 async function backend(page: Page) {
   let selection = { kind: 'none', id: '' };
   const switches: unknown[] = [];
+  await hostedEventsFixture().route(page);
   await page.route('**/__codex_switch__/api/invoke', async route => {
     const { command, args } = route.request().postDataJSON();
     let result: unknown = null;
@@ -15,7 +17,7 @@ async function backend(page: Page) {
     else if (command === 'codex_gui_switch_account') {
       await new Promise(resolve => setTimeout(resolve, 350));
       selection = args.selection; result = selection; switches.push(selection);
-    } else if (command === 'codex_gui_events') result = { cursor: { streamId: 'fixture', sequence: 0 }, events: [] };
+    }
     else if (command === 'cli_gui_request') result = args.request.action === 'status'
       ? { status: 'missing', engine: args.request.engine } : [];
     await route.fulfill({ json: { ok: true, result } });

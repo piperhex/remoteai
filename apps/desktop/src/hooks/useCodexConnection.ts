@@ -3,7 +3,7 @@ import { connectCodex, loadCodexConnectionStatus, restartChatGpt } from "../api/
 import type { Translate } from "../i18n";
 import { CodexConnectionController, type ParentClientOperation } from "./codexConnectionController";
 
-const CONNECTION_POLL_INTERVAL_MS = 5_000;
+import { watchLocalGuiTool } from "../api/guiToolUpdates";
 
 interface CodexConnectionOptions {
   blocked: boolean;
@@ -31,10 +31,11 @@ export function useCodexConnection(options: CodexConnectionOptions) {
 
   useEffect(() => {
     controller.activate();
-    const timer = window.setInterval(() => void controller.refresh(), CONNECTION_POLL_INTERVAL_MS);
+    const stop = watchLocalGuiTool({ operation: "codexConnection" }, controller.receive,
+      () => void controller.refresh());
     document.addEventListener("visibilitychange", controller.availabilityChanged);
     return () => {
-      window.clearInterval(timer);
+      stop();
       document.removeEventListener("visibilitychange", controller.availabilityChanged);
       controller.dispose();
     };

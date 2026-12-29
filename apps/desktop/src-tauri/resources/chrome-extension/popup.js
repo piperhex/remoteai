@@ -6,7 +6,7 @@ const error = document.querySelector('#error');
 const allowAll = document.querySelector('#allow-all');
 let paused = false;
 let refreshing = false;
-const REFRESH_INTERVAL_MS = 2000;
+let changed = false;
 
 async function send(message) {
   const reply = await chrome.runtime.sendMessage(message);
@@ -27,10 +27,15 @@ function rows(container, items, label, action, handler) {
 }
 
 async function refresh() {
-  if (refreshing) return;
+  if (refreshing) { changed = true; return; }
   refreshing = true;
-  try { renderStatus(await send({ operation: 'status' })); }
-  finally { refreshing = false; }
+  try {
+    const state = await send({ operation: 'status' });
+    if (!changed) renderStatus(state);
+  } finally {
+    refreshing = false;
+    if (changed) { changed = false; refreshVisible(); }
+  }
 }
 
 function renderStatus(state) {
@@ -74,7 +79,15 @@ document.querySelector('#save-name').addEventListener('click', () => perform(() 
   send({ operation: 'profileName', name: document.querySelector('#name').value })));
 const { profileName = 'Chrome' } = await chrome.storage.local.get('profileName');
 document.querySelector('#name').value = profileName;
-await refresh().catch(showError);
+function onStatus(message, sender) {
+  if (sender.id === chrome.runtime.id && message?.type === 'control-status-changed') refreshVisible();
+}
+chrome.runtime.onMessage.addListener(onStatus);
 window.addEventListener('focus', refreshVisible);
-const refreshTimer = setInterval(refreshVisible, REFRESH_INTERVAL_MS);
-window.addEventListener('pagehide', () => clearInterval(refreshTimer));
+document.addEventListener('visibilitychange', refreshVisible);
+window.addEventListener('pagehide', () => {
+  chrome.runtime.onMessage.removeListener(onStatus);
+  window.removeEventListener('focus', refreshVisible);
+  document.removeEventListener('visibilitychange', refreshVisible);
+});
+await refresh().catch(showError);
