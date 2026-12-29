@@ -11,7 +11,7 @@ From the repository root:
 cargo test --manifest-path scripts/project-file-search-harness/Cargo.toml
 cargo clippy --manifest-path scripts/project-file-search-harness/Cargo.toml --all-targets -- -D warnings
 cargo build --release --manifest-path scripts/project-file-search-harness/Cargo.toml
-node scripts/project-file-search-harness/measure.mjs F:/projects/remoteai "Remote AI_2.4.5_x64_en-US.msi"
+node scripts/project-file-search-harness/measure.mjs . "README.md"
 ```
 
 The measurement reports latency to the first visible match, along with each continuation page's
