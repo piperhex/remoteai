@@ -168,7 +168,7 @@ mod tests {
             &job,
         );
         assert!(messages.denied);
-        assert!(!serde_json::to_string(&job.updated.lock().unwrap().1)
+        assert!(!serde_json::to_string(&job.updated.borrow().1)
             .unwrap()
             .contains("secret"));
         let mut disabled_prompts = Messages::default();

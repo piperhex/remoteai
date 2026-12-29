@@ -1,11 +1,9 @@
-//! Pull credential updates away from the control socket, without switching active accounts.
+//! One compatibility read per batch of credential notifications from an older server.
 use std::{
-    collections::HashMap,
+    collections::{hash_map::Entry, HashMap, HashSet},
     sync::{Mutex, OnceLock},
 };
 use tauri::Runtime;
-
-const DOWNLOAD_ATTEMPTS: u64 = 3;
 
 pub(super) fn receive<R: Runtime>(
     app: &tauri::AppHandle<R>,
@@ -18,33 +16,21 @@ pub(super) fn receive<R: Runtime>(
     }
     let app = app.clone();
     let access_token = config.access_token.clone();
+    let Some(mut guard) = PendingPull::acquire(&access_token, account_ids) else {
+        return;
+    };
     tauri::async_runtime::spawn(async move {
-        for id in account_ids.into_iter().filter(|id| valid_id(id)) {
-            let key = format!("{}:{id}", access_token);
-            let guard = PendingPull::acquire(&key);
-            let Some(mut guard) = guard else { continue };
-            loop {
-                pull_with_retries(&app, &access_token, &id).await;
-                if !guard.take_pending() {
-                    break;
-                }
+        while let Some(ids) = guard.take_pending() {
+            if crate::cloud::account_updates_active(&app) {
+                break;
+            }
+            if let Err(error) =
+                crate::cloud::pull_refreshed_accounts(&app, &access_token, ids).await
+            {
+                eprintln!("Account credential download failed: {error}");
             }
         }
     });
-}
-
-async fn pull_with_retries<R: Runtime>(app: &tauri::AppHandle<R>, access_token: &str, id: &str) {
-    for attempt in 1..=DOWNLOAD_ATTEMPTS {
-        match crate::cloud::pull_refreshed_account(app, access_token, id).await {
-            Ok(()) => return,
-            Err(error) => {
-                eprintln!("Account credential download attempt {attempt} failed: {error}")
-            }
-        }
-        if attempt < DOWNLOAD_ATTEMPTS {
-            tokio::time::sleep(std::time::Duration::from_secs(attempt)).await;
-        }
-    }
 }
 
 fn valid_id(id: &str) -> bool {
@@ -55,31 +41,40 @@ fn valid_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
+// The legacy endpoint returns every account. Share one reader per login, and keep only
+// rotations received while a request was in flight for the next read.
 struct PendingPull(Option<String>);
-static PENDING: OnceLock<Mutex<HashMap<String, bool>>> = OnceLock::new();
+static PENDING: OnceLock<Mutex<HashMap<String, HashSet<String>>>> = OnceLock::new();
 
 impl PendingPull {
-    fn acquire(id: &str) -> Option<Self> {
-        let mut pending = PENDING.get_or_init(Mutex::default).lock().ok()?;
-        if let Some(again) = pending.get_mut(id) {
-            *again = true;
+    fn acquire(key: &str, ids: Vec<String>) -> Option<Self> {
+        let ids: HashSet<_> = ids.into_iter().filter(|id| valid_id(id)).collect();
+        if ids.is_empty() {
             return None;
         }
-        pending.insert(id.to_owned(), false);
-        Some(Self(Some(id.to_owned())))
+        let mut pending = PENDING.get_or_init(Mutex::default).lock().ok()?;
+        match pending.entry(key.to_owned()) {
+            Entry::Occupied(mut entry) => {
+                entry.get_mut().extend(ids);
+                None
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(ids);
+                Some(Self(Some(key.to_owned())))
+            }
+        }
     }
 
-    fn take_pending(&mut self) -> bool {
-        let Some(id) = &self.0 else { return false };
-        let Ok(mut pending) = PENDING.get_or_init(Mutex::default).lock() else {
-            return false;
-        };
-        if pending.get_mut(id).is_some_and(std::mem::take) {
-            return true;
+    fn take_pending(&mut self) -> Option<HashSet<String>> {
+        let key = self.0.as_ref()?;
+        let mut pending = PENDING.get_or_init(Mutex::default).lock().ok()?;
+        let ids = pending.get_mut(key)?;
+        if !ids.is_empty() {
+            return Some(std::mem::take(ids));
         }
-        pending.remove(id);
+        pending.remove(key);
         self.0 = None;
-        false
+        None
     }
 }
 
@@ -101,15 +96,24 @@ mod tests {
 
     #[test]
     fn coalesces_updates_without_losing_a_new_rotation_or_releasing_the_next_worker() {
-        let id = uuid::Uuid::new_v4().to_string();
-        let mut first = PendingPull::acquire(&id).unwrap();
-        assert!(PendingPull::acquire(&id).is_none());
-        assert!(first.take_pending());
-        assert!(!first.take_pending());
-        let second = PendingPull::acquire(&id).unwrap();
+        let key = uuid::Uuid::new_v4().to_string();
+        let acquire = |ids: &[&str]| {
+            PendingPull::acquire(&key, ids.iter().map(|id| id.to_string()).collect())
+        };
+        assert!(acquire(&["", "../invalid"]).is_none());
+        let mut first = acquire(&["a", "a", "b", "!"]).unwrap();
+        assert!(acquire(&["b", "c"]).is_none());
+        assert_eq!(
+            first.take_pending(),
+            Some(HashSet::from(["a".into(), "b".into(), "c".into()]))
+        );
+        assert!(acquire(&["c"]).is_none());
+        assert_eq!(first.take_pending(), Some(HashSet::from(["c".into()])));
+        assert_eq!(first.take_pending(), None);
+        let second = acquire(&["a"]).unwrap();
         drop(first);
-        assert!(PendingPull::acquire(&id).is_none());
+        assert!(acquire(&["b"]).is_none());
         drop(second);
-        assert!(PendingPull::acquire(&id).is_some());
+        assert!(acquire(&["a"]).is_some());
     }
 }

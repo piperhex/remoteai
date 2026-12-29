@@ -32,21 +32,22 @@ it("sets a native request timeout and clears the deadline after a successful che
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("retries a transient network failure within the deadline", async () => {
+it("waits for an explicit check after a network failure", async () => {
   updater.check.mockRejectedValueOnce(new Error("error sending request")).mockResolvedValueOnce(null);
-  const checking = checkAvailableAppUpdate();
-  await vi.advanceTimersByTimeAsync(500);
-  await expect(checking).resolves.toBeNull();
+  await expect(checkAvailableAppUpdate()).rejects.toThrow("error sending request");
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(updater.check).toHaveBeenCalledOnce();
+  await expect(checkAvailableAppUpdate()).resolves.toBeNull();
   expect(updater.check).toHaveBeenCalledTimes(2);
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("reports native request timeouts after exhausting retries", async () => {
+it("reports native request timeouts without another check", async () => {
   updater.check.mockRejectedValue(new Error("operation timed out"));
   const result = expect(checkAvailableAppUpdate()).rejects.toBeInstanceOf(AppUpdateCheckTimeoutError);
   await vi.advanceTimersByTimeAsync(2_000);
   await result;
-  expect(updater.check).toHaveBeenCalledTimes(3);
+  expect(updater.check).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
 });
 
@@ -70,10 +71,10 @@ it("times out even when the native check never settles", async () => {
   expect(vi.getTimerCount()).toBe(0);
 });
 
-it("includes retry waiting in the total deadline", async () => {
+it("reports the original network error even just before the deadline", async () => {
   const firstAttempt = deferred<null>();
   updater.check.mockReturnValueOnce(firstAttempt.promise);
-  const result = expect(checkAvailableAppUpdate()).rejects.toBeInstanceOf(AppUpdateCheckTimeoutError);
+  const result = expect(checkAvailableAppUpdate()).rejects.toThrow("network unavailable");
   await vi.advanceTimersByTimeAsync(UPDATE_CHECK_DEADLINE_MS - 100);
   firstAttempt.reject(new Error("network unavailable"));
   await vi.advanceTimersByTimeAsync(500);

@@ -173,6 +173,18 @@ impl Watch {
     }
 
     async fn run(mut self) {
+        if let Source::Core(read::Read::GuiGitWorkflowV1 {
+            tool: read::Tool::Sync,
+            request: read::Workflow::ProjectStatus { job },
+            ..
+        }) = &self.source
+        {
+            self.app
+                .state::<crate::codex_gui::git::GitState>()
+                .watch_project(job, |data| self.send(Some(data)))
+                .await;
+            return;
+        }
         if let Source::Core(read::Read::GuiArchiveProgress {
             transfer_id,
             preparation_id,

@@ -15,7 +15,7 @@ export const localGitClient: GitClient = {
     }),
   },
   ...gitExtensions(({ tool, cwd, request }) =>
-    invoke('codex_gui_git_tool', { request: { operation: tool, cwd, request } })),
+    invoke('codex_gui_git_tool', { request: { operation: tool, cwd, request } }), watchLocalGuiTool),
   savedReview: target => guiApi.request({ ...target, operation: 'savedTurnReview' }),
   conflict: (cwd, path) => invoke('codex_gui_git_tool', { request: { operation: 'conflict', cwd, path } }),
   resolveConflict: request => invoke('codex_gui_git_tool', { request: { ...request, operation: 'resolveConflict' } }),

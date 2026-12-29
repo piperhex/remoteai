@@ -59,7 +59,7 @@ pub(super) enum Read {
     GuiGitWorkflowV1 {
         tool: Tool,
         cwd: String,
-        request: Check,
+        request: Workflow,
     },
 }
 
@@ -94,12 +94,14 @@ pub(super) enum Action {
 #[serde(rename_all = "lowercase")]
 pub(super) enum Tool {
     Checks,
+    Sync,
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Check {
-    action: Action,
+#[serde(tag = "action", rename_all = "camelCase", deny_unknown_fields)]
+pub(super) enum Workflow {
+    Snapshot {},
+    ProjectStatus { job: String },
 }
 
 pub(super) fn parse(input: &Value) -> Option<Read> {
@@ -150,8 +152,26 @@ impl Read {
             | Self::GuiGitWorkspace {
                 request: Workspace::Status { cwd, .. },
             }
-            | Self::GuiTaskReview { cwd, .. }
-            | Self::GuiGitWorkflowV1 { cwd, .. } => text(cwd, 4096),
+            | Self::GuiTaskReview { cwd, .. } => text(cwd, 4096),
+            Self::GuiGitWorkflowV1 {
+                tool: Tool::Checks,
+                cwd,
+                request: Workflow::Snapshot {},
+            } => text(cwd, 4096),
+            Self::GuiGitWorkflowV1 {
+                tool: Tool::Sync,
+                cwd,
+                request: Workflow::ProjectStatus { job },
+            } => {
+                // Account login and connection tests can run before a project is selected.
+                (cwd.is_empty() || text(cwd, 4096))
+                    && uuid::Uuid::parse_str(job).is_ok_and(|id| {
+                        id.get_version_num() == 4
+                            && id.get_variant() == uuid::Variant::RFC4122
+                            && id.to_string() == *job
+                    })
+            }
+            Self::GuiGitWorkflowV1 { .. } => false,
         }
     }
 
@@ -265,9 +285,7 @@ impl Read {
             Self::GuiGitWorkflowV1 {
                 tool: Tool::Checks,
                 cwd,
-                request: Check {
-                    action: Action::Snapshot,
-                },
+                request: Workflow::Snapshot {},
             } => serde_json::from_value(
                 json!({"operation":"review","cwd":cwd,"action":"commitSnapshot"}),
             )

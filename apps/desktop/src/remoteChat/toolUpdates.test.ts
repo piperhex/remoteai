@@ -5,6 +5,11 @@ import { PROJECT_UNAVAILABLE } from '../../../../shared/remote-chat/projectCompu
 import { QUOTA_HISTORY_FORMAT } from '../../../../shared/remote-chat/tokenSummaryCodec';
 import { publishClientUpdate } from '../../../../shared/realtime/topicStore';
 import { ToolUpdateHost, toolRead } from './toolUpdates';
+import { watchLocalGuiTool } from '../api/guiToolUpdates';
+import { receiveProjectOperation } from './projectRelay';
+
+vi.mock('../api/guiToolUpdates', () => ({ watchLocalGuiTool: vi.fn() }));
+vi.mock('./projectRelay', () => ({ receiveProjectOperation: vi.fn() }));
 
 const deviceId = '11111111-1111-1111-1111-111111111111';
 const request = (operation: string, input?: Record<string, unknown>, watchId = 'one') => ({
@@ -12,6 +17,65 @@ const request = (operation: string, input?: Record<string, unknown>, watchId = '
 } as const);
 
 afterEach(() => vi.useRealTimers());
+
+const job = '35984e8a-f492-4848-93f8-fdf391286fcd';
+const project = { operation: GIT_WORKFLOW, tool: 'sync', cwd: '', request: { action: 'projectStatus', job } };
+
+it('only subscribes to a Git job handle and rejects writes or malformed identifiers', () => {
+  expect(toolRead({ ...project, token: 'never-forward' }).body).toEqual(project);
+  for (const input of [
+    { ...project, tool: 'checks' }, { ...project, cwd: '  ' }, { ...project, cwd: 'a\0b' },
+    ...[{ action: 'cancelProject', job }, { action: 'startProject', task: { kind: 'login' } },
+      { action: 'projectStatus', job: 'x' }, { action: 'projectStatus', job, task: {} }, { action: 'snapshot' }]
+      .map(request => ({ ...project, request })),
+  ]) {
+    expect(() => toolRead(input)).toThrow();
+    expect(() => toolRead({ operation: 'agentProjectForward', deviceId, input })).toThrow();
+  }
+});
+
+it.each(['local', 'agentProjectUi', 'agentProjectForward'])('relays %s Git events until a terminal reply', async route => {
+  vi.useFakeTimers();
+  const read = vi.fn(), send = vi.fn(async () => {}), detach = vi.fn();
+  const watch = vi.fn((_input: object, _receive: (data: unknown) => void) => detach);
+  vi.mocked(watchLocalGuiTool).mockImplementation(watch as typeof watchLocalGuiTool);
+  vi.mocked(receiveProjectOperation).mockResolvedValue(project);
+  const host = new ToolUpdateHost(read, send, undefined, watch);
+  const input = route === 'local' ? project : { operation: route, deviceId, input: project,
+    ...(route === 'agentProjectUi' && { identity: { userId: 'user', baseUrl: 'https://local' } }) };
+  host.handle(request(TOOL_WATCH, input));
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(read).not.toHaveBeenCalled();
+  expect(watch).toHaveBeenCalledOnce();
+  if (route === 'agentProjectUi') expect(receiveProjectOperation).toHaveBeenCalledWith(input);
+  const [body, receive] = watch.mock.calls[0];
+  expect(body).toEqual(route === 'agentProjectForward' ? input : project);
+  const data = { kind: 'project', reply: { kind: 'verified' } };
+  receive({ kind: 'project', reply: { kind: 'running', phase: 'starting' } });
+  receive(data);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send).toHaveBeenLastCalledWith({ method: TOOL_EVENT, params: { watchId: 'one', data } });
+  expect(detach).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+  receive(data);
+  expect(send).toHaveBeenCalledTimes(2);
+  host.close();
+});
+
+it('rejects project Git subscriptions before attaching when the destination identity is stale', async () => {
+  vi.useFakeTimers();
+  vi.mocked(watchLocalGuiTool).mockClear();
+  vi.mocked(receiveProjectOperation).mockRejectedValueOnce(new Error(PROJECT_UNAVAILABLE));
+  const send = vi.fn(async () => {});
+  const host = new ToolUpdateHost(vi.fn(), send);
+  host.handle(request(TOOL_WATCH, { operation: 'agentProjectUi', deviceId, input: project,
+    identity: { userId: 'old', baseUrl: 'https://local' } }));
+  await vi.advanceTimersByTimeAsync(0);
+  expect(watchLocalGuiTool).not.toHaveBeenCalled();
+  expect(send).toHaveBeenCalledExactlyOnceWith({ method: TOOL_EVENT, params: { watchId: 'one', unavailable: true } });
+  host.close();
+});
 
 it('only admits read-only tool subscriptions and strips untrusted fields', () => {
   const rejected = [

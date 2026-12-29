@@ -322,7 +322,7 @@ it('only restarts an interrupted display on an explicit request and keeps the ot
   } finally { await view.close(); }
 });
 
-it('retries only the refreshed catalog once and drops preferences for the removed package', async () => {
+it('waits for manual refresh after an app catalog error and drops the removed package preferences', async () => {
   vi.useFakeTimers();
   let fail = false;
   const reads = vi.fn(async (refresh: boolean) => {
@@ -351,12 +351,13 @@ it('retries only the refreshed catalog once and drops preferences for the remove
     expect(view.current().prefs.favorites).toEqual([tabs[1].app.package]);
     expect(view.current().prefs.recent).toEqual([]);
     expect(view.current().catalog.apps.map(item => item.package)).not.toContain(id);
-    expect(view.current().catalog.loading).toBe(true);
-    await act(async () => { await vi.advanceTimersByTimeAsync(2500); });
-    expect(reads.mock.calls).toEqual([[false], [true], [true]]);
+    expect(view.current().catalog.loading).toBe(false);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(reads.mock.calls).toEqual([[false], [true]]);
     expect(view.current().catalog.error).toBe('adbFailed');
     fail = false;
     await act(async () => view.current().refresh());
+    expect(reads.mock.calls).toEqual([[false], [true], [true]]);
     expect(view.current().catalog.apps).toHaveLength(3);
     expect(view.current().catalog.error).toBeUndefined();
   } finally { await view.close(); }

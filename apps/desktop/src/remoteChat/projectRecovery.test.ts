@@ -86,18 +86,17 @@ it('renders project headings without waiting for icons, while limiting in-flight
   expect(peak).toBe(2);
 });
 
-it('retries a lost index continuation just once and cancels queued retries on disconnect', async () => {
+it('reports a lost index page once and cancels a queued continuation on disconnect', async () => {
   vi.useFakeTimers();
   const failed = vi.fn();
   const read = vi.fn().mockRejectedValue(new Error('offline'));
   const stop = continueProjectIndex(() => true, read, failed);
-  await vi.advanceTimersByTimeAsync(1);
-  expect(read).toHaveBeenCalledOnce();
   stop();
   await vi.runAllTimersAsync();
-  expect(read).toHaveBeenCalledOnce();
+  expect(read).not.toHaveBeenCalled();
   continueProjectIndex(() => true, read, failed);
-  await vi.runAllTimersAsync();
-  expect(read).toHaveBeenCalledTimes(3);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(read).toHaveBeenCalledOnce();
   expect(failed).toHaveBeenCalledOnce();
+  expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: 'offline' }));
 });

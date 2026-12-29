@@ -193,7 +193,7 @@ mod tests {
         .unwrap();
         let job = Job::default();
         assert_eq!(*receive(rx, &job).unwrap(), "sample");
-        let json = serde_json::to_string(&job.updated.lock().unwrap().1).unwrap();
+        let json = serde_json::to_string(&job.updated.borrow().1).unwrap();
         assert!(json.contains("ABCD-EFGH") && !json.contains("sample"));
     }
 
@@ -207,7 +207,7 @@ mod tests {
         let mut displayed = false;
         while !thread.is_finished() && started.elapsed() < Duration::from_secs(55) {
             if matches!(
-                &job.updated.lock().unwrap().1,
+                &job.updated.borrow().1,
                 super::super::Reply::Running { code: Some(_), .. }
             ) {
                 displayed = true;

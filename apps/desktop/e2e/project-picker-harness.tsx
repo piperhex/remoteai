@@ -4,6 +4,7 @@ import { ConfigProvider, Input, theme } from 'antd';
 import { ProjectPicker } from '../src/pages/codexGui/ProjectPicker';
 import { localGitClient } from '../src/pages/codexGui/localGitClient';
 import { gitProjectFixture } from '../../../shared/testing/gitProjectFixture';
+import { getGuiToolWatch, withGuiToolWatch } from '../../../shared/remote-chat/toolUpdates';
 import { GIT_WORKFLOW } from '../../../shared/remote-chat/gitExtras/protocol';
 import type { SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
 import { RemoteProjectPicker } from '../../../shared/conversation/remote/RemoteProjectPicker';
@@ -63,6 +64,7 @@ const controller = new ChatController(() => ({ start() {}, stop() {},
     return loadFixture<T>(body);
   },
 }));
+if (controller.guiTools.git.sync) withGuiToolWatch(controller.guiTools.git.sync, getGuiToolWatch(sync));
 Object.assign(controller.snapshot(), { ready: !disabled, draftProject: projects[0] });
 Object.assign(window, { explorerCalls, setExplorerLanguage: setLanguage });
 

@@ -25,9 +25,9 @@ fn refreshed_credentials_upload_and_download_without_blocking_polling_or_switchi
     );
 }
 
-fn install_account(fixture: &Fixture) -> String {
-    let payload = json!({"sub": "refreshed-user", "email": "refresh@example.test",
-        "https://api.openai.com/auth": {"chatgpt_account_id": "refreshed-workspace"}});
+fn install_account(fixture: &Fixture, name: &str) -> String {
+    let payload = json!({"sub": name, "email": format!("{name}@example.test"),
+        "https://api.openai.com/auth": {"chatgpt_account_id": format!("{name}-workspace")}});
     let token = format!("e30.{}.sig", URL_SAFE_NO_PAD.encode(payload.to_string()));
     let mut auth = json!({"tokens": {"access_token": token, "id_token": token,
         "refresh_token": "rotated-rt"}, "last_refresh": Utc::now().to_rfc3339()});
@@ -65,22 +65,27 @@ fn newer_remote_account(fixture: &Fixture, id: &str) -> CloudAccountPayload {
 
 async fn download_notification(fixture: &Fixture, id: &str) {
     let app = fixture.app.handle().clone();
-    let id = id.to_owned();
-    let remote = newer_remote_account(fixture, &id);
+    let second = install_account(fixture, "second-rotation");
+    let unrelated = install_account(fixture, "unchanged");
+    let ids = HashSet::from([id.to_owned(), second.clone(), "missing".into()]);
+    let accounts =
+        [id, second.as_str(), unrelated.as_str()].map(|key| newer_remote_account(fixture, key));
     let pull = tauri::async_runtime::spawn(async move {
-        pull_refreshed_account(&app, "access-first", &id).await
+        pull_refreshed_accounts(&app, "access-first", ids).await
     });
     let pending = fixture.recv("/sync/accounts");
     fixture.assert_directory_available();
     respond(
         pending,
         200,
-        json!({"accounts": [remote], "deletedAccountIds": []}),
+        json!({"accounts": accounts, "deletedAccountIds": []}),
     );
     pull.await.unwrap().unwrap();
     let paths = resolve_paths(fixture.app.handle()).unwrap();
-    let saved = read_json(&managed_auth_path(&paths, &remote.id)).unwrap();
-    assert_eq!(saved["tokens"]["refresh_token"], "newer-remote-rt");
+    let saved = |key| read_json(&managed_auth_path(&paths, key)).unwrap();
+    assert_eq!(saved(id)["tokens"]["refresh_token"], "newer-remote-rt");
+    assert_eq!(saved(&second)["tokens"]["refresh_token"], "newer-remote-rt");
+    assert_eq!(saved(&unrelated)["tokens"]["refresh_token"], "rotated-rt");
     assert!(read_state(&paths).active_account_id.is_none());
 }
 
@@ -90,7 +95,7 @@ async fn discard_download_after_cloud_account_switch(fixture: &Fixture, id: &str
     let mut remote = newer_remote_account(fixture, &id);
     remote.auth["tokens"]["refresh_token"] = "previous-cloud-user-rt".into();
     let pull = tauri::async_runtime::spawn(async move {
-        pull_refreshed_account(&app, "access-first", &id).await
+        pull_refreshed_accounts(&app, "access-first", HashSet::from([id])).await
     });
     let pending = fixture.recv("/sync/accounts");
     fixture.login("second");
@@ -113,7 +118,7 @@ async fn isolated_refreshed_account_probe() {
         return;
     }
     let fixture = Fixture::new();
-    let id = install_account(&fixture);
+    let id = install_account(&fixture, "refreshed-user");
     upload_committed_credentials(&fixture, &id);
     download_notification(&fixture, &id).await;
     discard_download_after_cloud_account_switch(&fixture, &id).await;

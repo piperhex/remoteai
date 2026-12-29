@@ -129,6 +129,16 @@ pub(super) type Result<T> = std::result::Result<T, GitError>;
 #[derive(Default)]
 pub(crate) struct GitState(pub(super) Arc<RwLock<()>>, Arc<tool::ProjectJobs>);
 
+impl GitState {
+    pub(crate) async fn watch_project(
+        &self,
+        job: &str,
+        send: impl FnMut(&serde_json::Value) -> bool,
+    ) {
+        self.1.watch(job, send).await;
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "operation",

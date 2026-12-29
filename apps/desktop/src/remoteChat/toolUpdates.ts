@@ -5,7 +5,8 @@ import type { Item } from '../../../../shared/conversation/types';
 import { projectDeviceId, PROJECT_UNAVAILABLE } from '../../../../shared/remote-chat/projectComputer';
 import { PET_USAGE_READ } from '../../../../shared/companionPet/usage';
 import { CONVERSATION_METRICS_OPERATION } from '../../../../shared/remote-chat/conversationMetrics';
-import { GIT_WORKFLOW } from '../../../../shared/remote-chat/gitExtras/protocol';
+import { GIT_WORKFLOW, projectStatusWatch } from '../../../../shared/remote-chat/gitExtras/protocol';
+import type { SyncResponse } from '../../../../shared/remote-chat/gitExtras/sync';
 import { MAX_SUMMARY_WEEKS, MIN_SUMMARY_WEEKS, TOKEN_SUMMARY_OPERATION } from '../../../../shared/remote-chat/tokenSummary';
 import { QUOTA_HISTORY_FORMAT } from '../../../../shared/remote-chat/tokenSummaryCodec';
 import { ANDROID_DISPLAY, installingAdb, type HostState } from '../../../../shared/android-display/protocol';
@@ -18,9 +19,10 @@ import { watchLocalGuiTool } from '../api/guiToolUpdates';
 import { observeLatest } from './observeLatest';
 import { archiveRead, observeArchive, type ProjectObserver } from './archiveProgress';
 import { observeProjectTool, projectReadOperation, type ProjectToolObserver } from './projectToolUpdates';
+import { receiveProjectOperation } from './projectRelay';
 
 type Body = Record<string, unknown>;
-interface Read { body: Body; delay: number; terminal?: Body }
+interface Read { body: Body; delay: number; terminal?: Body; gitJob?: true }
 type Event = { method: typeof TOOL_EVENT; params: { watchId: string; data?: unknown; unavailable?: true } };
 const MAX_WATCHES = 32;
 const text = (value: unknown, limit = 4096) => {
@@ -122,9 +124,12 @@ export function toolRead(input: unknown, routed = false): Read {
       if (request.operation !== 'status') break;
       return { body: { operation, request: { operation: 'status', cwd: text(request.cwd) } }, delay: 10_000 };
     }
-    case GIT_WORKFLOW:
+    case GIT_WORKFLOW: {
+      const project = projectStatusWatch(body);
+      if (project) return { body: project, delay: 0, gitJob: true };
       if (body.tool !== 'checks' || object(body.request).action !== 'snapshot') break;
       return { body: { operation, tool: 'checks', cwd: text(body.cwd), request: { action: 'snapshot' } }, delay: 5000 };
+    }
   }
   throw new Error('Unsupported watch');
 }
@@ -166,7 +171,7 @@ export class ToolUpdateHost {
     } catch { return { ...response, data: { watching: false } }; }
   }
 
-  private start(watchId: string, { body, delay, terminal }: Read) {
+  private start(watchId: string, { body, delay, terminal, gitJob }: Read) {
     let active = true;
     const official: OfficialUsageCache | undefined = body.operation === TOKEN_SUMMARY_OPERATION ? {} : undefined;
     let changes: (() => void) | undefined;
@@ -182,6 +187,22 @@ export class ToolUpdateHost {
       this.watches.delete(watchId);
     };
     this.watches.set(watchId, stop);
+    if (gitJob) {
+      changes = observeLatest<unknown>((receive, unavailable) => {
+        if (body.operation === 'agentProjectForward') return this.projectTool?.(body, receive, unavailable);
+        if (body.operation !== 'agentProjectUi') return watchLocalGuiTool(body, receive, unavailable);
+        // A routed observer must pass the same device and account checks as a direct project RPC.
+        let detach: (() => void) | undefined;
+        void receiveProjectOperation(body).then(input => {
+          if (active) detach = watchLocalGuiTool(input, receive, unavailable);
+        }).catch(unavailable);
+        return () => detach?.();
+      }, params => this.send({ method: TOOL_EVENT, params: { watchId, ...params } }), stop, data => {
+        const result = data as SyncResponse;
+        return result.kind !== 'project' || result.reply.kind !== 'running';
+      });
+      return;
+    }
     if (body.operation === 'toolDetails') {
       changes = observeLatest<{ item: Item }>((receive, unavailable) => watchLocalGuiTool(body, receive, unavailable),
         params => this.send({ method: TOOL_EVENT, params: { watchId, ...params } }), stop,

@@ -3,7 +3,6 @@ import type { GitGroup, GitPr, GitWorktree, WorkspaceCall } from '../../../share
 import { stagingFixture } from './git-staging-fixture';
 import { pricing } from './git-folding-fixture';
 import { syncFixture } from './git-sync-fixture';
-import { gitProjectFixture } from '../../../shared/testing/gitProjectFixture';
 import { timelineFixture } from './git-timeline-fixture';
 import { gitFixtureFlags, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
 
@@ -85,7 +84,7 @@ function workspaceFixture(client: GitClient, params: GitFixtureFlags): Workspace
 
 export function workflowFixture(client: GitClient, params: GitFixtureFlags = gitFixtureFlags()) {
   client.staging = stagingFixture(client);
-  client.sync = syncFixture(client, params, gitProjectFixture());
+  client.sync = syncFixture(client, params);
   client.timeline = timelineFixture(client, params);
   client.workspace = workspaceFixture(client, params);
   if (params.has('gitFolding')) {

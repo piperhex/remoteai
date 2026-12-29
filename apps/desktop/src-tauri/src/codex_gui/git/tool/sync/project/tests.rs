@@ -174,7 +174,7 @@ fn projects_use_a_non_replayable_start_and_expiring_job_handles() {
         Reply::Created { .. }
     ));
     let handle = jobs.active.lock().unwrap().get(&job).unwrap().clone();
-    handle.updated.lock().unwrap().0 -= KEEP_RESULT;
+    handle.updated.send_modify(|value| value.0 -= KEEP_RESULT);
     assert!(matches!(
         jobs.status(&job, false),
         Err(GitError::Sync("client.gitProject.expired"))
@@ -200,6 +200,62 @@ fn cancelling_a_project_never_runs_the_pending_creation() {
         reply["message"],
         "client.errorsCodexGui.invalidBranchNameChooseAnotherName"
     );
+}
+
+#[tokio::test]
+async fn subscriptions_deliver_progress_completion_and_late_snapshots_without_status_queries() {
+    let jobs = ProjectJobs::default();
+    let job = Arc::new(Job::default());
+    jobs.register("one", job.clone()).unwrap();
+    let mut frames = vec![];
+    let watch = jobs.watch("one", |data| {
+        frames.push(data.clone());
+        match frames.len() {
+            1 => job.progress(Phase::Starting, None, Some("device-code".into())),
+            2 => job.set(Reply::Verified),
+            _ => {}
+        }
+        true
+    });
+    tokio::time::timeout(Duration::from_secs(2), watch)
+        .await
+        .unwrap();
+    assert_eq!(frames.len(), 3);
+    assert_eq!(frames[0]["reply"]["phase"], "starting");
+    assert_eq!(frames[1]["reply"]["code"], "device-code");
+    assert_eq!(
+        frames[2],
+        json!({"kind":"project","reply":{"kind":"verified"}})
+    );
+    let mut replay = vec![];
+    jobs.watch("one", |data| {
+        replay.push(data.clone());
+        true
+    })
+    .await;
+    assert_eq!(replay, frames[2..]);
+    assert_eq!(job.updated.receiver_count(), 0);
+    job.updated.send_modify(|value| value.0 -= KEEP_RESULT);
+    for id in ["one", "missing"] {
+        let mut expired = vec![];
+        jobs.watch(id, |data| {
+            expired.push(data.clone());
+            true
+        })
+        .await;
+        assert_eq!(expired.len(), 1);
+        assert_eq!(expired[0]["reply"]["message"], "client.gitProject.expired");
+    }
+}
+
+#[tokio::test]
+async fn dropping_a_viewer_stops_its_subscription_without_cancelling_the_job() {
+    let jobs = ProjectJobs::default();
+    let job = Arc::new(Job::default());
+    jobs.register("one", job.clone()).unwrap();
+    jobs.watch("one", |_| false).await;
+    assert_eq!(job.updated.receiver_count(), 0);
+    assert!(job.check().is_ok());
 }
 
 fn fixture_url(protocol: &str, port: &str) -> String {

@@ -29,6 +29,34 @@ fn core_operations_reject_nested_writes_and_unbounded_parameters() {
 }
 
 #[test]
+fn git_job_subscriptions_accept_only_read_only_handles() {
+    let job = Uuid::new_v4().to_string();
+    let input = json!({"operation":"guiGitWorkflowV1","tool":"sync","cwd":"",
+        "request":{"action":"projectStatus","job":job}});
+    for hosted in [true, false] {
+        assert!(Source::parse(input.clone(), hosted).is_ok());
+        let mut cwd = input.clone();
+        cwd["cwd"] = json!("/project");
+        assert!(Source::parse(cwd, hosted).is_ok());
+        for request in [
+            json!({"action":"cancelProject","job":job}),
+            json!({"action":"startProject","task":{"kind":"githubDevice"}}),
+            json!({"action":"snapshot"}),
+            json!({"action":"projectStatus","job":"bad"}),
+            json!({"action":"projectStatus","job":job,"task":{}}),
+        ] {
+            let mut rejected = input.clone();
+            rejected["request"] = request;
+            assert!(Source::parse(rejected, hosted).is_err());
+        }
+        let mut checks = input.clone();
+        checks["tool"] = json!("checks");
+        checks["cwd"] = json!("/project");
+        assert!(Source::parse(checks, hosted).is_err());
+    }
+}
+
+#[test]
 fn hosted_and_native_readers_share_the_safe_gui_subset() {
     for input in [
         json!({"operation":"guiGitSettings"}),

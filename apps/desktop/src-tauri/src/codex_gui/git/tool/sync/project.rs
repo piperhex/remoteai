@@ -14,6 +14,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tokio::sync::watch;
 use uuid::Uuid;
 
 mod auth;
@@ -126,14 +127,14 @@ pub(crate) enum Reply {
 
 struct Job {
     cancelled: AtomicBool,
-    updated: Mutex<(Instant, Reply)>,
+    updated: watch::Sender<(Instant, Reply)>,
 }
 
 impl Default for Job {
     fn default() -> Self {
         Self {
             cancelled: AtomicBool::new(false),
-            updated: Mutex::new((
+            updated: watch::Sender::new((
                 Instant::now(),
                 Reply::Running {
                     phase: Phase::Starting,
@@ -163,14 +164,12 @@ impl Job {
     }
 
     fn set(&self, value: Reply) {
-        *self.updated.lock().unwrap_or_else(|e| e.into_inner()) = (Instant::now(), value);
+        // Retain the last state even if the worker wins the race with the first subscriber.
+        self.updated.send_replace((Instant::now(), value));
     }
 
     fn pending(&self) -> bool {
-        matches!(
-            self.updated.lock().unwrap_or_else(|e| e.into_inner()).1,
-            Reply::Running { .. }
-        )
+        matches!(self.updated.borrow().1, Reply::Running { .. })
     }
 }
 
@@ -210,28 +209,62 @@ impl Request {
 }
 
 impl ProjectJobs {
-    fn status(&self, id: &str, cancel: bool) -> Result<Reply> {
-        let job = self
-            .active
+    fn lookup(&self, id: &str) -> Result<Arc<Job>> {
+        self.active
             .lock()
             .map_err(|_| GitError::Operation)?
             .get(id)
             .cloned()
-            .ok_or(EXPIRED)?;
+            .ok_or(EXPIRED)
+    }
+
+    fn status(&self, id: &str, cancel: bool) -> Result<Reply> {
+        let job = self.lookup(id)?;
         if cancel {
             job.cancelled.store(true, Ordering::Release);
         }
-        let updated = job.updated.lock().map_err(|_| GitError::Operation)?;
+        let updated = job.updated.borrow();
+        Self::snapshot(&updated)
+    }
+
+    fn snapshot(updated: &(Instant, Reply)) -> Result<Reply> {
         if updated.0.elapsed() > KEEP_RESULT && !matches!(updated.1, Reply::Running { .. }) {
             return Err(EXPIRED);
         }
         Ok(updated.1.clone())
     }
 
+    pub(in crate::codex_gui::git) async fn watch(
+        &self,
+        id: &str,
+        mut send: impl FnMut(&serde_json::Value) -> bool,
+    ) {
+        let mut updates = self.lookup(id).map(|job| job.updated.subscribe());
+        let mut previous = None;
+        loop {
+            // Mark the exact snapshot as seen before releasing the lock. A concurrent
+            // completion then wakes changed(), including during delivery of the first frame.
+            let reply = match &mut updates {
+                Ok(rx) => Self::snapshot(&rx.borrow_and_update()).unwrap_or_else(failed),
+                Err(_) => failed(EXPIRED),
+            };
+            let running = matches!(reply, Reply::Running { .. });
+            let data = serde_json::json!(Response::Project { reply });
+            if previous.as_ref() != Some(&data) && !send(&data) {
+                return;
+            }
+            let Ok(rx) = &mut updates else { return };
+            if !running || rx.changed().await.is_err() {
+                return;
+            }
+            previous = Some(data);
+        }
+    }
+
     fn register(&self, id: &str, job: Arc<Job>) -> Result<()> {
         let mut entries = self.active.lock().map_err(|_| GitError::Operation)?;
         entries.retain(|_, job| {
-            let (updated, reply) = &*job.updated.lock().unwrap_or_else(|e| e.into_inner());
+            let (updated, reply) = &*job.updated.borrow();
             matches!(reply, Reply::Running { .. }) || updated.elapsed() < KEEP_RESULT
         });
         if entries.len() >= 128
