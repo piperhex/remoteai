@@ -108,6 +108,7 @@ function RemoteGuiSidebarContent({ state, controller, actions, accountPicker, fo
           collapsed={group.collapsed} toggle={() => toggleCollapse(group.id)} /> :
         <div className={groupsStyle.header}>
           {group.cwd ? <RemoteProjectMenu cwd={group.cwd} label={group.label} state={state} controller={controller}
+            chatCount={group.chatCount}
             translate={uiText} buttonClassName={groupsStyle.add}>{renderHeading(group)}</RemoteProjectMenu>
             : renderHeading(group)}
           {group.cwd && <button type="button" className={groupsStyle.add}

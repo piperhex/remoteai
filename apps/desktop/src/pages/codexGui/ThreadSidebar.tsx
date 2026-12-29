@@ -65,7 +65,7 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
   const sidebar = useCliSidebar({ threads: state.threads, archived: state.archived, query: state.search });
   const grouping = useGrouping();
   const [searchOpen, setSearchOpen] = useState(false);
-  const { pages, indexed } = useLocalProjects(state, controller);
+  const { pages, indexed, pinnedCounts } = useLocalProjects(state, controller);
   const pagination = useThreadPagination({ state, controller, enabled: !searchOpen && !indexed });
   const [renaming, setRenaming] = useState<Thread | null>(null);
   const [deleting, setDeleting] = useState<Thread | null>(null);
@@ -191,6 +191,8 @@ function ThreadSidebarContent({ state, controller, accountPicker, focused, onTog
           </>}
           projectPinned={hasProjectPath(state.pinnedProjects, group.cwd)}
           projectMenu={group.cwd ? (heading) => <ProjectGroupMenu path={group.cwd} label={group.label}
+            chatCount={Math.max(group.data.length, pages.entries.get(group.id)?.count ?? 0)
+              + (pinnedCounts.get(group.id) ?? 0)}
             state={state} controller={controller}>{heading}</ProjectGroupMenu> : undefined}
           creatingDisabled={state.sending} onNewConversation={group.cwd ? () => {
             cli?.controller.newConversation(group.cwd);

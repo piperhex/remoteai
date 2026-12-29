@@ -62,7 +62,7 @@ import { RemoteDesktopHost } from '../remoteDesktop/host';
 import { DESKTOP_OPERATION } from '../../../../shared/remote-desktop/protocol';
 import { RemoteThreadTitles } from './threadTitles';
 import { applyProjectOverride, effectiveProjectThread } from './projects';
-import { PROJECT_LIST_OPERATION, PROJECT_PIN_OPERATION, PROJECT_REMOVE_OPERATION }
+import { PROJECT_EDIT_OPERATION, PROJECT_LIST_OPERATION, PROJECT_PIN_OPERATION, PROJECT_REMOVE_OPERATION }
   from '../../../../shared/remote-chat/projects';
 import { changeRemoteProject } from './projectActions';
 import { readRemoteThreadList, completeRemoteThreadListWrite, receiveRemoteThreadListEvent } from './threadList';
@@ -408,7 +408,7 @@ export class ChatOperations {
     if (request.method === 'request' && body.operation === 'delete') return deleteRemoteThread(body.threadId);
     if (request.method === 'request' && body.operation === 'threadPin') return pinRemoteThread(body);
     if (request.method === 'request'
-      && [PROJECT_PIN_OPERATION, PROJECT_REMOVE_OPERATION].includes(String(body.operation))) {
+      && [PROJECT_PIN_OPERATION, PROJECT_EDIT_OPERATION, PROJECT_REMOVE_OPERATION].includes(String(body.operation))) {
       return changeRemoteProject(body);
     }
     if (request.method === 'request' && body.operation === 'forkLatest') return forkRemoteConversation(body.threadId);

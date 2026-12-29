@@ -177,7 +177,8 @@ export class GuiController {
     acceptTurn: (threadId, turn) => this.acceptTurn(threadId, turn), refresh: () => this.refresh(false, false),
     flushQueue: () => Object.keys(this.state.queued).forEach((id) => void this.queue.flush(id)) });
   readonly goals = new GuiGoals({ getSnapshot: this.getSnapshot, patch: this.patch, report: this.report });
-  readonly projectActions = new GuiProjects({ getSnapshot: this.getSnapshot, patch: this.patch, report: this.report });
+  readonly projectActions = new GuiProjects({ getSnapshot: this.getSnapshot, patch: this.patch, report: this.report,
+    setWorkspaceBusy: this.setWorkspaceBusy });
   readonly readState = new GuiReadState({ getSnapshot: this.getSnapshot, patch: this.patch });
   private history = new ConversationHistory({ getSnapshot: this.getSnapshot, patch: this.patch,
     positions: this.readingPositions,

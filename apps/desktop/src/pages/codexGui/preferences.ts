@@ -52,12 +52,15 @@ export function initialState(): ComposerState {
     projectOverrides, pinnedProjects, threadReadState, grouping: loadGrouping() };
 }
 
+export function writePreferences(state: ComposerState, storage: Pick<Storage, 'setItem'>) {
+  storage.setItem(STORAGE_KEY, JSON.stringify({ cwd: state.settings.cwd,
+    selected: state.phone ? null : state.selected,
+    access: state.preferredAccess ?? state.settings.access,
+    pins: state.pins, projects: state.projects, pinnedProjects: state.pinnedProjects,
+    projectOverrides: state.projectOverrides, threadReadState: state.threadReadState }));
+}
+
 export function savePreferences(state: ComposerState) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ cwd: state.settings.cwd,
-      selected: state.phone ? null : state.selected,
-      access: state.preferredAccess ?? state.settings.access,
-      pins: state.pins, projects: state.projects, pinnedProjects: state.pinnedProjects,
-      projectOverrides: state.projectOverrides, threadReadState: state.threadReadState }));
-  } catch { /* A storage failure must not prevent an in-memory conversation. */ }
+  try { writePreferences(state, localStorage); }
+  catch { /* A storage failure must not prevent an in-memory conversation. */ }
 }

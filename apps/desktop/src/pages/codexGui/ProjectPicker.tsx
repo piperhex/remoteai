@@ -8,6 +8,7 @@ import { GitProjectDialog } from '../../../../../shared/git/project/GitProjectDi
 import { localGitClient } from './localGitClient';
 import { folderName, projectName, readProjects, saveProject, type SavedProject } from '../../../../../shared/conversation/projectCatalog';
 import { ProjectFolderPicker } from '../../../../../shared/conversation/ProjectFolderPicker';
+import { PROJECT_PREFIX } from '../../../../../shared/remote-chat/projectComputer';
 import { WorkspacePicker } from '../../../../../shared/conversation/WorkspacePicker';
 import { ConversationWorkspaceStatus } from '../../../../../shared/conversation/ConversationWorkspaceStatus';
 import { useProjectFolderDrop } from './useProjectFolderDrop';
@@ -29,7 +30,9 @@ export function ProjectPicker({ value, projects, disabled, onChange, onError,
   const [creating, setCreating] = useState(false);
   const [gitProject, setGitProject] = useState(false);
   const [browsing, setBrowsing] = useState(false);
-  const [saved, setSaved] = useState(readProjects);
+  const [catalog, setSaved] = useState(readProjects);
+  const saved = catalog.filter(project => !project.path.startsWith(PROJECT_PREFIX));
+  useEffect(() => { setSaved(readProjects()); }, [projects]);
   const trigger = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const close = () => { setCreating(false); setBrowsing(false); setGitProject(false); trigger.current?.focus(); };
