@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
+import { FETCHED_TIP } from './git-sync-fixture';
 
 type Mode = 'local' | 'remote' | 'web';
 type Width = 'wide' | 'narrow' | 'phone';
@@ -7,6 +8,8 @@ const button = (page: Page | Locator, name: string) => page.getByRole('button', 
 const check = (page: Page | Locator, name: string) => page.getByRole('checkbox', { name, exact: true });
 const calls = async (page: Page) => JSON.parse(await page.locator('body').getAttribute('data-git-sync-calls') ?? '[]');
 const child = 'C:/project/packages/shared';
+const fetched = (cwd = 'C:/project', remote = 'origin') =>
+  ({ cwd, request: expect.objectContaining({ action: 'fetch', remote }) });
 
 test.use({ actionTimeout: 12_000 });
 test.setTimeout(75_000);
@@ -36,6 +39,24 @@ for (const mode of ['local', 'remote', 'web'] as const) {
   for (const width of ['wide', 'narrow', 'phone'] as const) {
     if (width === 'phone' && mode !== 'web') continue;
     const prefix = mode + '-' + width;
+    for (const [action, label] of [['update', '更新项目'], ['pull', '拉取 Pull'], ['push', '推送 Push']]) {
+      test(prefix + ' fetches before ' + action + ' preview and waits for confirmation', async ({ page }, info) => {
+        await open(page, mode, width, '&syncLatest' + (width === 'narrow' ? '&syncUnpublished' : ''));
+        await button(page, label).click();
+        const modal = dialog(page);
+        await expect(modal).toContainText(action === 'push' ? '待推送的提交 · 2' : '待拉取的提交 · 1');
+        await expect(modal).not.toContainText('上次获取的记录');
+        await expect(button(modal, label)).toBeEnabled();
+        expect(await calls(page)).toEqual([fetched()]);
+        await shot(page, info, prefix + '-' + action + '-fresh');
+        await button(modal, label).click();
+        await expect(modal).toContainText('已完成');
+        expect(await calls(page)).toMatchObject([fetched(), { request: {
+          action: action === 'push' ? 'push' : 'pull', destination: { expected: FETCHED_TIP },
+        } }]);
+      });
+    }
+
     test(prefix + ' previews and publishes only checked repository destinations', async ({ page }, info) => {
       await open(page, mode, width, '&submodules');
       await page.getByRole('tab', { name: '日志', exact: true }).click();
@@ -53,7 +74,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
       await shot(page, info, prefix + '-commit-detail');
       await button(modal, '推送 Push').click();
       await expect(modal).toContainText('已完成');
-      expect(await calls(page)).toEqual([{
+      expect(await calls(page)).toEqual([fetched(child), {
         cwd: child,
         request: expect.objectContaining({ action: 'push', destination: expect.objectContaining({
           remote: 'origin', target: 'feature/shared',
@@ -140,8 +161,8 @@ for (const mode of ['local', 'remote', 'web'] as const) {
     await shot(page, info, mode + '-pull');
     await button(modal, '拉取 Pull').click();
     await expect(button(modal, '重新检查推送')).toBeVisible();
-    expect(await calls(page)).toMatchObject([{ request: { action: 'push' } },
-      { request: { action: 'pull', method: 'ffOnly' } }]);
+    expect(await calls(page)).toMatchObject([fetched(), { request: { action: 'push' } },
+      fetched(), { request: { action: 'pull', method: 'ffOnly' } }]);
   });
 }
 
@@ -189,6 +210,7 @@ test('publishes with an added remote, preserves the selected branch and does not
   await expect(button(modal, '发布分支')).toHaveCount(0);
   expect(await calls(page)).toMatchObject([
     { request: { action: 'addRemote', name: 'origin', url: 'git@example.invalid:team/fork' } },
+    fetched(),
     { request: { action: 'push', setUpstream: true, destination: {
       source: { branch: 'review' }, remote: 'origin', target: 'from-review', expected: null,
     } } },
@@ -256,6 +278,7 @@ test('a rejected combined child push reopens exactly the rejected child with its
       { cwd: child, request: { action: 'checkPush' } },
       { cwd: 'C:/project', request: { action: 'checkPush' } },
       { cwd: child, request: { action: 'push' } },
+      fetched(child),
     ]);
     await expect(page.locator('body')).toHaveAttribute('data-git-submissions', JSON.stringify([
       { operation: 'commit', cwd: child },
@@ -274,7 +297,7 @@ test('editing or replacing a push destination invalidates an earlier confirmatio
   await modal.getByRole('combobox', { name: '远程分支' }).fill('');
   await expect(button(modal, '推送 Push')).toBeDisabled();
   await button(modal.locator('.ant-modal-footer'), '关闭').click();
-  expect(await calls(page)).toHaveLength(0);
+  expect(await calls(page)).toEqual([fetched()]);
 });
 
 test('an offline language switch preserves the reviewed target', async ({ page, context }, info) => {
@@ -300,7 +323,7 @@ test('an offline language switch preserves the reviewed target', async ({ page, 
     await expect(modal).not.toContainText('client.gitSync.');
     await shot(page, info, 'web-phone-publish-' + lang);
   }
-  expect(await calls(page)).toHaveLength(0);
+  expect(await calls(page)).toEqual([fetched()]);
 });
 
 for (const width of ['wide', 'narrow', 'phone'] as const) {
@@ -350,15 +373,52 @@ test('update can target only one repository and uses the reviewed integration st
   const modal = dialog(page);
   await expect(check(modal, '包含 project')).toBeChecked();
   await expect(check(modal, '包含 packages/shared')).toBeChecked();
+  await expect(modal.getByText('待拉取的提交 · 1')).toHaveCount(2);
+  expect(await calls(page)).toEqual([fetched(), fetched(child)]);
   await check(modal, '包含 project').uncheck();
   await modal.getByRole('combobox', { name: '整合方式' }).selectOption('rebase');
   await expect(button(modal, '更新项目')).toBeEnabled();
   await shot(page, info, 'local-wide-update');
   await button(modal, '更新项目').click();
   await expect(modal).toContainText('已完成');
-  expect(await calls(page)).toMatchObject([{ cwd: child, request: { action: 'pull',
+  expect(await calls(page)).toMatchObject([fetched(), fetched(child), { cwd: child, request: { action: 'pull',
     method: 'rebase', update: true, destination: { target: 'feature/shared' },
   } }]);
+});
+
+test('failed auto-fetch hides stale counts and can be retried without closing', async ({ page }, info) => {
+  await open(page, 'remote', 'wide', '&syncLatest&syncFetchError');
+  await button(page, '更新项目').click();
+  const modal = dialog(page);
+  await expect(modal.getByRole('alert')).toContainText('检查电脑的网络');
+  await expect(modal).not.toContainText('待拉取的提交');
+  await expect(button(modal, '更新项目')).toBeDisabled();
+  await shot(page, info, 'remote-wide-fetch-error');
+  await button(modal, '获取最新记录').click();
+  await expect(modal).toContainText('待拉取的提交 · 1');
+  await expect(modal.getByRole('alert')).toHaveCount(0);
+  await expect(button(modal, '更新项目')).toBeEnabled();
+  expect(await calls(page)).toEqual([fetched(), fetched()]);
+});
+
+test('switching remotes during a fetch reviews only the new destination', async ({ page }, info) => {
+  await open(page, 'web', 'wide', '&syncLatest&syncWait&syncMany');
+  await button(page, '拉取 Pull').click();
+  const modal = dialog(page);
+  await expect.poll(() => calls(page)).toEqual([fetched()]);
+  await expect(button(modal, '拉取 Pull')).toBeDisabled();
+  await expect(button(modal, '获取最新记录')).toBeDisabled();
+  await expect(modal).not.toContainText('待拉取的提交');
+  await shot(page, info, 'web-wide-fetching');
+  const picker = modal.getByRole('combobox', { name: '远程仓库' });
+  await picker.selectOption('backup');
+  await expect(modal).toContainText('待拉取的提交 · 1');
+  await page.evaluate(() => window.dispatchEvent(new Event('release-fetch')));
+  await expect(picker).toHaveValue('backup');
+  await button(modal, '获取最新记录').click();
+  await expect(button(modal, '拉取 Pull')).toBeEnabled();
+  await button(modal.locator('.ant-modal-footer'), '关闭').click();
+  expect(await calls(page)).toEqual([fetched(), fetched('C:/project', 'backup'), fetched('C:/project', 'backup')]);
 });
 
 test('branch creation, rename, deletion and restore use their original object', async ({ page }, info) => {

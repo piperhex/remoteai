@@ -8,6 +8,7 @@ import { planCommit, type Plan } from '../../../../shared/remote-chat/gitWorkspa
 import { workspaceFiles } from '../../../../shared/remote-chat/gitWorkspaceModel';
 import { createAsyncGitFixture } from '../../../../shared/remote-chat/testing/gitFixture';
 import { loadPreview } from '../../../../shared/git/sync/previewQueue';
+import { fetchForPreview } from '../../../../shared/git/sync/usePreviewFetch';
 import {
   confirmedTargets, destination, executeTransfers, prepareTargets, previewKey, pushTarget, ready, validTarget,
   type Ready,
@@ -92,6 +93,8 @@ describe('Git transfer plans', () => {
     expect(confirmedTargets(items, 'push')).toHaveLength(0);
     const chosen = items.filter(ready)[1];
     chosen.previewKey = previewKey(chosen, 'push');
+    expect(confirmedTargets(items, 'push')).toHaveLength(0);
+    chosen.fetched = { remote: chosen.remote };
     expect(confirmedTargets(items, 'push').map(item => item.entry.root)).toEqual(['/repo/lib']);
     chosen.editing = true;
     expect(confirmedTargets(items, 'push')).toHaveLength(0);
@@ -106,6 +109,54 @@ describe('Git transfer plans', () => {
     expect(destination(chosen).source).toEqual({ branch: 'topic', id: 'abc' });
     chosen.source = 'not-a-branch';
     expect(validTarget(chosen, 'push')).toBe(false);
+  });
+
+  it.each(['pull', 'update', 'push'] as const)('only confirms the fetched %s tip after preview', async mode => {
+    const row = (await selected())[0];
+    row.previewKey = previewKey(row, mode);
+    const updated = repository(row.repo.root);
+    updated.refs[2].id = 'new-tip';
+    const sync = vi.fn<SyncClient>(async (_, request) => request.action === 'fetch'
+      ? { kind: 'done' } : { kind: 'repository', repository: updated });
+    const latest = await fetchForPreview(sync, row.repo, row.repo.remotes[0], () => true);
+    expect(sync.mock.calls).toEqual([
+      ['/repo', { action: 'fetch', snapshot: { head: '/repo-head', branch: 'main' }, remote: 'origin', version: '1' }],
+      ['/repo', { action: 'inspect' }],
+    ]);
+    if (!latest) throw new Error('Missing refreshed repository');
+    row.repo = latest;
+    row.fetched = { remote: row.remote };
+    expect(destination(row).expected).toBe('new-tip');
+    expect(confirmedTargets([row], mode)).toEqual([]);
+    row.previewKey = previewKey(row, mode);
+    expect(confirmedTargets([row], mode)).toEqual([row]);
+    row.fetched.error = 'network';
+    expect(confirmedTargets([row], mode)).toEqual([]);
+  });
+
+  it('drops queued refreshes and never inspects a closed project after fetch', async () => {
+    const repo = repository('/repo');
+    let active = false;
+    const sync = vi.fn<SyncClient>(async () => { active = false; return { kind: 'done' }; });
+    const fetch = () => fetchForPreview(sync, repo, repo.remotes[0], () => active);
+    expect(await fetch()).toBeUndefined();
+    expect(sync).not.toHaveBeenCalled();
+    active = true;
+    expect(await fetch()).toBeUndefined();
+    expect(sync).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a changed local checkout or remote address after fetching', async () => {
+    const repo = repository('/repo');
+    const next = repository('/repo');
+    const sync: SyncClient = async (_, request) => request.action === 'fetch'
+      ? { kind: 'done' } : { kind: 'repository', repository: next };
+    const fetch = () => fetchForPreview(sync, repo, repo.remotes[0], () => true);
+    next.head = 'other';
+    await expect(fetch()).rejects.toThrow('filesOrBranches');
+    next.head = repo.head;
+    next.remotes[0].version = '2';
+    await expect(fetch()).rejects.toThrow('filesOrBranches');
   });
 
   it('checks every destination before pushing children then parents', async () => {
