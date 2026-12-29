@@ -33,7 +33,7 @@ async function open(page) {
   });
   await page.goto(new URL('/', page.url()).href, { waitUntil: 'domcontentloaded' });
   await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
-  await page.getByRole('button', { name: 'Android 副屏', exact: true }).click();
+  await page.getByRole('button', { name: '连接手机', exact: true }).click();
   await expect(page.locator('.toast, .ant-message-notice')).toHaveCount(0);
 }
 

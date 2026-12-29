@@ -6,7 +6,7 @@ export const second = process.env.REMOTEAI_ANDROID_SECOND!;
 type Shot = (state: string) => Promise<void>;
 
 export function selectors(page: Page) {
-  const entry = page.getByRole('button', { name: 'Android 副屏', exact: true });
+  const entry = page.getByRole('button', { name: '连接手机', exact: true });
   const panel = page.getByRole('region', { name: 'Android 副屏', exact: true });
   const button = (name: string) => panel.getByRole('button', { name, exact: true });
   const search = panel.getByRole('textbox', { name: '搜索应用' });

@@ -29,7 +29,7 @@ const tools = [
   { page: 'remoteDesktop', icon: RemoteDesktopMenuIcon, image: remoteDesktop, backend: true,
     label: () => displayText('client.remoteDesktop.remoteDesktop') },
   { page: 'android-display', icon: AndroidMenuIcon, image: androidDisplay, backend: true,
-    label: () => displayText('client.androidDisplay.title') },
+    label: () => displayText('client.discovery.connectPhone') },
   { page: 'portMappings', icon: Cable, image: portMappings, backend: true,
     label: () => displayText('client.portForwarding.portMapping') },
   { page: 'ports', icon: EthernetPort, image: ports, backend: true,

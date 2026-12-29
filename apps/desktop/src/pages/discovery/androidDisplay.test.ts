@@ -19,7 +19,9 @@ const c = makeTab('Music');
 const tabs = [a, b, c];
 
 it('registers the desktop tool without changing the older phone list or its navigation', () => {
-  expect(discoveryEntriesFor({ 'android-display': true }).map(item => item.page)).toEqual(['android-display']);
+  expect(discoveryEntriesFor({ 'android-display': true })).toEqual([
+    { page: 'android-display', label: 'client.discovery.connectPhone' },
+  ]);
   expect(discoveryEntries.map(item => item.page)).not.toContain('android-display');
   expect(primaryNavigationPage('android-display')).toBe('discover');
 });
