@@ -16,16 +16,4 @@ disabled until needed and restores the previous layout afterwards. To install it
 Silent installations skip driver registration by default. For MSI deployments, set
 `CSW_INSTALL_DISPLAY_DRIVER=1` to request registration. Windows driver-signing policy still applies.
 
-## Unattended access
-
-On Windows x64, sign in and enable **Unattended access** in the remote desktop permission settings.
-Approve the administrator prompt. A self-hosted backend requires HTTPS, WSS and
-`DESKTOP_SERVICE_ENABLED=true`. Check the viewing, input and clipboard permissions on the host.
-
-The `CodexSwitchRemoteDesktop` service runs as LocalSystem and links the selected Windows user to the
-cloud account. It supports remote desktop while the app is closed. Chat and project access still require
-a signed-in user running Remote AI.
-
-**Signing out or uninstalling the app leaves the service active.** Before changing accounts or
-uninstalling, choose **Disable and uninstall** on the host. If the host is unavailable, revoke
-unattended access from the device menu on the phone or Web, then uninstall the service on the host.
+For access while signed out, see [the optional unattended service](windows-unattended.md).

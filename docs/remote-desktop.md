@@ -6,7 +6,7 @@ Check those permissions on the host if a control is unavailable.
 
 | Host | Requirements |
 | --- | --- |
-| Windows | Run Remote AI in a desktop session. [Unattended access](windows-installers.md#unattended-access) is optional on x64. |
+| Windows | Run Remote AI in a desktop session. [Unattended access](windows-unattended.md) is optional on x64. |
 | macOS 13 or later | Run the app in a signed-in session and grant [Screen Recording and Accessibility](remote-desktop-permissions.md) as needed. |
 | Linux | Remote desktop hosting is unavailable. |
 
