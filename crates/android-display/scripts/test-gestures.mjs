@@ -1,7 +1,7 @@
-// Exercise a real ScaleGestureDetector without interacting with apps on a user's phone.
+// Exercise Android pointer and keyboard input without interacting with apps on a user's phone.
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 const sdk = process.env.ANDROID_HOME;
 const serial = process.env.REMOTEAI_ANDROID_EMULATOR;
 const screenOff = process.argv[2] === '--screen-off';
+const ime = process.argv[2] === '--ime';
 if (!sdk || !/^emulator-\d+$/.test(serial ?? '')) throw Error('Select a test emulator and set ANDROID_HOME');
-const app = 'ai.remote.display.test.gestures';
+const app = ime ? 'ai.remote.display.test.editors' : 'ai.remote.display.test.gestures';
 const adb = (...args) => execFileSync(join(sdk, 'platform-tools', 'adb'), ['-s', serial, ...args],
   { encoding: 'utf8', timeout: 60000, windowsHide: true }).trim();
 if (adb('shell', 'getprop', 'ro.kernel.qemu') !== '1' || adb('shell', 'getprop', 'sys.boot_completed') !== '1'
@@ -38,13 +39,15 @@ const run = (file, ...args) => execFileSync(file, args, { ...options, cwd: dir }
 
 function build() {
   const password = randomBytes(16).toString('hex');
-  const source = join(root, 'crates/android-display/tests/gestures/Gestures.java');
+  const activity = ime ? 'Editors' : 'Gestures';
+  const label = ime ? 'Reply editor' : 'ScaleGestureDetector';
+  const source = join(root, 'crates/android-display/tests/gestures', activity + '.java');
   writeFileSync(join(dir, 'AndroidManifest.xml'), `<manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="${app}" android:versionCode="1" android:versionName="1">
     <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35" />
-    <application android:label="ScaleGestureDetector" android:icon="@android:drawable/ic_menu_zoom"
+    <application android:label="${label}" android:icon="@android:drawable/ic_menu_zoom"
         android:theme="@android:style/Theme.Material.Light.NoActionBar.Fullscreen">
-      <activity android:name="ai.remote.display.test.Gestures" android:exported="true">
+      <activity android:name="ai.remote.display.test.${activity}" android:exported="true">
         <intent-filter>
           <action android:name="android.intent.action.MAIN" />
           <category android:name="android.intent.category.LAUNCHER" />
@@ -54,9 +57,9 @@ function build() {
   </manifest>`);
   run(jdk('javac'), '-g:none', '-encoding', 'UTF-8', '-source', '8', '-target', '8', '-bootclasspath', android,
     '-d', dir, source);
+  const classes = readdirSync(dir, { recursive: true }).filter(name => name.endsWith('.class'));
   run(jdk('java'), '-cp', join(tools, 'lib/d8.jar'), 'com.android.tools.r8.D8', '--release', '--min-api', '29',
-    '--lib', android, '--output', dir,
-    'ai/remote/display/test/Gestures.class', 'ai/remote/display/test/Gestures$Pad.class');
+    '--lib', android, '--output', dir, ...classes);
   run(join(tools, 'aapt'), 'package', '-M', 'AndroidManifest.xml', '-I', android, '-F', 'raw.apk');
   run(join(tools, 'aapt'), 'add', 'raw.apk', 'classes.dex');
   run(join(tools, 'zipalign'), '4', 'raw.apk', 'gestures.apk');
@@ -80,7 +83,8 @@ function exercise() {
   execFileSync('cargo', ['build', '--locked', '--manifest-path', 'crates/android-display/Cargo.toml',
     '--example', 'test-host'], { ...options, cwd: root });
   const tests = process.argv[2] === '--keymap' ? ['android-display-keymap.pw.ts', ...process.argv.slice(3)]
-    : ['android-display-input.pw.ts', '--grep', 'wheel pinch gestures'];
+    : ['android-display-input.pw.ts', '--grep', ime ? 'virtual reply' : 'wheel pinch gestures',
+      ...process.argv.slice(3)];
   execFileSync(process.execPath, ['../../scripts/test-playwright.mjs', '--config',
     'scripts/playwright.android-display.config.ts', ...tests],
   { ...options, env, cwd });

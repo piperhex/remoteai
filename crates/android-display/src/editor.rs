@@ -1,4 +1,4 @@
-//! The device helper accepts only committed UTF-8 over its private stdin. Never put text in
+//! The device helper accepts committed UTF-8 over its private stdin. Never put text in
 //! command arguments, logs, a clipboard or an externally reachable device socket.
 use crate::adb::Process;
 use crate::assets::{valid_package, BRIDGE};
@@ -20,6 +20,7 @@ pub(crate) struct Editor {
     edits: SyncSender<Vec<u8>>,
     replies: Receiver<bool>,
     reply_timeout: Duration,
+    last_accepted: Option<u64>,
     _process: Process,
 }
 
@@ -56,15 +57,13 @@ impl Editor {
             edits,
             replies,
             reply_timeout: FIRST_EDIT_TIMEOUT,
+            last_accepted: None,
             _process: process,
         })
     }
 
-    pub(crate) fn commit(&mut self, text: &str) -> Result<bool> {
-        // ASCII framing avoids newline translation by Windows adb shell.
-        use base64::{engine::general_purpose::STANDARD, Engine};
-        let mut message = STANDARD.encode(text).into_bytes();
-        message.push(b'\n');
+    pub(crate) fn commit(&mut self, text: &str, sequence: u64) -> Result<bool> {
+        let message = edit_message(text, sequence, self.last_accepted);
         self.edits
             .try_send(message)
             .map_err(|_| Error::InputUnavailable)?;
@@ -73,6 +72,33 @@ impl Editor {
             .recv_timeout(self.reply_timeout)
             .map_err(|_| Error::InputUnavailable)?;
         self.reply_timeout = EDIT_TIMEOUT;
+        self.last_accepted = accepted.then_some(sequence);
         Ok(accepted)
+    }
+}
+
+// The colon is outside the Base64 alphabet. Only adjacent accepted edits may continue
+// a caret correction. A tap, navigation key, rejected edit or new binding breaks the chain.
+fn edit_message(text: &str, sequence: u64, previous: Option<u64>) -> Vec<u8> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let mut line = String::new();
+    if previous.is_some_and(|last| last.checked_add(1) == Some(sequence)) {
+        line.push(':');
+    }
+    STANDARD.encode_string(text, &mut line);
+    line.push('\n');
+    line.into_bytes()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edit_message;
+
+    #[test]
+    fn only_adjacent_commits_continue_caret_correction() {
+        assert_eq!(edit_message("北京", 1, None), b"5YyX5Lqs\n");
+        assert_eq!(edit_message("!", 2, Some(1)), b":IQ==\n");
+        assert_eq!(edit_message("!", 3, Some(1)), b"IQ==\n");
+        assert_eq!(edit_message("!", 3, None), b"IQ==\n");
     }
 }

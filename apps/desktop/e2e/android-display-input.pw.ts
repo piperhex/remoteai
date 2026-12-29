@@ -154,6 +154,74 @@ async function tap(canvas: Locator, x: number, y: number) {
   await canvas.click({ position: { x: bounds.width * x, y: bounds.height * y } });
 }
 
+// The fixture marks the first word blue and the exact final text green, catching duplicate or reordered edits.
+async function editorState(canvas: Locator, y: number) {
+  return canvas.evaluate((node: HTMLCanvasElement, row) => {
+    const ctx = node.getContext('2d')!;
+    const [red, green, blue] = ctx.getImageData(node.width * .75, node.height * row, 1, 1).data;
+    if (green - red > 40 && green - blue > 20) return 'complete';
+    if (red - green > 35 && green - blue > 50) return 'after-home';
+    return blue - red > 75 && blue - green > 30 ? 'word' : 'other';
+  }, y);
+}
+
+async function typeReply(page: Page, canvas: Locator) {
+  await tap(canvas, .3, .375);
+  const client = await page.context().newCDPSession(page);
+  try {
+    await client.send('Input.imeSetComposition', { text: 'beijing', selectionStart: 7, selectionEnd: 7 });
+    await client.send('Input.insertText', { text: '北京' });
+  } finally { await client.detach(); }
+  // Wait for the actual first edit so the punctuation cannot be batched into the same commit.
+  await expect.poll(() => editorState(canvas, .375)).toBe('word');
+  await page.keyboard.insertText('!');
+  await expect.poll(() => editorState(canvas, .375)).toBe('complete');
+}
+
+for (const mode of modes) test(mode + ' Android virtual reply editor', async ({ page, context }) => {
+  const emulator = process.env.REMOTEAI_ANDROID_EMULATOR;
+  test.skip(!emulator || emulator !== process.env.REMOTEAI_ANDROID_SERIAL || first !== 'ai.remote.display.test.editors',
+    'Requires the isolated Android editor fixture');
+  const server = await relay(context);
+  const bridge = deviceBridge();
+  const shot = capture(page, 'editors-' + mode);
+  const { canvas, panel } = selectors(page);
+  const notice = panel.getByText(/请点击可编辑/);
+  try {
+    await dashboard(page, bridge, server.endpoint, { mode, dark: mode === 'remote', large: mode === 'remote' });
+    await openPanel(page, mode);
+    await launch(page);
+    await changeKeyboard(page, bridge, shot, true);
+    await tap(canvas, .3, .125);
+    await page.keyboard.type('ABC');
+    await expect.poll(() => editorState(canvas, .125)).toBe('complete');
+    await shot('standard');
+    await typeReply(page, canvas);
+    await expect(notice).toHaveCount(0);
+    expect(await editorState(canvas, .125)).toBe('complete');
+    await shot('reply');
+    await page.keyboard.press('Home');
+    await page.keyboard.insertText('?');
+    await expect.poll(() => editorState(canvas, .375)).toBe('after-home');
+    await shot('home');
+    for (const y of [.625, .875]) {
+      await tap(canvas, .3, y);
+      await expect(notice).toHaveCount(0);
+      await page.keyboard.insertText('blocked');
+      await expect(notice).toBeVisible();
+      await shot(y === .625 ? 'ambiguous' : 'password');
+    }
+  } catch (error) {
+    bridge.report();
+    if (!page.isClosed()) await shot('failure');
+    throw error;
+  } finally {
+    await page.close();
+    await server.close();
+    await bridge.close();
+  }
+});
+
 // Inspect the clear control in the real decoded image. It is absent when the query is empty.
 async function hasQuery(canvas: Locator) {
   return canvas.evaluate((node: HTMLCanvasElement) => {

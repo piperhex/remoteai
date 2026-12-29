@@ -12,18 +12,19 @@ import android.os.SystemClock;
 import android.util.Base64;
 import android.view.Display;
 import android.view.accessibility.AccessibilityNodeInfo;
-import android.view.accessibility.AccessibilityWindowInfo;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 
 /** Edits stay on the requested display. Never export existing text or access either clipboard. */
 final class ComputerInput {
     private static final int MAX_COMMIT_BYTES = 4096;
-    private static final int WINDOW_WAIT_MS = 300;
+    private static final int EDIT_WAIT_MS = 150;
+    private static final int EDIT_POLL_MS = 10;
+    private static final String CONTINUATION = ":";
     private final Display display;
     private final String packageName;
+    private EditorCaret previousCaret;
 
     private ComputerInput(Display display, String packageName) {
         this.display = display;
@@ -40,9 +41,12 @@ final class ComputerInput {
         try (BufferedReader input = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.US_ASCII))) {
             String line;
             while ((line = input.readLine()) != null && display.isValid()) {
+                if (line.startsWith(CONTINUATION)) line = line.substring(CONTINUATION.length());
+                else editor.previousCaret = null;
                 byte[] bytes = Base64.decode(line, Base64.NO_WRAP);
                 if (bytes.length == 0 || bytes.length > MAX_COMMIT_BYTES) return;
                 boolean done = editor.commit(callbacks.getLooper(), new String(bytes, StandardCharsets.UTF_8));
+                if (!done) editor.previousCaret = null;
                 System.out.write(done ? '1' : '0');
                 System.out.flush();
             }
@@ -65,66 +69,74 @@ final class ComputerInput {
             info.eventTypes = 0;
             info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
             ui.setServiceInfo(info);
-            AccessibilityNodeInfo field = focusedEditor(ui);
+            AccessibilityNodeInfo field = new EditorFocus(ui, display.getDisplayId(), packageName).find();
             return field != null && insert(field, text);
         } finally {
             UiAutomation.class.getMethod("disconnect").invoke(ui);
         }
     }
 
-    private AccessibilityNodeInfo focusedEditor(UiAutomation ui) {
-        long deadline = SystemClock.uptimeMillis() + WINDOW_WAIT_MS;
-        do {
-            List<AccessibilityWindowInfo> windows = ui.getWindowsOnAllDisplays().get(display.getDisplayId());
-            if (windows != null && !windows.isEmpty()) return fromWindows(windows);
-            // A query before window tracking starts can cache an empty display indefinitely.
-            SystemClock.sleep(20);
-            if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
-            else ui.setServiceInfo(ui.getServiceInfo());
-        } while (SystemClock.uptimeMillis() < deadline);
-        return null;
-    }
-
-    private AccessibilityNodeInfo fromWindows(List<AccessibilityWindowInfo> windows) {
-        for (AccessibilityWindowInfo window : windows) {
-            if (!window.isFocused() || window.getDisplayId() != display.getDisplayId()) continue;
-            if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) return null;
-            AccessibilityNodeInfo root = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
-            if (root == null || !packageName.equals(root.getPackageName())) return null;
-            AccessibilityNodeInfo field = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
-            if (field == null || field.getWindowId() != window.getId()) return null;
-            return field;
-        }
-        return null;
-    }
-
     private boolean acceptsInput(AccessibilityNodeInfo field) {
         if (!display.isValid() || !field.refresh() || !packageName.equals(field.getPackageName())) return false;
         if (!field.isVisibleToUser() || !field.isEnabled() || !field.isEditable() || !field.isFocused()) return false;
-        if (field.isPassword() || FieldEdit.password(field.getInputType())) return false;
+        if (EditorFocus.sensitive(field)) return false;
         return field.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_TEXT);
+    }
+
+    private static String contents(AccessibilityNodeInfo field) {
+        CharSequence value = field.getText();
+        return field.isShowingHintText() || value == null ? "" : value.toString();
     }
 
     private boolean insert(AccessibilityNodeInfo field, String text) {
         if (!acceptsInput(field)) return false;
-        CharSequence value = field.getText();
-        String before = field.isShowingHintText() || value == null ? "" : value.toString();
-        FieldEdit edit = FieldEdit.insert(before, field.getTextSelectionStart(), field.getTextSelectionEnd(), text);
+        String before = contents(field);
+        int offset = previousCaret == null ? -1 : previousCaret.continuingOffset(field, before);
+        previousCaret = null;
+        int start = offset >= 0 ? offset : field.getTextSelectionStart();
+        int end = offset >= 0 ? offset : field.getTextSelectionEnd();
+        FieldEdit edit = FieldEdit.insert(before, start, end, text);
         if (edit == null || !edit.allowed(field.getInputType(), field.getMaxTextLength())) return false;
-        boolean moveCaret = edit.caret != edit.value.length();
-        if (moveCaret &&
-                !field.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION)) {
-            return false;
-        }
+        if (edit.caret != edit.value.length() && !canSelect(field)) return false;
         Bundle change = new Bundle();
         change.putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, edit.value);
         if (!field.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, change)) return false;
-        if (!moveCaret) return true;
-        // ACTION_SET_TEXT leaves the cursor at the end. Only reposition it in the unchanged field.
-        if (!acceptsInput(field) || field.getText() == null || !edit.value.contentEquals(field.getText())) return false;
+        return restoreCaret(field, before, edit);
+    }
+
+    private static boolean canSelect(AccessibilityNodeInfo field) {
+        return field.getActionList().contains(AccessibilityNodeInfo.AccessibilityAction.ACTION_SET_SELECTION);
+    }
+
+    // Web editors can apply SET_TEXT asynchronously and reset the caret to the beginning.
+    // Only poll the same field, never resend the text or move the caret in a different value.
+    private boolean restoreCaret(AccessibilityNodeInfo field, String before, FieldEdit edit) {
+        boolean appended = edit.caret == edit.value.length();
+        long deadline = SystemClock.uptimeMillis() + EDIT_WAIT_MS;
+        while (acceptsInput(field)) {
+            String current = contents(field);
+            if (edit.value.equals(current)) {
+                if (field.getTextSelectionStart() == edit.caret && field.getTextSelectionEnd() == edit.caret) {
+                    return true;
+                }
+                // Some providers only expose SET_SELECTION once the field contains text.
+                if (!canSelect(field) || !setCaret(field, edit.caret)) return appended;
+                if (acceptsInput(field) && edit.value.equals(contents(field))) {
+                    previousCaret = EditorCaret.remember(field, edit);
+                }
+                return true;
+            }
+            if (!before.equals(current) || SystemClock.uptimeMillis() >= deadline) break;
+            SystemClock.sleep(EDIT_POLL_MS);
+        }
+        // An accepted append can close a search field or trigger formatting in the app.
+        return appended;
+    }
+
+    private static boolean setCaret(AccessibilityNodeInfo field, int caret) {
         Bundle selection = new Bundle();
-        selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, edit.caret);
-        selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, edit.caret);
+        selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, caret);
+        selection.putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, caret);
         return field.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, selection);
     }
 }

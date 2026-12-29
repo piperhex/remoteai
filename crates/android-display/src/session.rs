@@ -53,13 +53,13 @@ impl Running {
         Ok(())
     }
 
-    fn commit(&mut self, package: &str, text: &str) -> Result<()> {
+    fn commit(&mut self, package: &str, text: &str, sequence: u64) -> Result<()> {
         if self.editor.is_none() {
             self.editor =
                 Some(Editor::start(&self.server, package).map_err(|_| Error::InputUnavailable)?);
         }
         let editor = self.editor.as_mut().ok_or(Error::InputUnavailable)?;
-        match editor.commit(text) {
+        match editor.commit(text, sequence) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Error::InputUnavailable),
             Err(error) => {
@@ -204,7 +204,7 @@ impl Session {
             if !self.config.lock().computer_input {
                 return Err(Error::Invalid);
             }
-            running.commit(&self.app.package, text)?;
+            running.commit(&self.app.package, text, batch.0)?;
         }
         Ok(())
     }

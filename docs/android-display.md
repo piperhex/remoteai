@@ -132,11 +132,16 @@ computer. The composition and candidate keys stay local. The app receives the se
 and its on-screen keyboard stays hidden. Backspace, arrows and selection shortcuts still operate in
 Android. Explicit paste sends plain text. The phone's keyboard settings and clipboard are unchanged.
 
-The device helper checks the target display, window, app and focused field for every edit. It uses
-Android's accessibility editing actions to replace the current selection. Existing text stays on
-the device. Each edit is limited to 4096 UTF-8 bytes. Password fields, editors without reliable
-selection data and some custom controls cannot use this feature. If the field cannot accept text,
-click a supported field or turn the option off to return to the phone keyboard.
+The device helper checks the target display, window, app and focused field for every edit. If Android
+reports a container as focused, the helper looks inside it for a single focused editor. It leaves the
+text untouched if the target is ambiguous. Android's accessibility editing actions replace the current
+selection. If an editor resets the cursor to the beginning, the helper restores the insertion point.
+It can carry that correction over to the next edit for up to five seconds in the same unchanged field.
+A tap or navigation key cancels the correction. The helper never retries a text replacement.
+
+Existing text stays on the device. Each edit is limited to 4096 UTF-8 bytes. Password fields, editors
+without reliable selection data and some custom controls cannot use this feature. If the field cannot
+accept text, click a supported field or turn the option off to return to the phone keyboard.
 
 ## Installing and uninstalling apps
 
@@ -434,6 +439,11 @@ Run `node crates/android-display/scripts/test-gestures.mjs --keymap` on the same
 to check middle-click Back, right-click behavior, key recording, key presses and held touches in decoded
 video. The suite opens Android Settings as a second app to check isolation and reopens the test app to
 check persistence. It covers all three clients with light and dark themes at both font sizes.
+
+On an isolated Android 12+ emulator, run `node crates/android-display/scripts/test-gestures.mjs --ime`.
+The local, remote and desktop Web tests type into a standard field and a virtual reply editor. They
+verify a Chinese word and a separate punctuation mark in the decoded video, move the cursor with Home
+and insert text at the beginning. They also check that ambiguous focus and password fields reject edits.
 
 For the screen-off regression, use an isolated Android 13+ emulator with **Stay awake** off, a
 15-second screen timeout and the main screen already off. Run

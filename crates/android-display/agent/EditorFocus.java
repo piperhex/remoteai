@@ -1,0 +1,126 @@
+package ai.remote.display;
+
+import android.app.UiAutomation;
+import android.os.Build;
+import android.os.SystemClock;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Resolve input focus for one edit on the requested display. Never move focus. */
+final class EditorFocus {
+    private static final int MAX_NODES = 256;
+    private static final int SEARCH_MS = 600;
+    private static final int POLL_MS = 25;
+    private static final int NO_WINDOW = -1;
+    private final UiAutomation ui;
+    private final int displayId;
+    private final String packageName;
+    private int windowId = NO_WINDOW;
+    private boolean pending;
+
+    EditorFocus(UiAutomation ui, int displayId, String packageName) {
+        this.ui = ui;
+        this.displayId = displayId;
+        this.packageName = packageName;
+    }
+
+    AccessibilityNodeInfo find() {
+        long deadline = SystemClock.uptimeMillis() + SEARCH_MS;
+        do {
+            pending = false;
+            AccessibilityNodeInfo editor = query();
+            if (!pending) return editor;
+            // Android can publish the window before its root or virtual focus is ready.
+            SystemClock.sleep(POLL_MS);
+            clearCache();
+        } while (SystemClock.uptimeMillis() < deadline);
+        return null;
+    }
+
+    private void clearCache() {
+        if (Build.VERSION.SDK_INT >= 34) ui.clearCache();
+        else ui.setServiceInfo(ui.getServiceInfo());
+    }
+
+    private AccessibilityNodeInfo notReady() {
+        pending = true;
+        return null;
+    }
+
+    private AccessibilityWindowInfo focusedWindow() {
+        List<AccessibilityWindowInfo> windows = ui.getWindowsOnAllDisplays().get(displayId);
+        if (windows == null) return null;
+        for (AccessibilityWindowInfo window : windows) {
+            if (window.isFocused() && window.getDisplayId() == displayId) return window;
+        }
+        return null;
+    }
+
+    private AccessibilityNodeInfo query() {
+        AccessibilityWindowInfo window = focusedWindow();
+        if (window == null) return notReady();
+        if (window.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) return null;
+        if (windowId != NO_WINDOW && windowId != window.getId()) return null;
+        windowId = window.getId();
+        AccessibilityNodeInfo root = Build.VERSION.SDK_INT >= 33 ? window.getRoot(0) : window.getRoot();
+        if (root == null) return notReady();
+        if (!belongsToWindow(root)) return null;
+        AccessibilityNodeInfo focus = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT);
+        if (focus != null) {
+            if (!belongsToWindow(focus) || sensitive(focus)) return null;
+            if (focus.isEditable()) return focus;
+        }
+        // Providers can expose focused virtual children without implementing findFocus().
+        // Stay inside the reported host when one exists. Never pick the first editable field.
+        AccessibilityNodeInfo editor = uniqueEditor(focus == null ? root : focus);
+        if (editor == null) return null;
+        clearCache();
+        AccessibilityWindowInfo current = focusedWindow();
+        return current != null && current.getId() == windowId ? editor : null;
+    }
+
+    private boolean belongsToWindow(AccessibilityNodeInfo node) {
+        return node.getWindowId() == windowId && packageName.equals(node.getPackageName());
+    }
+
+    static boolean sensitive(AccessibilityNodeInfo node) {
+        return node.isPassword() || FieldEdit.password(node.getInputType());
+    }
+
+    private AccessibilityNodeInfo uniqueEditor(AccessibilityNodeInfo host) {
+        long deadline = SystemClock.uptimeMillis() + SEARCH_MS;
+        ArrayList<AccessibilityNodeInfo> nodes = new ArrayList<>();
+        nodes.add(host);
+        AccessibilityNodeInfo editor = null;
+        for (int i = 0; i < nodes.size(); i++) {
+            AccessibilityNodeInfo node = nodes.get(i);
+            if (node.isFocused() && sensitive(node)) return null;
+            if (node.isFocused() && node.isEditable()) {
+                if (editor != null) return null;
+                editor = node;
+            }
+            // An incomplete search cannot establish that the target is unique.
+            int count = node.getChildCount();
+            if (count > MAX_NODES - nodes.size()) return null;
+            for (int index = 0; index < count; index++) {
+                if (SystemClock.uptimeMillis() >= deadline) return null;
+                AccessibilityNodeInfo child = childAt(node, index);
+                if (child == null) return notReady();
+                if (!belongsToWindow(child)) return null;
+                nodes.add(child);
+            }
+        }
+        return editor == null ? notReady() : editor;
+    }
+
+    private static AccessibilityNodeInfo childAt(AccessibilityNodeInfo node, int index) {
+        if (Build.VERSION.SDK_INT < 33) return node.getChild(index);
+        // Fetch siblings with the first child to avoid one Binder round trip per visible row.
+        return node.getChild(index, AccessibilityNodeInfo.FLAG_PREFETCH_ANCESTORS
+                | AccessibilityNodeInfo.FLAG_PREFETCH_SIBLINGS
+                | AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_HYBRID
+                | AccessibilityNodeInfo.FLAG_PREFETCH_UNINTERRUPTIBLE);
+    }
+}
