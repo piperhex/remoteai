@@ -109,10 +109,14 @@ export class AccountBridge {
       headers: { authorization: `Bearer ${this.upstream.token}` }, signal: AbortSignal.timeout(45_000),
     });
     if (!response.ok) throw new Error('client.cliGui.accountUnavailable');
-    const data = await response.json() as { models?: { slug: string; display_name?: string; visibility?: string;
+    const data = await response.json() as { remoteai_effort_suffix_models?: string[];
+      models?: { slug: string; display_name?: string; visibility?: string;
       default_reasoning_level?: string; supported_reasoning_levels?: { effort: string; description: string }[] }[] };
+    const names = data.remoteai_effort_suffix_models;
+    const families = new Set(Array.isArray(names) ? names : []);
     return (data.models ?? []).filter(model => model.visibility !== 'hide').map((model, index) => ({
       id: model.slug, label: model.display_name || model.slug, isDefault: index === 0,
+      ...(families.has(model.slug) && { effortSuffix: true }),
       defaultEffort: model.default_reasoning_level ?? '',
       efforts: model.supported_reasoning_levels?.map(level => ({ id: level.effort, label: level.description })),
     }));

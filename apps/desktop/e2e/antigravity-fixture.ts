@@ -1,20 +1,33 @@
 import type { AntigravityRequest } from '../../../shared/accounts/antigravityAccounts';
+import { sample, sampleProvider } from '../../../shared/accounts/testing/antigravityAccount';
 
 export const calls: AntigravityRequest[] = [];
-const sample = { id: `antigravity_${'a'.repeat(32)}`, email: 'antigravity@example.test', plan: 'g1-pro-tier',
-  usage: { models: [{ name: 'gemini-3.1-pro-high', remainingPercent: 60, resetsAt: '2026-12-06T08:00:00Z' }],
-    windows: [
-      { name: 'Gemini', window: '5h', remainingPercent: 80, resetsAt: '2026-12-02T11:00:00Z' },
-      { name: 'Claude and GPT models', window: '5h', remainingPercent: 45, resetsAt: '2026-12-02T12:00:00Z' },
-      { name: 'Gemini', window: 'weekly', remainingPercent: 60, resetsAt: '2026-12-06T08:00:00Z' },
-      { name: 'Claude and GPT models', window: 'weekly', remainingPercent: 0, resetsAt: '2026-12-07T18:00:00Z' },
-    ], credits: [{ kind: 'GOOGLE_ONE_AI', amount: 125 }] },
-  models: ['gemini-3.1-pro-high', 'claude-sonnet-4-5'], updatedAt: '2026-12-01T00:00:00Z' };
-let accounts: (typeof sample)[] = new URLSearchParams(location.search).has('saved') ? [sample] : [];
+const params = new URLSearchParams(location.search);
+export const stoppedComputer = { request: async (request: AntigravityRequest) => {
+  if (request.action === 'list') return [{ ...sample, active: false, proxyRunning: false }];
+  throw new Error('client.errorsCodexGui.turnOnProxyModeFirst');
+} };
+let accounts: (typeof sample)[] = params.has('saved') ? [sample] : [];
+if (params.has('manyAccounts')) {
+  accounts = Array.from({ length: 23 }, (_, index) => ({
+    ...sample, id: 'antigravity_' + index.toString(16).padStart(32, '0'), email: `remote-${index}@example.test`,
+  }));
+}
+let activeId: string | undefined;
+export const managedProviders = () => accounts.map(account => ({
+  ...sampleProvider(account), active: activeId === account.id,
+}));
 export const antigravityFixture = { request: async <T,>(request: AntigravityRequest): Promise<T> => {
   calls.push(request);
   let result: unknown;
-  if (request.action === 'list') result = accounts;
+  if (request.action === 'list') result = params.has('legacyHost') ? accounts : accounts.map(account => ({
+    ...account, active: activeId === account.id, proxyRunning: !params.has('proxyOff'),
+  }));
+  if (request.action === 'activate' || request.action === 'deactivate') {
+    if (params.has('proxyOff')) throw new Error('client.errorsCodexGui.turnOnProxyModeFirst');
+    await new Promise(resolve => setTimeout(resolve, 250));
+    activeId = request.action === 'activate' ? request.id : undefined;
+  }
   if (request.action === 'start') result = { loginId: 'fixture-session',
     authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth?state=fixture-state' };
   if (request.action === 'submit') {

@@ -165,3 +165,16 @@ it('publishes Antigravity picker metadata without account credentials', async ()
   expect(snapshot.choices[0]).toMatchObject({ kind: 'provider', id, available: true });
   expect(JSON.stringify(snapshot)).not.toMatch(/oauth|private-token|accessToken/);
 });
+
+it.each(['activate', 'deactivate'] as const)(
+  'forwards one external Antigravity %s request per remote action without switching Agent Hub', async action => {
+    const operations = new ChatOperations();
+    const request = { action, id: `antigravity_${'d'.repeat(32)}` };
+    const rpc = { kind: 'request' as const, id: 'account:1', method: 'request' as const,
+      body: { operation: 'antigravityAccounts', request } };
+    vi.mocked(invoke).mockResolvedValue(null);
+    const [initial, retry] = await Promise.all([operations.execute(rpc), operations.execute(rpc)]);
+    expect(initial).toEqual({ kind: 'response', id: rpc.id, data: null });
+    expect(retry).toEqual(initial);
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('antigravity_account_request', { request });
+  });

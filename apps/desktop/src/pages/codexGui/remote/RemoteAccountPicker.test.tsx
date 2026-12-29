@@ -127,6 +127,22 @@ it('shows the remote primary quota and plan using the compact local summary layo
   expect(container.innerHTML).not.toContain('remote@example.com');
 });
 
+it('finds a masked Antigravity account by email and keeps the model searchable', async () => {
+  privacyMode = true;
+  const email = 'saved-login@example.test';
+  const choice = { kind: 'provider' as const, id: `antigravity_${'a'.repeat(32)}`,
+    name: `Antigravity · ${email}`, detail: 'Gemini', searchDetail: 'gemini-test', available: true };
+  vi.mocked(client.read).mockResolvedValue({ ...accountSnapshot, choices: [...accountSnapshot.choices, choice] });
+  await render();
+  await accounts();
+  for (const query of [email.toUpperCase(), choice.searchDetail]) {
+    await search(query);
+    expect(accountList().querySelectorAll('button')).toHaveLength(1);
+    expect(accountList().textContent).toContain('saved*****.test');
+    expect(accountList().innerHTML).not.toContain(email);
+  }
+});
+
 it('refreshes the closed summary without overlapping reads and keeps device navigation responsive', async () => {
   vi.useFakeTimers();
   await render();

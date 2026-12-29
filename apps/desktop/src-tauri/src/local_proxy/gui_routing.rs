@@ -123,6 +123,13 @@ fn models<R: Runtime>(
                     super::gui_images::input_enabled(request.app),
                 ),
                 |catalog| {
+                    // The private CLI bridge can resume a route before the account picker mounts.
+                    if request_path(request.url) == "/v1/cli-models"
+                        && crate::antigravity_accounts::is_id(&provider.id)
+                    {
+                        catalog["remoteai_effort_suffix_models"] =
+                            json!(provider.model_reasoning_efforts.keys().collect::<Vec<_>>());
+                    }
                     crate::codex_gui::model_context::prepare_catalog(request.app, catalog, false)
                         .map_err(|error| error.to_string())
                 },

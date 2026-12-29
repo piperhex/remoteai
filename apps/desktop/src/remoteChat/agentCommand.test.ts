@@ -210,6 +210,9 @@ it('preserves uploads and rejects nested envelopes, arbitrary methods and non-co
     expect(isAgentCommand('request', { operation, request: { action: 'list' } })).toBe(false);
     expect(isAgentCommand('request', { operation, request: { action: 'submit' } })).toBe(true);
   }
+  for (const action of ['activate', 'deactivate']) {
+    expect(isAgentCommand('request', { operation: 'antigravityAccounts', request: { action } })).toBe(true);
+  }
   expect(isAgentCommand('request', { operation: 'guiGroups', action: 'membersPage' })).toBe(false);
   expect(isAgentCommand('request', { operation: 'guiGroups', mutation: { action: 'assign' } })).toBe(true);
   expect(isAgentCommand('request', { operation: 'guiGitSettings' })).toBe(false);

@@ -116,15 +116,24 @@ fn profiles(root: &Path) -> Result<Vec<Profile>> {
     Ok(results)
 }
 
-pub(super) fn list(root: &Path) -> Result<Value> {
+pub(super) fn list(
+    root: &Path,
+    active_id: Option<&str>,
+    proxy_running: Option<bool>,
+) -> Result<Value> {
     Ok(Value::Array(
         profiles(root)?
             .iter()
             .map(|profile| {
-                json!({
+                let mut account = json!({
                     "id": profile.id, "email": profile.email, "plan": profile.tier,
                     "models": profile.models, "usage": profile.usage, "updatedAt": profile.updated_at,
-                })
+                });
+                if let Some(running) = proxy_running {
+                    account["active"] = Value::Bool(active_id == Some(profile.id.as_str()));
+                    account["proxyRunning"] = Value::Bool(running);
+                }
+                account
             })
             .collect(),
     ))
@@ -136,21 +145,27 @@ fn root(paths: &crate::storage::Paths) -> Result<&Path> {
 
 /// A virtual Provider exposes a model catalog without putting tokens into Provider exports or sync.
 fn as_provider(profile: Profile) -> Result<ProviderProfile> {
-    serde_json::from_value(json!({"id": profile.id, "kind":"custom", "name":format!("Antigravity · {}", profile.email),
-        "baseUrl":client::BASE_URL, "apiKey":"", "model": profile.models[0], "models":profile.models,
-        "apiFormat":"geminiGenerateContent", "modelSelectionControlledByCodex":true,
-        "imageInputModels":profile.models, "imageInputModelsConfigured":true,
-    })).map_err(|_| Error::Storage)
+    let (models, efforts) = super::models::catalog(&profile.models);
+    serde_json::from_value(
+        json!({"id": profile.id, "kind":"custom", "name":format!("Antigravity · {}", profile.email),
+            "baseUrl":client::BASE_URL, "apiKey":"", "model": models[0], "models":models,
+            "modelReasoningEfforts": efforts,
+            "apiFormat":"geminiGenerateContent", "modelSelectionControlledByCodex":true,
+            "imageInputModels":models, "imageInputModelsConfigured":true,
+        }),
+    )
+    .map_err(|_| Error::Storage)
 }
 
 pub(crate) fn provider(
     paths: &crate::storage::Paths,
     id: &str,
 ) -> std::result::Result<ProviderProfile, String> {
-    root(paths)
-        .and_then(|root| read(root, id))
-        .and_then(as_provider)
-        .map_err(|error| error.to_string())
+    managed_provider(paths, id).map_err(|error| error.to_string())
+}
+
+pub(super) fn managed_provider(paths: &crate::storage::Paths, id: &str) -> Result<ProviderProfile> {
+    as_provider(read(root(paths)?, id)?)
 }
 
 pub(crate) fn providers(

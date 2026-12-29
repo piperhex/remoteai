@@ -1,11 +1,13 @@
 //! Google authorization and managed Antigravity accounts. All I/O runs on request workers.
 mod client;
+mod external;
 mod login;
+pub(crate) mod models;
 mod oauth_settings;
 mod quota;
 mod store;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod vault;
 
 use serde::Deserialize;
@@ -13,6 +15,7 @@ use serde_json::{json, Value};
 use tauri::{Emitter, Manager, Runtime};
 
 pub(crate) use client::{Credentials, USER_AGENT};
+pub(crate) use external::activate;
 pub(crate) use oauth_settings::setup;
 pub(crate) use store::{is_id, provider, providers};
 type Result<T> = std::result::Result<T, Error>;
@@ -39,6 +42,12 @@ pub(crate) enum Error {
     Project,
     #[error("client.antigravity.noModels")]
     Models,
+    #[error("client.errorsCodexGui.turnOnProxyModeFirst")]
+    ProxyRequired,
+    #[error("client.errors.theSwitchDidNotCompletePleaseTryAgain")]
+    Switch,
+    #[error("client.officialAccounts.credentialsChanged")]
+    Changed,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +71,12 @@ pub(crate) enum Request {
     Refresh {
         id: String,
     },
+    Activate {
+        id: String,
+    },
+    Deactivate {
+        id: String,
+    },
     Delete {
         id: String,
     },
@@ -81,7 +96,7 @@ pub(crate) async fn antigravity_account_request<R: Runtime>(
 fn execute<R: Runtime>(app: &tauri::AppHandle<R>, request: Request) -> Result<Value> {
     let root = app.path().app_data_dir().map_err(|_| Error::Storage)?;
     let value = match request {
-        Request::List => return store::list(&root),
+        Request::List => return external::list(app, &root),
         Request::Start { account_id } => {
             return login::start(&root, account_id, oauth_settings::reload(app)?)
         }
@@ -99,13 +114,27 @@ fn execute<R: Runtime>(app: &tauri::AppHandle<R>, request: Request) -> Result<Va
             store::refresh(&root, &id, &*oauth_settings::current(app)?)?;
             Value::Null
         }
+        Request::Activate { id } => {
+            activate(app, &id)?;
+            return Ok(Value::Null);
+        }
+        Request::Deactivate { id } => {
+            external::deactivate(app, &id)?;
+            return Ok(Value::Null);
+        }
         Request::Delete { id } => {
-            store::delete(&root, &id)?;
+            external::delete(app, &root, &id)?;
             Value::Null
         }
     };
     app.emit("providers-changed", ())
         .map_err(|_| Error::Storage)?;
+    notify_accounts(app)?;
+    Ok(value)
+}
+
+/// Invalidate local and connected account lists without changing the Agent Hub selection.
+fn notify_accounts<R: Runtime>(app: &tauri::AppHandle<R>) -> Result<()> {
     app.emit("accounts-changed", ())
         .map_err(|_| Error::Storage)?;
     crate::codex_gui::web::publish(
@@ -115,7 +144,7 @@ fn execute<R: Runtime>(app: &tauri::AppHandle<R>, request: Request) -> Result<Va
             "method": "guiAccounts/changed", "params": {}
         }),
     );
-    Ok(value)
+    Ok(())
 }
 
 pub(crate) fn credentials<R: Runtime>(

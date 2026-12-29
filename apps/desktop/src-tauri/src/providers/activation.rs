@@ -13,7 +13,7 @@ pub(crate) fn switch_provider_blocking<R: Runtime>(
     id: String,
 ) -> Result<(), String> {
     if crate::antigravity_accounts::is_id(&id) {
-        return Err("client.antigravity.managedAccount".into());
+        return crate::antigravity_accounts::activate(&app, &id).map_err(|error| error.to_string());
     }
     let paths = resolve_paths(&app)?;
     let provider = read_provider(&paths, &id)?;
@@ -337,58 +337,6 @@ fn set_provider_model_control_blocking<R: Runtime>(
         active || state.active_provider_group.as_deref() == Some(provider.group.as_str()),
         state.auto_switch_provider_id.as_deref() == Some(&provider.id),
     ))
-}
-
-#[tauri::command]
-pub(crate) async fn disable_provider<R: Runtime + 'static>(
-    app: tauri::AppHandle<R>,
-) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || disable_provider_blocking(app))
-        .await
-        .map_err(|error| format!("Provider disable task failed: {error}"))?
-}
-
-pub(crate) fn disable_provider_blocking<R: Runtime>(
-    app: tauri::AppHandle<R>,
-) -> Result<(), String> {
-    let paths = resolve_paths(&app)?;
-    let original_state = try_read_state(&paths)?;
-    let mut state = original_state.clone();
-    state.active_provider_id = None;
-    state.active_provider_group = None;
-    let write_codex = crate::claude_code::should_write_codex_for_app(&app)?;
-    if !write_codex {
-        write_state(&paths, &state)?;
-    } else if crate::local_proxy::is_running() {
-        let targets = crate::storage::resolve_enabled_paths(&app)?;
-        for target in &targets {
-            backup_codex_config_if_needed(
-                target,
-                original_state.active_provider_id.is_none()
-                    && original_state.active_provider_group.is_none(),
-            )?;
-        }
-        write_state(&paths, &state)?;
-        for target in &targets {
-            if let Err(error) = write_official_local_proxy_config(target) {
-                let _ = write_state(&paths, &original_state);
-                return Err(error);
-            }
-        }
-    } else {
-        for target in crate::storage::resolve_enabled_paths(&app)? {
-            restore_official_config(&target)?;
-        }
-        write_state(&paths, &state)?;
-    }
-    if write_codex {
-        for target in crate::storage::resolve_enabled_paths(&app)? {
-            refresh_codex_models_for_current_target(&target);
-        }
-    }
-    crate::claude_code::sync_after_switch(&app)?;
-    emit_providers_changed(&app)?;
-    Ok(())
 }
 
 #[tauri::command]

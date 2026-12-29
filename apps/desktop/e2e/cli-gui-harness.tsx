@@ -61,6 +61,12 @@ if (mode === 'web') await import('../../web/src/chat/desktopScrollbars.less');
 setInterfaceLanguage('zh');
 saveGlobalFontSize(params.has('maximum') ? 24 : params.has('large') ? 20 : 14);
 const fixture = createCliGuiFixture(!params.has('missing'), { manualInstall: params.has('progress') });
+if (params.has('antigravitySlider')) {
+  const { sample, sampleProvider } = await import('../../../shared/accounts/testing/antigravityAccount');
+  const provider = sampleProvider(sample);
+  fixture.accounts.read = async () => ({ running: true, selection: { kind: 'provider', id: provider.id },
+    choices: [{ kind: 'provider', id: provider.id, name: provider.name, detail: provider.model, available: true }] });
+}
 const scopedComposer = mode !== 'local' && params.has('inheritedAccess');
 if (scopedComposer) {
   const release = retainGuiSession();

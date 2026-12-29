@@ -40,7 +40,8 @@ import {
 } from "../../../../../../shared/accounts/AntigravityUsage";
 import { AntigravityAccountActions } from "../../../../../../shared/accounts/AntigravityAccountActions";
 import type { AntigravityManagement } from "../../../../../../shared/accounts/useAntigravityAccounts";
-import { accountUsageCell, antigravityTableRow, isAntigravityRow, type AccountTableRow } from "./rows";
+import { accountUsageCell, antigravityTableRow, isAntigravityRow, type AccountTableRow,
+  type AntigravityTableRow } from "./rows";
 import { ClaudeAccountActions } from "../ClaudeAccountActions";
 import { useThreadLongPress } from "../../../../../../shared/chat/useThreadLongPress";
 import { shouldShowUsageError } from "../../../utils/usageErrors";
@@ -560,10 +561,8 @@ export function AccountTable({
       },
     });
   };
-  const accountSummaryLabel = (account: Account | null) => {
-    if (!account) return "-";
-    return privacyMode ? maskAccountEmail(account.email) : account.email;
-  };
+  const accountSummaryLabel = (account: { email: string }) =>
+    privacyMode ? maskAccountEmail(account.email) : account.email;
   const switchableAccounts = useMemo(
     () => getSwitchableAccounts(accounts, hotSwitchEnabled),
     [accounts, hotSwitchEnabled],
@@ -579,13 +578,30 @@ export function AccountTable({
   const accountSelectAccounts = activeAccount && !switchableAccountIds.has(activeAccount.id)
     ? [...switchableAccounts, activeAccount]
     : switchableAccounts;
-  const accountSelectOptions = accountSelectAccounts.filter(account => account.accountSource !== "claudeCode").map((account) => ({
-    label: accountSummaryLabel(account),
-    value: account.id,
-    disabled: !switchableAccountIds.has(account.id),
-  }));
-  const antigravityActions = (id: string, onChoose?: () => void) => antigravity &&
-    <AntigravityAccountActions manager={antigravity} id={id} label={t("table.moreActions")} onChoose={onChoose} />;
+  const managedAccounts = antigravity?.accounts.filter(account => account.proxyRunning !== undefined) ?? [];
+  const activeManaged = managedAccounts.find(account => account.active);
+  const currentAccount = activeManaged ?? activeAccount;
+  const switchingAccount = busyAccountId !== null || Boolean(antigravity?.busy);
+  const accountSelectOptions = [
+    ...accountSelectAccounts.filter(account => account.accountSource !== "claudeCode").map(account => ({
+      label: accountSummaryLabel(account), value: account.id, disabled: !switchableAccountIds.has(account.id),
+    })),
+    ...managedAccounts.map(account => ({
+      label: `${accountSummaryLabel(account)} · Antigravity`, value: account.id, disabled: !account.proxyRunning,
+    })),
+  ];
+  const changeCurrentAccount = (id?: string) => {
+    if (switchingAccount || id === currentAccount?.id) return;
+    if (!id) {
+      if (activeManaged) void antigravity?.perform("deactivate", activeManaged.id);
+      else if (activeAccount) onDeactivate(activeAccount.id);
+    } else if (managedAccounts.some(account => account.id === id)) {
+      void antigravity?.perform("activate", id);
+    } else onSwitch(id);
+  };
+  const antigravityActions = (account: AntigravityTableRow, onChoose?: () => void) => antigravity &&
+    <AntigravityAccountActions manager={antigravity} account={account} label={t("table.moreActions")}
+      labels={{ activate: t("table.switch"), deactivate: t("table.deactivate") }} onChoose={onChoose} />;
   const columns: ColumnsType<AccountTableRow> = [
     Table.EXPAND_COLUMN as ColumnsType<AccountTableRow>[number],
     {
@@ -791,7 +807,7 @@ export function AccountTable({
       title: t("table.actions"), key: "actions", width: 95, align: "center", fixed: "right",
       className: "account-actions-column",
       render: (_, account) => {
-        if (isAntigravityRow(account)) return antigravityActions(account.id);
+        if (isAntigravityRow(account)) return antigravityActions(account);
         if (account.accountSource === "claudeCode") return <ClaudeAccountActions account={account}
           busy={busyAccountId === account.id} onSwitch={onSwitch} onDeactivate={onDeactivate}
           onRefresh={onRefresh} onDelete={onDelete} t={t} />;
@@ -1021,7 +1037,7 @@ export function AccountTable({
     const account = tableContextAccount;
     if (isAntigravityRow(account)) return <div ref={contextMenuRef} className="context-menu account-row-context-menu"
       style={{ left: contextMenu.x, top: contextMenu.y }}>
-      {antigravityActions(account.id, () => setContextMenu(null))}
+      {antigravityActions(account, () => setContextMenu(null))}
     </div>;
     if (account.accountSource === "claudeCode") return <div ref={contextMenuRef}
       className="context-menu account-row-context-menu" style={{ left: contextMenu.x, top: contextMenu.y }}>
@@ -1176,18 +1192,14 @@ export function AccountTable({
     <div className="account-table-toolbar-summary">
       <span>
         {t("table.currentAccountLabel")}{language === "zh" ? "：" : ": "}
-        <Select size="small" className="account-summary-select" value={activeAccount?.id}
-          allowClear showSearch optionFilterProp="label" title={privacyMode ? undefined : activeAccount?.email}
-          options={accountSelectOptions} loading={busyAccountId !== null}
-          disabled={busyAccountId !== null || !accountSelectOptions.length}
+        <Select size="small" className="account-summary-select" value={currentAccount?.id}
+          popupMatchSelectWidth={managedAccounts.length ? 290 : undefined}
+          data-managed={activeManaged ? "true" : undefined}
+          allowClear showSearch optionFilterProp="label" title={privacyMode ? undefined : currentAccount?.email}
+          options={accountSelectOptions} loading={switchingAccount}
+          disabled={switchingAccount || !accountSelectOptions.length}
           aria-label={t("table.currentAccountLabel")}
-          onChange={(accountId) => {
-            if (!accountId) {
-              if (activeAccount) onDeactivate(activeAccount.id);
-              return;
-            }
-            if (accountId !== activeAccount?.id) onSwitch(accountId);
-          }} />
+          onChange={changeCurrentAccount} />
       </span>
       <Tooltip title={t(modelContextWindow.error
         ? "table.modelContextWindowSaveError" : "table.modelContextWindowTooltip")}
@@ -1249,7 +1261,7 @@ export function AccountTable({
           data-account-id={account.id} {...accountGestures}
           onContextMenu={event => { event.preventDefault(); setContextMenu({ accountId: account.id,
             ...contextMenuPosition(event, ACCOUNT_CONTEXT_MENU_HEIGHT.directSwitch) }); }}
-          className={`account-card claude-account-card${!isAntigravityRow(account) && account.active
+          className={`account-card claude-account-card${account.active
             ? " active" : ""}`}>
           <header className="account-head">
             <div className="account-card-avatar">
@@ -1270,7 +1282,7 @@ export function AccountTable({
           {account.usage?.error && <div className="account-card-usage">
             {formatRemoteError(language, account.usage.error)}</div>}
           <footer className="account-card-actions">
-            {isAntigravityRow(account) ? antigravityActions(account.id) : <ClaudeAccountActions account={account}
+            {isAntigravityRow(account) ? antigravityActions(account) : <ClaudeAccountActions account={account}
               busy={busyAccountId === account.id} onSwitch={onSwitch} onDeactivate={onDeactivate}
               onRefresh={onRefresh} onDelete={onDelete} t={t} />}
             {!isAntigravityRow(account) && <UsageRefreshAge fetchedAt={account.usage.fetchedAt} t={t} />}
@@ -1546,7 +1558,7 @@ export function AccountTable({
           selectedRowKeys: selectedAccountIds,
           onChange: (keys) => setSelectedAccountIds(keys.map(String)),
         }}
-        rowClassName={(account) => isAntigravityRow(account) ? "" : [
+        rowClassName={(account) => isAntigravityRow(account) ? (account.active ? "active-row" : "") : [
           canSwitchFromAccountArea(account) ? "account-switchable-row" : "",
           isAccountHighlighted(
             account,

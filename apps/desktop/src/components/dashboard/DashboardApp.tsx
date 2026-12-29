@@ -113,7 +113,7 @@ import { ChatGptMenu } from "../../../../../shared/accounts/ChatGptMenu";
 import { LOCAL_DOWNLOAD_OWNER } from "../../downloads/localGitDownloads";
 import { AntigravityAccountModal } from "../../../../../shared/accounts/AntigravityAccountModal";
 import { useAntigravityAccounts } from "../../../../../shared/accounts/useAntigravityAccounts";
-import { localAntigravityAccounts } from "../../../../../shared/accounts/antigravityAccounts";
+import { localAntigravityAccounts } from "../../../../../shared/accounts/localAntigravityAccounts";
 import type { OfficialAccountSource } from "../../../../../shared/accounts/source";
 import { ClaudeAccountModal } from "../../../../../shared/accounts/ClaudeAccountModal";
 import { localClaudeAccounts } from "../../api/claudeLogin";
@@ -195,6 +195,7 @@ import type { Translate } from "../../i18n";
 import { uiText } from "../../../../../shared/localization/uiText";
 import { AccountDisplayTabs } from "./AccountDisplayTabs";
 import { AccountManagementToolbar } from "./AccountManagementToolbar";
+import { RemoteAntigravityAccounts } from "../accounts/RemoteAntigravityAccounts";
 import { AccountToolbox } from "./AccountToolbox";
 import { AccountImageModelButton } from "./AccountImageModelButton";
 import { CodexConfigRepairButton } from "./CodexConfigRepairButton";
@@ -666,8 +667,8 @@ export function DashboardApp() {
   const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({
     localAgents,
-    active: ["codexGui", "portMappings", "ports", "android-display", "remoteDesktop", "ssh", "browser", "webhooks"]
-      .includes(page),
+    active: ["accounts", "codexGui", "portMappings", "ports", "android-display", "remoteDesktop",
+      "ssh", "browser", "webhooks"].includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
@@ -1496,6 +1497,12 @@ export function DashboardApp() {
                 {accountToolbox}
               </>}>
               {page === "accounts" && <>
+                {computers.identity && computers.current && computers.workspaceHost
+                  && computers.workspaceHost.deviceId !== computers.localDevice?.deviceId && (
+                  <RemoteAntigravityAccounts identity={computers.identity} device={computers.workspaceHost}
+                    key={JSON.stringify([computers.identity, computers.workspaceHost.deviceId])}
+                    privacyMode={privacyMode.enabled} />
+                )}
                 <AddOfficialAccountButton label={t("actions.addAccount")} onSelect={openLogin} />
                 {refreshActionMenu}
                 {officialAccountActions}
@@ -1908,7 +1915,10 @@ export function DashboardApp() {
 
         {showLogin && loginSource === "antigravity" && <AntigravityAccountModal transport={localAntigravityAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {
-            setShowLogin(false); antigravity.reload(); notify(uiText("client.antigravity.saved"));
+            setShowLogin(false);
+            antigravity.reload();
+            void providerManager.reload();
+            notify(uiText("client.antigravity.saved"));
           }} />}
         {showLogin && loginSource === "claudeCode" && <ClaudeAccountModal transport={localClaudeAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {

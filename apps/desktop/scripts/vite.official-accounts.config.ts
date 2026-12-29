@@ -22,14 +22,20 @@ export default mergeConfig(base, defineConfig({ cacheDir: '../../.codex-tmp/offi
         email: 'claude@example.test', plan: 'Pro', active: false, official: false, note: '', expiresAt: null,
         autoSwitchEnabled: false,
         localProxyCompatible: false, directSwitchCompatible: true, usage: {} });`;
-    if (file.endsWith('/apps/web/src/chat/useChat.ts')) return `
+    if (file.endsWith('/apps/web/src/chat/webChatConnection.ts')) return `
       import { claudeFixture, createClaudeFixture } from '/e2e/official-accounts-fixture.ts';
-      import { antigravityFixture } from '/e2e/antigravity-fixture.ts';
-      const controller = { claudeAccounts: claudeFixture, antigravityAccounts: antigravityFixture };
-      const second = { claudeAccounts: createClaudeFixture('second@example.test'),
-        antigravityAccounts: { request: async () => [] } };
-      export function useChat(session, deviceId) {
-        return { controller: deviceId === 'second-pc' ? second : controller, state: { ready: true }, foreground: true };
+      import { antigravityFixture, stoppedComputer } from '/e2e/antigravity-fixture.ts';
+      const only = new URLSearchParams(location.search).has('antigravityOnly');
+      const empty = { request: async () => [] };
+      const controller = { claudeAccounts: only ? empty : claudeFixture, antigravityAccounts: antigravityFixture };
+      const second = { claudeAccounts: only ? empty : createClaudeFixture('second@example.test'),
+        antigravityAccounts: only ? stoppedComputer : empty };
+      export function webChatConnection(session, deviceId, events) {
+        const accounts = deviceId === 'second-pc' ? second : controller;
+        return {
+          capabilitiesKnown: true, start: events.ready, stop() {}, retryNow() {},
+          request: (_method, body) => accounts[body.operation].request(body.request),
+        };
       }`;
     return undefined;
   },
