@@ -38,6 +38,6 @@ The normalized manifest omits the unused `ping_pong` example target.
 The desktop and its isolated benchmark use the same Cargo patch. Remove it
 when a compatible upstream version releases the ICE references, cancels
 pending discovery and supports sharing host sockets without losing STUN,
-TURN or interface selection. Verify both manifests, including the upstream
-ICE tests and the desktop socket tests described in
-[P2P transports](../../../../../docs/p2p-transports.md).
+TURN or interface selection. Verify both manifests and run the
+[ICE agent tests](src/agent/agent_test.rs) and
+[desktop socket tests](../../src/native_rtc/socket_tests.rs).
