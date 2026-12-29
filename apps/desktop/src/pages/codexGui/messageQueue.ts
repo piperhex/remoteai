@@ -22,6 +22,13 @@ interface QueueHost {
   generateTitle?: (thread: Thread, prompt: string) => Promise<void>;
 }
 
+function withMessages(queued: GuiState['queued'], threadId: string, messages: QueuedMessage[]) {
+  if (messages.length) return { ...queued, [threadId]: messages };
+  const next = { ...queued };
+  delete next[threadId];
+  return next;
+}
+
 export class MessageQueue {
   private pending = new Set<string>();
   private cancelledIds: string[] = [];
@@ -30,7 +37,7 @@ export class MessageQueue {
   cancelledMessages = (): readonly string[] => this.cancelledIds;
   private list = (threadId: string) => this.host.getSnapshot().queued[threadId] ?? [];
   private update = (threadId: string, messages: QueuedMessage[]) => {
-    this.host.patch({ queued: { ...this.host.getSnapshot().queued, [threadId]: messages } });
+    this.host.patch({ queued: withMessages(this.host.getSnapshot().queued, threadId, messages) });
   };
   enqueue = (threadId: string, input: MessageInput,
     settings: Pick<Settings, "model" | "effort" | "access"> = this.host.getSnapshot().settings): boolean => {
@@ -101,8 +108,9 @@ export class MessageQueue {
     const current = state.conversations[threadId];
     if (!current) return;
     const ids = new Set(messages.map((item) => item.id));
+    const remaining = this.list(threadId).filter(item => !ids.has(item.id));
     this.host.patch({
-      queued: { ...state.queued, [threadId]: this.list(threadId).filter((item) => !ids.has(item.id)) },
+      queued: withMessages(state.queued, threadId, remaining),
       conversations: { ...state.conversations, [threadId]: { ...current,
         turns: current.turns.map((turn) => turn.id === turnId
           ? withSentMessage(turn, messages, userMessageIndex) : turn) } },

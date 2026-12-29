@@ -203,6 +203,19 @@ it("prevents reordering a dispatched message or moving another message across it
   expect(messages().map((item) => item.text)).toEqual(["waiting"]);
 });
 
+it("forgets drained queues across more than 1000 conversations while preserving pending messages", async () => {
+  await controller.send("keep", []);
+  const [waiting] = messages();
+  for (let index = 0; index < 1001; index++) {
+    const id = `other-${index}`;
+    controller.queue.enqueue(id, { text: "temporary", images: [], skills: [] });
+    controller.queue.remove(id, controller.getSnapshot().queued[id][0].id);
+  }
+  expect(controller.getSnapshot().queued).toEqual({ one: [waiting] });
+  await finish();
+  expect(controller.getSnapshot().queued).toEqual({});
+});
+
 it("takes a message out for editing while the remaining queue still sends", async () => {
   await controller.send("first", []);
   await controller.send("second", []);

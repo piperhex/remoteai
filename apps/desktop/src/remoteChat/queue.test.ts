@@ -51,7 +51,7 @@ it('clears a sent attachment for the document assistant even when the chat host 
   const attachments = [{ kind: 'file', name: 'note.md', path: '', data: 'bm90ZQ==' }];
   const receipt = await queue.request({ ...input, attachments }, 'direct');
   expect(receipt.threads.phone).toMatchObject([{ busy: true, attachmentCount: 1 }]);
-  await vi.waitFor(() => expect(controller.getSnapshot().queued.phone).toEqual([]));
+  await vi.waitFor(() => expect(controller.getSnapshot().queued.phone).toBeUndefined());
   expect(host).toHaveBeenLastCalledWith(queue.read());
   expect(assistant.mock.calls).toEqual(host.mock.calls);
   expect(projectStates).toEqual([false, true, undefined]);

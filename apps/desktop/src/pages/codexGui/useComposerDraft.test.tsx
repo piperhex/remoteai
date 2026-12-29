@@ -302,7 +302,7 @@ it("replaces the draft with a queued message and preserves its images, attachmen
   controller.queue.enqueue("one", { text: "请用 $review 检查", images: [imageUrl], skills, attachments });
   const id = controller.getSnapshot().queued.one[0].id;
   act(() => { expect(editor.editQueued(id)).toBe(true); });
-  expect(controller.getSnapshot().queued.one).toEqual([]);
+  expect(controller.getSnapshot().queued.one).toBeUndefined();
   expect(editor.draft).toMatchObject({ text: "请用 $review 检查", images: [{ url: imageUrl }], attachments });
   expect(editor.draft.images).toHaveLength(1);
   expect(editor.draft.quotes).toBeUndefined();

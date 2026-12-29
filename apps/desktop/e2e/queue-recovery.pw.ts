@@ -9,7 +9,8 @@ const draft: QueuedMessage = { id: 'retained', text: '引用 AI 回答：请继�
 for (const mode of ['local', 'desktop-remote', 'web']) {
   test(`${mode} recovers a stale queue and sends once without reloading`, async ({ page }, info) => {
     const backend = modelSettingsBackend();
-    backend.updateQueue({ a: [draft] });
+    const empty = Object.fromEntries(Array.from({ length: 999 }, (_, index) => [`old-${index}`, []]));
+    backend.updateQueue({ ...empty, a: [draft] });
     await backend.attach(page.context());
     await page.setViewportSize({ width: 1280, height: 900 });
     try {
@@ -20,7 +21,7 @@ for (const mode of ['local', 'desktop-remote', 'web']) {
       backend.updateQueue({ a: [draft], b: [{ ...draft, id: 'another-window', text: '另一窗口保留的消息' }] }, false);
       await page.getByRole('button', { name: '发送全部', exact: true }).click();
       await expect.poll(() => backend.sends.length).toBe(1);
-      await expect.poll(() => backend.queue().threads.a?.length).toBe(0);
+      await expect.poll(() => Object.keys(backend.queue().threads)).toEqual(['b']);
       expect(backend.queue().threads.b.map(message => message.id)).toEqual(['another-window']);
       await expect(page.getByRole('button', { name: '发送全部', exact: true })).toHaveCount(0);
       await expect(page.getByRole('alert')).toHaveCount(0);
