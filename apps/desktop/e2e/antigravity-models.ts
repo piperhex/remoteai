@@ -7,6 +7,8 @@ const { sample, sampleProvider } = require('../../../shared/accounts/testing/ant
 export async function dragReasoning(page: Page, start: number, end: number) {
   const slider = page.getByRole('slider', { name: '推理强度', exact: true });
   await expect(slider).toBeEnabled();
+  // Wait for the opening popover to settle before measuring the drag coordinates.
+  await slider.hover({ trial: true });
   const bounds = await slider.boundingBox();
   if (!bounds) throw new Error('Missing reasoning slider');
   const x = (fraction: number) => bounds.x + 14 + (bounds.width - 28) * fraction;
