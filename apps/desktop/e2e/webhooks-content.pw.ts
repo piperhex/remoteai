@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { desktopVisits } from './browser-visits';
 import { assertSurfaceReadable } from './chat-surface-theme-checks';
 import { HookFixture, local, remote, type Mode } from './webhooks-fixture';
 import { button, dialog, open, panel, shot } from './webhooks-ui';
@@ -45,17 +46,23 @@ async function checkLink(page: Page, mode: Mode, fixture: HookFixture) {
   const link = panel(page).getByRole('link', { name: 'file_actions.rs:254–274' });
   await expect(link).toHaveAttribute('href', source);
   await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-  if (mode === 'web') {
-    const opened = page.waitForEvent('popup');
-    await link.click();
-    const tab = await opened;
-    await expect(tab).toHaveURL(source);
-    expect(await tab.evaluate(() => [window.opener, document.referrer])).toEqual([null, '']);
-    await tab.close();
-  } else {
-    await link.press('Enter');
-    await expect.poll(() => fixture.openedUrls).toEqual([source]);
+  const visits = mode === 'web' ? undefined : await desktopVisits(page);
+  await link.press('Enter');
+  const preview = page.getByRole('dialog', { name: '内置浏览器' });
+  await expect(preview.getByLabel('页面地址', { exact: true })).toHaveValue(source);
+  if (visits) await expect.poll(() => visits).toEqual([source]);
+  else {
+    const frame = preview.locator('iframe[data-browser-frame]');
+    await expect(frame).toHaveAttribute('src', source);
+    const body = frame.contentFrame().locator('body');
+    await expect(body).toHaveText('Review');
+    expect(await body.evaluate(() => [window.opener, document.referrer])).toEqual([null, '']);
   }
+  expect(page.context().pages()).toHaveLength(1);
+  expect(fixture.openedUrls).toEqual([]);
+  await button(preview, '关闭').click();
+  await expect(preview).toHaveCount(0);
+  await expect(link).toBeFocused();
 }
 
 function wideReport() {

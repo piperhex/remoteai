@@ -6,7 +6,8 @@ const web = 'http://127.0.0.1:15648/web/';
 export default defineConfig({
   testDir: '../e2e',
   tsconfig: '../tsconfig.tests.json',
-  testMatch: ['webhooks.pw.ts', 'webhooks-account.pw.ts', 'webhooks-targets.pw.ts', 'webhooks-content.pw.ts'],
+  testMatch: ['webhooks.pw.ts', 'webhooks-account.pw.ts', 'webhooks-targets.pw.ts', 'webhooks-content.pw.ts',
+    'webhooks-preview.pw.ts'],
   timeout: 150_000,
   workers: 1,
   outputDir: '../../../.artifacts/webhooks/results',

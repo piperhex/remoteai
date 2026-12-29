@@ -45,3 +45,10 @@ it('renders non-web destinations as labels without file, command or embedding ac
   expect(body.textContent).toContain('内嵌图');
   expect(body.querySelector('a, button, img, script, iframe, [src], [href]')).toBeNull();
 });
+
+it('only advertises links within the built-in browser address limit', () => {
+  const address = 'https://example.test/'.padEnd(4096, 'a');
+  const body = render('[报告](' + address + ') [超长链接](' + address + 'b)');
+  expect(body.textContent).toContain('超长链接');
+  expect(Array.from(body.querySelectorAll('a'), link => link.href)).toEqual([address]);
+});
