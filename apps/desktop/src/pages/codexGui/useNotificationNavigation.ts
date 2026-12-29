@@ -4,8 +4,9 @@ import { invoke, isDesktopApp, isHostedWebApp } from '../../../../../shared/plat
 import { subscribeHostedNotificationNavigation } from './hostedNotifications';
 import type { GuiController } from './controller';
 import type { PetTarget } from '../../taskPet/targets';
+import type { WebhookDraft } from '../../../../../shared/webhooks/reference';
 
-export interface ThreadNavigation extends PetTarget { requestId: string }
+export interface ThreadNavigation extends PetTarget { requestId: string; draft?: WebhookDraft }
 
 /** Subscribe before draining the startup click so renderer startup cannot lose navigation. */
 export function useNotificationNavigation(onOpen: () => void, petRequest?: ThreadNavigation) {
@@ -50,17 +51,19 @@ export function useNotificationNavigation(onOpen: () => void, petRequest?: Threa
 /** Wait for the local workspace connection before opening a notification's conversation. */
 export function useOpenNotifiedThread(options: {
   target?: ThreadNavigation; ready: boolean;
+  newDraft?: (cwd: string) => void;
   controller: Pick<GuiController, 'filter' | 'select'>; showConversation: () => void;
 }) {
   const handled = useRef<string>();
   const showConversation = useRef(options.showConversation);
   showConversation.current = options.showConversation;
-  const { target, ready, controller } = options;
+  const { target, ready, controller, newDraft } = options;
   useEffect(() => {
     if (!ready || !target || handled.current === target.requestId) return;
     handled.current = target.requestId;
     showConversation.current();
     controller.filter('', false);
-    void controller.select(target.threadId);
-  }, [target, ready, controller]);
+    if (target.draft && !target.threadId) newDraft?.(target.draft.cwd);
+    else void controller.select(target.threadId);
+  }, [target, ready, controller, newDraft]);
 }

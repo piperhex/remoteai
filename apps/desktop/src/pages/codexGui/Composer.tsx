@@ -46,6 +46,7 @@ import { GuiToolbox } from "../../../../../shared/conversation/GuiToolbox";
 import { useLocalGitDownloads } from '../../downloads/localGitDownloads';
 import { LocalProjectBrowser } from './LocalProjectBrowser';
 import { useComposerFileReferences } from '../../../../../shared/chat/ChatFileReferences';
+import { useReceiveWebhookDraft } from '../../../../../shared/webhooks/useWebhookDraft';
 import { draftUpload, useDownloadedFileReceiver } from '../../../../../shared/chat/DownloadedFileContext';
 import { useComposerImageAnnotations } from '../../../../../shared/chat/ImageAnnotations';
 import { localGitClient } from "./localGitClient";
@@ -102,6 +103,13 @@ export const Composer = forwardRef<ComposerHandle, {
     disabled: disabled || draftReading || !!dialog, addAttachments, addImages,
     setProject: controller.setProject, report: controller.report, focus: () => skillInput.current?.focus() });
   const reading = draftReading || drop.reading || dictating;
+  useReceiveWebhookDraft({
+    active: active && !disabled && !reading && !dialog && !hub?.external && !state.phone,
+    threadId: state.selected, cwd: project,
+    add: file => addAttachments([draftUpload(draft.attachments ?? [], file)]),
+    failed: () => controller.report(uiText('client.webhooks.draftFailed')),
+    focus: () => { goalMode.exit(); skillInput.current?.focus(); },
+  });
   useDownloadedFileReceiver({
     scope: JSON.stringify([key, project]),
     mode: acceptReference && !disabled && !reading && !dialog && !goalMode.enabled ? 'relay' : undefined,

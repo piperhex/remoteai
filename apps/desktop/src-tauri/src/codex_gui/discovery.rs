@@ -1,4 +1,4 @@
-//! Only validated uploads may register live document or Lounge access in this host session.
+//! Only validated uploads may register live Discover references in this host session.
 use super::{
     error::{GuiError, Result},
     prompt::{AttachmentInput, AttachmentKind},
@@ -13,6 +13,7 @@ mod bridge;
 mod editor;
 pub(super) mod lounge;
 mod tool;
+pub(super) mod webhooks;
 pub(super) use bridge::Documents;
 pub(crate) use bridge::Reply;
 pub(super) use tool::execute;
@@ -26,6 +27,7 @@ enum Module {
     MindMap,
     Presentations,
     Lounge,
+    Webhooks,
 }
 
 impl Module {
@@ -47,6 +49,7 @@ impl Module {
                 "Remote AI mind map (JSON, sheets[].root, topic and children)",
             ),
             Self::Lounge => (".json", "Online chat message (JSON)"),
+            Self::Webhooks => (".json", "Webhook inbox messages (JSON)"),
         }
     }
 }
@@ -126,6 +129,9 @@ impl Reference {
     pub(super) fn context(&self, name: &str, path: &str) -> Result<Value> {
         if self.module == Module::Lounge {
             return lounge::context(name, path, self.live.as_ref());
+        }
+        if self.module == Module::Webhooks {
+            return webhooks::context(name, path, self.live.as_ref());
         }
         let mut data = json!({
             "kind":"discovery", "module":self.module, "name":name, "format":self.module.format().1,

@@ -119,7 +119,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         );
     }
     let tools = protocol::tools().unwrap();
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 15);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 16);
     let preferences = tools["tools"]
         .as_array()
         .unwrap()
@@ -446,7 +446,7 @@ fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
     let initialize = http::dispatch(json!({"id":1,"method":"initialize"}), no_engine);
     assert_eq!(initialize["result"]["serverInfo"]["name"], "codex_gui");
     let listing = http::dispatch(json!({"id":2,"method":"tools/list"}), no_engine);
-    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 15);
+    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 16);
     let discovery = listing["result"]["tools"]
         .as_array()
         .unwrap()
@@ -459,6 +459,22 @@ fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
     );
     assert_eq!(discovery["inputSchema"]["additionalProperties"], false);
     assert_eq!(discovery["annotations"]["readOnlyHint"], false);
+    let webhook = listing["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|tool| tool["name"] == "gui_webhook_set_status")
+        .unwrap();
+    let schema = &webhook["inputSchema"];
+    assert_eq!(webhook["annotations"]["readOnlyHint"], false);
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(
+        schema["required"],
+        json!(["threadId", "referenceId", "messageIds", "handled"])
+    );
+    assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
+    assert_eq!(schema["properties"]["messageIds"]["maxItems"], 50);
+    assert_eq!(schema["properties"]["messageIds"]["uniqueItems"], true);
     for (name, readonly) in [("gui_lounge_read", true), ("gui_lounge_send", false)] {
         let tool = listing["result"]["tools"]
             .as_array()

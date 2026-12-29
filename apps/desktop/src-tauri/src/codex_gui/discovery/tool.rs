@@ -58,7 +58,7 @@ fn byte_limit(grant: &Grant, policy: UploadLimits) -> usize {
         Module::MindMap => 4 * MIB,
         Module::Workbooks => 50 * MIB,
         Module::Presentations => 64 * MIB,
-        Module::Lounge => 0,
+        Module::Lounge | Module::Webhooks => 0,
     };
     if grant.direct {
         limit
@@ -101,7 +101,7 @@ impl Documents {
             .await
             .ok_or(Failure::Unavailable)?;
         let grant = &entry.grant;
-        if grant.module == Module::Lounge {
+        if matches!(grant.module, Module::Lounge | Module::Webhooks) {
             return Err(Failure::Unavailable);
         }
         let writable = grant.writable && self.can_write(&grant.thread, None).await;

@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { demoKey, HookFixture, local, remote, reviews, type Mode } from './webhooks-fixture';
-import { button, checkFormScrollbar, chooseComputer, computerSelect, dialog, open, panel, shot } from './webhooks-ui';
+import {
+  button, checkFormScrollbar, chooseComputer, computerSelect, dialog, open, panel, referenceMessage, shot,
+} from './webhooks-ui';
 import { checkAppendTarget, checkCreateTarget, checkForwardLists } from './webhooks-forwarding';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
@@ -242,11 +244,7 @@ for (const mode of modes) {
     await modal.getByText('改进合并请求的检查流程').click();
     await expect(modal.getByText('同步服务的异常处理')).toHaveCount(0);
     await shot(page, mode + '-message-project');
-    await button(modal, '确认发送').click();
-    await expect(root.getByText('已发送到对话')).toBeVisible();
-    expect(fixture.requests.find(req => req.action === 'forwardTo')).toMatchObject({
-      deviceId: remote, cwd: reviews, threadId: 'thread-2',
-    });
+    await referenceMessage(page, fixture);
     expect(fixture.hooks[0].defaultCwd).toBe('D:\\Projects\\empty');
   });
 
@@ -360,7 +358,7 @@ for (const mode of modes) for (const size of [14, 20]) for (const dark of [false
 }
 
 for (const mode of modes) {
-  test(mode + ' forwards a review to a new project on an online computer', async ({ page }) => {
+  test(mode + ' prepares a draft in a new project on an online computer', async ({ page }) => {
     await checkCreateTarget(page, mode);
   });
 
@@ -395,11 +393,6 @@ for (const mode of modes) {
     await expect(modal).toContainText('不指定项目');
     await expect(modal.getByPlaceholder(/输入项目的绝对路径/)).toHaveCount(0);
     await shot(page, mode + '-original-computer');
-    await button(modal, '确认发送').click();
-    await expect(root.getByText('已发送到对话')).toBeVisible();
-    const { id, message } = fixture.messages[0];
-    expect(fixture.requests.filter(item => item.action.startsWith('forward'))).toEqual([
-      { action: 'forwardTo', id, deviceId: local, cwd: '', message },
-    ]);
+    await referenceMessage(page, fixture);
   });
 }

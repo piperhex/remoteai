@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { button, chooseComputer, dialog, open, panel, shot } from './webhooks-ui';
+import { button, chooseComputer, dialog, open, panel, referenceMessage, shot } from './webhooks-ui';
 import { demoKey, HookFixture, local, remote, start, type Mode } from './webhooks-fixture';
 import { chooseProject, projectSelect } from './webhooks-forwarding';
 
@@ -40,30 +40,30 @@ async function review(page: Page, mode: Mode, fixture: HookFixture) {
   await shot(page, mode + '-inbox');
   await button(root, '追加到对话').click();
   if (mode !== 'web') await chooseComputer(page, 'Office PC');
-  await expect(button(dialog(page), '确认发送')).toBeDisabled();
+  await expect(button(dialog(page), '引用到草稿')).toBeDisabled();
   await dialog(page).getByPlaceholder('搜索对话').fill('合并');
   await dialog(page).getByText('改进合并请求的检查流程').click();
-  await dialog(page).getByRole('textbox', { name: '消息内容' }).fill('请核对评审结论，先不要修改代码。');
+  await expect(button(dialog(page), '引用到草稿')).toBeEnabled();
   await shot(page, mode + '-append');
-  await button(dialog(page), '确认发送').click();
-  await expect(root.getByText('已发送到对话')).toBeVisible();
-  expect(fixture.requests.filter(input => input.action.startsWith('forward'))).toEqual([{
-    action: 'forwardTo', id: fixture.messages[0].id, deviceId: remote, cwd: '',
-    threadId: 'thread-2', message: '请核对评审结论，先不要修改代码。',
-  }]);
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
   await root.getByText('代码评审 · PR #43', { exact: true }).click();
   await button(root, '新建对话').click();
   if (mode !== 'web') await chooseComputer(page, 'Office PC');
   await chooseProject(page, '代码评审');
-  await button(dialog(page), '确认发送').hover();
+  await button(dialog(page), '引用到草稿').hover();
   await shot(page, mode + '-new');
-  await button(dialog(page), '确认发送').click();
-  await expect(root.getByText('已发送到对话')).toBeVisible();
-  expect(fixture.requests.filter(input => input.action.startsWith('forward')).at(-1)).toMatchObject({
-    action: 'forwardTo', id: fixture.messages[1].id, deviceId: remote,
-    cwd: 'D:\\Projects\\reviews', message: fixture.messages[1].message,
-  });
+  await page.keyboard.press('Escape');
+  await expect(dialog(page)).toHaveCount(0);
+  expect(fixture.requests.some(input => input.action.startsWith('forward'))).toBe(false);
+  await button(root, '标记为已处理').click();
+  await expect(button(root, '恢复待处理')).toBeEnabled();
   await shot(page, mode + '-handled');
+  // Old clients may have already sent an inbox message. Its conversation link remains readable.
+  fixture.messages[0].threadId = 'thread-2';
+  fixture.messages[0].deviceId = remote;
+  fixture.messages[0].handled = true;
+  await button(root, '刷新').click();
 }
 
 for (const mode of modes) {
@@ -168,7 +168,7 @@ test('incoming reviews notify the PC without changing the Agent Hub computer or 
   await expect(button(page, '切换主机：Office PC')).toBeVisible();
 });
 
-test('a previous server is explained and a failed handoff preserves the edited review', async ({ page }) => {
+test('a previous server is explained and a failed read keeps the selected reference', async ({ page }) => {
   const fixture = new HookFixture();
   fixture.create(local);
   fixture.receive();
@@ -180,17 +180,16 @@ test('a previous server is explained and a failed handoff preserves the edited r
   fixture.status = 200;
   await button(root, '刷新').click();
   await button(root, '新建对话').click();
-  const input = dialog(page).getByRole('textbox', { name: '消息内容' });
-  await input.fill('Edited review');
-  fixture.status = 504;
-  fixture.problem = 'unknown_outcome';
-  await button(dialog(page), '确认发送').click();
-  await expect(dialog(page).getByRole('alert')).toContainText('暂时无法确认发送结果');
-  await expect(input).toHaveValue('Edited review');
-  await shot(page, 'local-uncertain');
-  expect(fixture.requests.filter(input => input.action === 'forwardTo')).toHaveLength(1);
-  await expect(button(dialog(page), '确认发送')).toBeDisabled();
+  fixture.status = 503;
+  const before = fixture.requests.length;
+  await button(dialog(page), '引用到草稿').click();
+  await expect(dialog(page).getByRole('alert')).toBeVisible();
+  await expect(dialog(page)).toContainText(fixture.messages[0].title);
+  await shot(page, 'local-read-failed');
+  expect(fixture.requests.slice(before).filter(input => input.action === 'open')).toHaveLength(1);
   expect(fixture.messages[0].handled).toBe(false);
+  fixture.status = 200;
+  await referenceMessage(page, fixture);
 });
 
 test('a shared inbox stays readable after the conversation host goes offline', async ({ page }) => {
@@ -207,7 +206,7 @@ test('a shared inbox stays readable after the conversation host goes offline', a
   await expect(button(root, '新建对话')).toBeEnabled();
   await button(root, '追加到对话').click();
   await expect(dialog(page)).toContainText('这台电脑暂不可用');
-  await expect(button(dialog(page), '确认发送')).toBeDisabled();
+  await expect(button(dialog(page), '引用到草稿')).toBeDisabled();
   await chooseComputer(page, 'Studio PC');
   await expect(dialog(page).getByText('更新使用指南')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -234,7 +233,7 @@ test('an unconfirmed send cannot be moved to a different computer', async ({ pag
   await expect(modal).not.toContainText('C:\\Code\\remoteai');
   await expect(modal.getByRole('alert')).toContainText('上次发送的结果尚未确认');
   await expect(modal.getByText('改进合并请求的检查流程')).toBeVisible();
-  await expect(button(modal, '确认发送')).toBeDisabled();
+  await expect(button(modal, '引用到草稿')).toBeDisabled();
   expect(fixture.requests.some(input => input.action.startsWith('forward'))).toBe(false);
   await shot(page, 'local-forward-pending');
 });
@@ -246,27 +245,21 @@ test('append requires a new selection if the conversation moved to a different p
   await open(page, 'remote', fixture);
   await button(panel(page), '追加到对话').click();
   const modal = dialog(page);
-  const send = button(modal, '确认发送');
-  const editor = modal.getByRole('textbox', { name: '消息内容' });
+  const send = button(modal, '引用到草稿');
   await modal.getByText('改进合并请求的检查流程').click();
-  await editor.fill('请先核对最新变更');
   fixture.status = 409;
   fixture.problem = 'project_mismatch';
   await send.click();
   await expect(modal.getByRole('alert')).toContainText('此对话不在当前项目中');
   await expect(send).toBeDisabled();
-  await expect(editor).toHaveValue('请先核对最新变更');
+  await expect(modal).toContainText(fixture.messages[0].title);
   await shot(page, 'remote-forward-mismatch');
   fixture.status = 200;
   await chooseProject(page, '全部项目');
   await modal.getByText('同步服务的异常处理').click();
   await expect(modal.getByRole('alert')).toHaveCount(0);
   await expect(send).toBeEnabled();
-  await send.click();
-  await expect(panel(page).getByText('已发送到对话')).toBeVisible();
-  expect(fixture.requests.filter(input => input.action === 'forwardTo').at(-1)).toMatchObject({
-    deviceId: remote, cwd: '', threadId: 'thread-1', message: '请先核对最新变更',
-  });
+  await referenceMessage(page, fixture);
 });
 
 test('retrying a project lookup never submits a directory or replaces the draft', async ({ page }) => {
@@ -277,8 +270,7 @@ test('retrying a project lookup never submits a directory or replaces the draft'
   await button(panel(page), '新建对话').click();
   const modal = dialog(page);
   const field = projectSelect(page);
-  const text = modal.getByRole('textbox', { name: '消息内容' });
-  await text.fill('稍后再发送');
+  await expect(modal).toContainText(fixture.messages[0].title);
   await field.press('Enter');
   await expect(page.getByRole('option').filter({ hasText: '代码评审' })).toBeVisible();
   await field.fill('D:\\missing');
@@ -292,7 +284,7 @@ test('retrying a project lookup never submits a directory or replaces the draft'
   await button(page.locator('.ant-select-dropdown:visible'), '刷新').click();
   await page.getByRole('option').filter({ hasText: '代码评审' }).click();
   await expect(modal.locator('code')).toHaveText('D:\\Projects\\reviews');
-  await expect(text).toHaveValue('稍后再发送');
+  await expect(modal).toContainText(fixture.messages[0].title);
   expect(fixture.requests.some(input => input.action.startsWith('forward'))).toBe(false);
 });
 
@@ -324,11 +316,12 @@ test('Web keeps credentials and the guide in the active language', async ({ page
   await change('en');
   await expect(modal.getByRole('combobox', { name: 'Execution computer' })).toBeEnabled();
   await expect(modal).toContainText('All projects');
-  await expect(modal).toContainText('Your webhook settings stay the same');
+  await expect(modal).toContainText('Add your instructions before sending');
+  await expect(button(modal, 'Add to draft')).toBeEnabled();
   await shot(page, 'web-forward-english');
   await change('zh');
   await expect(projectSelect(page)).toBeEnabled();
-  await expect(button(modal, '确认发送')).toBeEnabled();
+  await expect(button(modal, '引用到草稿')).toBeEnabled();
 });
 
 for (const mode of modes) {
@@ -375,7 +368,7 @@ for (const mode of modes) {
       if (size === 20) {
         await button(root, '追加到对话').click();
         await dialog(page).getByText('更新使用指南').click();
-        const editor = dialog(page).getByRole('textbox', { name: '消息内容' });
+        const editor = dialog(page).getByPlaceholder('搜索对话');
         await editor.focus();
         await expect(editor).toBeInViewport();
         await shot(page, variant + '-append');

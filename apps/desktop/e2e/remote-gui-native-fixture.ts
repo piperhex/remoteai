@@ -69,7 +69,9 @@ async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
   if (parameters.has('ports') || parameters.has('androidDisplay')) {
     if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
-    if (command === 'codex_gui_cli_status') return { version: null, release: null, policy: { mode: 'paused' } };
+    if (command === 'codex_gui_cli_status' && !parameters.has('references')) {
+      return { version: null, release: null, policy: { mode: 'paused' } };
+    }
     if (command === 'codex_gui_model_settings') return { threadId: null, selection: null, revision: 0 };
   }
   if (parameters.has('androidDisplay')) {
@@ -175,6 +177,7 @@ async function invoke(command: string, args: NativeArgs) {
     return clipboardImages;
   }
   if (command === 'codex_gui_devices') {
+    if (parameters.has('webhooks')) return window.referenceCommand(command, {});
     if (holdDirectory) await new Promise<void>(resolve => pendingDirectories.push(resolve));
     return { currentDeviceId: 'this-computer', ...(parameters.has('projectViewer') && {
       currentDeviceId: '00000000-0000-4000-8000-000000000001', currentDeviceName: 'Windows 工作站',

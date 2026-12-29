@@ -2,7 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { desktopVisits } from './browser-visits';
 import { assertSurfaceReadable } from './chat-surface-theme-checks';
 import { HookFixture, local, remote, type Mode } from './webhooks-fixture';
-import { button, dialog, open, panel, shot } from './webhooks-ui';
+import { button, dialog, open, panel, referenceMessage, shot } from './webhooks-ui';
 
 const modes: Mode[] = ['local', 'remote', 'web'];
 const origin = 'https://review.example.test';
@@ -91,7 +91,7 @@ async function scrollToActions(page: Page) {
 }
 
 for (const mode of modes) {
-  test(mode + ' renders a Markdown review, opens only the selected link and forwards the source', async ({ page }) => {
+  test(mode + ' renders Markdown, opens only the selected link and references the source', async ({ page }) => {
     const fixture = delivery(mode);
     const requests: string[] = [];
     await page.context().route(origin + '/**', route => {
@@ -116,20 +116,18 @@ for (const mode of modes) {
     expect(fixture.openedUrls).toEqual([]);
     await shot(page, mode + '-rich-light-14');
     await checkLink(page, mode, fixture);
-    const editor = dialog(page).getByRole('textbox', { name: '消息内容' });
     await button(root, '追加到对话').click();
-    await expect(editor).toHaveValue(review);
+    const search = dialog(page).getByPlaceholder('搜索对话');
+    await search.focus();
+    await expect(search).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
     await dialog(page).getByRole('button', { name: /^取\s*消$/ }).click();
     await expect(dialog(page)).toHaveCount(0);
     expect(fixture.requests.some(request => request.action.startsWith('forward'))).toBe(false);
     await button(root, '新建对话').click();
-    await expect(editor).toHaveValue(review);
-    await editor.focus();
-    await expect(editor).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
-    await shot(page, mode + '-rich-forward');
-    await button(dialog(page), '确认发送').click();
-    await expect(article.getByText('已发送到对话')).toBeVisible();
-    expect(fixture.requests.find(request => request.action === 'forwardTo')?.message).toBe(review);
+    await expect(dialog(page)).toContainText(fixture.messages[0].title);
+    await shot(page, mode + '-rich-reference');
+    await referenceMessage(page, fixture);
+    expect(fixture.messages[0].message).toBe(review);
   });
 }
 

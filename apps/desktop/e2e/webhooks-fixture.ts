@@ -22,6 +22,8 @@ export class HookFixture {
   messages: InboxEntry[] = [];
   projects = structuredClone(sampleProjects);
   projectPageSize = 50;
+  inboxPageSize = 100;
+  chat?: { threadId: string; name: string; cwd: string };
   forwardTargets = true;
   waitFor?: (request: WebhookRequest) => Promise<void> | undefined;
   inactive = new Set<string>();
@@ -61,6 +63,13 @@ export class HookFixture {
     return this.reply(request);
   }
 
+  private page(cursor?: string) {
+    const start = cursor ? this.messages.findIndex(item => item.id === cursor) + 1 : 0;
+    const end = start + this.inboxPageSize;
+    const messages = this.messages.slice(start, end).map(item => ({ ...item, message: item.message.slice(0, 24) }));
+    return { messages, nextCursor: end < this.messages.length ? messages.at(-1)?.id : undefined };
+  }
+
   private data(request?: WebhookRequest) {
     const { publicBaseUrl } = this;
     if (!request) return {
@@ -73,9 +82,10 @@ export class HookFixture {
       forwardTargets: this.forwardTargets || undefined,
       requestTargets: this.requestTargets || undefined,
       unboundHooks: this.deviceRouting ? this.hooks.filter(item => item.deviceId === null) : undefined,
-      messages: this.messages.map(item => ({ ...item, message: item.message.substring(0, 24) })),
+      ...this.page(),
     };
     const { action } = request;
+    if (action === 'older') return this.page(request.id);
     if (action === 'pending') return { pending: this.messages.filter(item => !item.handled).length };
     if (action === 'projects') {
       const search = request.search ?? '';
@@ -96,7 +106,7 @@ export class HookFixture {
       const deviceId = action === 'targetConversations' ? request.deviceId : entry.deviceId;
       const cwd = action === 'targetConversations' ? request.cwd
         : this.hooks.find(item => item.id === entry.hookId && item.deviceId === entry.deviceId)?.defaultCwd;
-      const items = deviceId === local ? [
+      const items = this.chat ? [this.chat] : deviceId === local ? [
         { threadId: 'local-1', name: '更新使用指南', cwd: 'C:\\Code\\remoteai' },
         { threadId: 'local-2', name: '整理反馈', cwd: null },
       ] : [
@@ -137,10 +147,15 @@ export class HookFixture {
   }
 }
 
-export async function start(page: Page, mode: Mode | 'phone', fixture: HookFixture, size = 14, dark = false) {
+export async function start(page: Page, mode: Mode | 'phone', fixture: HookFixture, size = 14, dark = false,
+  endpoint?: string) {
   await preferences(page, size, dark);
   if (mode === 'web' || mode === 'phone') {
     await startWeb(page);
+    if (endpoint) {
+      const { connectWebComputer } = await import('./android-display-host');
+      await connectWebComputer(page, endpoint);
+    }
     await page.route('https://map.test/devices', route => route.fulfill({ json: { devices: [device] } }));
     await page.routeWebSocket('wss://map.test/device-switch', socket => {
       socket.onMessage(message => {
