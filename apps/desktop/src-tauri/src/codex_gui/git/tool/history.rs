@@ -153,6 +153,11 @@ pub(super) fn diff(root: &Path, path: &str, commit: Option<&str>) -> Result<Diff
     if let Some(hash) = commit {
         return committed_diff(root, path, hash);
     }
+    working_diff(root, path, None)
+}
+
+/// The caller validates the path. A context read also requires the reviewed working-tree version.
+pub(super) fn working_diff(root: &Path, path: &str, version: Option<&str>) -> Result<Diff> {
     let current = changes::read(root)?;
     let file = current
         .files
@@ -166,6 +171,12 @@ pub(super) fn diff(root: &Path, path: &str, commit: Option<&str>) -> Result<Diff
         "--no-textconv",
         "--no-color",
     ];
+    if let Some(expected) = version {
+        if file.version != expected || file.submodule || file.conflict {
+            return Err(GitError::Changed);
+        }
+        args.push("--full-index");
+    }
     if file.status == "??" || current.head.is_none() {
         args.extend(["--no-index", "--", "/dev/null", path]);
     } else {

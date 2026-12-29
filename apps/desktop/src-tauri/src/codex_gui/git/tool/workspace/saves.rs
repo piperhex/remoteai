@@ -258,7 +258,7 @@ pub(super) fn files(root: &Path, id: &str) -> Result<Response> {
     Ok(Response::Files { files })
 }
 
-fn selected_patch(root: &Path, id: &str, paths: &[String]) -> Result<String> {
+pub(super) fn selected_patch(root: &Path, id: &str, paths: &[String]) -> Result<String> {
     let data = content(root, id)?;
     if paths.is_empty() {
         return Ok(data);

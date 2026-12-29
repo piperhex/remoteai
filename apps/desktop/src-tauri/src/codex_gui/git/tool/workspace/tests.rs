@@ -3,6 +3,7 @@ use super::*;
 use serde_json::{json, Value};
 use std::fs;
 
+mod diff_context;
 mod save_guards;
 
 fn dispatch(repo: &Repo, input: Value) -> Result<Value> {

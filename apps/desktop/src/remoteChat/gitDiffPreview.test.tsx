@@ -98,3 +98,49 @@ it('refreshes a changed version in place and stops reading once closed', async (
   expect(panel()).toBeNull();
   expect(client.diff).toHaveBeenCalledTimes(2);
 });
+
+const clickFold = () => {
+  const row = panel()?.querySelector<HTMLButtonElement>('[data-side="left"] [data-fold] button');
+  expect(row).toBeTruthy();
+  row!.click();
+};
+const text = 'import value from "module";\n\nconst value = 2;\nrun(value);\n';
+
+it('coalesces a quick fold click with the preview and never projects it into a replacement file', async () => {
+  let finish!: (value: { kind: 'diffContext'; text: string; lines: number }) => void;
+  client.workspace = vi.fn().mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValue({ kind: 'diffContext', lines: 4 });
+  await render('slow.ts', 'one');
+  await act(async () => { clickFold(); clickFold(); });
+  expect(client.workspace).toHaveBeenCalledTimes(1);
+  await render('next.ts', 'two');
+  await act(async () => finish({ kind: 'diffContext', lines: 4, text }));
+  expect(panel()?.querySelector('.git-diff-name')?.getAttribute('title')).toBe('next.ts');
+  expect(panel()?.textContent).not.toContain('import value');
+  expect(panel()?.querySelectorAll('[data-fold]')).toHaveLength(2);
+  expect(client.workspace).toHaveBeenCalledTimes(2);
+});
+
+it('keeps the patch intact on a stale response, then lets the same separator retry', async () => {
+  client.workspace = vi.fn().mockResolvedValueOnce({ kind: 'diffContext', lines: 4 })
+    .mockResolvedValueOnce({ kind: 'diffContext', lines: 4, text: text.replace('= 2;', '= 3;') })
+    .mockResolvedValueOnce({ kind: 'diffContext', lines: 4, text });
+  await render('app.ts', 'one');
+  await act(async () => clickFold());
+  expect(panel()?.querySelector('[role="alert"]')).toBeTruthy();
+  expect(panel()?.querySelectorAll('[data-fold]')).toHaveLength(2);
+  expect(panel()?.textContent).not.toContain('import value');
+  await act(async () => clickFold());
+  expect(panel()?.querySelector('[role="alert"]')).toBeNull();
+  expect(panel()?.querySelectorAll('[data-fold]')).toHaveLength(0);
+  expect(panel()?.textContent).toContain('import value');
+  expect(client.workspace).toHaveBeenCalledTimes(3);
+});
+
+it('does not fetch more text or advertise a clickable gap for a truncated patch', async () => {
+  client.workspace = vi.fn();
+  vi.mocked(client.diff).mockResolvedValueOnce({ text: patch, truncated: true });
+  await render('truncated.ts', 'one');
+  expect(client.workspace).not.toHaveBeenCalled();
+  expect(panel()?.querySelector('[data-fold] button')).toBeNull();
+});

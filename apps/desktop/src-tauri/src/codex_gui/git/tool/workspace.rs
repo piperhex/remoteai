@@ -8,6 +8,7 @@ use super::{
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
+mod context;
 mod github;
 mod groups;
 mod patch;
@@ -44,6 +45,11 @@ pub(crate) enum Request {
     SavedDiff {
         id: String,
         path: String,
+    },
+    DiffContext {
+        target: context::Target,
+        #[serde(default)]
+        preview: bool,
     },
     ApplySave {
         id: String,
@@ -161,6 +167,7 @@ impl Request {
             Self::Saves
             | Self::SavedFiles { .. }
             | Self::SavedDiff { .. }
+            | Self::DiffContext { .. }
             | Self::PatchCheck { .. }
             | Self::Groups
             | Self::Trees
@@ -214,6 +221,11 @@ pub(crate) enum Response {
         text: String,
         truncated: bool,
     },
+    DiffContext {
+        lines: usize,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     Checked {
         paths: Vec<String>,
         version: String,
@@ -251,6 +263,7 @@ pub(super) fn execute(root: &Path, request: Request) -> Result<Response> {
         Request::Save { input, shelve } => saves::save(root, input, shelve),
         Request::SavedFiles { id } => saves::files(root, &id),
         Request::SavedDiff { id, path } => saves::diff(root, &id, &path),
+        Request::DiffContext { target, preview } => context::read(root, target, preview),
         Request::ApplySave {
             id,
             paths,

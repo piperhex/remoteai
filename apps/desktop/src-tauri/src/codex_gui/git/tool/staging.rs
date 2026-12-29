@@ -9,6 +9,7 @@ mod checks;
 mod index;
 mod lines;
 mod patch;
+pub(super) use patch::context_text;
 mod selected;
 mod source;
 #[cfg(test)]
@@ -179,6 +180,23 @@ fn file_at<'a>(state: &'a changes::Changes, file: &SelectedFile) -> Result<&'a c
         .iter()
         .find(|item| item.path == file.path && item.version == file.version)
         .ok_or(GitError::Changed)
+}
+
+/// Identifies a patch that was already reviewed in the staging dialog.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct Reviewed {
+    head: Option<String>,
+    file: SelectedFile,
+    scope: Scope,
+    digest: String,
+    #[serde(default)]
+    ignore_whitespace: bool,
+}
+
+pub(super) fn context(root: &Path, reviewed: Reviewed) -> Result<String> {
+    let state = current(root, reviewed.head.as_deref())?;
+    patch::context(root, file_at(&state, &reviewed.file)?, &reviewed)
 }
 
 fn checked_paths(state: &changes::Changes, files: &[SelectedFile]) -> Result<Vec<String>> {

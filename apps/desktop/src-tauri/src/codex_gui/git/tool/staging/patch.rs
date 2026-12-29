@@ -185,15 +185,43 @@ fn verified(
     Ok((original, patch.text, header))
 }
 
-/// A partial discard must never replace the file with a filtered or normalized Git representation.
-pub(super) fn discard(root: &Path, file: &Change, part: &Part, working: &str) -> Result<String> {
-    let (base, patch, _) = verified(root, file, Scope::Unstaged, part)?;
-    let offsets: Vec<_> = patch
+pub(super) fn context(root: &Path, file: &Change, reviewed: &super::Reviewed) -> Result<String> {
+    let mut patch = generate(root, file, reviewed.scope, reviewed.ignore_whitespace)?;
+    if patch.digest != reviewed.digest || patch.truncated {
+        return Err(GitError::Changed);
+    }
+    // A filtered patch deliberately omits some edits. Reconstruct the real result with all of them.
+    if reviewed.ignore_whitespace {
+        patch = generate(root, file, reviewed.scope, false)?;
+        if patch.truncated {
+            return Err(UNSUPPORTED);
+        }
+    }
+    context_text(root, &patch.text)
+}
+
+/// Fill context from the exact preimage in a host-generated full-index patch. This works for
+/// mixed staged changes and for a saved shelf whose new blob need not exist in the repository.
+pub(in crate::codex_gui::git::tool) fn context_text(root: &Path, patch: &str) -> Result<String> {
+    let header = parse_header(patch).ok_or(UNSUPPORTED)?;
+    let base = base_text(root, &header)?;
+    let offsets = changed_offsets(patch);
+    super::lines::apply(&base, patch, &offsets, false).map(|(text, _)| text)
+}
+
+fn changed_offsets(patch: &str) -> Vec<usize> {
+    patch
         .split('\n')
         .enumerate()
         .skip_while(|(_, line)| !line.starts_with("@@ -"))
         .filter_map(|(index, line)| line.starts_with(['+', '-']).then_some(index))
-        .collect();
+        .collect()
+}
+
+/// A partial discard must never replace the file with a filtered or normalized Git representation.
+pub(super) fn discard(root: &Path, file: &Change, part: &Part, working: &str) -> Result<String> {
+    let (base, patch, _) = verified(root, file, Scope::Unstaged, part)?;
+    let offsets = changed_offsets(&patch);
     let (expected, _) = super::lines::apply(&base, &patch, &offsets, false)?;
     let (result, _) = super::lines::apply(&base, &patch, &part.lines, true)?;
     if expected == working {

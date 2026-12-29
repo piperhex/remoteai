@@ -102,6 +102,9 @@ async function verifyNavigation(page: Page, info: TestInfo) {
   await expect(diff.locator('.git-diff-gap')).toHaveCount(4);
   await shot(page, info, 'collapsed');
   await diff.locator('.git-diff-gap button').first().click();
+  await expect(diff.locator('.git-diff-gap')).toHaveCount(2);
+  await expect(check(diff, '选择第 1 处改动')).toBeChecked();
+  await button(diff.locator('.git-diff-toolbar'), '展开未修改的行').click();
   await expect(diff.locator('.git-diff-gap')).toHaveCount(0);
   await choose(page, '按词高亮', '按行高亮');
   await expect(diff.locator('mark')).toHaveCount(0);
@@ -188,6 +191,41 @@ test('F4 opens the current source line and protects edits on Escape', async ({ p
   await expect(diff.locator('.git-diff-content')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(diff).toBeHidden();
+});
+
+test('repeatedly opening a long gap preserves the anchor, line picks, and the original patch', async ({
+  page,
+}, info) => {
+  await openGit(page, { ...normal, host: 'remote', dark: true, width: 1180, height: 690 });
+  await button(page, '查看 config/env.config.js').click();
+  const diff = dialog(page);
+  const pane = diff.locator('[data-side="right"]');
+  const choice = check(diff, '选择第 1 处改动');
+  await choice.check();
+  await expect(diff).toHaveCSS('transform', 'none');
+  const gap = (range: string) => pane.locator('[data-range="' + range + '"] button');
+  const top = (row: Locator) => row.evaluate(el => el.getBoundingClientRect().top);
+  const start = await top(gap('13 … 486'));
+  for (const range of ['13 … 486', '17 … 482', '25 … 474', '41 … 458', '73 … 426', '137 … 362']) {
+    const separator = gap(range);
+    await expect(separator).toBeInViewport();
+    expect(Math.abs(await top(separator) - start)).toBeLessThan(2);
+    await separator.click();
+  }
+  await expect(pane.locator('[data-line="137"]')).toBeInViewport();
+  expect(Math.abs(await top(pane.locator('[data-line="137"]')) - start)).toBeLessThan(2);
+  const opposite = diff.locator('[data-side="left"] [data-line="135"]');
+  expect(Math.abs(await top(opposite) - start)).toBeLessThan(2);
+  await expect(diff.locator('.git-diff-actions')).toContainText('已选 4 行');
+  await shot(page, info, 'long-opened');
+  await page.keyboard.press('F7');
+  await expect(pane.locator('[data-change="1"]')).toBeInViewport();
+  await page.keyboard.press('Shift+F7');
+  await expect(choice).toBeChecked();
+  await button(diff.locator('.git-diff-toolbar'), '展开未修改的行').click();
+  await button(diff, '折叠未修改的行').click();
+  await expect(choice).toBeChecked();
+  await expect(gap('13 … 486')).toBeVisible();
 });
 
 async function scrollToEnd(page: Page, diff: Locator) {

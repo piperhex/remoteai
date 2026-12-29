@@ -1,6 +1,7 @@
 import type { GitClient } from '../../../shared/remote-chat/gitTypes';
 import type { GitGroup, GitPr, GitWorktree, WorkspaceCall } from '../../../shared/remote-chat/gitExtras/workspace';
 import { stagingFixture } from './git-staging-fixture';
+import { pricing } from './git-folding-fixture';
 import { syncFixture } from './git-sync-fixture';
 import { timelineFixture } from './git-timeline-fixture';
 import { gitFixtureFlags, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
@@ -25,13 +26,28 @@ function tree(branch: string, current = false): GitWorktree {
   };
 }
 
-function workspaceFixture(): WorkspaceCall {
+function workspaceFixture(client: GitClient, params: GitFixtureFlags): WorkspaceCall {
   const saves = [{ id: head, name: 'On main: navigation draft', date: '2026-10-04T08:30:00Z', pinned: false }];
   const trees = [tree('main', true), tree('review-a'), tree('review-b')];
   let groups: GitGroup[] = [];
   return async (cwd, request) => {
     recordGitFixture('gitWorkspace', { cwd, ...request });
     switch (request.action) {
+      case 'diffContext': {
+        const { target } = request;
+        if (target.kind === 'staging' && client.staging) {
+          const result = await client.staging(cwd, { action: 'source', file: target.file, head: target.head });
+          if (result.kind === 'source') {
+            const lines = result.text.split('\n').length - Number(result.text.endsWith('\n'));
+            return { kind: 'diffContext', lines, text: result.text };
+          }
+        }
+        if (target.kind === 'revision' && target.path === pricing.path) {
+          const lazy = params.has('lazyContext') && request.preview;
+          return { kind: 'diffContext', lines: pricing.lines, text: lazy ? undefined : pricing.source };
+        }
+        throw new Error('client.gitStaging.sourceUnavailable');
+      }
       case 'saves': return { kind: 'saves', saves: [...saves] };
       case 'save':
         saves.push({ id: request.shelve ? 'shelf:test' : head + 'a', name: request.input.name,
@@ -70,6 +86,10 @@ export function workflowFixture(client: GitClient, params: GitFixtureFlags = git
   client.staging = stagingFixture(client);
   client.sync = syncFixture(client, params);
   client.timeline = timelineFixture(client, params);
-  client.workspace = workspaceFixture();
+  client.workspace = workspaceFixture(client, params);
+  if (params.has('gitFolding')) {
+    client.commitFiles = async () => [{ path: pricing.path, status: 'M', originalPath: null }];
+    client.diff = async () => ({ text: pricing.patch, truncated: false });
+  }
   return client;
 }
