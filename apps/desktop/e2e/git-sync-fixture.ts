@@ -3,6 +3,7 @@ import type { SyncRepository, SyncRequest } from '../../../shared/remote-chat/gi
 import { gitFixtureFlags, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
 
 const FIXTURE_REMOTE = 'https://example.invalid/project.git';
+export const FETCHED_TIP = 'b8a4c118'.padEnd(40, 'b');
 
 /** All write operations stay in memory. The recorded calls expose accidental cross-repository writes. */
 export function syncFixture(client: GitClient, params: GitFixtureFlags = gitFixtureFlags()): GitClient['sync'] {
@@ -10,6 +11,7 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags = gitFixt
   const baseRepository = client.repository;
   const records = new Map<string, SyncRepository>();
   const calls: { cwd: string; request: SyncRequest }[] = [];
+  let failFetch = params.has('syncFetchError');
   client.repository = async (cwd, discover) => {
     if (!initialized) throw new Error('client.git.thisFolderIsNotAGitRepository');
     const repository = await baseRepository(cwd, discover);
@@ -62,6 +64,9 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags = gitFixt
     }
     if (request.action === 'scan') return { kind: 'candidates', paths: ['components/editor'], limited: false };
     if (request.action === 'preview') {
+      if (params.has('syncLatest') && request.destination.expected !== FETCHED_TIP) {
+        return { kind: 'preview', commits: [], total: 0, hasMore: false, diverged: false };
+      }
       const commits = (await client.history(cwd, 0)).commits.slice(0, request.incoming ? 1 : 2);
       return { kind: 'preview', commits, total: commits.length, hasMore: false, diverged: false };
     }
@@ -100,7 +105,22 @@ export function syncFixture(client: GitClient, params: GitFixtureFlags = gitFixt
         name: request.name } : item);
     if (request.action === 'mapRepository') repo.mappings = request.include ? [...repo.mappings, request.path]
       : repo.mappings.filter(path => path !== request.path);
-    if (request.action === 'fetch' && request.full) repo.shallow = false;
+    if (request.action === 'fetch') {
+      if (failFetch) {
+        failFetch = false;
+        throw new Error('client.git.theRemoteOperationFailedCheckTheComputerSConnectionAnd');
+      }
+      if (params.has('syncWait') && request.remote === 'origin') {
+        await new Promise<void>(resolve => window.addEventListener('release-fetch', () => resolve(), { once: true }));
+      }
+      if (request.full) repo.shallow = false;
+      if (params.has('syncLatest') && repo.branch) {
+        const name = request.remote + '/' + repo.branch;
+        const ref = 'refs/remotes/' + name;
+        repo.refs = repo.refs.filter(item => item.ref !== ref);
+        repo.refs.push({ name, ref, id: FETCHED_TIP, commit: FETCHED_TIP, kind: 'remote', occupied: false });
+      }
+    }
     records.set(cwd, repo);
     return { kind: 'done' };
   };
