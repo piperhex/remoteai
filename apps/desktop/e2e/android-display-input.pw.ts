@@ -87,10 +87,14 @@ for (const mode of modes) test(mode + ' Android scroll and Ctrl+wheel pinch gest
     await tap(canvas, .25, .25);
     await expect.poll(async () => (await gestureMarks(canvas)).leftTap).toBeGreaterThan(150);
     await shot('tap');
+    // Let the emulator's 15 s display timeout expire. Repeated video packets alone don't prove liveness.
+    const screenOff = process.env.REMOTEAI_ANDROID_SCREEN_OFF === '1';
+    if (screenOff) await delay(20_000);
     await verifyWheel(page, canvas, shot);
     // A stuck secondary contact would prevent the next tap from reaching the Android view.
     await tap(canvas, .75, .25);
     await expect.poll(async () => (await gestureMarks(canvas)).rightTap).toBeGreaterThan(150);
+    if (screenOff) await shot('screen-off');
     const inputs = bridge.calls.filter(request => request.action === 'input');
     expect(new Set(inputs.map(input => input.binding)).size).toBe(1);
     const scrolls = inputs.flatMap(input => input.events).filter(event => event.kind === 'scroll');

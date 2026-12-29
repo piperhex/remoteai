@@ -5,6 +5,7 @@ use crate::model::{Config, Error, Result};
 use crate::wire;
 use std::io::{BufRead, BufReader, Read};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, TcpStream};
+use std::process::Command;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -12,6 +13,8 @@ use uuid::Uuid;
 
 const START_TIMEOUT: Duration = Duration::from_secs(8);
 const SERVER: &str = "com.genymobile.scrcpy.Server";
+// scrcpy 5.2 requests an independent display power group starting with Android 13.
+const OWN_DISPLAY_GROUP_SDK: u32 = 33;
 
 /// The randomly allocated loopback port is only required during the video/control handshake.
 struct Forward<'a> {
@@ -95,12 +98,7 @@ fn startup_event(line: &str) -> Option<Startup> {
     Some(Startup::Starting(package.to_owned(), id))
 }
 
-fn start(
-    assets: &Assets,
-    config: Config,
-    scid: &str,
-) -> Result<(Process, mpsc::Receiver<Startup>)> {
-    let mut command = assets.process(SERVER);
+fn configure(command: &mut Command, config: Config, scid: &str, sdk: u32) {
     command.args([
         "5.2",
         "tunnel_forward=true",
@@ -128,6 +126,21 @@ fn start(
         &format!("video_bit_rate={}", config.bitrate),
         &format!("video_codec={}", config.codec.name()),
     ]);
+    // A sleeping display can still send stale frames while ignoring touch. On older Android
+    // versions, reporting activity could instead prolong the phone's own screen timeout.
+    if sdk >= OWN_DISPLAY_GROUP_SDK {
+        command.arg("keep_active=true");
+    }
+}
+
+fn start(
+    assets: &Assets,
+    config: Config,
+    scid: &str,
+    sdk: u32,
+) -> Result<(Process, mpsc::Receiver<Startup>)> {
+    let mut command = assets.process(SERVER);
+    configure(&mut command, config, scid, sdk);
     let mut process = Process::spawn(&mut command)?;
     let logs = process.0.stdout.take().ok_or(Error::Start)?;
     let (sender, receiver) = mpsc::channel();
@@ -156,11 +169,16 @@ pub(crate) struct Server {
 }
 
 impl Server {
-    pub(crate) fn launch(serial: &str, package: &str, config: Config) -> Result<(Self, TcpStream)> {
+    pub(crate) fn launch(
+        serial: &str,
+        package: &str,
+        config: Config,
+        sdk: u32,
+    ) -> Result<(Self, TcpStream)> {
         let assets = Assets::deploy(serial)?;
         let scid = format!("{:08x}", Uuid::new_v4().as_fields().0 & 0x7fff_ffff);
         let forward = Forward::create(serial, &scid)?;
-        let (mut process, startup) = start(&assets, config, &scid)?;
+        let (mut process, startup) = start(&assets, config, &scid, sdk)?;
         let mut video = forward.video(&mut process)?;
         let mut control = forward.connect()?;
         drop(forward);
@@ -202,6 +220,42 @@ impl Drop for Server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Codec;
+
+    #[test]
+    fn only_independent_displays_report_activity_and_never_power_on_the_phone() {
+        let config = Config {
+            width: 720,
+            height: 1280,
+            dpi: 300,
+            fps: 60,
+            bitrate: 6_000_000,
+            fit: false,
+            codec: Codec::H264,
+            computer_input: false,
+        };
+        for (sdk, independent) in [
+            (29, false),
+            (31, false),
+            (32, false),
+            (33, true),
+            (35, true),
+        ] {
+            let mut command = Command::new("adb");
+            configure(&mut command, config, "12345678", sdk);
+            let args: Vec<_> = command
+                .get_args()
+                .map(|arg| arg.to_str().unwrap())
+                .collect();
+            assert!(args.contains(&"new_display=720x1280/300"));
+            assert_eq!(args.contains(&"keep_active=true"), independent, "SDK {sdk}");
+            assert!(args.contains(&"power_on=false"));
+            assert!(!args.contains(&"power_on=true"));
+            assert!(!args.iter().any(
+                |arg| arg.starts_with("stay_awake=") || arg.starts_with("screen_off_timeout=")
+            ));
+        }
+    }
 
     #[test]
     fn launch_tracks_the_exact_package_and_non_primary_display() {

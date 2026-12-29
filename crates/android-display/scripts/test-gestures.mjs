@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const sdk = process.env.ANDROID_HOME;
 const serial = process.env.REMOTEAI_ANDROID_EMULATOR;
+const screenOff = process.argv[2] === '--screen-off';
 if (!sdk || !/^emulator-\d+$/.test(serial ?? '')) throw Error('Select a test emulator and set ANDROID_HOME');
 const app = 'ai.remote.display.test.gestures';
 const adb = (...args) => execFileSync(join(sdk, 'platform-tools', 'adb'), ['-s', serial, ...args],
@@ -15,6 +16,18 @@ const adb = (...args) => execFileSync(join(sdk, 'platform-tools', 'adb'), ['-s',
 if (adb('shell', 'getprop', 'ro.kernel.qemu') !== '1' || adb('shell', 'getprop', 'sys.boot_completed') !== '1'
   || adb('shell', 'am', 'get-current-user') !== '0') throw Error('Boot an isolated emulator as user 0 first');
 if (adb('shell', 'pm', 'list', 'packages', '-u', app)) throw Error('Test package already exists');
+
+function checkScreenOff() {
+  const power = adb('shell', 'dumpsys', 'power');
+  const displays = adb('shell', 'cmd', 'display', 'get-displays');
+  if (!(Number(adb('shell', 'getprop', 'ro.build.version.sdk')) >= 33)
+    || !/\bmStayOn=false\b/.test(power) || !/\bmScreenOffTimeoutSetting=15000\b/.test(power)
+    || !/^Display id 0:.*\bstate OFF\b/m.test(displays)) {
+    throw Error('Use an Android 13+ emulator with Stay awake off, a 15 s timeout and the main screen off');
+  }
+}
+
+if (screenOff) checkScreenOff();
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const tools = join(sdk, 'build-tools', '36.0.0');
 const android = join(sdk, 'platforms', 'android-36', 'android.jar');
@@ -55,7 +68,7 @@ function build() {
 
 function exercise() {
   const env = { ...process.env, REMOTEAI_ANDROID_SERIAL: serial, REMOTEAI_ANDROID_FIRST: app,
-    REMOTEAI_ANDROID_SECOND: app };
+    REMOTEAI_ANDROID_SECOND: app, REMOTEAI_ANDROID_SCREEN_OFF: screenOff ? '1' : '0' };
   const cwd = join(root, 'apps/desktop');
   if (process.argv[2] === '--tauri') {
     execFileSync('cargo', ['test', '--locked', '--manifest-path', 'src-tauri/Cargo.toml', '--test',
@@ -68,6 +81,7 @@ function exercise() {
   execFileSync(process.execPath, ['../../scripts/test-playwright.mjs', '--config',
     'scripts/playwright.android-display.config.ts', 'android-display-input.pw.ts', '--grep', 'wheel pinch gestures'],
   { ...options, env, cwd });
+  if (screenOff) checkScreenOff();
 }
 
 try {

@@ -21,6 +21,7 @@ fn package_manager_only_removes_launchable_third_party_apps_in_the_same_profile(
         HashSet::from(["org.test".into(), "remote.ai".into()])
     );
     let mut catalog = Catalog {
+        sdk: 35,
         user: Some(0),
         apps: vec![app("org.test", true), app("system", false)],
     };
@@ -44,6 +45,7 @@ fn management_protocol_never_accepts_a_host_path_or_retargets_an_upload() {
         assert!(serde_json::from_str::<Request>(request).is_err());
     }
     let catalog = Catalog {
+        sdk: 35,
         user: Some(0),
         apps: vec![app("org.test", true)],
     };

@@ -101,6 +101,7 @@ pub(crate) fn valid_package(package: &str) -> bool {
 pub(crate) struct Catalog {
     pub(crate) apps: Vec<Arc<App>>,
     pub(crate) user: Option<u32>,
+    pub(crate) sdk: u32,
 }
 
 impl Catalog {
@@ -108,7 +109,8 @@ impl Catalog {
         adb::online(serial)?;
         let sdk =
             adb::execute(adb::target(serial).args(["shell", "getprop", "ro.build.version.sdk"]))?;
-        if sdk.trim().parse::<u32>().unwrap_or(0) < 29 {
+        let sdk = sdk.trim().parse::<u32>().map_err(|_| Error::Unsupported)?;
+        if sdk < 29 {
             return Err(Error::Unsupported);
         }
         let assets = Assets::deploy(serial)?;
@@ -135,6 +137,7 @@ impl Catalog {
         Ok(Self {
             apps,
             user: profile.map(|(id, _)| id),
+            sdk,
         })
     }
 

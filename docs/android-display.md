@@ -55,6 +55,19 @@ Protected content may appear blank. A transport failure can terminate an Android
 tab stays available for an explicit restart. A restart may discard unsaved state. Remote AI never
 force-stops a package, changes the phone volume or enables phone debugging on behalf of a user.
 
+## Using a display with the phone screen off
+
+On Android 13 and later, Remote AI keeps each open virtual display active while the phone screen
+can turn off normally. This prevents Android's inactivity timeout from blanking the app and
+stopping touch input. It also applies to background tabs so that switching back works. Close
+unused tabs to save battery. The session ends when you close the tab or exit the host.
+
+Update Remote AI on the computer connected to the phone. Save your work and reopen any existing
+tabs to use the change. Remote AI does not unlock the phone or change its screen timeout, charging
+or battery saver settings. Android 10–12 lack a separate power group in the bundled scrcpy server,
+so Remote AI leaves their existing timeout behavior unchanged. Device power policies and individual
+apps can still limit performance or pause an app when the phone locks.
+
 ## How the host finds ADB
 
 The host checks `platform-tools/adb` under `ANDROID_HOME`, `ANDROID_SDK_ROOT` and standard per-user SDK locations,
@@ -168,6 +181,10 @@ the app is a third-party package again before uninstalling it.
   scrcpy server, random SCID, virtual display, control socket and video socket. A temporary ADB forward
   uses a dynamically assigned port and is removed after the sockets connect. Unique server and helper
   files are removed when the session ends while the phone is reachable.
+- On Android 13 and later, the host starts and restarts each display with scrcpy's
+  [`keep_active=true`](https://github.com/Genymobile/scrcpy/blob/v5.2/doc/virtual-display.md#flex-display) option.
+  The server reports activity to its display group every four seconds until the process ends.
+  All Android versions keep `power_on=false`.
 - A short-lived Android helper loads launchable packages, labels, versions and launcher icons. The host
   caches the catalog and pages the response. The sidebar renders only visible rows plus a small overscan.
   The UI remembers the device, selected session, favorites, recent apps and volume locally. It retrieves
@@ -386,6 +403,12 @@ For mouse controls, set `REMOTEAI_ANDROID_EMULATOR` to a booted test emulator, t
 Android's scale detector to resize a disc. The desktop local, remote and Web tests inspect decoded
 pixels after each tap, plain scroll and Ctrl+wheel gesture. Add `--tauri` to exercise the native input
 gate and verify that a second viewer cannot reuse the first viewer's token. The script removes the test app.
+
+For the screen-off regression, use an isolated Android 13+ emulator with **Stay awake** off, a
+15-second screen timeout and the main screen already off. Run
+`node crates/android-display/scripts/test-gestures.mjs --screen-off` with the same emulator variable.
+The driver checks the power settings and primary display state before and after the run. Each client
+waits 20 seconds after its first tap, then verifies scroll, zoom and a second tap in the decoded image.
 
 On an authorized Android 12+ test device, open Google Clock on the world clock tab and leave
 the city search empty. Use the builds above. The browser tests use Chromium composition events

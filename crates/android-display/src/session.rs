@@ -14,6 +14,7 @@ pub(crate) struct Session {
     pub(crate) id: Uuid,
     pub(crate) device: Device,
     pub(crate) app: Arc<App>,
+    pub(crate) sdk: u32,
     display_id: u32,
     config: Mutex<Config>,
     stream: Arc<Stream>,
@@ -71,17 +72,23 @@ impl Running {
 }
 
 impl Session {
-    pub(crate) fn open(device: Device, app: Arc<App>, config: Config) -> Result<Arc<Self>> {
+    pub(crate) fn open(
+        device: Device,
+        app: Arc<App>,
+        config: Config,
+        sdk: u32,
+    ) -> Result<Arc<Self>> {
         if config.computer_input && !app.supports_computer_input {
             return Err(Error::ComputerInputRequires);
         }
-        let (server, socket) = Server::launch(&device.serial, &app.package, config)?;
+        let (server, socket) = Server::launch(&device.serial, &app.package, config, sdk)?;
         let stream = Arc::new(Stream::default());
         stream.video(socket);
         let session = Arc::new(Self {
             id: Uuid::new_v4(),
             device,
             app,
+            sdk,
             display_id: server.display_id,
             config: Mutex::new(config),
             stream,

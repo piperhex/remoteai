@@ -115,7 +115,7 @@ impl Manager {
             .iter()
             .find(|app| app.package == package)
             .ok_or(Error::Unavailable)?;
-        let session = Session::open(device, app.clone(), config)?;
+        let session = Session::open(device, app.clone(), config, catalog.sdk)?;
         let tab = session.snapshot();
         self.0.sessions.lock().push(session);
         Ok(tab)
@@ -133,7 +133,7 @@ impl Manager {
         let device = adb::online(&original.device.serial)?;
         original.stop();
         // Keep the disconnected tab available for retry if a new encoder cannot start.
-        let next = Session::open(device, original.app.clone(), config)?;
+        let next = Session::open(device, original.app.clone(), config, original.sdk)?;
         let tab = next.snapshot();
         let mut sessions = self.0.sessions.lock();
         let entry = sessions
