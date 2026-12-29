@@ -29,7 +29,9 @@ async function expectFullscreenPreview(page: Page, preview: Locator) {
   await expect(preview).toHaveCSS('padding', '0px');
   await expect(preview).toHaveCSS('border-width', '0px');
   await expect(preview.locator('.cs-image-stage')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-  await expect(preview.getByRole('button')).toHaveCount(6);
+  await expect(preview.getByRole('button')).toHaveCount(8);
+  await expect(preview.locator('.cs-image-previous')).toBeDisabled();
+  await expect(preview.locator('.cs-image-next')).toBeDisabled();
   await expect(preview.locator('.cs-image-ai, .cs-image-original')).toHaveCount(0);
   const save = preview.getByRole('button', { name: '下载图片', exact: true });
   await expect(save).toBeInViewport();

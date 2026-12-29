@@ -22,7 +22,7 @@ export function imageDevice(serial: string) {
     expect(focused, 'Stop before sending input outside the image fixture').toContain(app + '/');
   }
 
-  async function find(label: string, count = 1) {
+  async function find(label: string, count = 1, enabled?: boolean) {
     let bounds: number[] = [];
     await expect(async () => {
       await foreground();
@@ -30,6 +30,7 @@ export function imageDevice(serial: string) {
       const items = [...xml.matchAll(/<node\b[^>]*>/g)].map(([node]) =>
         Object.fromEntries([...node.matchAll(/([\w-]+)="([^"]*)"/g)].map(m => [m[1], m[2]])));
       const matches = items.filter(item => item.package === app
+        && (enabled === undefined || item.enabled === String(enabled))
         && [item.text, item['content-desc']].some(value => value?.includes(label)));
       expect(matches.length, 'Missing Android control ' + label).toBeGreaterThanOrEqual(count);
       bounds = matches.at(-1)!.bounds.match(/\d+/g)!.map(Number);
@@ -45,12 +46,20 @@ export function imageDevice(serial: string) {
     await delay(400);
   }
 
+  async function press(key: 'DPAD_LEFT' | 'DPAD_RIGHT' | 'BACK') {
+    await foreground();
+    await shell('input', 'keyevent', 'KEYCODE_' + key);
+    await delay(400);
+  }
+
   async function capture(name: string) {
     await foreground();
     const args = ['-s', serial, 'exec-out', 'screencap', '-p'];
     const { stdout } = await run('adb', args, { ...options, encoding: 'buffer' });
     await foreground();
     await writeFile(join(output, 'android-' + name + '.png'), stdout);
+    // Read the PNG header so assertions use the current device's physical display size.
+    return { width: stdout.readUInt32BE(16), height: stdout.readUInt32BE(20) };
   }
 
   async function verify(port: number, font: string, exercise: () => Promise<void>) {
@@ -76,5 +85,5 @@ export function imageDevice(serial: string) {
       } finally { await adb('reverse', '--remove', fixture); }
     }
   }
-  return { find, tap, capture, verify };
+  return { find, tap, press, capture, verify };
 }

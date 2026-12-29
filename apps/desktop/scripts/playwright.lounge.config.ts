@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 
 export default defineConfig({
-  testDir: '../e2e',
+  testDir: '../e2e', tsconfig: '../tsconfig.tests.json',
   testMatch: ['lounge-links.pw.ts', 'lounge-drafts.pw.ts', 'lounge-mobile-gestures.pw.ts', 'lounge-group-send.pw.ts',
     'lounge.pw.ts', 'lounge-replies.pw.ts', 'lounge-persistence.pw.ts', 'lounge-composer.pw.ts',
     'lounge-direct.pw.ts', 'lounge-device-sync.pw.ts', 'lounge-receipts.pw.ts', 'lounge-group-reads.pw.ts',
@@ -12,7 +12,7 @@ export default defineConfig({
     'lounge-desktop-history.pw.ts', 'lounge-client-version.pw.ts', 'lounge-device-presence.pw.ts',
     'lounge-dialog-sizing.pw.ts',
     'lounge-opening-limit.pw.ts', 'lounge-avatars.pw.ts', 'lounge-avatar-cache.pw.ts',
-    'settings-avatars.pw.ts', 'lounge-images.pw.ts', 'lounge-preview-copy.pw.ts',
+    'settings-avatars.pw.ts', 'lounge-images.pw.ts', 'lounge-preview-copy.pw.ts', 'lounge-gallery.pw.ts',
     'lounge-emoji.pw.ts', 'lounge-text.pw.ts', 'lounge-presence.pw.ts', 'lounge-profile.pw.ts',
     'lounge-navigation.pw.ts', 'lounge-new-chat.pw.ts', 'lounge-new-chat-mobile.pw.ts', 'lounge-ordering.pw.ts',
     'lounge-chat-actions.pw.ts', 'lounge-names.pw.ts', 'lounge-my-account.pw.ts',
