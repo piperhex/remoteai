@@ -5,9 +5,10 @@ import { WebSocketServer } from 'ws';
 import { ChatSessionsFixture } from '../../../shared/testing/chatSessions.mjs';
 import { checkAgentHubConfig, configViews } from '../../../shared/testing/agentHubConfig.mts';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { checkSkinGallery, selectedSkin } from './agent-hub-skin-checks';
 import { checkLocalAgent, checkLocalAgentMenu } from './local-agent-checks';
 import { checkProjectComputer } from './project-computer-checks';
-import { checkSettingsSearch } from './settings-search-checks';
+import { checkSettingsSearch, openDashboard } from './settings-search-checks';
 import './chat-harness-types';
 import type {} from './remote-gui-native-fixture';
 
@@ -50,10 +51,16 @@ async function chooseHost(page: Page, name: string) {
   await page.getByRole('menuitemradio', { name: new RegExp(name) }).click();
 }
 
-async function openSettings(page: Page) {
+async function openSettings(page: Page, onMenuOpen?: () => Promise<unknown>) {
   await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
   await expect(page.getByRole('button', { name: '刷新账户列表', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
+  const settings = page.getByRole('button', { name: 'Agent Hub 设置', exact: true });
+  if (onMenuOpen) {
+    await expect(settings).toHaveText('设置');
+    await settings.click({ trial: true });
+    await onMenuOpen();
+  }
+  await settings.click();
   await expect(page.getByRole('switch', { name: '自动切换账号', exact: true })).toBeVisible();
 }
 
@@ -101,10 +108,125 @@ const caretTest = test.extend({ launchOptions: testBrowserLaunchOptions({
   ignoreDefaultArgs: ['--hide-scrollbars'],
 }) });
 
-for (const scenario of [
+const customAccent = '#7861d9';
+
+async function expectHostUnchanged(host: Page) {
+  expect(await host.evaluate(() => window.chatTest.demoState().operations
+    .filter(op => /skin|theme|Write$/i.test(String(op.operation))))).toEqual([]);
+  expect(await host.evaluate(() => ['codex-switch:gui-theme', 'codex-switch:gui-skin']
+    .map(key => localStorage.getItem(key)))).toEqual([null, null]);
+}
+
+async function chooseAccent(page: Page) {
+  await dialog(page).getByRole('switch', { name: '跟随应用主题色' }).click();
+  await dialog(page).locator('.ant-color-picker-trigger').click();
+  const input = page.locator('.ant-color-picker-hex-input input');
+  await input.fill(customAccent.slice(1));
+  await dialog(page).getByRole('heading', { name: '主题色', exact: true }).click();
+  await expect(input).toBeHidden();
+  await expect(page.locator('html')).toHaveCSS('--green', customAccent);
+}
+
+const settingsViews = [
   { width: 1440, font: 14, mode: 'light', blocked: false },
   { width: 960, font: 20, mode: 'dark', blocked: true },
+] as const;
+
+const appearanceTest = caretTest.extend<{ host: Page }>({
+  host: async ({ browser }, use) => {
+    // Give the connected PC its own browser storage, like a separate installation.
+    const host = await browser.newPage();
+    await use(host);
+    await host.close();
+  },
+});
+
+type AppearanceView = { width: number; height: number; font: number; blocked: boolean };
+
+async function openRemoteSettings(page: Page, host: Page, view: AppearanceView) {
+  await page.setViewportSize({ width: view.width, height: view.height });
+  await page.addInitScript(font => {
+    localStorage.setItem('codex-switch:global-font-size', String(font));
+  }, view.font);
+  await openDashboard(page, endpoint, host, view.blocked);
+  await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
+  await page.getByRole('button', { name: '切换设备', exact: true }).click();
+  await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: /Office PC/ }).click();
+  const workspace = page.locator('.gui-remote-workspace:visible');
+  await expect(workspace.locator('.chat-connection-status'))
+    .toContainText(view.blocked ? 'Relay' : 'P2P', { timeout: 25_000 });
+  await openSettings(page);
+  return workspace;
+}
+
+appearanceTest('remote appearance tabs fit the smallest desktop window at 24px', async ({ page, host }) => {
+  appearanceTest.setTimeout(150_000);
+  await openRemoteSettings(page, host, { width: 1200, height: 680, font: 24, blocked: false });
+  await verifyBounds(page);
+  const tabs = dialog(page).getByRole('tab');
+  await expect(tabs.first()).toBeInViewport({ ratio: 0.98 });
+  await expect(tabs.last()).toBeInViewport({ ratio: 0.98 });
+  for (const name of ['主题', '皮肤']) {
+    const tab = dialog(page).getByRole('tab', { name, exact: true });
+    await expect(tab).toBeInViewport({ ratio: 0.98 });
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected', 'true');
+  }
+  await expectHostUnchanged(host);
+  expect(await page.pageErrors()).toEqual([]);
+});
+
+for (const scenario of [
+  ...settingsViews,
+  { width: 1440, font: 20, mode: 'light', blocked: true },
+  { width: 960, font: 14, mode: 'dark', blocked: false },
 ] as const) {
+  const view = `${scenario.width}px ${scenario.font}px ${scenario.mode}`;
+  appearanceTest(`remote appearance is shared with the local workspace at ${view}`, async ({ page, host }, info) => {
+    appearanceTest.setTimeout(150_000);
+    const workspace = await openRemoteSettings(page, host, { ...scenario, height: scenario.width < 1000 ? 768 : 900 });
+    const capture = (name: string) => page.screenshot({ path: info.outputPath(`desktop-${name}.png`),
+      animations: 'disabled', caret: 'initial' });
+    const appearance = dialog(page).getByRole('tab', { name: '主题', exact: true });
+    await appearance.click();
+    await expect(appearance).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
+    const mode = scenario.mode === 'light' ? '浅色' : '深色';
+    await dialog(page).getByText(mode, { exact: true }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scenario.mode);
+    if (scenario.font === 20) await chooseAccent(page);
+    await verifyBounds(page);
+    await capture('remote-theme');
+    await checkSkinGallery(dialog(page), capture, 'remote');
+    await verifyBounds(page);
+    await expect(workspace).toHaveCSS('--gui-skin-overlay', '75%');
+    await closeSettings(page);
+    await expect(workspace).toHaveCSS('--gui-skin-image', new RegExp(selectedSkin));
+    await capture('remote-chat');
+    await openSettings(page, () => capture('remote-menu'));
+    await appearance.click();
+    await expect(dialog(page).getByRole('radio', { name: mode, exact: true })).toBeChecked();
+    await closeSettings(page);
+    await expectHostUnchanged(host);
+    await chooseHost(page, '本地');
+    const local = page.locator('[data-dream-skin="true"]:visible');
+    await expect(local).toHaveCSS('--gui-skin-overlay', '75%');
+    await openSettings(page);
+    await appearance.click();
+    await expect(dialog(page).getByRole('radio', { name: mode, exact: true })).toBeChecked();
+    if (scenario.font === 20) await expect(page.locator('html')).toHaveCSS('--green', customAccent);
+    await capture('local-theme');
+    await checkSkinGallery(dialog(page), capture, 'local');
+    await verifyBounds(page);
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', scenario.mode, { timeout: 25_000 });
+    if (scenario.font === 20) await expect(page.locator('html')).toHaveCSS('--green', customAccent);
+    await expect(local).toHaveCSS('--gui-skin-image', new RegExp(selectedSkin));
+    await expect(local).toHaveCSS('--gui-skin-overlay', '75%');
+    expect(await page.pageErrors()).toEqual([]);
+  });
+}
+
+for (const scenario of settingsViews) {
   const view = `${scenario.width}px ${scenario.font}px ${scenario.mode}`;
   caretTest(`remote settings persist on the selected computer at ${view}`,
     async ({ context, page }, info) => {
@@ -144,13 +266,12 @@ for (const scenario of [
       await navigation.getByRole('button', { name: '新对话' }).click();
       await expect(page.getByRole('region', { name: '对话同步', exact: true })).toHaveCount(0);
       await expect(page.getByRole('textbox', { name: '聊天消息', exact: true })).toBeVisible();
-      await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
-      await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click({ trial: true });
-      await page.screenshot({ path: info.outputPath('desktop-remote-account-menu.png'), animations: 'disabled' });
-      await page.getByRole('button', { name: 'Agent Hub 设置', exact: true }).click();
+      await openSettings(page, () => page.screenshot({
+        path: info.outputPath('desktop-remote-account-menu.png'), animations: 'disabled', caret: 'initial',
+      }));
       await expect(page.getByRole('tab')).toHaveText([
         '自动切号', '代理设置', '图像设置', '数据目录', 'Codex 配置', '上下文',
-        '消息发送', 'P2P 直连', '界面', '系统提示词',
+        '消息发送', 'P2P 直连', '界面', '主题', '皮肤', '系统提示词',
       ]);
       await expect(dialog(page).locator('.ant-modal-title')).toHaveCSS('font-size', localTitleSize);
       await expect(dialog(page).getByRole('tab', { name: '界面', exact: true }).locator('span').first())
