@@ -4,10 +4,47 @@ import { mkdtemp, rm, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AccountBridge } from './bridge';
+import { cliRequestEffort, cliRouteSelection } from '../../../shared/cli-gui/modelSelection';
 import { geminiMessages, GeminiStream } from './gemini';
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close(); });
+
+it('restores a saved Antigravity route before the GUI attaches and never infers a third-party suffix', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'remoteai-cli-'));
+  cleanup.push(() => rm(root, { recursive: true, force: true }));
+  const model = 'claude-opus-5-5';
+  const catalog = { models: [{ slug: model, default_reasoning_level: 'high',
+    supported_reasoning_levels: ['medium', 'high', 'max'].map(effort => ({ effort, description: '' })) }] };
+  let managed = true;
+  const upstream = createServer((request, response) => {
+    if (request.url !== '/cli-models') { response.writeHead(404).end(); return; }
+    response.setHeader('content-type', 'application/json');
+    response.end(JSON.stringify(managed ? { ...catalog, remoteai_effort_suffix_models: [model] } : catalog));
+  });
+  await new Promise<void>(resolve => upstream.listen(0, '127.0.0.1', resolve));
+  cleanup.push(() => new Promise<void>(resolve => upstream.close(() => resolve())));
+  const address = upstream.address();
+  if (!address || typeof address === 'string') throw new Error('Missing listener');
+  const target = { url: `http://127.0.0.1:${address.port}`, token: 'gui-only-credential' };
+  let bridge = new AccountBridge(root, target);
+  cleanup.push(() => bridge.close());
+  await bridge.start();
+  const route = await bridge.route(model + '-max', 'high');
+  await bridge.close();
+  bridge = new AccountBridge(root, target);
+  await bridge.start();
+  const previous = bridge.selection(route)!;
+  const models = await bridge.models();
+  const chosen = cliRouteSelection(models, previous.model, previous.effort)!;
+  await bridge.update(route, chosen.model.id, cliRequestEffort(chosen.model, chosen.effort));
+  expect(bridge.selection(route)).toEqual({ model, effort: 'max' });
+  expect(cliRouteSelection(models, model + '-xhigh', 'high')).toBeUndefined();
+  expect(cliRouteSelection(models, undefined)).toBeUndefined();
+  expect(cliRouteSelection(models, model, 'medium')).toMatchObject({ effort: 'medium' });
+  managed = false;
+  expect(cliRouteSelection(await bridge.models(), previous.model, previous.effort)).toBeUndefined();
+});
 
 it('routes both CLI protocols through GUI credentials and preserves the chosen model after restart', async () => {
   const root = await mkdtemp(join(tmpdir(), 'remoteai-cli-'));

@@ -2,12 +2,14 @@ import { uiText } from "../../../../../shared/localization/uiText";
 import type { Account, Provider } from "../../types";
 import type { AccountSummary } from "../../../../../shared/conversation/GuiAccountSummary";
 import { useProviderWallet } from "./useProviderWallet";
-import { accountSource } from '../../../../../shared/accounts/source';
+import { accountSource, isAntigravityAccountId } from '../../../../../shared/accounts/source';
 
 export function useProxyAccountSummary({ account, provider, thirdParty, active }: {
   account?: Account; provider?: Provider; thirdParty: boolean; active: boolean;
 }): AccountSummary {
-  const wallet = useProviderWallet(provider, active);
+  const antigravity = provider && isAntigravityAccountId(provider.id);
+  const wallet = useProviderWallet(antigravity ? undefined : provider, active);
+  if (antigravity) return { detail: uiText('client.mobile.officialAccounts') };
   if (thirdParty) {
     const label = provider?.balancePlatform === 'codexSwitch'
       ? uiText('client.accounts.remainingQuota') : uiText('client.conversation.walletBalance');

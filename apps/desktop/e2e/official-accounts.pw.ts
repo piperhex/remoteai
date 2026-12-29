@@ -185,7 +185,7 @@ test('mobile web: one device selector controls both sources in the account list'
   await expect(page.getByRole('combobox')).toHaveCount(1);
   const select = page.locator('.accounts-device-selector');
   await select.click();
-  await page.locator('.ant-select-item-option').filter({ hasText: 'Laptop' }).click();
+  await page.getByRole('option', { name: 'Laptop' }).click();
   await expect(claude).toContainText('second@example.test');
   await expect(antigravity).toHaveCount(0);
   await expect(page.locator('.accounts-stat b').first()).toHaveText('2');
@@ -193,7 +193,7 @@ test('mobile web: one device selector controls both sources in the account list'
   await expect(page.locator('.quota-consumption-notice')).toContainText('Laptop');
   await page.locator('.quota-consumption-actions button').first().click();
   await select.click();
-  await page.locator('.ant-select-item-option').filter({ hasText: 'Work PC' }).click();
+  await page.getByRole('option', { name: 'Work PC' }).click();
   await expect(claude).toContainText('claude@example.test');
   await expect(antigravity).toHaveCount(1);
 });

@@ -1,14 +1,16 @@
 import { uiText } from "../../../../../shared/localization/uiText";
-import { useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { DesktopUsageContext } from '../../../../../shared/chat/DesktopUsageContext';
+import { usePickerUsage } from '../../../../../shared/remote-chat/client/useChatAccount';
 import { Settings } from "lucide-react";
 import { message } from 'antd';
 import { accountSource, accountSourceLabel } from '../../../../../shared/accounts/source';
 import { useCliGui } from '../../../../../shared/cli-gui/context';
-import { guiAccountSelectionForEngine, isGuiAccountSelected } from '../../../../../shared/remote-chat/guiAccounts';
+import { guiAccountSelectionForEngine, isAntigravityChoice,
+  isGuiAccountSelected } from '../../../../../shared/remote-chat/guiAccounts';
 import type { GuiAccountSelection } from '../../../../../shared/remote-chat/guiAccounts';
 import { claudeAccountError } from '../../../../../shared/accounts/claudeAccounts';
-import { antigravityDisplayName } from '../../../../../shared/accounts/antigravityAccounts';
+import { antigravityDisplayName, antigravityPickerLabel } from '../../../../../shared/accounts/antigravityAccounts';
 import type { Account, AggregateApi, Provider } from "../../types";
 import { maskAccountEmail } from "../../../../../shared/accounts/privacy";
 import { GuiAccountList } from "../../../../../shared/conversation/GuiAccountList";
@@ -44,8 +46,10 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
   const [error, setError] = useState("");
   const switching = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { concurrent, refresh } = useContext(DesktopUsageContext);
-  const selection = concurrent?.selection ?? guiAccountSelectionForEngine(proxySelection(props), props.accounts, cli?.state.engine);
+  const saved = proxySelection(props);
+  const status = usePickerUsage(saved);
+  const { concurrent, refresh } = status;
+  const selection = concurrent?.selection ?? guiAccountSelectionForEngine(saved, props.accounts, cli?.state.engine);
   const selected = (kind: 'account' | 'provider' | 'aggregate', id: string) =>
     isGuiAccountSelected({ kind, id }, selection);
   const provider = props.providers.find(entry => selected('provider', entry.id));
@@ -70,7 +74,7 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
   }));
   const providers = props.providers.map((entry) => ({
     kind: "provider" as const, id: entry.id,
-    name: antigravityDisplayName(entry.id, entry.name, props.privacyMode), detail: entry.group || entry.model,
+    ...antigravityPickerLabel(entry, props.privacyMode), detail: entry.group || entry.model,
     websiteUrl: providerWebsiteOrigin(entry),
     selected: selected('provider', entry.id),
   }));
@@ -91,6 +95,7 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
     try {
       if (await switchAccount(id)) {
         setOpen(false); trigger.current?.focus();
+        if (concurrent || isAntigravityChoice(saved)) refresh?.();
         if (claude) {
           void notice.success({ content: uiText('client.officialAccounts.switched'),
             style: { maxWidth: 400, margin: '0 auto' } });
@@ -113,14 +118,15 @@ export function ProxyAccountPicker(props: ProxyAccountPickerProps) {
         disabled={saving || props.loading} onClick={() => { setOpen(false); setSettingsOpen(true); }}>
         <Settings size={19} />{uiText("client.app.settings")}</button>
     </>} />;
-  return <><GuiAccountMenu active={props.active} open={open} name={name} trigger={trigger}
-    computers={props.computers} busy={saving} accounts={panel} summary={summary}
-    onOpenChange={(next) => { setOpen(next); if (next) setError(""); }} />
+  return <DesktopUsageContext.Provider value={status}>
+    <GuiAccountMenu active={props.active} open={open} name={name} trigger={trigger}
+      computers={props.computers} busy={saving} accounts={panel} summary={summary}
+      onOpenChange={(next) => { setOpen(next); if (next) setError(""); }} />
     {noticeContext}
     {settingsOpen && props.active && <GuiAutoSwitchSettingsDialog textOnly={props.isTextOnlyChat?.()}
       accounts={props.accounts.filter(account => accountSource(account) === 'codex')} providers={props.providers}
       privacyMode={props.privacyMode} onClose={() => { setSettingsOpen(false); refresh?.(); trigger.current?.focus(); }} />}
-  </>;
+  </DesktopUsageContext.Provider>;
 }
 
 function proxySelection(props: ProxyAccountPickerProps): GuiAccountSelection {

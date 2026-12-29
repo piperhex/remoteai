@@ -1,0 +1,30 @@
+@import (reference) '../../../../../shared/chat/threadScrollbar.less';
+
+.computer {
+  max-width: 13em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.target {
+  display: block;
+  padding-inline-end: 2em;
+  overflow-wrap: anywhere;
+}
+
+.viewport {
+  .thread-scrollbar(var(--muted));
+  max-height: 70vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.connecting {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75em;
+  padding: 2em;
+  color: var(--muted);
+}

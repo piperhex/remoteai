@@ -1,6 +1,29 @@
 use super::*;
 use serde_json::json;
 
+// Only set by the isolated loopback proxy test process.
+pub(crate) static TEST_ENDPOINT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub(crate) fn save_test_login(root: &std::path::Path, subject: &str) -> String {
+    store::save_login(
+        root,
+        store::Login {
+            subject: subject.into(),
+            email: format!("{subject}@example.test"),
+            credentials: credentials(),
+            catalog: quota::catalog(&json!({"models":{
+                "gemini-test":{}, "claude-test":{},
+                "gemini-3.6-flash-medium":{}, "gemini-3.6-flash-high":{},
+                "gemini-helium-high":{}, "gemini-helium-low":{}, "gemini-helium-xhigh":{},
+                "claude-opus-5-5-medium":{}, "claude-opus-5-5-max":{}
+            }}))
+            .unwrap(),
+            expected: None,
+        },
+    )
+    .unwrap()
+}
+
 pub(super) fn oauth() -> std::sync::Arc<oauth_settings::OAuthClient> {
     std::sync::Arc::new(oauth_settings::OAuthClient {
         client_id: "test-desktop".into(),
@@ -81,8 +104,9 @@ fn vault_binds_ciphertext_to_account_and_metadata_excludes_credentials() {
         },
     )
     .unwrap();
-    let metadata = store::list(root.path()).unwrap().to_string();
-    assert!(!metadata.contains("private-"));
+    let metadata = store::list(root.path(), None, None).unwrap();
+    assert!(metadata[0].get("proxyRunning").is_none());
+    assert!(!metadata.to_string().contains("private-"));
     let path = root
         .path()
         .join("accounts")
@@ -95,7 +119,7 @@ fn vault_binds_ciphertext_to_account_and_metadata_excludes_credentials() {
     legacy.as_object_mut().unwrap().remove("usage");
     std::fs::write(&path, serde_json::to_vec(&legacy).unwrap()).unwrap();
     assert_eq!(
-        store::list(root.path()).unwrap()[0]["usage"]["windows"],
+        store::list(root.path(), None, Some(false)).unwrap()[0]["usage"]["windows"],
         json!([])
     );
     let sealed = vault::seal(&id, &credentials()).unwrap();
@@ -124,7 +148,10 @@ fn reauthorization_cannot_replace_another_identity() {
         }
     )
     .is_err());
-    assert_eq!(store::list(root.path()).unwrap(), json!([]));
+    assert_eq!(
+        store::list(root.path(), None, Some(false)).unwrap(),
+        json!([])
+    );
 }
 
 #[test]

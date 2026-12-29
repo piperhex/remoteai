@@ -29,6 +29,10 @@ pub(crate) struct Credentials {
 
 impl Credentials {
     pub(crate) fn endpoint(&self) -> &'static str {
+        #[cfg(test)]
+        if let Some(url) = super::tests::TEST_ENDPOINT.get() {
+            return url;
+        }
         if self.tier.starts_with("g1-pro-") || self.tier.starts_with("g1-ultra-") {
             DAILY_URL
         } else {

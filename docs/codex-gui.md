@@ -188,11 +188,34 @@ it is never replayed on another account. Settings are saved in `codex-gui-auto-s
 
 While concurrent assignment is active, the Agent Hub account menu shows the enabled, proxy-compatible
 Codex accounts and the configured fallback Provider. Each check marks participation. Use Settings to
-change membership. The sidebar shows an orange `auto` badge and follows the selected Codex conversation's
+change membership. Saved Antigravity accounts are also available as manual choices.
+The sidebar shows an orange `auto` badge and follows the selected Codex conversation's
 assignment, including Provider fallback. Reading the summary never assigns a conversation or extends its
 idle timeout. Without a live assignment the sidebar uses the enabled GUI default, if available.
 Desktop and Web pass the optional `threadId` to `usageSummary` to read that account's daily totals,
 remaining quota and estimate together. Older hosts continue to show the default selection and usage.
+
+**Using Antigravity.** Sign in with Google under **Account Management → Add / update account →
+Antigravity**. For a remote computer, select it in Agent Hub and open **Account Management →
+Antigravity · computer name**. Web stores the login on the computer selected in Account Management.
+Use that same computer in Agent Hub.
+
+- In Agent Hub, open the account menu and search for **Antigravity** or the account email. Select it for
+  Codex, Claude or Gemini CLI, then choose one of the available models if the previous model is unavailable.
+  Selecting Antigravity pauses concurrent Codex assignment without changing its settings. Select a Codex
+  account again to resume. Agent Hub works with the external proxy turned off.
+- Use the existing reasoning slider to choose among a model's available levels. For example, when the
+  account offers `gemini-3.1-pro-low` and `gemini-3.1-pro-high`, the picker shows `gemini-3.1-pro` once.
+  Selecting High sends `gemini-3.1-pro-high`. Reopening a conversation saved with a full variant name
+  restores its level. The slider keeps `xhigh` and `max` distinct when offered.
+- To use the login in external clients, start the local proxy on that computer and enable the account in
+  **Account Management**. This replaces the external route, including concurrent Codex routing. Clients
+  receive the proxy address and model catalog. Google credentials stay on the host. Cancel external use
+  to keep the login available in Agent Hub. Stop external use before deleting the account.
+
+The account request supports `activate` and `deactivate` with the managed account ID. A stale cancellation
+cannot clear a different active account. Older hosts omit `active` and `proxyRunning` in the account list.
+The client keeps account management available and hides the external switch for those hosts.
 
 **Codex GUI 设置 → 系统提示词** manages GUI-only filtering and injection rules. Changes are saved immediately
 in `codex-gui-system-prompts.json` and apply to the next request, including requests in existing conversations.
