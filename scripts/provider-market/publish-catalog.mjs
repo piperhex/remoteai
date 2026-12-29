@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const INVOKE_URL = 'http://127.0.0.1:9999/__codex_switch__/api/invoke';
-const CATALOG_PATH = new URL('../../docs/provider-market/cc-switch-codex.json', import.meta.url);
+const CATALOG_PATH = new URL('./cc-switch-codex.json', import.meta.url);
 const RECEIPT_PATH = new URL('../../.codex-tmp/provider-import/receipt.json', import.meta.url);
 const PUBLIC_FIELDS = ['name', 'description', 'baseUrl', 'currency', 'unit', 'models', 'balanceQuery', 'pageLink'];
 

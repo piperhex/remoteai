@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw, ImageFont
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "packages" / "i18n" / "tooling" / "dreamSkinScienceFiction.json"
 PRESETS = ROOT / "apps" / "desktop" / "src-tauri" / "resources" / "dream-skin" / "presets"
-OUTPUT = ROOT / "docs" / "assets" / "dream-skin-sci-fi-contact-sheet.jpg"
+OUTPUT = ROOT / ".artifacts" / "dream-skin-sci-fi-contact-sheet.jpg"
 
 slugs = [theme[0] for theme in json.loads(MANIFEST.read_text(encoding="utf-8"))]
 if len(slugs) != 100:

@@ -1,4 +1,4 @@
-// Run in a logged-in Mac session. See docs/browser-native-popups.md.
+// Run in a logged-in Mac session. See docs/browser-tests.md#native-popups.
 #import "../src-tauri/src/provider_browser/overlays/popup.m"
 
 static void check(BOOL passed, NSString *reason) {
