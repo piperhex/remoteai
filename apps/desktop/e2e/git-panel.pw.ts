@@ -42,12 +42,36 @@ async function checkPlacement(page: Page) {
   expect(Math.abs(bounds.ai.right - bounds.editor.right)).toBeLessThanOrEqual(1);
 }
 
+async function draftWithoutSelection(page: Page, info: TestInfo, touch = false) {
+  const generate = button(page, 'AI 生成');
+  const message = draft(page);
+  await expect(generate).toBeEnabled();
+  await expect(checkbox(page, '全选')).not.toBeChecked();
+  await shot(page, info, 'draft-ready');
+  if (touch) await generate.tap();
+  else await generate.click();
+  await expect(message).toHaveValue('feat: 更新 config/devServer.js、config/env.config.js、work/tools/preview.dat');
+  await expect(message).toBeEditable();
+  await expect(page.locator('.git-change-tree input:checked')).toHaveCount(0);
+  await expect(button(page, '预览提交')).toBeDisabled();
+  await expect(button(page, '提交 0 个文件')).toBeDisabled();
+  await expect(button(page, '提交并推送')).toBeDisabled();
+  await shot(page, info, 'draft-filled');
+  await message.fill('edited');
+  await message.press('Control+Enter');
+  await expect(message).toHaveValue('edited');
+  await expect(generate).toBeDisabled();
+  await expect(page.locator('.git-commit-preview')).toHaveCount(0);
+  await message.fill('');
+}
+
 for (const mode of ['local', 'remote', 'web'] as const) {
   for (const large of [false, true]) {
     test(`${mode} Git panel ${large ? 'large light' : 'default dark'}`, async ({ page }, info) => {
       await page.setViewportSize({ width: large ? 960 : 1440, height: 960 });
       await open(page, mode, large ? '&font=20' : '&font=14&dark');
       await expect(page.locator('.git-tabs [role=tab]')).toHaveText(['提交', '搁置', '贮藏', '日志']);
+      await draftWithoutSelection(page, info);
       const row = button(page, '查看 ' + file);
       await row.click();
       const diff = page.locator('.git-diff-modal');
@@ -338,6 +362,17 @@ async function phoneTabs(page: Page, info: TestInfo) {
 
 test.describe('phone Git panel', () => {
   test.use({ viewport: { width: 393, height: 848 }, hasTouch: true, isMobile: true });
+  for (const font of [14, 18]) for (const dark of [false, true]) {
+    test(`phone AI draft ${font} ${dark ? 'dark' : 'light'}`, async ({ page }, info) => {
+      await open(page, 'web', '&font=' + font + (dark ? '&dark' : ''));
+      await draftWithoutSelection(page, info, true);
+      await checkbox(page, '选择 ' + file).tap();
+      await button(page, 'AI 生成').tap();
+      await expect(draft(page)).toHaveValue('feat: 更新 ' + file);
+      await shot(page, info, 'draft-selected');
+    });
+  }
+
   test('a worktree status leaves room for the branch name at enlarged size', async ({ page }) => {
     await open(page, 'web', '&font=18&dark');
     await button(page, '切换分支').tap();

@@ -11,6 +11,11 @@ project scripts, publish branches or fetch remote changes.
   or split mode. Choose whole blocks or individual added and removed lines. The selected
   patch drives the preview, AI message and commit. A partially staged file defaults to its
   staged content. Stage additional lines before including them alongside that content.
+- With the commit message field empty, click **Generate with AI** or press Tab to create an
+  editable draft. The configured AI receives the file names and diff for the checked files
+  or lines. With no files checked, it uses the full change list, including untracked files.
+  Generating a draft leaves the selection unchanged. Previewing and committing still require
+  checked files. Turn off automatic generation to write or generate the draft before committing.
 - Use **Commit options** for the author, sign-off, configured signing key, previous messages,
   repository template or amendment. The preview flags large files, whitespace, line endings,
   unfinished work, conflict markers and risky history changes. Press Ctrl/Cmd+Enter in the

@@ -1,5 +1,28 @@
 import { expect, test } from '@playwright/test';
 
+test('a manual draft uses each repository once and keeps the commit scope empty', async ({ page }, info) => {
+  await page.goto('/e2e/workspace-drawer-harness.html?mode=remote&workflows&submodules');
+  await page.getByRole('button', { name: '打开 Git', exact: true }).click();
+  const message = page.getByRole('textbox', { name: '提交说明', exact: true });
+  const child = page.getByRole('checkbox', { name: '选择 packages/shared/src/app.ts', exact: true });
+  const generate = page.getByRole('button', { name: 'AI 生成', exact: true });
+  await expect(child).toBeVisible();
+  await expect(generate).toBeEnabled();
+  await message.press('Tab');
+  const subject = 'feat: 更新 src/app.ts、README.md';
+  await expect(message).toHaveValue(subject + '\n\n' + subject);
+  await expect(child).not.toBeChecked();
+  await expect(page.locator('body')).not.toHaveAttribute('data-git-submissions');
+  await page.locator('.git-panel').screenshot({ path: info.outputPath('multiple.png'), caret: 'initial' });
+  await message.fill('');
+  await child.check();
+  await generate.click();
+  await expect(message).toHaveValue('feat: 更新 src/app.ts');
+  await expect(page.locator('body')).toHaveAttribute('data-git-message-cwd', 'C:/project/packages/shared');
+  await expect(page.locator('body')).not.toHaveAttribute('data-git-submissions');
+  await expect(page.getByRole('button', { name: '预览提交', exact: true })).toBeEnabled();
+});
+
 for (const width of [390, 820]) {
   test(`AI message controls and selected commit at ${width}px`, async ({ page }, info) => {
     await page.setViewportSize({ width, height: 900 });
