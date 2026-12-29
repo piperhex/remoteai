@@ -91,8 +91,9 @@ pub(super) fn configure(
         );
         command.push_str(" -F none -o \"UserKnownHostsFile=$REMOTEAI_TEST_HOSTS\"");
     }
+    // Cargo only supplies the helper path to integration tests. Clippy also builds the library test target.
     #[cfg(test)]
-    let helper = PathBuf::from(env!("CARGO_BIN_EXE_csw"));
+    let helper = option_env!("CARGO_BIN_EXE_csw").ok_or(GitError::Unavailable)?;
     #[cfg(not(test))]
     let helper = env::current_exe().map_err(|_| GitError::Unavailable)?;
     git.env("GIT_SSH_COMMAND", command)
