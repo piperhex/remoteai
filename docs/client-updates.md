@@ -67,7 +67,7 @@ iOS 离线聊天提醒仍通过 Expo/APNs 送达。对应接口为 `GET /chat-pu
 | `admin-lounge-presence` | `admin.users.read` | 聊天室在线人数，`/admin/api/lounge/presence` |
 | `admin-official-oauth` | `admin.official-accounts.manage` 或 `admin.official-accounts.manage-own` | 官方账号授权，`POST /admin/api/official-accounts/oauth/start` 后订阅自己的 `sessionId` |
 
-订阅参数、筛选范围、关闭码、登录失效和跨实例测试见 [Go 推送协议](../apps/admin/docs/client-updates.md)。
+订阅参数、筛选范围、关闭码、登录失效和跨实例测试见 [Go 推送协议](https://github.com/piperhex/remoteai-admin/blob/main/docs/client-updates.md)。
 
 ## 电脑端与远程会话
 
@@ -92,7 +92,11 @@ iOS 离线聊天提醒仍通过 Expo/APNs 送达。对应接口为 `GET /chat-pu
   局域网页面在主机的 GUI 通道接收通知。重连和回放缺口只触发状态同步，避免重复弹出到达提醒。
 - Chrome 扩展的后台在连接、权限和暂停状态发生变化时通知设置页。具体授权范围只由受信任的扩展页读取。
   Codex 内嵌用量栏由本机主机推送账单和当前会话的输出计时。切换会话时替换订阅。
-- [Coze 本地任务](../apps/coze/docs/job-stream.md)的认证与云端账号分开。编辑器在首帧发送 `authenticate`，收到 `ready` 后用 `subscribe` 订阅任务。
+- 插件市场按已启用的 Codex Home 订阅 `chromePluginStatus`、`computerUseStatus` 和 `remoteCommandStatus`。
+  安卓副屏订阅 `guiAndroidDisplayV1`，任务验收按项目目录订阅 `guiTaskReview`。
+  代理列表订阅 `proxySessions`，选中会话后再通过 `proxyRequests` 订阅该会话的请求摘要。
+  旧主机不支持订阅时，客户端读取一次当前状态。
+- [Coze 本地任务](https://github.com/piperhex/remoteai-coze/blob/main/docs/job-stream.md)的认证与云端账号分开。编辑器在首帧发送 `authenticate`，收到 `ready` 后用 `subscribe` 订阅任务。
   `id` 表示任务，`subscription` 区分不同订阅，`after` 指定已收到的事件序号。运行时用 `job` 推送事件和最终状态。
   断线后按序号续接，取消订阅使用 `unsubscribe`。保留旧版 `POST /api` 的 `job_status` 契约。
 
@@ -124,4 +128,4 @@ iOS 离线聊天提醒仍通过 Expo/APNs 送达。对应接口为 `GET /chat-pu
 4. 回归入口包括 `go -C apps/admin test ./internal/server -run TestKong`、`npm --prefix apps/admin-ui run check`、
    `npm --prefix apps/desktop test`、`npm run check:web`、`npm --prefix apps/native run check` 及 Native 测试。
 5. Coze 的编辑器与本机服务随同一个独立运行时交付。更新子模块仅同步源码。
-   已安装的桌面端需要等包含任务推送的签名版本发布并更新 [Coze 运行时清单](../shared/coze/runtime.json) 后才能使用。
+   已安装的桌面端需要等包含任务推送的签名版本发布并更新 [Coze 运行时清单](https://github.com/piperhex/remoteai-shared/blob/main/coze/runtime.json) 后才能使用。

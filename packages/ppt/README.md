@@ -52,50 +52,15 @@ The [legacy slide adapter](src/legacySlide.mjs) preserves an adjacent, zero-area
 alternative text. Its build hook checks the pinned writer's insertion point. Review that hook, licenses
 and the round-trip fixtures whenever the dependencies change.
 
-## Compact editor
+## Library and editing
 
-The sidebar and phone editor share [compact controls](src/compact/controls.ts). The viewer owns the
-commands and translations. Its bottom bar, Insert picker and notes toolbar use open shadow roots, so
-their styles are installed inside those components. Picture sliders use the viewer's field descriptors
-to preview a drag on the canvas. The viewer commits one edit on release.
+The library keeps independent copies for each account in IndexedDB on Desktop and Web, and SQLite
+on Native. **Save** updates the library entry. **Save a copy** exports the slides and leaves any
+unsaved edits in place. A stale write is rejected so the user can export their changes separately.
 
-Selected audio and video clips keep the viewer's playback controls. In compact mode their controls
-move above the bottom navigation so slide zoom and resize handles cannot reduce the touch targets.
-The editor shows the first frame for an empty video cover and preserves authored covers. Check short
-taps, long presses and right-click menus after a slide redraw when updating the viewer.
-
-When upgrading the viewer, review the `viewerControls` build hook for sheet refreshes, layer names and
-print availability. Recheck focus and unsent comments across keyboard resizes, nested Insert dialogs,
-all five bottom buttons and the transition to the wide editor. Run the host checks below before exporting.
-
-## Slide navigation
-
-Roll the wheel down over the preview or the editor canvas to advance, and up to go back. A continuous
-trackpad gesture turns one slide. When a slide is taller than the viewport, scroll to the edge and
-start a new gesture to turn the page. Modified wheel gestures, text editing and side panels keep their
-usual behavior.
-
-Swipe left for the next slide and right for the previous slide. The preview accepts a swipe anywhere
-in the document frame, including below the slide. It sends a single step to the same navigation handler
-as the toolbar buttons, so the page indicator and the slide opened for editing stay in sync.
-
-In the editor, swipe on the slide background or the surrounding canvas. Objects, text, drawing tools
-and slide shows keep their own gestures. If the slide extends beyond the viewport horizontally, drag
-to pan and use the arrows to change slides.
-
-## Discovery library
-
-The presentations page shares the workbooks file tree, search and folder controls. Desktop users can
-collapse the list from the editor toolbar. Phones show the list and editor one at a time. Each open
-document owns its editor session, so resizing or hiding the list preserves the slide and undo history.
-The AI assistant opens from the title bar during editing so the bottom controls stay reachable.
-The library list retains its floating button.
-
-The library stores files locally for the active account. Desktop and Web use IndexedDB, and Native
-uses SQLite. Imports are independent copies. Save writes to the library, converting a legacy import
-to `.pptx`. Save a copy exports the current slides without marking the library entry as saved.
-When switching files with unsaved edits, users can save, discard or cancel. A stale write from another
-window is rejected so the user can export their changes separately.
+The phone and sidebar layouts use the same [compact controls](src/compact/controls.ts).
+When upgrading the viewer, check the build hooks, text editing, media controls, slide navigation
+and unsaved edits across layout changes.
 
 ## Integration checks
 

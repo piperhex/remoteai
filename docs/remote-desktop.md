@@ -34,16 +34,18 @@ for networks that cannot connect directly.
 ## Android display
 
 Open **Discover → Android display** and select the computer connected to the phone.
-Use an Android 10 or later device with secondary display support. Install ADB on the selected
-computer from the app or use Android [Platform Tools](https://developer.android.com/tools/releases/platform-tools).
+Use an Android 10 or later device with secondary display support. Review the
+[SDK license](https://developer.android.com/studio/terms) and install ADB on the selected computer
+from the app or with Android [Platform Tools](https://developer.android.com/tools/releases/platform-tools).
 
 - **USB** requires USB debugging and approval on the unlocked phone.
 - **Wireless debugging** requires a trusted private network. Pair using the address, port and code
   from the pairing dialog. Connect using the address and port on the main wireless debugging screen.
   The pairing and connection ports can differ.
 
-Choose a device and open an app in a tab. Close the session when finished and revoke debugging access
-on the phone if the computer no longer needs it.
+Open an app in a tab. Android 12 or later supports the computer's input method in compatible
+fields. See [display controls and keyboard settings](android-display.md) for setup.
+Close the tab when finished. Revoke debugging access when the computer no longer needs it.
 
 ## Port forwarding
 
