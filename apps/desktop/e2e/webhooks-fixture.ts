@@ -137,9 +137,9 @@ export class HookFixture {
   }
 }
 
-export async function start(page: Page, mode: Mode, fixture: HookFixture, size = 14, dark = false) {
+export async function start(page: Page, mode: Mode | 'phone', fixture: HookFixture, size = 14, dark = false) {
   await preferences(page, size, dark);
-  if (mode === 'web') {
+  if (mode === 'web' || mode === 'phone') {
     await startWeb(page);
     await page.route('https://map.test/devices', route => route.fulfill({ json: { devices: [device] } }));
     await page.routeWebSocket('wss://map.test/device-switch', socket => {
