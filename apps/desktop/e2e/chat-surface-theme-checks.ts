@@ -21,7 +21,9 @@ export async function assertSurfaceReadable(nodes: Locator) {
       return .2126 * red + .7152 * green + .0722 * blue;
     };
     const background = luminance(context.getImageData(0, 0, 1, 1).data);
-    context.fillStyle = getComputedStyle(element).color;
+    const style = getComputedStyle(element);
+    context.globalAlpha = Number(style.opacity);
+    context.fillStyle = style.color;
     context.fillRect(0, 0, 1, 1);
     const foreground = luminance(context.getImageData(0, 0, 1, 1).data);
     return { text: element.textContent, contrast: (Math.max(background, foreground) + .05)

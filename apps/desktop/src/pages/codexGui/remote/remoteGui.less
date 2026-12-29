@@ -68,6 +68,11 @@
     width: min(100%, 920px); padding: 0 28px 14px; align-self: center; }
   .chat-composer, .chat-queue { background: var(--gui-composer-surface); }
   .chat-composer { color: var(--ink); font-size: var(--gui-font-size, 14px); }
+  :root[data-theme='dark'] & .chat-prompt-suggestion {
+    color: inherit;
+    > span { opacity: .65; }
+    &:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
+  }
   .chat-composer textarea { background: transparent; color: var(--ink); font-size: var(--gui-font-size, 14px); }
   // The composer draws its own placeholder; native text would overlap it at larger font sizes.
   .chat-composer textarea::placeholder { color: transparent; }

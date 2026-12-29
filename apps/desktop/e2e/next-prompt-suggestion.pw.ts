@@ -1,7 +1,9 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { testModels } from '../../../shared/conversation/testing/models';
+import { createRequire } from 'node:module';
 import type { Request, Thread } from '../../../shared/conversation/types';
 
+const { testModels }: typeof import('../../../shared/conversation/testing/models') =
+  createRequire(import.meta.url)('../../../shared/conversation/testing/models');
 const text = '按这个方案实现，完成后检查结果';
 const thread: Thread = { id: 'prediction-thread', name: '预测测试', cwd: '', preview: '', updatedAt: 1,
   turns: [{ id: 'completed-turn', status: 'completed', items: [
@@ -29,6 +31,7 @@ async function mockBackend(page: Page, wait?: Promise<void>) {
       let data: unknown = { data: [], nextCursor: null };
       if (request.operation === 'models') data = { data: testModels, nextCursor: null };
       if (request.operation === 'list') data = { data: [thread], nextCursor: null };
+      if (request.operation === 'recoveryList') data = { batchId: '', candidates: [] };
       if (request.operation === 'read' || request.operation === 'resume') data = { thread };
       if (request.operation === 'goals') data = { goals: [] };
       if (request.operation === 'goalGet') data = { goal: null };
@@ -76,7 +79,7 @@ for (const dark of [false, true]) {
     await expect(ghost.locator('span')).toHaveText(text);
     await expect(editor).toHaveText('');
     await expect(page.getByRole('button', { name: '发送消息', exact: true })).toBeDisabled();
-    await expect(ghost).toHaveCSS('opacity', '0.45');
+    await expect(ghost).toHaveCSS('opacity', dark ? '0.65' : '0.45');
     await expect(ghost).toHaveCSS('pointer-events', 'none');
     expect((await ghost.boundingBox())!.width).toBeLessThanOrEqual(400);
     await expectPlaceholderLayout(editor, ghost);
