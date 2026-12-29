@@ -61,11 +61,17 @@ const pendingDirectories: (() => void)[] = [];
 setInterval(() => { beats++; }, 20);
 
 type Batch = { sequence: number; events: ({ type: 'message'; data: string } | { type: 'closed'; code: number })[] };
-type NativeArgs = { tree?: unknown; request: { clientId: string; deviceId: string; publicKey: string; message: object };
+type NativeArgs = { themeId?: string; tree?: unknown; input?: { operation?: string } | null;
+  request: { clientId: string; deviceId: string; publicKey: string; message: object };
   events: Channel<Batch>; enabled?: boolean };
 
 async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
+  if (parameters.has('ports') || parameters.has('androidDisplay')) {
+    if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
+    if (command === 'codex_gui_cli_status') return { version: null, release: null, policy: { mode: 'paused' } };
+    if (command === 'codex_gui_model_settings') return { threadId: null, selection: null, revision: 0 };
+  }
   if (parameters.has('androidDisplay')) {
     if (command === 'set_gui_tool_watch' && displayFeed) {
       const { watchId, input } = args as unknown as { watchId: string; input: object | null };
@@ -73,9 +79,6 @@ async function invoke(command: string, args: NativeArgs) {
         body: { operation: input ? 'guiToolWatch' : 'guiToolUnwatch', watchId, input } });
       return null;
     }
-    if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
-    if (command === 'codex_gui_cli_status') return { version: null, release: null, policy: { mode: 'paused' } };
-    if (command === 'codex_gui_model_settings') return { threadId: null, selection: null, revision: 0 };
     if (command === 'android_display') return window.androidHost(args.request);
     if (command === 'android_display_read') {
       const reader: unknown = Reflect.get(args, 'reader');
@@ -106,7 +109,20 @@ async function invoke(command: string, args: NativeArgs) {
     }
     return window.referenceCommand(command, args ?? {});
   }
+  if (command === 'get_dream_skin_resources_status') return { installed: true, phase: 'ready', downloadedBytes: 0 };
+  if (command === 'get_dream_skin_status') return { installed: true, session: 'running', activeThemeId: 'fixture',
+    activeThemeAppearance: 'light', activeThemeOverlayOpacity: 0.85, savedThemes: [] };
+  if (command === 'get_dream_skin_theme_preview') {
+    return args.themeId?.startsWith('preset-')
+      ? `/src-tauri/resources/dream-skin/presets/${args.themeId}/background.jpg` : previewImage;
+  }
+  if (localSettingsOperations[command]) return demoGuiSettings({ ...args,
+    operation: localSettingsOperations[command] })?.value;
   if (parameters.has('ports')) {
+    if (command === 'gui_remote_conversation_attach') return;
+    if (command === 'set_gui_tool_watch' && args.input?.operation === 'dreamSkinResources') {
+      throw new Error('Use the local resource status read in this fixture');
+    }
     if (command === 'browser_inspector') return { open: false, mobile: false };
     if (command === 'browser_downloads') return [];
     if (command === 'list_port_owners') return ports({ operation: 'guiPortList' });
@@ -138,8 +154,6 @@ async function invoke(command: string, args: NativeArgs) {
     const input = args.request as unknown as Record<string, unknown>;
     if (input.operation === 'projectDirectories') return { data: demoProjectDirectories(input) };
   }
-  if (localSettingsOperations[command]) return demoGuiSettings({ ...args,
-    operation: localSettingsOperations[command] })?.value;
   if (command === 'codex_conversation_sync') {
     return syncFixture.destination.request(args.request as unknown as SyncRequest);
   }
@@ -156,9 +170,6 @@ async function invoke(command: string, args: NativeArgs) {
       { name: 'notes.txt', mimeType: 'application/octet-stream', data: btoa('dropped notes') },
     ] };
   }
-  if (command === 'get_dream_skin_status') return { installed: true, session: 'running', activeThemeId: 'fixture',
-    activeThemeAppearance: 'light', activeThemeOverlayOpacity: 0.85 };
-  if (command === 'get_dream_skin_theme_preview') return previewImage;
   if (command === 'codex_gui_remote_clipboard_images') {
     if (holdClipboard) await new Promise<void>(resolve => pendingClipboard.push(resolve));
     return clipboardImages;

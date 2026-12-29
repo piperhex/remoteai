@@ -57,7 +57,7 @@ const sections = [
   { key: "p2p", label: "client.p2p.tab", icon: Network },
   { key: "appearance", label: "client.workspaceSettings.appearance.785d65", icon: Type },
   { key: "theme", label: "client.configLabels.theme", icon: Palette },
-  { key: "skin", label: "client.workspaceSettings.theme", icon: Image },
+  { key: "skin", label: "client.workspaceSettings.skinTab", icon: Image },
   { key: "systemPrompts", label: "client.workspaceSettings.systemPrompts", icon: MessageSquareText },
 ] as const;
 
@@ -129,8 +129,7 @@ export function GuiAutoSwitchSettingsDialog({
       </>}</div>
     </div>}>
     <Tabs activeKey={tab} onChange={setTab} tabPosition={screens.md ? "left" : "top"} className={styles.tabs}
-      items={sections.filter(({ key }) => !client || (key !== 'theme' && key !== 'skin'))
-        .map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
+      items={sections.map(({ key, label, icon: Icon }) => ({ key, disabled: editor.saving,
         label: <span className={styles.navLabel}><Icon size={17} strokeWidth={1.7} aria-hidden="true" />
           {key === "codexConfig" ? desktopText[language][label] : displayText(label)}</span>,
         children: key === "codexConfig" || key === "p2p" ? panels[key] : section(key),

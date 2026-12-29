@@ -129,16 +129,20 @@ computer. Web chat accepts image files and embedded images with their text. If t
 local image URLs, it keeps the text and asks the user to copy the images separately or save and attach them.
 Switching computers keeps the local workspace mounted so its running reply and unsent draft survive.
 
-The gear in the local account list opens **Codex GUI 设置**, with top tabs for **自动切号**,
-**界面**, **主题**, and **皮肤**. The appearance tab changes the conversation font size from 12–24 px (14 px by default),
+In desktop local and remote modes, open the account menu at the bottom left of Agent Hub and select **设置**.
+**主题** controls the light or dark appearance and accent color. **皮肤** controls the background and overlay.
+Both tabs save changes immediately on the computer running Agent Hub. Switching to another host or back
+to local mode keeps those choices. The selected remote computer's settings stay unchanged.
+
+**界面** changes the conversation font size from 12–24 px (14 px by default),
 with an immediate preview and a reset button. Messages, the composer, code, tool output, and file diffs
 follow the saved size; other Remote AI pages keep their own typography. Font changes are saved locally
 as soon as they are made, independently of account settings.
 
 The skin tab reuses the built-in, community, and saved images from the existing skin page.
-Selecting an image applies it only to Codex GUI, with an independently saved overlay opacity.
+Selecting an image applies it only to Agent Hub, with an independently saved overlay opacity.
 Community images are downloaded into the shared library without applying or restarting the external skin runtime.
-Users can also disable the GUI background or follow the skin page, which remains the default for existing users.
+Users can also disable the Agent Hub background or follow the skin page.
 Independent choices survive restarts and are unaffected when the shared skin is changed, paused, or restored.
 
 Successful top-level GUI turns send a native desktop completion notification, including when another conversation
