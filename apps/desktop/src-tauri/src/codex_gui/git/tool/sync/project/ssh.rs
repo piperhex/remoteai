@@ -92,7 +92,10 @@ pub(super) fn configure(
         command.push_str(" -F none -o \"UserKnownHostsFile=$REMOTEAI_TEST_HOSTS\"");
     }
     #[cfg(test)]
-    let helper = PathBuf::from(env!("CARGO_BIN_EXE_csw"));
+    let helper = option_env!("CARGO_BIN_EXE_csw")
+        .map(PathBuf::from)
+        .or_else(|| env::current_exe().ok())
+        .ok_or(GitError::Unavailable)?;
     #[cfg(not(test))]
     let helper = env::current_exe().map_err(|_| GitError::Unavailable)?;
     git.env("GIT_SSH_COMMAND", command)
