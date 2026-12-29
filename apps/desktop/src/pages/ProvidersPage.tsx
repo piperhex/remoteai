@@ -74,6 +74,7 @@ interface ProvidersPageProps {
   tokenUsageRefreshSeconds: number;
   language: Language;
   t: Translate;
+  onOpenFingerprint: (provider: Provider) => void;
 }
 export function ProvidersPage({
   providers: allProviders,
@@ -111,6 +112,7 @@ export function ProvidersPage({
   tokenUsageRefreshSeconds,
   language,
   t,
+  onOpenFingerprint,
 }: ProvidersPageProps) {
   const providers = useMemo(() => allProviders.filter(provider => !isAntigravityAccountId(provider.id)), [allProviders]);
   const marketClient = useMemo(() => desktopProviderMarket(onSave), [onSave]);
@@ -233,6 +235,7 @@ export function ProvidersPage({
     onAutoSwitchChange,
     onDelete,
     onEdit: openEdit,
+    onDetectFingerprint: onOpenFingerprint,
     onOpenPage: browser.openProvider,
     imageInputTarget: localProxy?.imageInputTarget ?? null,
     imageOutputTarget: localProxy?.imageOutputTarget ?? null,

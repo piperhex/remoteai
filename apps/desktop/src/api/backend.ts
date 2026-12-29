@@ -110,6 +110,7 @@ import type {
   Provider,
   ProviderBalance,
   ProviderBalancePlatform,
+  ModelFingerprintReport,
   ProviderInput,
   ProviderTokenUsageTotals,
   ReasoningEffort,
@@ -980,6 +981,22 @@ export async function fetchRelayModels(baseUrl: string, apiKey: string, provider
 export async function testProviderConnectivity(id: string): Promise<void> {
   if (!hasLocalBackend) return;
   await invoke("test_provider_connectivity", { id });
+}
+
+export async function detectProviderModelFingerprint(id: string): Promise<ModelFingerprintReport> {
+  if (!hasLocalBackend) throw new Error("Model fingerprint detection requires the desktop app");
+  return invoke<ModelFingerprintReport>("detect_provider_model_fingerprint", { id });
+}
+
+export async function detectOfficialAccountModelFingerprint(
+  accountId: string,
+  model: string,
+): Promise<ModelFingerprintReport> {
+  if (!hasLocalBackend) throw new Error("Model fingerprint detection requires the desktop app");
+  return invoke<ModelFingerprintReport>("detect_official_account_model_fingerprint", {
+    accountId,
+    model,
+  });
 }
 
 export async function detectRelayPlatform(

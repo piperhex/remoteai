@@ -1,9 +1,10 @@
 import { Button, Popconfirm, Space, Tooltip } from 'antd';
-import { CircleOff, ExternalLink, Pencil, RotateCcw, Shuffle, Trash2 } from 'lucide-react';
+import { CircleOff, ExternalLink, Fingerprint, Pencil, RotateCcw, Shuffle, Trash2 } from 'lucide-react';
 import type { Provider } from '../../../types';
 import type { Language, Translate } from '../../../i18n';
 import { hasMarketPage } from '../../../../../../shared/provider-market/pageLink';
 import { marketText } from '../../../../../../shared/provider-market/i18n';
+import { modelFingerprintActionLabel, supportsModelFingerprint } from '../modelFingerprint';
 
 export function ProviderActions({ provider, options }: {
   provider: Provider;
@@ -13,6 +14,7 @@ export function ProviderActions({ provider, options }: {
     onSwitch: (id: string) => void; onDeactivate: (id: string) => void;
     onEdit: (provider: Provider) => void; onDelete: (id: string) => void;
     onOpenPage?: (provider: Provider) => void;
+    onDetectFingerprint: (provider: Provider) => void;
   };
 }) {
   const {
@@ -23,6 +25,8 @@ export function ProviderActions({ provider, options }: {
     onDeactivate,
     onEdit,
     onDelete,
+    onDetectFingerprint,
+    language,
     t,
   } = options;
   const waiting = busyProviderId === provider.id;
@@ -53,6 +57,12 @@ export function ProviderActions({ provider, options }: {
             onClick={() => onAutoSwitchChange(provider.id, !provider.autoSwitchEnabled)}>
             {t("providers.action.autoSwitch")}
           </Button>
+        </Tooltip>
+      )}
+      {supportsModelFingerprint(provider) && (
+        <Tooltip title={modelFingerprintActionLabel(t)}>
+          <Button size="small" className="table-icon-button" aria-label={modelFingerprintActionLabel(t)}
+            icon={<Fingerprint size={14} />} onClick={() => onDetectFingerprint(provider)} />
         </Tooltip>
       )}
       <Button size="small" className="table-icon-button" icon={<Pencil size={14} />}

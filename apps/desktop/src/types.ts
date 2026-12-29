@@ -137,6 +137,66 @@ export interface Provider {
   hasWalletLoginCredentials: boolean;
 }
 
+export type ModelFingerprintSampleState = "queued" | "waiting" | "streaming" | "complete" | "truncated" | "failed";
+export type ModelFingerprintDecision = "scored" | "partial" | "unscorable" | "not_model";
+export type ModelFingerprintProbabilityStatus = "unavailable" | "reference_calibrated";
+
+export interface ModelFingerprintSample {
+  state: ModelFingerprintSampleState;
+  count: number;
+  expectedCount: number;
+  firstByteMs: number | null;
+  responseModel: string | null;
+  error: string | null;
+}
+
+export interface ModelFingerprintCandidate {
+  model: string;
+  displayName: string;
+  family: string;
+  familyName: string;
+  score: number;
+  probability: number | null;
+}
+
+export interface ModelFingerprintAnalysis {
+  decision: ModelFingerprintDecision;
+  prediction: string;
+  predictionName: string;
+  familyPrediction: string;
+  familyPredictionName: string;
+  candidates: ModelFingerprintCandidate[];
+  rankingScore: number | null;
+  probability: number | null;
+  probabilityStatus: ModelFingerprintProbabilityStatus;
+  usedOutputs: number;
+  evidenceLabel: string;
+  evidenceReason: string;
+}
+
+export interface ModelFingerprintReport {
+  providerId: string;
+  providerName: string;
+  model: string;
+  detectorBuiltAt: string;
+  samples: ModelFingerprintSample[];
+  analysis: ModelFingerprintAnalysis | null;
+  error: string | null;
+}
+
+export type ModelFingerprintTarget =
+  | { kind: "provider"; id: string; name: string; model: string }
+  | { kind: "official"; id: string; name: string; model: string };
+
+export type ModelFingerprintRunStatus = "idle" | "running" | "complete" | "error" | "unsupported";
+
+export interface ModelFingerprintRun {
+  target: ModelFingerprintTarget;
+  status: ModelFingerprintRunStatus;
+  report?: ModelFingerprintReport;
+  error?: string;
+}
+
 export interface ProviderInput {
   balanceScript?: import('../../../shared/provider-market/types').MarketBalanceQuery | null;
   marketSource?: import('../../../shared/provider-market/pageLink').ProviderMarketSource | null;

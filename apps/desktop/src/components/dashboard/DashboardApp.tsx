@@ -173,6 +173,12 @@ import { AccountsPage } from "../../pages/AccountsPage";
 import { ThirdPartyAppsPage } from "../../pages/ThirdPartyAppsPage";
 import { DreamSkinPage } from "../../pages/DreamSkinPage";
 import { ProvidersPage } from "../../pages/ProvidersPage";
+import { ModelFingerprintWorkbench } from "../../pages/providers/ModelFingerprintWorkbench";
+import {
+  officialFingerprintTarget,
+  providerFingerprintTarget,
+  supportsModelFingerprint,
+} from "../../pages/providers/modelFingerprint";
 import { SettingsPage } from "../../pages/SettingsPage";
 import { SkillsMarketPage } from "../../pages/SkillsMarketPage";
 import { CodexThreadsPage } from "../../pages/CodexThreadsPage";
@@ -203,9 +209,11 @@ import { AccountGroupManager } from "../accounts/AccountGroupManager";
 import { changeSharedGroupMembers, sharedGroupNames } from "../../utils/sharedGroups";
 import { ExternalProxySpeedButton } from "../accounts/ExternalProxySpeedButton";
 import type {
+  Account,
   AccountDetailsDraft,
   BubbleResetDisplay,
   BubbleStyle,
+  ModelFingerprintTarget,
   NetworkProxySettings,
   Provider,
 } from "../../types";
@@ -391,6 +399,7 @@ export function DashboardApp() {
   const [showUsageNetworkErrors, setShowUsageNetworkErrors] = useState(false);
   const [showUsageNetworkErrorsLoading, setShowUsageNetworkErrorsLoading] = useState(false);
   const [showCustomCloudServer, setShowCustomCloudServer] = useState(false);
+  const [fingerprintTargets, setFingerprintTargets] = useState<ModelFingerprintTarget[]>([]);
   const [sharedGroups, setSharedGroups] = useState<string[]>([]);
   const cloudSessionPromptedRef = useRef(false);
   const providerBalanceRefreshCountRef = useRef(0);
@@ -520,6 +529,22 @@ export function DashboardApp() {
     onLinked: () => notify(uiText("client.totpBinding.saved")),
   });
   const providerManager = useProviderManager(notify, t, providerCloudSync);
+  const openFingerprint = useCallback((target: ModelFingerprintTarget) => {
+    setFingerprintTargets(current => current.some(entry => entry.kind === target.kind && entry.id === target.id)
+      ? current
+      : [...current, target]);
+  }, []);
+  const openProviderFingerprint = useCallback((provider: Provider) => {
+    openFingerprint(providerFingerprintTarget(provider));
+  }, [openFingerprint]);
+  const openAccountFingerprint = useCallback((account: Account) => {
+    openFingerprint(officialFingerprintTarget(account));
+  }, [openFingerprint]);
+  const fingerprintAvailableTargets = useMemo<ModelFingerprintTarget[]>(() => [
+    ...providerManager.providers.filter(supportsModelFingerprint).map(providerFingerprintTarget),
+    ...manager.accounts.filter(account => account.official && account.accountSource !== "claudeCode")
+      .map(account => officialFingerprintTarget(account)),
+  ], [manager.accounts, providerManager.providers]);
   const antigravity = useAntigravityAccounts(localAntigravityAccounts, page === "accounts" && hasLocalBackend,
     providerManager.providers);
   const handleCcSwitchImported = useCallback((provider: Provider) => {
@@ -1835,6 +1860,7 @@ export function DashboardApp() {
               onDelete={deleteProvider}
               onDeleteMany={providerManager.deleteProviders}
               onImageModelChange={providerManager.setProxyImageModel}
+              onOpenFingerprint={openProviderFingerprint}
               displayMode={accountDisplayMode.displayMode}
               privacyMode={privacyMode.enabled}
               tokenUsageRefreshSeconds={tokenUsagePreferences.refreshSeconds}
@@ -1886,6 +1912,7 @@ export function DashboardApp() {
               onUseResetCredit={(id) => void useResetCredit(id)}
               resetCreditBusyAccountId={resetCreditBusyAccountId}
               onOpenaiAuthAccountChange={providerManager.setProxyOpenaiAuthAccount}
+              onOpenFingerprint={openAccountFingerprint}
               onConcurrentRoutingChange={providerManager.setProxyConcurrentRouting}
               privacyMode={privacyMode.enabled}
               privacyModeLoading={privacyMode.loading}
@@ -1912,6 +1939,13 @@ export function DashboardApp() {
           ...target, requestId: `task-pet-${++threadRequestNumber.current}`,
         })}
           onError={() => notify(t('companionPet.windowError'))} />
+        <ModelFingerprintWorkbench
+          open={fingerprintTargets.length > 0}
+          initialTargets={fingerprintTargets}
+          availableTargets={fingerprintAvailableTargets}
+          providers={providerManager.providers}
+          t={t}
+          onClose={() => setFingerprintTargets([])} />
 
         {showLogin && loginSource === "antigravity" && <AntigravityAccountModal transport={localAntigravityAccounts}
           onClose={() => setShowLogin(false)} onSaved={() => {

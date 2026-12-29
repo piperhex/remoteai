@@ -61,6 +61,7 @@ export function AccountsPage({
   tokenUsageRefreshSeconds,
   language,
   t,
+  onOpenFingerprint,
 }: {
   active: boolean;
   accounts: Account[];
@@ -109,6 +110,7 @@ export function AccountsPage({
   tokenUsageRefreshSeconds: number;
   language: Language;
   t: Translate;
+  onOpenFingerprint: (account: Account) => void;
 }) {
   const hotSwitchEnabled = Boolean(localProxy?.running);
   if (loading || (!accounts.length && !antigravity.accounts.length && antigravity.loading)) {
@@ -169,6 +171,7 @@ export function AccountsPage({
         showUsageNetworkErrors={showUsageNetworkErrors} displayMode={displayMode}
         openaiAuthAccountId={localProxy?.openaiAuthAccountId ?? null} openaiAuthBusy={proxyBusy}
         onOpenaiAuthAccountChange={onOpenaiAuthAccountChange}
+        onOpenFingerprint={onOpenFingerprint}
         tokenUsageRefreshSeconds={tokenUsageRefreshSeconds}
         language={language} t={t} />
     </div>

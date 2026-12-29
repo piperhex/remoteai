@@ -63,6 +63,7 @@ mod keyboard_shortcuts;
 mod launch_options;
 mod local_proxy;
 mod main_window;
+mod model_fingerprint;
 mod models;
 mod native_rtc;
 mod network_proxy;
@@ -762,6 +763,8 @@ pub fn run() {
             providers::list_providers,
             providers::save_provider,
             provider_connectivity::test_provider_connectivity,
+            model_fingerprint::detect_provider_model_fingerprint,
+            model_fingerprint::detect_official_account_model_fingerprint,
             antigravity_provider::fetch_antigravity_models,
             claude_code_provider::fetch_claude_code_models,
             grok_provider::fetch_grok_models,

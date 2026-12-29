@@ -72,6 +72,60 @@ fn forward_official_upstream<R: Runtime>(
     Ok(payload)
 }
 
+/// Execute one isolated fingerprint probe against a specific managed official account.
+///
+/// This is deliberately kept below the normal GUI forwarding path. The explicit account
+/// override makes `official_credentials` read only that account's managed auth.json and marks
+/// the resulting usage context as ineligible for automatic account switching. A fingerprint
+/// probe also has no session id, so no conversation history or WebSocket state can be attached.
+/// The response is consumed into memory here because the caller needs to extract only the model
+/// answer before passing it to the local Dubias scorer.
+pub(crate) struct OfficialFingerprintProbeResponse {
+    pub(crate) status: u16,
+    pub(crate) content_type: Option<String>,
+    pub(crate) body: Vec<u8>,
+}
+
+pub(crate) fn probe_official_fingerprint<R: Runtime>(
+    app: &tauri::AppHandle<R>,
+    account_id: &str,
+    model: &str,
+    body: Vec<u8>,
+) -> Result<OfficialFingerprintProbeResponse, String> {
+    let account_id = account_id.trim();
+    if account_id.is_empty()
+        || account_id
+            .chars()
+            .any(|character| character.is_control() || matches!(character, '/' | '\\'))
+    {
+        return Err("Invalid official account id".to_string());
+    }
+    let model = model.trim();
+    if model.is_empty() {
+        return Err("An official model is required for fingerprint detection".to_string());
+    }
+    let headers = [
+        ("Content-Type".to_string(), "application/json".to_string()),
+        ("Accept".to_string(), "text/event-stream".to_string()),
+    ];
+    let mut payload = forward_official(OfficialForwardRequest {
+        app,
+        method: &Method::Post,
+        url: "/v1/responses",
+        headers: &headers,
+        body,
+        model,
+        session_id: None,
+        account_id_override: Some(account_id),
+    })?;
+    let body = read_official_model_catalog_body(&mut payload.body)?;
+    Ok(OfficialFingerprintProbeResponse {
+        status: payload.status,
+        content_type: payload.content_type,
+        body,
+    })
+}
+
 struct OfficialHttpRequest<'a> {
     method: &'a Method,
     url: &'a str,

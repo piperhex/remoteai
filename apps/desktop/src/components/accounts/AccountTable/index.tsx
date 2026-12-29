@@ -16,7 +16,7 @@ import {
   Tooltip,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { CalendarClock, CircleHelp, Columns3, Copy, Gauge, GripVertical, LogIn, LogOut, Lock, MoreHorizontal, Pencil, RefreshCw, ListOrdered, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
+import { CalendarClock, CircleHelp, Columns3, Copy, Fingerprint, Gauge, GripVertical, LogIn, LogOut, Lock, MoreHorizontal, Pencil, RefreshCw, ListOrdered, ToggleLeft, ToggleRight, Trash2 } from "lucide-react";
 import {
   loadAccountTokenUsage,
   loadProxySessions,
@@ -144,6 +144,7 @@ interface AccountTableProps {
   openaiAuthAccountId: string | null;
   openaiAuthBusy: boolean;
   onOpenaiAuthAccountChange: (accountId: string | null) => void;
+  onOpenFingerprint?: (account: Account) => void;
   privacyMode: boolean;
   privacyModeLoading: boolean;
   onPrivacyModeChange: (enabled: boolean) => void;
@@ -345,6 +346,7 @@ export function AccountTable({
   openaiAuthAccountId,
   openaiAuthBusy,
   onOpenaiAuthAccountChange,
+  onOpenFingerprint = () => undefined,
   privacyMode,
   privacyModeLoading,
   onPrivacyModeChange,
@@ -844,6 +846,15 @@ export function AccountTable({
                     </Button>
                   )}
                 </span>
+              </Tooltip>
+            )}
+            {account.official && accountSource(account) === "codex" && (
+              <Tooltip title={t("providers.fingerprint.action")}>
+                <Button size="small" className="table-icon-button" aria-label={t("providers.fingerprint.action")}
+                  icon={<Fingerprint size={16} />} onClick={(event) => {
+                    event.stopPropagation();
+                    onOpenFingerprint(account);
+                  }} />
               </Tooltip>
             )}
             <Dropdown trigger={["click"]} placement="bottomRight"
@@ -1360,6 +1371,15 @@ export function AccountTable({
                 </div>
               </div>
               <div className="card-header-actions">
+                {account.official && accountSource(account) === "codex" && (
+                  <Tooltip title={t("providers.fingerprint.action")}>
+                    <Button size="small" className="table-icon-button" aria-label={t("providers.fingerprint.action")}
+                      icon={<Fingerprint size={19} />} onClick={(event) => {
+                        event.stopPropagation();
+                        onOpenFingerprint(account);
+                      }} />
+                  </Tooltip>
+                )}
                 <Tooltip title={t("table.refreshUsage")}><Button size="small" className="table-icon-button" loading={waiting}
                   aria-label={t("table.refreshUsage")}
                   icon={<RefreshCw size={19} />} onClick={() => onRefresh(account.id)} /></Tooltip>

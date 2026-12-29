@@ -4,7 +4,7 @@ import { useTableScrollHeight } from '../../../hooks/useTableScrollHeight';
 import type { Dispatch, SetStateAction } from "react";
 import { Button, Checkbox, Dropdown, Popconfirm, Space, Table, Tag, Tooltip } from "antd";
 import type { ColumnsType } from "antd/es/table";
-import { Activity, CircleOff, Columns3, ExternalLink, Pencil, Shuffle, Trash2 } from "lucide-react";
+import { Activity, CircleOff, Columns3, ExternalLink, Fingerprint, Pencil, Shuffle, Trash2 } from "lucide-react";
 import { openExternalWebsite } from '../../../../../../shared/browser/ExternalWebsiteLink';
 import { hasMarketPage } from '../../../../../../shared/provider-market/pageLink';
 import { marketText } from '../../../../../../shared/provider-market/i18n';
@@ -35,6 +35,7 @@ import {
   ProviderBulkGroupActions,
   ProviderGroupCell,
 } from "../ProviderGroupControls";
+import { modelFingerprintActionLabel, supportsModelFingerprint } from "../modelFingerprint";
 import {
   type ProviderConnectivityErrors,
   type ProviderConnectivitySuccesses,
@@ -64,6 +65,7 @@ interface ProviderViewProps {
   onAutoSwitchChange: (id: string, enabled: boolean) => void;
   onDelete: (id: string) => void;
   onEdit: (provider: Provider) => void;
+  onDetectFingerprint: (provider: Provider) => void;
   onOpenPage?: (provider: Provider) => void;
   imageInputTarget: ImageModelTarget | null;
   imageOutputTarget: ImageModelTarget | null;
@@ -411,6 +413,12 @@ function ProviderCard({ provider, options, tokenCostDisplay }: {
         </Popconfirm>
         <Button size="small" className="table-icon-button" aria-label={t("providers.tooltip.edit")}
           icon={<Pencil size={14} />} onClick={() => onEdit(provider)} />
+        {supportsModelFingerprint(provider) && (
+          <Tooltip title={modelFingerprintActionLabel(t)}>
+            <Button size="small" className="table-icon-button" aria-label={modelFingerprintActionLabel(t)}
+              icon={<Fingerprint size={14} />} onClick={() => options.onDetectFingerprint(provider)} />
+          </Tooltip>
+        )}
       </div>
     </header>
     <div className="provider-card-details">
