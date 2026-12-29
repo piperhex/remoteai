@@ -1,3 +1,5 @@
+@import '../../../../../shared/chat/threadScrollbar.less';
+
 .dialog {
   --settings-bg: color-mix(in srgb, var(--panel) 96%, var(--ink));
   cursor: default; -webkit-user-select: none; user-select: none;
@@ -26,9 +28,12 @@
 .tabs {
   flex: 1; min-height: 0;
   > :global(.ant-tabs-nav) {
-    flex-shrink: 0; width: clamp(184px, 12em, 232px); padding: 20px 12px; background: var(--panel);
+    // Tabs measures the whole nav to scroll the active item into view. Keep vertical spacing outside it.
+    flex-shrink: 0; width: clamp(184px, 13em, 232px); padding: 0 12px; margin-block: 16px; background: var(--panel);
   }
-  :global(.ant-tabs-tab) { margin: 4px 0 !important; padding: 12px 16px !important; border-radius: 10px;
+  // Shrink the gaps on short windows so all twelve entries fit at the largest font size.
+  :global(.ant-tabs-tab) { min-height: 32px; margin: 2px 0 !important;
+    padding: clamp(2px, calc(4dvh - 25px), 10px) 16px !important; border-radius: 10px;
     text-align: left; color: var(--muted); transition: background .15s, color .15s; }
   :global(.ant-tabs-tab:hover) { background: var(--settings-bg); color: var(--ink); }
   :global(.ant-tabs-tab-active) { background: var(--green-soft) !important; }
@@ -40,10 +45,12 @@
   :global(.ant-tabs-tabpane) { padding: 0 !important; }
 }
 .navLabel {
-  display: flex; align-items: center; gap: 10px; text-align: left; font-size: 13px;
+  display: flex; align-items: center; gap: 10px; min-height: 20px; text-align: left; font-size: 13px; line-height: 1.25;
   white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
   svg { flex-shrink: 0; }
 }
+// Override the global dark theme scrollbar color so Chromium uses the custom track and thumb.
+.dialog .tabs .section { .thread-scrollbar(var(--muted)); }
 .section { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow-y: auto;
   overscroll-behavior: contain; padding: 24px 32px; }
 .sectionBody { flex: 1; min-width: 0; }
@@ -59,8 +66,11 @@
 .promptPanel { height: 100%; }
 .loading, .error { display: flex; align-items: center; gap: 8px; margin: 12px 0; font-size: 12px; }
 .error { max-width: 400px; color: var(--ant-color-error, #c43c3c); }
+@media (max-height: 880px) {
+  .tabs > :global(.ant-tabs-nav) { margin-block: 8px; }
+}
 @media (max-width: 1100px) {
-  .tabs > :global(.ant-tabs-nav) { width: clamp(160px, 11.25em, 220px); padding: 16px 8px; }
+  .tabs > :global(.ant-tabs-nav) { width: clamp(160px, 12.5em, 220px); padding-inline: 8px; }
   .tabs :global(.ant-tabs-tab) { padding-inline: 10px !important; }
   .section { padding: 24px; }
   .imageSection { --image-panel-padding: 24px; }
