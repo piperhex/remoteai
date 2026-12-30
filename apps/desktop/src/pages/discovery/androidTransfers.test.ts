@@ -6,7 +6,7 @@ import { androidClient, type AndroidClient, type DisplayRequest, type Session }
 import { BrowserDriver } from '../../../../../shared/android-display/windows/browser';
 import { Gateway } from '../../../../../shared/android-display/windows/gateway';
 import { WorkspaceHub } from '../../../../../shared/android-display/windows/hub';
-import { catalog, remember } from '../../../../../shared/android-display/windows/order';
+import { appKey, catalog, placements, remember } from '../../../../../shared/android-display/windows/order';
 import { MAIN, NEW, owner, type Action, type Dock, type Layout, type Motion }
   from '../../../../../shared/android-display/windows/types';
 
@@ -252,7 +252,8 @@ function access(layout: () => Layout) {
     calls.push(input);
     if (input.action === 'attach') return { binding: 'view-' + calls.length };
   }) as AndroidClient['call'], async () => new Uint8Array([1, 2]));
-  const gateway = new Gateway({ client: () => client, layout, command: async () => undefined, change });
+  const gateway = new Gateway({ client: () => client, layout, host: () => ({ sessions, devices: [] }),
+    command: async () => undefined, change });
   return { gateway, calls, change };
 }
 
@@ -327,6 +328,62 @@ it('invalidates a transfer on disconnect without closing the interrupted app', a
   expect(popups[0].close).toHaveBeenCalledOnce();
   expect(result.windows[0].tabs).toEqual(['a', 'b', 'c']);
   expect(result.windows[0].selected).toBe('a');
+});
+
+it('places new apps in the requesting popup and keeps a batch of replacement IDs there', async () => {
+  const { run, current, popups } = await desktop();
+  await run(MAIN, move('a'));
+  const plan = current().pending!;
+  await run(plan.target, { kind: 'frame', token: plan.token, binding: 'fresh' });
+  const extra = { ...sessions[0], id: 'extra', app: { ...sessions[0].app, package: 'test.clock' } };
+  const opening = new Map([[appKey(extra.serial, extra.app.package), plan.target]]);
+  const launched = [...sessions, extra];
+  const update = async (old: Session[], next: Session[]) => {
+    const data = { ...catalog('devices', next), ...placements(old, next, opening) };
+    await run(MAIN, { kind: 'sync', catalog: data });
+  };
+  await update(sessions, launched);
+  await run(plan.target, { kind: 'select', id: extra.id });
+  await update(launched, launched);
+  expect(current().windows[1].tabs).toEqual(['a', extra.id]);
+  const next = launched.map(tab => ({ ...tab, id: tab.id + '-new' }));
+  await update(launched, next);
+  expect(current().windows[1]).toMatchObject({ tabs: ['a-new', 'extra-new'], selected: 'extra-new' });
+  expect(current().windows[0]).toMatchObject({ tabs: ['b-new', 'c-new'], selected: 'b-new' });
+  expect(popups[0].close).not.toHaveBeenCalled();
+});
+
+it('limits the detached launcher to its selected online phone without granting device management', async () => {
+  const { run, current } = await desktop();
+  await run(MAIN, move('a'));
+  const plan = current().pending!;
+  const device = { serial: 'phone-1', name: 'Phone', wifi: false, status: 'online' as const };
+  const host = { sessions, devices: [device, { ...device, serial: 'phone-2' }] };
+  const launched = { ...sessions[0], id: 'new', app: { ...sessions[0].app, package: 'test.clock' } };
+  const call = vi.fn(async (request: DisplayRequest) => request.action === 'open' ? launched : { apps: [], total: 0 });
+  const change = vi.fn(async () => undefined);
+  const gateway = new Gateway({
+    client: () => androidClient(call as AndroidClient['call']), layout: current, host: () => host,
+    command: async () => undefined, change,
+  });
+  const guest = gateway.forWindow(plan.target);
+  const apps = { action: 'apps' as const, serial: device.serial, refresh: false, offset: 0 };
+  const open = { action: 'open' as const, serial: device.serial, package: launched.app.package,
+    config: DEFAULT_CONFIG };
+  await expect(guest.call(apps)).rejects.toThrow('moveFailed');
+  await run(plan.target, { kind: 'frame', token: plan.token, binding: 'ready' });
+  await expect(guest.call({ ...apps, serial: 'phone-2' })).rejects.toThrow('moveFailed');
+  await expect(guest.call({ ...open, serial: 'phone-2' })).rejects.toThrow('moveFailed');
+  await expect(guest.call({ action: 'disconnect', serial: device.serial })).rejects.toThrow('moveFailed');
+  await expect(guest.call({ action: 'uninstall', serial: device.serial, user: 0, package: 'a' }))
+    .rejects.toThrow('moveFailed');
+  expect(call).not.toHaveBeenCalled();
+  await expect(guest.call(apps)).resolves.toEqual({ apps: [], total: 0 });
+  await expect(guest.call(open)).resolves.toEqual(launched);
+  expect(change).toHaveBeenCalledWith({ kind: 'upsert', tab: launched });
+  host.devices = [];
+  await expect(guest.call(open)).rejects.toThrow('moveFailed');
+  expect(call).toHaveBeenCalledTimes(2);
 });
 
 it('remembers the order of same-package tabs across sessions reopened one at a time', async () => {

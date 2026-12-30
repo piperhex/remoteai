@@ -203,6 +203,7 @@ mod tests {
             serial: serial.into(),
             wifi: false,
             status: DeviceStatus::Online,
+            transport_id: None,
         }
     }
 

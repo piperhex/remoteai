@@ -363,6 +363,27 @@ it('waits for manual refresh after an app catalog error and drops the removed pa
   } finally { await view.close(); }
 });
 
+it('keeps the chosen phone in the launcher when another phone gets a replacement session ID', async () => {
+  const feed = new ToolFeed();
+  const selected = { ...device, serial: 'another' };
+  const call = vi.fn(async () => ({ apps: [], total: 0 }));
+  const view = await mount(call, 'phones', feed);
+  const update = (sessions: Session[]) => act(async () => {
+    feed.push(ANDROID_DISPLAY, { devices: [device, selected], sessions });
+  });
+  try {
+    await update([tabs[0]]);
+    await act(async () => view.current().choose(selected.serial));
+    await update([{ ...tabs[0], id: 'restored' }]);
+    expect(view.current().tabs[0].id).toBe('restored');
+    expect(view.current().device?.serial).toBe(selected.serial);
+    expect(view.current().active).toBeUndefined();
+    expect(view.current().target(tabs[0].app)).toMatchObject({ serial: selected.serial, session: undefined });
+    await act(async () => view.current().select(view.current().tabs[0]));
+    expect(view.current().device?.serial).toBe(device.serial);
+  } finally { await view.close(); }
+});
+
 it('follows ADB setup only while visible and resumes normal discovery after it finishes', async () => {
   vi.useFakeTimers();
   const missing = { devices: [], sessions: [], deviceError: 'client.androidDisplay.adbMissing' };

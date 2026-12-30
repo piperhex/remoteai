@@ -114,6 +114,19 @@ pub struct Device {
     pub name: String,
     pub wifi: bool,
     pub status: DeviceStatus,
+    /// Local ADB connection identity, never a device identifier for the viewer.
+    #[serde(skip)]
+    pub transport_id: Option<u64>,
+}
+
+impl Device {
+    pub(crate) fn reconnected(&self, devices: &[Self]) -> bool {
+        devices.iter().any(|current| {
+            current.serial == self.serial
+                && current.status == DeviceStatus::Online
+                && matches!((self.transport_id, current.transport_id), (Some(old), Some(new)) if old != new)
+        })
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
@@ -140,6 +153,9 @@ pub struct Tab {
     pub display_id: u32,
     pub config: Config,
     pub connected: bool,
+    /// A short unplug can fall entirely between two device list updates.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub device_reconnected: bool,
     /// Older hosts only understand single-finger touch and scroll events.
     pub supports_pinch: bool,
 }

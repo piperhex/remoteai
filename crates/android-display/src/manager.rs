@@ -68,7 +68,14 @@ impl Manager {
                 });
             }
         }
-        let sessions = tabs.iter().map(|session| session.snapshot()).collect();
+        let sessions = tabs
+            .iter()
+            .map(|session| {
+                let mut tab = session.snapshot();
+                tab.device_reconnected = !tab.connected && session.device.reconnected(&devices);
+                tab
+            })
+            .collect();
         State {
             devices,
             device_error,

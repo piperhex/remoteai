@@ -27,6 +27,7 @@ async function guest(main, id) {
   return page;
 }
 
+export { byMenu as detachByMenu };
 async function byMenu(main, index) {
   const previous = (await layout(main)).windows.map(w => w.id);
   const tab = tabs(main).nth(index);

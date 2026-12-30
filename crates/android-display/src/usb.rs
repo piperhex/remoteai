@@ -68,6 +68,7 @@ fn parse(record: &str) -> Option<UsbDevice> {
             name,
             wifi: false,
             status,
+            transport_id: Some(transport),
         },
         transport,
     })
