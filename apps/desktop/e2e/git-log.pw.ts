@@ -57,6 +57,8 @@ async function checkDisplay(page: Page) {
   const current = list.nth(1);
   const refs = current.locator('.git-refs');
   await expect(refs).toHaveText('origin & develop');
+  const name = refs.locator('.gt-ref-labels em > span:last-child');
+  expect(await name.evaluate(node => node.clientWidth >= node.scrollWidth)).toBe(true);
   await expect(refs.locator('svg').last()).toHaveClass(/gt-ref-head/);
   await refs.hover();
   const tooltip = page.locator('.gt-ref-list:visible');
