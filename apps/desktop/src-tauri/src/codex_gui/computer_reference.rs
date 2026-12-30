@@ -47,6 +47,7 @@ mod tests {
             let context = params["input"][1]["text"].as_str().unwrap();
             assert!(context.contains("remote_execute") && context.contains("development"));
             assert!(context.contains("gui_list_computers") && context.contains("deviceId"));
+            assert!(context.contains("remote_cua") && context.contains("end_session"));
             let mut display = json!({"type":"userMessage", "content":params["input"]});
             super::super::conversation_context::display(&mut display);
             assert_eq!(

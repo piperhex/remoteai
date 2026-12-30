@@ -1,6 +1,8 @@
 import { CHAT_PROTOCOL_VERSION } from '../../../../shared/remote-chat/handshake';
 
 export const GUI_CONVERSATION_TOOL_OPERATION = 'guiConversationTool';
+export const REMOTE_CUA_OPERATION = 'remoteCuaTool';
+export const REMOTE_CUA_TOOL = 'remote_cua';
 
 export function isConversationToolsHandshake(body: unknown): boolean {
   return typeof body === 'object' && body !== null

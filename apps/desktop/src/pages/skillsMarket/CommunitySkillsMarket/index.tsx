@@ -74,11 +74,11 @@ function CommunitySkillsContent({
   };
   const showBuiltinPlugins = isDesktopApp && homeId === GUI_CODEX_HOME_ID;
   const browserCard = showBuiltinPlugins && (chromeBusy || chromePluginMatches(query))
-    ? <ChromePluginCard key={homeId} homeId={homeId} active={active} onBusyChange={setChromeBusy} /> : null;
+    ? <ChromePluginCard key="chrome" homeId={homeId} active={active} onBusyChange={setChromeBusy} /> : null;
   const computerCard = showBuiltinPlugins && (computerBusy || computerUseMatches(query))
-    ? <ComputerUseCard key={homeId} homeId={homeId} active={active} onBusyChange={setComputerBusy} /> : null;
+    ? <ComputerUseCard key="computer-use" homeId={homeId} active={active} onBusyChange={setComputerBusy} /> : null;
   const remoteCommandCard = showBuiltinPlugins && (remoteCommandBusy || remoteCommandMatches(query))
-    ? <RemoteCommandCard key={homeId} homeId={homeId} active={active} onBusyChange={setRemoteCommandBusy} /> : null;
+    ? <RemoteCommandCard key="remote-command" homeId={homeId} active={active} onBusyChange={setRemoteCommandBusy} /> : null;
 
   return (
     <div className="skills-market-page">

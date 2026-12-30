@@ -1,14 +1,19 @@
 ---
 name: remoteai-computer-use
-description: Inspect and operate Windows and macOS desktop apps through the Remote AI computer-use MCP tools. Use for native app interactions, desktop screenshots, clicks, typing, scrolling, dragging, and keyboard shortcuts.
+description: Inspect and operate Windows and macOS desktop apps. Use for screenshots, clicks, typing, scrolling, dragging and keyboard shortcuts. Route requests for another computer to remote_cua.
 ---
 
 <!-- managed:remoteai-computer-use -->
 
 # Computer Use
 
-Use the `codex_switch_computer_use` MCP server for desktop tasks. Read the available tool schemas
-before calling them; capabilities vary with the installed CUA release and the target application.
+Use the `codex_switch_computer_use` MCP server for the computer running this conversation.
+Read the available tool schemas before calling them. Capabilities vary by host and application.
+
+For a different PC, including a `#@` device reference, use `remote_list_computers` and `remote_cua`
+from `codex_switch_remote_command`. Follow the remote desktop steps in `remoteai-remote-command`.
+Always pass the selected deviceId to remote_cua. Never send remote actions or tokens to local tools,
+use another host, switch to shell commands after a denial, or change permissions remotely.
 
 For Chrome webpages, first read the `remoteai-chrome` skill and discover its
 `codex_switch_chrome` tools if tool search is available. Prefer those tools for tabs, page content,

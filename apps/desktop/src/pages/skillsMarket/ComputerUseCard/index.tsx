@@ -52,7 +52,7 @@ export function ComputerUseCard({ homeId, active, onBusyChange }: Props) {
         {status?.enabled && status.administrator
           && <Administrator status={status.administrator} busy={busy} error={administratorError} onAction={run} />}
       </div>
-      <p>{uiText("client.desktopBuiltinPlugins.letsCodexSeeTheScreenClickTypeAndWorkWith")}</p>
+      <p className="skill-card-access">{uiText("client.remoteCommand.computerUseAccess")}</p>
       <div className={styles.status} role="status">
         {meter ? <ComputerUseMeter progress={meter} /> : statusText(status)}
       </div>

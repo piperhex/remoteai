@@ -26,7 +26,7 @@ await fs.cp(cua, path.join(roots.computer, path.basename(cua)), { recursive: tru
 const definitions = [
   ['codex_switch_chrome', '--chrome-mcp=', 10, 150],
   ['codex_switch_computer_use', '--computer-use-mcp=', 30, 150],
-  ['codex_switch_remote_command', '--remote-command-mcp=', 10, 100],
+  ['codex_switch_remote_command', '--remote-command-mcp=', 10, 180],
 ];
 const config = definitions.map(([name, argument, startup, timeout]) => `[mcp_servers.${name}]\n`
   + `command = ${JSON.stringify(executable)}\nargs = ["${argument}${id}"]\nenabled = true\n`
@@ -99,6 +99,7 @@ try {
   for (const [name] of definitions) {
     const server = status.data.find(server => server.name === name);
     assert.ok(server && Object.keys(server.tools ?? {}).length, `${name}: ${JSON.stringify(server)}\n${diagnostics}`);
+    if (name === 'codex_switch_remote_command') assert.ok(server.tools.remote_cua);
   }
   const thread = await request('thread/start', { cwd: home, ephemeral: true, approvalPolicy: 'never', sandbox: 'read-only' });
   const call = (server, tool, args = {}) => request('mcpServer/tool/call', {
@@ -110,6 +111,8 @@ try {
   assert.notEqual(browsers.isError, true, JSON.stringify(browsers));
   const remote = await call('codex_switch_remote_command', 'remote_list_computers');
   assert.equal(remote.isError, true, 'The isolated fixture has no signed-in remote bridge.');
+  const desktop = await call('codex_switch_remote_command', 'remote_cua', { deviceId: randomUUID(), tool: 'list_tools' });
+  assert.equal(desktop.isError, true, 'An offline target must never fall back to the local driver.');
   await fs.writeFile(path.join(home, 'config.toml'), config.replace('enabled = true', 'enabled = false'));
   await request('config/mcpServer/reload', {});
   const disabled = await request('mcpServerStatus/list', {});

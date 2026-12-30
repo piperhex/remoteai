@@ -22,7 +22,8 @@ fn entry(home: &Path, enabled: bool) -> Result<Table> {
     )]));
     table["enabled"] = value(enabled);
     table["startup_timeout_sec"] = value(10);
-    table["tool_timeout_sec"] = value(100);
+    // An encrypted desktop call can include connection setup, a one-use ticket and an image reply.
+    table["tool_timeout_sec"] = value(180);
     #[cfg(windows)]
     crate::windows_plugin_host::configure_entry(&mut table);
     Ok(table)

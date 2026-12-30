@@ -15,6 +15,11 @@
 
 ## 执行范围
 
+`remote_cua` 使用同一个 `deviceId` 在 Windows 或 Mac 上[查看和操作桌面](computer-use-plugin.md#操作另一台电脑)。
+`available` 表示远程命令可用，电脑助手支持的操作由目标电脑返回。用 `tool: "list_tools"` 查看操作列表，
+在 `arguments.tool` 中指定操作名可查看参数。窗口截图、点击和输入请依次调用，完成后用 `end_session` 释放会话。
+断开连接或空闲两分钟后，请重新查看目标窗口。截图通过加密的会话连接返回，不占用命令输出额度。
+
 工具通过 `remote_list_computers` 查询在线和可用状态，再用目标设备的 `deviceId` 调用 `remote_execute`。
 Windows 使用非交互式 PowerShell，macOS 和 Linux 使用 `/bin/sh`。命令以应用当前用户的权限运行。
 每次调用使用独立的 Shell，可指定绝对工作目录，超时时间为 1–60 秒，默认 30 秒。

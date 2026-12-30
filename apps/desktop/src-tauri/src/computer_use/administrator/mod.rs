@@ -51,9 +51,13 @@ struct Bootstrap {
     root: PathBuf,
 }
 
+pub(super) fn inherited() -> Result<bool> {
+    native::Process::open(std::process::id())?.elevated()
+}
+
 pub(super) fn status(root: &Path, home: &Path) -> Result<Status> {
     let id = state::home_id(home);
-    let inherited = native::Process::open(std::process::id())?.elevated()?;
+    let inherited = inherited()?;
     Ok(Status {
         requested: state::read(root, &id)?.is_some_and(|record| record.administrator),
         active: inherited || lease::active(root, &id).is_some(),

@@ -5,6 +5,7 @@ mod bridge;
 pub(crate) mod catalog;
 mod client;
 pub(crate) mod commands;
+pub(crate) mod cua;
 mod executor;
 pub(crate) mod host;
 mod install;
@@ -33,6 +34,8 @@ static INSTALL_CHANGES: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum RemoteError {
+    #[error("{0}")]
+    Computer(cua::Failure),
     #[error("client.localAgent.disabled")]
     FeatureDisabled,
     #[error("请先登录 Remote AI，再使用远程命令。")]

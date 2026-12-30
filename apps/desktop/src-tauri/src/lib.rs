@@ -231,6 +231,7 @@ pub fn run() {
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
         .manage(remote_command::agent_hub::Actions::default())
+        .manage(remote_command::cua::Host::default())
         .manage(conversation_hub::synchronization::native::State::default())
         .manage(coze::CozeState::default())
         .manage(codex_gui::GuiState::default())
@@ -935,6 +936,8 @@ pub fn run() {
             remote_command::agent_hub::agent_hub_discard_command,
             remote_command::project::agent_project_identity,
             remote_command::project::agent_project_tool,
+            remote_command::cua::host::remote_cua_tool,
+            remote_command::cua::host::remote_cua_close,
             skills_market::upload_market_skill,
             skills_market::install_market_skill,
             skills_market::remove_market_skill,
