@@ -1,10 +1,18 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { localBackend, nativeShell } from './cli-gui-support';
 import { runningFixtureThreads } from './running-conversations-fixture';
 
 const evidence = resolve('../../.codex-tmp/running-conversation-tps');
+
+async function checkRunningRing(icon: Locator) {
+  await expect(icon).toBeVisible();
+  await expect(icon).toHaveCSS('mask-image', /^url\(/);
+  const start = await icon.screenshot();
+  await expect.poll(async () => !(await icon.screenshot()).equals(start)).toBe(true);
+}
+
 for (const mode of ['local', 'remote', 'web']) {
   for (const enlarged of [false, true]) {
     test(`${mode}: ${enlarged ? 'dark enlarged narrow' : 'light default'} running list`, async ({ page }) => {
@@ -22,8 +30,9 @@ for (const mode of ['local', 'remote', 'web']) {
       const rows = list.getByRole('button');
       await expect(rows).toHaveCount(8);
       const indicators = page.locator('svg[aria-label="正在回复"]');
-      await expect(list.locator('svg[aria-label="正在回复"]')).toHaveCount(8);
-      await expect(indicators.first()).toBeVisible();
+      const panelIndicators = list.locator('svg[aria-label="正在回复"]');
+      await expect(panelIndicators).toHaveCount(8);
+      await checkRunningRing(panelIndicators.first());
       expect(await indicators.count()).toBeGreaterThan(8);
       expect(await indicators.evaluateAll(icons => icons.some(icon => icon.getAnimations().length > 0))).toBe(false);
       const average = panel.locator('[data-running-average]');
@@ -41,7 +50,13 @@ for (const mode of ['local', 'remote', 'web']) {
       await panel.screenshot({ path: resolve(evidence, `${label}-panel.png`) });
       await panel.getByRole('button', { name: '收起对话列表', exact: true }).click();
       await expect(list).toHaveCount(0);
-      await expect(indicators.first()).toBeVisible();
+      await checkRunningRing(indicators.first());
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(indicators.first()).toHaveCSS('mask-image', 'none');
+      await expect(indicators.first()).not.toHaveCSS('stroke', 'none');
+      await page.screenshot({ path: resolve(evidence, `${label}-reduced-motion.png`) });
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await expect(indicators.first()).toHaveCSS('mask-image', /^url\(/);
       expect((await panel.boundingBox())!.width).toBeLessThan(65);
       await page.screenshot({ path: resolve(evidence, `${label}-collapsed.png`) });
       await panel.getByRole('button', { name: '展开对话列表', exact: true }).click();
@@ -84,6 +99,7 @@ for (const mode of ['local', 'remote', 'web']) {
       expect(await list.evaluate(node => node.scrollHeight - node.clientHeight)).toBe(0);
       await finish(8);
       await expect(panel).toHaveCount(0);
+      await expect(indicators).toHaveCount(0);
       expect(errors).toEqual([]);
     });
   }
