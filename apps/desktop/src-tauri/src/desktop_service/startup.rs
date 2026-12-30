@@ -1,19 +1,20 @@
 //! Refresh only an existing, enabled service; starting the app never creates a new remote-access grant.
 use super::{assets, control, setup, Result, ServiceError};
+use crate::computer_use::administrator::startup::Check;
 use semver::Version;
 use tauri::AppHandle;
 
 /// One attempt per application launch, off the UI thread. Cancellation retries on the next launch.
-pub(crate) fn start(app: &AppHandle) {
+pub(crate) fn start(app: &AppHandle, check: Option<Check>) {
     let version = app.package_info().version.clone();
     tauri::async_runtime::spawn(async move {
-        if let Err(error) = update_installed(version).await {
+        if let Err(error) = update_installed(version, check).await {
             eprintln!("Unattended desktop startup update failed: {error}");
         }
     });
 }
 
-async fn update_installed(version: Version) -> Result<()> {
+async fn update_installed(version: Version, check: Option<Check>) -> Result<()> {
     if !setup::supported() {
         return Ok(());
     }
@@ -29,6 +30,9 @@ async fn update_installed(version: Version) -> Result<()> {
             return Ok(());
         }
         super::installer::source_executable()?;
+        if let Some(result) = check.and_then(|check| check.update(&version)) {
+            return result;
+        }
         setup::elevate("--update-desktop-service", Some(&version.to_string()))
     })
     .await

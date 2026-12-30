@@ -5,6 +5,7 @@ mod native;
 mod pipe;
 #[cfg(debug_assertions)]
 mod probe;
+pub(crate) mod startup;
 mod verified_package;
 mod watch;
 
@@ -43,12 +44,46 @@ pub(crate) struct Status {
     attempted: bool,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Bootstrap {
     home_id: String,
     generation: String,
+    update: Option<startup::Update>,
     #[cfg(debug_assertions)]
     root: PathBuf,
+}
+
+impl Bootstrap {
+    fn new(_root: &Path, home_id: String, generation: String) -> Self {
+        Self {
+            home_id,
+            generation,
+            update: None,
+            #[cfg(debug_assertions)]
+            root: _root.to_owned(),
+        }
+    }
+
+    fn accepts(&self, generation: &str) -> bool {
+        self.generation == generation
+            || self.update.as_ref().is_some_and(|update| {
+                uuid::Uuid::try_parse(generation) == Ok(update.driver_generation)
+            })
+    }
+
+    fn validate(&self, root: &Path) -> Result<String> {
+        let record = state::read(root, &self.home_id)?.ok_or(ComputerError::Disabled)?;
+        if !record.enabled || !record.administrator || !self.accepts(&record.generation) {
+            return Err(ComputerError::Disabled);
+        }
+        Ok(record.generation)
+    }
+}
+
+struct Helper {
+    process: native::Process,
+    bootstrap: tokio::net::windows::named_pipe::NamedPipeServer,
 }
 
 pub(super) fn inherited() -> Result<bool> {
@@ -86,8 +121,8 @@ pub(super) fn revoke(root: &Path, home: &Path) -> Result<()> {
 }
 
 /// An explicit opt-in saves the preference and immediately requests Windows authorization.
-pub(super) fn request(root: &Path, home: &Path) -> Result<()> {
-    request_with(root, home, || enable(root, home))
+pub(super) fn request(app: Option<&tauri::AppHandle>, root: &Path, home: &Path) -> Result<()> {
+    request_with(root, home, || enable(app, root, home))
 }
 
 fn request_with(root: &Path, home: &Path, authorize: impl FnOnce() -> Result<()>) -> Result<()> {
@@ -104,7 +139,16 @@ fn request_with(root: &Path, home: &Path, authorize: impl FnOnce() -> Result<()>
     authorize()
 }
 
-pub(super) fn enable(root: &Path, home: &Path) -> Result<()> {
+pub(super) fn enable(app: Option<&tauri::AppHandle>, root: &Path, home: &Path) -> Result<()> {
+    activate(app, root, home, startup::Trigger::Manual)
+}
+
+fn activate(
+    app: Option<&tauri::AppHandle>,
+    root: &Path,
+    home: &Path,
+    trigger: startup::Trigger,
+) -> Result<()> {
     let id = state::home_id(home);
     if !PENDING
         .lock()
@@ -129,31 +173,37 @@ pub(super) fn enable(root: &Path, home: &Path) -> Result<()> {
         record.generation
     };
     // UAC can wait for the user. Never hold the installation lock across that wait.
-    let request = Bootstrap {
-        home_id: id,
-        generation,
-        #[cfg(debug_assertions)]
-        root: root.to_owned(),
-    };
-    tauri::async_runtime::block_on(authorize(root, home, request))
+    let request = Bootstrap::new(root, id, generation);
+    tauri::async_runtime::block_on(async {
+        let helper = match startup::take(app, &request, trigger).await? {
+            Some(helper) => helper,
+            None => {
+                // Waiting for the service check may have raced a settings change.
+                request.validate(root)?;
+                launch(&request).await?
+            }
+        };
+        authorize(root, home, request, helper).await
+    })
 }
 
-async fn authorize(root: &Path, home: &Path, request: Bootstrap) -> Result<()> {
+async fn launch(request: &Bootstrap) -> Result<Helper> {
     let channel = uuid::Uuid::new_v4();
-    let bootstrap = pipe::server(channel, true)?;
+    let mut bootstrap = pipe::server(channel, true)?;
     let owner = std::process::id();
     let process = native::elevate(&format!("{HELPER}{channel} {owner}"))?;
-    tokio::time::timeout(pipe::CONNECT_TIMEOUT, bootstrap.connect())
-        .await
-        .map_err(|_| ComputerError::Administrator)?
-        .map_err(|_| ComputerError::Administrator)?;
-    if pipe::client(&bootstrap)? != native::pid(&process) {
-        return Err(ComputerError::Administrator);
-    }
-    let mut bootstrap = bootstrap;
-    pipe::write(&mut bootstrap, &request).await?;
+    pipe::accept(&bootstrap, &process).await?;
+    pipe::write(&mut bootstrap, request).await?;
+    Ok(Helper { process, bootstrap })
+}
+
+async fn authorize(root: &Path, home: &Path, request: Bootstrap, helper: Helper) -> Result<()> {
+    let Helper {
+        process,
+        mut bootstrap,
+    } = helper;
     let lease: lease::Lease = pipe::read(&mut bootstrap).await?;
-    if lease.owner != owner
+    if lease.owner != std::process::id()
         || lease.broker != native::pid(&process)
         || lease.generation != request.generation
         || !process.elevated()?
@@ -161,10 +211,7 @@ async fn authorize(root: &Path, home: &Path, request: Bootstrap) -> Result<()> {
         return Err(ComputerError::Administrator);
     }
     let _guard = CHANGES.lock().map_err(|_| ComputerError::Storage)?;
-    let record = state::read(root, &request.home_id)?.ok_or(ComputerError::Disabled)?;
-    if !record.enabled || !record.administrator || record.generation != request.generation {
-        return Err(ComputerError::Disabled);
-    }
+    request.validate(root)?;
     lease::save(root, &request.home_id, &lease)?;
     install::refresh_installed(root, home)?;
     drop(_guard);
@@ -176,9 +223,11 @@ async fn authorize(root: &Path, home: &Path, request: Bootstrap) -> Result<()> {
 }
 
 /// A declined prompt is remembered in memory, so navigation/reconnect cannot prompt again.
-pub(crate) fn prepare_gui(home: &Path) -> Result<()> {
+pub(crate) fn prepare_gui(app: Option<&tauri::AppHandle>, home: &Path) -> Result<()> {
     let root = super::root()?;
-    prepare_with(&root, home, &ATTEMPTED, || enable(&root, home))
+    prepare_with(&root, home, &ATTEMPTED, || {
+        activate(app, &root, home, startup::Trigger::Gui)
+    })
 }
 
 fn prepare_with(

@@ -52,6 +52,17 @@ pub(super) fn server(id: uuid::Uuid, first: bool) -> Result<NamedPipeServer> {
     result.map_err(|_| ComputerError::Administrator)
 }
 
+pub(super) async fn accept(server: &NamedPipeServer, process: &native::Process) -> Result<()> {
+    tokio::time::timeout(CONNECT_TIMEOUT, server.connect())
+        .await
+        .map_err(|_| ComputerError::Administrator)?
+        .map_err(|_| ComputerError::Administrator)?;
+    if client(server)? != native::pid(process) || !process.elevated()? {
+        return Err(ComputerError::Administrator);
+    }
+    Ok(())
+}
+
 pub(super) async fn connect(id: uuid::Uuid, expected: u32) -> Result<NamedPipeClient> {
     let deadline = tokio::time::Instant::now() + CONNECT_TIMEOUT;
     loop {

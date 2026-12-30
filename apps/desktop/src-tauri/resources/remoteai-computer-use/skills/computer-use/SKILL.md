@@ -31,11 +31,12 @@ The managed macOS runtime has no cursor overlay; use screenshots to verify actio
 
 On Windows, `check_permissions` reports the runtime's actual integrity level. If an administrator
 window is blocked by UIPI, direct the user to the shield on the computer assistant's community
-plugin card. They can opt into **Allow administrator windows**, then enter Codex GUI and confirm
-the Windows UAC prompt. The checkbox alone never elevates. Consent is requested once per Remote AI
-run; cancellation keeps ordinary control available and the dialog offers a manual retry. Never
-change UAC policy or register a global daemon. Newly
-launched applications still use standard permissions; this grant controls already elevated windows.
+plugin card. Selecting **Allow administrator windows** immediately requests Windows UAC consent.
+On later launches, one prompt covers both the grant and any unattended desktop service update.
+Without an update, the prompt appears on first local Codex GUI entry. Cancellation keeps ordinary
+control available and the dialog offers a manual retry. The grant ends when Remote AI exits.
+Never change UAC policy or register a global daemon. Newly launched applications still use
+standard permissions. The grant controls already elevated windows.
 
 1. Inspect the available applications with `list_apps` and identify the user's intended application.
 2. Read the intended window with `get_window_state`, using `query`, `max_elements`, or `max_depth`
