@@ -119,6 +119,25 @@ it('only admits read-only tool subscriptions and strips untrusted fields', () =>
   expect(toolRead({ ...target, request: { operation: 'write' } }).body).toEqual(target);
 });
 
+it('allows 128 live watches per link, counts desktop watches and reuses released slots', async () => {
+  vi.useFakeTimers();
+  const read = vi.fn(async () => ({}));
+  const host = new ToolUpdateHost(read, async () => {});
+  const watch = (id: string) => host.handle(request(TOOL_WATCH, { operation: 'guiGitChanges', cwd: id }, id))?.data;
+  const desktop = request(TOOL_WATCH, { operation: 'remoteDesktop', action: 'permissions' }, 'desktop');
+  expect(host.handle(desktop)?.data).toEqual({ watching: true });
+  for (let i = 1; i < 128; i++) expect(watch(`repo-${i}`)).toEqual({ watching: true });
+  expect(watch('repo-1')).toEqual({ watching: true });
+  expect(watch('extra')).toEqual({ watching: false });
+  expect(read).toHaveBeenCalledTimes(128);
+  host.handle(request(TOOL_UNWATCH, undefined, 'repo-1'));
+  expect(watch('extra')).toEqual({ watching: true });
+  expect(read).toHaveBeenCalledTimes(129);
+  await vi.advanceTimersByTimeAsync(0);
+  host.close();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
 it('deduplicates snapshots, honors the configured host period and releases the subscription', async () => {
   vi.useFakeTimers();
   const read = vi.fn(async () => ({ refreshSeconds: 2, value: 1 }));

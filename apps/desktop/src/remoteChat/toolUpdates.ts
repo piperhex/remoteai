@@ -24,7 +24,7 @@ import { receiveProjectOperation } from './projectRelay';
 type Body = Record<string, unknown>;
 interface Read { body: Body; delay: number; terminal?: Body; gitJob?: true }
 type Event = { method: typeof TOOL_EVENT; params: { watchId: string; data?: unknown; unavailable?: true } };
-const MAX_WATCHES = 32;
+const MAX_WATCHES = 128;
 const text = (value: unknown, limit = 4096) => {
   if (typeof value !== 'string' || value.length > limit) throw new Error('Invalid watch');
   return value;
