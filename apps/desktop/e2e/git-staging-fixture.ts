@@ -1,6 +1,6 @@
 import type { GitChange, GitClient } from '../../../shared/remote-chat/gitTypes';
 import type { ReviewCheck } from '../../../shared/remote-chat/taskReview';
-import { recordGitFixture } from './git-fixture-environment';
+import { gitFixtureFlags, recordGitFixture } from './git-fixture-environment';
 import type { CommitSelection, StagingRequest, StagingResponse } from '../../../shared/remote-chat/gitExtras/staging';
 
 const app = 'src/app.ts';
@@ -44,13 +44,22 @@ const header = 'diff --git a/src/app.ts b/src/app.ts\n--- a/src/app.ts\n+++ b/sr
 const first = '@@ -1,3 +1,3 @@\n const app = {\n-  ready: false,\n+  ready: true,\n };\n';
 const second = '@@ -18,1 +18,2 @@\n start(app);\n+console.log(app);\n';
 
-function sourceText(path: string, source: string) {
+function sourceText(path: string) {
   if (path === config) return serverSource;
   if (path === environment) return settings.join('\n') + '\n';
-  return source;
+  if (path === app) return 'const app = {\n  ready: true,\n};\n' + '\n'.repeat(14) + 'start(app);\nconsole.log(app);\n';
+  return 'working content\n';
 }
 
-function comparison(path: string, staged: boolean) {
+function comparison(path: string, staged: boolean, saved?: string) {
+  if (!staged && saved !== undefined && path === config) {
+    const before = serverSource.replace('8080', '3000').replace('  retries', '  debug: false,\n  retries')
+      .replace('    console.info(request.url);\n', '').replace(', config.host', '').split('\n').slice(0, -1);
+    const after = saved.replace(/\r\n/g, '\n').split('\n');
+    if (after.at(-1) === '') after.pop();
+    return ['@@ -1,' + before.length + ' +1,' + after.length + ' @@',
+      ...before.map(line => '-' + line), ...after.map(line => '+' + line), ''].join('\n');
+  }
   if (path === config) return serverPatch;
   if (path === environment) return settingsPatch;
   if (path === app) return header + first + second;
@@ -86,7 +95,9 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
   };
   const changes = client.changes;
   const edits = new Map<string, { status: string; version: string }>();
-  let source = 'const app = {\n  ready: true,\n};\n' + '\n'.repeat(14) + 'start(app);\nconsole.log(app);\n';
+  const sources = new Map<string, string>();
+  const flags = gitFixtureFlags();
+  if (flags.has('windowsSource')) sources.set(config, serverSource.replace(/\n/g, '\r\n'));
   let next = 0;
   client.changes = async cwd => {
     const state = await changes(cwd);
@@ -98,12 +109,22 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
     switch (request.action) {
       case 'options': return { kind: 'options', messages: ['feat: adjust toolbar', 'fix: restore session'],
         template: 'fix: ', author: 'Alex <alex@example.invalid>', signed: false };
-      case 'source': return { kind: 'source', text: sourceText(request.file.path, source),
-        revision: String(next), readOnly: false };
-      case 'save':
-        source = request.text;
-        edits.set(request.file.path, { status: ' M', version: 'edited-' + ++next });
-        return { kind: 'done' };
+      case 'source': return { kind: 'source', text: sources.get(request.file.path) ?? sourceText(request.file.path),
+        revision: String(next), readOnly: flags.has('readOnlySource') };
+      case 'save': {
+        const { path, version } = request.file;
+        const edit = edits.get(path);
+        if (flags.has('failSave') || flags.has('readOnlySource') || request.revision !== String(next)
+          || (edit && version !== edit.version)) {
+          throw new Error('client.projectBrowser.thisFileChangedElsewhereCopyYourEditsBeforeReloadingIt');
+        }
+        if (flags.has('slowSave')) await new Promise(resolve => setTimeout(resolve, 350));
+        sources.set(path, request.text);
+        edits.set(path, { status: ' M', version: 'edited-' + ++next });
+        recordGitFixture('gitSaved', request);
+        return flags.has('legacySave') ? { kind: 'done' }
+          : { kind: 'done', saved: { revision: String(next), version: 'edited-' + next } };
+      }
       case 'preview': return { kind: 'preview', text: request.files.map(file =>
         selected(file.path, request.selection)).join('\n'), truncated: false, warnings: [] };
       case 'commit': {
@@ -111,9 +132,11 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
         return { kind: 'commit', ...result };
       }
       case 'diff': return {
-        kind: 'diff', digest: 'staging-' + request.file.version, canEdit: true,
-        text: comparison(request.file.path, request.scope === 'staged'),
-        canSplit: !request.ignoreWhitespace, truncated: false,
+        kind: 'diff', digest: 'staging-' + request.file.version, canEdit: !flags.has('noSource'),
+        text: flags.has('clippedPatch') ? serverPatch.split('@@ -14')[0]
+          : comparison(request.file.path, request.scope === 'staged',
+            edits.has(request.file.path) ? sources.get(request.file.path) : undefined),
+        canSplit: !request.ignoreWhitespace && !flags.has('clippedPatch'), truncated: flags.has('clippedPatch'),
       };
       case 'stage':
       case 'unstage':

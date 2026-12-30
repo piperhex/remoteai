@@ -165,7 +165,7 @@ for (const host of ['local', 'remote', 'web'] as const) {
 
 const normal: Layout = { host: 'local', width: 1420, height: 880, dark: true, font: 14 };
 
-test('F4 opens the current source line and protects edits on Escape', async ({ page }, info) => {
+test('F4 opens the current source line and autosaves changes before returning on Escape', async ({ page }, info) => {
   await openGit(page, normal);
   await fileButton(page).click();
   const diff = dialog(page);
@@ -178,17 +178,13 @@ test('F4 opens the current source line and protects edits on Escape', async ({ p
   await expect(editor).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
   await editor.press('End');
   await editor.pressSequentially(' ');
+  await expect(diff.locator('.git-diff-edit-status[data-state=saved]')).toBeVisible();
+  await expect(editor).toBeFocused();
   await shot(page, info, 'editor');
+  await editor.pressSequentially('// updated');
   await editor.press('Escape');
-  const confirm = page.locator('.ant-popconfirm:visible');
-  await expect(confirm).toContainText('放弃尚未保存的修改');
-  await shot(page, info, 'unsaved');
-  await editor.press('Escape');
-  await expect(confirm).toBeHidden();
-  await expect(editor).toHaveValue(/8080, /);
-  await button(diff, '返回差异').click();
-  await confirm.getByRole('button', { name: '回退' }).click();
-  await expect(diff.locator('.git-diff-content')).toBeVisible();
+  await expect(diff.locator('[data-side=right]')).toContainText('8080, // updated');
+  await expect(page.locator('.ant-popconfirm:visible')).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(diff).toBeHidden();
 });
