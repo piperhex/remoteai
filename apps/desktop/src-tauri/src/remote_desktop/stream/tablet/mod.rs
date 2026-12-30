@@ -131,8 +131,14 @@ pub(crate) struct Status {
     state: State,
     route: Option<Route>,
     mode: Option<Mode>,
+    codec: Option<super::codec::VideoCodec>,
     fps: u32,
+    received: Option<f64>,
     decoded: Option<f64>,
+    #[serde(rename = "decodeMs")]
+    decode_ms: Option<f64>,
+    #[serde(rename = "decodePending")]
+    decode_pending: Option<u64>,
     hz: Option<f32>,
     bitrate: u32,
     pending: u32,
