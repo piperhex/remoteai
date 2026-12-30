@@ -31,6 +31,9 @@ struct Ready {
     route: Route,
     bitrate: u32,
     codec: VideoCodec,
+    // Receivers must omit timing fields when connected to an older, strict reader.
+    #[serde(rename = "decodeTiming")]
+    decode_timing: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -95,6 +98,7 @@ pub(super) async fn stream(
         route: conn.route,
         bitrate: profile.bitrate,
         codec: profile.codec,
+        decode_timing: true,
     };
     let (mut input, mut output) = tokio::io::split(&mut conn.socket);
     let (sender, receiver) = mpsc::channel(48);
@@ -204,16 +208,17 @@ impl Pump<'_> {
                 received,
                 decoded,
                 hz,
+                decode_ms,
             } => {
-                if let Some(rate) = hz.filter(|rate| (1.0..=1000.0).contains(rate)) {
-                    self.stats.hz = Some(rate);
-                }
                 if !self.stats.ack(received, decoded) {
                     return Some(Exit::Retry);
                 }
+                self.stats.measure(hz, decode_ms);
                 if decoded > 0 && self.status.borrow().route.is_none() {
                     let mut status = Status::connected(self.route, self.mode);
                     status.refresh = self.refresh.take();
+                    status.codec = Some(self.profile.codec);
+                    status.hz = self.stats.hz;
                     self.status.send_replace(status);
                 }
             }
@@ -241,13 +246,7 @@ impl Pump<'_> {
             return;
         }
         let pending = s.sent - s.received;
-        self.status.send_modify(|status| {
-            status.fps = ((s.sent - s.previous_sent) as f64 / seconds).round() as u32;
-            status.decoded = Some((s.decoded - s.previous) as f64 / seconds);
-            status.hz = s.hz;
-            status.bitrate = (s.bytes as f64 * 8.0 / seconds) as u32;
-            status.pending = pending as u32;
-        });
+        self.status.send_modify(|status| s.report(status, seconds));
         let mut next = self.profile;
         if pending > u64::from(next.fps / 7).max(10) {
             next.bitrate = (next.bitrate * 3 / 4).max(4_000_000);
@@ -259,6 +258,7 @@ impl Pump<'_> {
         }
         s.start = Instant::now();
         s.previous = s.decoded;
+        s.previous_received = s.received;
         s.previous_sent = s.sent;
         s.bytes = 0;
     }
@@ -282,8 +282,10 @@ struct Feedback {
     received: u64,
     decoded: u64,
     previous: u64,
+    previous_received: u64,
     previous_sent: u64,
     hz: Option<f32>,
+    decode_ms: Option<f64>,
 }
 
 impl Feedback {
@@ -298,14 +300,37 @@ impl Feedback {
             received: 0,
             decoded: 0,
             previous: 0,
+            previous_received: 0,
             previous_sent: 0,
             hz: None,
+            decode_ms: None,
         }
     }
 
     fn sent(&mut self, bytes: usize) {
         self.sent += 1;
         self.bytes += bytes;
+    }
+
+    fn measure(&mut self, hz: Option<f32>, decode_ms: Option<f64>) {
+        if let Some(rate) = hz.filter(|rate| (1.0..=1000.0).contains(rate)) {
+            self.hz = Some(rate);
+        }
+        if let Some(ms) = decode_ms.filter(|ms| (0.0..=60_000.0).contains(ms)) {
+            self.decode_ms = Some(ms);
+        }
+    }
+
+    fn report(&self, status: &mut Status, seconds: f64) {
+        status.fps = ((self.sent - self.previous_sent) as f64 / seconds).round() as u32;
+        status.received = Some((self.received - self.previous_received) as f64 / seconds);
+        status.decoded = Some((self.decoded - self.previous) as f64 / seconds);
+        status.hz = self.hz;
+        status.bitrate = (self.bytes as f64 * 8.0 / seconds) as u32;
+        status.decode_ms = self.decode_ms;
+        // Separate frames in transit from frames already queued at the decoder.
+        status.pending = (self.sent - self.received) as u32;
+        status.decode_pending = Some(self.received - self.decoded);
     }
 
     fn ack(&mut self, received: u64, decoded: u64) -> bool {
@@ -330,6 +355,34 @@ impl Feedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reports_receiver_throughput_and_decode_queue_separately_from_network_backlog() {
+        let mut s = Feedback::new();
+        let mut status = Status::default();
+        for _ in 0..10 {
+            s.sent(100);
+        }
+        assert!(s.ack(9, 6));
+        s.measure(Some(60.0), None);
+        s.report(&mut status, 2.0);
+        assert_eq!(status.received, Some(4.5));
+        assert_eq!(status.decoded, Some(3.0));
+        assert_eq!(status.pending, 1);
+        assert_eq!(status.decode_pending, Some(3));
+        assert_eq!(status.decode_ms, None);
+        s.previous_received = s.received;
+        s.previous = s.decoded;
+        assert!(s.ack(10, 10));
+        s.measure(None, Some(4.75));
+        s.measure(Some(f32::NAN), Some(-1.0));
+        s.report(&mut status, 1.0);
+        assert_eq!(status.received, Some(1.0));
+        assert_eq!(status.decoded, Some(4.0));
+        assert_eq!(status.hz, Some(60.0));
+        assert_eq!(status.decode_ms, Some(4.75));
+        assert_eq!(status.decode_pending, Some(0));
+    }
 
     #[test]
     fn feedback_is_monotonic_and_stale_frames_trigger_clean_restart() {

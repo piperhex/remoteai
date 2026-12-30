@@ -15,7 +15,9 @@ interface Runtime {
 type Active = {
   selection: TabletSelection; name: string; channel?: Connection; stream?: TabletStream;
   status: TabletStatus; timer?: ReturnType<typeof setTimeout>;
+  toolsVisible?: boolean; changingTools?: boolean;
 };
+type DisplayReply = { id: string; toolsVisible?: boolean };
 const error = (name: Parameters<typeof tabletErrorKey>[0]) => new Error(tabletErrorKey(name));
 function authorized(until: number) {
   if (!Number.isSafeInteger(until) || until <= Date.now()) throw error('denied');
@@ -53,6 +55,7 @@ export class TabletController {
     const { action, deviceId } = body;
     if (action === 'overview') return this.active?.status ?? this.last;
     if (typeof deviceId !== 'string' || !deviceId) throw error('invalid');
+    if (action === 'tools') return this.setToolsVisible(deviceId, body.visible, validUntil);
     if (action === 'disconnect' || action === 'refresh') {
       const current = this.active;
       if (current?.selection.deviceId !== deviceId) throw error('ended');
@@ -137,10 +140,11 @@ export class TabletController {
         throw error('ended');
       }
       authorized(Math.min(validUntil(), channel.authenticatedUntil));
-      const accepted = await within(channel.request<{ id: string }>('request', {
+      const accepted = await within(channel.request<DisplayReply>('request', {
         operation: TABLET_RECEIVER, action: 'display', deviceId, stream, mode,
       }), 10_000);
       if (accepted?.id !== stream.id || this.active !== active) throw error('ended');
+      if (typeof accepted.toolsVisible === 'boolean') active.toolsVisible = accepted.toolsVisible;
       authorized(Math.min(validUntil(), channel.authenticatedUntil));
       await this.update(active);
       if (this.active !== active) throw error(this.last.error || 'ended');
@@ -149,6 +153,28 @@ export class TabletController {
       await this.finish(active, tabletErrorKey(cause));
       throw cause;
     }
+  }
+
+  private async setToolsVisible(deviceId: string, visible: unknown, validUntil: () => number) {
+    if (typeof visible !== 'boolean') throw error('invalid');
+    const active = this.active;
+    if (!active || active.selection.deviceId !== deviceId) throw error('ended');
+    const { channel, stream, status } = active;
+    if (!channel || !stream || status.state !== 'connected' || active.toolsVisible === undefined
+      || active.changingTools) throw error('notReady');
+    authorized(channel.authenticatedUntil);
+    active.changingTools = true;
+    try {
+      const result = await within(channel.request<DisplayReply>('request', {
+        operation: TABLET_RECEIVER, action: 'tools', deviceId, id: stream.id, visible,
+      }), 5000);
+      if (this.active !== active) throw error('ended');
+      if (result?.id !== stream.id || result.toolsVisible !== visible) throw error('notReady');
+      active.toolsVisible = visible;
+      active.status = { ...active.status, toolsVisible: visible };
+      authorized(Math.min(validUntil(), channel.authenticatedUntil));
+      return active.status;
+    } finally { active.changingTools = false; }
   }
 
   private async update(active: Active) {
@@ -160,7 +186,8 @@ export class TabletController {
       const status = await this.runtime.media<TabletStatus>({ action: 'status', id: stream.id, expiresAt });
       if (this.active !== active) return;
       if (status.state === 'ended') return this.finish(active, status.error);
-      active.status = { ...selection, name, ...status, mode: status.mode ?? selection.mode };
+      active.status = { ...selection, name, ...status, mode: status.mode ?? selection.mode,
+        toolsVisible: active.toolsVisible };
       active.timer = setTimeout(() => void this.update(active), 1500);
     } catch (cause) { await this.finish(active, tabletErrorKey(cause)); }
   }

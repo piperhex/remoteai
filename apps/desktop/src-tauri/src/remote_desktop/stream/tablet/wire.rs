@@ -68,6 +68,8 @@ pub(super) enum Control {
         decoded: u64,
         #[serde(default)]
         hz: Option<f32>,
+        #[serde(default, rename = "decodeMs")]
+        decode_ms: Option<f64>,
     },
     Input {
         events: Vec<crate::remote_desktop::DesktopInput>,
@@ -211,6 +213,24 @@ mod tests {
     async fn rejects_oversized_lengths_before_allocating_or_reading() {
         let mut bytes: &[u8] = &[255, 255, 255, 255];
         assert!(read_json::<Control>(&mut bytes).await.is_err());
+    }
+
+    #[test]
+    fn decoder_timing_is_optional_and_acknowledgements_remain_strict() {
+        let mut message = serde_json::json!({"type":"ack","received":5,"decoded":4});
+        let ack = serde_json::from_value::<Control>(message.clone()).unwrap();
+        assert!(matches!(
+            ack,
+            Control::Ack {
+                decode_ms: None,
+                ..
+            }
+        ));
+        message["decodeMs"] = serde_json::json!(11.75);
+        let ack = serde_json::from_value::<Control>(message.clone()).unwrap();
+        assert!(matches!(ack, Control::Ack { decode_ms: Some(ms), .. } if ms == 11.75));
+        message["other"] = serde_json::json!(0);
+        assert!(serde_json::from_value::<Control>(message).is_err());
     }
 
     #[test]

@@ -34,11 +34,13 @@ it('allows desktop browser control only over a live same-account session', async
   expect(validUntil()).toBe(0);
 });
 
-function setup(feedback: { canRefresh?: boolean; hz?: number; route?: 'usb' | 'lan' } = {}) {
+function setup(feedback: { canRefresh?: boolean; hz?: number; route?: 'usb' | 'lan' } = {}, tools = false) {
   const stop = vi.fn();
   const until = Date.now() + 120_000;
   const answer = vi.fn(async (body: Record<string, unknown>) => {
     if (body.action === 'inspect') return { model: 'Actual model', modes: [mode] };
+    if (tools && body.action === 'display') return { id: stream.id, toolsVisible: true };
+    if (tools && body.action === 'tools') return { id: stream.id, toolsVisible: body.visible };
     return { id: stream.id };
   });
   const media = vi.fn(async (body: object) => {
@@ -75,6 +77,47 @@ it('probes only a listed tablet and never activates a display during discovery',
   await expect(controller.request(inspect)).resolves.toEqual({ model: 'Actual model', modes: [mode] });
   expect(stop).toHaveBeenCalledOnce();
   expect(media).not.toHaveBeenCalled();
+});
+
+it('changes only the connected receiver controls, preserves its setting across polls and resets on a new lease',
+  async () => {
+    vi.useFakeTimers();
+    const { controller, answer, channel, media } = setup({}, true);
+    const hide = { action: 'tools', deviceId: 'pad', visible: false };
+    try {
+      await expect(controller.request(hide)).rejects.toThrow('ended');
+      await expect(controller.request(pc)).resolves.toMatchObject({ toolsVisible: true });
+      await expect(controller.request({ ...hide, deviceId: 'other' })).rejects.toThrow('ended');
+      await expect(controller.request({ ...hide, visible: 'false' })).rejects.toThrow('invalid');
+      await expect(controller.request(hide, Date.now)).rejects.toThrow('denied');
+      expect(answer).toHaveBeenCalledTimes(2);
+      const changing = controller.request(hide);
+      await expect(controller.request(hide)).rejects.toThrow('notReady');
+      await expect(changing).resolves.toMatchObject({ state: 'connected', toolsVisible: false });
+      expect(answer).toHaveBeenLastCalledWith({ ...hide, operation: TABLET_RECEIVER, id: stream.id });
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await controller.request(overview)).toMatchObject({ toolsVisible: false });
+      expect(media).toHaveBeenCalledTimes(3);
+      await controller.finish();
+      await expect(controller.request(pc)).resolves.toMatchObject({ toolsVisible: true });
+      channel.authenticatedUntil = 0;
+      await expect(controller.request(hide)).rejects.toThrow('denied');
+    } finally { await controller.finish(); vi.useRealTimers(); }
+  });
+
+it('does not send unsupported controls or accept an acknowledgement for another stream', async () => {
+  const hide = { action: 'tools', deviceId: 'pad', visible: false };
+  const old = setup();
+  await old.controller.request(pc);
+  await expect(old.controller.request(hide)).rejects.toThrow('notReady');
+  expect(old.answer).toHaveBeenCalledTimes(2);
+  await old.controller.finish();
+  const { controller, answer } = setup({}, true);
+  await controller.request(pc);
+  answer.mockResolvedValueOnce({ id: 'other', toolsVisible: false });
+  await expect(controller.request(hide)).rejects.toThrow('notReady');
+  expect(await controller.request(overview)).toMatchObject({ toolsVisible: true, state: 'connected' });
+  await controller.finish();
 });
 
 it('has the PC choose the route and timing, and never discloses the offer to management clients', async () => {

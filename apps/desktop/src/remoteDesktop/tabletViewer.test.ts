@@ -42,11 +42,13 @@ it('sends only PC control requests to a remote computer and never requests its p
   await tablet!.inspect('pad');
   await tablet!.connect({ deviceId: 'pad', mode, policy: 'usb' });
   await tablet!.refresh('pad');
+  await tablet!.setToolsVisible('pad', false);
   await tablet!.disconnect('pad');
   for (const [index, body] of [
     { action: 'inspect', deviceId: 'pad' },
     { action: 'connect', deviceId: 'pad', mode, policy: 'usb' },
     { action: 'refresh', deviceId: 'pad' },
+    { action: 'tools', deviceId: 'pad', visible: false },
     { action: 'disconnect', deviceId: 'pad' },
   ].entries()) expect(request).toHaveBeenNthCalledWith(index + 1, {
     operation: 'remoteDesktop', action: 'tabletV1', request: body,
