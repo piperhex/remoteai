@@ -145,10 +145,9 @@ fn decoration(value: &str) -> Option<(String, Decoration)> {
         (RefKind::Local, name, name.to_owned())
     } else if let Some(name) = value.strip_prefix("refs/remotes/") {
         (RefKind::Remote, name, name.to_owned())
-    } else if let Some(name) = value.strip_prefix("tag: refs/tags/") {
-        (RefKind::Tag, name, format!("tag: {name}"))
     } else {
-        return None;
+        let name = value.strip_prefix("tag: refs/tags/")?;
+        (RefKind::Tag, name, format!("tag: {name}"))
     };
     Some((
         label,
