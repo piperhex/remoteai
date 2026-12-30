@@ -1,13 +1,14 @@
 import { expect, test, type Page, type TestInfo } from '@playwright/test';
 
 const url = '/e2e/computer-use-admin-harness.html';
-async function capture(page: Page, info: TestInfo, name: string) {
+async function capture(page: Page, info: TestInfo, name: string, checked = true) {
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog).toHaveCSS('transform', 'none');
   await expect(dialog).toHaveCSS('opacity', '1');
   await expect(dialog.getByRole('checkbox')).toBeEnabled();
-  await expect(dialog.locator('.ant-checkbox')).toHaveClass(/ant-checkbox-checked/);
+  await expect(dialog.getByRole('checkbox')).toBeChecked({ checked });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
   await page.screenshot({ path: info.outputPath(name), animations: 'disabled' });
 }
 
@@ -44,8 +45,11 @@ for (const gui of [false, true]) test(`first checkbox immediately requests autho
   await page.screenshot({ path: info.outputPath('windows-local-permission-off-14px.png') });
   await settings.click();
   await expect(page.getByRole('dialog')).toContainText('勾选后会立即请求 Windows 授权');
+  await expect(page.getByRole('dialog')).toContainText('若需更新无人值守服务，两项操作只需确认一次');
+  await expect(page.getByRole('dialog')).toContainText('首次打开 Codex GUI 时再确认');
   await expect(page.getByRole('checkbox')).not.toBeChecked();
   await expect(page.locator('body')).toHaveAttribute('data-authorizations', '0');
+  await capture(page, info, 'windows-local-before-authorization-14px.png', false);
   await page.getByRole('checkbox').check();
   await expect(page.getByRole('checkbox')).toBeChecked();
   await expect(page.locator('body')).toHaveAttribute('data-authorizations', '1');
@@ -77,7 +81,28 @@ test('keeps cancellation feedback inside the dialog and allows an explicit retry
   await expect(page.locator('.skill-card').getByRole('alert')).toHaveCount(0);
 });
 
-for (const language of ['zh', 'en', 'ru']) {
+test('a cancelled startup prompt waits for an explicit retry in the GUI', async ({ page }, info) => {
+  await page.goto(`${url}?gui&state=denied`);
+  const settings = page.getByRole('button', { name: '操作管理员窗口', exact: true });
+  const dialog = page.getByRole('dialog');
+  const retry = dialog.getByRole('button', { name: '重新授权', exact: true });
+  await settings.click();
+  await expect(retry).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await capture(page, info, 'windows-local-startup-cancelled.png');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await settings.click();
+  await expect(page.locator('body')).toHaveAttribute('data-authorizations', '0');
+  await retry.click();
+  await expect(page.locator('body')).toHaveAttribute('data-authorizations', '1');
+  await expect(dialog).toContainText('本次运行已获授权');
+  await expect(retry).toHaveCount(0);
+  await expectCenteredIcon(page, true);
+  await capture(page, info, 'windows-local-startup-retry-authorized.png');
+});
+
+for (const language of ['zh', 'en', 'ru', 'ja']) {
   test(`fits the authorized dialog at 24px in a narrow dark window: ${language}`, async ({ page }, info) => {
     await page.setViewportSize({ width: 520, height: 860 });
     await page.goto(`${url}?state=active&gui&dark&font=24&language=${language}`);
@@ -85,6 +110,7 @@ for (const language of ['zh', 'en', 'ru']) {
     await page.locator('.skill-card-title button').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog.getByRole('checkbox')).toBeChecked();
+    await expect(page.locator('body')).toHaveAttribute('data-authorizations', '0');
     expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
     const bounds = (await dialog.boundingBox())!;
     expect(bounds.x).toBeGreaterThanOrEqual(0);

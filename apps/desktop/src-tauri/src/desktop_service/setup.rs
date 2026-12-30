@@ -7,6 +7,7 @@ use tokio::sync::Mutex;
 
 // Automatic setup and settings actions must not rotate credentials or elevate concurrently.
 pub(super) static CHANGES: Mutex<()> = Mutex::const_new(());
+pub(crate) const UPDATE_TIMEOUT: Duration = Duration::from_secs(180);
 
 pub(super) fn supported() -> bool {
     cfg!(target_arch = "x86_64") && super::assets::ready()
@@ -182,7 +183,7 @@ pub(super) fn elevate(action: &str, argument: Option<&str>) -> Result<()> {
     let mut code = 1;
     // SAFETY: the process handle is live. Waiting occurs only on this blocking setup worker.
     unsafe {
-        if WaitForSingleObject(process.as_raw_handle(), 180_000)
+        if WaitForSingleObject(process.as_raw_handle(), UPDATE_TIMEOUT.as_millis() as u32)
             != windows_sys::Win32::Foundation::WAIT_OBJECT_0
             || GetExitCodeProcess(process.as_raw_handle(), &mut code) == 0
         {

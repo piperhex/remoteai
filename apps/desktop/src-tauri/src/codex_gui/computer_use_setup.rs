@@ -47,7 +47,9 @@ pub(super) async fn prepare(app: AppHandle, home: PathBuf) {
             &report,
         )?;
         #[cfg(windows)]
-        if let Err(error) = crate::computer_use::administrator::prepare_gui(&home) {
+        if let Err(error) =
+            crate::computer_use::administrator::prepare_gui(Some(&worker_app), &home)
+        {
             // Cancellation leaves normal CUA available; do not turn a declined UAC prompt into a failed installation.
             eprintln!("Computer Use administrator authorization unavailable: {error}");
         }

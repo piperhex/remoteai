@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { expectEnglishAndRussian, russian } from '../../../scripts/testing/clientMessages';
+import { resources } from '@remoteai/i18n/client';
 import { readFileSync } from "node:fs";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -67,6 +68,24 @@ it("keeps the Chinese Computer Use copy and switches it to Russian without remou
   expect(confirm.textContent).toContain("Удалить Computer Use из этой папки?");
   expect(confirm.textContent).toContain("Отмена");
   expect(confirm.textContent).not.toMatch(han);
+});
+
+it("updates the open Windows consent explanation offline without requesting access", async () => {
+  // jsdom has no pseudo-element styles for the modal's scrollbar measurement.
+  const style = window.getComputedStyle.bind(window);
+  vi.stubGlobal("getComputedStyle", (node: Element) => style(node));
+  api.computerUseStatus.mockResolvedValue({ supported: true, installed: true, enabled: true,
+    administrator: { requested: false, active: false, inherited: false, attempted: false } });
+  await act(async () => root.render(<ComputerUseCard homeId="codex-gui" active onBusyChange={vi.fn()} />));
+  await act(async () => container.querySelector<HTMLButtonElement>(".skill-card-title button")!.click());
+  const dialog = document.querySelector('[role="dialog"]')!;
+  vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
+  for (const language of ["zh", "en", "ru", "ja"] as const) {
+    await act(async () => setGuiLanguage(language));
+    expect(dialog.textContent).toContain(resources[language]["client.computerUseAdmin.explanation"]);
+  }
+  expect(fetch).not.toHaveBeenCalled();
+  expect(api.computerUseAction).not.toHaveBeenCalled();
 });
 
 it("uses the Enable action label and shows remote command errors in the interface language", async () => {

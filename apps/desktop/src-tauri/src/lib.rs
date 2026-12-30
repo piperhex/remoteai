@@ -274,15 +274,22 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(move |app| {
             provider_browser::user_agents::observe_session(app.handle());
-            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
-                let main = webview_windows::main_builder(app.handle(), config)?;
-                provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;
-            }
             #[cfg(windows)]
             app.manage(system_tray::quick_menu::QuickMenuState::default());
             #[cfg(windows)]
             installer_lifecycle::setup(app.handle())?;
             codex_home::initialize_paths(app.handle())?;
+            // Register the local Home before the first webview can request administrator access.
+            #[cfg(windows)]
+            let startup_consent = if launch_options.headless {
+                None
+            } else {
+                computer_use::administrator::startup::begin(app.handle())
+            };
+            if let Some(config) = app.config().app.windows.iter().find(|w| w.label == "main") {
+                let main = webview_windows::main_builder(app.handle(), config)?;
+                provider_browser::tab_windows::with_tab_windows(app.handle(), main).build()?;
+            }
             storage::migrate_app_settings_for_version(app.handle())?;
             let settings = storage::read_app_settings(app.handle())?;
             client_integration::setup(app.handle())?;
@@ -364,7 +371,7 @@ pub fn run() {
                 computer_use::start(app.handle().clone());
                 remote_chat::start(app.handle().clone());
                 #[cfg(windows)]
-                desktop_service::start(app.handle());
+                desktop_service::start(app.handle(), startup_consent);
             }
             Ok(())
         })

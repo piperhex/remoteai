@@ -4,7 +4,8 @@ use semver::Version;
 use std::path::{Path, PathBuf};
 use windows_service::service::ServiceState;
 
-pub(super) fn run(version: &str) -> Result<()> {
+/// Refresh an existing service only after rechecking elevation, its running state and policy.
+pub(crate) fn update_installed(version: &str) -> Result<()> {
     if !platform::elevated()? {
         return Err(ServiceError::Denied);
     }
