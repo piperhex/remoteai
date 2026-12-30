@@ -39,7 +39,7 @@ for (const commands of [['commit', 'EOF'], ['commit']]) {
   await scenario(commands, ['prepare', 'disconnect', 'lock-confirmed', 'retain-display'], { headless: true });
 }
 await scenario(['commit', 'disable'], ['prepare', 'disconnect', 'retain-display'], { headless: true });
-if (process.platform === 'win32') {
+if (process.platform === 'win32' || process.platform === 'darwin') {
   for (const commands of [['disable'], ['ping', 'EOF'], ['rotate', 'verify', 'rotate', 'disable'], []]) {
     await scenario(commands, ['prepare', 'restore'], { extend: true });
   }
@@ -47,6 +47,8 @@ if (process.platform === 'win32') {
     const child = spawn(process.argv[2], ['--extend', ...mode], { windowsHide: true, stdio: 'ignore' });
     assert.equal((await once(child, 'exit'))[0], 2);
   }
+}
+if (process.platform === 'win32') {
   for (const commands of [['commit', 'EOF'], ['commit']]) {
     await scenario(commands, ['prepare', 'disconnect', 'restore'], { screenOff: true });
   }

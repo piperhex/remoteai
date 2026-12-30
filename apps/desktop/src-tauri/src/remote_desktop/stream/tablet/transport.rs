@@ -6,7 +6,7 @@ use super::{
     Failure, Policy, Route,
 };
 use crate::remote_desktop::lan;
-use remoteai_android_display::{usb, DeviceStatus};
+use remoteai_android_display::{usb, DeviceStatus, Error as UsbError};
 use std::{sync::Arc, time::Duration};
 use tokio::{
     net::{TcpListener, TcpStream},
@@ -67,9 +67,12 @@ impl Routes {
             if model.trim().is_empty() || model.len() > 128 {
                 return Err(Failure::Invalid);
             }
-            let device = selected_usb(model.clone()).await;
+            // Automatic mode must be able to offer Wi-Fi even while ADB starts up.
             if policy == Policy::Usb || addresses.is_empty() {
-                device?;
+                let requested = model.clone();
+                tokio::task::spawn_blocking(move || selected_usb(&requested))
+                    .await
+                    .map_err(|_| Failure::NoUsb)??;
             }
             let tablet = rand::random_range(32768..=60999);
             port = Some(tablet);
@@ -106,10 +109,15 @@ fn select(model: &str, devices: Vec<remoteai_android_display::Device>) -> Result
     Ok(selected.serial)
 }
 
-async fn selected_usb(model: String) -> Result<String, Failure> {
-    tokio::task::spawn_blocking(move || select(&model, usb::devices().map_err(|_| Failure::NoUsb)?))
-        .await
-        .map_err(|_| Failure::NoUsb)?
+fn discovery_error(error: UsbError) -> Failure {
+    match error {
+        UsbError::AdbMissing => Failure::AdbMissing,
+        _ => Failure::NoUsb,
+    }
+}
+
+fn selected_usb(model: &str) -> Result<String, Failure> {
+    select(model, usb::devices().map_err(discovery_error)?)
 }
 
 async fn serve(
@@ -148,7 +156,7 @@ async fn usb_stream(
     tablet: u16,
 ) -> Result<(TcpStream, Option<usb::RefreshTarget>), Failure> {
     let (socket, target) = tokio::task::spawn_blocking(move || {
-        let serial = select(&model, usb::devices().map_err(|_| Failure::NoUsb)?)?;
+        let serial = selected_usb(&model)?;
         let (socket, target) = usb::connect(&serial, tablet).map_err(|_| Failure::Lost)?;
         socket.set_nonblocking(true).map_err(|_| Failure::Lost)?;
         Ok::<_, Failure>((socket, target))
@@ -162,7 +170,10 @@ async fn usb_stream(
 async fn dial(model: String, tablet: u16, identity: Identity, sender: mpsc::Sender<Link>) {
     loop {
         let stream = usb_stream(model.clone(), tablet).await;
-        let missing = matches!(stream, Err(Failure::NoUsb | Failure::Ambiguous));
+        let missing = matches!(
+            stream,
+            Err(Failure::NoUsb | Failure::Ambiguous | Failure::AdbMissing)
+        );
         if let Ok((tcp, target)) = stream {
             let attempt = identity.authenticate(tcp, Route::Usb);
             if let Ok(Ok(connection)) = timeout(Duration::from_secs(3), attempt).await {
@@ -208,6 +219,16 @@ mod tests {
     }
 
     #[test]
+    fn missing_tools_and_an_unavailable_cable_have_distinct_recovery_steps() {
+        assert_eq!(
+            discovery_error(UsbError::AdbMissing).key(),
+            "client.tabletDisplay.adbMissing"
+        );
+        assert_eq!(discovery_error(UsbError::Adb), Failure::NoUsb);
+        assert_eq!(discovery_error(UsbError::Unavailable), Failure::NoUsb);
+    }
+
+    #[test]
     fn usb_selects_only_the_requesting_model_without_guessing_or_exposing_serials() {
         let tablet = device("tablet", "Pad_7");
         let phone = device("phone", "Phone");
@@ -216,6 +237,16 @@ mod tests {
             "tablet"
         );
         assert_eq!(select("Pad 7", vec![phone]), Err(Failure::NoUsb));
+        assert_eq!(
+            select(
+                "Pad 7",
+                vec![Device {
+                    status: DeviceStatus::Unauthorized,
+                    ..tablet.clone()
+                }]
+            ),
+            Err(Failure::NoUsb)
+        );
         assert_eq!(
             select("Pad 7", vec![tablet.clone(), device("extra", "Pad 7")]),
             Err(Failure::Ambiguous)

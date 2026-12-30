@@ -59,7 +59,7 @@ fn only_the_selected_mode_or_its_rotation_is_accepted() {
 /// The opt-in local driver owns both stdio pipes and sends the result directly to a disposable
 /// receiver. Set CSW_TABLET_FIXTURE_SERVICE=1 to exercise the installed display lease.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "requires an authorized Windows driver, isolated controller and physical tablet"]
+#[ignore = "requires a display-capable host, isolated controller and physical tablet"]
 async fn physical_receiver() {
     use std::{
         env,
@@ -75,9 +75,15 @@ async fn physical_receiver() {
     };
     let root = tempfile::tempdir().unwrap();
     let host = lease::Host {
+        #[cfg(windows)]
         runtime: runtime.join("ffmpeg.exe"),
+        #[cfg(all(test, windows))]
         fixture: (env::var("CSW_TABLET_FIXTURE_SERVICE").as_deref() != Ok("1"))
             .then(|| root.path().to_owned()),
+        #[cfg(target_os = "macos")]
+        runtime: runtime.join("desktop-video-macos"),
+        #[cfg(target_os = "macos")]
+        settings_root: root.path().to_owned(),
     };
     let expiry = now_ms() + 300_000;
     let mode = match env::var("CSW_TABLET_FIXTURE_MODE").as_deref() {
@@ -100,6 +106,11 @@ async fn physical_receiver() {
             width: 3200,
             height: 2136,
             fps: 120,
+        },
+        Ok("60") => Mode {
+            width: 3200,
+            height: 2136,
+            fps: 60,
         },
         _ => Mode {
             width: 3200,

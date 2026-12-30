@@ -29,7 +29,8 @@ If unavailable, encoding continues through the existing FFmpeg backends.
 
 ## Optional privacy display
 
-`desktop-privacy` manages virtual outputs for privacy mode and Windows screen-off capture.
+`desktop-privacy` manages virtual outputs for privacy mode and tablet displays on Windows and macOS,
+as well as Windows screen-off capture.
 Windows x64 installers also use it when the virtual display driver option is selected.
 `scripts/prepare-desktop-privacy.mjs` builds it and verifies the pinned Windows driver archive.
 It does not install drivers or change displays at build time.

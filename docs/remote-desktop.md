@@ -33,14 +33,19 @@ for networks that cannot connect directly.
 
 ## Tablet display
 
-Use an Android tablet as an extra Windows monitor. On a Windows x64 host, install the
-[virtual display driver](windows-installers.md), enable the [desktop service](windows-unattended.md)
-and allow remote desktop access and control. Leave privacy mode off.
+Use an Android tablet or phone as an extra monitor. On the computer, allow remote desktop
+access and control, and leave privacy mode off.
+
+- **macOS 13 or later** — Sign in to the desktop, unlock it and allow Remote AI to record
+  the screen and use Accessibility. Keep the session unlocked while using the extra display.
+- **Windows x64** — Install the [virtual display driver](windows-installers.md) and enable
+  the [desktop service](windows-unattended.md).
 
 1. Sign in to the same account on both devices and keep Remote AI open on the tablet.
-2. On a computer, open **Discover → Tablet display**. Choose the Windows host and tablet.
-   **Prefer USB** switches to the local network if the cable disconnects. **USB only** requires
-   a data cable and Android USB debugging approval. **LAN only** requires a shared local network.
+2. On a computer, open **Discover → Tablet display**. Choose the computer to extend and the Android device.
+   **LAN only** sends video directly over a shared local network. For **USB only**, install ADB on the
+   selected computer under **Discover → Connect a phone**, attach the data cable to that computer and
+   approve USB debugging on Android. **Prefer USB** uses the local network when the cable is unavailable.
 3. Select a display mode and click **Connect display**. Drag a window onto the new monitor.
    The tablet receives the picture automatically. No pairing code is needed.
 

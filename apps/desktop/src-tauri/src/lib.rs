@@ -438,7 +438,7 @@ pub fn run() {
             update_peers::commands::download_shared_app_update,
             update_peers::commands::install_shared_app_update,
             remote_desktop::remote_desktop_open,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             remote_desktop::stream::tablet::tablet_display,
             remote_desktop::remote_desktop_renew,
             #[cfg(windows)]

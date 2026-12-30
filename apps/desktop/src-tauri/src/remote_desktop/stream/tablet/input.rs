@@ -1,4 +1,4 @@
-//! Keep Windows input and DPI state on a dedicated thread. The cursor uses physical
+//! Keep input and platform state on a dedicated thread. The cursor uses physical
 //! pixels on the new display, including when the PC mouse moves independently of touch.
 use super::{
     cursor::{Cursor, Sampler},
@@ -6,19 +6,58 @@ use super::{
     Mode,
 };
 use crate::remote_desktop::{
-    monitors::{Monitor, PhysicalPixels},
-    platform_input::InputState,
-    session_access, validation, DesktopError, DesktopInput, Result,
+    monitors::Monitor, platform_input::InputState, session_access, validation, DesktopError,
+    DesktopInput, Result,
 };
 use std::{
-    sync::mpsc,
+    collections::VecDeque,
+    sync::{Arc, Condvar, Mutex},
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
 
 pub(super) struct Input {
-    events: mpsc::SyncSender<Vec<DesktopInput>>,
+    events: Arc<Pending>,
     pub cursor: watch::Receiver<Cursor>,
+}
+
+// A high-refresh panel can deliver absolute positions faster than Quartz can post them.
+// Only supersede adjacent, standalone moves. A click, release, wheel or key is a barrier.
+#[derive(Default)]
+struct Pending {
+    batches: Mutex<VecDeque<Vec<DesktopInput>>>,
+    ready: Condvar,
+}
+
+impl Pending {
+    fn send(&self, events: Vec<DesktopInput>) -> bool {
+        let Ok(mut batches) = self.batches.lock() else {
+            return false;
+        };
+        if matches!(events.as_slice(), [DesktopInput::Move { .. }])
+            && matches!(
+                batches.back().map(Vec::as_slice),
+                Some([DesktopInput::Move { .. }])
+            )
+        {
+            batches.pop_back();
+        }
+        if batches.len() >= 48 {
+            return false;
+        }
+        batches.push_back(events);
+        self.ready.notify_one();
+        true
+    }
+
+    fn next(&self, wait: Duration) -> Option<Vec<DesktopInput>> {
+        let batches = self.batches.lock().ok()?;
+        let (mut batches, _) = self
+            .ready
+            .wait_timeout_while(batches, wait, |q| q.is_empty())
+            .ok()?;
+        batches.pop_front()
+    }
 }
 
 struct Tracking {
@@ -29,7 +68,8 @@ struct Tracking {
 
 impl Input {
     pub fn start(display: Monitor, hello: &Hello) -> Self {
-        let (events, receiver) = mpsc::sync_channel(48);
+        let events = Arc::new(Pending::default());
+        let receiver = events.clone();
         let (position, cursor) = watch::channel(Cursor::HIDDEN);
         let tracking = Tracking {
             position,
@@ -50,7 +90,7 @@ impl Input {
         !events.is_empty()
             && events.len() <= 32
             && events.iter().all(|e| validation::input(e).is_ok())
-            && self.events.try_send(events).is_ok()
+            && self.events.send(events)
     }
 }
 
@@ -93,13 +133,9 @@ impl Controls {
     }
 }
 
-fn worker(
-    receiver: mpsc::Receiver<Vec<DesktopInput>>,
-    tracking: Tracking,
-    mut display: Monitor,
-    input: &mut Controls,
-) {
-    let Ok(_pixels) = PhysicalPixels::enter() else {
+fn worker(receiver: Arc<Pending>, tracking: Tracking, mut display: Monitor, input: &mut Controls) {
+    #[cfg(windows)]
+    let Ok(_pixels) = crate::remote_desktop::monitors::PhysicalPixels::enter() else {
         return;
     };
     let Tracking {
@@ -122,12 +158,16 @@ fn worker(
             if mode.check_display(&current.info).is_err() {
                 break;
             }
+            #[cfg(target_os = "macos")]
+            if session_access::check_extension(current.handle).is_err() {
+                break;
+            }
             display = current;
             input.retry_release();
             refresh = Instant::now() + Duration::from_millis(250);
         }
         if Instant::now() >= next {
-            let cursor = sampler.read(display.bounds, images);
+            let cursor = sampler.read(&display, images);
             position.send_if_modified(|old| {
                 let changed = *old != cursor;
                 *old = cursor;
@@ -135,20 +175,16 @@ fn worker(
             });
             next = Instant::now() + period;
         }
-        match receiver.recv_timeout(next.saturating_duration_since(Instant::now())) {
-            Ok(events) => {
-                if session_access::check().is_err() || position.is_closed() {
-                    break;
-                }
-                if input
-                    .dispatch(events, |state, event| state.apply(event, &display))
-                    .is_err()
-                {
-                    break;
-                }
+        if let Some(events) = receiver.next(next.saturating_duration_since(Instant::now())) {
+            if session_access::check().is_err() || position.is_closed() {
+                break;
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            if input
+                .dispatch(events, |state, event| state.apply(event, &display))
+                .is_err()
+            {
+                break;
+            }
         }
     }
 }
@@ -168,6 +204,37 @@ mod tests {
             button(true),
             button(false),
         ]
+    }
+
+    #[test]
+    fn fast_drags_preserve_both_buttons_and_the_last_position_before_each_release() {
+        let queue = Pending::default();
+        let button = |down| {
+            vec![DesktopInput::Button {
+                button: Button::Left,
+                down,
+            }]
+        };
+        let position = |x| vec![DesktopInput::Move { x, y: 0.3 }];
+        assert!(queue.send(button(true)));
+        for index in 0..=500 {
+            assert!(queue.send(position(f64::from(index) / 500.0)));
+        }
+        assert!(queue.send(button(false)));
+        assert!(queue.send(position(0.25)));
+        let next = || queue.next(Duration::ZERO).unwrap();
+        assert!(matches!(next()[0], DesktopInput::Button { down: true, .. }));
+        assert!(matches!(next()[0], DesktopInput::Move { x: 1.0, .. }));
+        assert!(matches!(
+            next()[0],
+            DesktopInput::Button { down: false, .. }
+        ));
+        assert!(matches!(next()[0], DesktopInput::Move { x: 0.25, .. }));
+        assert!(queue.next(Duration::ZERO).is_none());
+        for _ in 0..48 {
+            assert!(queue.send(tap()));
+        }
+        assert!(!queue.send(tap()));
     }
 
     #[test]

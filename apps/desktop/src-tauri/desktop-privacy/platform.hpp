@@ -14,9 +14,9 @@ public:
     virtual void restore(bool lock) = 0;
 };
 std::unique_ptr<PrivacyPlatform> privacy_platform();
-#ifdef _WIN32
 #include "extension_mode.hpp"
 std::unique_ptr<PrivacyPlatform> extension_platform(ExtensionMode mode);
+#ifdef _WIN32
 std::unique_ptr<PrivacyPlatform> screen_off_platform();
 #endif
 bool platform_command(int argc, char** argv);

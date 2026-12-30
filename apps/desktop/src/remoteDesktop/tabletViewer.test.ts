@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { desktopClient } from '../../../../shared/remote-desktop/protocol';
 import {
-  orientTablet, tabletCapabilities, tabletErrorKey, tabletHosts, tabletMode, tabletTargets,
+  orientTablet, tabletCapabilities, tabletErrorKey, tabletHostPlatform, tabletHosts, tabletMode, tabletTargets,
 } from '../../../../shared/remote-desktop/tablet';
 import { discoveryEntriesFor } from '../../../../shared/navigation/discovery';
 
@@ -15,11 +15,15 @@ it('shows the initiator only in desktop discovery, even with a mobile icon regis
   expect(discoveryEntriesFor(icons, 'mobile').map(tool => tool.page)).toEqual(['devices']);
 });
 
-it('separates online Windows sources and Android targets', () => {
+it('separates online Windows and Mac sources from Android targets', () => {
+  const mac = { ...pc, deviceId: 'mac', platform: 'macOS' };
   const devices = [pc, tablet, { ...tablet, online: false }, { ...tablet, deviceId: '' },
-    { ...pc, platform: 'macOS' }, { ...pc, online: false }];
-  expect(tabletHosts(devices)).toEqual([pc]);
+    mac, { ...mac, online: false }, { ...pc, platform: 'linux' }, { ...pc, online: false }];
+  expect(tabletHosts(devices)).toEqual([pc, mac]);
   expect(tabletTargets(devices)).toEqual([tablet]);
+  expect([' MacOS ', 'darwin', 'MacIntel', 'Win32', 'iOS', 'android'].map(tabletHostPlatform))
+    .toEqual(['macos', 'macos', 'macos', 'windows', undefined, undefined]);
+  expect(tabletErrorKey(new Error('client.tabletDisplay.macPermissions'))).toBe('client.tabletDisplay.macPermissions');
 });
 
 it('offers the highest supported panel timing first and rejects impossible receiver modes', () => {

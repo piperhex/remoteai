@@ -18,7 +18,7 @@ final class VideoOnlyCapture {
               Self.desktopAvailable(options.display),
               let stream = CGDisplayStream(dispatchQueueDisplay: options.display,
                 outputWidth: options.width, outputHeight: options.height,
-                pixelFormat: Int32(kCVPixelFormatType_32BGRA), properties: properties as CFDictionary,
+                pixelFormat: Int32(options.pixelFormat), properties: properties as CFDictionary,
                 queue: queue, handler: { status, _, surface, _ in
                     switch status {
                     case .frameIdle: return

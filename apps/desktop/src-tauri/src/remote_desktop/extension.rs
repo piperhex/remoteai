@@ -43,6 +43,7 @@ impl Session {
     }
 }
 
+#[cfg(windows)]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(super) struct Request {
@@ -63,6 +64,7 @@ fn restrict(permissions: Permissions) -> Result<Permissions> {
     })
 }
 
+#[cfg(windows)]
 pub(super) fn open_at(root: &Path, request: Request) -> Result<Opened> {
     use crate::desktop_service::configuration;
     let config = configuration::read().map_err(|_| DesktopError::Settings)?;
@@ -85,6 +87,8 @@ pub(super) fn create(
     mode.validate()?;
     let permissions = restrict(permissions)?;
     super::lease::deadline(options.expires_at)?;
+    #[cfg(target_os = "macos")]
+    super::macos::authorize_open(true)?;
     sessions::require_idle()?;
     let (guardian, display) = Guardian::extend(runtime, mode)?;
     let info = display.info.clone();
@@ -100,7 +104,10 @@ pub(super) fn create(
         security: None,
         display_sessions: false,
         resolutions: vec![],
+        #[cfg(windows)]
         platform: Some(HostPlatform::Windows),
+        #[cfg(target_os = "macos")]
+        platform: Some(HostPlatform::Macos),
         native_only: true,
         permissions,
         id,
@@ -111,18 +118,28 @@ pub(super) fn create(
 
 pub(super) fn error_key(error: DesktopError) -> String {
     match error {
-        DesktopError::Denied | DesktopError::LockedWithoutUnattended => {
-            "client.tabletDisplay.denied"
+        DesktopError::Denied => "client.tabletDisplay.denied",
+        #[cfg(windows)]
+        DesktopError::LockedWithoutUnattended => "client.tabletDisplay.denied",
+        #[cfg(target_os = "macos")]
+        DesktopError::ScreenPermission | DesktopError::InputPermission => {
+            "client.tabletDisplay.macPermissions"
         }
+        #[cfg(target_os = "macos")]
+        DesktopError::MacVersion => "client.tabletDisplay.macVersion",
         DesktopError::Expired => "client.tabletDisplay.ended",
         DesktopError::Busy => "client.tabletDisplay.busy",
         DesktopError::Resolution => "client.tabletDisplay.modeError",
+        #[cfg(windows)]
         DesktopError::Privacy => "client.tabletDisplay.driver",
+        #[cfg(target_os = "macos")]
+        DesktopError::Privacy => "client.tabletDisplay.macDisplay",
         _ => "client.tabletDisplay.lost",
     }
     .into()
 }
 
+#[cfg(windows)]
 pub(super) async fn remote_desktop_extend(
     mode: Mode,
     expires_at: u64,

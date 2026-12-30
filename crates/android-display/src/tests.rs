@@ -268,8 +268,10 @@ fn pinch_writes_two_ordered_fingers_and_releases_both_on_replacement() {
         .input(&mut data, id, (1, &[pinch(0, 300)]))
         .unwrap();
     controls.bind(&mut data, None).unwrap();
-    let frames = data
-        .chunks_exact(32)
+    let (packets, trailing) = data.as_chunks::<32>();
+    assert!(trailing.is_empty());
+    let frames = packets
+        .iter()
         .map(|chunk| {
             assert_eq!(chunk[0], 2);
             assert_eq!(

@@ -30,7 +30,7 @@ function within<T>(work: Promise<T>, ms: number) {
 }
 
 /** A tablet only answers probes and invitations on its own authenticated installation ID.
- * The Windows host owns the display and the secret, even when driven from a desktop browser. */
+ * The selected host owns the display and the secret, even when driven from a desktop browser. */
 export class TabletController {
   private active?: Active;
   private owner?: GuiCloudIdentity;

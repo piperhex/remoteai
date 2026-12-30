@@ -13,9 +13,12 @@ fn fixture() -> (tempfile::TempDir, Monitor, Profile) {
         &path,
         r"#!/usr/bin/python3
 import struct, sys
+replies = {(): b'READY', ('--tablet-avc',): b'TABLE', ('--tablet-hevc',): b'HEVC!'}
+if sys.argv[1:6] != ['1', '2560', '1440', '30', '12000000'] or tuple(sys.argv[6:]) not in replies:
+    sys.exit(1)
 output = sys.stdout.buffer
 output.write(struct.pack('<I', 4) + b'CSW2')
-output.write(struct.pack('<I', 5) + b'READY')
+output.write(struct.pack('<I', 5) + replies[tuple(sys.argv[6:])])
 output.flush()
 while True:
     control = sys.stdin.buffer.read(12)
@@ -67,9 +70,14 @@ async fn wait_for_fixture_startup(encoder: &mut Encoder) {
 #[tokio::test]
 async fn high_frame_rate_updates_keep_the_same_helper_and_send_the_requested_controls() {
     let (directory, display, profile) = fixture();
-    let mut encoder = Encoder::spawn(&directory.path().join("encoder"), profile, &display, false)
-        .await
-        .unwrap();
+    let mut encoder = Encoder::spawn(
+        &directory.path().join("encoder"),
+        profile,
+        &display,
+        Launch::Host(Capture::Desktop),
+    )
+    .await
+    .unwrap();
     wait_for_fixture_startup(&mut encoder).await;
     assert_eq!((encoder.width, encoder.height), (2560, 1440));
     let process = host_pid(&encoder);
@@ -106,11 +114,46 @@ fn host_pid(encoder: &Encoder) -> Option<u32> {
 }
 
 #[tokio::test]
+async fn tablet_encoding_is_explicit_and_cannot_change_under_an_existing_receiver() {
+    let (directory, display, profile) = fixture();
+    let path = directory.path().join("encoder");
+    let tablet = Profile {
+        codec: VideoCodec::H265,
+        ..profile
+    };
+    assert!(matches!(
+        Encoder::open(&path, tablet, &display).await,
+        Err(DesktopError::UnsupportedCodec)
+    ));
+    let mut avc = Encoder::spawn(&path, profile, &display, Launch::Host(Capture::TabletAvc))
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(FIXTURE_START_TIMEOUT, avc.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first, b"TABLE");
+    assert!(!avc.update(tablet).await.unwrap());
+    avc.stop().await;
+    let mut encoder = Encoder::spawn(&path, tablet, &display, Launch::Host(Capture::TabletHevc))
+        .await
+        .unwrap();
+    let first = tokio::time::timeout(FIXTURE_START_TIMEOUT, encoder.next())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first, b"HEVC!");
+    assert_eq!(encoder.info().video_codec, VideoCodec::H265);
+    assert!(!encoder.update(profile).await.unwrap());
+    encoder.stop().await;
+}
+
+#[tokio::test]
 async fn a_denied_preflight_does_not_become_a_first_frame_failure() {
     let (directory, display, profile) = fixture();
     let path = directory.path().join("encoder");
     std::fs::write(&path, "#!/bin/sh\nexit 77\n").unwrap();
-    let mut encoder = Encoder::spawn(&path, profile, &display, false)
+    let mut encoder = Encoder::spawn(&path, profile, &display, Launch::Host(Capture::Desktop))
         .await
         .unwrap();
     assert!(matches!(

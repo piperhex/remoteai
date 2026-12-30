@@ -12,13 +12,13 @@ mod clipboard_platform;
 mod clipboard_revision;
 pub(crate) mod clipboard_stream;
 pub(crate) mod displays;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod extension;
 #[cfg(windows)]
 pub(crate) mod input_desktop;
 pub(crate) mod input_focus;
 mod keyboard;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 mod lan;
 mod lease;
 #[cfg(target_os = "macos")]
@@ -30,7 +30,7 @@ pub(crate) mod security;
 mod session_access;
 mod sessions;
 #[cfg(target_os = "macos")]
-use macos::{input as platform_input, monitors};
+use macos::{input as platform_input, monitors, session_access};
 #[cfg(windows)]
 use windows_input as platform_input;
 pub(crate) mod local_clipboard;
@@ -377,7 +377,7 @@ pub(crate) async fn remote_desktop_renew(
         // the live control channel before it closes, so lease polling must not close it first.
         with_lease(&id, |session| {
             session.deadline = lease::deadline(Some(expires_at))?;
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             if let Some(guardian) = session.privacy.as_mut().filter(|g| g.extension().is_some()) {
                 guardian.send("ping")?;
             }

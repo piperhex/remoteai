@@ -47,6 +47,11 @@ enum Failure {
     Busy,
     Ended,
     Unsupported,
+    #[cfg(target_os = "macos")]
+    MacPermissions,
+    #[cfg(target_os = "macos")]
+    MacVersion,
+    AdbMissing,
     NoUsb,
     Ambiguous,
     NoLan,
@@ -60,11 +65,22 @@ impl Failure {
             Self::Lost => "client.tabletDisplay.lost",
             Self::Denied => "client.tabletDisplay.denied",
             Self::Mode => "client.tabletDisplay.modeError",
+            #[cfg(windows)]
             Self::Driver => "client.tabletDisplay.driver",
+            #[cfg(target_os = "macos")]
+            Self::Driver => "client.tabletDisplay.macDisplay",
             Self::Busy => "client.tabletDisplay.busy",
             Self::Ended => "client.tabletDisplay.ended",
+            #[cfg(windows)]
+            Self::Unsupported => "client.tabletDisplay.service",
+            #[cfg(target_os = "macos")]
             Self::Unsupported => "client.tabletDisplay.unsupported",
+            #[cfg(target_os = "macos")]
+            Self::MacPermissions => "client.tabletDisplay.macPermissions",
+            #[cfg(target_os = "macos")]
+            Self::MacVersion => "client.tabletDisplay.macVersion",
             Self::Ambiguous => "client.tabletDisplay.checkUsb",
+            Self::AdbMissing => "client.tabletDisplay.adbMissing",
             Self::NoUsb => "client.tabletDisplay.noUsb",
             Self::NoLan => "client.tabletDisplay.noLan",
             Self::Invalid => "client.tabletDisplay.invalid",
@@ -74,6 +90,9 @@ impl Failure {
     }
 
     fn from_key(key: String) -> Self {
+        if key == "client.tabletDisplay.unsupported" {
+            return Self::Unsupported;
+        }
         [
             Self::Denied,
             Self::Mode,
@@ -81,6 +100,10 @@ impl Failure {
             Self::Busy,
             Self::Ended,
             Self::Unsupported,
+            #[cfg(target_os = "macos")]
+            Self::MacPermissions,
+            #[cfg(target_os = "macos")]
+            Self::MacVersion,
         ]
         .into_iter()
         .find(|f| f.key() == key)
@@ -292,12 +315,15 @@ async fn prepare(app: tauri::AppHandle) -> Result<lease::Host, Failure> {
         let runtime = super::encoder::runtime_path(root).map_err(|_| Failure::Unsupported)?;
         Ok(lease::Host {
             runtime,
-            #[cfg(test)]
+            #[cfg(all(test, windows))]
             fixture: None,
+            #[cfg(target_os = "macos")]
+            settings_root: app.path().app_data_dir().map_err(|_| Failure::Denied)?,
         })
     })
     .await
     .map_err(|_| Failure::Lost)??;
+    #[cfg(windows)]
     if !crate::desktop_service::control::running()
         .await
         .unwrap_or(false)

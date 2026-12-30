@@ -22,7 +22,15 @@ const REPLY_LIMIT: Duration = Duration::from_secs(2);
 const EXECUTABLE: &str = "Contents/MacOS/desktop-video-macos";
 const STATUS: u8 = 1;
 const REQUEST: u8 = 2;
-const CAPTURE: u8 = 3;
+
+/// Keep the original desktop command and its five-word payload backwards compatible.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub(in crate::remote_desktop) enum Capture {
+    Desktop = 3,
+    TabletAvc = 4,
+    TabletHevc = 5,
+}
 
 // A read-only preflight process can serve repeated input checks without launching per mouse event.
 // A denied grant, reset, disconnect or host exit closes it. Recording uses a separate session socket.
@@ -77,9 +85,9 @@ pub(in crate::remote_desktop) fn request() -> Result<()> {
     Err(DesktopError::ScreenPermission)
 }
 
-pub(in crate::remote_desktop) fn start(options: [u32; 5]) -> Result<UnixStream> {
+pub(in crate::remote_desktop) fn start(options: [u32; 5], capture: Capture) -> Result<UnixStream> {
     let mut channel = connect()?;
-    if !response(&mut channel, CAPTURE)? {
+    if !response(&mut channel, capture as u8)? {
         return Err(DesktopError::ScreenPermission);
     }
     for value in options {

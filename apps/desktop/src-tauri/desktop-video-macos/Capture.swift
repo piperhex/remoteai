@@ -13,6 +13,7 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     private var pacer = VideoFramePacer()
     private var configuration: SCStreamConfiguration?
     private var frameRate: CaptureFrameRate
+    private var tablet: TabletFrameQueue?
     private var latest: CVPixelBuffer?
     private var lastFrame = DispatchTime.now()
     private var timer: DispatchSourceTimer?
@@ -20,11 +21,14 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
     init(options: CaptureOptions) {
         self.options = options
         frameRate = CaptureFrameRate(options.fps)
+        if options.tablet != nil { tablet = TabletFrameQueue(hevc: options.hevc) }
     }
 
     func start() async throws {
         guard CGPreflightScreenCaptureAccess() else { throw DesktopVideoError.screenPermission }
-        encoder = try VideoEncoder(options: options) { [weak self] frame in try self?.write(frame) }
+        encoder = try VideoEncoder(options: options, completed: tablet == nil ? nil : onCompletion()) {
+            [weak self] frame in try self?.write(frame)
+        }
         try FileHandle.standardOutput.write(contentsOf: Wire.packet(Data("CSW2".utf8)))
         if #available(macOS 14, *) {
             try await startScreenCaptureKit()
@@ -33,6 +37,7 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
                 guard let self else { return }
                 // Keep the last change even if it falls between two scheduled frames.
                 latest = image
+                tablet?.changed()
                 if pacer.shouldEncode(at: DispatchTime.now().uptimeNanoseconds, fps: frameRate.current) {
                     encode(image)
                 }
@@ -55,7 +60,7 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         configuration.queueDepth = 3
         configuration.showsCursor = false
         configuration.capturesAudio = false
-        configuration.pixelFormat = kCVPixelFormatType_32BGRA
+        configuration.pixelFormat = options.pixelFormat
         let filter = SCContentFilter(display: display, excludingWindows: [])
         let stream = SCStream(filter: filter, configuration: configuration, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
@@ -86,31 +91,54 @@ final class DesktopCapture: NSObject, SCStreamOutput, SCStreamDelegate {
         }
         guard status == SCFrameStatus.complete.rawValue, let image = sample.imageBuffer else { return }
         latest = image
+        tablet?.changed()
         encode(image)
     }
 
+    private func onCompletion() -> () -> Void {
+        { [weak self] in
+            self?.queue.async { [weak self] in
+                guard let self, tablet?.complete() == true, let latest else { return }
+                encode(latest)
+            }
+        }
+    }
+
     private func encode(_ image: CVPixelBuffer) {
+        guard tablet?.submit() != false else { return }
         lastFrame = .now()
         let timestamp = CMTime(value: Int64(lastFrame.uptimeNanoseconds), timescale: 1_000_000_000)
         do { try encoder?.encode(image, at: timestamp) } catch { exit(1) }
     }
 
     private func startHeartbeat() {
-        let interval = max(500_000_000, 1_000_000_000 / options.fps)
+        let interval = tablet == nil ? 500_000_000 : 25_000_000
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + .nanoseconds(interval), repeating: .nanoseconds(interval))
-        timer.setEventHandler { [weak self] in
-            guard let self else { return }
-            if #unavailable(macOS 14) {
-                guard VideoOnlyCapture.desktopAvailable(options.display) else { exit(1) }
-            }
-            guard let image = latest,
-                  DispatchTime.now().uptimeNanoseconds - lastFrame.uptimeNanoseconds >= UInt64(interval) else { return }
-            // A static desktop may stop producing samples. Keep recovery IDRs flowing.
-            encode(image)
-        }
+        timer.setEventHandler { [weak self] in self?.heartbeat() }
         self.timer = timer
         timer.resume()
+    }
+
+    private var lastCheck = DispatchTime.now()
+    private func heartbeat() {
+        let now = DispatchTime.now()
+        if #unavailable(macOS 14), now.uptimeNanoseconds - lastCheck.uptimeNanoseconds >= 500_000_000 {
+            guard VideoOnlyCapture.desktopAvailable(options.display) else { exit(1) }
+            lastCheck = now
+        }
+        guard let image = latest else { return }
+        let idle = now.uptimeNanoseconds - lastFrame.uptimeNanoseconds
+        if tablet != nil {
+            guard idle >= max(25_000_000, 1_000_000_000 / UInt64(frameRate.current)) else { return }
+            if tablet?.takeTrailingFrame() == true { encode(image); return }
+            // Some encoders buffer the last surface until another arrives. Drain them
+            // after a quiet period, also covering the first frame of a static desktop.
+            if idle >= 50_000_000, let tablet, tablet.pending > 0 {
+                do { try encoder?.finish() } catch { exit(1) }
+            }
+        }
+        if idle >= 500_000_000 { encode(image) }
     }
 
     private func startControls() {

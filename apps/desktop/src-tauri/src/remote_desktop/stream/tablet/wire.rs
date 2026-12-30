@@ -24,6 +24,7 @@ pub(super) type Socket = TlsStream<TcpStream>;
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Offer {
     version: u8,
+    platform: crate::remote_desktop::displays::HostPlatform,
     cursor_shape: bool,
     policy: Policy,
     token: String,
@@ -110,7 +111,11 @@ impl Identity {
     ) -> Offer {
         Offer {
             version: VERSION,
-            cursor_shape: true,
+            #[cfg(windows)]
+            platform: crate::remote_desktop::displays::HostPlatform::Windows,
+            #[cfg(target_os = "macos")]
+            platform: crate::remote_desktop::displays::HostPlatform::Macos,
+            cursor_shape: cfg!(windows),
             policy,
             token: URL_SAFE_NO_PAD.encode(self.token),
             cert_sha256: self.pin.clone(),
@@ -237,7 +242,12 @@ mod tests {
     fn cursor_images_require_explicit_support_on_both_peers() {
         let host = Identity::new().unwrap();
         let offer = host.offer(Policy::Usb, Some(40000), vec![], 123);
-        assert_eq!(serde_json::to_value(&offer).unwrap()["cursorShape"], true);
+        let json = serde_json::to_value(&offer).unwrap();
+        assert_eq!(json["cursorShape"], cfg!(windows));
+        assert_eq!(
+            json["platform"],
+            if cfg!(windows) { "windows" } else { "macos" }
+        );
         let mut body = serde_json::json!({
             "version": 1, "token": offer.token, "clientId": URL_SAFE_NO_PAD.encode([0u8; 32]),
             "mode": {"width":3200,"height":2136,"fps":144}, "hevc":true,"avc":false

@@ -52,6 +52,18 @@ fn bitrate(mode: Mode, route: Route) -> u32 {
     (pixels / divisor).clamp(6_000_000, cap) as u32
 }
 
+fn codec_order(avc: bool, hevc: bool) -> [(bool, VideoCodec); 2] {
+    let avc = (avc, VideoCodec::H264);
+    let hevc = (hevc, VideoCodec::H265);
+    // Intel Macs can report hardware HEVC yet buffer several hundred milliseconds of
+    // tablet input feedback. Prefer low-latency AVC and keep HEVC for HEVC-only modes.
+    if cfg!(target_os = "macos") {
+        [avc, hevc]
+    } else {
+        [hevc, avc]
+    }
+}
+
 async fn start(
     path: &Path,
     monitor: &Monitor,
@@ -59,10 +71,7 @@ async fn start(
     route: Route,
 ) -> Result<(Encoder, Profile, Vec<u8>), Failure> {
     let mode = hello.mode;
-    for (allowed, codec) in [
-        (hello.hevc, VideoCodec::H265),
-        (hello.avc, VideoCodec::H264),
-    ] {
+    for (allowed, codec) in codec_order(hello.avc, hello.hevc) {
         if !allowed {
             continue;
         }
@@ -74,7 +83,11 @@ async fn start(
             adaptive_resolution: false,
             adaptive_fps: false,
         };
-        if let Ok((encoder, frame)) = Encoder::open(path, profile, monitor).await {
+        #[cfg(windows)]
+        let open = Encoder::open;
+        #[cfg(target_os = "macos")]
+        let open = Encoder::open_tablet;
+        if let Ok((encoder, frame)) = open(path, profile, monitor).await {
             if (encoder.width, encoder.height) != (mode.width, mode.height) {
                 return Err(Failure::Mode);
             }
@@ -189,7 +202,11 @@ impl Pump<'_> {
                     timeout(WRITE_LIMIT, pointer.send(output, cursor)).await??;
                 }
                 _ = timer.tick() => {
-                    if self.stats.stalled(self.profile.fps) || encoder.power_changed() {
+                    #[cfg(windows)]
+                    if encoder.power_changed() {
+                        return Ok(Exit::Retry);
+                    }
+                    if self.stats.stalled(self.profile.fps) {
                         return Ok(Exit::Retry);
                     }
                     self.update(encoder).await;
@@ -355,6 +372,22 @@ impl Feedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn prefers_the_host_codec_but_never_requires_both_decoders() {
+        let offered = |avc, hevc| {
+            codec_order(avc, hevc)
+                .into_iter()
+                .filter_map(|(enabled, codec)| enabled.then_some(codec))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(offered(true, false), [VideoCodec::H264]);
+        assert_eq!(offered(false, true), [VideoCodec::H265]);
+        #[cfg(target_os = "macos")]
+        assert_eq!(offered(true, true), [VideoCodec::H264, VideoCodec::H265]);
+        #[cfg(windows)]
+        assert_eq!(offered(true, true), [VideoCodec::H265, VideoCodec::H264]);
+    }
 
     #[test]
     fn reports_receiver_throughput_and_decode_queue_separately_from_network_backlog() {

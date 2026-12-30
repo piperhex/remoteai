@@ -39,7 +39,7 @@ enum CaptureService {
                 try host.write(contentsOf: Data([1]))
                 _ = CGRequestScreenCaptureAccess()
                 exit(0)
-            case 3:
+            case 3, 4, 5: // Desktop, tablet AVC and tablet HEVC share the same five-word request.
                 let granted = CGPreflightScreenCaptureAccess()
                 try host.write(contentsOf: Data([granted ? 1 : 0]))
                 guard granted else { exit(EX_NOPERM) }
@@ -48,7 +48,9 @@ enum CaptureService {
                       dup2(host.fileDescriptor, STDOUT_FILENO) == STDOUT_FILENO else {
                     throw DesktopVideoError.invalidPacket
                 }
-                return options
+                if command == 3 { return options }
+                let codec: CaptureOptions.Tablet = command == 4 ? .avc : .hevc
+                return options + [codec.rawValue]
             default: throw DesktopVideoError.invalidArguments
             }
         }

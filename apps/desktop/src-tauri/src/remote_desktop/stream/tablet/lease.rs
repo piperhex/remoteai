@@ -5,11 +5,34 @@ use std::path::PathBuf;
 
 pub(super) struct Host {
     pub runtime: PathBuf,
-    #[cfg(test)]
+    #[cfg(all(test, windows))]
     pub fixture: Option<PathBuf>,
+    #[cfg(target_os = "macos")]
+    pub settings_root: PathBuf,
 }
 
 impl Host {
+    #[cfg(target_os = "macos")]
+    pub async fn open(&self, mode: Mode, expires_at: u64) -> Result<Display, Failure> {
+        let runtime = self.runtime.clone();
+        let options = desktop::sessions::Options {
+            expires_at: Some(expires_at),
+            capture_group: None,
+            settings_root: self.settings_root.clone(),
+        };
+        tokio::task::spawn_blocking(move || {
+            let opened = desktop::permissions::open_extension(&runtime, mode, options)
+                .map_err(extension::error_key)
+                .map_err(Failure::from_key)?;
+            // Build the RAII lease inside the task so cancellation during display arrival
+            // also closes the session and releases the virtual screen.
+            Display::new(opened, mode)
+        })
+        .await
+        .map_err(|_| Failure::Lost)?
+    }
+
+    #[cfg(windows)]
     pub async fn open(&self, mode: Mode, expires_at: u64) -> Result<Display, Failure> {
         #[cfg(test)]
         if let Some(settings_root) = self.fixture.clone() {
@@ -76,6 +99,10 @@ impl Display {
                 .into_iter()
                 .find(|m| m.info.id == name)
                 .ok_or(Failure::Lost)?;
+            #[cfg(target_os = "macos")]
+            desktop::session_access::check_extension(monitor.handle)
+                .map_err(extension::error_key)
+                .map_err(Failure::from_key)?;
             wanted
                 .check_display(&monitor.info)
                 .map_err(|_| Failure::Mode)?;
@@ -86,26 +113,38 @@ impl Display {
     }
 
     async fn rotate(&self) -> Result<(), Failure> {
-        #[cfg(test)]
-        if !crate::desktop_service::delegation::delegated(&self.id) {
-            let id = self.id.clone();
-            tokio::task::spawn_blocking(move || desktop::privacy::extension_command(&id, true))
+        #[cfg(windows)]
+        let info: desktop::displays::DisplayInfo =
+            if crate::desktop_service::delegation::delegated(&self.id) {
+                crate::desktop_service::delegation::call(
+                    "remote_desktop_extension_rotate",
+                    &self.id,
+                    serde_json::json!({}),
+                )
                 .await
-                .map_err(|_| Failure::Lost)?
-                .map_err(|_| Failure::Mode)?;
-            return Ok(());
-        }
-        let info: desktop::displays::DisplayInfo = crate::desktop_service::delegation::call(
-            "remote_desktop_extension_rotate",
-            &self.id,
-            serde_json::json!({}),
-        )
-        .await
-        .map_err(|_| Failure::Mode)?;
+                .map_err(|_| Failure::Mode)?
+            } else {
+                #[cfg(not(test))]
+                return Err(Failure::Lost);
+                #[cfg(test)]
+                self.rotate_local().await?
+            };
+        #[cfg(target_os = "macos")]
+        let info = self.rotate_local().await?;
         if info.id != self.display_id {
             return Err(Failure::Lost);
         }
         Ok(())
+    }
+
+    #[cfg(any(target_os = "macos", test))]
+    async fn rotate_local(&self) -> Result<desktop::displays::DisplayInfo, Failure> {
+        let id = self.id.clone();
+        tokio::task::spawn_blocking(move || desktop::privacy::extension_command(&id, true))
+            .await
+            .map_err(|_| Failure::Lost)?
+            .map_err(extension::error_key)
+            .map_err(Failure::from_key)
     }
 
     pub async fn close(mut self) {

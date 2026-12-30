@@ -58,7 +58,20 @@ pub(super) fn open(
     )
 }
 
-#[cfg(windows)]
+#[cfg(target_os = "macos")]
+pub(super) fn open_extension(
+    runtime: &Path,
+    mode: super::extension::Mode,
+    options: super::sessions::Options,
+) -> Result<super::displays::Opened> {
+    // Recheck the host settings when the receiver authenticates. A waiting invitation
+    // may have been issued before a permission was revoked.
+    let _guard = SETTINGS.lock().map_err(|_| DesktopError::Settings)?;
+    super::session_access::check()?;
+    super::extension::create(runtime, mode, read(&options.settings_root)?, options)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) fn snapshot(app: &AppHandle) -> Result<Permissions> {
     let _guard = SETTINGS.lock().map_err(|_| DesktopError::Platform)?;
     read(

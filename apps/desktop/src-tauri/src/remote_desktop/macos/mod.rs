@@ -5,8 +5,14 @@ mod events;
 pub(super) mod input;
 pub(super) mod monitors;
 pub(super) mod pasteboard;
+pub(super) mod session_access;
 
 use super::{DesktopError, Result};
+
+pub(super) fn cursor_position() -> Result<(f64, f64)> {
+    let point = events::location()?;
+    Ok((point.x, point.y))
+}
 
 pub(super) fn authorize_open(control: bool) -> Result<()> {
     use crate::computer_use::permissions::Permission;

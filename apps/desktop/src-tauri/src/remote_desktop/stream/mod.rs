@@ -16,7 +16,7 @@ mod direct;
 pub(super) mod encoder;
 #[cfg(target_os = "macos")]
 #[path = "macos_encoder.rs"]
-mod encoder;
+pub(super) mod encoder;
 #[cfg(any(windows, target_os = "macos"))]
 mod failure;
 #[cfg(any(windows, target_os = "macos"))]
@@ -52,7 +52,7 @@ mod sample;
 mod signaling;
 #[cfg(all(test, windows))]
 mod stack_test;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) mod tablet;
 #[cfg(any(windows, target_os = "macos"))]
 mod turn_transport;
@@ -121,10 +121,9 @@ pub(crate) async fn remote_desktop_stream_available(app: tauri::AppHandle) -> bo
 }
 
 pub(super) async fn revoke() {
-    #[cfg(windows)]
-    tablet::revoke().await;
     #[cfg(any(windows, target_os = "macos"))]
     {
+        tablet::revoke().await;
         let active = std::mem::take(&mut *STREAMS.lock().await);
         for stream in active.into_values() {
             stream.close().await;

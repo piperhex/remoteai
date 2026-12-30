@@ -1,6 +1,7 @@
-//! Both recording identities use the same framed H.264 stream and control messages.
+//! Both recording identities use the same framing. Only tablet peers can opt into HEVC.
 use super::super::{macos::capture_service, monitors::Monitor, DesktopError, Result};
-use super::{model::Profile, packets::Packets};
+use super::{codec::VideoCodec, model::Profile, packets::Packets};
+use capture_service::Capture;
 use std::{
     path::{Path, PathBuf},
     process::Stdio,
@@ -23,6 +24,11 @@ enum Transport {
     Closed,
 }
 
+enum Launch {
+    Host(Capture),
+    Recorder(Capture),
+}
+
 pub(super) struct Encoder {
     transport: Transport,
     packets: Packets,
@@ -35,24 +41,54 @@ pub(super) struct Encoder {
 
 impl Encoder {
     pub async fn open(path: &Path, profile: Profile, display: &Monitor) -> Result<(Self, Vec<u8>)> {
-        if profile.codec != super::codec::VideoCodec::H264 {
+        if profile.codec != VideoCodec::H264 {
             return Err(DesktopError::UnsupportedCodec);
         }
+        Self::open_capture(path, profile, display, Capture::Desktop).await
+    }
+
+    pub async fn open_tablet(
+        path: &Path,
+        profile: Profile,
+        display: &Monitor,
+    ) -> Result<(Self, Vec<u8>)> {
+        let capture = match profile.codec {
+            VideoCodec::H264 => Capture::TabletAvc,
+            VideoCodec::H265 => Capture::TabletHevc,
+        };
+        Self::open_capture(path, profile, display, capture).await
+    }
+
+    async fn open_capture(
+        path: &Path,
+        profile: Profile,
+        display: &Monitor,
+        capture: Capture,
+    ) -> Result<(Self, Vec<u8>)> {
         let display = display.clone();
         let display = tauri::async_runtime::spawn_blocking(move || display.refresh())
             .await
             .map_err(|_| DesktopError::Platform)??;
-        tokio::time::timeout(START_TIMEOUT, Self::first_frame(path, profile, &display))
-            .await
-            .map_err(|_| DesktopError::EncoderTimeout)?
+        tokio::time::timeout(
+            START_TIMEOUT,
+            Self::first_frame(path, profile, &display, capture),
+        )
+        .await
+        .map_err(|_| DesktopError::EncoderTimeout)?
     }
 
     async fn first_frame(
         path: &Path,
         profile: Profile,
         display: &Monitor,
+        capture: Capture,
     ) -> Result<(Self, Vec<u8>)> {
-        let mut encoder = Self::spawn(path, profile, display, capture_service::selected()).await?;
+        let launch = if capture_service::selected() {
+            Launch::Recorder(capture)
+        } else {
+            Launch::Host(capture)
+        };
+        let mut encoder = Self::spawn(path, profile, display, launch).await?;
         let first = encoder.next().await;
         match first {
             Ok(frame) => Ok((encoder, frame)),
@@ -70,7 +106,7 @@ impl Encoder {
         path: &Path,
         profile: Profile,
         display: &Monitor,
-        independent: bool,
+        launch: Launch,
     ) -> Result<Self> {
         let width = profile.width.min(display.info.width) & !1;
         let height = ((u64::from(width) * u64::from(display.info.height)
@@ -80,16 +116,18 @@ impl Encoder {
             return Err(DesktopError::Platform);
         }
         let options = [display.handle, width, height, profile.fps, profile.bitrate];
-        let transport = if independent {
-            let channel =
-                tauri::async_runtime::spawn_blocking(move || capture_service::start(options))
-                    .await
-                    .map_err(|_| DesktopError::EncoderStart)??;
-            Transport::Recorder(
-                UnixStream::from_std(channel).map_err(|_| DesktopError::EncoderStart)?,
-            )
-        } else {
-            Self::host(path, options)?
+        let transport = match launch {
+            Launch::Host(capture) => Self::host(path, options, capture)?,
+            Launch::Recorder(capture) => {
+                let channel = tauri::async_runtime::spawn_blocking(move || {
+                    capture_service::start(options, capture)
+                })
+                .await
+                .map_err(|_| DesktopError::EncoderStart)??;
+                Transport::Recorder(
+                    UnixStream::from_std(channel).map_err(|_| DesktopError::EncoderStart)?,
+                )
+            }
         };
         Ok(Self {
             transport,
@@ -102,9 +140,15 @@ impl Encoder {
         })
     }
 
-    fn host(path: &Path, options: [u32; 5]) -> Result<Transport> {
+    fn host(path: &Path, options: [u32; 5], capture: Capture) -> Result<Transport> {
+        let switch = match capture {
+            Capture::Desktop => None,
+            Capture::TabletAvc => Some("--tablet-avc"),
+            Capture::TabletHevc => Some("--tablet-hevc"),
+        };
         let mut child = Command::new(path)
             .args(options.map(|value| value.to_string()))
+            .args(switch)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -143,7 +187,10 @@ impl Encoder {
     }
 
     pub fn info(&self) -> super::codec::EncoderInfo {
-        super::codec::EncoderInfo::default()
+        super::codec::EncoderInfo {
+            video_codec: self.profile.codec,
+            ..Default::default()
+        }
     }
 
     pub async fn stop(&mut self) {
@@ -162,7 +209,10 @@ impl Encoder {
     pub async fn update(&mut self, profile: Profile) -> Result<bool> {
         // Both capture paths apply frame-rate/bitrate changes in place. Restarting
         // the helper here interrupts video and can exhaust the session heartbeat during startup.
-        if profile.width != self.profile.width || matches!(self.transport, Transport::Closed) {
+        if profile.width != self.profile.width
+            || profile.codec != self.profile.codec
+            || matches!(self.transport, Transport::Closed)
+        {
             return Ok(false);
         }
         self.control(profile.bitrate, profile.fps).await?;

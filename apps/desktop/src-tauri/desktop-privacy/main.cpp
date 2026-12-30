@@ -76,11 +76,11 @@ int main(int argc, char** argv) {
     if (argc == 1) platform = privacy_platform();
 #ifdef _WIN32
     else if (argc == 2 && std::string_view(argv[1]) == "--screen-off-capture") platform = screen_off_platform();
+#endif
     else if (argc == 5 && std::string_view(argv[1]) == "--extend") {
         try { platform = extension_platform(ExtensionMode::parse(argv[2], argv[3], argv[4])); }
         catch (const std::invalid_argument&) { return 2; }
     }
-#endif
     else return 2;
     bool ready = false;
     try {

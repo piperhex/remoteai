@@ -30,7 +30,61 @@ fn adb_path() -> PathBuf {
         .map(|root| root.join("platform-tools").join(EXECUTABLE))
         .find(|path| path.is_file())
         .or_else(crate::adb_install::installed)
-        .unwrap_or_else(|| EXECUTABLE.into())
+        .unwrap_or_else(system_adb)
+}
+
+fn system_adb() -> PathBuf {
+    // Finder-launched applications often lack Homebrew's bin directory in PATH.
+    #[cfg(target_os = "macos")]
+    {
+        let path = env::var_os("PATH").unwrap_or_default();
+        if let Some(file) = macos_adb(
+            env::split_paths(&path),
+            ["/opt/homebrew/bin".into(), "/usr/local/bin".into()],
+        ) {
+            return file;
+        }
+    }
+    EXECUTABLE.into()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn macos_adb(path: impl IntoIterator<Item = PathBuf>, brew: [PathBuf; 2]) -> Option<PathBuf> {
+    path.into_iter()
+        .chain(brew)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join("adb"))
+        .find(|file| {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.metadata()
+                    .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+            }
+            #[cfg(not(unix))]
+            file.is_file()
+        })
+}
+
+#[test]
+fn macos_respects_an_existing_path_before_trying_both_homebrew_prefixes() {
+    let root = tempfile::tempdir().unwrap();
+    let custom = root.path().join("custom");
+    let arm = root.path().join("arm");
+    let intel = root.path().join("intel");
+    let lookup = || macos_adb([custom.clone()], [arm.clone(), intel.clone()]);
+    assert!(lookup().is_none());
+    for dir in [&intel, &arm, &custom] {
+        std::fs::create_dir(dir).unwrap();
+        std::fs::write(dir.join("adb"), []).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(dir.join("adb"), std::fs::Permissions::from_mode(0o755))
+                .unwrap();
+        }
+        assert_eq!(lookup(), Some(dir.join("adb")));
+    }
 }
 
 pub(crate) fn command() -> Command {

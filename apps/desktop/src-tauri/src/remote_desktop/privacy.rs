@@ -25,7 +25,6 @@ enum Mode {
     Hidden,
     #[cfg(windows)]
     ScreenOff,
-    #[cfg(windows)]
     Extend(super::extension::Mode),
 }
 
@@ -60,7 +59,6 @@ impl Guardian {
         matches!(self.mode, Mode::Privacy | Mode::Hidden)
     }
 
-    #[cfg(windows)]
     pub(super) fn extension(&self) -> Option<super::extension::Mode> {
         if let Mode::Extend(mode) = self.mode {
             Some(mode)
@@ -69,7 +67,6 @@ impl Guardian {
         }
     }
 
-    #[cfg(windows)]
     pub(super) fn extend(
         runtime: &Path,
         mode: super::extension::Mode,
@@ -139,7 +136,6 @@ impl GuardianProcess {
         if mode == Mode::ScreenOff {
             command.arg("--screen-off-capture").stderr(Stdio::inherit());
         }
-        #[cfg(windows)]
         if let Mode::Extend(size) = mode {
             command.arg("--extend").args([
                 size.width.to_string(),
@@ -179,12 +175,18 @@ impl GuardianProcess {
         if display.is_empty() || display.len() > 128 {
             return Err(DesktopError::Privacy);
         }
-        #[cfg(windows)]
         if matches!(mode, Mode::Extend(_)) {
             match display.as_str() {
                 "!busy" => return Err(DesktopError::Busy),
                 "!mode" => return Err(DesktopError::Resolution),
+                #[cfg(windows)]
                 value if value.starts_with(r"\\.\DISPLAY") => {}
+                #[cfg(target_os = "macos")]
+                value
+                    if value
+                        .strip_prefix("macos:")
+                        .and_then(|s| s.parse::<u32>().ok())
+                        .is_some_and(|id| id != 0) => {}
                 _ => return Err(DesktopError::Privacy),
             }
         }
@@ -287,7 +289,6 @@ pub(super) fn prepare_saved(id: &str, runtime: &Path) -> Result<Option<Snapshot>
 }
 
 /// Clone the process handle to keep blocking display changes outside the global lease lock.
-#[cfg(windows)]
 pub(super) fn extension_command(id: &str, rotate: bool) -> Result<DisplayInfo> {
     let (process, display_id, mut wanted) = super::with_lease(id, |session| {
         let guard = session.privacy.as_ref().ok_or(DesktopError::Denied)?;
