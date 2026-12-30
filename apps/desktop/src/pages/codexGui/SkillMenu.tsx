@@ -65,8 +65,7 @@ export function SkillMenu({ id, options, selected, loading, error, onChoose, bel
   return <div className={`${styles.menu} ${below ? styles.menuBelow : ""}`} style={surfaceTheme}
     onMouseDown={(event) => event.preventDefault()}>
     <div className={styles.menuHeading}>{labels.heading}</div>
-    <div ref={list} id={id} role="listbox" aria-label={labels.label}
-      className={styles.options} data-devices={computers || undefined}>
+    <div ref={list} id={id} role="listbox" aria-label={labels.label} className={styles.options}>
       {options.map((option, index) => <button type="button" role="option" id={`${id}-${index}`}
         key={`${option.kind}-${option.key}`} tabIndex={-1}
         aria-selected={selected === index} aria-disabled={!option.enabled} data-computer={option.kind === 'computer'}
