@@ -25,13 +25,25 @@ export function project(input: Record<string, unknown>) {
   switch (input.operation) {
     case 'guiProjects': return [{ cwd: checkout, label: 'storefront' }];
     case 'projectDirectories': {
-      const path = String(input.directory || root);
-      const names = path === root ? ['storefront', 'docs', 'reports'] : ['src', 'tests'];
-      return { directory: path, parent: path === root ? null : root, truncated: false,
-        shortcuts: { home: root }, entries: names.map(name => ({ name, path: path + '/' + name, directory: true })) };
+      const directory = String(input.directory || '');
+      if (!directory) return { directory, parent: null, truncated: false, shortcuts: { home: root },
+        entries: ['C:/', 'F:/'].map(path => ({ name: path, path, directory: true })) };
+      const children: Record<string, string[]> = {
+        'C:/': ['docs', 'Users'], 'F:/': ['projects'], [root]: ['storefront', 'docs', 'reports'],
+      };
+      const prefix = directory.endsWith('/') ? directory : directory + '/';
+      const names = children[directory] ?? ['src', 'tests'];
+      const slash = directory.lastIndexOf('/');
+      const parent = directory.endsWith('/') ? '' : directory.slice(0, slash === 2 ? 3 : slash);
+      return { directory, parent, truncated: false,
+        entries: names.map(name => ({ name, path: prefix + name, directory: true })) };
     }
-    case 'projectFiles': return { directory: checkout, parent: null, truncated: false,
-      entries: ['README.md', 'notes.txt'].map(name => ({ name, directory: false, path: checkout + '/' + name })) };
+    case 'projectFiles': {
+      const directory = input.cwd === 'C:/docs' ? input.cwd : checkout;
+      const names = directory === checkout ? ['README.md', 'notes.txt'] : ['guide.md'];
+      return { directory, parent: null, truncated: false,
+        entries: names.map(name => ({ name, directory: false, path: directory + '/' + name })) };
+    }
     case 'projectFileBlame': return { status: 'untracked', revision, commits: [], ranges: [] };
     case 'projectFileRead': case 'projectFileWrite': {
       if (input.cwd !== checkout || input.path !== checkout + '/notes.txt') throw new Error('Wrong checkout');

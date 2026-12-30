@@ -69,6 +69,23 @@ it('binds editors, Git, terminal and file references to one device and keeps age
   expect(local).not.toHaveBeenCalled();
 });
 
+it('browses another drive on the project computer without changing the selected project', async () => {
+  const agent = createGuiToolsClient(async () => { throw new Error('Wrong device'); });
+  const send = vi.fn(async (_body: object) => null);
+  const clients = new ProjectClients(agent, <T,>(body: object) => send(body) as Promise<T>, () => true);
+  const project = clients.forWorkspace(projectKey(pc, cwd));
+  const browser = project.tools.projectBrowser;
+  await browser.directories?.('');
+  await browser.directories?.('C:/Users', true);
+  await browser.list('C:/Users', '');
+  expect(send.mock.calls.map(([body]) => body)).toEqual([
+    { ...forward, input: { operation: 'projectDirectories', directory: '', includeFiles: false } },
+    { ...forward, input: { operation: 'projectDirectories', directory: 'C:/Users', includeFiles: true } },
+    { ...forward, input: { operation: 'projectFiles', cwd: 'C:/Users', directory: '' } },
+  ]);
+  expect(project.cwd).toBe(cwd);
+});
+
 it('resolves file links against the selected checkout even if the agent or another PC has the same path', async () => {
   const agent = createGuiToolsClient(async () => { throw new Error('Wrong device'); });
   const send = vi.fn(async (_body: object) => ({ path: cwd + '/readme.md', kind: 'text', text: 'Windows', size: 7 }));

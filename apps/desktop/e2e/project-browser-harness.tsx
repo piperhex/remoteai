@@ -22,6 +22,7 @@ import { ChatDetailsWorkspace } from '../../../shared/remote-chat/views/ChatDeta
 import '../src/styles.css';
 import 'antd/dist/reset.css';
 import { previewBrowserRequest, setPreviewFiles, previewReads } from './browser-preview-fixture';
+import { explorerRequest } from './project-explorer-fixture';
 import { cmapPdf } from './cmap-pdf-fixture';
 import { DEFAULT_CHAT_POLICY, setChatPolicy, setChatConnectionMode } from '../../../shared/remote-chat/policy';
 import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
@@ -36,6 +37,7 @@ if (params.has('cmapPdf')) setPreviewFiles({ 'cmap.pdf': btoa(String.fromCharCod
 if (params.has('largeDirectory')) seedLargeDirectory(10_001);
 if (params.has('largeText')) seedLargeText(params.has('atThreshold'));
 function fixtureRequest<T>(request: object): Promise<T> {
+  if ('operation' in request && request.operation === 'projectDirectories') return explorerRequest<T>(request);
   const operation = (request as ProjectBrowserRequest).operation;
   if (params.has('treeService') && (operation === 'projectFiles' || operation === 'projectEntryAction')) {
     const tree = window as unknown as { projectTreeService: (request: object) => Promise<{ data: T; error?: string }> };
