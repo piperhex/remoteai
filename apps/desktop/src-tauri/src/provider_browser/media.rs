@@ -114,14 +114,30 @@ fn is_tab(label: &str) -> bool {
         .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok())
 }
 
-/// Never let a failed media operation prevent destruction of the page.
-pub(super) fn close(view: &Webview) -> tauri::Result<()> {
+fn silence(view: &Webview) {
     set_suspended(view, true);
     // A displayed tab may still cover the shell while WebView2 tears down its controller.
     #[cfg(windows)]
     if let Err(error) = view.hide() {
         eprintln!("Browser hide before close failed: {error}");
     }
+}
+
+/// Closing a tab must not take its in-progress downloads with it.
+pub(super) fn dismiss(view: &Webview) -> tauri::Result<()> {
+    silence(view);
+    #[cfg(windows)]
+    return super::downloads::windows::owner::close(view, true);
+    #[cfg(not(windows))]
+    view.close()
+}
+
+/// Profile replacement and setup failures require immediate destruction.
+pub(super) fn close(view: &Webview) -> tauri::Result<()> {
+    silence(view);
+    #[cfg(windows)]
+    return super::downloads::windows::owner::close(view, false);
+    #[cfg(not(windows))]
     view.close()
 }
 

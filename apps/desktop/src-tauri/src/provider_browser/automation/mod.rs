@@ -195,7 +195,7 @@ pub(crate) async fn execute(app: AppHandle, request: Request) -> Result<Value> {
 /// The caller holds the tab's operation lock through native closure and registry cleanup.
 async fn close(app: &AppHandle, tab: &registry::Tab) -> Result<()> {
     if let Some(browser) = app.get_webview(&format!("{LABEL_PREFIX}{}", tab.id)) {
-        tauri::async_runtime::spawn_blocking(move || media::close(&browser))
+        tauri::async_runtime::spawn_blocking(move || media::dismiss(&browser))
             .await
             .map_err(|_| Error::Unavailable)?
             .map_err(|_| Error::Unavailable)?;

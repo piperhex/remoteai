@@ -1,4 +1,4 @@
-//! Reconcile stale WebView2 checkpoints on initial list, never on the one-second session poll.
+//! Reconcile stale WebView2 checkpoints on initial list, outside routine host snapshots.
 use super::{model::Task, storage::Download};
 use crate::provider_browser::downloads::restore_destination;
 use uuid::Uuid;
@@ -24,6 +24,7 @@ fn restore_checkpoint(download: &mut Download, confirm: impl FnOnce(Uuid, &Task)
     };
     let mut task = record.task.clone();
     task.status = "completed".into();
+    task.received = task.size;
     task.extra.remove("bytesPerSecond");
     task.extra.insert("message".into(), "".into());
     task.extra.insert("completedAt".into(), completed_at.into());
@@ -42,7 +43,9 @@ fn interrupted_id(task: &Task) -> Option<Uuid> {
     let id = browser["id"].as_str()?;
     if task.status != "downloading"
         || task.size == 0
-        || task.received != task.size
+        // The origin tab can disappear before the last progress event. Only the exact final
+        // file in this transfer's own directory can prove completion, never the counter.
+        || task.received > task.size
         || browser["awaitingConfirmation"] != false
         || task.id.strip_prefix("browser-") != Some(id)
         || source["owner"] != "desktop-local"
@@ -72,11 +75,13 @@ mod tests {
     }
 
     #[test]
-    fn only_a_reloaded_verified_checkpoint_can_complete_and_it_stays_complete() {
+    fn a_verified_final_file_recovers_partial_progress_and_stays_complete() {
         let root = tempfile::tempdir().unwrap();
         let root = root.path();
         let id = Uuid::new_v4();
-        let task = checkpoint(id);
+        let mut task = checkpoint(id);
+        task.received = 24_288;
+        task.extra.insert("bytesPerSecond".into(), 1024.into());
         let state = DownloadFileState::default();
         let entry = state.get(root, &task.id).unwrap();
         entry.lock().unwrap().put(task.clone()).unwrap();
@@ -90,6 +95,7 @@ mod tests {
             .list_with(root, |item| restore_checkpoint(item, |_, _| None))
             .unwrap();
         assert_eq!(absent[0].status, "downloading");
+        assert_eq!(absent[0].received, 24_288);
         let restored = restarted
             .list_with(root, |item| {
                 restore_checkpoint(item, |uuid, progress| {
@@ -101,6 +107,7 @@ mod tests {
             .unwrap();
         let saved = &restored[0];
         assert_eq!(saved.status, "completed");
+        assert_eq!(saved.received, saved.size);
         assert_eq!(saved.extra["completedAt"], 1254);
         assert_eq!(saved.extra["browser"]["canResume"], false);
         assert_eq!(saved.extra["message"], "");
@@ -110,6 +117,7 @@ mod tests {
         assert_eq!(late.status, "completed");
         let persisted = DownloadFileState::default().list_with(root, skip).unwrap();
         assert_eq!(persisted[0].status, "completed");
+        assert_eq!(persisted[0].received, 45_828);
         assert_eq!(persisted[0].extra["completedAt"], 1254);
     }
 
@@ -121,7 +129,8 @@ mod tests {
             assert!(interrupted_id(&task).is_none());
         }
         task.status = "downloading".into();
-        task.received -= 1;
+        assert!(interrupted_id(&task).is_some());
+        task.received += 1;
         assert!(interrupted_id(&task).is_none());
         task.received = 0;
         task.size = 0;

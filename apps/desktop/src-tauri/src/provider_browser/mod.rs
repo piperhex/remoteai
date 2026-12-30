@@ -62,10 +62,15 @@ impl TabKind {
             Self::Provider => LABEL_PREFIX,
             Self::Conversation => automation::LABEL_PREFIX,
         };
-        owner
+        let view = owner
             .app_handle()
             .get_webview(&format!("{prefix}{id}"))
-            .ok_or(BrowserError::Unavailable)
+            .ok_or(BrowserError::Unavailable)?;
+        #[cfg(windows)]
+        if downloads::windows::owner::dismissed(&view) {
+            return Err(BrowserError::Unavailable);
+        }
+        Ok(view)
     }
 }
 
@@ -357,8 +362,15 @@ fn sync(owner: &Webview, request: BrowserRequest) -> Result<()> {
     }
     let mapping = mappings::lookup(owner, &url)?;
     let mut existing = existing;
-    if (request.navigate || mapping.is_some())
-        && !mappings::matches(owner, &label, mapping.as_ref(), request.incognito)?
+    #[cfg(windows)]
+    let replace = existing.as_ref().is_some_and(|view| {
+        !downloads::windows::owner::can_show(view, &request, mapping.is_some())
+    });
+    #[cfg(not(windows))]
+    let replace = false;
+    if replace
+        || ((request.navigate || mapping.is_some())
+            && !mappings::matches(owner, &label, mapping.as_ref(), request.incognito)?)
     {
         if let Some(view) = existing.take() {
             media::close(&view).map_err(|_| BrowserError::Unavailable)?;
@@ -425,11 +437,8 @@ pub(crate) async fn provider_browser_action(
     action: Action,
 ) -> std::result::Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let label = label(&webview, &id)?;
-        let view = webview
-            .app_handle()
-            .get_webview(&label)
-            .ok_or(BrowserError::Unavailable)?;
+        let id = uuid::Uuid::parse_str(&id).map_err(|_| BrowserError::Invalid)?;
+        let view = TabKind::Provider.child(&webview, id)?;
         if matches!(action, Action::Stop) {
             platform::stop(&view)?;
             lifecycle::notify_loading(&view, false);
@@ -456,7 +465,7 @@ pub(crate) async fn provider_browser_close(
     tauri::async_runtime::spawn_blocking(move || {
         let label = label(&webview, &id)?;
         if let Some(view) = webview.app_handle().get_webview(&label) {
-            media::close(&view).map_err(|_| BrowserError::Unavailable)?;
+            media::dismiss(&view).map_err(|_| BrowserError::Unavailable)?;
         }
         mappings::remember(&webview, &label, None, false)?;
         Ok::<_, BrowserError>(())

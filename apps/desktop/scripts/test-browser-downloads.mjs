@@ -71,6 +71,51 @@ async function verifyNoLink(page, card) {
   await page.keyboard.press('Escape');
   await expect(page.getByRole('menuitem', { name: '删除' })).toBeHidden();
 }
+
+async function verifyDismissedTab(page, child, scenario) {
+  const downloads = page.getByRole('button', { name: '下载管理', exact: true });
+  const browser = page.getByRole('button', { name: '浏览器', exact: true });
+  const task = page.getByRole('article', { name: 'sample.bin', exact: true });
+  await browser.click();
+  await child.getByRole('link', { name: 'HTTP file' }).click();
+  await downloads.click();
+  await task.getByRole('button', { name: '保留', exact: true }).click();
+  await expect.poll(async () => Number(await task.getByRole('progressbar').getAttribute('value'))).toBeGreaterThan(0);
+  await browser.click();
+  await page.locator('.pm-browser-tab.active').getByRole('button', { name: /^关闭 / }).click();
+  await downloads.click();
+  await expect.poll(() => child.isClosed() || child.url()).toBe('about:blank');
+  await task.getByRole('button', { name: '暂停', exact: true }).click();
+  await expect(task).toContainText('已暂停');
+  // A window reference held by the opener must not bring back a page hidden for downloads.
+  await expect(child.goto(origin + '/late-navigation')).rejects.toThrow(/ERR_ABORTED/);
+  expect(child.url()).toBe('about:blank');
+  const capture = state => page.screenshot({ caret: 'initial', animations: 'disabled',
+    path: fileURLToPath(new URL(`windows-${scenario}-dismissed-${state}.png`, output)) });
+  await capture('paused');
+  await task.getByRole('button', { name: '继续下载', exact: true }).click();
+  await expect(task).toContainText('下载中');
+  if (!scenario.includes('dark')) {
+    await expect(task).toContainText('已完成');
+    const items = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
+    const file = items.find(item => item.name === 'sample.bin');
+    expect(file).toMatchObject({ status: 'completed', received: size, size });
+    const record = path.join(process.env.APPDATA, 'dev.codex.switch.browser-downloads',
+      'browser-download-records', `${file.id}.json`);
+    await expect.poll(async () => {
+      const destination = await readFile(record, 'utf8').catch(() => null);
+      return destination && (await readFile(JSON.parse(destination))).equals(Buffer.alloc(size, 7));
+    }).toBe(true);
+    await capture('finished');
+  }
+  await task.getByRole('button', { name: '文件操作：sample.bin' }).click();
+  await page.getByRole('menuitem', { name: '删除' }).click();
+  await expect(task).toHaveCount(0);
+  await expect.poll(() => child.isClosed()).toBe(true);
+  await capture('deleted');
+  const items = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
+  expect(items.some(item => item.name === 'sample.bin')).toBe(false);
+}
 let browser, children;
 try {
   await expect.poll(async () => {
@@ -172,6 +217,7 @@ try {
     await expect(pending).toHaveCount(0);
     const remaining = await page.evaluate(() => window.__TAURI_INTERNALS__.invoke('browser_downloads'));
     expect(remaining.some(task => task.awaitingConfirmation)).toBe(false);
+    await verifyDismissedTab(page, child, scenario);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
   console.log(`Native ${pdf ? 'PDF previews' : 'HTTP/blob downloads'} passed in local and remote modes.`);
