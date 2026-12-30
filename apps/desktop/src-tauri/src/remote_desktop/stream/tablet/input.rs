@@ -8,7 +8,7 @@ use super::{
 use crate::remote_desktop::{
     monitors::{Monitor, PhysicalPixels},
     platform_input::InputState,
-    session_access, validation, DesktopInput,
+    session_access, validation, DesktopError, DesktopInput, Result,
 };
 use std::{
     sync::mpsc,
@@ -37,9 +37,9 @@ impl Input {
             images: hello.cursor_shape,
         };
         tokio::task::spawn_blocking(move || {
-            let mut input = InputState::default();
+            let mut input = Controls::default();
             worker(receiver, tracking, display, &mut input);
-            if input.release().is_err() {
+            if input.state.release().is_err() {
                 eprintln!("tablet input cleanup failed");
             }
         });
@@ -54,11 +54,50 @@ impl Input {
     }
 }
 
+#[derive(Default)]
+struct Controls {
+    state: InputState,
+    release_pending: bool,
+}
+
+impl Controls {
+    // Windows can reject a move or button while a higher-integrity window has focus.
+    // Never replay the batch or click at the previous location. Only retry releases
+    // owned by this session, before accepting new input or on the next display check.
+    fn dispatch(
+        &mut self,
+        events: Vec<DesktopInput>,
+        mut apply: impl FnMut(&mut InputState, DesktopInput) -> Result<()>,
+    ) -> Result<()> {
+        self.retry_release();
+        if self.release_pending {
+            return Ok(());
+        }
+        for event in events {
+            match apply(&mut self.state, event) {
+                Ok(()) => {}
+                Err(DesktopError::Platform) => {
+                    self.release_pending = self.state.release().is_err();
+                    break;
+                }
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(())
+    }
+
+    fn retry_release(&mut self) {
+        if self.release_pending {
+            self.release_pending = self.state.release().is_err();
+        }
+    }
+}
+
 fn worker(
     receiver: mpsc::Receiver<Vec<DesktopInput>>,
     tracking: Tracking,
     mut display: Monitor,
-    input: &mut InputState,
+    input: &mut Controls,
 ) {
     let Ok(_pixels) = PhysicalPixels::enter() else {
         return;
@@ -84,6 +123,7 @@ fn worker(
                 break;
             }
             display = current;
+            input.retry_release();
             refresh = Instant::now() + Duration::from_millis(250);
         }
         if Instant::now() >= next {
@@ -100,14 +140,74 @@ fn worker(
                 if session_access::check().is_err() || position.is_closed() {
                     break;
                 }
-                for event in events {
-                    if input.apply(event, &display).is_err() {
-                        return;
-                    }
+                if input
+                    .dispatch(events, |state, event| state.apply(event, &display))
+                    .is_err()
+                {
+                    break;
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote_desktop::Button;
+
+    fn tap() -> Vec<DesktopInput> {
+        let button = |down| DesktopInput::Button {
+            button: Button::Left,
+            down,
+        };
+        vec![
+            DesktopInput::Move { x: 0.4, y: 0.6 },
+            button(true),
+            button(false),
+        ]
+    }
+
+    #[test]
+    fn a_refused_touch_cancels_the_rest_of_the_batch_but_accepts_the_next_gesture() {
+        for refused in 1..=3 {
+            let mut controls = Controls::default();
+            let mut count = 0;
+            controls
+                .dispatch(tap(), |_, _| {
+                    count += 1;
+                    if count == refused {
+                        Err(DesktopError::Platform)
+                    } else {
+                        Ok(())
+                    }
+                })
+                .unwrap();
+            assert_eq!(count, refused);
+            controls
+                .dispatch(tap(), |_, _| {
+                    count += 1;
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(count, refused + 3);
+        }
+    }
+
+    #[test]
+    fn invalid_displays_and_revocation_still_stop_the_input_worker() {
+        let mut controls = Controls::default();
+        for error in [
+            DesktopError::DisplayGone,
+            DesktopError::Denied,
+            DesktopError::Expired,
+        ] {
+            let mut reason = Some(error);
+            assert!(controls
+                .dispatch(tap(), |_, _| Err(reason.take().unwrap()))
+                .is_err());
         }
     }
 }

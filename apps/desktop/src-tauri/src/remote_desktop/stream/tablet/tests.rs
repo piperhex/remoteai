@@ -57,7 +57,7 @@ fn only_the_selected_mode_or_its_rotation_is_accepted() {
 }
 
 /// The opt-in local driver owns both stdio pipes and sends the result directly to a disposable
-/// receiver. No HTTP listener, saved account or installed desktop service is used in this fixture.
+/// receiver. Set CSW_TABLET_FIXTURE_SERVICE=1 to exercise the installed display lease.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires an authorized Windows driver, isolated controller and physical tablet"]
 async fn physical_receiver() {
@@ -76,10 +76,21 @@ async fn physical_receiver() {
     let root = tempfile::tempdir().unwrap();
     let host = lease::Host {
         runtime: runtime.join("ffmpeg.exe"),
-        fixture: Some(root.path().to_owned()),
+        fixture: (env::var("CSW_TABLET_FIXTURE_SERVICE").as_deref() != Ok("1"))
+            .then(|| root.path().to_owned()),
     };
     let expiry = now_ms() + 300_000;
     let mode = match env::var("CSW_TABLET_FIXTURE_MODE").as_deref() {
+        Ok("phone") => Mode {
+            width: 2400,
+            height: 1080,
+            fps: 60,
+        },
+        Ok("wide") => Mode {
+            width: 3200,
+            height: 1440,
+            fps: 120,
+        },
         Ok("1080p") => Mode {
             width: 1920,
             height: 1080,
