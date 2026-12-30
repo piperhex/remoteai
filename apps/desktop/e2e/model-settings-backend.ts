@@ -24,8 +24,12 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
   let availableModels: string[] | undefined;
   const speeds = new Map<string | null, RequestSpeed>();
   let queue: QueueSnapshot = { revision: 0, threads: {} };
+  // Opening the picker can race the first history read. Return the same state as the live events.
+  const running = new Set<string>();
+  const liveTurn = { id: "live", status: "inProgress", items: [] };
+  const tokenUsageByThread = new Map<string, ThreadTokenUsage>();
   const thread = (id: string) => ({ id, cwd: "", name: id === 'a' ? '本周工作计划' : '下周工作安排',
-    preview: id, updatedAt: 1, turns: [] });
+    preview: id, updatedAt: 1, turns: running.has(id) ? [liveTurn] : [], tokenUsage: tokenUsageByThread.get(id) });
   const models: Model[] = ["first", "second"].map((model, index) => ({ id: model, model,
     displayName: index === 0 ? "模型一" : "模型二", isDefault: index === 0, defaultReasoningEffort: "medium",
     supportedReasoningEfforts: ["low", "medium", "high", "xhigh"].map((reasoningEffort) =>
@@ -36,6 +40,7 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
     await context.route("**/__codex_switch__/api/invoke", async (route) => {
       const { command, args } = route.request().postDataJSON() as {
         command: string; args: { threadId?: string; selection: ModelSelection;
+          connectionId: string; watchId: string; input: { operation: string } | null;
           request: Record<string, unknown>; snapshot: QueueSnapshot; speed: RequestSpeed;
           model: string; capacity: number | null };
       };
@@ -125,6 +130,10 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
         if (request.operation === "steer") sends.push(request);
         result = { data };
       }
+      // Report unavailable push updates so the picker exercises the pending usage read below.
+      if (command === 'set_gui_tool_watch' && (!args.input || args.input.operation === 'usageSummary')) {
+        events.watch(args, () => undefined);
+      }
       if (command === "codex_gui_usage_summary") {
         await new Promise<void>((resolve) => usage.push(resolve));
         result = { totalTokens: 123, estimatedCostUsd: 0 };
@@ -138,8 +147,11 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
       if (notify) events.push({ name: 'codex-gui-queue-changed', payload: queue.revision });
     },
     availableModels: (ids?: string[]) => { availableModels = ids; },
-    contextUsage: (threadId: string, tokenUsage: ThreadTokenUsage) => events.push({ name: 'codex-gui-event',
-      payload: { method: 'thread/tokenUsage/updated', params: { threadId, tokenUsage } } }),
+    contextUsage: (threadId: string, tokenUsage: ThreadTokenUsage) => {
+      tokenUsageByThread.set(threadId, tokenUsage);
+      events.push({ name: 'codex-gui-event',
+        payload: { method: 'thread/tokenUsage/updated', params: { threadId, tokenUsage } } });
+    },
     discoveryRequests: () => discoveryRequests,
     discovery, changeAccount: (id: string) => {
       officialAccount = id;
@@ -151,7 +163,11 @@ export function modelSettingsBackend(liveUpdate?: ModelSettingsSnapshot["liveUpd
     addModel: (model: string | Model) => models.push(typeof model === 'string'
       ? { ...models[0], id: model, model, displayName: model, isDefault: false } : model),
     releaseModels: () => { modelsPaused = false; pendingModels.splice(0).forEach((resolve) => resolve()); },
-    startTurn: (threadId: string) => events.push({ name: "codex-gui-event",
-    payload: { method: "turn/started", params: { threadId,
-      turn: { id: "live", status: "inProgress", items: [] } } } }), releaseUsage: () => usage.splice(0).forEach((resolve) => resolve()) };
+    startTurn: (threadId: string) => {
+      running.add(threadId);
+      const payload = { method: "turn/started", params: { threadId, turn: liveTurn } };
+      events.push({ name: "codex-gui-event", payload });
+    },
+    releaseUsage: () => usage.splice(0).forEach(resolve => resolve()),
+  };
 }

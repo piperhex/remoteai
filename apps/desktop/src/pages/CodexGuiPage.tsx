@@ -183,6 +183,7 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
       selected={hub.id}>
     {!hub.external && !hub.state.origin && !state.archived && <SideChatWorkspace
       client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'} models={state.models}
+      refreshModels={() => controller.refreshModels().catch(controller.report)}
       readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
       nativeFileDrop={isDesktopApp ? { subscribe: subscribeFileDrop, readFiles: readDroppedFiles } : undefined}
       cwd={state.selected ? state.projectOverrides[state.selected] : undefined} settings={state.settings} />}

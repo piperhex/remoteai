@@ -1,15 +1,22 @@
 import type { GuiEvent, Model, Thread, Turn } from '../../../shared/conversation/types';
 import type { SideChatClient, SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
+import defaults from '../src/modelReasoningDefaults.json' with { type: 'json' };
 
 const sideChatModel: Model = { id: 'model-b', model: 'model-b', displayName: 'GPT-6 Mini',
   isDefault: false, defaultReasoningEffort: 'low', inputModalities: ['text', 'image'],
   supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Low' }] };
 
+const persistentAstra: Model = { ...sideChatModel, id: 'gpt-6.3-astra', model: 'gpt-6.3-astra',
+  displayName: 'GPT-6.3-Astra', defaultReasoningEffort: 'medium',
+  supportedReasoningEfforts: defaults['gpt-6.3-astra'].map(reasoningEffort => ({ reasoningEffort, description: '' })) };
+
+export const persistentQuestion = '在独立工作树中检查代码有什么好处？';
+
 export function sideChatModels(models: Model[], extended: boolean) {
   const extras = Array.from({ length: extended ? 30 : 0 }, (_, index) => ({
     ...sideChatModel, id: 'extra-' + index, model: 'extra-' + index, displayName: 'Test model ' + (index + 1),
   }));
-  return [...models, sideChatModel, ...extras];
+  return [...models, sideChatModel, persistentAstra, ...extras];
 }
 
 export const mainSideChatThread: Thread = {
@@ -89,6 +96,8 @@ function respond(request: SideChatRequest) {
     throw new Error('Wrong model');
   }
   if (request.text === '发送失败') throw new Error('Offline');
+  if (request.text === persistentQuestion && (request.model !== persistentAstra.model
+    || request.effort !== 'persistent')) throw new Error('Expected the side draft’s explicit reasoning effort');
   const photos = request.images ?? [];
   if (photos.length && (request.model !== sideChatModel.model || request.effort !== 'low' || !request.localTools
     || photos.some(url => !url.startsWith('data:image/png;base64,')))) throw new Error('Invalid image request');

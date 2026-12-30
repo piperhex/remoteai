@@ -3,7 +3,9 @@ import { expect, test, type Locator, type Page, type TestInfo } from '@playwrigh
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { testText } from '../../../scripts/i18n-fixture.mjs';
 import { draftText, localBackend, nativeShell } from './cli-gui-support';
-import { mainSideChatThread, resetSideChatFixture, sideChatFixture } from './workspace-side-chat-fixture';
+import { chooseModel, dismissPicker, expectChatScrollbar, persistentPicker, swipeList } from './side-chat-picker';
+import { mainSideChatThread, persistentQuestion, resetSideChatFixture, sideChatFixture }
+  from './workspace-side-chat-fixture';
 
 test.use({ launchOptions: testBrowserLaunchOptions({
   args: ['--blink-settings=caretBrowsingEnabled=true'], ignoreDefaultArgs: ['--hide-scrollbars'],
@@ -13,7 +15,9 @@ const icon = 'src-tauri/icons/128x128.png';
 const draft = '评审结束后再整理建议。';
 const question = '对照这张图，看看当前项目里有哪些文件。';
 const answer = '已收到图片，并查看了当前项目的文件列表。';
-type Scenario = { mode: string; large?: boolean; legacy?: boolean; extended?: boolean; native?: boolean };
+type Scenario = {
+  mode: string; large?: boolean; dark?: boolean; legacy?: boolean; extended?: boolean; native?: boolean;
+};
 
 async function windowsImages(page: Page) {
   await nativeShell(page);
@@ -31,7 +35,7 @@ async function windowsImages(page: Page) {
   });
 }
 
-async function openThread(page: Page, { mode, large, legacy, extended, native }: Scenario) {
+async function openThread(page: Page, { mode, large, dark = large, legacy, extended, native }: Scenario) {
   resetSideChatFixture();
   const phone = mode === 'phone';
   page.setDefaultTimeout(15_000);
@@ -43,7 +47,8 @@ async function openThread(page: Page, { mode, large, legacy, extended, native }:
   if (native) await windowsImages(page);
   await page.goto('/e2e/cli-gui-harness.html?sideChat&mode=' + (phone ? 'web' : mode)
     + (native ? '&native' : '')
-    + (large ? '&large&dark' : '') + (legacy ? '&legacySide' : '') + (extended ? '&sideCatalog' : ''));
+    + (large ? '&large' : '') + (dark ? '&dark' : '') + (legacy ? '&legacySide' : '')
+    + (extended ? '&sideCatalog' : ''));
   const open = page.getByRole('button', { name: /^(展开对话列表|打开聊天列表)$/ });
   if (phone || await open.isVisible()) await open.click();
   const running = page.locator('[data-running-conversations] button[aria-expanded="true"]');
@@ -56,8 +61,8 @@ async function openThread(page: Page, { mode, large, legacy, extended, native }:
   return main;
 }
 
-function controls(page: Page, info: TestInfo, { mode, large, extended }: Scenario) {
-  const name = mode + (large ? '-dark-font20' : '-light-font14') + (extended && !large ? '-many' : '');
+function controls(page: Page, info: TestInfo, { mode, large, dark = large, extended }: Scenario) {
+  const name = mode + (dark ? '-dark' : '-light') + (large ? '-font20' : '-font14') + (extended ? '-many' : '');
   const phone = mode === 'phone';
   const capture = (state: string) => page.screenshot({ path: info.outputPath(name + '-' + state + '.png'),
     caret: 'initial', animations: 'disabled' });
@@ -86,76 +91,11 @@ function controls(page: Page, info: TestInfo, { mode, large, extended }: Scenari
     else await page.getByRole('button', { name: '关闭详情抽屉' }).click();
     await expect(panel).toBeHidden();
   };
-  return { open, close, panel, button, capture, model: button('选择模型'), input: panel.getByRole('textbox'),
+  const model = panel.getByRole('button', { name: phone ? /，聊天设置$/ : /^模型与推理强度/ });
+  return { open, close, panel, button, capture, model, input: panel.getByRole('textbox'),
     photo: panel.getByRole('img', { name: '待发送图片 1' }) };
 }
 type Controls = ReturnType<typeof controls>;
-
-async function expectChatScrollbar(list: Locator) {
-  const style = await list.evaluate(element => {
-    const track = getComputedStyle(element, '::-webkit-scrollbar');
-    const thumb = getComputedStyle(element, '::-webkit-scrollbar-thumb');
-    return { track: track.width, thumb: thumb.minHeight, inset: thumb.borderRightWidth };
-  });
-  expect(style).toEqual({ track: '8px', thumb: '36px', inset: '2px' });
-}
-
-async function swipeList(page: Page, list: Locator, direction: 'start' | 'end' = 'end') {
-  // Let the popup finish positioning before deriving touch coordinates from its bounding box.
-  await list.tap({ trial: true });
-  const rect = await list.boundingBox();
-  if (!rect) throw new Error('Missing scroll viewport');
-  const session = await page.context().newCDPSession(page);
-  const x = rect.x + rect.width / 2;
-  const touch = (ratio: number) => [{ x, y: rect.y + rect.height * (direction === 'end' ? ratio : 1 - ratio) }];
-  try {
-    for (let swipe = 0; swipe < 5; swipe++) {
-      const distance = await list.evaluate((node, target) => target === 'start' ? node.scrollTop
-        : node.scrollHeight - node.clientHeight - node.scrollTop, direction);
-      if (distance < 1) break;
-      await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: touch(.9) });
-      for (const ratio of [.8, .6, .4, .2, .1]) {
-        await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(ratio) });
-      }
-      // Lift the finger at rest so momentum scrolling will not swallow the next tap.
-      await page.waitForTimeout(150);
-      await session.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: touch(.099) });
-      await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    }
-  } finally { await session.detach(); }
-}
-
-async function chooseModel(page: Page, ui: Controls, { mode, extended }: Scenario) {
-  const { panel, button, model, input, capture } = ui;
-  await expect(model).toHaveText('GPT-6');
-  await expect(model).toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
-  await expect(input).not.toHaveCSS('caret-color', 'rgba(0, 0, 0, 0)');
-  if (mode === 'phone') await model.tap();
-  else await model.click();
-  await expect(button('GPT-6')).toHaveAttribute('aria-pressed', 'true');
-  await capture('models');
-  const list = panel.getByRole('navigation', { name: '选择模型' });
-  await expectChatScrollbar(list);
-  const overflows = () => list.evaluate(node => node.scrollHeight > node.clientHeight);
-  expect(await overflows()).toBe(!!extended);
-  if (extended) {
-    if (mode === 'phone') {
-      await swipeList(page, list);
-    } else {
-      await list.hover();
-      await page.mouse.wheel(0, 2200);
-    }
-    await expect(button('Test model 30')).toBeInViewport();
-    await capture('last-model');
-    await panel.getByRole('searchbox').fill('mini');
-    await expect(list.getByRole('button')).toHaveCount(1);
-    expect(await overflows()).toBe(false);
-    await capture('search');
-  }
-  if (mode === 'phone') await button('GPT-6 Mini').tap();
-  else await button('GPT-6 Mini').click();
-  await expect(model).toHaveText('GPT-6 Mini');
-}
 
 async function composeQuestion(page: Page, ui: Controls) {
   const { button, photo, input, capture, panel } = ui;
@@ -212,7 +152,7 @@ async function sendPhoto(page: Page, main: Locator, ui: Controls) {
   await expect.poll(() => draftText(main)).toBe(draft);
   await open();
   await expect(input).toHaveValue(question);
-  await expect(model).toHaveText('GPT-6 Mini');
+  await expect(model).toHaveAccessibleName(/GPT-6 Mini.*低/);
   await expect(photo).toBeVisible();
   await button('发送问题').click();
   await expect(panel).toContainText(answer);
@@ -258,16 +198,18 @@ async function imageOnlyAndHistory(ui: Controls, mode: string) {
   await expect(viewer.locator('.cs-image-previous')).toBeEnabled();
   await viewer.locator('.cs-image-previous').click();
   await expect(viewer.locator('.cs-image-next')).toBeEnabled();
+  // The viewer toolbar overlaps the drawer's tooltip trigger when the preview closes.
+  await viewer.page().mouse.move(0, 0);
   await viewer.press('Escape');
   await expect(viewer).toBeHidden();
   await button('新建侧边聊天').click();
-  await expect(model).toHaveText('GPT-6');
+  await expect(model).toHaveAccessibleName(/GPT-6.*高/);
   await expect(panel.getByRole('article')).toHaveCount(0);
   await button('侧边聊天记录').click();
   await expect(panel.getByRole('button', { name: question })).toBeVisible();
   await ui.capture('side-history');
   await panel.getByRole('button', { name: question }).click();
-  await expect(model).toHaveText('GPT-6 Mini');
+  await expect(model).toHaveAccessibleName(/GPT-6 Mini.*低/);
   await expect(panel.getByRole('article')).toHaveCount(2);
   await input.fill('先停一下');
   await button('发送问题').click();
@@ -279,16 +221,52 @@ async function imageOnlyAndHistory(ui: Controls, mode: string) {
 for (const mode of ['local', 'remote', 'web', 'phone']) {
   test.describe(mode, () => {
     test.use({ hasTouch: mode === 'phone', isMobile: mode === 'phone' });
-    test(mode + ' scrolls and filters a long model catalog at default size', async ({ page }, info) => {
-      const scenario = { mode, extended: true };
-      await openThread(page, scenario);
-      const ui = controls(page, info, scenario);
+    test(mode + ' dismisses the picker and keeps side chat and its draft open', async ({ page }, info) => {
+      await openThread(page, { mode });
+      const ui = controls(page, info, { mode });
       await ui.open();
-      await chooseModel(page, ui, scenario);
+      await ui.input.fill('保留这条草稿');
+      await dismissPicker(page, ui, mode === 'phone');
+      await expect(ui.input).toHaveValue('保留这条草稿');
       await ui.close();
     });
+    for (const { large, dark } of [{ large: false, dark: false }, { large: false, dark: true },
+      { large: true, dark: false }]) {
+      const name = mode + (dark ? '-dark' : '-light') + (large ? '-font20' : '-font14');
+      test(name + ' scrolls and filters a long model catalog', async ({ page }, info) => {
+        const scenario = { mode, large, dark, extended: true };
+        await openThread(page, scenario);
+        const ui = controls(page, info, scenario);
+        await ui.open();
+        await chooseModel(page, ui, scenario);
+        await ui.close();
+      });
+    }
     for (const large of [false, true]) {
       const name = mode + (large ? '-dark-font20' : '-light-font14');
+      test(name + ' sends persistent effort only in the side thread', async ({ page }, info) => {
+        const scenario = { mode, large };
+        const main = await openThread(page, scenario);
+        const ui = controls(page, info, scenario);
+        await ui.open();
+        await ui.input.fill(persistentQuestion);
+        await persistentPicker(page, ui, mode === 'phone');
+        await expect(ui.input).toHaveValue(persistentQuestion);
+        await ui.button('发送问题').click();
+        await expect(ui.panel).toContainText('另一份工作目录');
+        await expect(ui.model).toHaveAccessibleName(/GPT-6\.3-Astra.*持续模式/);
+        await ui.capture('persistent-sent');
+        await ui.button('新建侧边聊天').click();
+        await expect(ui.model).toHaveAccessibleName(/GPT-6.*高/);
+        await ui.capture('new');
+        await ui.button('侧边聊天记录').click();
+        await ui.panel.getByRole('button', { name: persistentQuestion }).click();
+        await expect(ui.model).toHaveAccessibleName(/GPT-6\.3-Astra.*持续模式/);
+        await expect(ui.panel).toContainText('另一份工作目录');
+        await ui.capture('restored');
+        await ui.close();
+        await expect.poll(() => draftText(main)).toBe(draft);
+      });
       test(name + ' chooses a side model and sends images independently', async ({ page }, info) => {
         const errors: string[] = [];
         page.on('pageerror', error => errors.push(error.message));
@@ -400,7 +378,7 @@ for (const mode of ['remote', 'web', 'phone']) {
       const { panel, open, input, button, capture, close } = controls(page, info, options);
       await open();
       if (!phone) await expect(input).toBeFocused();
-      await expect(panel.getByRole('button', { name: /选择模型|添加图片/ })).toHaveCount(0);
+      await expect(panel.getByRole('button', { name: /模型与推理强度|聊天设置|添加图片/ })).toHaveCount(0);
       await input.fill('你刚说的工作树是什么？');
       await expect(button('发送问题')).toBeEnabled();
       await input.press('Enter');
