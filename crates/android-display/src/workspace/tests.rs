@@ -17,6 +17,8 @@ fn sync(manager: &mut WorkspaceManager, ids: &[Uuid], live: &[Uuid]) {
                     live: live.to_vec(),
                     selected: None,
                     replace: None,
+                    replacements: Vec::new(),
+                    launches: Vec::new(),
                 },
             },
             None,
@@ -86,6 +88,45 @@ fn drag(id: Uuid, token: Uuid, drop: bool) -> Action {
         },
         drop,
     }
+}
+
+#[test]
+fn a_popup_can_add_a_tab_and_preserve_its_selection_through_a_device_reconnect() {
+    let (mut manager, [a, b, c]) = sample();
+    let target = reserve(&mut manager, b, NEW, None).target;
+    commit(&mut manager);
+    let d = Uuid::new_v4();
+    let next = [Uuid::new_v4(), Uuid::new_v4()];
+    let catalog = |ids: Vec<Uuid>, replacements, launches| Action::Sync {
+        catalog: Catalog {
+            live: ids.clone(),
+            ids,
+            selected: None,
+            replace: None,
+            replacements,
+            launches,
+        },
+    };
+    let launch = catalog(
+        vec![a, b, c, d],
+        vec![],
+        vec![(a, target.clone()), (d, target.clone())],
+    );
+    manager.apply(MAIN, launch, None).unwrap();
+    assert_eq!(manager.view(MAIN).unwrap().tabs, [a, c]);
+    assert_eq!(manager.view(&target).unwrap().tabs, [b, d]);
+    manager
+        .apply(&target, Action::Select { id: d }, None)
+        .unwrap();
+    let recovered = catalog(
+        vec![a, c, next[0], next[1]],
+        vec![(d, next[1]), (b, next[0])],
+        vec![],
+    );
+    manager.apply(MAIN, recovered, None).unwrap();
+    assert_eq!(manager.view(&target).unwrap().tabs, next);
+    assert_eq!(manager.view(&target).unwrap().selected, Some(next[1]));
+    assert_eq!(manager.view(MAIN).unwrap().selected, Some(a));
 }
 
 #[test]

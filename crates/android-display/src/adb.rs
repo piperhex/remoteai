@@ -180,15 +180,21 @@ pub(crate) fn parse_device(row: &str) -> Option<Device> {
         _ => return None,
     };
     let name = parts
+        .clone()
         .find_map(|value| value.strip_prefix("model:"))
         .map(|name| name.replace('_', " "))
         .unwrap_or_else(|| serial.to_string());
     let wifi = serial.parse::<SocketAddr>().is_ok() || serial.contains("._adb-tls-connect.");
+    let transport_id = parts
+        .find_map(|field| field.strip_prefix("transport_id:"))
+        .and_then(|id| id.parse().ok())
+        .filter(|id| *id != 0);
     Some(Device {
         serial: serial.into(),
         name,
         wifi,
         status,
+        transport_id,
     })
 }
 

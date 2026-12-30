@@ -34,6 +34,10 @@ pub(crate) enum Outcome {
     Muted,
     AwaitingReply,
     ReadOnly,
+    Updated {
+        #[serde(rename = "messageIds")]
+        message_ids: Vec<Uuid>,
+    },
     Unconfirmed,
     Read {
         data: String,
@@ -68,6 +72,7 @@ pub(super) struct Entry {
     pub grant: Grant,
     pub working: Mutex<Option<WorkingCopy>>,
     pub sends: Mutex<lounge::Receipts>,
+    pub updating: Mutex<()>,
     created: Instant,
 }
 
@@ -115,8 +120,11 @@ impl Documents {
         let mut entries = self.entries.lock().await;
         entries.retain(|entry| entry.created.elapsed() < LIFETIME);
         for grant in grants {
-            // Re-submitting a message as read-only must also retire the previous send capability.
-            if grant.module == super::Module::Lounge {
+            // Re-submitting a selection as read-only must retire its previous write capability.
+            if matches!(
+                grant.module,
+                super::Module::Lounge | super::Module::Webhooks
+            ) {
                 entries.retain(|entry| {
                     entry.grant.module != grant.module
                         || entry.grant.thread != grant.thread
@@ -130,6 +138,7 @@ impl Documents {
                 grant,
                 working: Mutex::new(None),
                 sends: Mutex::default(),
+                updating: Mutex::default(),
                 created: Instant::now(),
             }));
         }

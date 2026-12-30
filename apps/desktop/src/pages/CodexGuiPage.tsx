@@ -35,6 +35,7 @@ import { canForkConversation } from "./codexGui/forkConversation";
 import { ThreadSidebar, threadTitle } from "./codexGui/ThreadSidebar";
 import { Composer, type ComposerHandle } from "./codexGui/Composer";
 import { ChatFileReferencesProvider } from '../../../../shared/chat/ChatFileReferences';
+import { WebhookDraftContext } from '../../../../shared/webhooks/useWebhookDraft';
 import { ImageAnnotationsProvider } from '../../../../shared/chat/ImageAnnotations';
 import { Messages } from "./codexGui/Messages";
 import { ConversationRetryProvider } from "./codexGui/ConversationRetryProvider";
@@ -45,6 +46,8 @@ import { GuiSetupAlerts } from "./codexGui/GuiSetupAlerts";
 import { useCliInstaller } from "./codexGui/useCliInstaller";
 import { DetailsWorkspace } from "../../../../shared/conversation/DetailsWorkspace";
 import { SideChatWorkspace } from '../../../../shared/conversation/sideChat/SideChatWorkspace';
+import { readClipboardImages } from './codexGui/clipboardImages';
+import { readDroppedFiles, subscribeFileDrop } from './codexGui/fileDrop';
 import { guiApi } from '../../../../shared/conversation/api';
 import { ConversationChangesButton } from "../../../../shared/conversation/ConversationChangesButton";
 import { useGuiLayout } from "./codexGui/useGuiLayout";
@@ -122,7 +125,14 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
     void controller.select(threadId);
   };
   const composer = useRef<ComposerHandle>(null);
-  useOpenNotifiedThread({ target: notificationTarget, ready: active && state.connection === "ready", controller,
+  useOpenNotifiedThread({ target: notificationTarget, controller,
+    ready: active && state.connection === "ready"
+      && (!notificationTarget?.draft || (!state.sending && !cli.state.busy && !state.phone)),
+    newDraft: cwd => {
+      cli.controller.newConversation(cwd);
+      controller.newConversation();
+      controller.setProject(cwd);
+    },
     showConversation: () => { cli?.controller.showCodex(); setView("conversation"); } });
   const [collapsed, setCollapsed] = useState(() => window.innerWidth < 900);
   const accounts = useOpenGuiAccountMenu(() => setCollapsed(false));
@@ -172,8 +182,12 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
     <DetailsWorkspace readSavedReview={localGitClient.savedReview} active={workspaceActive}
       selected={hub.id}>
     {!hub.external && !hub.state.origin && !state.archived && <SideChatWorkspace
-      client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'}
+      client={guiApi} parentId={hub.codexId} connected={state.connection === 'ready'} models={state.models}
+      refreshModels={() => controller.refreshModels().catch(controller.report)}
+      readClipboardImages={isDesktopApp ? readClipboardImages : undefined}
+      nativeFileDrop={isDesktopApp ? { subscribe: subscribeFileDrop, readFiles: readDroppedFiles } : undefined}
       cwd={state.selected ? state.projectOverrides[state.selected] : undefined} settings={state.settings} />}
+    <WebhookDraftContext.Provider value={notificationTarget?.draft}>
     <ChatFileReferencesProvider>
     <div className={`${styles.page} ${collapsed ? styles.collapsed : ""}`}
       data-dream-skin={skinStyle ? "true" : undefined} style={skinStyle}>
@@ -280,7 +294,7 @@ function Workspace({ active, acceptBrowserAnnotation, acceptReference, accountPi
       </Suspense>}
     </div>
     </div>
-  </ChatFileReferencesProvider></DetailsWorkspace></ImageAnnotationsProvider>
+  </ChatFileReferencesProvider></WebhookDraftContext.Provider></DetailsWorkspace></ImageAnnotationsProvider>
   </TerminalWorkspaceProvider>
   </WorkspaceOperationContext.Provider></DiffTextContext.Provider></ImageAiContext.Provider>
   </DesktopUsageContext.Provider></ToolDetailsContext.Provider></ImageLoaderContext.Provider>;

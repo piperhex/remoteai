@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { ConfigProvider } from 'antd';
+import { ConfigProvider, theme } from 'antd';
+import { ApplicationTypography } from '../../../shared/appearance/ApplicationTypography';
+import { guiFontStyle, saveGlobalFontSize, useGuiFontSize } from '../../../shared/appearance/fontSize';
 import { ProjectPicker } from '../src/pages/codexGui/ProjectPicker';
 import { GuiHostPicker } from '../../../shared/conversation/GuiHostPicker';
 import { GuiToolbox } from '../../../shared/conversation/GuiToolbox';
@@ -19,20 +21,36 @@ import '../src/styles.css';
 import '../../web/src/chat/desktopTools.css';
 import '../src/pages/codexGui/remote/remoteGui.less';
 
-const mode = new URLSearchParams(location.search).get('mode') ?? 'local';
-const draft = new URLSearchParams(location.search).has('draft');
+const params = new URLSearchParams(location.search);
+const mode = params.get('mode') ?? 'local';
+const draft = params.has('draft');
+const dark = params.has('dark');
+document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+saveGlobalFontSize(Number(params.get('font') ?? 14));
+const algorithm = [dark ? theme.darkAlgorithm : theme.defaultAlgorithm];
+if (mode !== 'web') algorithm.push(theme.compactAlgorithm);
 let branch: string | null = 'feature/conversation-context';
 let unavailable = false;
 const initialCwd = 'F:/projects/codex-switch';
 const linkedCwd = 'F:/projects/worktrees/parallel-worktree-with-a-long-name';
-const read = async (cwd: string): Promise<GitStatus> => {
+const names = new Set(['main', branch]);
+const remotes = ['feature/search'];
+if (params.has('long')) remotes.push(...Array.from({ length: 20 }, (_, i) => 'topic/change-' + (i + 1)));
+const workspace = async (request: GitRequest): Promise<GitStatus> => {
   if (unavailable) throw new Error('Not a repository');
-  return { cwd, branch, branches: [{ name: 'main', occupied: false }],
-    changedFiles: 0, isWorktree: cwd === linkedCwd };
-};
-const workspace = (request: GitRequest) => {
+  const { cwd } = request;
   if (request.operation === 'switch') branch = request.branch;
-  return read(request.cwd);
+  if (request.operation === 'switchRemote') {
+    if (request.reference !== 'refs/remotes/origin/' + request.localBranch) throw new Error('Unexpected ref');
+    branch = request.localBranch;
+  }
+  if (request.operation === 'fetch' && !remotes.includes('fix/layout')) remotes.push('fix/layout');
+  if (branch) names.add(branch);
+  const expanded = request.operation === 'fetch' || (request.operation === 'status' && request.includeRemoteBranches);
+  return { cwd, branch, branches: [...names].map(name => ({ name, occupied: false })),
+    remoteBranches: expanded ? remotes.map(localBranch => ({ name: 'origin/' + localBranch,
+      reference: 'refs/remotes/origin/' + localBranch, localBranch, occupied: false, create: !names.has(localBranch) }))
+      : undefined, changedFiles: 0, isWorktree: cwd === linkedCwd };
 };
 gitApi.request = workspace;
 const controller = new ChatController(() => ({ start() {}, stop() {}, request: async () => {
@@ -56,8 +74,9 @@ function Harness() {
   const state = { ...initialChatState(), ready: true, draftProject: { cwd, label: 'codex-switch' },
     selected: draft ? null : { id: 'current', cwd,
       turns: [{ id: 'turn', status: running ? 'inProgress' : 'completed', items: [] }] } };
-  return <ConfigProvider><div className={`${styles.page} chat-page ${mode === 'remote' ? 'gui-remote-workspace' : ''}`}
-    style={{ display: 'block', minHeight: '100vh', padding: 24 }}>
+  return <ApplicationTypography><ConfigProvider theme={{ algorithm }}>
+    <div className={`${styles.page} chat-page ${mode === 'remote' ? 'gui-remote-workspace' : ''}`}
+    style={{ ...guiFontStyle(useGuiFontSize()), display: 'block', minHeight: '100vh', padding: 24 }}>
     <nav style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
       <button onClick={() => setRunning(value => !value)}>{running ? 'Finish turn' : 'Start turn'}</button>
       <button onClick={() => setCwd(value => value === initialCwd ? linkedCwd : initialCwd)}>Switch conversation</button>
@@ -67,10 +86,10 @@ function Harness() {
       <button onClick={() => setNarrow(value => !value)}>{narrow ? 'Widen chat' : 'Narrow chat'}</button>
     </nav>
     <div style={{ display: 'flex', flexDirection: 'column', width: `min(100%, ${narrow ? 450 : 920}px)`,
-      margin: '180px auto 0' }}>
+      margin: 'max(180px, 55vh) auto 0' }}>
       <p style={{ margin: 28 }}>正在检查项目文件…</p>
       {mode === 'local' ? <div className={styles.composerWrap}>
-        <ProjectPicker value={cwd} projects={[cwd]} disabled={running} running={running} gitEnabled={draft}
+        <ProjectPicker value={cwd} projects={[cwd]} disabled={running} running={running} draft={draft}
           active onBusyChange={() => {}} onChange={setCwd} onError={error => { throw error; }}
           hostPicker={<GuiHostPicker navigation={{ ...computers, current: null }} active />}
           actions={<><GuiToolbox trigger="git" active connected cwd={cwd} git={localGitClient} />
@@ -81,7 +100,7 @@ function Harness() {
           padding: 12, border: 0, resize: 'vertical', background: 'transparent', color: 'inherit' }} />
       </div></div>
     </div>
-  </div></ConfigProvider>;
+  </div></ConfigProvider></ApplicationTypography>;
 }
 
 document.body.style.minWidth = '0';

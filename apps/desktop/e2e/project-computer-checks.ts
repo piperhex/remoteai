@@ -1,5 +1,6 @@
 import { expect, type Page } from '@playwright/test';
 import { checkProjectReview } from './project-computer-review';
+import { checkBrowsingOutsideProject, selectStorefront } from './project-computer-files';
 import { assertSurfaceReadable } from './chat-surface-theme-checks';
 import { checkPickerCaret, scrollPicker, waitForPicker } from '../../../shared/testing/phonePicker.mts';
 import type {} from './project-computer-host';
@@ -150,9 +151,7 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
   const { selector, more, dialog, bound, closeMore } = projectMenu(page, local);
   await startSelection(page, { local, many, capture });
   await expect(dialog).toBeVisible({ timeout: 30_000 });
-  const folder = page.getByRole('option', { name: /storefront/ }).first();
-  await expect(folder).toBeVisible({ timeout: 30_000 });
-  await folder.click();
+  await selectStorefront(dialog);
   await capture('folder');
   await dialog.getByRole('button', { name: '选择文件夹' }).click();
   await expect(dialog).toBeHidden();
@@ -234,6 +233,7 @@ export async function checkProjectComputer(page: Page, endpoint: string, { local
     await page.getByRole('button', { name: '保存', exact: true }).click();
     await expect(page.getByText('已保存', { exact: true }).first()).toBeVisible();
     await capture('saved');
+    if (codex) await checkBrowsingOutsideProject(page, capture);
     await page.getByRole('button', { name: '关闭详情抽屉', exact: true }).click();
   }
   if (font === 14) {

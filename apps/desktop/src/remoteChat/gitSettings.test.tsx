@@ -42,6 +42,23 @@ it('syncs both directions between viewers and restores the host setting on reope
   expect(viewers[0].autoMessage).toBe(true);
 });
 
+it('skips repeated settings but clears a save error on the next matching snapshot', async () => {
+  const feed = new ToolFeed();
+  client.watch = feed.watch;
+  await act(async () => root.render(<Viewer id={0} />));
+  const push = () => act(async () => feed.push('guiGitSettings', { revision: 1, autoMessage: true }));
+  await push();
+  const initial = viewers[0];
+  await push();
+  expect(viewers[0]).toBe(initial);
+  vi.mocked(client.settings).mockRejectedValueOnce(new Error('unavailable'));
+  await act(async () => viewers[0].setAutoMessage(false));
+  expect(viewers[0].settingsError).not.toBe('');
+  await push();
+  expect(viewers[0].settingsError).toBe('');
+  expect(viewers[0].autoMessage).toBe(true);
+});
+
 it('isolates computers and reloads the saved preference on reconnect', async () => {
   await client.settings(true);
   await act(async () => root.render(<Viewer id={0} />));

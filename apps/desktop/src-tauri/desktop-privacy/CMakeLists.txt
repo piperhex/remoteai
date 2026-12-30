@@ -20,12 +20,12 @@ if(WIN32)
   endif()
   file(TO_CMAKE_PATH "${PRIVACY_OUTPUT}/privacy-driver" DRIVER_RESOURCES)
   configure_file(driver_package.rc.in driver_package.rc @ONLY)
-  add_executable(desktop-privacy main.cpp windows.cpp windows_driver.cpp windows_driver_package.cpp
+  add_executable(desktop-privacy main.cpp windows.cpp windows_extend.cpp windows_driver.cpp windows_driver_package.cpp
     "${CMAKE_CURRENT_BINARY_DIR}/driver_package.rc")
   target_compile_definitions(desktop-privacy PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
   target_compile_options(desktop-privacy PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:/W4;/WX;/EHsc;/utf-8>")
   target_link_libraries(desktop-privacy PRIVATE user32 setupapi newdev shell32 ole32 advapi32 wintrust crypt32
-    wtsapi32 powrprof uuid)
+    wtsapi32 powrprof uuid cfgmgr32)
 else()
   enable_language(OBJCXX)
   add_executable(desktop-privacy main.cpp macos.mm)

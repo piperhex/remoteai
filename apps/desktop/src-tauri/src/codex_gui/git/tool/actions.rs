@@ -84,13 +84,9 @@ pub(super) fn switch(root: &Path, target: &str) -> Result<()> {
         .find(|branch| branch.r#ref == target && !branch.occupied)
         .ok_or(GitError::Checkout)?;
     let success = if branch.remote {
-        let remote = repository
-            .remotes
-            .iter()
-            .filter(|remote| branch.name.starts_with(&format!("{remote}/")))
-            .max_by_key(|remote| remote.len())
+        let (_, local) = branch
+            .remote_head(&repository.remotes)
             .ok_or(GitError::Branch)?;
-        let local = &branch.name[remote.len() + 1..];
         validate_branch(root, local)?;
         run(
             root,
@@ -122,7 +118,7 @@ pub(super) fn switch(root: &Path, target: &str) -> Result<()> {
     }
 }
 
-fn fetch(root: &Path, remote: Option<&str>) -> Result<()> {
+pub(in crate::codex_gui::git) fn fetch(root: &Path, remote: Option<&str>) -> Result<()> {
     if output(root, &["remote"])?.is_empty() {
         return Err(GitError::Remote);
     }

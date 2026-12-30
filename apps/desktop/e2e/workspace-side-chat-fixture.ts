@@ -1,5 +1,23 @@
-import type { GuiEvent, Thread, Turn } from '../../../shared/conversation/types';
+import type { GuiEvent, Model, Thread, Turn } from '../../../shared/conversation/types';
 import type { SideChatClient, SideChatRequest } from '../../../shared/conversation/sideChat/protocol';
+import defaults from '../src/modelReasoningDefaults.json' with { type: 'json' };
+
+const sideChatModel: Model = { id: 'model-b', model: 'model-b', displayName: 'GPT-6 Mini',
+  isDefault: false, defaultReasoningEffort: 'low', inputModalities: ['text', 'image'],
+  supportedReasoningEfforts: [{ reasoningEffort: 'low', description: 'Low' }] };
+
+const persistentAstra: Model = { ...sideChatModel, id: 'gpt-6.3-astra', model: 'gpt-6.3-astra',
+  displayName: 'GPT-6.3-Astra', defaultReasoningEffort: 'medium',
+  supportedReasoningEfforts: defaults['gpt-6.3-astra'].map(reasoningEffort => ({ reasoningEffort, description: '' })) };
+
+export const persistentQuestion = '在独立工作树中检查代码有什么好处？';
+
+export function sideChatModels(models: Model[], extended: boolean) {
+  const extras = Array.from({ length: extended ? 30 : 0 }, (_, index) => ({
+    ...sideChatModel, id: 'extra-' + index, model: 'extra-' + index, displayName: 'Test model ' + (index + 1),
+  }));
+  return [...models, sideChatModel, persistentAstra, ...extras];
+}
 
 export const mainSideChatThread: Thread = {
   id: 'codex-history', name: '评审界面改动', preview: '评审界面改动', cwd: 'F:/projects/remoteai',
@@ -78,13 +96,21 @@ function respond(request: SideChatRequest) {
     throw new Error('Wrong model');
   }
   if (request.text === '发送失败') throw new Error('Offline');
-  record.name ||= request.text;
+  if (request.text === persistentQuestion && (request.model !== persistentAstra.model
+    || request.effort !== 'persistent')) throw new Error('Expected the side draft’s explicit reasoning effort');
+  const photos = request.images ?? [];
+  if (photos.length && (request.model !== sideChatModel.model || request.effort !== 'low' || !request.localTools
+    || photos.some(url => !url.startsWith('data:image/png;base64,')))) throw new Error('Invalid image request');
+  record.name ||= request.text || '图片与项目文件';
   const id = 'turn-' + record.turns.length;
   const turn: Turn = { id, status: 'inProgress', items: [{ id: id + '-question', type: 'userMessage',
-    content: [{ type: 'text', text: request.text }] }] };
+    content: [{ type: 'text', text: request.text }, ...photos.map(url => ({ type: 'image', url }))] }] };
   record.turns.push(turn);
+  if (photos.length) {
+    turn.items.push({ id: id + '-tool', type: 'commandExecution', status: 'completed' });
+  }
   publish(request, 'turn/started', turn);
-  const text = record.turns.length === 1
+  const text = photos.length ? '已收到图片，并查看了当前项目的文件列表。' : record.turns.length === 1
     ? '上面提到的 **工作树** 是同一个仓库的另一份工作目录。你可以在里面切换分支，原目录中的修改会保留。'
     : '可以。用 `git worktree list` 就能查看这些工作目录。';
   for (const listener of listeners) listener({ method: 'thread/sideChat', params: {

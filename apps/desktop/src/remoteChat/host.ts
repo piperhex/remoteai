@@ -38,6 +38,11 @@ import { FileRelay } from '../../../../shared/remote-chat/fileRelay';
 import { NativeFileSocket } from './fileSocket';
 import { isConversationToolsHandshake } from './conversationToolProtocol';
 
+async function requestTablet(request: unknown, validUntil: () => number) {
+  const { tabletHost } = await import('../remoteDesktop/tabletHost');
+  return tabletHost.request(request, validUntil);
+}
+
 export class ChatHost {
   private readonly assistance = new AssistanceHostAccess(id => this.drop(id));
   private quota = new RelayQuota();
@@ -232,10 +237,11 @@ export class ChatHost {
     // The authenticated coordinator applies the configured limit before sending peer-open.
     if (this.links.has(sessionId)) return;
     if (!this.assistance.admit(sessionId, message.assistanceId)) { this.endSession(sessionId); return; }
-    this.operations.desktop.register(sessionId, (message.desktopIceServers ?? message.iceServers) as IceServer[],
-      typeof message.expiresAt === 'number' ? message.expiresAt : undefined);
-    const generation = this.generation;
     const restricted = this.assistance.restricted(sessionId);
+    this.operations.desktop.register(sessionId, (message.desktopIceServers ?? message.iceServers) as IceServer[],
+      typeof message.expiresAt === 'number' ? message.expiresAt : undefined,
+      !restricted && message.transportVersion === 2 ? requestTablet : undefined);
+    const generation = this.generation;
     const [keys, directPaths] = await Promise.all([
       createDesktopKeyPair(), restricted ? undefined : loadDesktopPaths(),
     ]);

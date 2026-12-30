@@ -11,6 +11,7 @@ use tauri::{AppHandle, Manager, State};
 mod access;
 #[cfg(test)]
 mod access_tests;
+mod checkout;
 #[cfg(test)]
 #[path = "git_tests.rs"]
 mod tests;
@@ -150,11 +151,21 @@ pub(crate) enum GitRequest {
         cwd: String,
         #[serde(default)]
         include_worktrees: bool,
+        #[serde(default)]
+        include_remote_branches: bool,
     },
     Switch {
         cwd: String,
         branch: String,
         create: bool,
+    },
+    SwitchRemote {
+        cwd: String,
+        reference: String,
+        local_branch: String,
+    },
+    Fetch {
+        cwd: String,
     },
     CreateWorktree {
         cwd: String,
@@ -168,6 +179,8 @@ pub(crate) struct GitStatus {
     cwd: String,
     branch: Option<String>,
     branches: Vec<Branch>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    remote_branches: Option<Vec<checkout::RemoteBranch>>,
     changed_files: usize,
     is_worktree: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -263,24 +276,24 @@ fn validate_branch(cwd: &Path, branch: &str) -> Result<()> {
 }
 
 fn status(cwd: &Path) -> Result<GitStatus> {
+    workspace_status(cwd, false)
+}
+
+fn workspace_status(cwd: &Path, include_remotes: bool) -> Result<GitStatus> {
     let root = repository(cwd)?;
     let branch = tool::current_branch(&root);
-    let refs = output(
-        &root,
-        &[
-            "for-each-ref",
-            "--format=%(refname:strip=2)%09%(worktreepath)",
-            "refs/heads/",
-        ],
-    )?;
+    let refs = tool::list_branches(&root, branch.as_deref(), include_remotes)?;
+    let remote_branches = if include_remotes {
+        checkout::choices(&root, &refs, branch.as_deref())?
+    } else {
+        None
+    };
     let branches = refs
-        .lines()
-        .map(|line| {
-            let (name, path) = line.split_once('\t').unwrap_or((line, ""));
-            Branch {
-                name: name.to_owned(),
-                occupied: !path.is_empty() && branch.as_deref() != Some(name),
-            }
+        .into_iter()
+        .filter(|item| !item.remote)
+        .map(|item| Branch {
+            name: item.name,
+            occupied: item.occupied,
         })
         .collect();
     let changes = run(
@@ -299,6 +312,7 @@ fn status(cwd: &Path) -> Result<GitStatus> {
         cwd: execution_path(cwd),
         branch,
         branches,
+        remote_branches,
         changed_files: count_changes(&changes.stdout),
         is_worktree: git_dir != common,
         worktrees: None,
@@ -324,14 +338,15 @@ fn count_changes(bytes: &[u8]) -> usize {
 }
 
 fn switch(cwd: &Path, branch: &str, create: bool) -> Result<()> {
-    repository(cwd)?;
-    validate_branch(cwd, branch)?;
+    let root = repository(cwd)?;
+    validate_branch(&root, branch)?;
+    tool::require_checkout_ready(&root)?;
     let args = if create {
-        vec!["switch", "-c", branch]
+        vec!["switch", "--no-overwrite-ignore", "-c", branch]
     } else {
-        vec!["switch", "--no-guess", branch]
+        vec!["switch", "--no-guess", "--no-overwrite-ignore", branch]
     };
-    if !run(cwd, &args)?.status.success() {
+    if !run(&root, &args)?.status.success() {
         return Err(GitError::Checkout);
     }
     Ok(())
@@ -363,9 +378,10 @@ fn execute(request: GitRequest, storage: &Path) -> Result<GitStatus> {
         GitRequest::Status {
             cwd,
             include_worktrees,
+            include_remote_branches,
         } => {
             let cwd = directory(&cwd)?;
-            let mut info = status(&cwd)?;
+            let mut info = workspace_status(&cwd, include_remote_branches)?;
             if include_worktrees {
                 info.worktrees = Some(tool::worktree_entries(&repository(&cwd)?)?);
             }
@@ -379,6 +395,20 @@ fn execute(request: GitRequest, storage: &Path) -> Result<GitStatus> {
             let cwd = directory(&cwd)?;
             switch(&cwd, &branch, create)?;
             status(&cwd)
+        }
+        GitRequest::SwitchRemote {
+            cwd,
+            reference,
+            local_branch,
+        } => {
+            let cwd = directory(&cwd)?;
+            checkout::switch_remote(&repository(&cwd)?, &reference, &local_branch)?;
+            status(&cwd)
+        }
+        GitRequest::Fetch { cwd } => {
+            let cwd = directory(&cwd)?;
+            tool::fetch(&repository(&cwd)?, None)?;
+            workspace_status(&cwd, true)
         }
         GitRequest::CreateWorktree { cwd, branch } => {
             let target = create_worktree(&directory(&cwd)?, storage, &branch)?;
@@ -394,7 +424,9 @@ pub(crate) async fn codex_gui_git(
     request: GitRequest,
 ) -> std::result::Result<GitStatus, String> {
     let workspace = match &request {
-        GitRequest::Switch { cwd, .. } => Some(workspace_change(&app, cwd.clone()).await?),
+        GitRequest::Switch { cwd, .. } | GitRequest::SwitchRemote { cwd, .. } => {
+            Some(workspace_change(&app, cwd.clone()).await?)
+        }
         _ => None,
     };
     let guard = state.0.clone();

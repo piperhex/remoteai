@@ -144,7 +144,7 @@ fn restore_working(
         let result = patch::discard(root, file, part, &text)?;
         verify_working(root, file)?;
         transaction.verify()?;
-        super::source::save(root, file, result, revision)?;
+        super::source::save(root, &file.path, result, revision)?;
         return Ok(());
     }
     let target = root.join(&file.path);
@@ -209,7 +209,7 @@ pub(super) fn change(
         Edit::Unstage(None) => unstage(root, &transaction, head, &paths)?,
         Edit::Discard(part) => {
             restore_working(root, &transaction, single(&state, files)?, &part)?;
-            return Ok(Response::Done);
+            return Ok(Response::Done { saved: None });
         }
         Edit::Stage(Some(ref part)) | Edit::Unstage(Some(ref part)) => {
             let reverse = matches!(edit, Edit::Unstage(_));
@@ -230,5 +230,5 @@ pub(super) fn change(
     }
     checked_paths(&current(root, head)?, files)?;
     transaction.publish()?;
-    Ok(Response::Done)
+    Ok(Response::Done { saved: None })
 }

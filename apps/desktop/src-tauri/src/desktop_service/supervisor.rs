@@ -305,6 +305,8 @@ pub(super) async fn desktop_call(call: Call) -> Result<Value> {
     if !matches!(
         call.command.as_str(),
         "remote_desktop_open"
+            | "remote_desktop_extend"
+            | "remote_desktop_extension_rotate"
             | "remote_desktop_renew"
             | "remote_desktop_input_focus"
             | "remote_desktop_stream_available"

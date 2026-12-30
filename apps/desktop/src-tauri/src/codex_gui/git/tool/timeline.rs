@@ -29,6 +29,9 @@ pub(crate) enum Request {
     Resolve {
         target: String,
     },
+    Unpicked {
+        branch: String,
+    },
     Details {
         commit: String,
     },
@@ -63,6 +66,7 @@ impl Request {
             self,
             Self::Search { .. }
                 | Self::Resolve { .. }
+                | Self::Unpicked { .. }
                 | Self::Details { .. }
                 | Self::Compare(_)
                 | Self::FileHistory(_)
@@ -89,6 +93,9 @@ pub(crate) enum Response {
     },
     Resolved {
         commit: history::Commit,
+    },
+    Unpicked {
+        hashes: Vec<String>,
     },
     Details {
         details: query::Details,
@@ -125,8 +132,13 @@ pub(super) fn execute(root: &Path, request: Request) -> Result<Response> {
         Request::Search { filters, skip } => Ok(Response::History {
             history: query::search(root, filters, skip)?,
         }),
-        Request::Resolve { target } => Ok(Response::Resolved {
-            commit: query::one(root, &query::resolve(root, &target)?)?,
+        Request::Resolve { target } => {
+            let mut commit = query::one(root, &query::resolve(root, &target)?)?;
+            query::mark_current_branch(root, std::slice::from_mut(&mut commit))?;
+            Ok(Response::Resolved { commit })
+        }
+        Request::Unpicked { branch } => Ok(Response::Unpicked {
+            hashes: query::unpicked(root, &branch)?,
         }),
         Request::Details { commit } => Ok(Response::Details {
             details: query::details(root, &commit)?,

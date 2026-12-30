@@ -84,6 +84,12 @@ pub struct Catalog {
     pub live: Vec<Uuid>,
     pub selected: Option<Uuid>,
     pub replace: Option<(Uuid, Uuid)>,
+    /// Replacements observed in a host update, possibly from another viewer.
+    #[serde(default)]
+    pub replacements: Vec<(Uuid, Uuid)>,
+    /// Newly created displays requested by existing detached windows.
+    #[serde(default)]
+    pub launches: Vec<(Uuid, String)>,
 }
 
 /// Native adapters supply a fresh hit test for each pointer operation, including mouse-up.
@@ -324,6 +330,35 @@ impl WorkspaceManager {
         self.renderers = bindings;
     }
 
+    fn place_tabs(
+        &mut self,
+        ids: &HashSet<Uuid>,
+        replacements: impl Iterator<Item = (Uuid, Uuid)>,
+        launches: Vec<(Uuid, String)>,
+    ) {
+        for (old, next) in replacements {
+            if ids.contains(&old) || !ids.contains(&next) || self.owner(next).is_ok() {
+                continue;
+            }
+            if let Some(window) = self.windows.iter_mut().find(|w| w.tabs.contains(&old)) {
+                window.replace(old, next);
+            }
+        }
+        for (id, target) in launches {
+            // A late reply cannot take an existing tab or revive a closed window.
+            if !ids.contains(&id) || self.owner(id).is_ok() {
+                continue;
+            }
+            if let Some(window) = self
+                .windows
+                .iter_mut()
+                .find(|w| w.id == target && !w.tabs.is_empty())
+            {
+                window.tabs.push(id);
+            }
+        }
+    }
+
     fn sync(&mut self, catalog: Catalog) -> Result<()> {
         let ids: HashSet<_> = catalog.ids.iter().copied().collect();
         if ids.len() != catalog.ids.len() || ids.len() > 512 || ids.contains(&Uuid::nil()) {
@@ -347,15 +382,12 @@ impl WorkspaceManager {
         }) {
             self.pending = None;
         }
-        let replacement = catalog
-            .replace
-            .filter(|(_, next)| self.owner(*next).is_err());
+        self.place_tabs(
+            &ids,
+            catalog.replace.into_iter().chain(catalog.replacements),
+            catalog.launches,
+        );
         for window in &mut self.windows {
-            if let Some((old, next)) = replacement {
-                if !ids.contains(&old) && ids.contains(&next) && !window.tabs.contains(&next) {
-                    window.replace(old, next);
-                }
-            }
             let at = window
                 .tabs
                 .iter()

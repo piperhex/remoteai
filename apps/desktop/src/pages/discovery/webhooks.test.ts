@@ -335,7 +335,9 @@ describe('Webhook client', () => {
       for (const locale of ['zh', 'en', 'ja', 'ru'] as const) {
         setLanguage(locale);
         for (const key of ['forwardProject', 'withoutProject', 'allProjects', 'chooseComputer', 'forwardOffline',
-          'forwardLegacy', 'forwardPending', 'forwardScope'] as const) {
+          'forwardLegacy', 'forwardPending', 'forwardScope', 'batch', 'selectPending', 'selectedCount',
+          'referenceName', 'addToDraft', 'draftHint', 'draftAccess', 'batchLegacy', 'batchChanged',
+          'draftFailed'] as const) {
           const name = `client.webhooks.${key}` as const;
           expect(t(name)).not.toBe(name);
           expect(t(name).trim()).not.toBe('');
@@ -358,6 +360,17 @@ describe('Webhook client', () => {
     expect((await client.snapshot()).messages).toEqual([item, older]);
     expect(client.pending.snapshot()).toBe(1);
     expect(send.mock.calls).toEqual([[{ action: 'pending' }], [undefined], [{ action: 'older', id }]]);
+  });
+
+  it('rejects overlapping inbox pages before publishing duplicate selections or a pending count', async () => {
+    const item = { id, deviceId, hookId: id, source: 'Dot', title: 't', message: 'm', createdAt: 'now', handled: false };
+    const send = vi.fn().mockResolvedValueOnce({ status: 200, data: { pending: 1 } })
+      .mockResolvedValueOnce({ status: 200, data: { computers, hooks: [], messages: [item], nextCursor: id } })
+      .mockResolvedValueOnce({ status: 200, data: { messages: [item, { ...item, id: deviceId }] } });
+    const client = webhookClient(host, send);
+    await client.pending.refresh();
+    await expect(client.snapshot()).rejects.toThrow();
+    expect(client.pending.snapshot()).toBe(1);
   });
 
   it('does not follow a repeated cursor or trust unscoped snapshots on old servers', async () => {

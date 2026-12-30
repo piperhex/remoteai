@@ -28,7 +28,8 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   access.admit('helper', 'invitation');
   const base: RpcRequest = { kind: 'request', id: 'rpc', method: 'request', body: {} };
   for (const operation of ['list', 'read', 'send', 'guiTerminalOpen', 'downloadOpen', 'fileBulk', 'guiAccountsRead',
-    'guiPortList', 'guiPortProcessEnd', 'guiAndroidDisplayV1']) {
+    'guiPortList', 'guiPortProcessEnd', 'guiAndroidDisplayV1', 'remoteCuaTool', 'stageAgentCommandV1',
+    'readAgentCommandV1']) {
     expect(access.denied('helper', { ...base, body: { operation } })?.error).toBeTruthy();
   }
   expect(access.denied('helper', { ...base, method: 'connect' })?.error).toBeTruthy();
@@ -40,6 +41,11 @@ it('blocks chat, terminals, file downloads, approvals and privacy mode for assis
   expect(access.denied('helper', { ...base, method: 'respond' })?.error).toBeTruthy();
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'privacy' } })?.error)
     .toBeTruthy();
+  for (const action of ['tabletV1', 'extendV1']) {
+    const request = { ...base, body: { operation: 'remoteDesktop', action } };
+    expect(access.denied('helper', request)?.error).toBeTruthy();
+    expect(access.denied('owner', request)).toBeUndefined();
+  }
   expect(access.denied('helper', { ...base, body: { operation: 'remoteDesktop', action: 'open' } })).toBeUndefined();
   expect(access.denied('owner', { ...base, body: { operation: 'send' } })).toBeUndefined();
 });

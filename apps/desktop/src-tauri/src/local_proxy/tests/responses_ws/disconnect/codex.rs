@@ -25,6 +25,15 @@ fn relay(socket: &mut Upstream, client: &mut Downstream, event: Value) {
     assert_eq!(read(client), event);
 }
 
+fn wait_for_relay_completion() {
+    // Terminal frames reach the client before the relay queues errors and drops its request guard.
+    let start = Instant::now();
+    while proxy_sessions().lock().unwrap()["fixture-thread"].active_requests != 0 {
+        assert!(start.elapsed() < TIMEOUT, "proxy relay did not finish");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn close_service(socket: &mut Upstream, code: CloseCode) {
     socket
         .close(Some(CloseFrame {
@@ -99,6 +108,7 @@ fn codex_gets_one_sanitized_close_and_controls_retries_on_both_listeners() {
         .recv_timeout(Duration::from_millis(350))
         .unwrap()
         .is_none());
+    wait_for_relay_completion();
     assert!(export_errors(ErrorLogSource::Proxy)
         .unwrap()
         .entries
@@ -150,6 +160,7 @@ fn expiry_is_forwarded_after_metadata_without_masking_real_errors_or_replaying()
         .recv_timeout(Duration::from_millis(250))
         .unwrap()
         .is_none());
+    wait_for_relay_completion();
     let errors = export_errors(ErrorLogSource::Proxy).unwrap();
     assert_eq!(errors.total, 1);
     assert_eq!(errors.entries[0].message, "expired");

@@ -15,6 +15,8 @@ import { UNSUPPORTED_OPERATION } from '../../../shared/remote-chat/connectionErr
 
 const query = new URLSearchParams(location.search);
 if (query.has('webProject')) (await import('./project-computer-fixture')).installWebProjectFixture();
+const gitFeed = query.has('gitHost')
+  ? (await import('./git-staging-host')).installGitHost(query.get('gitHost') === 'staging') : undefined;
 const desktopFixture = query.has('remote-desktop') ? import('../../web/e2e/remote-desktop-fixture') : undefined;
 const desktopRequests = new Map<string, Promise<RpcMessage>>();
 const desktop = query.get('role') === 'desktop';
@@ -60,6 +62,11 @@ function connectSocket() {
 }
 connectSocket();
 
+function demoError(error: unknown) {
+  return error instanceof Error && error.message === UNSUPPORTED_OPERATION
+    ? UNSUPPORTED_OPERATION : '暂时无法完成此操作，请重试。';
+}
+
 async function receive({ data }: MessageEvent<string>) {
   const frame = parseMessage(data);
   if (frame.type === 'registered') { document.querySelector('#status')!.textContent = 'registered'; return; }
@@ -86,7 +93,8 @@ async function receive({ data }: MessageEvent<string>) {
           }
           void window.demoHostRequest(message, owner, original => demoResponse(original, broadcastLink, fixtureDeviceId))
             .then(data => sessionLink.send({ kind: 'response', id: message.id, data }),
-              error => sessionLink.send({ kind: 'response', id: message.id, error: String(error) }))
+              error => sessionLink.send({ kind: 'response', id: message.id,
+                error: gitFeed ? demoError(error) : String(error) }))
             .catch(error => errors.push(String(error)));
           return;
         }
@@ -113,8 +121,7 @@ async function receive({ data }: MessageEvent<string>) {
           } catch (error) {
             // Match the desktop boundary: a failed operation must not tear down the encrypted connection.
             response = { kind: 'response', id: message.id,
-              error: error instanceof Error && error.message === UNSUPPORTED_OPERATION
-                ? UNSUPPORTED_OPERATION : '暂时无法完成此操作，请重试。' };
+              error: demoError(error) };
           }
           if ((message.body as { operation?: string })?.operation !== 'fileRead') requests.set(message.id, response);
         }
@@ -139,7 +146,11 @@ async function receive({ data }: MessageEvent<string>) {
       },
     });
     link = sessionLink;
-    if (android) {
+    if (gitFeed) {
+      const owner = String(frame.sessionId);
+      displayFeeds.get(owner)?.close();
+      displayFeeds.set(owner, gitFeed(sessionLink, original => demoResponse(original, broadcastLink, fixtureDeviceId)));
+    } else if (android) {
       const owner = String(frame.sessionId);
       displayFeeds.get(owner)?.close();
       displayFeeds.set(owner, new android.ToolUpdateHost(async input => {

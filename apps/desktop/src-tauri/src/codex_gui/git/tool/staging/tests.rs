@@ -367,6 +367,58 @@ fn edited_source_uses_revision_check_and_never_overwrites_a_newer_file() {
 }
 
 #[test]
+fn autosave_continues_after_reverting_to_head_and_rejects_stale_edits() {
+    let repo = Repo::new(true);
+    let path = "one.txt";
+    repo.write(path, "changed\r\n");
+    let selected = file(&repo, path);
+    let source = request(&repo, json!({"action":"source","file":selected})).unwrap();
+    let result = request(
+        &repo,
+        json!({"action":"save","file":selected,"text":"one\n","revision":source["revision"]}),
+    )
+    .unwrap();
+    assert_eq!(result["kind"], "done");
+    assert!(changes::read(&repo.0).unwrap().files.is_empty());
+    let edit = |saved: &Value, path: &str| {
+        json!({"action":"save","file":{"path":path,"version":saved["version"]},
+            "revision":saved["revision"],"text":"continued\r\n"})
+    };
+    let next = edit(&result["saved"], path);
+    assert!(request(&repo, edit(&result["saved"], "two.txt")).is_err());
+    let second = request(&repo, next.clone()).unwrap();
+    assert_eq!(fs::read(repo.0.join(path)).unwrap(), b"continued\r\n");
+    assert!(request(&repo, next).is_err());
+    let guard = edit(&second["saved"], path);
+    repo.write(path, "external change\n");
+    assert!(request(&repo, guard).is_err());
+    assert_eq!(fs::read(repo.0.join(path)).unwrap(), b"external change\n");
+}
+
+#[test]
+fn autosave_does_not_cross_branches_or_index_updates() {
+    for switch in [false, true] {
+        let repo = Repo::new(true);
+        repo.write("one.txt", "edit\n");
+        let file = file(&repo, "one.txt");
+        let source = request(&repo, json!({"action":"source","file":file})).unwrap();
+        let result = request(
+            &repo,
+            json!({"action":"save","file":file,"text":"saved\n","revision":source["revision"]}),
+        )
+        .unwrap();
+        let saved = &result["saved"];
+        let checkout = ["switch", "-c", "other"];
+        let stage = ["add", "one.txt"];
+        repo.git(if switch { &checkout } else { &stage });
+        let next = json!({"action":"save","file":{"path":"one.txt","version":saved["version"]},
+            "revision":saved["revision"],"text":"stale"});
+        assert!(matches!(request(&repo, next), Err(GitError::Changed)));
+        assert_eq!(fs::read(repo.0.join("one.txt")).unwrap(), b"saved\n");
+    }
+}
+
+#[test]
 fn discard_keeps_crlf_and_never_rewrites_the_index() {
     let repo = Repo::new(true);
     repo.git(&["config", "core.autocrlf", "true"]);

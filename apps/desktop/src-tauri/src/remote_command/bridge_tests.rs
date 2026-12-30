@@ -76,6 +76,17 @@ fn loopback_requires_enabled_home_credentials_and_rejects_browser_requests() {
 
 #[test]
 fn project_route_requires_a_bounded_native_post_and_keeps_the_legacy_route_separate() {
+    assert_eq!(super::super::project::ROUTE, "/api/v1/agent-project");
+    check_native_route(super::super::project::ROUTE);
+}
+
+#[test]
+fn cua_requires_a_bounded_native_post_and_keeps_the_legacy_route_separate() {
+    assert_eq!(cua::ROUTE, "/api/v1/remote-cua");
+    check_native_route(cua::ROUTE);
+}
+
+fn check_native_route(route: &'static str) {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path();
     let record = state::Record {
@@ -91,12 +102,10 @@ fn project_route_requires_a_bounded_native_post_and_keeps_the_legacy_route_separ
         &json!({"port":server.server_addr().to_ip().unwrap().port()}),
     )
     .unwrap();
-    let route = super::super::project::ROUTE;
-    assert_eq!(route, "/api/v1/agent-project");
     let address = format!("http://{}{route}", server.server_addr());
     thread::scope(|scope| {
         scope.spawn(|| {
-            for _ in 0..6 {
+            for _ in 0..7 {
                 let mut request = server
                     .recv_timeout(Duration::from_secs(5))
                     .unwrap()
@@ -120,6 +129,11 @@ fn project_route_requires_a_bounded_native_post_and_keeps_the_legacy_route_separ
         };
         for invalid in [
             client.post(&address).body("{}"),
+            client
+                .post(&address)
+                .header("X-Csw-Home", &id)
+                .header("Authorization", "wrong")
+                .body("{}"),
             client
                 .get(&address)
                 .header("X-Csw-Home", &id)

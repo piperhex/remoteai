@@ -9,7 +9,7 @@ import modeStyles from './AccessPicker.module.less';
 import { readCodexServiceStatus } from '../../api/codexServiceStatus';
 import { uiText } from "../../../../../shared/localization/uiText";
 import {
-  forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, type ReactNode,
+  forwardRef, useContext, useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore, type ReactNode,
 } from "react";
 import { flushSync } from "react-dom";
 import { Target, X } from "lucide-react";
@@ -40,10 +40,13 @@ import { useConversationMetrics } from '../../../../../shared/remote-chat/client
 import { loadConversationMetrics } from '../../api/conversationMetrics';
 import { ConversationTokenStatus } from './ConversationTokenStatus';
 import { ProjectPicker } from "./ProjectPicker";
+import { guiSidebar } from './sidebarBridge';
+import { localProjectRunning } from '../../../../../shared/conversation/projectBranchActivity';
 import { GuiToolbox } from "../../../../../shared/conversation/GuiToolbox";
 import { useLocalGitDownloads } from '../../downloads/localGitDownloads';
 import { LocalProjectBrowser } from './LocalProjectBrowser';
 import { useComposerFileReferences } from '../../../../../shared/chat/ChatFileReferences';
+import { useReceiveWebhookDraft } from '../../../../../shared/webhooks/useWebhookDraft';
 import { draftUpload, useDownloadedFileReceiver } from '../../../../../shared/chat/DownloadedFileContext';
 import { useComposerImageAnnotations } from '../../../../../shared/chat/ImageAnnotations';
 import { localGitClient } from "./localGitClient";
@@ -89,6 +92,8 @@ export const Composer = forwardRef<ComposerHandle, {
   const project = hub?.cwd ?? (state.selected
     ? state.projectOverrides[state.selected] ?? thread?.cwd ?? "" : state.settings.cwd);
   const running = Boolean(current?.activeTurn);
+  const sidebar = useSyncExternalStore(guiSidebar.subscribe, guiSidebar.snapshot);
+  const projectRunning = localProjectRunning(project, state, sidebar, hub?.state);
   const agentQueue = hub?.queue;
   const queueThread = hub?.external ? state.selected : codexId;
   const queuedMessages = agentQueue?.messages ?? (queueThread ? state.queued[queueThread] ?? [] : []);
@@ -98,6 +103,13 @@ export const Composer = forwardRef<ComposerHandle, {
     disabled: disabled || draftReading || !!dialog, addAttachments, addImages,
     setProject: controller.setProject, report: controller.report, focus: () => skillInput.current?.focus() });
   const reading = draftReading || drop.reading || dictating;
+  useReceiveWebhookDraft({
+    active: active && !disabled && !reading && !dialog && !hub?.external && !state.phone,
+    threadId: state.selected, cwd: project,
+    add: file => addAttachments([draftUpload(draft.attachments ?? [], file)]),
+    failed: () => controller.report(uiText('client.webhooks.draftFailed')),
+    focus: () => { goalMode.exit(); skillInput.current?.focus(); },
+  });
   useDownloadedFileReceiver({
     scope: JSON.stringify([key, project]),
     mode: acceptReference && !disabled && !reading && !dialog && !goalMode.enabled ? 'relay' : undefined,
@@ -147,7 +159,8 @@ export const Composer = forwardRef<ComposerHandle, {
         <LocalProjectBrowser cwd={project} active={active} connected={!workspaceBusy && state.connection === 'ready'} />
       </>}
       disabled={running || state.sending || state.archived || workspaceBusy || reading || !!hub?.attached}
-      gitEnabled={!state.selected}
+      draft={!state.selected && !hub?.attached} projectRunning={projectRunning}
+      branchDisabled={state.sending || state.archived || workspaceBusy || hub?.state.busy === true}
       onBusyChange={controller.setWorkspaceBusy}
       onChange={controller.setProject} onError={controller.report} />
     {queueThread && <QueuedMessages threadId={queueThread} messages={queuedMessages}

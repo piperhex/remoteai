@@ -22,6 +22,8 @@ fn browser_download_fixture() {
     tauri::Builder::default()
         .any_thread()
         .manage(crate::download_files::DownloadFileState::default())
+        .manage(crate::codex_gui::web::WebEventState::default())
+        .manage(crate::codex_gui::GuiState::default())
         .manage(crate::codex_gui::file_preview::PreviewSessions::default())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_opener::init())
@@ -30,6 +32,7 @@ fn browser_download_fixture() {
             super::browser_downloads,
             super::browser_download_action,
             crate::download_files::download_file_action,
+            crate::download_files::push::set_download_watch,
             crate::download_files::write::download_file_write,
             crate::codex_gui::file_preview::codex_gui_open_file_preview,
             crate::codex_gui::file_preview::codex_gui_close_file_preview,

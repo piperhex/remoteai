@@ -249,6 +249,7 @@ impl Read {
                 let request = git::GitRequest::Status {
                     cwd: cwd.clone(),
                     include_worktrees: *include_worktrees,
+                    include_remote_branches: false,
                 };
                 value(git::codex_gui_git(app.clone(), app.state(), request).await?)
             }

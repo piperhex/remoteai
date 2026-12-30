@@ -8,6 +8,7 @@ declare global {
     discoveryAgent?: {
       threadId?: string;
       attachments?: AttachmentReference[];
+      deliveries?: { operation: string; threadId: string; text: string }[];
       holdSend?: boolean;
       releaseSend?: () => void | Promise<void>;
       requestId?: string;
@@ -26,6 +27,7 @@ export function documentResponse(request: unknown, link?: Pick<ChatLink, 'send'>
     attachments?: AttachmentReference[]; messages?: { attachments?: AttachmentReference[] }[];
   };
   if (operation === 'send' || operation === 'sendBatch' || operation === 'queueEnqueue') {
+    agent.deliveries?.push({ operation, threadId, text });
     agent.threadId = threadId;
     agent.attachments = attachments ?? messages?.[0].attachments;
     // Local clients run the real desktop queue. Only the remote peer needs to simulate its snapshots.

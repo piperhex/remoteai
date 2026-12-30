@@ -1,11 +1,14 @@
 use super::{files, links, Action, Error, Result, Snapshot, Status};
 use std::{cell::RefCell, collections::HashMap, path::PathBuf};
 use tauri::{AppHandle, Emitter};
+use tokio_util::task::task_tracker::TaskTrackerToken;
 use webview2_com::{
     take_pwstr, BytesReceivedChangedEventHandler, DownloadStartingEventHandler,
-    Microsoft::Web::WebView2::Win32::*, StateChangedEventHandler,
+    Microsoft::Web::WebView2::Win32::*, NavigationStartingEventHandler, StateChangedEventHandler,
 };
 use windows::core::{Interface, HSTRING, PWSTR};
+mod disconnected;
+pub(in crate::provider_browser) mod owner;
 pub(in crate::provider_browser) mod pdf;
 
 struct Transfer {
@@ -19,6 +22,7 @@ struct Transfer {
     path: PathBuf,
     preview: Option<pdf::Preview>,
     link_write: Option<tauri::async_runtime::JoinHandle<()>>,
+    lease: Option<TaskTrackerToken>,
 }
 
 // COM interfaces never leave their owning UI apartment. Commands dispatch onto that apartment.
@@ -27,17 +31,34 @@ thread_local! { static TRANSFERS: RefCell<HashMap<String, Transfer>> = RefCell::
 pub(in crate::provider_browser) fn install(
     core: &ICoreWebView2,
     app: AppHandle,
-    incognito: bool,
+    owner: std::sync::Arc<owner::Owner>,
 ) -> windows::core::Result<()> {
+    disconnected::observe(core, app.clone(), owner.transfers.clone())?;
     // SAFETY: Installation and retained event callbacks run on the live WebView2 COM apartment.
     unsafe {
+        // The opener may still hold a reference to the dismissed tab. Keep it blank
+        // until it is either reclaimed by the host or destroyed after the download.
+        let transfers = owner.transfers.clone();
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args.filter(|_| transfers.is_closed()) {
+                    let mut uri = PWSTR::null();
+                    args.Uri(&mut uri)?;
+                    if take_pwstr(uri) != "about:blank" {
+                        args.SetCancel(true)?;
+                    }
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
         let core: ICoreWebView2_4 = core.cast()?;
         core.add_DownloadStarting(
             &DownloadStartingEventHandler::create(Box::new(move |sender, args| {
                 let Some(args) = args else {
                     return Ok(());
                 };
-                if let Err(error) = start(&app, sender.as_ref(), &args, incognito) {
+                if let Err(error) = start(&app, sender.as_ref(), &args, &owner) {
                     args.SetCancel(true)?;
                     eprintln!("Browser download setup failed: {error}");
                     return Err(error);
@@ -54,10 +75,13 @@ fn start(
     app: &AppHandle,
     sender: Option<&ICoreWebView2>,
     args: &ICoreWebView2DownloadStartingEventArgs,
-    incognito: bool,
+    owner: &owner::Owner,
 ) -> windows::core::Result<()> {
     // SAFETY: Invoked only by DownloadStarting on its owning COM apartment; COM strings are consumed once.
     unsafe {
+        let Some(token) = owner.track() else {
+            return args.SetCancel(true);
+        };
         let operation = args.DownloadOperation()?;
         let mut uri = PWSTR::null();
         operation.Uri(&mut uri)?;
@@ -82,7 +106,7 @@ fn start(
             None
         };
         let mut snapshot = Snapshot::new(id.clone(), &path, &uri, pending.is_some());
-        if incognito {
+        if owner.incognito {
             snapshot.download_url = None;
             snapshot.can_copy_link = false;
         }
@@ -101,12 +125,15 @@ fn start(
                     snapshot,
                     paused_by_user: false,
                     path,
+                    lease: preview.is_none().then_some(token),
                     preview,
                     link_write,
                 },
             )
         });
-        publish(app, &id)
+        publish(app, &id).inspect_err(|_| {
+            TRANSFERS.with_borrow_mut(|items| items.remove(&id));
+        })
     }
 }
 
@@ -140,8 +167,17 @@ fn publish(app: &AppHandle, id: &str) -> windows::core::Result<()> {
         let Some(item) = items.get_mut(id) else {
             return Ok(None);
         };
+        // Drop late notifications after a terminal state or controller retirement.
+        if item.preview.is_none() && item.lease.is_none() {
+            return Ok(None);
+        }
         let previous = item.snapshot.status;
         refresh(item)?;
+        if item.snapshot.status == Status::Completed
+            || (item.snapshot.status == Status::Failed && !item.snapshot.can_resume)
+        {
+            item.lease = None;
+        }
         item.snapshot.sequence += 1;
         if let Some(preview) = &item.preview {
             preview.status.send_replace(item.snapshot.status);
@@ -154,14 +190,18 @@ fn publish(app: &AppHandle, id: &str) -> windows::core::Result<()> {
         Ok(Some(("browser-download", item.snapshot.clone())))
     })?;
     if let Some((event, snapshot)) = value {
-        if event == "browser-download" {
-            crate::download_files::push::changed(app);
-        }
-        if let Err(error) = app.emit_to("main", event, snapshot) {
-            eprintln!("Browser download notification failed: {error}");
-        }
+        emit(app, event, snapshot);
     }
     Ok(())
+}
+
+fn emit(app: &AppHandle, event: &str, snapshot: Snapshot) {
+    if event == "browser-download" {
+        crate::download_files::push::changed(app);
+    }
+    if let Err(error) = app.emit_to("main", event, snapshot) {
+        eprintln!("Browser download notification failed: {error}");
+    }
 }
 
 fn refresh(item: &mut Transfer) -> windows::core::Result<()> {
@@ -220,18 +260,20 @@ fn reconcile_downloads(app: &AppHandle) {
     let active: Vec<_> = TRANSFERS.with_borrow(|items| {
         items
             .iter()
-            .filter(|(_, item)| {
-                item.preview.is_none() && item.snapshot.status == Status::Downloading
-            })
-            .map(|(id, item)| (id.clone(), item.operation.clone()))
+            .filter(|(_, item)| item.lease.is_some())
+            .map(|(id, item)| (id.clone(), item.operation.clone(), item.snapshot.status))
             .collect()
     });
-    for (id, operation) in active {
+    for (id, operation, previous) in active {
         let mut state = COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS;
         // SAFETY: list dispatches onto the apartment that owns this operation.
-        if unsafe { operation.State(&mut state) }.is_err()
-            || state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
-        {
+        if let Err(error) = unsafe { operation.State(&mut state) } {
+            if disconnected::unavailable(&error) {
+                disconnected::recover(app, &id);
+            }
+            continue;
+        }
+        if previous != Status::Downloading || state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
             continue;
         }
         if let Err(error) = publish(app, &id) {
@@ -308,6 +350,10 @@ pub(super) async fn control(app: &AppHandle, id: String, action: Action) -> Resu
         } else {
             result
         };
+        if result.is_err() {
+            // A rejected operation does not on its own prove that the controller is gone.
+            reconcile_downloads(&events);
+        }
         if send
             .send((result.map_err(|_| Error::Unavailable), write))
             .is_err()
@@ -336,6 +382,9 @@ fn execute(id: &str, action: Action) -> windows::core::Result<()> {
         };
     };
     let result = perform(&mut item, action);
+    if matches!(action, Action::Remove) && result.is_err() && disconnected::can_forget(&item) {
+        return Ok(());
+    }
     if !matches!(action, Action::Remove) || result.is_err() {
         TRANSFERS.with_borrow_mut(|items| items.insert(id.into(), item));
     }
@@ -346,6 +395,9 @@ fn perform(item: &mut Transfer, action: Action) -> windows::core::Result<()> {
     // SAFETY: Called on the owning COM apartment with a live, retained download operation and deferral.
     unsafe {
         if matches!(action, Action::Remove) {
+            if item.preview.is_none() && item.lease.is_none() {
+                return Ok(());
+            }
             if let Some((args, deferral)) = &item.pending {
                 args.SetCancel(true)?;
                 deferral.Complete()?;

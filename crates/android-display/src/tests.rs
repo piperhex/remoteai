@@ -40,6 +40,26 @@ fn parses_only_transport_rows_and_lan_endpoints() {
 }
 
 #[test]
+fn only_a_new_online_transport_for_the_same_phone_signals_a_fast_reconnect() {
+    let parse = |row| adb::parse_device(row).unwrap();
+    let phone = parse("phone device model:Test transport_id:3");
+    assert!(!phone.reconnected(&[
+        parse("another device transport_id:4"),
+        parse("phone unauthorized transport_id:4"),
+        parse("phone offline transport_id:4"),
+        parse("phone device transport_id:3"),
+        parse("phone device"),
+    ]));
+    let returned = parse("phone device transport_id:4 model:Test");
+    assert!(phone.reconnected(std::slice::from_ref(&returned)));
+    assert!(!parse("phone device").reconnected(&[returned]));
+    assert_eq!(
+        serde_json::to_value(phone).unwrap(),
+        serde_json::json!({"serial":"phone","name":"Test","status":"online","wifi":false})
+    );
+}
+
+#[test]
 fn scrcpy_video_restarts_with_new_size_and_configuration() {
     let mut video = Video::default();
     let mut input = &[

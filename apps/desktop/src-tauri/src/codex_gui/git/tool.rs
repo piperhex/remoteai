@@ -11,7 +11,8 @@ use tauri::{AppHandle, Manager, State};
 mod action_tests;
 mod actions;
 mod branches;
-pub(super) use branches::current as current_branch;
+pub(super) use actions::fetch;
+pub(super) use branches::{current as current_branch, list as list_branches, Branch};
 mod changes;
 mod commit;
 mod commit_files;
@@ -64,6 +65,13 @@ mod update_backup_tests;
 mod update_tests;
 mod workspace;
 pub(super) use workspace::{worktree_entries, WorktreeEntry};
+
+pub(super) fn require_checkout_ready(root: &Path) -> Result<()> {
+    if update_backup::read(root)?.is_some() {
+        return Err(GitError::UpdatePending);
+    }
+    commit::require_idle(root)
+}
 
 #[derive(Deserialize)]
 #[serde(

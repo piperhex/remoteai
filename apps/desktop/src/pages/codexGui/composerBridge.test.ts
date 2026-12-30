@@ -68,6 +68,23 @@ it('rejects unsupported models, efforts, permissions and unrelated settings', as
   }
 });
 
+it('validates independent side models without relaxing the main selection or changing the account', async () => {
+  const bridge = new ComposerBridge();
+  const controller = new GuiController();
+  await controller.setModels(models);
+  const detach = bridge.attach(controller);
+  const original = (await bridge.read('main')).settings;
+  const request = { threadId: 'main', model: 'second', sideChat: true };
+  await expect(bridge.validateSend(request)).resolves.toMatchObject({ model: 'second', effort: 'high' });
+  await expect(bridge.validateSend({ ...request, effort: 'xhigh' })).resolves.toMatchObject({ effort: 'xhigh' });
+  await expect(bridge.validateSend({ ...request, effort: 'invalid' })).rejects.toThrow();
+  await expect(bridge.validateSend({ ...request, model: 'missing' })).rejects.toThrow();
+  await expect(bridge.validateSend({ ...request, sideChat: false })).rejects.toThrow();
+  expect((await bridge.read('main')).settings).toEqual(original);
+  detach();
+  controller.dispose();
+});
+
 it('loads all account model pages when the desktop GUI has not been opened', async () => {
   vi.mocked(guiApi.request).mockResolvedValueOnce({ data: [models[0]], nextCursor: 'next' })
     .mockResolvedValueOnce({ data: [models[1]], nextCursor: null });

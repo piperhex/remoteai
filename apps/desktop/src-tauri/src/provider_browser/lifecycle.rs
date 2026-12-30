@@ -37,7 +37,7 @@ pub(crate) fn handle_page_load(webview: &Webview, payload: &PageLoadPayload<'_>)
         super::automation::hide_all(&app);
         for (label, view) in app.webviews() {
             if label.starts_with(super::LABEL_PREFIX) {
-                if let Err(error) = super::media::close(&view) {
+                if let Err(error) = super::media::dismiss(&view) {
                     eprintln!("Provider browser cleanup failed: {error}");
                 }
             }

@@ -7,9 +7,10 @@ export async function startConversationToolBridge() {
   const id = randomUUID();
   const client = new ConversationToolClient((identity, deviceId, events) =>
     desktopChatConnection(identity, deviceId, events, 'tools'),
-    callId => invoke<boolean>('gui_remote_conversation_dispatch', { id: callId }));
-  const events = new Channel<ConversationToolCall>();
+    (id, ticket) => invoke<boolean>('gui_remote_conversation_dispatch', ticket ? { id, ticket } : { id }));
+  const events = new Channel<ConversationToolCall | { cancel: string }>();
   events.onmessage = call => {
+    if ('cancel' in call) return client.cancelDesktop(call.cancel);
     void client.request(call)
       .then(value => ({ Ok: value }), (error: unknown) => ({
         Err: error instanceof Error ? error.message : 'REMOTE_CONVERSATION_UNAVAILABLE',

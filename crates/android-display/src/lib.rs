@@ -10,6 +10,7 @@ mod packages;
 mod server;
 mod session;
 mod stream;
+pub mod usb;
 mod wire;
 pub mod workspace;
 

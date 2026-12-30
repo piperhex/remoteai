@@ -91,6 +91,22 @@ it('does not overlap slow requests, including while briefly hiding and reopening
   expect(read).toHaveBeenCalledTimes(1);
 });
 
+it('retains equal samples while invalidating older reads, including when only cost changes', async () => {
+  const feed = new ToolFeed();
+  const pending = deferred();
+  const read = withGuiToolWatch(vi.fn(() => pending.promise), feed.watch);
+  const push = (sample: ConversationMetrics) => act(async () => feed.push('conversationMetrics', sample));
+  await act(async () => root.render(<Probe read={read} />));
+  await push(metrics);
+  const initial = result;
+  await act(async () => [...feed.watches][0].unavailable());
+  await push({ ...metrics });
+  await act(async () => pending.resolve({ ...metrics, totalOutputTokens: 0 }));
+  expect(result).toBe(initial);
+  await push({ ...metrics, estimatedCostUsd: 2 });
+  expect(result?.estimatedCostUsd).toBe(2);
+});
+
 it('keeps unsupported conversation metrics unavailable without starting a read', async () => {
   await act(async () => root.render(<Probe read={undefined} />));
   expect(result).toBeNull();

@@ -40,6 +40,9 @@ fn transition(off: bool, current: Option<Mode>) -> Transition {
 /// An explicit privacy session already owns an isolated output and retains its own lock policy.
 /// A temporary screen-off display follows the host's power choice even for a view-only lease.
 pub(in crate::remote_desktop) fn sync(id: &str, runtime: &Path) -> Result<bool> {
+    if super::super::with_lease(id, |session| Ok(session.extension().is_some()))? {
+        return Ok(false);
+    }
     let off = crate::platform::screen_power::is_off();
     let action = with_session(id, |session| {
         Ok(transition(
@@ -72,7 +75,7 @@ pub(in crate::remote_desktop) fn sync(id: &str, runtime: &Path) -> Result<bool> 
 }
 
 pub(in crate::remote_desktop) fn release_screen_off(id: &str) -> Result<()> {
-    restore_display(id, |guard| !guard.is_privacy())
+    restore_display(id, |guard| guard.mode == Mode::ScreenOff)
 }
 
 #[cfg(test)]

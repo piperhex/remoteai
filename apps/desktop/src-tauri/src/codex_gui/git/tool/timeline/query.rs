@@ -5,7 +5,7 @@ use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
-pub(super) const FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D";
+pub(super) use super::history::FORMAT;
 const INVALID_QUERY: &str = "client.gitTimeline.invalidQuery";
 const UNKNOWN_REF: &str = "client.gitTimeline.unknownRef";
 const MAX_QUERY_BYTES: usize = 1024;
@@ -111,11 +111,11 @@ pub(super) fn resolve(root: &Path, target: &str) -> Result<String> {
 }
 
 pub(super) fn page(root: &Path, args: &[&str]) -> Result<history::History> {
-    let (bytes, truncated) = history::bounded(root, args, history::HISTORY_BYTES)?;
-    if truncated {
-        return Err(GitError::Timeline("client.gitTimeline.resultTooLarge"));
-    }
-    Ok(history::parse_history(&bytes))
+    history::read_log(
+        root,
+        args,
+        GitError::Timeline("client.gitTimeline.resultTooLarge"),
+    )
 }
 
 pub(super) fn one(root: &Path, commit: &str) -> Result<history::Commit> {
@@ -188,7 +188,7 @@ fn matches(root: &Path, filters: &Filters, args: &mut Vec<String>) -> Result<()>
     } else if let Some(tip) = tip {
         args.push(tip);
     } else {
-        args.extend(["--exclude=refs/remoteai/history/*", "--all", "HEAD"].map(str::to_owned));
+        args.extend(history::TIPS.map(str::to_owned));
     }
     Ok(())
 }
@@ -207,7 +207,7 @@ pub(super) fn search(root: &Path, filters: Filters, skip: usize) -> Result<histo
         "log",
         "--no-show-signature",
         "--fixed-strings",
-        "--topo-order",
+        history::ORDER,
         "-z",
         FORMAT,
     ]
@@ -233,7 +233,43 @@ pub(super) fn search(root: &Path, filters: Filters, skip: usize) -> Result<histo
         validate_path(&filters.path)?;
         args.push(filters.path);
     }
-    page(root, &args.iter().map(String::as_str).collect::<Vec<_>>())
+    let mut result = page(root, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+    mark_current_branch(root, &mut result.commits)?;
+    Ok(result)
+}
+
+/// Filtered rows may lack a path to HEAD in the visible graph. Check a page in one walk
+/// instead of running merge-base for every matching commit.
+pub(super) fn mark_current_branch(root: &Path, commits: &mut [history::Commit]) -> Result<()> {
+    if commits.is_empty() {
+        return Ok(());
+    }
+    let mut args = vec!["rev-list"];
+    args.extend(commits.iter().map(|commit| commit.hash.as_str()));
+    args.extend(["--not", "HEAD", "--"]);
+    let (bytes, truncated) = history::bounded(root, &args, history::HISTORY_BYTES)?;
+    if !truncated {
+        let text = String::from_utf8_lossy(&bytes);
+        let outside = text.lines().collect::<std::collections::HashSet<_>>();
+        for commit in commits {
+            commit.on_current_branch = Some(!outside.contains(commit.hash.as_str()));
+        }
+    }
+    Ok(())
+}
+
+/// `git cherry` compares patches as well as ancestry. Run only on explicit request.
+pub(super) fn unpicked(root: &Path, branch: &str) -> Result<Vec<String>> {
+    let tip = resolve(root, branch)?;
+    let args = ["cherry", "HEAD", &tip];
+    let (bytes, truncated) = history::bounded(root, &args, history::HISTORY_BYTES)?;
+    if truncated {
+        return Err(GitError::Timeline("client.gitTimeline.resultTooLarge"));
+    }
+    Ok(String::from_utf8_lossy(&bytes)
+        .lines()
+        .filter_map(|line| line.strip_prefix("+ ").map(str::to_owned))
+        .collect())
 }
 
 pub(super) fn details(root: &Path, hash: &str) -> Result<Details> {

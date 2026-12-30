@@ -411,7 +411,7 @@ fn rate_arguments(profile: Profile) -> Vec<String> {
     args.extend(["-fps_mode", "passthrough"].into_iter().map(String::from));
     args
 }
-pub(super) fn runtime_path(resource_dir: PathBuf) -> Result<PathBuf> {
+pub(in crate::remote_desktop) fn runtime_path(resource_dir: PathBuf) -> Result<PathBuf> {
     let relative = "resources/remote-desktop/runtime/ffmpeg.exe";
     let path = resource_dir.join(relative);
     if path.is_file() {

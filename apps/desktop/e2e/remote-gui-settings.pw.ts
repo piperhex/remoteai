@@ -143,18 +143,23 @@ const appearanceTest = caretTest.extend<{ host: Page }>({
 
 type AppearanceView = { width: number; height: number; font: number; blocked: boolean };
 
-async function openRemoteSettings(page: Page, host: Page, view: AppearanceView) {
-  await page.setViewportSize({ width: view.width, height: view.height });
-  await page.addInitScript(font => {
-    localStorage.setItem('codex-switch:global-font-size', String(font));
-  }, view.font);
-  await openDashboard(page, endpoint, host, view.blocked);
+async function connectRemoteWorkspace(page: Page, host: Page, blocked: boolean) {
+  await openDashboard(page, endpoint, host, blocked);
   await page.getByRole('button', { name: /^切换 GUI 账户：/ }).click();
   await page.getByRole('button', { name: '切换设备', exact: true }).click();
   await page.getByRole('region', { name: '设备列表' }).getByRole('button', { name: /Office PC/ }).click();
   const workspace = page.locator('.gui-remote-workspace:visible');
   await expect(workspace.locator('.chat-connection-status'))
-    .toContainText(view.blocked ? 'Relay' : 'P2P', { timeout: 25_000 });
+    .toContainText(blocked ? 'Relay' : 'P2P', { timeout: 25_000 });
+  return workspace;
+}
+
+async function openRemoteSettings(page: Page, host: Page, view: AppearanceView) {
+  await page.setViewportSize({ width: view.width, height: view.height });
+  await page.addInitScript(font => {
+    localStorage.setItem('codex-switch:global-font-size', String(font));
+  }, view.font);
+  const workspace = await connectRemoteWorkspace(page, host, view.blocked);
   await openSettings(page);
   return workspace;
 }
@@ -410,6 +415,49 @@ test('manage the Agent Hub data folder on the selected host', async ({ context, 
 });
 
 for (const remote of [false, true]) {
+  caretTest(`remote desktop permissions use compact dialog sizing on ${remote ? 'remote' : 'local'} desktop`,
+    async ({ page }, info) => {
+      caretTest.setTimeout(120_000);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      if (remote) await connectRemoteWorkspace(page, await page.context().newPage(), true);
+      else await openDashboard(page, endpoint);
+      await page.locator('.app-sidebar').getByRole('button', { name: '设置', exact: true }).click();
+      const open = page.getByRole('button', { name: '远程设置', exact: true });
+      const modal = page.getByRole('dialog', { name: '远程设置' });
+      const panel = modal.locator('.ant-modal-content');
+      const body = modal.locator('.ant-modal-body');
+      const label = modal.locator('label[for="remote-desktop-enabled"]');
+      const capture = (state: string) => page.screenshot({
+        path: info.outputPath(`${state}.png`), animations: 'disabled', caret: 'initial',
+      });
+      await open.click();
+      await expect(modal.getByRole('status')).toBeVisible();
+      await expect(modal.locator('.ant-modal-title')).toHaveCSS('font-size', '14px');
+      await expect(label).toHaveCSS('font-size', '12px');
+      await expect(modal.locator('#remote-desktop-enabled-description')).toHaveCSS('font-size', '10px');
+      await expect(panel).toHaveCSS('width', '680px');
+      expect(await body.evaluate(el => el.scrollHeight <= el.clientHeight)).toBe(true);
+      await capture('wide');
+      await page.keyboard.press('Escape');
+      await expect(modal).toBeHidden();
+      await page.locator('.settings-page').getByText('暗黑', { exact: true }).click();
+      await page.locator('.font-size-control input').fill('24');
+      await page.locator('.font-size-control input').press('Enter');
+      await open.click();
+      await expect(label).toHaveCSS('font-size', '20px');
+      await expect(modal.locator('.ant-modal-title')).toHaveCSS('font-size', '24px');
+      await expect(panel).toHaveCSS('height', '720px');
+      await page.setViewportSize({ width: 920, height: 680 });
+      await expect(modal).toBeInViewport({ ratio: 0.99 });
+      const fits = await body.evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight);
+      expect(fits).toBe(true);
+      await capture('narrow-large-font');
+      await body.hover();
+      await page.mouse.wheel(0, await body.evaluate(el => el.scrollHeight));
+      await expect(body.locator('p').last()).toBeInViewport({ ratio: 0.99 });
+      await capture('narrow-large-font-bottom');
+    });
+
   caretTest(`settings page search on ${remote ? 'remote' : 'local'} desktop`, async ({ page }, info) => {
     caretTest.setTimeout(120_000);
     await checkSettingsSearch(page, info, endpoint, remote);

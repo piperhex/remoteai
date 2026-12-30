@@ -34,6 +34,7 @@ export function timelineFixture(client: GitClient, params: GitFixtureFlags = git
     const fileCommits = [1, 2].map(id => ({ ...target, hash: String(id).repeat(40),
       author: id === 1 ? 'Alice 中文' : 'Bob', subject: id === 1 ? '更新项目说明' : '创建项目说明' }));
     switch (request.action) {
+      case 'unpicked': return { kind: 'unpicked', hashes: [target.hash] };
       case 'search': {
         const { text, author } = request.filters;
         const found = commits.filter(row => (!text || row.subject.includes(text) || row.hash.startsWith(text))

@@ -24,6 +24,10 @@ afterEach(() => vi.useRealTimers());
 
 it.each<GitRequest>([
   { operation: 'status', cwd: status.cwd },
+  { operation: 'status', cwd: status.cwd, includeRemoteBranches: true },
+  { operation: 'fetch', cwd: status.cwd },
+  { operation: 'switchRemote', cwd: status.cwd, reference: 'refs/remotes/team/feature/login',
+    localBranch: 'feature/login' },
   { operation: 'switch', cwd: status.cwd, branch: 'feature/login', create: true },
   { operation: 'switch', cwd: status.cwd, branch: 'develop', create: false },
   { operation: 'createWorktree', cwd: status.cwd, branch: 'parallel' },

@@ -37,6 +37,8 @@ pub(super) fn configure_headers(
     let origin = headers.0.to_string();
     let headers = headers.1.clone();
     let workers = super::super::user_agents::tabs::worker_profile(view)?;
+    let custom = mapping.is_some() || !headers.is_empty();
+    let downloads = super::super::downloads::windows::owner::Owner::attach(view, incognito, custom);
     let app = view.app_handle().clone();
     let event = view.label().to_string();
     let (sender, receiver) = mpsc::sync_channel(1);
@@ -64,7 +66,7 @@ pub(super) fn configure_headers(
                     )?;
                 }
                 super::super::zoom::install(&view.controller(), app.clone(), event.clone())?;
-                super::super::downloads::windows::install(&core, app.clone(), incognito)?;
+                super::super::downloads::windows::install(&core, app.clone(), downloads)?;
                 super::super::data_windows::install_capture(
                     &core,
                     app.clone(),

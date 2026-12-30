@@ -144,6 +144,13 @@ it('uses the final byte count for an unknown total only after the browser confir
   expect(browserDownloadTask({ ...progress, status: 'completed' }).size).toBe(45828);
 });
 
+it('shows the same single interruption hint as a restored task when the controller is gone', () => {
+  const failed = { ...snapshot(2), status: 'failed' as const, canResume: false };
+  expect(browserDownloadTask(failed).message).toBe('client.downloads.browser.unavailable');
+  expect(browserDownloadTask({ ...failed, canResume: true }).message).toBe('client.downloads.browser.failed');
+  expect(browserDownloadTask({ ...failed, awaitingConfirmation: true }).message).toBe('client.downloads.browser.warning');
+});
+
 it('keeps a restored file complete when the native list still contains old progress', async () => {
   const restored = browserDownloadTask({ ...snapshot(1), status: 'completed', received: 1000, canResume: false });
   mocks.snapshot.mockReturnValueOnce([restored]);

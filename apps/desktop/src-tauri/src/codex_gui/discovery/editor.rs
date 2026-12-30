@@ -46,7 +46,7 @@ fn valid(module: Module, bytes: &[u8]) -> bool {
         Module::Presentations => project_editor::presentation_editable(bytes),
         Module::Notes => std::str::from_utf8(bytes).is_ok_and(|text| !text.contains('\0')),
         Module::Boards | Module::MindMap => std::str::from_utf8(bytes).is_ok(),
-        Module::Lounge => false,
+        Module::Lounge | Module::Webhooks => false,
     }
 }
 

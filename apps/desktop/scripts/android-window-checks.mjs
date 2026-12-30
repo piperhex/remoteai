@@ -27,6 +27,7 @@ async function guest(main, id) {
   return page;
 }
 
+export { byMenu as detachByMenu };
 async function byMenu(main, index) {
   const previous = (await layout(main)).windows.map(w => w.id);
   const tab = tabs(main).nth(index);
@@ -382,7 +383,7 @@ async function leaveAndReturn(main, child, output, measurements) {
   await canvas(child).evaluate(node => node.setAttribute('data-old-player', 'yes'));
   await main.reload({ waitUntil: 'domcontentloaded' });
   await main.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
-  await button(main, 'Android 副屏').click();
+  await button(main, '连接手机').click();
   await expect(tabs(main)).toHaveCount(1);
   await expect(canvas(main)).toBeVisible();
   await expect(child.locator('[data-old-player]')).toHaveCount(0);
@@ -400,7 +401,7 @@ async function unavailableDashboard(main) {
   await expect.poll(() => layout(main)).toEqual(expected);
   await main.goto(new URL('/', main.url()).href, { waitUntil: 'domcontentloaded' });
   await main.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
-  await button(main, 'Android 副屏').click();
+  await button(main, '连接手机').click();
   await expect(tabs(main)).toHaveCount(2);
   await expect(canvas(main)).toBeVisible();
   console.log('Closing a window without a reachable dashboard returned its live tab to main.');

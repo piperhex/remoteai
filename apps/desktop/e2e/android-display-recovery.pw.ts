@@ -56,7 +56,8 @@ async function playable(page: Page, reference: Set<number>, preserveFocus = fals
   await expect(tabs).toHaveAttribute('aria-selected', 'true');
   await frame(page);
   await expect(canvas).toHaveAttribute('tabindex', '0');
-  const score = () => expressionMatch(canvas, reference);
+  // Like a tab handoff, restoring a viewer can shift the entire expression by two source pixels.
+  const score = () => expressionMatch(canvas, reference, 2);
   await expect.poll(score).toBeGreaterThan(.84);
   if (!preserveFocus) await canvas.focus();
   await expect(canvas).toBeFocused();

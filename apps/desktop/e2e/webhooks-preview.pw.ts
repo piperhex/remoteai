@@ -166,6 +166,14 @@ async function checkNarrow(page: Page, variant: string, mode: Mode) {
   await expect(address(page)).toHaveValue(second);
   await shot(page, variant + '-narrow');
   await minimize(page, variant + '-narrow-dock');
+  await button(root, '返回列表').click();
+  await button(root, '批量选择').click();
+  await root.getByRole('checkbox', { name: '全选待处理' }).check();
+  const action = (await button(root, '追加到对话').boundingBox())!;
+  expect(action.y + action.height).toBeLessThan((await dock(page).boundingBox())!.y);
+  await shot(page, variant + '-batch-dock');
+  await button(root, '取消').click();
+  await root.locator('aside').getByText('代码评审 · Windows 构建验证').click();
   await button(dock(page), '关闭预览').click();
   await expect(dock(page)).toHaveCount(0);
   await expect(page.locator('.pm-browser-backdrop')).toHaveCount(0);

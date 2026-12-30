@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
-import { mockIPC } from '@tauri-apps/api/mocks';
+import { gitFixtureClient } from './git-fixture-client';
 import { createAsyncGitFixture, deletionFixtureFiles } from '../../../shared/remote-chat/testing/gitFixture';
 import { GitPanel } from '../../../shared/git/views/GitPanel';
 import { GitDrawer } from '../../../shared/git/views/GitDrawer';
@@ -8,7 +8,6 @@ import { workflowFixture } from './git-workflows-fixture';
 import '../../../shared/remote-chat/views/terminal.css';
 import '../../../shared/appearance/textCaret.css';
 import '../../../shared/appearance/typography.css';
-import { createGuiToolsClient } from '../../../shared/remote-chat/guiTools';
 import { useRemoteGit } from '../../../shared/remote-chat/useRemoteGit';
 import { GitToolbar } from '../../../shared/git/views/GitToolbar';
 import { GitChanges } from '../../../shared/git/views/GitChanges';
@@ -65,18 +64,12 @@ async function nativeRequest(input: Record<string, unknown>) {
     default: throw new Error(String(input.operation));
   }
 }
-mockIPC((command, args) => command === 'codex_gui_git_tool'
-  ? nativeRequest(args!.request as Record<string, unknown>) : null);
-const { localGitClient } = await import('../src/pages/codexGui/localGitClient');
-const { guiToolRequest } = await import('../src/remoteChat/guiTools');
-const remote = createGuiToolsClient(async <T,>(body: object) =>
-  guiToolRequest(body as Record<string, unknown>) as Promise<T>).git;
+const client = await gitFixtureClient(mode, nativeRequest);
 saveGlobalFontSize(Number(query.get('font') ?? 14));
 
 function Fixture() {
   useLanguage();
-  const panel = useRemoteGit({ client: mode === 'local' ? localGitClient : remote,
-    cwd: '/fixture', connected: true, active: true, refreshInterval: 1000 });
+  const panel = useRemoteGit({ client, cwd: '/fixture', connected: true, active: true });
   const colors = useGitTheme();
   const { token } = theme.useToken();
   return <div className="chat-git" style={{ ...colors, height: '100vh', maxWidth: 560, margin: 'auto',
@@ -94,7 +87,6 @@ function Fixture() {
 function DeletionFixture() {
   useLanguage();
   const { token } = theme.useToken();
-  const client = mode === 'local' ? localGitClient : remote;
   const panel = <GitPanel client={client} cwd="/fixture" active connected onPatch={async () => {}} />;
   if (query.has('phone')) return <GitDrawer active cwd="/fixture" onClose={() => {}} onVisibilityChange={() => {}}>
     {() => panel}

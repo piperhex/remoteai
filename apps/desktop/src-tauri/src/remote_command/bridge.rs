@@ -1,6 +1,6 @@
 //! Authenticated loopback bridge: MCP helpers never receive cloud credentials.
 use super::{
-    client,
+    client, cua,
     protocol::{ToolRequest, REQUEST_BYTES},
     state, RemoteError, Result,
 };
@@ -54,6 +54,12 @@ fn handle<R: tauri::Runtime>(
     root: &Path,
     mut request: tiny_http::Request,
 ) {
+    if request.url() == cua::ROUTE {
+        let result = authenticated_body(root, &mut request, REQUEST_BYTES)
+            .and_then(|(home, token, bytes)| cua::forward(&app, root, (home, token), &bytes));
+        respond(request, result);
+        return;
+    }
     if request.url() == super::project::ROUTE {
         let result = authenticated_body(root, &mut request, super::project::MAX_BYTES).and_then(
             |(home, token, bytes)| super::project::forward(&app, root, (&home, &token), &bytes),

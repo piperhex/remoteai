@@ -106,5 +106,6 @@ export async function connectBrowserDownloads(notify: (notice: BrowserDownloadNo
 function snapshotMessage(value: BrowserDownloadSnapshot, recovering: boolean) {
   if (recovering) return 'client.downloads.workspace.waitingRetry';
   if (value.awaitingConfirmation) return 'client.downloads.browser.warning';
-  return value.status === 'failed' ? 'client.downloads.browser.failed' : '';
+  if (value.status !== 'failed') return '';
+  return value.canResume ? 'client.downloads.browser.failed' : 'client.downloads.browser.unavailable';
 }

@@ -20,6 +20,18 @@ export const button = (root: Locator | Page, name: string) => root.getByRole('bu
 export const panel = (page: Page) => page.getByRole('region', { name: 'Webhook', exact: true });
 export const dialog = (page: Page) => page.getByRole('dialog');
 
+export async function referenceMessage(page: Page, fixture: HookFixture, index = 0) {
+  const before = structuredClone(fixture.messages);
+  const previous = fixture.requests.length;
+  await expect(dialog(page).getByRole('textbox', { name: '消息内容' })).toHaveCount(0);
+  await button(dialog(page), '引用到草稿').click();
+  await expect(panel(page)).toBeHidden({ timeout: 20_000 });
+  const requests = fixture.requests.slice(previous);
+  expect(requests.filter(input => input.action === 'open')).toEqual([{ action: 'open', id: before[index].id }]);
+  expect(requests.filter(input => ['resolve', 'reopen', 'forwardTo', 'forward'].includes(input.action))).toEqual([]);
+  expect(fixture.messages).toEqual(before);
+}
+
 export async function checkFormScrollbar(page: Page) {
   const body = dialog(page).locator('.ant-modal-body');
   await expect.poll(() => body.evaluate(container => {

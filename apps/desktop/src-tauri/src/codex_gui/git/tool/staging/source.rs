@@ -8,9 +8,12 @@ const MAX_TEXT: u64 = 256 * 1024;
 const UNSUPPORTED: GitError = GitError::Staging("client.gitStaging.sourceUnavailable");
 
 pub(super) fn can_edit(root: &Path, file: &Change) -> bool {
-    !file.submodule
-        && file_actions::validate_file(root, &file.path).is_ok()
-        && fs::symlink_metadata(root.join(&file.path)).is_ok_and(|meta| {
+    !file.submodule && regular_file(root, &file.path)
+}
+
+fn regular_file(root: &Path, path: &str) -> bool {
+    file_actions::validate_file(root, path).is_ok()
+        && fs::symlink_metadata(root.join(path)).is_ok_and(|meta| {
             meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= MAX_TEXT
         })
 }
@@ -43,14 +46,18 @@ pub(super) fn read(root: &Path, file: &Change) -> Result<Response> {
     })
 }
 
-pub(super) fn save(root: &Path, file: &Change, text: String, revision: String) -> Result<Response> {
-    if !can_edit(root, file) || text.len() > MAX_TEXT as usize || text.contains('\0') {
+pub(super) fn save(root: &Path, path: &str, text: String, revision: String) -> Result<String> {
+    if !regular_file(root, path) || text.len() > MAX_TEXT as usize || text.contains('\0') {
         return Err(UNSUPPORTED);
     }
     let request = serde_json::from_value(json!({
-        "cwd": execution_path(root), "path": file.path, "text": text, "revision": revision,
+        "cwd": execution_path(root), "path": path, "text": text, "revision": revision,
     }))
     .map_err(|_| GitError::File)?;
-    tauri::async_runtime::block_on(project_editor::write(request)).map_err(editor_error)?;
-    Ok(Response::Done)
+    let saved =
+        tauri::async_runtime::block_on(project_editor::write(request)).map_err(editor_error)?;
+    saved.data["revision"]
+        .as_str()
+        .map(str::to_owned)
+        .ok_or(UNSUPPORTED)
 }

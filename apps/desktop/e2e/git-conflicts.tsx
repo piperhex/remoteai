@@ -1,9 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import { useState } from 'react';
 import { ConfigProvider, theme } from 'antd';
-import { mockIPC } from '@tauri-apps/api/mocks';
+import { gitFixtureClient } from './git-fixture-client';
 import { createAsyncGitFixture } from '../../../shared/remote-chat/testing/gitFixture';
-import { createGuiToolsClient } from '../../../shared/remote-chat/guiTools';
 import { useRemoteGit } from '../../../shared/remote-chat/useRemoteGit';
 import { GitChanges } from '../../../shared/git/views/GitChanges';
 import { useGitTheme } from '../../../shared/git/views/gitTheme';
@@ -53,20 +52,12 @@ async function nativeRequest(input: Record<string, unknown>) {
     default: throw new Error(String(input.operation));
   }
 }
-mockIPC((command, args) => {
-  if (command === 'codex_gui_git_tool') return nativeRequest(args!.request as Record<string, unknown>);
-  return null;
-});
-const local = (await import('../src/pages/codexGui/localGitClient')).localGitClient;
-const { guiToolRequest } = await import('../src/remoteChat/guiTools');
-const remote = createGuiToolsClient(async <T,>(body: object) =>
-  guiToolRequest(body as Record<string, unknown>) as Promise<T>).git;
-const client = mode === 'local' ? local : remote;
+const client = await gitFixtureClient(mode, nativeRequest);
 
 function Fixture() {
   useLanguage();
   const [connected, setConnected] = useState(true);
-  const panel = useRemoteGit({ client, cwd: '/fixture', connected, active: true, refreshInterval: 1000 });
+  const panel = useRemoteGit({ client, cwd: '/fixture', connected, active: true });
   const colors = useGitTheme();
   return <div className={`chat-git ${mode === 'remote' ? 'gui-remote-workspace' : ''}`}
     style={{ ...colors, height: '100vh' }}>

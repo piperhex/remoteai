@@ -107,6 +107,8 @@ mod web_session_login;
 mod webview_windows;
 #[cfg(target_os = "windows")]
 mod windows_client_processes;
+#[cfg(windows)]
+mod windows_icon;
 #[cfg(target_os = "windows")]
 mod windows_plugin_host;
 #[cfg(all(test, windows))]
@@ -230,6 +232,7 @@ pub fn run() {
         .manage(remote_chat::crypto::State::default())
         .manage(remote_chat::conversation_tools::State::default())
         .manage(remote_command::agent_hub::Actions::default())
+        .manage(remote_command::cua::Host::default())
         .manage(conversation_hub::synchronization::native::State::default())
         .manage(coze::CozeState::default())
         .manage(codex_gui::GuiState::default())
@@ -429,6 +432,8 @@ pub fn run() {
             update_peers::commands::download_shared_app_update,
             update_peers::commands::install_shared_app_update,
             remote_desktop::remote_desktop_open,
+            #[cfg(windows)]
+            remote_desktop::stream::tablet::tablet_display,
             remote_desktop::remote_desktop_renew,
             #[cfg(windows)]
             desktop_service::remote_desktop_service_status,
@@ -934,6 +939,8 @@ pub fn run() {
             remote_command::agent_hub::agent_hub_discard_command,
             remote_command::project::agent_project_identity,
             remote_command::project::agent_project_tool,
+            remote_command::cua::host::remote_cua_tool,
+            remote_command::cua::host::remote_cua_close,
             skills_market::upload_market_skill,
             skills_market::install_market_skill,
             skills_market::remove_market_skill,

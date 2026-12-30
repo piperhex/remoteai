@@ -128,6 +128,7 @@ impl Session {
             config: *self.config.lock(),
             display_id: self.display_id,
             connected: !self.stream.ended(),
+            device_reconnected: false,
             supports_pinch: true,
         }
     }

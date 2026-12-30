@@ -4,6 +4,7 @@ import { stagingFixture } from './git-staging-fixture';
 import { pricing } from './git-folding-fixture';
 import { syncFixture } from './git-sync-fixture';
 import { timelineFixture } from './git-timeline-fixture';
+import { logFixture } from './git-log-fixture';
 import { gitFixtureFlags, recordGitFixture, type GitFixtureFlags } from './git-fixture-environment';
 
 const head = 'e950cd31'.padEnd(40, '5');
@@ -86,6 +87,7 @@ export function workflowFixture(client: GitClient, params: GitFixtureFlags = git
   client.staging = stagingFixture(client);
   client.sync = syncFixture(client, params);
   client.timeline = timelineFixture(client, params);
+  if (params.has('gitLog')) logFixture(client);
   client.workspace = workspaceFixture(client, params);
   if (params.has('gitFolding')) {
     client.commitFiles = async () => [{ path: pricing.path, status: 'M', originalPath: null }];

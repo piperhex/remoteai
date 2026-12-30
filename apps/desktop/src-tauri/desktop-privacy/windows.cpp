@@ -1,7 +1,7 @@
 #include "platform.hpp"
 #include "recovery.hpp"
 #include "windows_driver.hpp"
-#include "windows_desktop.hpp"
+#include "windows_topology.hpp"
 #include "windows_restore.hpp"
 #include "windows_power.hpp"
 #include <wtsapi32.h>
@@ -16,60 +16,7 @@ constexpr DWORD fallback_width = 1920;
 constexpr DWORD fallback_height = 1080;
 constexpr DWORD privacy_refresh_rate = 60;
 constexpr DWORD privacy_color_depth = 32;
-struct Topology {
-    std::vector<DISPLAYCONFIG_PATH_INFO> paths;
-    std::vector<DISPLAYCONFIG_MODE_INFO> modes;
-};
-Topology topology(UINT32 flags = QDC_ONLY_ACTIVE_PATHS) {
-    InputDesktopScope desktop;
-    for (int attempt = 0; attempt < 5; ++attempt) {
-        UINT32 paths = 0, modes = 0;
-        if (GetDisplayConfigBufferSizes(flags, &paths, &modes)) throw std::runtime_error("display query failed");
-        Topology value{std::vector<DISPLAYCONFIG_PATH_INFO>(paths), std::vector<DISPLAYCONFIG_MODE_INFO>(modes)};
-        const auto result = QueryDisplayConfig(flags, &paths, value.paths.data(), &modes, value.modes.data(), nullptr);
-        if (result == ERROR_INSUFFICIENT_BUFFER) continue;
-        if (result) throw std::runtime_error("display topology unavailable");
-        value.paths.resize(paths); value.modes.resize(modes); return value;
-    }
-    throw std::runtime_error("display topology changed");
-}
-std::wstring source_name(const DISPLAYCONFIG_PATH_INFO& path) {
-    InputDesktopScope desktop;
-    DISPLAYCONFIG_SOURCE_DEVICE_NAME name{};
-    name.header = {DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME, sizeof(name), path.sourceInfo.adapterId, path.sourceInfo.id};
-    if (DisplayConfigGetDeviceInfo(&name.header)) throw std::runtime_error("display identity unavailable");
-    return name.viewGdiDeviceName;
-}
-bool matches_adapter(const DISPLAYCONFIG_PATH_INFO& path, std::wstring instance) {
-    if (instance.empty()) return false;
-    InputDesktopScope desktop;
-    DISPLAYCONFIG_ADAPTER_NAME name{};
-    name.header = {DISPLAYCONFIG_DEVICE_INFO_GET_ADAPTER_NAME, sizeof(name), path.targetInfo.adapterId, 0};
-    if (DisplayConfigGetDeviceInfo(&name.header)) throw std::runtime_error("display adapter identity unavailable");
-    std::replace(instance.begin(), instance.end(), L'\\', L'#');
-    auto device = std::wstring(name.adapterDevicePath);
-    std::transform(instance.begin(), instance.end(), instance.begin(), towlower);
-    std::transform(device.begin(), device.end(), device.begin(), towlower);
-    return !instance.empty() && device.find(instance + L'#') != std::wstring::npos;
-}
-bool owned_adapter(const DISPLAYCONFIG_PATH_INFO& path) {
-    return matches_adapter(path, privacy_device_instance());
-}
-std::string display_id(const std::wstring& selected) {
-    std::string name;
-    for (const auto ch : selected) {
-        if (ch > 127) throw std::runtime_error("invalid display identifier");
-        name.push_back(static_cast<char>(ch));
-    }
-    return name;
-}
-void apply(Topology& value) {
-    InputDesktopScope desktop;
-    const auto result = SetDisplayConfig(static_cast<UINT32>(value.paths.size()), value.paths.data(),
-        static_cast<UINT32>(value.modes.size()), value.modes.data(),
-        SDC_APPLY | SDC_USE_SUPPLIED_DISPLAY_CONFIG | SDC_ALLOW_CHANGES);
-    if (result) throw std::runtime_error("display configuration failed: " + std::to_string(result));
-}
+using namespace remote_display;
 void restore_layout(Topology& value) {
     apply(value);
     retain_screen_power();
@@ -233,9 +180,7 @@ public:
     explicit WindowsPrivacy(bool power_capture = false) : capture_only(power_capture) {}
     ~WindowsPrivacy() override { if (exclusive) CloseHandle(exclusive); }
     std::string prepare() override {
-        exclusive = CreateMutexW(nullptr, FALSE, L"Global\\RemoteAI.PrivacyDisplay");
-        const auto acquired = exclusive ? WaitForSingleObject(exclusive, 2000) : WAIT_FAILED;
-        if (acquired != WAIT_OBJECT_0 && acquired != WAIT_ABANDONED) throw std::runtime_error("privacy already active");
+        exclusive = acquire_display();
         original = topology();
         if (original.paths.empty()) throw std::runtime_error("no original desktop");
         if (capture_only && !screen_off_requested()) throw std::runtime_error("screen power changed");

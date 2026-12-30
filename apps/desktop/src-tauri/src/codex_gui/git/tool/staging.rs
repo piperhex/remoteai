@@ -128,13 +128,22 @@ impl Request {
 }
 
 #[derive(Serialize)]
+pub(crate) struct SavedFile {
+    revision: String,
+    version: String,
+}
+
+#[derive(Serialize)]
 #[serde(
     tag = "kind",
     rename_all = "camelCase",
     rename_all_fields = "camelCase"
 )]
 pub(crate) enum Response {
-    Done,
+    Done {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        saved: Option<SavedFile>,
+    },
     Diff {
         text: String,
         digest: String,
@@ -273,7 +282,19 @@ pub(super) fn execute(root: &Path, request: Request) -> Result<Response> {
             revision,
         } => {
             let state = current(root, head.as_deref())?;
-            source::save(root, file_at(&state, &file)?, text, revision)
+            if file.version.starts_with("edit:") {
+                file_actions::validate_file(root, &file.path)?;
+                if file.version != state.editor_version(root, &file.path, &revision) {
+                    return Err(GitError::Changed);
+                }
+            } else if file_at(&state, &file)?.submodule {
+                return Err(GitError::File);
+            }
+            let revision = source::save(root, &file.path, text, revision)?;
+            let version = state.editor_version(root, &file.path, &revision);
+            Ok(Response::Done {
+                saved: Some(SavedFile { revision, version }),
+            })
         }
         Request::Stage { head, files, part } => {
             index::change(root, head.as_deref(), &files, index::Edit::Stage(part))

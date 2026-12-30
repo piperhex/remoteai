@@ -177,6 +177,14 @@ pub(crate) struct RunRequest {
 }
 
 impl RunRequest {
+    pub(super) fn new(identity: GuiCloudIdentity, device_id: Uuid, ticket: Uuid) -> Self {
+        Self {
+            identity,
+            device_id,
+            ticket,
+        }
+    }
+
     pub(super) fn command(&self) -> ToolRequest {
         ToolRequest::Execute {
             request: ExecuteRequest {
@@ -205,9 +213,17 @@ impl RunRequest {
         if !super::install::configured(&home, true)? {
             return Err(RemoteError::Disabled);
         }
-        let reply = client::call_as(app, self.command(), Some(&self.identity), || {
+        self.dispatch(app, || {
             preference(&file, None).unwrap_or(false) && state::authorized(&root, &id, &record.token)
-        })?;
+        })
+    }
+
+    pub(super) fn dispatch<R: tauri::Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        allowed: impl Fn() -> bool,
+    ) -> Result<()> {
+        let reply = client::call_as(app, self.command(), Some(&self.identity), allowed)?;
         self.check_receipt(&reply)
     }
 

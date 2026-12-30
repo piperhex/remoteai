@@ -76,6 +76,28 @@ async fn execute(call: Call, root: PathBuf) -> Result<Value, String> {
             Ok(Value::Null)
         }
         "remote_desktop_stream_available" => Ok(json!(true)),
+        "remote_desktop_extend" => {
+            let request = decode(call.args)?;
+            tauri::async_runtime::spawn_blocking(move || {
+                encode(
+                    super::extension::open_at(&root, request)
+                        .map_err(super::extension::error_key)?,
+                )
+            })
+            .await
+            .map_err(|_| super::extension::error_key(super::DesktopError::Platform))?
+        }
+        "remote_desktop_extension_rotate" => {
+            let args: Id = decode(call.args)?;
+            tauri::async_runtime::spawn_blocking(move || {
+                encode(
+                    super::privacy::extension_command(&args.id, true)
+                        .map_err(super::extension::error_key)?,
+                )
+            })
+            .await
+            .map_err(|_| super::extension::error_key(super::DesktopError::Platform))?
+        }
         "remote_desktop_open" => {
             let args: Open = decode(call.args)?;
             tauri::async_runtime::spawn_blocking(move || {

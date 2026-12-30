@@ -11,9 +11,29 @@ pub(crate) struct Changes {
     pub root: String,
     pub branch: Option<String>,
     pub head: Option<String>,
+    #[serde(skip)]
+    index_stamp: String,
     pub files: Vec<Change>,
     pub integration: Option<super::integration::Integration>,
     pub update_backup: Option<super::update_backup::Backup>,
+}
+
+impl Changes {
+    /// Saving can make a file disappear from git status. Keep the next save tied to the
+    /// same checkout, index, regular file and bytes even when there is no longer a row.
+    pub(super) fn editor_version(&self, root: &Path, path: &str, revision: &str) -> String {
+        static SESSION: std::sync::OnceLock<uuid::Uuid> = std::sync::OnceLock::new();
+        let mut hash = Sha256::new();
+        hash.update(SESSION.get_or_init(uuid::Uuid::new_v4).as_bytes());
+        hash.update(format!(
+            "{root:?}:{:?}:{:?}:{}:{path:?}:{}:{revision:?}",
+            self.head,
+            self.branch,
+            self.index_stamp,
+            stamp(&root.join(path))
+        ));
+        format!("edit:{:x}", hash.finalize())
+    }
 }
 
 #[derive(Serialize)]
@@ -110,6 +130,7 @@ pub(super) fn read(root: &Path) -> Result<Changes> {
         root: execution_path(root),
         branch,
         head,
+        index_stamp,
         files,
         integration: super::integration::read(root)?,
         update_backup: super::update_backup::read(root)?,

@@ -10,13 +10,14 @@ import { chromium, expect as baseExpect } from '@playwright/test';
 import { preview } from 'vite';
 import { clientMessages } from '../../../scripts/i18n-fixture.mjs';
 import { testBrowserArguments } from '../../../scripts/test-browser.mjs';
-import { checkEndAll, checkSecondDevice, checkWindows } from './android-window-checks.mjs';
+import { checkEndAll, checkSecondDevice, checkWindows, detachByMenu } from './android-window-checks.mjs';
 import { observeServers, verifyShutdown } from './android-server-checks.mjs';
 import { rendererChecks } from './android-renderer-checks.mjs';
 import { isolatedAdbHost } from './android-adb-checks.mjs';
 
 const expect = baseExpect.configure({ timeout: 25_000 });
 const checkAdb = process.argv[3] === '--install-adb';
+const launcher = process.argv[3] === '--launcher';
 const serial = process.env.REMOTEAI_ANDROID_SERIAL;
 const apps = [process.env.REMOTEAI_ANDROID_FIRST, process.env.REMOTEAI_ANDROID_SECOND];
 const emulator = /^emulator-\d+$/.test(serial ?? '');
@@ -142,38 +143,103 @@ async function launchApps(panel, page) {
   }
 }
 
+function launcherControls() {
+  const button = (page, name) => page.getByRole('button', { name, exact: true });
+  const tabs = page => page.getByRole('tab');
+  const canvas = page => page.locator('canvas[data-ready=true]');
+  const shot = (page, name) => page.screenshot({ path: join(output, name + '.png'),
+    animations: 'disabled', caret: 'initial' });
+  const show = async page => {
+    await button(page, '打开应用').click();
+    const picker = page.getByRole('dialog', { name: '打开应用' });
+    await expect(picker.getByRole('textbox', { name: '搜索应用' })).toBeFocused();
+    for (const label of ['全部', '收藏', '最近']) await expect(button(picker, label)).toBeVisible();
+    await expect(button(picker, '运行中')).toHaveCount(0);
+    return picker;
+  };
+  const open = async (page, app, name) => {
+    const picker = await show(page);
+    await picker.getByRole('textbox', { name: '搜索应用' }).fill(app);
+    const launch = picker.locator('[data-package="' + app + '"]').getByRole('button');
+    await expect(launch).toBeVisible();
+    await shot(page, name);
+    await launch.click();
+    await expect(picker).toBeHidden();
+    await expect(canvas(page)).toBeVisible();
+    await page.waitForTimeout(emulator ? 2_500 : 600);
+  };
+  const recent = async (page, app, name) => {
+    const picker = await show(page);
+    await button(picker, '最近').click();
+    await expect(picker.getByRole('listitem').first()).toHaveAttribute('data-package', app);
+    await shot(page, name);
+    return picker;
+  };
+  return { open, recent, shot, tabs, canvas };
+}
+
+async function checkLauncher(main) {
+  const { open, recent, shot, tabs, canvas } = launcherControls();
+  await main.getByRole('textbox', { name: '搜索应用' }).fill(apps[0]);
+  await expect(main.locator('[data-package="' + apps[0] + '"]')).toBeVisible();
+  await expect(main.locator('.toast, .ant-message-notice')).toHaveCount(0);
+  await open(main, apps[0], 'launcher-main');
+  const previous = await recent(main, apps[0], 'launcher-active');
+  await main.keyboard.press('Escape');
+  await expect(previous).toBeHidden();
+  const child = await detachByMenu(main, 0);
+  await expect(tabs(main)).toHaveCount(0);
+  await open(child, apps[1], 'launcher-detached');
+  await expect(tabs(child)).toHaveCount(2);
+  await expect(tabs(child).last()).toHaveAttribute('aria-selected', 'true');
+  await expect(tabs(main)).toHaveCount(0);
+  await expect(canvas(child)).toBeVisible();
+  const dialog = await recent(child, apps[1], 'launcher-recent');
+  await dialog.locator('[data-package="' + apps[0] + '"]').getByRole('button').click();
+  await expect(tabs(child).first()).toHaveAttribute('aria-selected', 'true');
+  await expect(canvas(child)).toBeVisible();
+  await shot(child, 'launcher-switched');
+}
+
 async function verify(page, measurements) {
   // Verify the actual IPC endpoint before the app loads and automatically queries a phone's catalog.
   const initial = await state(page);
   const online = initial.devices.filter(d => d.status === 'online').map(d => d.serial);
   if (secondDevice) expect(online.sort()).toEqual([serial, secondDevice].sort());
-  else if (emulator || checkIme) expect(online).toContain(serial);
+  else if (emulator || checkIme || launcher) expect(online).toContain(serial);
   else expect(online).toEqual([serial]);
   expect(initial.sessions).toEqual([]);
   const apk = process.env.REMOTEAI_ANDROID_APK_FIXTURE;
   if (apk && (!emulator || process.env.REMOTEAI_ANDROID_EMULATOR !== serial)) {
     throw Error('Package checks require an isolated emulator.');
   }
-  await page.evaluate(({ serial, pin }) => {
+  await page.evaluate(({ serial, pin, mode }) => {
     localStorage.setItem('codex-switch:language', 'zh');
-    localStorage.setItem('codex-switch:theme-mode', 'light');
+    localStorage.setItem('codex-switch:theme-mode', mode);
     if (pin) localStorage.setItem('codex-switch:discovery-sidebar-tools', JSON.stringify(['android-display']));
     // Select the local test target before the first poll, even when a physical phone is also attached.
     localStorage.setItem('remoteai.android-display.[null,null,null]/device', serial);
-  }, { serial, pin: !!apk });
+  }, { serial, pin: !!apk, mode: launcher ? 'dark' : 'light' });
   await page.goto(new URL('/', page.url()).href, { waitUntil: 'domcontentloaded' });
   const button = name => page.getByRole('button', { name, exact: true });
   if (apk) {
     const { verifyPackages } = await import('./android-package-checks.mjs');
     return verifyPackages(page, { serial, apk, output, state });
   }
-  const entry = button('Android 副屏');
+  const entry = button('连接手机');
   await page.locator('.app-sidebar').getByRole('button', { name: '发现', exact: true }).click();
   await entry.click();
   const panel = page.getByRole('region', { name: 'Android 副屏', exact: true });
   const tabs = panel.getByRole('tab');
   const canvas = panel.locator('canvas[data-ready=true]');
   await expect(button('选择 Android 设备')).toHaveAttribute('title', serial);
+  if (launcher) {
+    await checkLauncher(page);
+    const { sessions } = await state(page);
+    expect(sessions.map(tab => tab.app.package)).toEqual(apps);
+    expect(sessions.every(tab => tab.serial === serial && tab.connected)).toBe(true);
+    return;
+  }
   if (process.argv[3] === '--resize') {
     const { verifyResolution } = await import('./android-resize-checks.mjs');
     return verifyResolution(page, { serial, app: apps[0], state, output });
@@ -246,11 +312,13 @@ const server = await preview({ configFile: false, root: desktop, build: { outDir
 const debug = await availablePort();
 const origin = 'http://127.0.0.1:' + debug;
 const adbHost = checkAdb ? await isolatedAdbHost(profile) : undefined;
+const caret = launcher ? ['--enable-caret-browsing', '--blink-settings=caretBrowsingEnabled=true'] : [];
 const child = spawn(resolve(process.argv[2]), ['--ignored', '--nocapture', '--exact',
   'android_display::tests::windows_dashboard'], { windowsHide: true, stdio: ['pipe', 'inherit', 'inherit'],
   env: { ...(adbHost?.env ?? process.env), REMOTEAI_ANDROID_TEST_PORT: String(port), REMOTEAI_ANDROID_TEST_ID: id,
     WEBVIEW2_USER_DATA_FOLDER: profile,
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments(['--remote-debugging-port=' + debug]).join(' ') } });
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: testBrowserArguments(['--remote-debugging-port=' + debug, ...caret])
+      .join(' ') } });
 const exited = once(child, 'exit');
 let browser, page;
 try {

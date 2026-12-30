@@ -37,7 +37,7 @@ async function web(page: Page, endpoint: string, options: Options) {
 type Args = { snapshot?: unknown; tree?: unknown;
   request: { operation: string; id: string; type?: string; change: ReplicaChange } };
 
-function commands(submissions: string[]) {
+export function commands(submissions: string[]) {
   const cloud = libraries(), maps = new MapCatalog();
   const kinds: Record<string, Library> = {
     cloud_note_directory: 'notes', cloud_board_directory: 'boards', cloud_workbook_directory: 'workbooks',

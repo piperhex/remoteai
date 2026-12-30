@@ -31,19 +31,40 @@ If the host key changes, verify its fingerprint through a trusted channel before
 Self-hosted installations need a working [video relay configuration](https://github.com/piperhex/remoteai-admin/blob/main/DESKTOP-RELAY.md)
 for networks that cannot connect directly.
 
+## Tablet display
+
+Use an Android tablet as an extra Windows monitor. On a Windows x64 host, install the
+[virtual display driver](windows-installers.md), enable the [desktop service](windows-unattended.md)
+and allow remote desktop access and control. Leave privacy mode off.
+
+1. Sign in to the same account on both devices and keep Remote AI open on the tablet.
+2. On a computer, open **Discover → Tablet display**. Choose the Windows host and tablet.
+   **Prefer USB** switches to the local network if the cable disconnects. **USB only** requires
+   a data cable and Android USB debugging approval. **LAN only** requires a shared local network.
+3. Select a display mode and click **Connect display**. Drag a window onto the new monitor.
+   The tablet receives the picture automatically. No pairing code is needed.
+
+The highest supported mode is selected by default. Check **Current refresh rate** to see what
+Android actually allows. On a compatible Xiaomi Pad 7 Pro, a temporary 144 Hz option can appear
+on the computer during USB playback. Higher refresh rates consume more power. Use **End session**
+on either device to release the extra monitor.
+
 ## Android display
 
-Open **Discover → Android display** and select the computer connected to the phone.
-Use an Android 10 or later device with secondary display support. Install ADB on the selected
-computer from the app or use Android [Platform Tools](https://developer.android.com/tools/releases/platform-tools).
+To open phone apps on your computer, choose **Discover → Connect a phone** and select the
+computer connected to the phone.
+Use an Android 10 or later device with secondary display support. Review the
+[SDK license](https://developer.android.com/studio/terms) and install ADB on the selected computer
+from the app or with Android [Platform Tools](https://developer.android.com/tools/releases/platform-tools).
 
 - **USB** requires USB debugging and approval on the unlocked phone.
 - **Wireless debugging** requires a trusted private network. Pair using the address, port and code
   from the pairing dialog. Connect using the address and port on the main wireless debugging screen.
   The pairing and connection ports can differ.
 
-Choose a device and open an app in a tab. Close the session when finished and revoke debugging access
-on the phone if the computer no longer needs it.
+Open an app in a tab. Android 12 or later supports the computer's input method in compatible
+fields. See [display controls and keyboard settings](android-display.md) for setup.
+Close the tab when finished. Revoke debugging access when the computer no longer needs it.
 
 ## Port forwarding
 

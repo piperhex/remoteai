@@ -64,16 +64,25 @@ impl Client {
                     .await?;
                 side_chat::list_page(parent, &page)?
             }
-            Action::Create { model, cwd } => self.create_side_chat(&metadata, model, cwd).await?,
-            Action::Read { side_id, cursor } => self.read_side_chat(&side_id, cursor).await?,
-            Action::Send {
-                side_id,
-                text,
+            Action::Create {
                 model,
-                effort,
+                cwd,
+                local_tools,
             } => {
-                let params = side_chat::turn_params(side_id, text, model, effort)?;
-                self.ask_side_chat(&metadata, params).await?
+                self.create_side_chat(&metadata, model, cwd, local_tools)
+                    .await?
+            }
+            Action::Read { side_id, cursor } => self.read_side_chat(&side_id, cursor).await?,
+            Action::Send(mut prompt) => {
+                // A different project's computer must never be substituted with the agent's filesystem.
+                prompt.local_tools &=
+                    !agent_projects::bound(&self.projectless_root, &prompt.side_id);
+                let local_tools = prompt.local_tools;
+                let params =
+                    tauri::async_runtime::spawn_blocking(move || side_chat::turn_params(prompt))
+                        .await
+                        .map_err(|_| GuiError::InvalidRequest)??;
+                self.ask_side_chat(&metadata, params, local_tools).await?
             }
             Action::Interrupt { side_id, turn_id } => {
                 self.interrupt_exact(&side_id, &turn_id).await?;
@@ -90,7 +99,7 @@ impl Client {
         Ok(response["thread"].take())
     }
 
-    async fn disable_side_tools(&self, params: &mut Value, thread: &Value) -> Result<()> {
+    async fn disable_side_servers(&self, params: &mut Value, thread: &Value) -> Result<()> {
         let id = params["threadId"]
             .as_str()
             .ok_or(GuiError::InvalidRequest)?;
@@ -110,6 +119,7 @@ impl Client {
         thread: &Value,
         model: Option<String>,
         cwd: Option<String>,
+        local_tools: bool,
     ) -> Result<Value> {
         let parent = thread["id"].as_str().ok_or(GuiError::InvalidRequest)?;
         let cwd = cwd.filter(|path| {
@@ -120,8 +130,9 @@ impl Client {
                 .await
                 .map_err(|_| GuiError::Directory)??;
         }
-        let mut params = side_chat::fork_params(parent, model.as_deref(), cwd);
-        self.disable_side_tools(&mut params, thread).await?;
+        let local_tools = local_tools && !agent_projects::bound(&self.projectless_root, parent);
+        let mut params = side_chat::fork_params(parent, model.as_deref(), cwd, local_tools);
+        self.disable_side_servers(&mut params, thread).await?;
         let response = self.request("thread/fork", params).await?;
         let thread = &response["thread"];
         let child = thread["id"].as_str().ok_or(GuiError::Rpc)?;
@@ -141,12 +152,17 @@ impl Client {
             self.merge_live_history(&mut data);
         }
         if let Some(turns) = data["thread"]["turns"].as_array_mut() {
-            turns.iter_mut().for_each(side_chat::text_only);
+            turns.iter_mut().for_each(side_chat::visible_turn);
         }
         Ok(data)
     }
 
-    async fn ask_side_chat(&self, thread: &Value, params: Value) -> Result<Value> {
+    async fn ask_side_chat(
+        &self,
+        thread: &Value,
+        params: Value,
+        local_tools: bool,
+    ) -> Result<Value> {
         let id = params["threadId"]
             .as_str()
             .ok_or(GuiError::InvalidRequest)?
@@ -158,10 +174,10 @@ impl Client {
         if self.active_turn_id(&id).await.is_some() {
             return Err(GuiError::Busy);
         }
-        let mut resume = side_chat::thread_params(&id, params["model"].as_str());
+        let mut resume = side_chat::thread_params(&id, params["model"].as_str(), local_tools);
         crate::codex_gui::home::scope_thread_request("thread/resume", &mut resume);
         applied.apply(&mut resume);
-        self.disable_side_tools(&mut resume, thread).await?;
+        self.disable_side_servers(&mut resume, thread).await?;
         let snapshot = self.request_raw("thread/resume", resume).await?;
         if snapshot["thread"]["attachedToThreadId"] != thread["attachedToThreadId"] {
             return Err(GuiError::InvalidRequest);
@@ -172,7 +188,8 @@ impl Client {
         let title = thread["name"]
             .as_str()
             .is_none_or(str::is_empty)
-            .then(|| side_chat::title(params["input"][0]["text"].as_str().unwrap_or_default()));
+            .then(|| side_chat::title(params["input"][0]["text"].as_str().unwrap_or_default()))
+            .filter(|title| !title.is_empty());
         let mut result = self.request_raw("turn/start", params).await?;
         if let Some(name) = title {
             // A naming failure must not turn an accepted prompt into a retryable send.
@@ -180,7 +197,7 @@ impl Client {
                 .request_raw("thread/name/set", json!({"threadId":id, "name":name}))
                 .await;
         }
-        side_chat::text_only(&mut result["turn"]);
+        side_chat::visible_turn(&mut result["turn"]);
         Ok(result)
     }
 
@@ -220,18 +237,15 @@ impl Client {
 }
 
 fn side_notification(parent: &str, event: &GuiEvent) -> Option<GuiEvent> {
+    let mut event = event.clone();
     match event.method.as_str() {
         "turn/started" | "turn/completed" | "item/agentMessage/delta" | "error" => {}
-        "item/started" | "item/completed"
-            if matches!(
-                event.params["item"]["type"].as_str(),
-                Some("userMessage" | "agentMessage")
-            ) => {}
+        "item/started" | "item/completed" if side_chat::visible_item(&mut event.params["item"]) => {
+        }
         _ => return None,
     }
-    let mut event = event.clone();
     if let Some(turn) = event.params.get_mut("turn") {
-        side_chat::text_only(turn);
+        side_chat::visible_turn(turn);
     }
     Some(GuiEvent {
         method: "thread/sideChat".into(),

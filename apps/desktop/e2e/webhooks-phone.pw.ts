@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
-import { HookFixture, local, remote, start } from './webhooks-fixture';
-import { button, checkFormScrollbar, computerSelect, dialog, panel, shot } from './webhooks-ui';
+import { HookFixture, remote, start } from './webhooks-fixture';
+import { button, checkFormScrollbar, computerSelect, dialog, panel, referenceMessage, shot } from './webhooks-ui';
 
 test.use({ isMobile: true, hasTouch: true, viewport: { width: 393, height: 851 } });
 test.beforeEach(({ page }) => { page.setDefaultNavigationTimeout(90_000); });
@@ -122,7 +122,7 @@ test('phone handles setup, copy, rotation and deletion only after confirmation',
   await expect(root).toContainText('接收其他应用的消息');
 });
 
-test('phone forwards to the chosen computer, preserving the open message across tabs', async ({ page }) => {
+test('phone references a message on the chosen computer, preserving the open message across tabs', async ({ page }) => {
   const fixture = new HookFixture();
   fixture.create(remote);
   fixture.receive();
@@ -136,16 +136,8 @@ test('phone forwards to the chosen computer, preserving the open message across 
   await computerSelect(page).tap();
   await page.getByRole('option').filter({ hasText: 'Studio PC' }).tap();
   await dialog(page).getByRole('button', { name: /更新使用指南/ }).tap();
-  await dialog(page).getByRole('textbox', { name: '消息内容' }).fill('请核对这次评审。');
-  await shot(page, 'phone-forward');
-  expect(fixture.requests.filter(request => request.action === 'forwardTo')).toHaveLength(0);
-  await button(dialog(page), '确认发送').tap();
-  await expect(body(page)).toContainText('已发送到对话');
-  expect(fixture.requests.filter(request => request.action === 'forwardTo')).toEqual([{
-    action: 'forwardTo', id: fixture.messages[0].id, deviceId: local, cwd: '',
-    threadId: 'local-1', message: '请核对这次评审。',
-  }]);
-  await shot(page, 'phone-sent');
+  await shot(page, 'phone-append');
+  await referenceMessage(page, fixture);
 });
 
 test('phone opens a new delivery from a notification without sending or opening it automatically', async ({ page }) => {

@@ -126,6 +126,24 @@ it("keeps community toggle and removal in the GUI home", async () => {
   expect(backend.removeMarketSkill).toHaveBeenCalledWith(community.id, GUI_CODEX_HOME_ID);
 });
 
+it("finds both remote desktop plugins and restores each card once after clearing the search", async () => {
+  await render();
+  const input = container.querySelector<HTMLInputElement>('input[placeholder="skills.search"]')!;
+  const search = async (query: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return [...container.querySelectorAll(".skill-card h3")].map(item => item.textContent);
+  };
+  for (const query of ["远程操作", "remote cua"]) {
+    expect(await search(query)).toEqual(["Computer Use 电脑助手", "远程命令"]);
+    expect(card("远程命令").querySelector("p")?.textContent).toContain("#@");
+    expect(card("Computer Use 电脑助手").querySelector("p")?.textContent).toContain("同账号");
+    expect(await search("")).toEqual(["Chrome 浏览器助手", "Computer Use 电脑助手", "远程命令", community.title]);
+  }
+});
+
 it("shows missing macOS grants and opens only the permission the user selects", async () => {
   await render();
   await act(async () => updates.push("computerUseStatus", {

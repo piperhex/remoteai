@@ -15,6 +15,42 @@ fn index(repo: &Repo) -> String {
 }
 
 #[test]
+fn keep_index_restores_staged_content_after_a_same_size_edit_in_one_timestamp_tick() {
+    let repo = Repo::new(true);
+    // Model a filesystem where Git cannot distinguish the two writes by stat alone.
+    repo.git(&["config", "core.trustctime", "false"]);
+    let stamp = std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000);
+    let set_stamp = |path: &str| {
+        fs::OpenOptions::new()
+            .write(true)
+            .open(repo.0.join(path))
+            .unwrap()
+            .set_modified(stamp)
+            .unwrap();
+    };
+    repo.write("one.txt", "stage\n");
+    set_stamp("one.txt");
+    repo.git(&["add", "one.txt"]);
+    set_stamp(".git/index");
+    repo.write("one.txt", "final\n");
+    set_stamp("one.txt");
+    assert_eq!(changes::read(&repo.0).unwrap().files[0].status, "MM");
+
+    let input = json!({"head":head(&repo),"name":"selected","keepIndex":true,
+        "includeUntracked":false,"files":selected(&repo,&["one.txt"])});
+    dispatch(&repo, json!({"action":"save","input":input,"shelve":false})).unwrap();
+    assert_eq!(
+        output(&repo.0, &["show", "stash:one.txt"]).unwrap(),
+        "final"
+    );
+    assert_eq!(output(&repo.0, &["show", ":one.txt"]).unwrap(), "stage");
+    assert_eq!(
+        fs::read_to_string(repo.0.join("one.txt")).unwrap(),
+        "stage\n"
+    );
+}
+
+#[test]
 fn ignored_content_left_after_a_staged_removal_is_never_cleaned_up() {
     for renamed in [false, true] {
         let repo = Repo::new(true);

@@ -101,6 +101,43 @@ it('applies pushes while preserving drafts, selection, notices and older history
   expect(feed.watches.size).toBe(0);
 });
 
+it('reuses identical Git snapshots and paginated history but applies changed labels and file versions', async () => {
+  const feed = new ToolFeed();
+  client.watch = feed.watch;
+  const changes = await client.changes('/project');
+  const repository = await client.repository('/project');
+  const history = await client.history('/project', 0);
+  const push = () => act(async () => {
+    feed.push('guiGitSettings', await client.settings());
+    feed.push('guiGitRepository', structuredClone(repository));
+    feed.push('guiGitHistory', structuredClone(history));
+    feed.push('guiGitChanges', structuredClone(changes));
+  });
+  await act(async () => root.render(<Fixture />));
+  await push();
+  await act(async () => panel.toggle(panel.changes!.files[0]));
+  const first = panel;
+  await push();
+  expect(panel).toBe(first);
+  expect(panel.commits).toBe(first.commits);
+  expect(panel.selected).toBe(first.selected);
+  expect(panel.changes).toBe(first.changes);
+  expect(panel.repository).toBe(first.repository);
+  await act(async () => panel.more());
+  const full = panel.commits;
+  await push();
+  expect(panel.commits).toBe(full);
+  expect(panel.hasMore).toBe(false);
+  history.commits[0].refs = ['tag: v3'];
+  repository.branches[0].occupied = true;
+  changes.files[0].version = 'new';
+  await push();
+  expect(panel.commits[0].refs).toEqual(['tag: v3']);
+  expect(panel.commits.at(-1)).toBe(full.at(-1));
+  expect(panel.repository?.branches[0].occupied).toBe(true);
+  expect(panel.selected).toEqual({});
+});
+
 it('keeps slow reads single-flight and runs a clicked action after the background read finishes', async () => {
   await act(async () => root.render(<Fixture />));
   const changes = panel.changes!;

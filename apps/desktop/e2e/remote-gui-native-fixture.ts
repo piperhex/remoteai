@@ -69,7 +69,9 @@ async function invoke(command: string, args: NativeArgs) {
   commands.push(command);
   if (parameters.has('ports') || parameters.has('androidDisplay')) {
     if (command === 'cloud_lounge_ticket') return { ticket: 'fixture' };
-    if (command === 'codex_gui_cli_status') return { version: null, release: null, policy: { mode: 'paused' } };
+    if (command === 'codex_gui_cli_status' && !parameters.has('references')) {
+      return { version: null, release: null, policy: { mode: 'paused' } };
+    }
     if (command === 'codex_gui_model_settings') return { threadId: null, selection: null, revision: 0 };
   }
   if (parameters.has('androidDisplay')) {
@@ -119,6 +121,11 @@ async function invoke(command: string, args: NativeArgs) {
   if (localSettingsOperations[command]) return demoGuiSettings({ ...args,
     operation: localSettingsOperations[command] })?.value;
   if (parameters.has('ports')) {
+    if (command === 'remote_chat_identity') return '0123456789abcdef'.repeat(4);
+    if (command === 'remote_desktop_permissions') return {
+      enabled: true, control: true, clipboardRead: true, clipboardWrite: true, files: true, audio: true,
+    };
+    if (command === 'remote_desktop_service_status') return { supported: true, installed: true, running: true };
     if (command === 'gui_remote_conversation_attach') return;
     if (command === 'set_gui_tool_watch' && args.input?.operation === 'dreamSkinResources') {
       throw new Error('Use the local resource status read in this fixture');
@@ -175,6 +182,7 @@ async function invoke(command: string, args: NativeArgs) {
     return clipboardImages;
   }
   if (command === 'codex_gui_devices') {
+    if (parameters.has('webhooks')) return window.referenceCommand(command, {});
     if (holdDirectory) await new Promise<void>(resolve => pendingDirectories.push(resolve));
     return { currentDeviceId: 'this-computer', ...(parameters.has('projectViewer') && {
       currentDeviceId: '00000000-0000-4000-8000-000000000001', currentDeviceName: 'Windows 工作站',

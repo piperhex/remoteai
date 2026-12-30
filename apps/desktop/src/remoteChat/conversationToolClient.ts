@@ -3,7 +3,8 @@ import type { AccessMode } from '../../../../shared/conversation/types';
 import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import { CHAT_PROTOCOL_VERSION } from '../../../../shared/remote-chat/handshake';
 import { GuiToolUpdates, TOOL_EVENT } from '../../../../shared/remote-chat/toolUpdates';
-import { GUI_CONVERSATION_TOOL_OPERATION, type ConversationToolReply } from './conversationToolProtocol';
+import { GUI_CONVERSATION_TOOL_OPERATION, REMOTE_CUA_TOOL, type ConversationToolReply } from './conversationToolProtocol';
+import { RemoteCuaClient, type ClaimDispatch } from './remoteCuaClient';
 
 const UNAVAILABLE = 'REMOTE_CONVERSATION_UNAVAILABLE';
 const UNSUPPORTED = 'REMOTE_CONVERSATION_UNSUPPORTED';
@@ -15,7 +16,7 @@ export interface ConversationToolCall {
   identity: GuiCloudIdentity;
   deviceId: string;
   expiresAt: number;
-  params: { name: string; arguments?: unknown; inheritedAccess?: AccessMode };
+  params: { name: string; arguments?: unknown; inheritedAccess?: AccessMode; session?: string };
 }
 
 type Connection = Pick<ChatConnection, 'request' | 'start' | 'stop'>;
@@ -31,6 +32,7 @@ export class ToolPeer {
   projects = false;
   projectWatches = false;
   conversationAccess = false;
+  remoteCua = false;
   private readonly fail: (error: Error) => void;
 
   constructor(call: Pick<ConversationToolCall, 'identity' | 'deviceId'>, dial: Dial,
@@ -54,6 +56,7 @@ export class ToolPeer {
       if (!this.active) throw new Error(UNAVAILABLE);
       const host = await this.connection.request<{
         conversationToolsV1?: boolean; agentProjectsV1?: boolean; conversationAccessV1?: boolean; guiToolWatchV1?: boolean;
+        remoteCuaV1?: boolean;
       }>('connect', {
         protocolVersion: CHAT_PROTOCOL_VERSION, conversationToolsOnly: true,
       });
@@ -61,6 +64,7 @@ export class ToolPeer {
       this.projects = host.agentProjectsV1 === true;
       this.projectWatches = this.projects && host.guiToolWatchV1 === true;
       this.conversationAccess = host.conversationAccessV1 === true;
+      this.remoteCua = host.remoteCuaV1 === true;
       if (this.active && this.projects) this.updates.setConnected(true);
     });
     this.connection.start();
@@ -76,12 +80,16 @@ export class ToolPeer {
 
 export class ConversationToolClient {
   private readonly peers = new Map<string, ToolPeer>();
+  private readonly desktop: RemoteCuaClient;
   private closed = false;
-  constructor(private readonly dial: Dial, private readonly claimDispatch: (id: string) => Promise<boolean>) {}
+  constructor(private readonly dial: Dial, private readonly claimDispatch: ClaimDispatch) {
+    this.desktop = new RemoteCuaClient((call, drop) => new ToolPeer(call, dial, drop), claimDispatch);
+  }
 
   async request(call: ConversationToolCall): Promise<unknown> {
     if (this.closed) throw new Error(UNAVAILABLE);
     if (Date.now() >= call.expiresAt) throw new Error(TIMEOUT);
+    if (call.params.name === REMOTE_CUA_TOOL) return this.desktop.request(call);
     const key = JSON.stringify([call.identity.baseUrl, call.identity.userId, call.deviceId]);
     const peer = this.peers.get(key) ?? new ToolPeer(call, this.dial);
     this.peers.set(key, peer);
@@ -127,8 +135,13 @@ export class ConversationToolClient {
     } finally { clearTimeout(timer!); }
   }
 
+  cancelDesktop(id: string) {
+    this.desktop.cancel(id);
+  }
+
   close() {
     this.closed = true;
+    this.desktop.close();
     for (const peer of this.peers.values()) peer.close();
     this.peers.clear();
   }

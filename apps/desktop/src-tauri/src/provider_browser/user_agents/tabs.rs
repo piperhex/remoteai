@@ -75,6 +75,10 @@ pub(super) fn refresh(view: &Webview, cache: &catalog::Cache) -> Result<()> {
         .transpose()?
         .flatten();
     if let Some(binding) = binding.filter(|b| b.container != container(cache)) {
+        #[cfg(windows)]
+        if crate::provider_browser::downloads::windows::owner::dismissed(view) {
+            return media::close(view).map_err(|_| BrowserError::Unavailable);
+        }
         return reopen(view, binding);
     }
     super::apply(view)

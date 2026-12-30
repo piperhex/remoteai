@@ -1,7 +1,7 @@
 import { displayText, displayError } from '../../../../../shared/localization/uiText';
-import { useEffect, useState } from 'react';
-import { Alert, Button, Modal, Switch, Tooltip, Typography } from 'antd';
-import { Check, CircleHelp, Clipboard, Copy, FileText, Monitor, Mouse, Power, Upload, Volume2, X } from 'lucide-react';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { Alert, Button, Modal, Switch, theme, Tooltip, Typography } from 'antd';
+import { Check, CircleHelp, Clipboard, Copy, FileText, Monitor, Mouse, Power, Upload, Volume2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { invoke } from '../../api/backend';
 import { uiText } from "../../../../../shared/localization/uiText";
@@ -52,7 +52,7 @@ function useRemoteDesktopSettings() {
 function PermissionCards({ permissions, saving, save }: ReturnType<typeof useRemoteDesktopSettings>) {
   return <div className={styles.permissions}>
     {fields.map(({ key, title, description, icon: Icon }) => <div key={key} className={styles.permission}>
-      <span className={styles.permissionIcon}><Icon size={26} strokeWidth={1.7} aria-hidden /></span>
+      <span className={styles.permissionIcon}><Icon size="1.5em" strokeWidth={1.7} aria-hidden /></span>
       <div className={styles.permissionCopy}>
         <label htmlFor={`remote-desktop-${key}`}>{displayText(title)}</label>
         <p id={`remote-desktop-${key}-description`}>{displayText(description)}</p>
@@ -71,12 +71,12 @@ function DeviceFingerprint({ value }: { value: string }) {
       <h3>{uiText("client.remoteDesktop.deviceFingerprint")}</h3>
       <Tooltip title={uiText("client.desktopRemoteSettings.useItToVerifyThisComputerSIdentityAndMake")} styles={{ root: { maxWidth: 400 } }}>
         <button type="button" className={styles.help} aria-label={uiText("client.desktopRemoteSettings.aboutTheDeviceFingerprint")}>
-          <CircleHelp size={18} aria-hidden />
+          <CircleHelp size="1.2em" aria-hidden />
         </button>
       </Tooltip>
     </div>
     <Typography.Text className={styles.fingerprintValue} copyable={{ text: value,
-      icon: [<Copy size={19} key="copy" aria-hidden />, <Check size={19} key="copied" aria-hidden />],
+      icon: [<Copy size="1.2em" key="copy" aria-hidden />, <Check size="1.2em" key="copied" aria-hidden />],
       tooltips: [uiText("client.desktopRemoteSettings.copyDeviceFingerprint"), uiText("client.chat.copied")], }}>
       <span>{value}</span>
     </Typography.Text>
@@ -84,17 +84,22 @@ function DeviceFingerprint({ value }: { value: string }) {
 }
 
 export function RemoteDesktopSettingsModal({ open, onClose }: RemoteDesktopSettingsModalProps) {
+  const { token } = theme.useToken();
   const settings = useRemoteDesktopSettings();
   const { permissions, saving, error, fingerprint, save } = settings;
-  return <Modal title={uiText("client.desktopRemoteSettings.remoteSettings")} open={open} onCancel={onClose} footer={null} width={880} centered
-    className={styles.modal} closeIcon={<X size={22} aria-hidden />}>
+  const variables = {
+    '--remote-secondary-size': `${token.fontSizeSM}px`,
+    '--remote-muted': token.colorTextSecondary,
+  } as CSSProperties;
+  return <Modal title={uiText("client.desktopRemoteSettings.remoteSettings")} open={open} onCancel={onClose}
+    footer={null} width={680} centered className={styles.modal} style={variables}>
     <div className={styles.content}>
       <p className={styles.intro}>
         {uiText("client.desktopRemoteSettings.chooseWhatOtherDevicesCanDoOnThisComputerChanging")}
       </p>
       <DesktopSystemPermissions active={open} />
       <PermissionCards {...settings} />
-      <Button danger className={styles.disconnect} icon={<Power size={20} aria-hidden />}
+      <Button danger className={styles.disconnect} icon={<Power size="1.2em" aria-hidden />}
         disabled={!permissions?.enabled || saving}
         onClick={() => permissions && void save({ ...permissions, enabled: false })}>{uiText("client.desktopRemoteSettings.disconnectAndPauseRemoteDesktop")}</Button>
       {!!error && <Alert type="error" showIcon message={displayError(error)} className={styles.error} />}
