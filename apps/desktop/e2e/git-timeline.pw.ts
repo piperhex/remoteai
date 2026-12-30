@@ -72,11 +72,13 @@ async function historyFlow(page: Page, info: TestInfo, label: string) {
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toContainText('修复项目搜索');
   await rows.first().click();
-  await button(page, '提交详情').click();
-  const details = dialog(page, '提交详情');
+  const details = page.getByRole('region', { name: '提交详情' });
+  await expect(details).toContainText('更新搜索结果和历史记录。');
   await expect(details).toContainText('origin/main');
+  await expect(button(page, '提交详情')).toHaveCount(0);
+  await expect(dialog(page, '提交详情')).toHaveCount(0);
+  await expect(details.getByText('修复项目搜索')).toBeInViewport();
   await shot(page, info, label + '-details');
-  await details.locator('.ant-modal-close').click();
   await button(page, '返回提交记录').click();
   await expect(rows).toHaveCount(1);
   await button(page, '清除筛选').click();

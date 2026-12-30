@@ -29,6 +29,15 @@ function entry(_: unknown, index: number): GitCommit {
   };
 }
 
+function message(commit: GitCommit) {
+  if (commit.hash === hash(1)) {
+    const changes = Array.from({ length: 18 }, (_, i) => `- Update keyboard navigation in tools/panel-${i + 1}.ts`);
+    return [commit.subject, '', 'Keep keyboard focus when switching tools.', '', ...changes].join('\n');
+  }
+  if (commit.hash === hash(0)) return commit.subject + '\n\nBring the latest toolbar changes into staging.';
+  return commit.subject;
+}
+
 export function logFixture(client: GitClient) {
   const commits = Array.from({ length: COUNT }, entry);
   const changes = client.changes;
@@ -39,6 +48,13 @@ export function logFixture(client: GitClient) {
     commits: commits.slice(skip, skip + PAGE_SIZE), hasMore: skip + PAGE_SIZE < COUNT,
   });
   client.timeline = async (cwd, request) => {
+    if (request.action === 'details') {
+      const commit = commits.find(row => row.hash === request.commit);
+      const branches = request.commit === hash(1)
+        ? ['develop', 'origin/develop', 'release/' + 'navigation-'.repeat(10) + 'toolbar']
+        : ['staging', 'origin/staging'];
+      if (commit) return { kind: 'details', details: { commit, message: message(commit), branches } };
+    }
     if (request.action === 'resolve') {
       const commit = commits.find(row => row.hash === request.target);
       if (commit) return { kind: 'resolved', commit };

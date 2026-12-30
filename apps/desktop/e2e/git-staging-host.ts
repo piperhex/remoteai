@@ -5,11 +5,14 @@ import { GIT_WORKFLOW } from '../../../shared/remote-chat/gitExtras/protocol';
 import type { StagingRequest } from '../../../shared/remote-chat/gitExtras/staging';
 import { createAsyncGitFixture } from '../../../shared/remote-chat/testing/gitFixture';
 import { gitReferenceFiles, stagingFixture } from './git-staging-fixture';
+import { timelineFixture } from './git-timeline-fixture';
+import type { TimelineRequest } from '../../../shared/remote-chat/gitExtras/timeline';
 
 /** Exercise the Web client's real chat transport without modifying a developer's checkout. */
 export function installGitHost(editable: boolean) {
   const git = createAsyncGitFixture(gitReferenceFiles());
   const staging = stagingFixture(git);
+  const timeline = timelineFixture(git);
   type Dispatch = (original: RpcRequest) => unknown;
   const reply = async (message: RpcRequest, dispatch: Dispatch) => {
     if (message.method === 'connect') return { ...object(dispatch(message)), guiToolWatchV1: true };
@@ -21,9 +24,12 @@ export function installGitHost(editable: boolean) {
       window.chatTest.demoState().operations.push(input);
       return git.changes(cwd);
     }
-    if (input?.operation !== GIT_WORKFLOW || input.tool !== 'staging') return dispatch(message);
+    if (input?.operation !== GIT_WORKFLOW || (input.tool !== 'staging' && input.tool !== 'timeline')) {
+      return dispatch(message);
+    }
     window.chatTest.demoState().operations.push(input);
-    return staging(cwd, input.request as StagingRequest);
+    return input.tool === 'timeline' ? timeline(cwd, input.request as TimelineRequest)
+      : staging(cwd, input.request as StagingRequest);
   };
   window.demoHostRequest = (message, _owner, dispatch) => reply(message, dispatch);
   return (link: Pick<ChatLink, 'send'>, dispatch: Dispatch) => new ToolUpdateHost(async body => {
