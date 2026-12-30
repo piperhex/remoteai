@@ -20,18 +20,45 @@ const backend: RunningAgent = {
   activity: { message: '登录接口校验通过。', toolCount: 8, fileCount: 1, files: ['session.ts'], activeTool: null },
 };
 
+async function agentFeed(page: Page, mode: string) {
+  let agents = [frontend, backend];
+  const watches = new Map<string, string[]>();
+  const readAgents = async (ids: string[]) => agents.filter(agent => ids.includes(agent.parentId));
+  const publish = async (watchId: string, ids: string[]) => {
+    const data = await readAgents(ids);
+    await page.evaluate(({ local, payload }) => {
+      if (local) Reflect.get(window, 'emitNativeTestEvent')('gui-tool-updated', payload);
+      else Reflect.get(window, 'emitRemoteGuiEvent')({ method: 'guiTool/updated', params: payload });
+    }, { local: mode === 'local', payload: { watchId, data } });
+  };
+  const watchAgents = async (watchId: string, ids?: string[]) => {
+    if (!ids) { watches.delete(watchId); return; }
+    watches.set(watchId, ids);
+    await publish(watchId, ids);
+  };
+  const threads = runningFixtureThreads().slice(0, 2);
+  await localBackend(page, true, { threads, readAgents, watchAgents });
+  if (mode === 'local') await nativeShell(page);
+  await page.route('**/__running_agents__', async route => {
+    const { operation, watchId, input, threadIds } = route.request().postDataJSON();
+    if (operation === 'runningAgents') return route.fulfill({ json: await readAgents(threadIds) });
+    const watching = input?.operation === 'runningAgents';
+    if (watching || operation === 'guiToolUnwatch') await watchAgents(watchId, input?.threadIds);
+    await route.fulfill({ json: { watching } });
+  });
+  return {
+    get agents() { return agents; },
+    async update(next: RunningAgent[]) {
+      agents = next;
+      for (const [id, ids] of watches) await publish(id, ids);
+    },
+  };
+}
+
 async function openPanel(page: Page, mode: string, theme: string, size: number) {
   await mkdir(evidence, { recursive: true });
   await page.setViewportSize({ width: size === 14 ? 1440 : 960, height: 900 });
-  const threads = runningFixtureThreads().slice(0, 2);
-  const data = { agents: [frontend, backend] };
-  const readAgents = async (ids: string[]) => data.agents.filter(agent => ids.includes(agent.parentId));
-  await localBackend(page, true, { threads, readAgents });
-  if (mode === 'local') await nativeShell(page);
-  await page.route('**/__running_agents__', async route => {
-    const { threadIds } = route.request().postDataJSON();
-    await route.fulfill({ json: await readAgents(threadIds) });
-  });
+  const data = await agentFeed(page, mode);
   const label = [mode, theme, size + 'px'].join('-');
   const capture = async (state: string) => {
     await page.screenshot({ path: resolve(evidence, label + '-' + state + '.png'), animations: 'disabled' });
@@ -73,10 +100,10 @@ async function checkProjectTypography(list: Locator) {
 async function checkOverflow(page: Page, view: Awaited<ReturnType<typeof openPanel>>) {
   const { data, rows, list, toggle, details, capture, panel } = view;
   const mean = panel.locator('[data-running-average]');
-  data.agents = [frontend, { ...backend, metrics: runningFixtureMetrics('running-3') },
+  await data.update([frontend, { ...backend, metrics: runningFixtureMetrics('running-3') },
     ...Array.from({ length: 8 }, (_, i): RunningAgent => ({ ...backend, id: 'agent-' + i,
       path: '/root/backend/integration_test_' + i, metrics: null,
-      status: i % 2 === 0 ? 'waitingOnApproval' : 'failed', elapsedMs: 4550000 }))];
+      status: i % 2 === 0 ? 'waitingOnApproval' : 'failed', elapsedMs: 4550000 }))]);
   await expect(rows).toHaveCount(10);
   await expect(toggle).toContainText('24.0 TPS');
   await expect(mean).toHaveText('60.0 TPS');
@@ -88,9 +115,9 @@ async function checkOverflow(page: Page, view: Awaited<ReturnType<typeof openPan
   const last = (await details.boundingBox())!;
   expect(last.y + last.height).toBeLessThanOrEqual(889);
   await capture('scrolled');
-  data.agents = data.agents.map(agent => agent.id === 'agent-7'
+  await data.update(data.agents.map(agent => agent.id === 'agent-7'
     ? { ...agent, activity: { ...backend.activity!, message: '详细的测试进度。'.repeat(68),
-      files: ['session.ts', 'tokens.ts', 'profile.ts', 'accounts.ts'], fileCount: 6 } } : agent);
+      files: ['session.ts', 'tokens.ts', 'profile.ts', 'accounts.ts'], fileCount: 6 } } : agent));
   await expect(details).toContainText('另有 2 个文件');
   await details.hover();
   expect(await details.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0);
@@ -148,7 +175,7 @@ for (const mode of ['local', 'remote', 'web']) {
       await checkOverflow(page, view);
       await toggle.click();
       await expect(rows).toHaveCount(0);
-      data.agents = [];
+      await data.update([]);
       await expect(toggle).toHaveCount(0);
       await expect(mean).toHaveText('60.0 TPS');
       expect(errors).toEqual([]);
@@ -159,9 +186,9 @@ for (const mode of ['local', 'remote', 'web']) {
 test('switches languages while the panel is open and keeps independent groups for two parents', async ({ page }) => {
   const { data, rows, toggle, details, capture, errors } = await openPanel(page, 'web', 'light', 20);
   await toggle.click();
-  data.agents = [frontend, { ...backend, id: 'long', parentId: 'running-1', rootTurnId: 'turn-1',
+  await data.update([frontend, { ...backend, id: 'long', parentId: 'running-1', rootTurnId: 'turn-1',
     status: 'waitingOnUserInput', model: 'gpt-6-something-with-a-very-long-name', metrics: null,
-    path: '/root/very_long_subagent_name_with_a_suffix', totalTokens: null }];
+    path: '/root/very_long_subagent_name_with_a_suffix', totalTokens: null }]);
   await expect(toggle).toHaveCount(2);
   await expect(toggle.nth(1)).toContainText('— TPS');
   await toggle.nth(1).click();
@@ -205,11 +232,11 @@ test.describe('agent updates', () => {
       await rows.first().hover();
       await expect(details).toContainText('LoginForm.tsx');
       await capturePanel('details');
-      data.agents = [{ ...frontend, status: 'waitingOnApproval' }, backend];
+      await data.update([{ ...frontend, status: 'waitingOnApproval' }, backend]);
       await expect(details).toContainText('等待审批');
       await expect(rows.first()).toHaveAttribute('data-status', 'waitingOnApproval');
-      data.agents = [{ ...frontend, rootTurnId: 'new-turn', elapsedMs: null, status: 'pendingInit',
-        activity: null, metrics: null, totalTokens: null }];
+      await data.update([{ ...frontend, rootTurnId: 'new-turn', elapsedMs: null, status: 'pendingInit',
+        activity: null, metrics: null, totalTokens: null }]);
       await expect(details).toHaveCount(0);
       await expect(toggle).toHaveAttribute('aria-expanded', 'false');
       await toggle.click();
@@ -244,7 +271,7 @@ test.describe('touch and keyboard', () => {
     await expect(details).toHaveCount(0);
     await page.keyboard.press('Tab');
     await expect(details).toContainText('session.ts');
-    data.agents = [frontend];
+    await data.update([frontend]);
     await expect(details).toHaveCount(0);
     await expect(rows).toHaveCount(1);
     expect(errors).toEqual([]);

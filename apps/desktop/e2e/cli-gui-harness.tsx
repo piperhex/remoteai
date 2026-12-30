@@ -113,11 +113,11 @@ const controller = new ChatController(events => ({ start() {
       return explorerRequest<T>(body);
     }
     if (method === 'connect') return (params.has('agents')
-      ? { ...basicChatHandshake, runningAgentsV1: true } : basicChatHandshake) as T;
+      ? { ...basicChatHandshake, runningAgentsV1: true, guiToolWatchV1: true } : basicChatHandshake) as T;
     if (params.has('cliVersions') && body?.operation?.startsWith('guiCli')) {
       return await guiToolRequest({ ...body }) as T;
     }
-    if (body?.operation === 'runningAgents') {
+    if (params.has('agents') && ['runningAgents', 'guiToolWatch', 'guiToolUnwatch'].includes(body?.operation ?? '')) {
       return fetch('/__running_agents__', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
     }
     if (params.has('historyFixture') && ['list', 'read', 'resume', 'syncHistory'].includes(body?.operation ?? '')) {

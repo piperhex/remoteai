@@ -125,6 +125,35 @@ it('observes host updates and retains the completed release after automatic inst
   expect(request.mock.calls.every(([body]) => body.operation === 'guiCliStatus')).toBe(true);
 });
 
+it('ignores identical snapshots, including during fallback reads, without hiding progress', async () => {
+  const sample: RemoteCliStatus = { ...status, installing: true, release: { version: '0.156.0', size: 100 },
+    progress: { downloaded: 50, total: 100, phase: 'downloading' } };
+  let push!: (value: RemoteCliStatus) => void;
+  let fallback!: () => void;
+  const tools = createGuiToolsClient(request, undefined, undefined, undefined, (_input, receive, unavailable) => {
+    push = receive as (value: RemoteCliStatus) => void;
+    fallback = unavailable;
+    return () => {};
+  });
+  let finish!: (value: RemoteCliStatus) => void;
+  request.mockImplementation(() => new Promise<RemoteCliStatus>(resolve => { finish = resolve; }));
+  await act(async () => root.render(<Fixture tools={tools} />));
+  await act(async () => push(sample));
+  const initial = installer;
+  await act(async () => fallback());
+  await act(async () => push(structuredClone(sample)));
+  expect(installer).toBe(initial);
+  await act(async () => finish(status));
+  expect(installer.progress?.downloaded).toBe(50);
+  await act(async () => push({ ...sample, progress: { ...sample.progress!, downloaded: 75 } }));
+  expect(installer.progress?.downloaded).toBe(75);
+  request.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => fallback());
+  expect(installer.readable).toBe(false);
+  await act(async () => push({ ...sample, progress: { ...sample.progress!, downloaded: 75 } }));
+  expect(installer.readable).toBe(true);
+});
+
 it('does not let an older status read erase a manually discovered update', async () => {
   const release = { version: '0.156.0', size: 100 };
   let finish!: (value: RemoteCliStatus) => void;
