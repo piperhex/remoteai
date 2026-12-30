@@ -25,6 +25,31 @@ fn search(repo: &Repo, filters: Value) -> Result<Vec<Value>, GitError> {
 }
 
 #[test]
+fn highlight_uses_patch_equivalence_and_branch_reachability() {
+    let repo = Repo::new(true);
+    let initial = head(&repo);
+    repo.git(&["switch", "-c", "topic"]);
+    let picked = make_commit(&repo, "first", "picked\n", "first");
+    let missing = make_commit(&repo, "second", "missing\n", "second");
+    repo.git(&["switch", "main"]);
+    make_commit(&repo, "unrelated", "separate\n", "diverge");
+    repo.git(&["cherry-pick", &picked]);
+    assert_ne!(head(&repo), picked);
+    let request = json!({"action":"unpicked", "branch":"topic"});
+    assert!(serde_json::from_value::<Request>(request.clone())
+        .unwrap()
+        .is_read());
+    let result = call(&repo, request).unwrap();
+    assert_eq!(result, json!({"kind":"unpicked", "hashes":[missing]}));
+    let rows = search(&repo, json!({"branch":"topic"})).unwrap();
+    assert_eq!(rows[0]["onCurrentBranch"], false);
+    assert_eq!(rows[1]["onCurrentBranch"], false);
+    assert_eq!(rows[2]["hash"], initial);
+    assert_eq!(rows[2]["onCurrentBranch"], true);
+    assert!(call(&repo, json!({"action":"unpicked", "branch":"HEAD~1"})).is_err());
+}
+
+#[test]
 fn search_filters_the_repository_before_paging_and_resolves_exact_refs() {
     let repo = Repo::new(true);
     let initial = head(&repo);

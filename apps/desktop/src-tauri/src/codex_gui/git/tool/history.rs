@@ -1,4 +1,4 @@
-use super::super::command;
+use super::super::{command, output};
 use super::{changes, commit_files, validate_path, GitError, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -10,6 +10,13 @@ use std::{
 pub(super) const DIFF_BYTES: u64 = 256 * 1024;
 pub(super) const HISTORY_BYTES: u64 = 1024 * 1024;
 pub(super) const PAGE_SIZE: usize = 80;
+// Keep user-visible tips, including detached HEAD. Stash, notes and safety refs are separate tools.
+pub(super) const TIPS: [&str; 4] = ["--branches", "--remotes", "--tags", "HEAD"];
+pub(super) const ORDER: &str = "--date-order";
+pub(super) const FORMAT: &str = "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D%x00%cI%x00%ae";
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -96,6 +103,7 @@ pub(crate) struct History {
     pub(super) has_more: bool,
 }
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 pub(crate) struct Commit {
     pub(super) hash: String,
     pub(super) parents: Vec<String>,
@@ -103,6 +111,52 @@ pub(crate) struct Commit {
     pub(super) date: String,
     pub(super) subject: String,
     pub(super) refs: Vec<String>,
+    pub(super) commit_date: String,
+    pub(super) is_mine: bool,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    decorations: Vec<Decoration>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) on_current_branch: Option<bool>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+enum RefKind {
+    Head,
+    Local,
+    Remote,
+    Tag,
+}
+
+#[derive(Serialize)]
+struct Decoration {
+    kind: RefKind,
+    name: String,
+}
+
+// Preserve the legacy short strings. The namespace lets new clients distinguish e.g.
+// a local feature/x from a remote branch even when listing a nested repository.
+fn decoration(value: &str) -> Option<(String, Decoration)> {
+    let (kind, name, label) = if let Some(name) = value.strip_prefix("HEAD -> refs/heads/") {
+        (RefKind::Head, name, format!("HEAD -> {name}"))
+    } else if value == "HEAD" {
+        (RefKind::Head, value, value.to_owned())
+    } else if let Some(name) = value.strip_prefix("refs/heads/") {
+        (RefKind::Local, name, name.to_owned())
+    } else if let Some(name) = value.strip_prefix("refs/remotes/") {
+        (RefKind::Remote, name, name.to_owned())
+    } else if let Some(name) = value.strip_prefix("tag: refs/tags/") {
+        (RefKind::Tag, name, format!("tag: {name}"))
+    } else {
+        return None;
+    };
+    Some((
+        label,
+        Decoration {
+            kind,
+            name: name.to_owned(),
+        },
+    ))
 }
 
 pub(super) fn bounded(root: &Path, args: &[&str], limit: u64) -> Result<(Vec<u8>, bool)> {
@@ -237,46 +291,54 @@ pub(super) fn read(root: &Path, skip: usize) -> Result<History> {
     }
     let skip = format!("--skip={skip}");
     let count = format!("--max-count={}", PAGE_SIZE + 1);
-    let (bytes, truncated) = bounded(
-        root,
-        &[
-            "log",
-            "--no-show-signature",
-            "--exclude=refs/remoteai/history/*",
-            "--all",
-            "HEAD",
-            "--topo-order",
-            "-z",
-            &skip,
-            &count,
-            "--format=%H%x00%P%x00%an%x00%aI%x00%s%x00%D",
-        ],
-        HISTORY_BYTES,
-    )?;
-    if truncated {
-        return Err(GitError::Operation);
-    }
-    Ok(parse_history(&bytes))
+    let mut args = vec![
+        "log",
+        "--no-show-signature",
+        ORDER,
+        "-z",
+        &skip,
+        &count,
+        FORMAT,
+    ];
+    args.extend(TIPS);
+    args.push("--");
+    read_log(root, &args, GitError::Operation)
 }
 
-pub(super) fn parse_history(bytes: &[u8]) -> History {
+pub(super) fn read_log(root: &Path, args: &[&str], overflow: GitError) -> Result<History> {
+    let mut command_args = args.to_vec();
+    command_args.insert(1, "--decorate=full");
+    let (bytes, truncated) = bounded(root, &command_args, HISTORY_BYTES)?;
+    if truncated {
+        return Err(overflow);
+    }
+    // Email is only used here to identify the configured author. Do not send it to clients.
+    let email = output(root, &["config", "--get", "user.email"]).ok();
+    Ok(parse_history(&bytes, email.as_deref()))
+}
+
+fn parse_history(bytes: &[u8], email: Option<&str>) -> History {
     let text = String::from_utf8_lossy(bytes);
     let fields: Vec<_> = text.split_terminator('\0').collect();
     let mut commits: Vec<_> = fields
-        .as_chunks::<6>()
+        .as_chunks::<8>()
         .0
         .iter()
-        .map(|row| Commit {
-            hash: row[0].to_owned(),
-            parents: row[1].split_whitespace().map(str::to_owned).collect(),
-            author: row[2].to_owned(),
-            date: row[3].to_owned(),
-            subject: row[4].to_owned(),
-            refs: row[5]
-                .split(", ")
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-                .collect(),
+        .map(|row| {
+            let (refs, decorations) = row[5].split(", ").filter_map(decoration).unzip();
+            Commit {
+                hash: row[0].to_owned(),
+                parents: row[1].split_whitespace().map(str::to_owned).collect(),
+                author: row[2].to_owned(),
+                date: row[3].to_owned(),
+                subject: row[4].to_owned(),
+                refs,
+                commit_date: row[6].to_owned(),
+                is_mine: email
+                    .is_some_and(|value| !value.is_empty() && value.eq_ignore_ascii_case(row[7])),
+                decorations,
+                on_current_branch: None,
+            }
         })
         .collect();
     let has_more = commits.len() > PAGE_SIZE;

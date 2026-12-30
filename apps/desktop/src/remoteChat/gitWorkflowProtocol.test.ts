@@ -42,7 +42,7 @@ it('keeps every Git mutation on the authenticated, deduplicated command path', (
 it('recognizes queries without weakening replay checks for other operations', () => {
   for (const [tool, action] of [['workspace', 'trees'], ['workspace', 'acceptPreview'], ['timeline', 'fileHistory'],
     ['sync', 'preview'], ['sync', 'projectStatus'], ['staging', 'diff'], ['workspace', 'diffContext'],
-    ['checks', 'snapshot']]) {
+    ['checks', 'snapshot'], ['timeline', 'unpicked']]) {
     const input = workflow(tool, action);
     expect(gitWorkflowRead(input)).toBe(true);
     expect(isAgentCommand('request', input)).toBe(false);
@@ -64,8 +64,12 @@ it('routes all typed domains to the selected checkout and a fixed command, inclu
   await git.checks!.snapshot(child);
   await git.checks!.run(child, 'lint', 'rev');
   await client.projectBrowser.timeline!(child, { action: 'fileHistory', path: 'main.ts', skip: 0 });
+  await git.timeline!(child, { action: 'unpicked', branch: 'origin/topic' });
   for (const call of calls) expect(call).toMatchObject({ operation: GIT_WORKFLOW, cwd: child });
-  expect(vi.mocked(invoke).mock.calls.map(([name]) => name)).toEqual(Array(7).fill('codex_gui_git_tool'));
+  expect(vi.mocked(invoke).mock.calls.map(([name]) => name)).toEqual(Array(8).fill('codex_gui_git_tool'));
+  expect(invoke).toHaveBeenNthCalledWith(8, 'codex_gui_git_tool', {
+    request: { cwd: child, operation: 'timeline', request: { action: 'unpicked', branch: 'origin/topic' } },
+  });
   expect(invoke).toHaveBeenNthCalledWith(1, 'codex_gui_git_tool', {
     request: { cwd: child, operation: 'staging', request: { action: 'options' } },
   });
