@@ -62,7 +62,19 @@ impl IndexTransaction {
         };
         transaction.initial = index_version(&transaction.index)?;
         if transaction.initial.is_some() {
+            // Git rechecks file contents when their mtime matches the index. A newer
+            // copy can make a same-size edit from that tick appear unchanged.
+            let modified = transaction
+                .index
+                .metadata()
+                .and_then(|meta| meta.modified())
+                .map_err(|_| GitError::Operation)?;
             fs::copy(&transaction.index, &transaction.temporary)
+                .map_err(|_| GitError::Operation)?;
+            fs::File::options()
+                .write(true)
+                .open(&transaction.temporary)
+                .and_then(|copy| copy.set_modified(modified))
                 .map_err(|_| GitError::Operation)?;
         }
         Ok(transaction)
