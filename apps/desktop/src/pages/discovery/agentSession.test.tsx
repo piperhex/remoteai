@@ -75,6 +75,30 @@ it('moves only the open presentation launcher into the header and reuses its con
   expect(attach).not.toHaveBeenCalled();
 });
 
+it('separates launcher positions by account, library and editor and restores them after chat closes', async () => {
+  await render({});
+  const list = { x: 0, y: 1 };
+  panel.launcher!.save(list);
+  await render({ id: 'one' });
+  expect(panel.launcher?.saved).toBeUndefined();
+  const editor = { x: 0.4, y: 0.5 };
+  panel.launcher!.save(editor);
+  act(panel.show);
+  expect(panel.launcher).toBeUndefined();
+  act(panel.hide);
+  expect(panel.launcher?.saved).toEqual(editor);
+  await render({ id: 'two' });
+  expect(panel.launcher?.saved).toEqual(editor);
+  await render({ page: 'presentations' });
+  expect(panel.launcher?.saved).toBeUndefined();
+  await render({});
+  expect(panel.launcher?.saved).toEqual(list);
+  const previousKey = panel.launcher!.key;
+  await render({ owner: 'b' });
+  expect(panel.launcher?.saved).toBeUndefined();
+  expect(panel.launcher?.key).not.toBe(previousKey);
+});
+
 it('remembers separate layouts for each editor and restores them after a temporary keyboard resize', async () => {
   let state: ReturnType<typeof useDocumentFrame>;
   function Frame({ module, height = 852 }: { module: AgentDocument['module']; height?: number }) {
