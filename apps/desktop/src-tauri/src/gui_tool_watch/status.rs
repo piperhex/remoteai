@@ -15,6 +15,7 @@ enum Source {
         id: String,
         expires_at: Option<u64>,
     },
+    #[cfg(any(windows, target_os = "macos"))]
     RemoteDesktopPrivacy {
         id: String,
         ticket: String,
@@ -54,18 +55,18 @@ enum Source {
 
 fn source(input: &Value) -> Option<Source> {
     let parsed = serde_json::from_value(input.clone()).ok()?;
+    let invalid_handle = |value: &str| value.is_empty() || value.len() > 256;
     match &parsed {
         Source::BrowserView { view } if !view.valid() => None,
         Source::ClaudeLogin { login_id } => {
             let id = login_id.strip_prefix("oauth_").unwrap_or(login_id);
             (id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(parsed)
         }
-        Source::RemoteDesktopStatus { id, .. } | Source::RemoteDesktopPrivacy { id, .. }
-            if id.is_empty() || id.len() > 256 =>
+        Source::RemoteDesktopStatus { id, .. } if invalid_handle(id) => None,
+        #[cfg(any(windows, target_os = "macos"))]
+        Source::RemoteDesktopPrivacy { id, ticket }
+            if invalid_handle(id) || invalid_handle(ticket) =>
         {
-            None
-        }
-        Source::RemoteDesktopPrivacy { ticket, .. } if ticket.is_empty() || ticket.len() > 256 => {
             None
         }
         Source::ProxyRequests { session_id } if session_id.is_empty() || session_id.len() > 512 => {
@@ -109,6 +110,7 @@ pub(super) fn hosted_allowed(input: &Value) -> bool {
 pub(super) fn period(input: &Value) -> Duration {
     match source(input) {
         Some(Source::RemoteDesktopStatus { .. }) => Duration::from_secs(2),
+        #[cfg(any(windows, target_os = "macos"))]
         Some(Source::RemoteDesktopPrivacy { .. }) => Duration::from_millis(250),
         Some(Source::BrowserView { view }) => view.period(),
         Some(Source::HomeMigration) => Duration::from_secs(3),
@@ -138,6 +140,7 @@ pub(super) async fn read(app: &tauri::AppHandle, input: &Value) -> Result<Value,
                 crate::remote_desktop::stream::remote_desktop_stream_status(id).await?,
             )
         }
+        #[cfg(any(windows, target_os = "macos"))]
         Source::RemoteDesktopPrivacy { id, ticket } => {
             // The caller can only observe an existing transaction, never request a display change.
             serde_json::to_value(

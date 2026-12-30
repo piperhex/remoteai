@@ -80,11 +80,27 @@ fn hosted_and_native_readers_share_the_safe_gui_subset() {
     for input in [
         json!({"operation":"guiLocalSshMonitor","id":"local"}),
         json!({"operation":"remoteDesktopStatus","id":"session","expiresAt":123}),
-        json!({"operation":"remoteDesktopPrivacy","id":"session","ticket":"one"}),
         json!({"operation":"chromePluginStatus","homeId":"home"}),
     ] {
         assert!(Source::parse(input.clone(), false).is_ok());
         assert!(Source::parse(input, true).is_err());
+    }
+}
+
+#[test]
+fn privacy_progress_requires_a_supported_local_desktop() {
+    let input = json!({"operation":"remoteDesktopPrivacy","id":"session","ticket":"one"});
+    assert_eq!(
+        Source::parse(input.clone(), false).is_ok(),
+        cfg!(any(windows, target_os = "macos"))
+    );
+    assert!(Source::parse(input.clone(), true).is_err());
+    for field in ["id", "ticket"] {
+        for invalid in [String::new(), "x".repeat(257)] {
+            let mut request = input.clone();
+            request[field] = json!(invalid);
+            assert!(Source::parse(request, false).is_err());
+        }
     }
 }
 
