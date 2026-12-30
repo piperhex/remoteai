@@ -121,6 +121,11 @@ async function invoke(command: string, args: NativeArgs) {
   if (localSettingsOperations[command]) return demoGuiSettings({ ...args,
     operation: localSettingsOperations[command] })?.value;
   if (parameters.has('ports')) {
+    if (command === 'remote_chat_identity') return '0123456789abcdef'.repeat(4);
+    if (command === 'remote_desktop_permissions') return {
+      enabled: true, control: true, clipboardRead: true, clipboardWrite: true, files: true, audio: true,
+    };
+    if (command === 'remote_desktop_service_status') return { supported: true, installed: true, running: true };
     if (command === 'gui_remote_conversation_attach') return;
     if (command === 'set_gui_tool_watch' && args.input?.operation === 'dreamSkinResources') {
       throw new Error('Use the local resource status read in this fixture');
