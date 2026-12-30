@@ -50,7 +50,7 @@ async function start(page: Page, side = 'right') {
 async function port(page: Page, port: string) {
   await page.keyboard.press('Home');
   await page.keyboard.press('Shift+End');
-  await page.keyboard.insertText('  port: ' + port + ',');
+  await page.keyboard.insertText('port: ' + port + ',');
   await expect(editor(page)).toContainText('port: ' + port);
 }
 
@@ -86,7 +86,7 @@ for (const host of ['local', 'remote', 'web'] as const) {
       await expect(saved(page)).toBeVisible();
       await expect(editor(page)).toBeFocused();
       const first = await savedRequest(page);
-      expect(first.text).toContain('port: 8081');
+      expect(first.text).toContain('\n  port: 8081,\n');
       expect(first.text).toContain("import { createServer } from 'node:http';");
       expect(first.text).toMatch(/return server;\n}\n$/);
       await page.keyboard.press('ArrowLeft');
@@ -103,6 +103,26 @@ for (const host of ['local', 'remote', 'web'] as const) {
     });
   }
 }
+
+test('inserts at the clicked column and waits for the IME to commit before autosaving', async ({ page }) => {
+  await page.clock.install();
+  await open(page, 'local');
+  await start(page);
+  const session = await page.context().newCDPSession(page);
+  try {
+    // The click is in the middle of the highlighted 8080, inside a syntax token.
+    await session.send('Input.imeSetComposition', { text: 'shi', selectionStart: 3, selectionEnd: 3 });
+    await expect(editor(page)).toContainText('80shi80');
+    await page.clock.fastForward(1000);
+    expect(await savedRequest(page)).toBeNull();
+    await session.send('Input.insertText', { text: '试' });
+    await expect(saved(page)).toBeVisible();
+    expect((await savedRequest(page)).text).toContain('80试80');
+    await expect(editor(page)).toBeFocused();
+    await page.keyboard.press('ControlOrMeta+z');
+    await expect.poll(async () => (await savedRequest(page)).text).toContain('port: 8080,');
+  } finally { await session.detach(); }
+});
 
 test('saves new input during a slow write before file navigation and immediate close', async ({ page }) => {
   await open(page, 'remote', 'gitReference&slowSave');
@@ -190,7 +210,7 @@ test('preserves CRLF when editing and undoing after an autosave on an older host
   const first = await savedRequest(page);
   expect(first.text).toMatch(/8080,\r\n *safe: true,\r\n/);
   expect(first.text).not.toMatch(/(^|[^\r])\n/);
-  await page.keyboard.press('Control+z');
+  await page.keyboard.press('ControlOrMeta+z');
   await expect(saved(page)).toBeVisible();
   const second = await savedRequest(page);
   expect(second.text).not.toContain('safe: true');
