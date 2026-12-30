@@ -198,6 +198,7 @@ import { uiText } from "../../../../../shared/localization/uiText";
 import { AccountDisplayTabs } from "./AccountDisplayTabs";
 import { AccountManagementToolbar } from "./AccountManagementToolbar";
 import { RemoteAntigravityAccounts } from "../accounts/RemoteAntigravityAccounts";
+import { LocalFingerprint, RemoteFingerprint } from "../accounts/ModelFingerprint";
 import { AccountToolbox } from "./AccountToolbox";
 import { AccountImageModelButton } from "./AccountImageModelButton";
 import { CodexConfigRepairButton } from "./CodexConfigRepairButton";
@@ -673,8 +674,8 @@ export function DashboardApp() {
   const localAgents = useLocalAgentSetting();
   const computers = useGuiComputers({
     localAgents,
-    active: ["accounts", "codexGui", "portMappings", "ports", "tablet-display", "android-display", "remoteDesktop",
-      "ssh", "browser", "webhooks"].includes(page),
+    active: ["accounts", "providers", "codexGui", "portMappings", "ports", "tablet-display", "android-display",
+      "remoteDesktop", "ssh", "browser", "webhooks"].includes(page),
     login: openCloudLogin,
     identity: cloud.state.authenticated && cloud.state.baseUrl && cloud.state.userId
       ? { baseUrl: cloud.state.baseUrl, userId: cloud.state.userId } : null });
@@ -1412,6 +1413,7 @@ export function DashboardApp() {
       }}>
       <DesktopOpenProvider page={page} select={setPage} ready={!cloud.loading} t={t}>
       <MappingSessions identity={computers.identity} devices={computers.mappingDevices} localDevice={computers.localDevice}>
+      <LocalFingerprint privacyMode={privacyMode.enabled}>
       {browserDownloadMessages}
       <BrowserPdfPreviews />
       <DesktopAgent computers={computers} />
@@ -1504,6 +1506,12 @@ export function DashboardApp() {
                   providers={providerManager.providers} />
               )}
               sharedActions={<>
+                {page !== "claudeCode" && computers.identity && computers.current && computers.workspaceHost
+                  && computers.workspaceHost.deviceId !== computers.localDevice?.deviceId && (
+                  <RemoteFingerprint identity={computers.identity} device={computers.workspaceHost}
+                    key={JSON.stringify([computers.identity, computers.workspaceHost.deviceId])}
+                    privacyMode={privacyMode.enabled} />
+                )}
                 {page !== "claudeCode" && <>{chatGptActionMenu}{proxyTopbarActions}</>}
                 {accountToolbox}
               </>}>
@@ -2004,6 +2012,7 @@ export function DashboardApp() {
         {toast && <div className="toast"><Check size={17} />{toast}</div>}
       </div>
       {isDesktopApp && <RemoteAssistance auth={cloud.state} onLogin={openCloudLogin} />}
+      </LocalFingerprint>
       </MappingSessions>
       </DesktopOpenProvider>
       </BrowserNavigationProvider>

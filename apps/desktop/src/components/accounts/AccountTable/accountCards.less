@@ -91,6 +91,8 @@
   button { cursor: pointer; }
   button:focus-visible { outline: 2px solid var(--card-fill); outline-offset: 3px; }
   .card-header-actions { flex: 0 0 auto; display: grid; justify-items: end; gap: 4px; }
+  .card-header-actions:has(.table-icon-button + .table-icon-button) { grid-template-columns: auto auto; }
+  .card-header-actions .account-card-refresh-age { grid-column: 1 / -1; }
   .card-header-actions .table-icon-button {
     width: 36px;
     height: 36px;

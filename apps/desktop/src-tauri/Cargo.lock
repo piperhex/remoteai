@@ -1786,6 +1786,7 @@ dependencies = [
  "rcgen",
  "regex",
  "remoteai-android-display",
+ "remoteai-dubias",
  "remoteai-home",
  "remoteai-port-manager",
  "reqwest 0.12.28",
@@ -7245,6 +7246,19 @@ dependencies = [
  "thiserror 2.0.18",
  "uuid",
  "zip 2.4.2",
+]
+
+[[package]]
+name = "remoteai-dubias"
+version = "0.4.0"
+dependencies = [
+ "flate2",
+ "getrandom 0.4.3",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "uuid",
 ]
 
 [[package]]

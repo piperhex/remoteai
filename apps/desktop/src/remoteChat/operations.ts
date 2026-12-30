@@ -229,6 +229,7 @@ export class ChatOperations {
     const result = running.then((data) => response(request, data, mode))
       .catch((error: unknown): RpcResponse => ({ kind: 'response', id: request.id, error: operationError(error) }));
     const readOnly = request.method === 'request' && (READ_OPERATIONS.has(operation ?? '')
+      || (operation === 'modelFingerprint' && ['list', 'status'].includes(String(object(payload.request).action)))
       || (operation === 'sideChat' && (payload.action === 'list' || payload.action === 'read'))
       || (operation === 'cliGui' && ['status', 'list', 'syncList', 'read', 'catalog', 'image', 'threadLinks']
         .includes(String(object(object(request.body).request).action)))
@@ -252,6 +253,7 @@ export class ChatOperations {
       // Upload chunks retry fixed ranges; retaining every acknowledgement would cap large uploads at 512 requests.
       // Conversation tool writes have durable host receipts. Reads can be large and change between calls.
       if (operation === GUI_CONVERSATION_TOOL_OPERATION || operation === 'discoveryDocument'
+        || (operation === 'modelFingerprint' && readOnly)
         || operation === ANDROID_DISPLAY && transientAndroidRequest(object(request.body).request)
         || operation === SYNC_OPERATION && ['read', 'write', 'list', 'homes']
         .includes(String(object(object(request.body).request).action))
@@ -348,6 +350,7 @@ export class ChatOperations {
         );
       }
       if (body.operation === 'claudeAccounts') return invoke('claude_account_request', { request: body.request });
+      if (body.operation === 'modelFingerprint') return invoke('model_fingerprint_request', { request: body.request });
       if (body.operation === 'antigravityAccounts') return invoke('antigravity_account_request', { request: body.request });
       if (body.operation === 'cliGui') {
         const cli = object(body.request);

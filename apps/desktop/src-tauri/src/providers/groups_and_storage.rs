@@ -375,6 +375,8 @@ fn provider_summary(
         active,
         auto_switch_enabled: auto_switch_enabled && provider.kind == ProviderKind::Custom,
         has_api_key: !provider.api_key.trim().is_empty(),
+        supports_fingerprint: provider.models.iter()
+            .any(|model| crate::local_proxy::fingerprint::supported(provider, model)),
         supports_direct_switch: crate::local_proxy::is_running(),
         balance_platform: provider.balance_platform,
         balance_query_url: provider.balance_query_url.clone(),

@@ -126,6 +126,7 @@ export interface Provider {
   active: boolean;
   autoSwitchEnabled: boolean;
   hasApiKey: boolean;
+  supportsFingerprint?: boolean;
   supportsDirectSwitch: boolean;
   balancePlatform?: ProviderBalancePlatform | null;
   balanceQueryUrl?: string | null;

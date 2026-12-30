@@ -35,6 +35,7 @@ export function isAgentCommand(method: RpcRequest['method'], body: unknown): boo
   if (input.operation === 'guiGroups') return input.mutation !== undefined;
   if (input.operation === GIT_WORKFLOW) return !gitWorkflowRead(input);
   if (input.operation === 'guiGitSettings') return input.autoMessage !== undefined;
+  if (input.operation === 'modelFingerprint') return !['list', 'status'].includes(String(object(input.request).action));
   if (input.operation === 'claudeAccounts' || input.operation === 'antigravityAccounts') {
     return !['list', 'poll'].includes(String(object(input.request).action));
   }

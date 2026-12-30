@@ -42,13 +42,14 @@ test('preview is read-only; cleanup removes allowlisted output and is repeatable
   const root = fixture(t);
   const outputs = ['dist/app.js', '.nx/cache/task', 'apps/desktop/dist/index.html',
     'apps/desktop/src-tauri/target/debug/app', 'crates/ssh-client/target/debug/lib',
-    'crates/port-manager/target/debug/lib',
+    'crates/port-manager/target/debug/lib', 'packages/dubias/target/debug/lib',
     'scripts/project-editor-harness/target/test', 'apps/website/test-results/result',
     '.codex-tmp/session.txt', '.codex-tmp-task/test.log', 'apps/desktop/.codex-tmp/capture.png',
     '.artifacts/check.txt', '.tmp/scratch'];
   const preserved = ['src/app.ts', 'scripts/build.mjs', 'node_modules/package/index.js',
     '.env', 'auth.json', 'debug.log', '.worktrees/task/source.ts', 'vendor/dist/snapshot.js',
-    '.workspace/cache', 'apps/desktop/src-tauri/resources/remote-desktop/runtime/library.dll'];
+    '.workspace/cache', 'packages/dubias/data/detector.zlib',
+    'apps/desktop/src-tauri/resources/remote-desktop/runtime/library.dll'];
   for (const file of [...outputs, ...preserved]) write(root, file);
   const preview = run(root, ['--dry-run']);
   assert.ok(preview.count > 0);

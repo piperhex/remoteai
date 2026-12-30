@@ -1,0 +1,3 @@
+data/*.zlib binary
+data/*.json text eol=lf
+src/templates.json text eol=lf

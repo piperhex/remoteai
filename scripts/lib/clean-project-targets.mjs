@@ -13,6 +13,7 @@ const parentBuildPaths = [
   'apps/website/test-results', 'apps/website/playwright-report',
   'crates/chat-connectivity/target', 'crates/port-manager/target', 'crates/ssh-client/target',
   'crates/ssh-mobile/target', 'crates/provider-balance-script/target',
+  'packages/dubias/target',
   'scripts/installer-fixture/target', 'scripts/project-editor-harness/target',
 ];
 const commonBuildPaths = ['dist', 'coverage', 'test-results', 'playwright-report', 'blob-report'];

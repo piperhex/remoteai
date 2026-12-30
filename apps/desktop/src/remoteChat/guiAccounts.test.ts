@@ -166,6 +166,33 @@ it('publishes Antigravity picker metadata without account credentials', async ()
   expect(JSON.stringify(snapshot)).not.toMatch(/oauth|private-token|accessToken/);
 });
 
+it('does not retain completed model status polls or account lists in the remote retry cache', async () => {
+  const operations = new ChatOperations();
+  const request = { action: 'status', runId: '0f980746-e1e0-4ec8-89ce-6d68765442c9' };
+  const rpc = { kind: 'request' as const, id: 'check:read', method: 'request' as const,
+    body: { operation: 'modelFingerprint', request } };
+  vi.mocked(invoke).mockResolvedValueOnce({ phase: 'running' }).mockResolvedValueOnce({ phase: 'complete' });
+  expect((await operations.execute(rpc)).data).toEqual({ phase: 'running' });
+  expect((await operations.execute(rpc)).data).toEqual({ phase: 'complete' });
+  const list = { ...rpc, id: 'check:list', body: { ...rpc.body, request: { action: 'list' } } };
+  vi.mocked(invoke).mockResolvedValueOnce([]).mockResolvedValueOnce([{ id: 'added' }]);
+  expect((await operations.execute(list)).data).toEqual([]);
+  expect((await operations.execute(list)).data).toEqual([{ id: 'added' }]);
+});
+
+it('forwards one model check per remote request even when a response is retried', async () => {
+  const operations = new ChatOperations();
+  const request = { action: 'start', runId: '0f980746-e1e0-4ec8-89ce-6d68765442c9',
+    target: { kind: 'provider', id: 'saved', model: 'chosen' } };
+  const rpc = { kind: 'request' as const, id: 'check:1', method: 'request' as const,
+    body: { operation: 'modelFingerprint', request } };
+  vi.mocked(invoke).mockResolvedValue({ phase: 'running' });
+  const [initial, retry] = await Promise.all([operations.execute(rpc), operations.execute(rpc)]);
+  expect(initial).toEqual({ kind: 'response', id: rpc.id, data: { phase: 'running' } });
+  expect(retry).toEqual(initial);
+  expect(invoke).toHaveBeenCalledExactlyOnceWith('model_fingerprint_request', { request });
+});
+
 it.each(['activate', 'deactivate'] as const)(
   'forwards one external Antigravity %s request per remote action without switching Agent Hub', async action => {
     const operations = new ChatOperations();

@@ -63,6 +63,7 @@ mod keyboard_shortcuts;
 mod launch_options;
 mod local_proxy;
 mod main_window;
+mod model_fingerprint;
 mod models;
 mod native_rtc;
 mod network_proxy;
@@ -223,6 +224,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_deep_link::init())
         .manage(AppState::default())
+        .manage(model_fingerprint::Registry::default())
         .manage(storage_cleanup::State::default())
         .manage(local_proxy::history_cleanup::State::default())
         .manage(native_rtc::State::default())
@@ -774,6 +776,7 @@ pub fn run() {
             providers::list_providers,
             providers::save_provider,
             provider_connectivity::test_provider_connectivity,
+            model_fingerprint::model_fingerprint_request,
             antigravity_provider::fetch_antigravity_models,
             claude_code_provider::fetch_claude_code_models,
             grok_provider::fetch_grok_models,

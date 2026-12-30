@@ -206,6 +206,10 @@ it('preserves uploads and rejects nested envelopes, arbitrary methods and non-co
   }
   expect(isAgentCommand('request', { operation: 'guiTaskReview', action: 'run' })).toBe(true);
   expect(isAgentCommand('request', { operation: 'guiTaskReview', action: 'snapshot' })).toBe(false);
+  for (const action of ['start', 'cancel', 'status', 'list']) {
+    expect(isAgentCommand('request', { operation: 'modelFingerprint', request: { action } }))
+      .toBe(action === 'start' || action === 'cancel');
+  }
   for (const operation of ['claudeAccounts', 'antigravityAccounts']) {
     expect(isAgentCommand('request', { operation, request: { action: 'list' } })).toBe(false);
     expect(isAgentCommand('request', { operation, request: { action: 'submit' } })).toBe(true);

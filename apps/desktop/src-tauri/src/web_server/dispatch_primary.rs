@@ -42,6 +42,10 @@ fn dispatch_command(app: AppHandle, command: &str, args: Value) -> Result<Value,
         "claude_account_request" => serialize(block_on(crate::claude_accounts::claude_account_request(
             app, argument(&args, "request")?,
         ))),
+        "model_fingerprint_request" => serialize(block_on(async {
+            crate::model_fingerprint::execute(app, argument(&args, "request")?)
+                .await.map_err(|error| error.to_string())
+        })),
         "antigravity_account_request" => serialize(block_on(crate::antigravity_accounts::antigravity_account_request(
             app, argument(&args, "request")?,
         ))),

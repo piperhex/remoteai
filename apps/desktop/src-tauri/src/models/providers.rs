@@ -84,6 +84,7 @@ pub(crate) struct ProviderSummary {
     pub(crate) active: bool,
     pub(crate) auto_switch_enabled: bool,
     pub(crate) has_api_key: bool,
+    pub(crate) supports_fingerprint: bool,
     pub(crate) supports_direct_switch: bool,
     pub(crate) balance_platform: Option<ProviderBalancePlatform>,
     pub(crate) balance_query_url: Option<String>,

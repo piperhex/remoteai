@@ -1,4 +1,4 @@
-import { expect, test, type Page, type TestInfo } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from './official-accounts-test';
 
 async function capture(page: Page, info: TestInfo, state: string) {
   if (state.endsWith('source-menu')) {

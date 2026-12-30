@@ -8,6 +8,7 @@ on:
       - 'apps/website/**'
       - 'shared'
       - 'packages/i18n'
+      - 'packages/dubias/**'
       - 'packages/excalidraw/**'
       - 'packages/ppt/**'
       - 'packages/xlsx-viewer/**'
@@ -23,6 +24,7 @@ on:
       - 'apps/website/**'
       - 'shared'
       - 'packages/i18n'
+      - 'packages/dubias/**'
       - 'packages/excalidraw/**'
       - 'packages/ppt/**'
       - 'packages/xlsx-viewer/**'
@@ -114,6 +116,11 @@ jobs:
       - run: npm ci
       - run: npm run check:boundaries
       - run: node scripts/i18n.mjs check-host
+      - name: Verify the bundled model fingerprint detector
+        if: hashFiles('packages/dubias/Cargo.toml') != ''
+        run: |
+          cargo fmt --manifest-path packages/dubias/Cargo.toml -- --check
+          cargo test --locked --manifest-path packages/dubias/Cargo.toml
       - run: npx lerna run check --stream
       - run: npm run test:typecheck -w @codex-switch/desktop
       - name: Desktop behavior tests

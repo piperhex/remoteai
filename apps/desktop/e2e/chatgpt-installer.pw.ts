@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Page } from './official-accounts-test';
 
 const accounts = '/e2e/official-accounts-web.html';
 const cdn = 'https://persistent.oaistatic.com/codex-app-prod/';

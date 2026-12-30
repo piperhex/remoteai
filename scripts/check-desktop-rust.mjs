@@ -21,6 +21,8 @@ const rustTests = env.CODEX_RUST_TEST_RUNNER === "nextest"
 const checks = [
   [process.execPath, [fileURLToPath(new URL("./build-desktop-unlock.mjs", import.meta.url))]],
   ["cargo", ["fmt", "--manifest-path", "src-tauri/Cargo.toml", "--", "--check"]],
+  ["cargo", ["fmt", "--manifest-path", "../../packages/dubias/Cargo.toml", "--", "--check"]],
+  ["cargo", ["test", "--locked", "--manifest-path", "../../packages/dubias/Cargo.toml"]],
   ["cargo", ["fmt", "--manifest-path", "../../crates/port-manager/Cargo.toml", "--", "--check"]],
   ["cargo", ["test", "--locked", "--manifest-path", "../../crates/port-manager/Cargo.toml"]],
   ["cargo", ["fmt", "--manifest-path", "../../crates/android-display/Cargo.toml", "--", "--check"]],

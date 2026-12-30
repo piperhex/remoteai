@@ -34,6 +34,7 @@ import type {
 } from "../../../types";
 import { accountExpirationDate } from "../../../utils/expiration";
 import { maskAccountEmail } from "../../../../../../shared/accounts/privacy";
+import { FingerprintButton } from "../../../../../../shared/accounts/fingerprint";
 import { accountSource, accountSourceLabel } from "../../../../../../shared/accounts/source";
 import {
   AntigravityWindowUsage, AntigravityUsageDetails, AntigravityCredits,
@@ -804,7 +805,7 @@ export function AccountTable({
       )),
     }] : []),
     {
-      title: t("table.actions"), key: "actions", width: 95, align: "center", fixed: "right",
+      title: t("table.actions"), key: "actions", width: 144, align: "center", fixed: "right",
       className: "account-actions-column",
       render: (_, account) => {
         if (isAntigravityRow(account)) return antigravityActions(account);
@@ -846,6 +847,7 @@ export function AccountTable({
                 </span>
               </Tooltip>
             )}
+            {accountSource(account) === "codex" && <FingerprintButton source={{ kind: "official", id: account.id }} />}
             <Dropdown trigger={["click"]} placement="bottomRight"
               open={tableActionMenuAccountId === account.id}
               onOpenChange={(open) => setTableActionMenuAccountId(open ? account.id : null)}
@@ -1360,6 +1362,8 @@ export function AccountTable({
                 </div>
               </div>
               <div className="card-header-actions">
+                {accountSource(account) === "codex"
+                  && <FingerprintButton source={{ kind: "official", id: account.id }} />}
                 <Tooltip title={t("table.refreshUsage")}><Button size="small" className="table-icon-button" loading={waiting}
                   aria-label={t("table.refreshUsage")}
                   icon={<RefreshCw size={19} />} onClick={() => onRefresh(account.id)} /></Tooltip>

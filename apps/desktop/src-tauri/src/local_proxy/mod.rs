@@ -27,6 +27,7 @@ mod error_capture_diagnostics;
 mod error_messages;
 mod external_speed;
 mod failover_transport;
+pub(crate) mod fingerprint;
 mod first_token;
 mod gemini_upstream;
 mod gui_auto_switch;
@@ -202,6 +203,7 @@ mod tests {
     include!("tests/auto_switch_retry.rs");
     include!("tests/authentication_retry.rs");
     include!("tests/authentication_http.rs");
+    include!("tests/fingerprint.rs");
     include!("tests/retry_target.rs");
     include!("tests/auto_switch_responsiveness.rs");
     include!("tests/anthropic_sessions.rs");
