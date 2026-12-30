@@ -38,7 +38,8 @@ export async function chooseFixtureProject(page: Page) {
 
 export async function localBackend(page: Page, ready = true,
   options: { sideChat?: SideChatClient; codexReady?: boolean; manualInstall?: boolean;
-    threads?: Thread[]; readAgents?: ReadRunningAgents } = {}) {
+    threads?: Thread[]; readAgents?: ReadRunningAgents;
+    watchAgents?: (watchId: string, ids?: string[]) => Promise<void> } = {}) {
   const fixture = createCliGuiFixture(ready, options);
   const modelRequests: { cacheOnly?: boolean }[] = [];
   const commands: string[] = [];
@@ -61,6 +62,16 @@ export async function localBackend(page: Page, ready = true,
     const { command, args = {} } = route.request().postDataJSON();
     commands.push(command);
     let result: unknown = {};
+    if (command === 'set_gui_tool_watch' && (!args.input || args.input.operation === 'runningAgents')) {
+      await options.watchAgents?.(args.watchId, args.input?.threadIds);
+    }
+    if (options.threads && command === 'set_gui_tool_watch' && args.input?.operation === 'conversationMetrics') {
+      const data = runningFixtureMetrics(args.input.threadId);
+      if (args.connectionId) events.watch(args, () => data);
+      else await page.evaluate(payload => {
+        Reflect.get(window, 'emitNativeTestEvent')('gui-tool-updated', payload);
+      }, { watchId: args.watchId, data });
+    }
     if (options.threads && command === 'get_proxy_session_metrics') result = runningFixtureMetrics(args.threadId);
     if (command === 'get_dream_skin_theme_preview') {
       result = '/src-tauri/resources/dream-skin/presets/preset-doraemon-ocean-submarine/background.jpg';

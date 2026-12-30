@@ -195,7 +195,7 @@ it("offers pin and remove actions on projects while keeping the recent group unm
   expect(button("project").getAttribute("aria-expanded")).toBe("true");
 });
 
-it("shows a spinner for active chats, a dot for completed unread chats, and no dot for read chats", async () => {
+it("shows activity for active chats, a dot for completed unread chats, and no dot for read chats", async () => {
   state.threadReadState.one = { turnId: "turn", unread: true };
   state.threads[0].status = { type: "active" };
   await render();

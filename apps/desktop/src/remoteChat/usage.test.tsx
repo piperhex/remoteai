@@ -140,6 +140,35 @@ it('does not overlap a pending refresh after briefly hiding the settings', async
   expect(read).toHaveBeenCalledTimes(2);
 });
 
+it('skips duplicate usage deliveries without losing account changes or reviving an older read', async () => {
+  const pending = deferred<unknown>();
+  const feed = new ToolFeed();
+  const read = withGuiToolWatch(vi.fn(() => pending.promise), feed.watch);
+  const sample = { ...usage, concurrent: { selection: { kind: 'account', id: 'first' },
+    disabledAccountIds: ['off'], fallbackProviderId: 'backup' } };
+  const push = (value: unknown) => act(async () => feed.push('usageSummary', value));
+  await act(async () => root.render(<Probe read={read} threadId="one" />));
+  await push(sample);
+  const initial = result;
+  await act(async () => result.refresh());
+  await push(structuredClone(sample));
+  await act(async () => pending.resolve(usage));
+  expect(result).toBe(initial);
+  await push({ ...sample, concurrent: { ...sample.concurrent, disabledAccountIds: [] } });
+  expect(result.concurrent?.disabledAccountIds).toEqual([]);
+  await push(null);
+  const failed = result;
+  expect(failed.error).not.toBe('');
+  await push(null);
+  expect(result).toBe(failed);
+  await push(sample);
+  expect(result.error).toBe('');
+  await act(async () => root.render(<Probe read={read} threadId="two" />));
+  expect(result.usage).toBeNull();
+  await push(sample);
+  expect(result.usage).toEqual(sample);
+});
+
 it('refreshes the selected account credits and clears them when the host no longer returns an account', async () => {
   const credits = { hasCredits: true, unlimited: false, balance: '62500.125' };
   const feed = new ToolFeed();
