@@ -1,5 +1,7 @@
 use super::*;
 use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tokio::sync::oneshot;
 
 #[test]
 fn core_operations_reject_nested_writes_and_unbounded_parameters() {
@@ -131,4 +133,127 @@ async fn one_tab_cannot_consume_other_tabs_limits() {
         .start((Some("tab".into()), "extra".into()))
         .await
         .is_ok());
+}
+
+#[derive(Default)]
+struct DelayedReads {
+    registry: Registry,
+    active: AtomicUsize,
+    peak: AtomicUsize,
+    delivered: Mutex<Vec<Value>>,
+}
+
+struct DelayedWatch {
+    entered: oneshot::Receiver<()>,
+    release: oneshot::Sender<()>,
+    disconnect: CancellationToken,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl DelayedReads {
+    async fn read(
+        self: Arc<Self>,
+        generation: usize,
+        started: oneshot::Sender<()>,
+        wait: oneshot::Receiver<()>,
+    ) -> Result<Value, String> {
+        tokio::task::spawn_blocking(move || {
+            let count = self.active.fetch_add(1, Ordering::SeqCst) + 1;
+            self.peak.fetch_max(count, Ordering::SeqCst);
+            started.send(()).unwrap();
+            wait.blocking_recv().unwrap();
+            self.active.fetch_sub(1, Ordering::SeqCst);
+            Ok(json!(generation))
+        })
+        .await
+        .unwrap()
+    }
+
+    async fn start(self: &Arc<Self>, generation: usize) -> DelayedWatch {
+        let key = (Some("tab".into()), "reused".into());
+        let (stop, id) = self.registry.start(key.clone()).await.unwrap();
+        let (pending, queued) = oneshot::channel();
+        let (started, entered) = oneshot::channel();
+        let (release, wait) = oneshot::channel();
+        let disconnect = CancellationToken::new();
+        let closed = disconnect.clone();
+        let view = self.clone();
+        let read = self.clone().read(generation, started, wait);
+        let task = tokio::spawn(async move {
+            run_until_cancelled(stop, closed.cancelled(), async {
+                pending.send(()).unwrap();
+                let data = view.registry.sample(read).await.unwrap();
+                view.delivered.lock().await.push(data);
+            })
+            .await;
+            view.registry.finish(&key, id).await;
+        });
+        queued.await.unwrap();
+        DelayedWatch {
+            entered,
+            release,
+            disconnect,
+            task,
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancelled_samples_hold_slots_until_blocking_work_finishes_and_never_publish() {
+    tokio::time::timeout(Duration::from_secs(15), verify_delayed_reads())
+        .await
+        .expect("cancelled watches or completed reads did not release their resources");
+}
+
+async fn verify_delayed_reads() {
+    let reads = Arc::new(DelayedReads::default());
+    let mut blocked = Vec::new();
+    let mut current = reads.start(0).await;
+    for generation in 1..=MAX_ACTIVE_READS {
+        current.entered.await.unwrap();
+        blocked.push(current.release);
+        if generation % 2 == 0 {
+            current.disconnect.cancel();
+            current.task.await.unwrap();
+            current = reads.start(generation).await;
+        } else {
+            let next = reads.start(generation).await;
+            current.task.await.unwrap();
+            current = next;
+        }
+    }
+    // The old observers have stopped. Their reads are still running and the next one must wait.
+    assert_eq!(reads.active.load(Ordering::SeqCst), MAX_ACTIVE_READS);
+    assert_eq!(reads.registry.reads.available_permits(), 0);
+    assert!(matches!(
+        current.entered.try_recv(),
+        Err(oneshot::error::TryRecvError::Empty)
+    ));
+    let latest = reads.start(MAX_ACTIVE_READS + 1).await;
+    current.task.await.unwrap();
+    assert!(
+        current.release.send(()).is_err(),
+        "queued read should be cancelled"
+    );
+
+    blocked.pop().unwrap().send(()).unwrap();
+    latest.entered.await.unwrap();
+    assert_eq!(reads.active.load(Ordering::SeqCst), MAX_ACTIVE_READS);
+    latest.release.send(()).unwrap();
+    latest.task.await.unwrap();
+    for release in blocked {
+        release.send(()).unwrap();
+    }
+    let _all = reads
+        .registry
+        .reads
+        .acquire_many(MAX_ACTIVE_READS as u32)
+        .await
+        .unwrap();
+    assert_eq!(reads.peak.load(Ordering::SeqCst), MAX_ACTIVE_READS);
+    assert_eq!(reads.active.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        *reads.delivered.lock().await,
+        vec![json!(MAX_ACTIVE_READS + 1)]
+    );
 }

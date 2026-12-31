@@ -12,7 +12,7 @@ mod tests;
 use crate::codex_gui::web::{self, Observer};
 use serde::Serialize;
 use serde_json::Value;
-use std::{collections::HashMap, sync::Arc, time::Duration};
+use std::{collections::HashMap, future::Future, sync::Arc, time::Duration};
 use tauri::{AppHandle, Manager};
 use tokio::sync::{Mutex, Semaphore};
 use tokio_util::sync::CancellationToken;
@@ -25,6 +25,7 @@ const MAX_INPUT: usize = 160 * 1024;
 const MAX_ACTIVE_READS: usize = 12;
 const EVENT: &str = "gui-tool-updated";
 
+#[derive(Clone)]
 enum Source {
     Core(read::Read),
     Status(Value),
@@ -97,7 +98,7 @@ impl Drop for Lease {
 
 pub(crate) struct Registry {
     watches: Mutex<HashMap<Key, Lease>>,
-    reads: Semaphore,
+    reads: Arc<Semaphore>,
     details: details::Interests,
 }
 
@@ -105,7 +106,7 @@ impl Default for Registry {
     fn default() -> Self {
         Self {
             watches: Mutex::default(),
-            reads: Semaphore::new(MAX_ACTIVE_READS),
+            reads: Arc::new(Semaphore::new(MAX_ACTIVE_READS)),
             details: details::Interests::default(),
         }
     }
@@ -139,9 +140,24 @@ impl Registry {
         }
     }
 
-    async fn sample(&self, app: &AppHandle, source: &Source) -> Result<Value, String> {
-        let _slot = self.reads.acquire().await.map_err(|_| CLOSED)?;
-        source.read(app).await
+    async fn sample(
+        &self,
+        read: impl Future<Output = Result<Value, String>> + Send + 'static,
+    ) -> Result<Value, String> {
+        // A queued read can be cancelled. Once admitted, its blocking work can outlive the
+        // watch, so the task awaiting that work must own the permit and only return data.
+        let slot = self
+            .reads
+            .clone()
+            .acquire_owned()
+            .await
+            .map_err(|_| CLOSED)?;
+        tokio::spawn(async move {
+            let _slot = slot;
+            read.await
+        })
+        .await
+        .map_err(|_| CLOSED.to_owned())?
     }
 }
 
@@ -160,10 +176,22 @@ struct Watch {
     observer: Observer,
     source: Source,
     key: Key,
+    stop: CancellationToken,
 }
 
 impl Watch {
+    async fn sample(&self, registry: &Registry) -> Result<Value, String> {
+        let app = self.app.clone();
+        let source = self.source.clone();
+        registry
+            .sample(async move { source.read(&app).await })
+            .await
+    }
+
     fn send(&self, data: Option<&Value>) -> bool {
+        if self.stop.is_cancelled() {
+            return false;
+        }
         let update = Update {
             watch_id: &self.key.1,
             data,
@@ -215,7 +243,7 @@ impl Watch {
         }
         let mut previous = None;
         loop {
-            let data = registry.sample(&self.app, &self.source).await.ok();
+            let data = self.sample(&registry).await.ok();
             if (data.is_none() || data != previous) && !self.send(data.as_ref()) {
                 break;
             }
@@ -283,15 +311,24 @@ pub(crate) async fn subscribe(
         observer: observer.clone(),
         source,
         key: key.clone(),
+        stop: stop.clone(),
     };
     tauri::async_runtime::spawn(async move {
-        tokio::select! {
-            biased;
-            _ = stop.cancelled() => {}
-            _ = observer.cancelled() => {}
-            _ = watch.run() => {}
-        }
+        run_until_cancelled(stop, observer.cancelled(), watch.run()).await;
         registry.finish(&key, id).await;
     });
     Ok(())
+}
+
+async fn run_until_cancelled(
+    stop: CancellationToken,
+    disconnected: impl Future<Output = ()>,
+    watch: impl Future<Output = ()>,
+) {
+    tokio::select! {
+        biased;
+        _ = stop.cancelled() => {}
+        _ = disconnected => {}
+        _ = watch => {}
+    }
 }
