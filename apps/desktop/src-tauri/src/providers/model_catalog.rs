@@ -1,3 +1,12 @@
+pub(crate) const CODEX_BASE_INSTRUCTIONS: &str = concat!(
+    "You are Codex, a coding agent. You and the user share the same workspace ",
+    "and collaborate to achieve the user's goals."
+);
+pub(crate) const ANTIGRAVITY_BASE_INSTRUCTIONS: &str = concat!(
+    "You are a coding agent. You and the user share the same workspace ",
+    "and collaborate to achieve the user's goals."
+);
+
 fn model_catalog_for_models(models: &[String], options: ModelCatalogOptions<'_>) -> Value {
     let entries = models
         .iter()
@@ -155,10 +164,7 @@ fn provider_model_catalog_entry(
         "slug": model,
         "display_name": model,
         "description": model,
-        "base_instructions": concat!(
-            "You are Codex, a coding agent. You and the user share the same workspace ",
-            "and collaborate to achieve the user's goals."
-        ),
+        "base_instructions": CODEX_BASE_INSTRUCTIONS,
         "default_reasoning_level": default_reasoning_level(&reasoning_levels),
         "supported_reasoning_levels": reasoning_levels,
         "shell_type": "shell_command",
@@ -242,6 +248,7 @@ pub(crate) fn model_catalog_for_provider_with_image_route(
     if crate::antigravity_accounts::is_id(&provider.id) {
         for entry in catalog["models"].as_array_mut().into_iter().flatten() {
             entry["supports_search_tool"] = json!(true);
+            entry["base_instructions"] = json!(ANTIGRAVITY_BASE_INSTRUCTIONS);
         }
     }
     catalog

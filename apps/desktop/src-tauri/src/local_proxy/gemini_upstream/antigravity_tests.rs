@@ -3,6 +3,35 @@ use std::{io::Read, thread, time::Duration};
 use tiny_http::{Header, Response, Server};
 
 #[test]
+fn antigravity_updates_only_cached_default_identity() {
+    let old = crate::providers::CODEX_BASE_INSTRUCTIONS;
+    let neutral = crate::providers::ANTIGRAVITY_BASE_INSTRUCTIONS;
+    assert_eq!(
+        old.replace("You are Codex, a coding agent.", "You are a coding agent."),
+        neutral
+    );
+    assert!(!neutral.contains("Codex"));
+    for first in [
+        old.to_owned(),
+        format!("{old} Additional rule."),
+        neutral.to_owned(),
+    ] {
+        let body = json!({
+            "systemInstruction":{"parts":[{"text":first},{"text":old}]},
+            "contents":[{"role":"user", "parts":[{"text":old}]}]
+        });
+        let mut expected = body.clone();
+        if first == old {
+            expected["systemInstruction"]["parts"][0]["text"] = json!(neutral);
+        }
+        assert_eq!(
+            envelope(&body, "gemini-test", "project")["request"],
+            expected
+        );
+    }
+}
+
+#[test]
 fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() {
     for streaming in [false, true] {
         let server = Server::http("127.0.0.1:0").unwrap();

@@ -13,6 +13,11 @@
             assert_eq!(entries.len(), 2);
             for entry in entries {
                 assert_eq!(entry["supports_search_tool"], managed);
+                assert_eq!(entry["base_instructions"], if managed {
+                    ANTIGRAVITY_BASE_INSTRUCTIONS
+                } else {
+                    CODEX_BASE_INSTRUCTIONS
+                });
             }
         }
     }

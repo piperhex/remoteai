@@ -40,6 +40,13 @@ fn send_to(
 
 pub(super) fn envelope(body: &Value, model: &str, project: &str) -> Value {
     let mut request = body.clone();
+    // Older desktop catalogs may still introduce a non-Codex model as Codex.
+    // Match only the entire generated first part, never custom or user text.
+    if let Some(first) = request.pointer_mut("/systemInstruction/parts/0/text") {
+        if first.as_str() == Some(crate::providers::CODEX_BASE_INSTRUCTIONS) {
+            *first = json!(crate::providers::ANTIGRAVITY_BASE_INSTRUCTIONS);
+        }
+    }
     // Antigravity accepts the protobuf schema field, not the public API JSON-schema alias.
     for declaration in request
         .get_mut("tools")
