@@ -48,7 +48,15 @@ pub(super) fn forward_chat<R: Runtime>(
         || {
             let mut attempt = attempt.borrow_mut();
             attempt.route.begin_attempt();
-            context(&request, &attempt.target, started_at);
+            // Account selection can change after the composer validated the draft.
+            // Check each attempt, including quota retries, without changing the user's route.
+            let usage = context(&request, &attempt.target, started_at);
+            if matches!(attempt.target, ActiveTarget::Official { .. })
+                && is_responses_endpoint(request_path(request.url))
+                && usage.is_some_and(|entry| stale_provider_model(&entry.model))
+            {
+                return Err("账户已切换，请重新刷新模型列表。".into());
+            }
             send(&request, &attempt)
         },
         |response, event| advance(&request, &attempt, response, event),
@@ -264,4 +272,16 @@ fn send<R: Runtime>(
         }
     }
     Ok(payload)
+}
+
+fn stale_provider_model(model: &str) -> bool {
+    model.starts_with("gemini-") || model.starts_with("claude-")
+}
+
+#[test]
+fn antigravity_models_do_not_belong_to_the_official_chatgpt_route() {
+    assert!(stale_provider_model("gemini-4-hydrogen"));
+    assert!(stale_provider_model("claude-opus-5-5-high"));
+    assert!(!stale_provider_model("gpt-test"));
+    assert!(!stale_provider_model("custom-gemini-test"));
 }

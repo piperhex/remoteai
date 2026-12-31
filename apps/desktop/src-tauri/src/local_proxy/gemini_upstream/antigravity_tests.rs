@@ -105,3 +105,42 @@ fn antigravity_envelope_does_not_mutate_input_and_preserves_top_level_errors() {
     let error = json!({"response":{},"error":{"code":403}});
     assert_eq!(unwrap(&error), &error);
 }
+
+#[test]
+fn antigravity_nullable_types_in_large_tool_catalog() {
+    let mut tools = vec![json!({"name":"other"}); 159];
+    tools.push(json!({"name":"optional_args","parametersJsonSchema":{"type":"object","properties":{
+    "a":{"type":["null","integer"]},"b":{"type":"string"},"c":{"type":["array","null"],"items":{"type":["string","number"]}}},"required":["b"]}}));
+    let original = json!({"tools":[{"functionDeclarations":tools}]});
+    let env = envelope(&original, "gemini-4-hydrogen-high", "test");
+    let params = &env["request"]["tools"][0]["functionDeclarations"][159]["parameters"];
+    assert_eq!(
+        params["properties"]["a"],
+        json!({"type":"integer","nullable":true})
+    );
+    assert_eq!(
+        params["properties"]["c"],
+        json!({"type":"array","nullable":true,"items":{"anyOf":[{"type":"string"},{"type":"number"}]}})
+    );
+    assert_eq!(params["required"], json!(["b"]));
+    assert!(
+        original["tools"][0]["functionDeclarations"][159]["parametersJsonSchema"]["properties"]
+            ["a"]["type"]
+            .is_array()
+    );
+}
+
+#[test]
+fn antigravity_combined_tools_keep_functions_and_standalone_search() {
+    let body = json!({"tools":[{"functionDeclarations":[{"name":"test"}]},{"googleSearch":{}}],"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}});
+    let env = envelope(&body, "gemini-4-hydrogen-high", "test");
+    assert_eq!(env["request"]["toolConfig"], body["toolConfig"]);
+    assert_eq!(env["request"]["tools"], json!([body["tools"][0]]));
+    let mixed = json!({"tools":[{"googleSearch":{}, "functionDeclarations":[{"name":"test"}]}]});
+    assert_eq!(
+        envelope(&mixed, "gemini-test", "test")["request"]["tools"],
+        env["request"]["tools"]
+    );
+    let search = json!({"tools":[{"googleSearch":{}}]});
+    assert_eq!(envelope(&search, "gemini-test", "test")["request"], search);
+}
