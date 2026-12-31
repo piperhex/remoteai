@@ -125,3 +125,17 @@ fn native_event_adapter_returns_before_the_upstream_stream_finishes() {
         "stream was buffered before returning"
     );
 }
+
+#[test]
+fn google_numeric_errors_are_decodable_by_responses_websockets() {
+    for code in [400, 429] {
+        let original = json!({"error":{"code":code,"message":"reason","details":[{}]}});
+        let bytes = responses_error(original.to_string().as_bytes()).unwrap();
+        let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed["error"]["code"], code.to_string());
+        assert_eq!(parsed["error"]["message"], "reason");
+        assert_eq!(parsed["error"]["details"], json!([{}]));
+        assert!(responses_error(&bytes).is_none());
+    }
+    assert!(responses_error(b"not json").is_none());
+}

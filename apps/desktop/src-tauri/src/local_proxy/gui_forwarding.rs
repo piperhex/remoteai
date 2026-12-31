@@ -41,6 +41,11 @@ pub(super) fn forward_chat<R: Runtime>(
     let started_at = Instant::now();
     request.body =
         gui_system_prompts::apply(request.app, request.body).map_err(|error| error.to_string())?;
+    #[derive(serde::Deserialize)]
+    struct Requested {
+        model: String,
+    }
+    let requested = serde_json::from_slice::<Requested>(&request.body).ok();
     let aggregate = matches!(attempt.borrow().target, ActiveTarget::Aggregate(_));
     let result = retry_upstream_request_for_target(
         aggregate,
@@ -50,10 +55,11 @@ pub(super) fn forward_chat<R: Runtime>(
             attempt.route.begin_attempt();
             // Account selection can change after the composer validated the draft.
             // Check each attempt, including quota retries, without changing the user's route.
-            let usage = context(&request, &attempt.target, started_at);
-            if matches!(attempt.target, ActiveTarget::Official { .. })
-                && is_responses_endpoint(request_path(request.url))
-                && usage.is_some_and(|entry| stale_provider_model(&entry.model))
+            context(&request, &attempt.target, started_at);
+            if is_responses_endpoint(request_path(request.url))
+                && requested
+                    .as_ref()
+                    .is_some_and(|r| stale_provider_model(&attempt.target, r.model.trim()))
             {
                 return Err("账户已切换，请重新刷新模型列表。".into());
             }
@@ -274,14 +280,24 @@ fn send<R: Runtime>(
     Ok(payload)
 }
 
-fn stale_provider_model(model: &str) -> bool {
-    model.starts_with("gemini-") || model.starts_with("claude-")
+fn stale_provider_model(target: &ActiveTarget, model: &str) -> bool {
+    if !model.starts_with("gemini-") && !model.starts_with("claude-") {
+        return false;
+    }
+    match target {
+        ActiveTarget::Official { .. } => true,
+        // Check the requested ID before selected_provider_model silently
+        // substitutes the new provider's default. Keep legacy effort IDs on managed logins.
+        ActiveTarget::Provider(p) => {
+            !crate::antigravity_accounts::is_id(&p.id)
+                && (providers::uses_upstream_official_models(p)
+                    || (p.model_selection_controlled_by_codex
+                        && !providers::supports_explicit_model(p, model)))
+        }
+        _ => false,
+    }
 }
 
-#[test]
-fn antigravity_models_do_not_belong_to_the_official_chatgpt_route() {
-    assert!(stale_provider_model("gemini-4-hydrogen"));
-    assert!(stale_provider_model("claude-opus-5-5-high"));
-    assert!(!stale_provider_model("gpt-test"));
-    assert!(!stale_provider_model("custom-gemini-test"));
-}
+#[cfg(test)]
+#[path = "gui_model_guard_tests.rs"]
+mod model_guard_tests;

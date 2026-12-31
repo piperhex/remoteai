@@ -95,6 +95,14 @@ fn adapt_schema(schema: &mut Value) {
     let Some(obj) = schema.as_object_mut() else {
         return;
     };
+    // The managed Schema proto rejects these JSON Schema keywords. Keep
+    // string discriminators in the supported enum form. The tool still
+    // validates its original schema, including array uniqueness, locally.
+    obj.remove("uniqueItems");
+    if let Some(Value::String(tag)) = obj.remove("const") {
+        obj.insert("enum".into(), json!([tag]));
+        obj.entry("type").or_insert(json!("string"));
+    }
     if let Some(types) = obj.get("type").and_then(Value::as_array).cloned() {
         let mut variants = Vec::new();
         for t in types {

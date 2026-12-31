@@ -20,7 +20,13 @@ pub(super) fn receive(
         .and_then(|value| value.to_str().ok())
         .map(str::to_string);
     let body = if !status_ok(status) {
-        UpstreamBody::Buffered(read_response(response)?)
+        let bytes = read_response(response)?;
+        if let Some(json) = responses_error(&bytes) {
+            content_type = Some("application/json; charset=utf-8".into());
+            UpstreamBody::Buffered(json)
+        } else {
+            UpstreamBody::Buffered(bytes)
+        }
     } else {
         if context.streaming {
             response.select_streaming(true);
@@ -50,6 +56,16 @@ pub(super) fn receive(
         token_usage_account: None,
         token_usage_service_tier: Some("default".into()),
     })
+}
+
+// Google can return a JSON error under text/event-stream. Codex's
+// WebSocket error decoder expects a string code and otherwise keeps waiting.
+fn responses_error(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let error = value.get_mut("error")?.as_object_mut()?;
+    let code = error.get("code")?.as_u64()?;
+    error.insert("code".into(), code.to_string().into());
+    serde_json::to_vec(&value).ok()
 }
 
 fn from_events(

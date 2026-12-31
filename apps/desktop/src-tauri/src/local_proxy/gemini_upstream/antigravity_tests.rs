@@ -144,3 +144,23 @@ fn antigravity_combined_tools_keep_functions_and_standalone_search() {
     let search = json!({"tools":[{"googleSearch":{}}]});
     assert_eq!(envelope(&search, "gemini-test", "test")["request"], search);
 }
+
+#[test]
+fn antigravity_gui_discriminators_and_unique_arrays() {
+    let mut schema = json!({"type":"object","properties":{
+        "command":{"oneOf":[{"type":"object","properties":{"action":{"const":"click"}}}]},
+        "ids":{"type":"array","uniqueItems":true,"minItems":1,"items":{"type":"string"}},
+        "const":{"type":"string"}
+    }});
+    adapt_schema(&mut schema);
+    let fields = &schema["properties"];
+    assert_eq!(
+        fields["command"]["oneOf"][0]["properties"]["action"],
+        json!({"type":"string","enum":["click"]})
+    );
+    assert_eq!(
+        fields["ids"],
+        json!({"type":"array","minItems":1,"items":{"type":"string"}})
+    );
+    assert_eq!(fields["const"]["type"], "string");
+}
