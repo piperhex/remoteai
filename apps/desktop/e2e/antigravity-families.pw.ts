@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { localBackend } from './cli-gui-support';
 import { savedVariant } from './antigravity-models';
 import { sliderProvider } from './antigravity-slider-provider';
@@ -7,20 +7,49 @@ import { sliderProvider } from './antigravity-slider-provider';
 // The host and shared picker ship in separate repositories. Verify both compatible pins.
 const grouped = existsSync(new URL('../../../shared/conversation/AntigravityPicker.tsx', import.meta.url));
 
+async function openPicker(page: Page, mode: string, dark = false) {
+  await localBackend(page);
+  const saved = await savedVariant(page);
+  await page.route('**/__codex_switch__/api/invoke', route => {
+    if (route.request().postDataJSON().command !== 'list_providers') return route.fallback();
+    return route.fulfill({ json: { ok: true, result: [sliderProvider()] } });
+  });
+  const options = dark ? '&dark&large' : '';
+  await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&antigravitySlider&saved&inheritedAccess${options}`,
+    { waitUntil: 'domcontentloaded' });
+  const trigger = page.getByRole('button', { name: /^模型与推理强度/ });
+  await expect(trigger).toContainText('Gemini 3.1 Pro低', { timeout: 30_000 });
+  await trigger.click();
+  return saved;
+}
+
+test('remote: the portaled model menu and effort panel follow the desktop dark theme', async ({ page }) => {
+  await page.setViewportSize({ width: 970, height: 850 });
+  await openPicker(page, 'remote', true);
+  const panel = page.getByRole('dialog', { name: '模型与推理强度' });
+  await expect(panel).toBeVisible();
+  const theme = await page.evaluate(() => {
+    const sample = document.createElement('div');
+    sample.style.cssText = 'background:var(--panel);color:var(--ink);border:1px solid var(--line)';
+    document.body.append(sample);
+    const { backgroundColor, color, borderTopColor } = getComputedStyle(sample);
+    sample.remove();
+    return { backgroundColor, color, borderTopColor };
+  });
+  await expect(panel).toHaveCSS('background-color', theme.backgroundColor);
+  await expect(panel).toHaveCSS('border-top-color', theme.borderTopColor);
+  await panel.getByRole('button', { name: '选择模型', exact: true }).click();
+  await expect(panel).toHaveCSS('background-color', theme.backgroundColor);
+  await expect(panel.getByRole('menuitemradio', { name: 'Claude Opus 5.5' })).toHaveCSS('color', theme.color);
+  const search = panel.getByRole('textbox', { name: '搜索模型' });
+  await search.fill('claude-opus');
+  await expect(panel.getByRole('menuitemradio')).toHaveCount(1);
+});
+
 for (const mode of ['remote', 'web']) {
   test(`${mode}: group managed versions and preserve real IDs`, async ({ page }, info) => {
-    await localBackend(page);
-    const saved = await savedVariant(page);
-    await page.route('**/__codex_switch__/api/invoke', route => {
-      if (route.request().postDataJSON().command !== 'list_providers') return route.fallback();
-      return route.fulfill({ json: { ok: true, result: [sliderProvider()] } });
-    });
-    await page.goto(`/e2e/cli-gui-harness.html?mode=${mode}&antigravitySlider&saved&inheritedAccess`,
-      { waitUntil: 'domcontentloaded' });
-    const trigger = page.getByRole('button', { name: /^模型与推理强度/ });
-    await expect(trigger).toContainText('Gemini 3.1 Pro低', { timeout: 30_000 });
+    const saved = await openPicker(page, mode);
     const slider = page.getByRole('slider', { name: '推理强度' });
-    await trigger.click();
     const choose = page.getByRole('button', { name: '选择模型', exact: true });
     await choose.click();
     const hydrogen = page.getByRole('menuitemradio', { name: /Hydrogen/ });

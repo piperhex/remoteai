@@ -1,3 +1,20 @@
+@import (reference) '../../../../../../shared/chat/threadScrollbar.less';
+
+// The model popover is mounted under body, outside the remote workspace's theme scope.
+body:has(.gui-remote-workspace) .composer-model-panel {
+  --app-surface: var(--panel);
+  --app-ink: var(--ink);
+  --app-muted: var(--muted);
+  --app-border: var(--line);
+  --app-canvas: var(--green-selection);
+
+  .composer-model-list {
+    margin-inline: -6px;
+    padding-inline: 6px;
+    .thread-scrollbar(var(--muted));
+  }
+}
+
 // Scoped to the remote workspace: the mounted local GUI keeps its own layout and conversation state.
 .gui-remote-workspace.chat-page {
   --chat-green: var(--green); --chat-ink: var(--ink); --chat-muted: var(--muted); --chat-border: var(--line);
@@ -86,13 +103,13 @@
     color: color-mix(in srgb, var(--ink) 25%, transparent);
     background: color-mix(in srgb, var(--ink) 4%, transparent);
   }
-  .chat-command-menu header, .composer-model-panel, .chat-composer-access-menu {
+  .chat-command-menu header, .chat-composer-access-menu {
     color: var(--ink); background: var(--panel); border-color: var(--line); }
-  .chat-add-menu button, .chat-menu-options button, .composer-model-option { color: var(--ink); }
+  .chat-add-menu button, .chat-menu-options button { color: var(--ink); }
   .chat-add-menu svg { background: var(--bg); }
   .chat-add-menu button:hover:not(:disabled), .chat-menu-options button:hover:not(:disabled),
-  .composer-model-option:hover, .chat-composer-access-menu button:hover { background: var(--green-selection); }
-  .chat-menu-options small, .composer-model-name, .composer-model-hint, .chat-composer-access-menu small,
+  .chat-composer-access-menu button:hover { background: var(--green-selection); }
+  .chat-menu-options small, .chat-composer-access-menu small,
   .chat-composer-access-heading { color: var(--muted); }
 }
 @media (max-width: 1150px) {
