@@ -83,6 +83,22 @@ pub(super) fn set_suspended(view: &Webview, suspended: bool) {
     update(view, Some(suspended));
 }
 
+/// The controller keeps its suspension across navigations. Serialize DOM updates with
+/// placement workers so a late load callback cannot undo a newer dismissal or restore.
+pub(super) fn sync_document(view: &Webview) {
+    if !is_tab(view.label()) {
+        return;
+    }
+    let view = view.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let resources = view.resources_table();
+        if let Some((_, state)) = current_state(&resources) {
+            // Never repeat WebKit's counted suspend/resume or WebView2's native mute here.
+            control_players(&view, state.blocked());
+        }
+    });
+}
+
 /// A close-to-tray keeps the main renderer and all of its child views alive.
 /// Detached browser windows and unrelated WebViews have independent lifetimes.
 pub(crate) fn sync_tray(window: &Window, hidden: bool) {
@@ -142,7 +158,7 @@ pub(super) fn close(view: &Webview) -> tauri::Result<()> {
 }
 
 #[cfg(target_os = "macos")]
-fn apply(view: &Webview, suspended: bool) -> tauri::Result<()> {
+fn suspend_webkit(view: &Webview, suspended: bool) -> tauri::Result<()> {
     unsafe extern "C" {
         fn set_browser_media_suspended(view: *mut std::ffi::c_void, suspended: bool);
     }
@@ -152,24 +168,29 @@ fn apply(view: &Webview, suspended: bool) -> tauri::Result<()> {
     })
 }
 
-#[cfg(not(target_os = "macos"))]
 fn apply(view: &Webview, suspended: bool) -> tauri::Result<()> {
+    #[cfg(target_os = "macos")]
+    suspend_webkit(view, suspended)?;
     #[cfg(windows)]
     view.with_webview(move |native| {
         if let Err(error) = windows::mute(&native, suspended) {
             eprintln!("Browser tab mute unavailable: {error}");
         }
     })?;
+    control_players(view, suspended);
+    Ok(())
+}
+
+fn control_players(view: &Webview, suspended: bool) {
     let script = if suspended {
         "window.dispatchEvent(new Event('remoteai:pause-browser-media'))"
     } else {
         "window.dispatchEvent(new Event('remoteai:allow-browser-media'))"
     };
-    // A navigating document can reject evaluation. Keep the native mute state balanced.
+    // Navigation can reject evaluation. The load callback retries without changing native state.
     if let Err(error) = view.eval(script) {
         eprintln!("Browser player control unavailable: {error}");
     }
-    Ok(())
 }
 
 #[cfg(test)]

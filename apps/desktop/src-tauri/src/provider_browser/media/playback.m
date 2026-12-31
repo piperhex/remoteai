@@ -20,11 +20,6 @@ void set_browser_media_suspended(WKWebView *view, bool suspended) {
         } else {
             [view resumeAllMediaPlayback:done];
         }
-    } else {
-        NSString *script = suspended
-            ? @"window.dispatchEvent(new Event('remoteai:pause-browser-media'))"
-            : @"window.dispatchEvent(new Event('remoteai:allow-browser-media'))";
-        [view evaluateJavaScript:script completionHandler:nil];
 #endif
     }
 }
