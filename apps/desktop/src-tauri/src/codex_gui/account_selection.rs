@@ -1,5 +1,10 @@
 use serde::{Deserialize, Serialize};
-use std::{fs, path::Path, sync::Mutex};
+use std::{
+    collections::HashSet,
+    fs,
+    path::Path,
+    sync::{Arc, Mutex},
+};
 use tauri::{AppHandle, Manager, Runtime};
 
 const FILE_NAME: &str = "codex-gui-account.json";
@@ -67,22 +72,92 @@ fn read_or_initialize(
 }
 
 fn save(path: &Path, selection: &GuiAccountSelection) -> Result<SelectionSnapshot, SelectionError> {
-    let revision = match fs::read(path) {
-        Ok(bytes) => {
+    replace_selection(path, selection).map(|(current, _)| current)
+}
+
+fn replace_selection(
+    path: &Path,
+    selection: &GuiAccountSelection,
+) -> Result<(SelectionSnapshot, Option<GuiAccountSelection>), SelectionError> {
+    let previous = match fs::read(path) {
+        Ok(bytes) => Some(
             serde_json::from_slice::<SelectionSnapshot>(&bytes)
-                .map_err(|_| SelectionError::Storage)?
-                .revision
-        }
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+                .map_err(|_| SelectionError::Storage)?,
+        ),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(_) => return Err(SelectionError::Storage),
     };
+    let revision = previous.as_ref().map_or(0, |old| old.revision);
     let snapshot = SelectionSnapshot {
         selection: selection.clone(),
         revision: revision.checked_add(1).ok_or(SelectionError::Storage)?,
     };
     let value = serde_json::to_value(&snapshot).map_err(|_| SelectionError::Storage)?;
     crate::storage::write_json_atomic(path, &value).map_err(|_| SelectionError::Storage)?;
-    Ok(snapshot)
+    Ok((snapshot, previous.map(|old| old.selection)))
+}
+
+/// A direct manual switch can invalidate a GUI draft between validation and
+/// dispatch. Keep only names, scoped to this host and the new selection revision.
+#[derive(Default)]
+pub(super) struct PreviousCatalog(Mutex<Option<Catalog>>);
+
+struct Catalog {
+    revision: u64,
+    names: Arc<HashSet<String>>,
+}
+
+impl PreviousCatalog {
+    fn update(
+        &self,
+        root: &Path,
+        previous: Option<GuiAccountSelection>,
+        current: &SelectionSnapshot,
+    ) {
+        let Some(GuiAccountSelection::Provider(id)) = previous else {
+            return;
+        };
+        if !crate::antigravity_accounts::is_id(&id)
+            || !matches!(
+                current.selection,
+                GuiAccountSelection::Provider(_) | GuiAccountSelection::Aggregate(_)
+            )
+        {
+            return;
+        }
+        // A deleted login supplies no evidence of a stale draft. Never prevent
+        // the user from switching away from it or guess from a model prefix.
+        let Ok(names) = crate::antigravity_accounts::catalog_names(root, &id) else {
+            return;
+        };
+        if let Ok(mut catalog) = self.0.lock() {
+            *catalog = Some(Catalog {
+                revision: current.revision,
+                names: Arc::new(names),
+            });
+        }
+    }
+}
+
+pub(crate) fn previous_managed_model<'a, R: Runtime>(
+    app: &AppHandle<R>,
+    revision: u64,
+    requested: impl FnOnce() -> Option<&'a str>,
+) -> Option<&'a str> {
+    let state = app.try_state::<super::GuiState>()?;
+    // Parsing the request can be expensive for image attachments. Release the
+    // catalog lock first and skip parsing entirely for unrelated selections.
+    let names = state
+        .previous_catalog
+        .0
+        .lock()
+        .ok()?
+        .as_ref()
+        .filter(|catalog| catalog.revision == revision)
+        .map(|catalog| Arc::clone(&catalog.names))?;
+    requested()
+        .map(str::trim)
+        .filter(|name| names.contains(*name))
 }
 
 /// Copy the previous selection once, then ignore changes to the shared switch state.
@@ -296,7 +371,10 @@ fn switch_and_snapshot<R: Runtime>(
             .map_err(|_| SelectionError::Unavailable)?;
     }
     expire_model_cache(app)?;
-    let updated = save(&root.join(FILE_NAME), &selection)?;
+    let (updated, previous) = replace_selection(&root.join(FILE_NAME), &selection)?;
+    if let Some(state) = app.try_state::<super::GuiState>() {
+        state.previous_catalog.update(&root, previous, &updated);
+    }
     publish_selection(app, &updated);
     Ok(updated)
 }

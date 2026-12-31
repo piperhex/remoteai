@@ -10,7 +10,7 @@ use std::{
 
 pub(crate) fn prepare(body: &[u8]) -> Option<(Vec<u8>, bool)> {
     let mut input = serde_json::from_slice::<Value>(body).ok()?;
-    if !super::managed_images::supports(input["model"].as_str()?) {
+    if !super::is_image_model(input["model"].as_str()?.trim()) {
         return None;
     }
     let stream = input["stream"] == true;

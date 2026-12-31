@@ -1,4 +1,10 @@
 use super::*;
+
+fn prepared(body: &Value) -> Value {
+    let mut request = body.clone();
+    prepare(&mut request).unwrap();
+    request
+}
 use std::{io::Read, thread, time::Duration};
 use tiny_http::{Header, Response, Server};
 
@@ -24,10 +30,7 @@ fn antigravity_updates_only_cached_default_identity() {
         if first == old {
             expected["systemInstruction"]["parts"][0]["text"] = json!(neutral);
         }
-        assert_eq!(
-            envelope(&body, "gemini-test", "project")["request"],
-            expected
-        );
+        assert_eq!(prepared(&body), expected);
     }
 }
 
@@ -94,7 +97,8 @@ fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() 
             "tools":[{"type":"function","name":"read_file","parameters":{"type":"object"}}]});
         let mut context = super::super::tests::managed_context(&input);
         context.streaming = streaming;
-        let body = super::super::request::convert(&input, &context).unwrap();
+        let mut body = super::super::request::convert(&input, &context).unwrap();
+        prepare(&mut body).unwrap();
         let credentials = Credentials {
             access_token: "private-access".into(),
             refresh_token: "private-refresh".into(),
@@ -129,8 +133,8 @@ fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() 
 fn antigravity_envelope_does_not_mutate_input_and_preserves_top_level_errors() {
     let input =
         json!({"contents":[{"role":"model","parts":[{"thoughtSignature":"proof","text":""}]}]});
-    let wrapped = envelope(&input, "gemini-test", "project");
-    assert_eq!(wrapped["request"], input);
+    let wrapped = prepared(&input);
+    assert_eq!(wrapped, input);
     let error = json!({"response":{},"error":{"code":403}});
     assert_eq!(unwrap(&error), &error);
 }
@@ -141,8 +145,8 @@ fn antigravity_nullable_types_in_large_tool_catalog() {
     tools.push(json!({"name":"optional_args","parametersJsonSchema":{"type":"object","properties":{
     "a":{"type":["null","integer"]},"b":{"type":"string"},"c":{"type":["array","null"],"items":{"type":["string","number"]}}},"required":["b"]}}));
     let original = json!({"tools":[{"functionDeclarations":tools}]});
-    let env = envelope(&original, "gemini-4-hydrogen-high", "test");
-    let params = &env["request"]["tools"][0]["functionDeclarations"][159]["parameters"];
+    let env = prepared(&original);
+    let params = &env["tools"][0]["functionDeclarations"][159]["parameters"];
     assert_eq!(
         params["properties"]["a"],
         json!({"type":"integer","nullable":true})
@@ -162,16 +166,13 @@ fn antigravity_nullable_types_in_large_tool_catalog() {
 #[test]
 fn antigravity_combined_tools_keep_functions_and_standalone_search() {
     let body = json!({"tools":[{"functionDeclarations":[{"name":"test"}]},{"googleSearch":{}}],"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}});
-    let env = envelope(&body, "gemini-4-hydrogen-high", "test");
-    assert_eq!(env["request"]["toolConfig"], body["toolConfig"]);
-    assert_eq!(env["request"]["tools"], json!([body["tools"][0]]));
+    let env = prepared(&body);
+    assert_eq!(env["toolConfig"], body["toolConfig"]);
+    assert_eq!(env["tools"], json!([body["tools"][0]]));
     let mixed = json!({"tools":[{"googleSearch":{}, "functionDeclarations":[{"name":"test"}]}]});
-    assert_eq!(
-        envelope(&mixed, "gemini-test", "test")["request"]["tools"],
-        env["request"]["tools"]
-    );
+    assert_eq!(prepared(&mixed)["tools"], env["tools"]);
     let search = json!({"tools":[{"googleSearch":{}}]});
-    assert_eq!(envelope(&search, "gemini-test", "test")["request"], search);
+    assert_eq!(prepared(&search), search);
 }
 
 #[test]
@@ -181,7 +182,7 @@ fn antigravity_gui_discriminators_and_unique_arrays() {
         "ids":{"type":"array","uniqueItems":true,"minItems":1,"items":{"type":"string"}},
         "const":{"type":"string"}
     }});
-    adapt_schema(&mut schema);
+    super::super::managed_schema::adapt(&mut schema).unwrap();
     let fields = &schema["properties"];
     assert_eq!(
         fields["command"]["oneOf"][0]["properties"]["action"],

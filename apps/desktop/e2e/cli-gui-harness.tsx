@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App, ConfigProvider, theme } from 'antd';
 import { CodexGuiPage } from '../src/pages/CodexGuiPage';
 import { ProxyAccountPicker } from '../src/pages/codexGui/ProxyAccountPicker';
+import { managedBackup, managedImages, managedSettings } from './antigravity-settings-fixture';
 import { accountThreads, poolAccounts, poolProviders, poolSettings, poolSnapshot, poolUsage } from './concurrent-accounts-fixture';
 import { RemoteGuiSettingsDialog } from '../src/pages/codexGui/remote/RemoteGuiSettingsDialog';
 import { ConnectedChat } from '../../../shared/remote-chat/views/ConnectedChat';
@@ -76,7 +77,9 @@ if (scopedComposer) {
 }
 const concurrent = params.has('concurrent');
 if (params.has('sideChat')) fixture.codexThreads.splice(0, fixture.codexThreads.length, mainSideChatThread);
-let accountSettings = poolSettings;
+const managedFallback = params.has('managedFallback');
+const settingsProviders = managedFallback ? [...poolProviders, managedBackup] : poolProviders;
+let accountSettings = managedFallback ? managedSettings : poolSettings;
 if (concurrent) {
   fixture.accounts.read = poolSnapshot;
   fixture.codexThreads.splice(0, fixture.codexThreads.length, ...accountThreads);
@@ -200,7 +203,8 @@ fixture.transport.subscribe(change => runningEvent({ method: 'cliGui/changed', p
 fixture.transport.subscribeAccountChange?.(() => runningEvent({ method: 'guiAccounts/selectionChanged', params: {} }));
 Object.assign(controller.guiAccounts, fixture.accounts);
 if (concurrent) {
-  controller.guiTools.settings.accounts = async () => ({ accounts: poolAccounts, providers: poolProviders });
+  controller.guiTools.settings.accounts = async () => ({ accounts: poolAccounts, providers: settingsProviders });
+  if (managedFallback) controller.guiTools.settings.images = managedImages();
   controller.guiTools.settings.autoSwitch = {
     read: async () => accountSettings, write: async settings => (accountSettings = settings),
   };
@@ -233,7 +237,7 @@ function Harness({ active: foreground = true }: { active?: boolean }) {
   const installer = useRemoteCliInstaller(controller.guiTools, mode !== 'local');
   const algorithm = dark ? theme.darkAlgorithm : theme.defaultAlgorithm;
   const accounts = concurrent && mode === 'local'
-    ? <ProxyAccountPicker active accounts={poolAccounts} providers={poolProviders} aggregateApis={[]}
+    ? <ProxyAccountPicker active accounts={poolAccounts} providers={settingsProviders} aggregateApis={[]}
       privacyMode={false} busy={false} loading={false} onSwitchAccount={async () => false}
       onSwitchProvider={async () => false} computers={{ current: null, devices: [device], allowLocal: true,
         authenticated: true, loading: false, error: '', refresh() {}, login() {}, choose() {} }} />

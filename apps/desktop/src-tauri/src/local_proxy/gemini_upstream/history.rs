@@ -32,6 +32,52 @@ fn store() -> &'static Mutex<VecDeque<Entry>> {
     STORE.get_or_init(Mutex::default)
 }
 
+/// A WS delta already contains the full message prefix. Reuse only the tool
+/// bindings for the same provider, model and session, never duplicate its input.
+fn socket_tools(scope: &Scope, id: &str) -> Option<super::CodexToolContext> {
+    let entries = store().lock().ok()?;
+    let entry = entries.iter().find(|entry| {
+        entry.scope == *scope && entry.response_id == id && entry.expires > Instant::now()
+    })?;
+    Some(entry.snapshot.tools.clone())
+}
+
+pub(super) fn request_tools(input: &Value, context: &Context) -> super::CodexToolContext {
+    use crate::local_proxy::{
+        build_codex_tool_context_from_request, collect_input_tools, responses_ws,
+    };
+    let declared = input.get("tools");
+    let previous = context.previous.as_ref().filter(|_| declared.is_none());
+    if context.managed.is_none() {
+        return previous.map_or_else(
+            || build_codex_tool_context_from_request(input),
+            |snapshot| snapshot.tools.clone(),
+        );
+    }
+    let expanded = responses_ws::expanded_history();
+    let inherited = previous.map(|snapshot| snapshot.tools.clone()).or_else(|| {
+        let (id, _) = expanded.as_ref().filter(|_| declared.is_none())?;
+        socket_tools(context.scope.as_ref()?, id)
+    });
+    // Collect tools in declaration order. The first binding still owns a
+    // flattened name, even if another namespace tries to reuse it later.
+    if declared.is_none() && inherited.is_none() {
+        return build_codex_tool_context_from_request(input);
+    }
+    let mut tools = inherited.unwrap_or_default();
+    for tool in declared.and_then(Value::as_array).into_iter().flatten() {
+        tools.add_response_tool(tool);
+    }
+    if let (Some((_, prefix)), Some(items)) = (expanded, input["input"].as_array()) {
+        for item in items.iter().skip(prefix) {
+            collect_input_tools(item, &mut tools);
+        }
+    } else if let Some(items) = input.get("input") {
+        collect_input_tools(items, &mut tools);
+    }
+    tools
+}
+
 pub(super) fn restore(
     input: &Value,
     scope: Option<&Scope>,
@@ -182,6 +228,18 @@ impl Pending {
         };
         let mut snapshot = self.snapshot.clone();
         if !parts.is_empty() {
+            let mut parts = parts.to_vec();
+            if self.scope.needs_call_ids() {
+                // The host assigns IDs to anonymous calls. Keep those same IDs
+                // in the saved model turn so Claude can pair parallel results.
+                for (call, reply) in parts
+                    .iter_mut()
+                    .filter_map(|part| part.get_mut("functionCall"))
+                    .zip(calls)
+                {
+                    call["id"] = reply["id"].clone();
+                }
+            }
             snapshot
                 .contents
                 .push(json!({"role":"model","parts":parts}));

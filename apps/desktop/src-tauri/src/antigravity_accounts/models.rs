@@ -3,6 +3,12 @@ use crate::models::{ModelReasoningEfforts, ProviderProfile, ReasoningEffort};
 use serde_json::Value;
 use std::collections::HashSet;
 
+pub(crate) const IMAGE_MODELS: [&str; 2] = ["gemini-3.1-flash-image", "gemini-nano-banana-3"];
+
+pub(crate) fn is_image_model(model: &str) -> bool {
+    IMAGE_MODELS.contains(&model)
+}
+
 // https://antigravity.google/docs/cli/commands/effort/
 // Match only a complete trailing level. Version numbers and fixed names such as "-thinking" are IDs.
 const LEVELS: &[(&str, ReasoningEffort)] = &[

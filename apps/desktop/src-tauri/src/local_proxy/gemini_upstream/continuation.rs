@@ -15,21 +15,37 @@ pub(super) struct Scope {
     provider: String,
     endpoint: String,
     model: String,
-    session: String,
+    session: Session,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Session {
+    Named(String),
+    Socket(uuid::Uuid),
 }
 
 impl Scope {
+    pub(super) fn needs_call_ids(&self) -> bool {
+        crate::antigravity_accounts::is_id(&self.provider) && self.model.starts_with("claude-")
+    }
+
     pub(super) fn new(
         provider: &ProviderProfile,
         headers: &[(String, String)],
         model: &str,
     ) -> Option<Self> {
-        let session = super::super::proxy_session_id(headers)?;
-        if session.len() > super::super::MAX_CONTINUATION_SCOPE_ID_BYTES
-            || session.chars().any(char::is_control)
-        {
-            return None;
-        }
+        let session = match super::super::proxy_session_id(headers) {
+            Some(id)
+                if id.len() <= super::super::MAX_CONTINUATION_SCOPE_ID_BYTES
+                    && !id.chars().any(char::is_control) =>
+            {
+                Session::Named(id)
+            }
+            None if crate::antigravity_accounts::is_id(&provider.id) => {
+                Session::Socket(super::super::responses_ws::managed_session()?)
+            }
+            _ => return None,
+        };
         Some(Self {
             provider: provider.id.clone(),
             endpoint: provider.base_url.clone(),
@@ -44,7 +60,7 @@ impl Scope {
             provider: "fixture".into(),
             endpoint: "fixture".into(),
             model: "gemini".into(),
-            session: session.into(),
+            session: Session::Named(session.into()),
         }
     }
 }
@@ -87,7 +103,12 @@ pub(super) fn capture(scope: Option<&Scope>, original: &[Value], call_ids: &[Str
     let Some(key) = fingerprint(&keyed) else {
         return;
     };
-    let bytes = original
+    let parts = if scope.needs_call_ids() {
+        keyed
+    } else {
+        original.to_vec()
+    };
+    let bytes = parts
         .iter()
         .map(|part| part.to_string().len())
         .sum::<usize>()
@@ -103,7 +124,7 @@ pub(super) fn capture(scope: Option<&Scope>, original: &[Value], call_ids: &[Str
     store.entries.push_back(Entry {
         scope: scope.clone(),
         key,
-        parts: original.to_vec(),
+        parts,
         expires: Instant::now() + TTL,
         bytes,
     });

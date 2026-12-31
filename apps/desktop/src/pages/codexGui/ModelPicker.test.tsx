@@ -98,6 +98,50 @@ it("opens without fetching and displays model changes received while open", asyn
   expect(onChange).toHaveBeenCalledWith({ model: "gpt-6.1-sol", effort: "high" });
 });
 
+it("groups only managed Hydrogen variants and restores the selected version and effort", async () => {
+  const hydrogen = "gemini-4-hydrogen";
+  const sonar = "gemini-4-hydrogen-sonar";
+  const tiered = "gemini-4-hydrogen-tiered";
+  const catalog = Object.entries({
+    [hydrogen]: ["low", "medium", "high", "xhigh"],
+    [sonar]: ["medium", "high", "xhigh"],
+    [tiered]: ["high", "xhigh"],
+    "gemini-3.1-pro": ["low", "medium", "high"],
+  }).map(([model, levels]) => ({
+    ...models[0], id: model, model, displayName: model, antigravity: true, isDefault: model === hydrogen,
+    supportedReasoningEfforts: levels.map(reasoningEffort => ({ reasoningEffort, description: "" })),
+  }));
+  const change = vi.fn();
+  const render = (model: string, effort: string, entries: Model[] = catalog) => act(async () => {
+    root.render(<ModelPicker models={entries} model={model} effort={effort} onChange={change} disabled={false} />);
+  });
+  const slider = () => document.querySelector<HTMLInputElement>('input[type="range"]')!;
+  const openList = () => act(async () => document.querySelector<HTMLButtonElement>('[aria-label="选择模型"]')!.click());
+  const rows = () => [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')]
+    .filter(button => button.textContent?.startsWith(hydrogen));
+  await render(hydrogen, "low");
+  await act(async () => container.querySelector<HTMLButtonElement>("button")!.click());
+  expect(slider().max).toBe("3");
+  const version = (name: string) => [...document.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
+    .find(button => button.textContent === name)!;
+  await act(async () => version("Tiered").click());
+  expect(change).toHaveBeenLastCalledWith({ model: tiered, effort: "high" });
+  await render(tiered, "high");
+  expect(slider().max).toBe("1");
+  await act(async () => version("Sonar").click());
+  expect(change).toHaveBeenLastCalledWith({ model: sonar, effort: "high" });
+  await render(sonar, "medium");
+  expect(slider().max).toBe("2");
+  await render("gemini-3.1-pro", "high");
+  await openList();
+  expect(rows()).toHaveLength(1);
+  await act(async () => rows()[0].click());
+  expect(change).toHaveBeenLastCalledWith({ model: sonar, effort: "medium" });
+  await render(hydrogen, "low", catalog.map(model => ({ ...model, antigravity: false })));
+  await openList();
+  expect(rows().map(row => row.textContent)).toEqual([hydrogen, sonar, tiered]);
+});
+
 it("shows a concrete initial selection and restores the recommended effort by name", async () => {
   const catalog = [{ ...models[0], displayName: "Kimi K3",
     supportedReasoningEfforts: ["low", "high", "max"].map((reasoningEffort) => ({ reasoningEffort, description: "" })) }];

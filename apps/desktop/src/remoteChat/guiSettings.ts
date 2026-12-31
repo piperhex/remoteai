@@ -1,4 +1,5 @@
 import { invoke } from '../api/backend';
+import { isAntigravityAccountId } from '../../../../shared/accounts/source';
 import { agentHubCodexConfig } from '../api/codexConfig';
 import type { ConfigValue } from '../../../../shared/codex-config/client';
 import type { Account, Provider, UsageWindow } from '../types';
@@ -20,7 +21,8 @@ async function readAccounts(): Promise<GuiSettingsAccounts> {
         primary: usageWindow(account.usage?.primary), secondary: usageWindow(account.usage?.secondary),
         apiExpiresAt: account.usage?.apiExpiresAt,
       } })),
-    providers: providers.map(({ id, name }) => ({ id, name })),
+    providers: providers.map(({ id, name, fallbackModels }) =>
+      isAntigravityAccountId(id) && fallbackModels ? { id, name, fallbackModels } : { id, name }),
   };
 }
 

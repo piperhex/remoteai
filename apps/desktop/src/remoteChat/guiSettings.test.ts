@@ -15,14 +15,16 @@ it('exposes only account display fields and provider identifiers to the remote s
   const account = { ...DEMO_ACCOUNTS[0],
     privateDetails: { password: 'secret', phoneNumber: 'private', totpSecret: 'otp' },
     usage: { ...DEMO_ACCOUNTS[0].usage, error: 'private-path', credits: { balance: 'secret' } } };
+  const managed = { id: 'antigravity_' + '1'.repeat(32), name: 'Managed', fallbackModels: ['gemini-3.6-flash'] };
   vi.mocked(invoke).mockResolvedValueOnce([account]).mockResolvedValueOnce([
-    { id: 'fallback', name: 'Fallback', apiKey: 'secret', baseUrl: 'private-url' },
+    { id: 'fallback', name: 'Fallback', apiKey: 'secret', baseUrl: 'private-url', fallbackModels: ['private'] },
+    { ...managed, apiKey: 'secret', models: ['private'], baseUrl: 'private-url' },
   ]);
   const result = await guiToolRequest({ operation: 'guiSettingsAccounts' });
   expect(result).toEqual({ accounts: [{ id: account.id, email: account.email, expiresAt: account.expiresAt,
     localProxyCompatible: account.localProxyCompatible, usage: { primary: account.usage.primary ?? null,
       secondary: account.usage.secondary ?? null, apiExpiresAt: account.usage.apiExpiresAt } }],
-    providers: [{ id: 'fallback', name: 'Fallback' }] });
+    providers: [{ id: 'fallback', name: 'Fallback' }, managed] });
   expect(JSON.stringify(result)).not.toMatch(/secret|private|otp/);
 });
 

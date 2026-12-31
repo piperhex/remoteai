@@ -134,6 +134,7 @@ use protocol::{ApprovalReply, GuiEvent, GuiRequest, GuiResponse};
 
 #[derive(Default)]
 pub(crate) struct GuiState {
+    previous_catalog: account_selection::PreviousCatalog,
     dictation: dictation::Sessions,
     pub(crate) model_discovery: model_discovery::ModelDiscovery,
     official_catalog: official_catalog::Refreshes,

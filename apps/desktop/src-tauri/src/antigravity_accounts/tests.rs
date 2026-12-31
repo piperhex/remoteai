@@ -12,7 +12,7 @@ pub(crate) fn save_test_login(root: &std::path::Path, subject: &str) -> String {
             email: format!("{subject}@example.test"),
             credentials: credentials(),
             catalog: quota::catalog(&json!({"models":{
-                "gemini-test":{}, "claude-test":{},
+                "gemini-test":{}, "claude-test":{}, "gemini-3.1-flash-image":{}, "gemini-nano-banana-3":{},
                 "gemini-3.6-flash-medium":{}, "gemini-3.6-flash-high":{},
                 "gemini-helium-high":{}, "gemini-helium-low":{}, "gemini-helium-xhigh":{},
                 "claude-opus-5-5-medium":{}, "claude-opus-5-5-max":{}

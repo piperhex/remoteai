@@ -112,6 +112,7 @@ export interface Provider {
   baseUrl: string;
   model: string;
   models: string[];
+  fallbackModels?: string[];
   modelReasoningEfforts: ModelReasoningEfforts;
   modelContextWindows: ModelContextWindows;
   modelApiFormats: ModelApiFormats;

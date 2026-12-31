@@ -81,7 +81,7 @@ impl Conversation {
         let Value::Array(mut input) = turn.body["input"].take() else {
             return;
         };
-        self.transport.completed(&id, &output);
+        self.transport.completed(&id, input.len(), &output);
         input.extend(output);
         let bytes = input
             .iter()

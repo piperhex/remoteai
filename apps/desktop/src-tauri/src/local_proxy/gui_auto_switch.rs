@@ -14,6 +14,10 @@ use std::{
 };
 use tauri::{AppHandle, Manager, Runtime};
 
+#[path = "gui_auto_switch_usage.rs"]
+mod usage;
+pub(crate) use usage::{concurrent_usage, ConcurrentUsage};
+
 const QUOTA_FRESHNESS_SECONDS: i64 = 30;
 const EXHAUSTED_COOLDOWN: Duration = Duration::from_secs(30);
 static ROUTING: OnceLock<Mutex<HashMap<PathBuf, RoutingState>>> = OnceLock::new();
@@ -37,6 +41,22 @@ pub(super) struct Route {
 }
 
 impl Route {
+    pub(super) fn selection_revision(&self) -> u64 {
+        self.seed.revision
+    }
+
+    /// Only the scheduler can assign a provider over an official seed. A manual
+    /// selection of the very same login must still reject stale ChatGPT requests.
+    pub(super) fn mapped_model(&self) -> Option<&str> {
+        let GuiAccountSelection::Provider(id) = &self.selection else {
+            return None;
+        };
+        if self.seed.selection == self.selection || !crate::antigravity_accounts::is_id(id) {
+            return None;
+        }
+        self.config.settings.fallback_model.as_deref()
+    }
+
     pub(super) fn begin_attempt(&mut self) {
         self.attempt_started_at = Instant::now();
     }
@@ -90,77 +110,12 @@ fn initial<R: Runtime>(app: &AppHandle<R>) -> Result<Route, AutoSwitchError> {
     })
 }
 
-#[derive(Debug, serde::Serialize)]
-#[serde(rename_all = "camelCase")]
-pub(crate) struct ConcurrentUsage {
-    pub(crate) selection: GuiAccountSelection,
-    disabled_account_ids: Vec<String>,
-    fallback_provider_id: Option<String>,
-}
-
-/// Read only the selected conversation, without changing the scheduler or refreshing candidates.
-pub(crate) fn concurrent_usage<R: Runtime>(
-    app: &AppHandle<R>,
-    seed: &SelectionSnapshot,
-    thread_id: Option<&str>,
-) -> Result<Option<ConcurrentUsage>, String> {
-    let settings = settings::read(app).map_err(|error| error.to_string())?;
-    if !settings.enabled
-        || settings.mode != GuiAutoSwitchMode::Concurrent
-        || matches!(
-            seed.selection,
-            GuiAccountSelection::Provider(_) | GuiAccountSelection::Aggregate(_)
-        )
-    {
-        return Ok(None);
-    }
-    let assigned = if let Some(session) = thread_id {
-        let root = app
-            .path()
-            .app_data_dir()
-            .map_err(|error| error.to_string())?;
-        let states = ROUTING
-            .get_or_init(Mutex::default)
-            .lock()
-            .map_err(|_| AutoSwitchError::Storage.to_string())?;
-        states
-            .get(&root)
-            .filter(|state| state.selection_revision == seed.revision)
-            .and_then(|state| state.scheduler.selection(session, Instant::now()))
-            .cloned()
-    } else {
-        None
-    };
-    let enabled = |id: &str| settings.account_rule(id).is_none_or(|rule| rule.enabled);
-    let selection = match assigned {
-        Some(GuiAccountSelection::Account(id)) if enabled(&id) => GuiAccountSelection::Account(id),
-        Some(GuiAccountSelection::Provider(id))
-            if settings.fallback_provider_id.as_ref() == Some(&id) =>
-        {
-            GuiAccountSelection::Provider(id)
-        }
-        _ => match &seed.selection {
-            GuiAccountSelection::Account(id) if enabled(id) => seed.selection.clone(),
-            _ => GuiAccountSelection::None,
-        },
-    };
-    Ok(Some(ConcurrentUsage {
-        selection,
-        disabled_account_ids: settings
-            .accounts
-            .into_iter()
-            .filter(|rule| !rule.enabled)
-            .map(|rule| rule.account_id)
-            .collect(),
-        fallback_provider_id: settings.fallback_provider_id,
-    }))
-}
-
 /// Only request workers inspect quota data. Settings, account picking and polling never wait
 /// for these network refreshes; their revisions are checked after the refresh has finished.
 pub(super) fn prepare<R: Runtime>(
     app: &AppHandle<R>,
     session: Option<&str>,
+    stale_official_request: impl FnOnce() -> bool,
 ) -> Result<Route, AutoSwitchError> {
     let route = initial(app)?;
     if !route.config.settings.enabled
@@ -168,6 +123,7 @@ pub(super) fn prepare<R: Runtime>(
             route.selection,
             GuiAccountSelection::Provider(_) | GuiAccountSelection::Aggregate(_)
         )
+        || stale_official_request()
     {
         return Ok(route);
     }
@@ -352,7 +308,10 @@ fn fallback<R: Runtime>(
     let paths = crate::storage::resolve_paths(app).map_err(|_| AutoSwitchError::Storage)?;
     let provider =
         crate::providers::read_provider(&paths, id).map_err(|_| AutoSwitchError::NoAccount)?;
-    crate::providers::ensure_not_local_proxy_base_url(&provider.base_url)
+    route
+        .config
+        .settings
+        .validate_fallback(&provider)
         .map_err(|_| AutoSwitchError::NoAccount)?;
     Ok(Some(GuiAccountSelection::Provider(id.clone())))
 }
@@ -369,7 +328,10 @@ fn commit<R: Runtime>(
     choice: CandidateSelection<'_>,
 ) -> Result<Route, AutoSwitchError> {
     let applied = settings::with_current(app, route.config.revision, || {
-        if route.config.settings.mode == GuiAutoSwitchMode::Concurrent {
+        // Keep the official catalog selected while a mapped fallback is in use.
+        // This also lets subsequent tool calls re-evaluate quota and the mapping.
+        let mapped = choice.fallback.is_some() && route.config.settings.fallback_model.is_some();
+        if route.config.settings.mode == GuiAutoSwitchMode::Concurrent || mapped {
             commit_concurrent(app, &route, choice)
         } else {
             let selection = choice

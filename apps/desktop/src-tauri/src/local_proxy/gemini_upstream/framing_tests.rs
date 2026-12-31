@@ -5,7 +5,7 @@ use tiny_http::{Header, Response, Server};
 
 fn context(streaming: bool) -> Context {
     Context {
-        antigravity: false,
+        managed: None,
         model: "test".into(),
         tools: Default::default(),
         scope: None,
@@ -130,7 +130,7 @@ fn native_event_adapter_returns_before_the_upstream_stream_finishes() {
 #[test]
 fn antigravity_numeric_errors_are_decodable_by_responses_websockets() {
     let managed = Context {
-        antigravity: true,
+        managed: Some(Default::default()),
         ..context(true)
     };
     for code in [400, 429] {

@@ -4,7 +4,7 @@ use super::{continuation, request, response, Context};
 
 pub(super) fn context(input: &Value) -> Context {
     Context {
-        antigravity: false,
+        managed: None,
         model: input["model"].as_str().unwrap_or("gemini-3-flash").into(),
         tools: super::super::build_codex_tool_context_from_request(input),
         scope: None,
@@ -19,7 +19,7 @@ fn convert(input: &Value) -> Value {
 
 pub(super) fn managed_context(input: &Value) -> Context {
     Context {
-        antigravity: true,
+        managed: Some(Default::default()),
         ..context(input)
     }
 }

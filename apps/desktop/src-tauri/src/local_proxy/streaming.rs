@@ -85,6 +85,14 @@ impl<R: BufRead> ChatSseReader<R> {
         self
     }
 
+    fn with_response_metadata(mut self, metadata: Option<Value>) -> Self {
+        if let Some(value) = metadata {
+            self.pending = response_start_with_metadata(&self.response_id, &self.model, Some(&value)).into_bytes();
+            self.metadata.response_metadata = Some(value);
+        }
+        self
+    }
+
     fn has_pending(&self) -> bool {
         self.pending_offset < self.pending.len()
     }

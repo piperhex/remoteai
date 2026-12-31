@@ -34,6 +34,7 @@ pub(crate) struct GuiAutoSwitchSettings {
     pub(crate) minimum_remaining_percent: f64,
     pub(crate) mode: GuiAutoSwitchMode,
     pub(crate) fallback_provider_id: Option<String>,
+    pub(crate) fallback_model: Option<String>,
     pub(crate) accounts: Vec<GuiAutoSwitchAccount>,
 }
 
@@ -45,12 +46,34 @@ impl Default for GuiAutoSwitchSettings {
             minimum_remaining_percent: 0.0,
             mode: GuiAutoSwitchMode::Sequential,
             fallback_provider_id: None,
+            fallback_model: None,
             accounts: Vec::new(),
         }
     }
 }
 
 impl GuiAutoSwitchSettings {
+    /// Recheck the current catalog at dispatch. An old login or an older settings
+    /// file without a model must never silently select the first catalog entry.
+    pub(crate) fn validate_fallback(
+        &self,
+        provider: &crate::models::ProviderProfile,
+    ) -> Result<(), SettingsError> {
+        let valid = if crate::antigravity_accounts::is_id(&provider.id) {
+            self.fallback_model.as_ref().is_some_and(|model| {
+                provider.models.contains(model)
+                    && !crate::antigravity_accounts::models::is_image_model(model)
+            })
+        } else {
+            self.fallback_model.is_none()
+        };
+        if !valid || self.fallback_provider_id.as_ref() != Some(&provider.id) {
+            return Err(SettingsError::UnavailableProvider);
+        }
+        crate::providers::ensure_not_local_proxy_base_url(&provider.base_url)
+            .map_err(|_| SettingsError::UnavailableProvider)
+    }
+
     /// Missing rules allow newly added accounts with zero priority and threshold.
     pub(crate) fn account_rule(&self, id: &str) -> Option<&GuiAutoSwitchAccount> {
         self.accounts
@@ -139,6 +162,12 @@ fn validate_shape(settings: &GuiAutoSwitchSettings) -> Result<(), SettingsError>
         .fallback_provider_id
         .as_deref()
         .is_some_and(|id| !valid_id(id))
+        || settings.fallback_model.as_ref().is_some_and(|model| {
+            settings.fallback_provider_id.is_none()
+                || model.trim().is_empty()
+                || model.len() > MAX_ID_LENGTH
+                || model.chars().any(char::is_control)
+        })
     {
         return Err(SettingsError::UnavailableProvider);
     }
@@ -213,8 +242,8 @@ fn validate_catalog_ids(
     Ok(())
 }
 
-fn validate_accounts(
-    app: &AppHandle,
+fn validate_accounts<R: Runtime>(
+    app: &AppHandle<R>,
     settings: &GuiAutoSwitchSettings,
 ) -> Result<(), SettingsError> {
     if settings.accounts.is_empty() {
@@ -237,13 +266,18 @@ fn validate_accounts(
     Ok(())
 }
 
-fn validate_provider(
-    app: &AppHandle,
+fn validate_provider<R: Runtime>(
+    app: &AppHandle<R>,
     settings: &GuiAutoSwitchSettings,
 ) -> Result<(), SettingsError> {
     let Some(id) = settings.fallback_provider_id.as_deref() else {
         return Ok(());
     };
+    // A legacy or removed model must not prevent turning automatic switching
+    // off. Shape validation still runs and enabling always checks the catalog.
+    if !settings.enabled && crate::antigravity_accounts::is_id(id) {
+        return Ok(());
+    }
     let providers = crate::providers::list_providers_blocking(app.clone())
         .map_err(|_| SettingsError::Storage)?;
     if !providers.iter().any(|provider| provider.id == id) {
@@ -252,8 +286,7 @@ fn validate_provider(
     let paths = crate::storage::resolve_paths(app).map_err(|_| SettingsError::Storage)?;
     let provider = crate::providers::read_provider(&paths, id)
         .map_err(|_| SettingsError::UnavailableProvider)?;
-    crate::providers::ensure_not_local_proxy_base_url(&provider.base_url)
-        .map_err(|_| SettingsError::UnavailableProvider)
+    settings.validate_fallback(&provider)
 }
 
 fn persist(
@@ -271,8 +304,8 @@ fn persist(
     Ok(value)
 }
 
-fn save(
-    app: &AppHandle,
+fn save<R: Runtime>(
+    app: &AppHandle<R>,
     settings: GuiAutoSwitchSettings,
 ) -> Result<GuiAutoSwitchSettings, SettingsError> {
     validate_shape(&settings)?;
@@ -288,8 +321,8 @@ fn save(
 }
 
 #[tauri::command]
-pub(crate) async fn codex_gui_auto_switch_settings(
-    app: AppHandle,
+pub(crate) async fn codex_gui_auto_switch_settings<R: Runtime>(
+    app: AppHandle<R>,
 ) -> Result<GuiAutoSwitchSettings, String> {
     tauri::async_runtime::spawn_blocking(move || read(&app))
         .await
@@ -298,8 +331,8 @@ pub(crate) async fn codex_gui_auto_switch_settings(
 }
 
 #[tauri::command]
-pub(crate) async fn codex_gui_set_auto_switch_settings(
-    app: AppHandle,
+pub(crate) async fn codex_gui_set_auto_switch_settings<R: Runtime>(
+    app: AppHandle<R>,
     settings: GuiAutoSwitchSettings,
 ) -> Result<GuiAutoSwitchSettings, String> {
     tauri::async_runtime::spawn_blocking(move || save(&app, settings))

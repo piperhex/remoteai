@@ -8,17 +8,17 @@ import { Button, ConfigProvider, Grid, Modal, Spin, Tabs } from "antd";
 import {
   ArrowLeftRight, Circle, FileSliders, FolderOpen, Image, ImagePlus, MessageSquareText, Network, Palette, Settings2, Type,
 } from "lucide-react";
-import type { Provider } from "../../types";
 import { ImageAccountSettings } from '../../../../../shared/conversation/ImageAccountSettings';
 import type { ImageSettingsApi } from '../../../../../shared/remote-chat/imageAccounts';
-import type { GuiSettingsAccount, GuiSettingsClient } from '../../../../../shared/remote-chat/guiSettings';
+import type { GuiSettingsAccounts, GuiSettingsClient } from '../../../../../shared/remote-chat/guiSettings';
 import { DEFAULT_FONT_SIZE, useGlobalFontSize } from '../../../../../shared/appearance/fontSize';
-import { useGuiAutoSwitchSettings } from "./useGuiAutoSwitchSettings";
+import { useGuiAutoSwitchSettings } from "../../../../../shared/conversation/useGuiAutoSwitchSettings";
+import { missingFallbackModel } from "../../../../../shared/conversation/FallbackProvider";
 import { AgentHubHomeSettings } from '../../../../../shared/conversation/AgentHubHomeSettings';
 import type { HomeClient } from '../../../../../shared/remote-chat/guiSettings';
 import { loadProjectExplorer, mutateProjectExplorer } from './projectExplorerClient';
 import { invoke } from '../../api/backend';
-import { GuiAutoSwitchPanel } from "./GuiAutoSwitchPanel";
+import { GuiAutoSwitchPanel } from "../../../../../shared/conversation/GuiAutoSwitchPanel";
 import { GuiAppearanceSettings } from "../../../../../shared/conversation/GuiAppearanceSettings";
 import { GuiMessageSettings } from "../../../../../shared/conversation/GuiMessageSettings";
 import { hasLocalBackend } from "../../../../../shared/platform/localBackend";
@@ -61,7 +61,7 @@ const sections = [
   { key: "systemPrompts", label: "client.workspaceSettings.systemPrompts", icon: MessageSquareText },
 ] as const;
 
-type Props = { accounts: GuiSettingsAccount[]; providers: Pick<Provider, "id" | "name">[];
+type Props = GuiSettingsAccounts & {
   privacyMode: boolean; onClose: () => void; client?: GuiSettingsClient;
   textOnly?: boolean;
   accountCatalog?: { loading: boolean; failed: boolean; retry: () => void } };
@@ -75,8 +75,9 @@ export function GuiAutoSwitchSettingsDialog({
   const screens = Grid.useBreakpoint();
   const [tab, setTab] = useState("accounts");
   const accountsUnavailable = accountCatalog?.loading || accountCatalog?.failed;
+  const missingModel = missingFallbackModel(editor.settings, providers);
   const save = async () => {
-    if (accountsUnavailable) return;
+    if (accountsUnavailable || missingModel) return;
     if (await editor.save(accounts.map((account) => account.id))) onClose();
     else setTab("accounts");
   };
@@ -87,7 +88,7 @@ export function GuiAutoSwitchSettingsDialog({
       {uiText('client.workspaceActions.couldNotLoadSettingsPleaseTryAgain')}
       <Button onClick={accountCatalog.retry}>{uiText('client.terminal.retry')}</Button>
     </div>;
-    return <GuiAutoSwitchPanel editor={editor} accounts={accounts} providers={providers} privacyMode={privacyMode} />;
+    return <GuiAutoSwitchPanel editor={editor} providers={providers} accounts={accounts} privacyMode={privacyMode} />;
   };
   const panels = {
     accounts: accountPanel(),
@@ -124,7 +125,7 @@ export function GuiAutoSwitchSettingsDialog({
       <div>{tab !== "accounts" && !editor.dirty ? <Button onClick={onClose}>{uiText("client.shared.done")}</Button> : <>
         <Button disabled={editor.saving} onClick={onClose}>{uiText("client.accounts.cancel")}</Button>
         <Button type="primary" loading={editor.saving}
-          disabled={editor.loading || !editor.settings || accountsUnavailable}
+          disabled={editor.loading || !editor.settings || accountsUnavailable || missingModel}
           onClick={() => void save()}>{uiText("client.projectBrowser.save")}</Button>
       </>}</div>
     </div>}>

@@ -177,17 +177,21 @@ fn validate_account(paths: &Paths, id: &str, route: ImageRouteKind) -> Result<()
     Ok(())
 }
 
-fn supports_output(provider: &ProviderProfile) -> bool {
-    !provider_request_options::uses_full_url(provider)
-        && !crate::antigravity_accounts::is_id(&provider.id)
-}
-
-fn available_models(provider: &ProviderProfile, route: ImageRouteKind) -> &[String] {
-    match route {
+fn available_models(
+    provider: &ProviderProfile,
+    route: ImageRouteKind,
+) -> impl Iterator<Item = &String> {
+    let managed = crate::antigravity_accounts::is_id(&provider.id);
+    let models: &[String] = match route {
         ImageRouteKind::Input => &provider.image_input_models,
-        ImageRouteKind::Output if supports_output(provider) => &provider.models,
+        ImageRouteKind::Output if !provider_request_options::uses_full_url(provider) => {
+            &provider.models
+        }
         ImageRouteKind::Output => &[],
-    }
+    };
+    models.iter().filter(move |name| {
+        !managed || gemini_upstream::is_image_model(name) == (route == ImageRouteKind::Output)
+    })
 }
 
 fn image_providers(paths: &Paths) -> Result<Vec<ImageProvider>, SettingsError> {
@@ -201,7 +205,6 @@ fn image_providers(paths: &Paths) -> Result<Vec<ImageProvider>, SettingsError> {
         .map(|p| {
             let models = |route| {
                 available_models(&p, route)
-                    .iter()
                     .filter(|name| valid_model(name))
                     .cloned()
                     .collect()

@@ -35,6 +35,11 @@ impl<R: BufRead> GenerateContentReader<R> {
         self
     }
 
+    pub(super) fn with_checks(mut self, checks: super::managed_schema::Checks) -> Self {
+        self.state.checks = checks;
+        self
+    }
+
     fn event(&mut self) -> io::Result<()> {
         if self.data.is_empty() {
             return Ok(());

@@ -16,6 +16,8 @@ pub(super) struct Transport {
     socket: Option<upstream::Socket>,
     prefix: Option<Prefix>,
     previous: Option<String>,
+    history_len: usize,
+    managed_session: Option<uuid::Uuid>,
     sent: Option<Prefix>,
     control: client::Control,
     probe: Option<Downstream>,
@@ -31,6 +33,28 @@ thread_local! {
 
 pub(in crate::local_proxy) fn active() -> bool {
     CURRENT.with_borrow(Option::is_some)
+}
+
+/// The WebSocket conversation already expanded the input. Bridges may still need
+/// the acknowledged ID to recover non-message state such as function declarations.
+pub(in crate::local_proxy) fn expanded_history() -> Option<(String, usize)> {
+    CURRENT.with_borrow(|state| {
+        let transport = state.as_ref()?;
+        Some((transport.previous.clone()?, transport.history_len))
+    })
+}
+
+/// A client without a thread header may still continue on the same socket.
+/// Never put this internal identifier in request headers or a global session.
+pub(in crate::local_proxy) fn managed_session() -> Option<uuid::Uuid> {
+    CURRENT.with_borrow_mut(|state| {
+        let socket = state.as_mut()?;
+        Some(
+            *socket
+                .managed_session
+                .get_or_insert_with(uuid::Uuid::new_v4),
+        )
+    })
 }
 
 // Only a local pre-write failure can request this retry. Never trust a
@@ -124,7 +148,8 @@ impl Transport {
         result
     }
 
-    pub(super) fn completed(&mut self, id: &str, output: &[Value]) {
+    pub(super) fn completed(&mut self, id: &str, input_len: usize, output: &[Value]) {
+        self.history_len = input_len + output.len();
         self.prefix = self.sent.take().and_then(|mut input| {
             input.append(output)?;
             input.id = id.to_owned();

@@ -38,22 +38,19 @@ fn chat_stream_delta_text(value: &Value) -> Option<&str> {
 }
 
 fn response_start_sse(response_id: &str, model: &str) -> String {
+    response_start_with_metadata(response_id, model, None)
+}
+
+fn response_start_with_metadata(response_id: &str, model: &str, metadata: Option<&Value>) -> String {
     let mut output = String::new();
-    push_sse(
-        &mut output,
-        "response.created",
-        json!({
-            "type": "response.created",
-            "response": {
-                "id": response_id,
-                "object": "response",
-                "created_at": unix_now(),
-                "status": "in_progress",
-                "model": model,
-                "output": []
-            }
-        }),
-    );
+    let mut response = json!({
+        "id":response_id, "object":"response", "created_at":unix_now(),
+        "status":"in_progress", "model":model, "output":[]
+    });
+    if let Some(value) = metadata {
+        response["metadata"] = value.clone();
+    }
+    push_sse(&mut output, "response.created", json!({"type":"response.created","response":response}));
     output
 }
 
@@ -266,6 +263,9 @@ fn response_done_sse(
     });
     if let Some(usage) = metadata.usage {
         response["usage"] = usage;
+    }
+    if let Some(value) = metadata.response_metadata {
+        response["metadata"] = value;
     }
     if let Some(tier) = metadata.service_tier {
         response["service_tier"] = Value::String(tier);

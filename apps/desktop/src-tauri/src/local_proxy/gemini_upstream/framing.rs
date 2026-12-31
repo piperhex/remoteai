@@ -13,7 +13,17 @@ pub(super) fn receive(
     pending: Option<history::Pending>,
 ) -> Result<UpstreamPayload, String> {
     let status = response.status().as_u16();
-    let response_headers = forwarded_response_headers(response.headers());
+    let mut response_headers = forwarded_response_headers(response.headers());
+    if context
+        .managed
+        .as_ref()
+        .is_some_and(|options| options.search_disabled)
+    {
+        response_headers.push((
+            "x-remoteai-native-search".into(),
+            "disabled_mixed_tools".into(),
+        ));
+    }
     let mut content_type = response
         .headers()
         .get(reqwest::header::CONTENT_TYPE)
@@ -61,14 +71,17 @@ pub(super) fn receive(
 // Antigravity can return a JSON error under text/event-stream. Codex's
 // WebSocket error decoder expects a string code and otherwise keeps waiting.
 fn responses_error(context: &Context, bytes: &[u8]) -> Option<Vec<u8>> {
-    if !context.antigravity {
-        return None;
-    }
+    context.managed.as_ref()?;
     let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    normalize_error(&mut value)?;
+    serde_json::to_vec(&value).ok()
+}
+
+pub(super) fn normalize_error(value: &mut serde_json::Value) -> Option<()> {
     let error = value.get_mut("error")?.as_object_mut()?;
     let code = error.get("code")?.as_u64()?;
     error.insert("code".into(), code.to_string().into());
-    serde_json::to_vec(&value).ok()
+    Some(())
 }
 
 fn from_events(
@@ -78,13 +91,15 @@ fn from_events(
 ) -> Result<UpstreamBody, String> {
     let native =
         super::stream::GenerateContentReader::new(BufReader::new(reader), context.scope.clone())
+            .with_checks(context.checks())
             .with_history(pending.clone());
     let reader = ChatSseReader::new(
         BufReader::new(native),
         context.model.clone(),
         context.tools.clone(),
         None,
-    );
+    )
+    .with_response_metadata(context.response_metadata());
     if let Some(pending) = pending {
         pending.bind(reader.response_id());
     }

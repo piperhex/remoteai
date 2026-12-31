@@ -113,6 +113,9 @@ impl<R: BufRead> ChatSseReader<R> {
         if let Some(tier) = &self.metadata.service_tier {
             response["service_tier"] = json!(tier);
         }
+        if let Some(metadata) = &self.metadata.response_metadata {
+            response["metadata"] = metadata.clone();
+        }
         status.apply(&mut response);
         let mut output = String::new();
         push_sse(

@@ -132,14 +132,23 @@ impl InputBuilder<'_> {
         let name = self.calls.get(id).ok_or(BridgeError::InvalidToolCall)?;
         // Search results travel in `tools`. Their full declarations are already
         // attached by collect_input_tools, so avoid duplicating the schemas.
-        let output = if self.context.antigravity
+        let output = if self.context.managed.is_some()
             && item["type"] == "tool_search_output"
             && item.get("output").is_none()
         {
-            let tools = item["tools"]
-                .as_array()
-                .ok_or(BridgeError::InvalidToolCall)?;
-            json!({"loaded": tools.len()})
+            if !item["tools"].is_array() {
+                return Err(BridgeError::InvalidToolCall);
+            }
+            let mut found = super::CodexToolContext::default();
+            super::super::collect_input_tools(item, &mut found);
+            // One namespace can publish many functions. Count unique usable
+            // mappings, excluding any name already bound to another tool.
+            let loaded = found
+                .chat_name_to_spec
+                .iter()
+                .filter(|(name, spec)| self.context.tools.lookup_chat_name(name) == Some(*spec))
+                .count();
+            json!({"loaded": loaded})
         } else {
             item.get("output").cloned().unwrap_or(Value::Null)
         };

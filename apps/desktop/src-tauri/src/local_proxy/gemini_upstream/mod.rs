@@ -6,7 +6,9 @@ mod framing;
 mod grounding;
 pub(super) mod gui_generated_image;
 mod history;
+mod image_data;
 mod managed_images;
+mod managed_schema;
 mod media;
 mod request;
 mod request_options;
@@ -72,7 +74,7 @@ impl BridgeError {
 
 struct Context {
     model: String,
-    antigravity: bool,
+    managed: Option<antigravity::Compatibility>,
     tools: CodexToolContext,
     scope: Option<continuation::Scope>,
     streaming: bool,
@@ -82,7 +84,21 @@ struct Context {
 impl Context {
     // Only Claude through Antigravity needs matching tool_use IDs from prior Gemini turns.
     fn keep_synthetic_ids(&self) -> bool {
-        self.antigravity && self.model.starts_with("claude-")
+        self.managed.is_some() && self.model.starts_with("claude-")
+    }
+
+    fn response_metadata(&self) -> Option<Value> {
+        self.managed
+            .as_ref()
+            .filter(|options| options.search_disabled)
+            .map(|_| serde_json::json!({"remoteai_native_search": "disabled_mixed_tools"}))
+    }
+
+    fn checks(&self) -> managed_schema::Checks {
+        self.managed
+            .as_ref()
+            .map(|options| options.checks.clone())
+            .unwrap_or_default()
     }
 }
 
@@ -115,14 +131,13 @@ pub(super) struct ManagedRequest<'a> {
     pub provider: &'a ProviderProfile,
 }
 
+pub(super) use crate::antigravity_accounts::models::is_image_model;
+
 pub(super) fn forward_managed(
     mut request: ManagedRequest<'_>,
     credentials: &crate::antigravity_accounts::Credentials,
 ) -> Result<UpstreamPayload, String> {
-    if matches!(
-        super::request_path(request.url),
-        "/v1/images/generations" | "/images/generations"
-    ) {
+    if super::is_image_generation_endpoint(super::request_path(request.url)) {
         return managed_images::generate(request, credentials);
     }
     if super::is_anthropic_messages_endpoint(super::request_path(request.url)) {
@@ -190,16 +205,16 @@ fn forward_with_transport(
         }
     }
     let mut context = Context {
-        antigravity: credentials.is_some(),
+        managed: credentials.map(|_| antigravity::Compatibility::default()),
         scope: continuation::Scope::new(provider, headers, &model),
-        tools: super::build_codex_tool_context_from_request(&input),
+        tools: CodexToolContext::default(),
         model,
         streaming: input["stream"].as_bool().unwrap_or(false),
         previous: None,
     };
     // Image generation is a single prompt. Do not forward workspace metadata,
     // past tool results or unrelated user messages as part of the image prompt.
-    if let Some(credentials) = credentials.filter(|_| managed_images::supports(&context.model)) {
+    if let Some(credentials) = credentials.filter(|_| is_image_model(&context.model)) {
         let prompt = match &input["input"] {
             Value::Array(items) => items
                 .iter()
@@ -214,20 +229,30 @@ fn forward_with_transport(
             credentials,
             &context.model,
             &serde_json::json!({"role":"user","parts":parts}),
-            Some(context.streaming),
+            managed_images::Target::Responses {
+                stream: context.streaming,
+            },
         );
     }
     context.previous =
         history::restore(&input, context.scope.as_ref()).map_err(|error| error.to_string())?;
-    if input.get("tools").is_none() {
-        if let Some(previous) = &context.previous {
-            context.tools = previous.tools.clone();
-        }
-    }
+    context.tools = history::request_tools(&input, &context);
     let mut body = request::convert(&input, &context).map_err(|error| error.to_string())?;
     super::provider_request_options::body(&mut body, provider);
     request_options::validate(&body).map_err(|error| error.to_string())?;
     let response = if let Some(credentials) = credentials {
+        context.managed = match antigravity::prepare(&mut body) {
+            Ok(options) => Some(options),
+            Err(problem) => {
+                return Ok(super::json_payload(
+                    400,
+                    serde_json::json!({"error":{
+                        "type":"invalid_request_error","code":"invalid_tool_schema","param":"tools",
+                        "reason":problem.to_string(),"message":"client.officialAccounts.invalidRequest"
+                    }}),
+                ));
+            }
+        };
         let wire_model = variant.as_deref().unwrap_or(&context.model);
         antigravity::send(&body, credentials, wire_model, context.streaming)?
     } else {
@@ -293,11 +318,15 @@ fn buffered(
         chunk["choices"][0]["delta"] = chunk["choices"][0]["message"].take();
         let reader = Cursor::new(format!("data: {chunk}\n\ndata: [DONE]\n\n").into_bytes());
         let reader =
-            super::ChatSseReader::new(reader, context.model.clone(), context.tools.clone(), None);
+            super::ChatSseReader::new(reader, context.model.clone(), context.tools.clone(), None)
+                .with_response_metadata(context.response_metadata());
         capture_buffered(pending, reader.response_id(), value, &chat);
         return Ok(UpstreamBody::Streaming(Box::new(reader)));
     }
-    let response = super::chat_to_responses_json(&chat, &context.tools, None);
+    let mut response = super::chat_to_responses_json(&chat, &context.tools, None);
+    if let Some(metadata) = context.response_metadata() {
+        response["metadata"] = metadata;
+    }
     capture_buffered(
         pending,
         response["id"].as_str().unwrap_or_default(),

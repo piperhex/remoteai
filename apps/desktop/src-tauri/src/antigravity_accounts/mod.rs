@@ -17,7 +17,7 @@ use tauri::{Emitter, Manager, Runtime};
 pub(crate) use client::{Credentials, USER_AGENT};
 pub(crate) use external::activate;
 pub(crate) use oauth_settings::setup;
-pub(crate) use store::{is_id, provider, providers};
+pub(crate) use store::{catalog_names, is_id, provider, providers};
 type Result<T> = std::result::Result<T, Error>;
 
 #[derive(Debug, thiserror::Error)]

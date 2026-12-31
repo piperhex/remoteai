@@ -1,5 +1,6 @@
 import type { AntigravityRequest } from '../../../shared/accounts/antigravityAccounts';
 import { sample, sampleProvider } from '../../../shared/accounts/testing/antigravityAccount';
+import { sliderProvider } from './antigravity-slider-provider';
 
 export const calls: AntigravityRequest[] = [];
 const params = new URLSearchParams(location.search);
@@ -15,7 +16,7 @@ if (params.has('manyAccounts')) {
 }
 let activeId: string | undefined;
 export const managedProviders = () => accounts.map(account => ({
-  ...sampleProvider(account), active: activeId === account.id,
+  ...(params.has('versionedModels') ? sliderProvider() : sampleProvider(account)), active: activeId === account.id,
 }));
 export const antigravityFixture = { request: async <T,>(request: AntigravityRequest): Promise<T> => {
   calls.push(request);

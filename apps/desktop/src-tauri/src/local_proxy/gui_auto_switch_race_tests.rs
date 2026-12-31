@@ -35,7 +35,7 @@ fn retry_history_excludes_recovered_accounts_only_for_the_failing_request() {
     })
     .unwrap();
 
-    let fresh = prepare(fixture.app.handle(), Some("fresh")).unwrap();
+    let fresh = prepare(fixture.app.handle(), Some("fresh"), || false).unwrap();
     assert_eq!(fresh.selection, account(&first));
     fixture.assert_shared_unchanged();
 }

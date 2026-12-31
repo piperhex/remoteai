@@ -73,7 +73,29 @@ fn access<R: Runtime>(
     access_path(&root.join(FILE_NAME), settings)
 }
 
-fn apply_settings(body: Vec<u8>, settings: &GuiSystemPromptSettings) -> Vec<u8> {
+fn normalize_cached_instructions(value: &mut Value) {
+    let Some(instructions) = value.get_mut("instructions") else {
+        return;
+    };
+    let text = match instructions {
+        Value::String(_) => instructions,
+        Value::Array(items) => {
+            let Some(first) = items.first_mut() else {
+                return;
+            };
+            let Some(text) = first.get_mut("text") else {
+                return;
+            };
+            text
+        }
+        _ => return,
+    };
+    if text.as_str() == Some(crate::providers::CODEX_BASE_INSTRUCTIONS) {
+        *text = Value::from(crate::providers::ANTIGRAVITY_BASE_INSTRUCTIONS);
+    }
+}
+
+fn apply_settings(body: Vec<u8>, settings: &GuiSystemPromptSettings, managed: bool) -> Vec<u8> {
     if !settings.filter_enabled && !settings.injection_enabled {
         return body;
     }
@@ -84,18 +106,30 @@ fn apply_settings(body: Vec<u8>, settings: &GuiSystemPromptSettings) -> Vec<u8> 
         value = super::remove_matching_system_prompts(value, &settings.filter_rules);
     }
     if settings.injection_enabled {
+        // A prepended rule hides the exact catalog default from the managed
+        // envelope. Replace it before concatenating, never inside a custom rule.
+        if managed {
+            normalize_cached_instructions(&mut value);
+        }
         value = super::inject_system_prompt_value_with_prompts(value, &settings.injection_prompts);
     }
     serde_json::to_vec(&value).unwrap_or(body)
 }
 
-/// Runs on the proxy request worker. Retries reuse this snapshot without injecting twice.
-pub(super) fn apply<R: Runtime>(
+/// Capture the rules once. Each attempt applies them to the original request
+/// for its own account, including a change of provider during quota failover.
+pub(super) fn snapshot<R: Runtime>(
     app: &AppHandle<R>,
-    body: Vec<u8>,
-) -> Result<Vec<u8>, SettingsError> {
-    let settings = access(app, None)?;
-    Ok(apply_settings(body, &settings))
+) -> Result<GuiSystemPromptSettings, SettingsError> {
+    access(app, None)
+}
+
+impl GuiSystemPromptSettings {
+    pub(super) fn apply(&self, body: Vec<u8>, target: &super::ActiveTarget) -> Vec<u8> {
+        let managed = matches!(target, super::ActiveTarget::Provider(provider)
+            if crate::antigravity_accounts::is_id(&provider.id));
+        apply_settings(body, self, managed)
+    }
 }
 
 #[tauri::command]

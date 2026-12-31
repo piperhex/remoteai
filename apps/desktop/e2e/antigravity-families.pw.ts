@@ -1,13 +1,13 @@
-import { existsSync } from 'node:fs';
 import { test, expect, type Page } from '@playwright/test';
-import { localBackend } from './cli-gui-support';
+import { localBackend, nativeShell } from './cli-gui-support';
 import { savedVariant } from './antigravity-models';
 import { sliderProvider } from './antigravity-slider-provider';
 
-// The host and shared picker ship in separate repositories. Verify both compatible pins.
-const grouped = existsSync(new URL('../../../shared/conversation/AntigravityPicker.tsx', import.meta.url));
-
 async function openPicker(page: Page, mode: string, options = '') {
+  if (mode === 'local') {
+    await nativeShell(page);
+    options += '&native&versionedModels';
+  }
   await localBackend(page);
   const saved = await savedVariant(page);
   await page.route('**/__codex_switch__/api/invoke', route => {
@@ -46,7 +46,6 @@ test('remote: the portaled model menu and effort panel follow the desktop dark t
 });
 
 test('remote: keep version labels on a single row at the maximum font size', async ({ page }) => {
-  test.skip(!grouped, 'Older shared revisions list individual models.');
   await page.setViewportSize({ width: 970, height: 790 });
   await openPicker(page, 'remote', '&dark&maximum');
   await page.getByRole('button', { name: '选择模型', exact: true }).click();
@@ -66,25 +65,20 @@ test('remote: keep version labels on a single row at the maximum font size', asy
   expect(labels.every(label => label.top === labels[0].top && label.lines === 1)).toBe(true);
 });
 
-for (const mode of ['remote', 'web']) {
+for (const mode of ['local', 'remote', 'web']) {
   test(`${mode}: group managed versions and preserve real IDs`, async ({ page }, info) => {
     const saved = await openPicker(page, mode);
     const slider = page.getByRole('slider', { name: '推理强度' });
     const choose = page.getByRole('button', { name: '选择模型', exact: true });
     await choose.click();
     const hydrogen = page.getByRole('menuitemradio', { name: /Hydrogen/ });
-    if (!grouped) {
-      await expect(hydrogen).toHaveCount(3);
-      await page.getByRole('menuitemradio', { name: 'Gemini 4 Hydrogen Tiered' }).click();
-      await expect(slider).toHaveAttribute('max', '1');
-      await expect.poll(() => saved().model).toBe('gemini-4-hydrogen-tiered');
-      return;
-    }
     await expect(hydrogen).toHaveCount(1);
     await expect(page.getByRole('menuitemradio', { name: 'Gemini 3.8 Flash Tiered' })).toBeVisible();
     await page.screenshot({ path: info.outputPath(mode + '-families.png'), animations: 'disabled' });
     await hydrogen.click();
     await expect(slider).toHaveAttribute('max', '3');
+    await slider.press('Home');
+    await expect.poll(saved).toMatchObject({ model: 'gemini-4-hydrogen', effort: 'low' });
     await page.getByRole('button', { name: 'Tiered', exact: true }).click();
     await expect(slider).toHaveAttribute('max', '1');
     await slider.press('ArrowRight');
@@ -92,13 +86,17 @@ for (const mode of ['remote', 'web']) {
     await page.screenshot({ path: info.outputPath(mode + '-versions.png'), animations: 'disabled' });
     await choose.click();
     await page.getByRole('textbox', { name: '搜索模型' }).fill('gemini-4-hydrogen-sonar');
+    await expect(page.getByRole('menuitemradio')).toHaveCount(1);
     await hydrogen.click();
-    await expect.poll(() => saved().model).toBe('gemini-4-hydrogen-sonar');
+    await expect(slider).toHaveAttribute('max', '2');
+    await slider.press('Home');
+    await expect.poll(saved).toMatchObject({ model: 'gemini-4-hydrogen-sonar', effort: 'medium' });
     await choose.click();
     await page.getByRole('button', { name: 'Gemini 2.x' }).click();
     await page.getByRole('menuitemradio', { name: 'Gemini 2.5 Flash' }).click();
     await choose.click();
     await hydrogen.click();
-    await expect.poll(() => saved().model).toBe('gemini-4-hydrogen-sonar');
+    await expect.poll(saved).toMatchObject({ model: 'gemini-4-hydrogen-sonar', effort: 'medium' });
+    await expect(page.getByRole('button', { name: 'Sonar', exact: true })).toHaveAttribute('aria-pressed', 'true');
   });
 }

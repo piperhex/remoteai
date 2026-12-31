@@ -168,6 +168,13 @@ pub(super) fn managed_provider(paths: &crate::storage::Paths, id: &str) -> Resul
     as_provider(read(root(paths)?, id)?)
 }
 
+/// Both the legacy wire IDs and the names displayed by the current picker.
+pub(crate) fn catalog_names(root: &Path, id: &str) -> Result<std::collections::HashSet<String>> {
+    let ids = read(root, id)?.models;
+    let (public, _) = super::models::catalog(&ids);
+    Ok(ids.into_iter().chain(public).collect())
+}
+
 pub(crate) fn providers(
     paths: &crate::storage::Paths,
 ) -> std::result::Result<Vec<ProviderProfile>, String> {

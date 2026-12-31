@@ -4,6 +4,7 @@ use super::*;
 use crate::local_proxy::websocket_settings::{proxy_websockets, set_proxy_websockets, Scope};
 use tungstenite::{client::IntoClientRequest, protocol::Role, Message, WebSocket};
 
+mod antigravity;
 mod cli;
 mod disconnect;
 mod host_steer;
@@ -74,7 +75,9 @@ fn connect_thread(url: &str, token: &str, thread_id: &str) -> Result<Downstream,
         .unwrap();
     let headers = request.headers_mut();
     headers.insert("authorization", format!("Bearer {token}").parse().unwrap());
-    headers.insert("thread-id", thread_id.parse().unwrap());
+    if !thread_id.is_empty() {
+        headers.insert("thread-id", thread_id.parse().unwrap());
+    }
     headers.insert(
         "openai-beta",
         "responses_websockets=2026-02-06".parse().unwrap(),

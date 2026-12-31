@@ -53,6 +53,7 @@ fn snapshot_request_service_tier(
 
 #[derive(Clone, Default)]
 struct ChatCompletionMetadata {
+    response_metadata: Option<Value>,
     usage: Option<Value>,
     service_tier: Option<String>,
     annotations: Vec<Value>,

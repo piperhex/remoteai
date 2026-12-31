@@ -20,7 +20,9 @@ const account = { ...DEMO_ACCOUNTS[0], id: "gui-account", email: "gui@example.co
   autoSwitchEnabled: false, autoSwitchPriority: 55, autoSwitchThreshold: 60 };
 const defaults: GuiAutoSwitchSettings = { enabled: false, switchOnQuotaExhaustion: true,
   minimumRemainingPercent: 0, mode: "sequential", fallbackProviderId: null, accounts: [] };
-const providers = [{ id: "backup", name: "备用服务" }];
+const managed = { id: "antigravity_" + "a".repeat(32), name: "Antigravity · user@example.com",
+  fallbackModels: ["gemini-3.6-flash", "claude-test"] };
+const providers = [{ id: "backup", name: "备用服务" }, managed];
 const nativeValueSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
 let root: Root;
 let container: HTMLDivElement;
@@ -259,6 +261,47 @@ it("saves concurrent distribution and a fallback Provider independently", async 
     ...defaults, enabled: true, mode: "concurrent", fallbackProviderId: "backup",
   } });
   expect(onClose).toHaveBeenCalledOnce();
+});
+
+it("requires a managed fallback model and saves the account and model together", async () => {
+  const settings = { ...defaults, enabled: true, fallbackModel: null };
+  vi.mocked(invoke).mockResolvedValue(settings);
+  await render();
+  await chooseOption("备用 Provider", managed.name);
+  expect(footerButton("保存").disabled).toBe(true);
+  await chooseOption("选择模型", "gemini-3.6-flash");
+  await click(footerButton("保存"));
+  expect(invoke).toHaveBeenLastCalledWith("codex_gui_set_auto_switch_settings", { settings: {
+    ...settings, fallbackProviderId: managed.id, fallbackModel: "gemini-3.6-flash",
+  } });
+});
+
+it("does not guess a missing model, masks managed emails and clears mappings on ordinary providers", async () => {
+  const settings = { ...defaults, enabled: true, fallbackProviderId: managed.id, fallbackModel: "gone" };
+  vi.mocked(invoke).mockResolvedValue(settings);
+  await render(true);
+  expect(document.body.textContent).not.toContain("user@example.com");
+  expect(footerButton("保存").disabled).toBe(true);
+  await chooseOption("备用 Provider", "备用服务");
+  expect(input("选择模型")).toBeFalsy();
+  await click(footerButton("保存"));
+  expect(invoke).toHaveBeenLastCalledWith("codex_gui_set_auto_switch_settings", { settings: {
+    ...settings, fallbackProviderId: "backup", fallbackModel: null,
+  } });
+});
+
+it("can disable a legacy managed fallback without guessing or clearing a model", async () => {
+  const settings = { ...defaults, enabled: true, fallbackProviderId: managed.id, fallbackModel: null };
+  vi.mocked(invoke).mockResolvedValue(settings);
+  await render();
+  expect(footerButton("保存").disabled).toBe(true);
+  await click(button("自动切换账号"));
+  expect(footerButton("保存").disabled).toBe(false);
+  expect(input("选择模型").disabled).toBe(true);
+  await click(footerButton("保存"));
+  expect(invoke).toHaveBeenLastCalledWith("codex_gui_set_auto_switch_settings", {
+    settings: { ...settings, enabled: false },
+  });
 });
 
 it("drops rules for removed accounts on save while preserving current rules and the fallback choice", async () => {

@@ -32,7 +32,7 @@ import type {
   Provider,
   ResetCreditsLoadState,
 } from "../../../types";
-import { accountExpirationDate } from "../../../utils/expiration";
+import { accountExpirationDate } from "../../../../../../shared/accounts/expiration";
 import { maskAccountEmail } from "../../../../../../shared/accounts/privacy";
 import { FingerprintButton } from "../../../../../../shared/accounts/fingerprint";
 import { accountSource, accountSourceLabel } from "../../../../../../shared/accounts/source";

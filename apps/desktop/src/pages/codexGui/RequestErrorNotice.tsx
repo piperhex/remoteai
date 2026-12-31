@@ -1,7 +1,7 @@
 import { uiText } from "../../../../../shared/localization/uiText";
 import { CircleAlert, ChevronDown } from "lucide-react";
 import type { Turn } from "../../../../../shared/conversation/types";
-import { isModelCapacityError, proxyRequestInterrupted, requestErrorDetails }
+import { isModelCapacityError, modelUnavailableForAccount, proxyRequestInterrupted, requestErrorDetails }
   from "../../../../../shared/conversation/requestError";
 import { CapacityErrorNotice, type CapacityRetryControl } from "../../../../../shared/conversation/CapacityErrorNotice";
 import { DeferredDetails } from "./DeferredDetails";
@@ -23,10 +23,12 @@ export function RequestErrorNotice({ turn, record, historical = false, retry, on
   const details = error ? requestErrorDetails(error) : "";
   const message = uiText(requestErrorLabel(turn, record));
   const interrupted = proxyRequestInterrupted(error);
+  const unavailable = modelUnavailableForAccount(error);
   if (!details) return <div className={styles.notice} data-request-error={record.id}>
     <span role="status">{message}</span>{time && <time>{time}</time>}{action}{stream && <StreamRetryButton {...stream} />}
   </div>;
-  return <div className={styles.notice} data-request-error={record.id} data-interrupted={interrupted || undefined}>
+  return <div className={styles.notice} data-request-error={record.id} data-interrupted={interrupted || undefined}
+    data-model-unavailable={unavailable || undefined}>
     <DeferredDetails className={styles.errorRow} summary={
       <summary className={styles.summary} aria-label={uiText("client.chat.viewErrorDetails")}>
         <CircleAlert size={15} aria-hidden="true" />
@@ -35,7 +37,7 @@ export function RequestErrorNotice({ turn, record, historical = false, retry, on
         <ChevronDown className={styles.toggle} size={15} aria-hidden="true" />
       </summary>}>
       {() => <div className={styles.details}>
-        {message !== details && !interrupted && <div>{message}</div>}
+        {message !== details && !interrupted && !unavailable && <div>{message}</div>}
         <pre>{details}</pre>
       </div>}
     </DeferredDetails>{action}{stream && <StreamRetryButton {...stream} />}

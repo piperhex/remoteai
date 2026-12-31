@@ -14,6 +14,35 @@ const retry = (turnId = "first"): GuiEvent => ({ method: "error", params: { thre
   willRetry: true, error: { message: "HTTP 502 Bad Gateway", additionalDetails: "upstream timed out" } } });
 
 describe("request errors belong to their turn", () => {
+  it("localizes stale drafts in both the notice and details across hosts and languages", () => {
+    const key = "client.chat.modelUnavailableForAccount";
+    const previous = guiLanguage();
+    try {
+      const translations = new Set<string>();
+      for (const locale of ["zh", "en", "ru", "ja"] as const) {
+        setGuiLanguage(locale);
+        const expected = uiText(key, {}, locale);
+        translations.add(expected);
+        expect(expected).not.toContain("client.");
+        for (const error of [
+          { message: key },
+          { message: "HTTP 400", additionalDetails: "error: " + key },
+          { message: 'unexpected status 400: {"error":{"code":"model_unavailable_for_account"}}' },
+        ]) {
+          const record = { id: "stale", error, willRetry: false, afterItemId: null, itemCount: 0 };
+          expect(requestErrorLabel({ id: "t", status: "failed", items: [] }, record))
+            .toBe("client.composer.thisModelIsNoLongerAvailablePleaseChooseAnother");
+          expect(requestErrorDetails(error)).toBe(expected);
+        }
+      }
+      expect(translations.size).toBe(4);
+      expect(requestErrorDetails({ message: "model_unavailable_for_account_example" }))
+        .toBe("model_unavailable_for_account_example");
+    } finally {
+      setGuiLanguage(previous);
+    }
+  });
+
   it("shows an ambiguous proxy submission without suggesting a pending retry", () => {
     const error = { message: "HTTP 400", additionalDetails: "error: client.proxyWebSocket.interrupted" };
     expect(requestErrorDetails(error)).toBe(uiText("client.proxyWebSocket.unknownReason"));

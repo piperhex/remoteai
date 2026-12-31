@@ -23,7 +23,9 @@ use tungstenite::{handshake::derive_accept_key, protocol::Role, Message};
 pub(crate) use budget::{LiveBudgets, RetryBudget};
 pub(crate) use steering::PendingSteer;
 pub(super) use steering::Registry;
-pub(super) use transport::{active, forward, guard_replay, interrupted, steered, Target};
+pub(super) use transport::{
+    active, expanded_history, forward, guard_replay, interrupted, managed_session, steered, Target,
+};
 pub(super) use upstream::recoverable;
 
 const MAX_MESSAGE: usize = 64 * 1024 * 1024;

@@ -278,7 +278,7 @@ enum CodexToolKind {
     ToolSearch,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct CodexToolSpec {
     kind: CodexToolKind,
     name: String,

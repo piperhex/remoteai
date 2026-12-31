@@ -359,6 +359,12 @@ fn provider_summary(
         base_url: provider.base_url.clone(),
         model: provider.model.clone(),
         models: provider.models.clone(),
+        fallback_models: crate::antigravity_accounts::is_id(&provider.id).then(|| {
+            provider.models.iter()
+                .filter(|model| !crate::antigravity_accounts::models::is_image_model(model))
+                .cloned()
+                .collect()
+        }),
         model_reasoning_efforts: provider.model_reasoning_efforts.clone(),
         model_context_windows: provider.model_context_windows.clone(),
         model_api_formats: provider.model_api_formats.clone(),

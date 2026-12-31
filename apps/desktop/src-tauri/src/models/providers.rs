@@ -67,6 +67,9 @@ pub(crate) struct ProviderSummary {
     pub(crate) base_url: String,
     pub(crate) model: String,
     pub(crate) models: Vec<String>,
+    /// A managed login needs an explicit model to act as a backup for ChatGPT.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) fallback_models: Option<Vec<String>>,
     pub(crate) model_reasoning_efforts: ModelReasoningEfforts,
     pub(crate) model_context_windows: ModelContextWindows,
     pub(crate) model_api_formats: ModelApiFormats,

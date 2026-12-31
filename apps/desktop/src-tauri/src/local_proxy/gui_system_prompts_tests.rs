@@ -27,8 +27,12 @@ fn filters_before_injecting_and_preserves_user_input() {
     ]});
     let mut settings = settings();
     settings.filter_rules.push(rule("GUI instruction"));
-    let applied: Value =
-        serde_json::from_slice(&apply_settings(body.to_string().into_bytes(), &settings)).unwrap();
+    let applied: Value = serde_json::from_slice(&apply_settings(
+        body.to_string().into_bytes(),
+        &settings,
+        false,
+    ))
+    .unwrap();
     assert_eq!(applied["instructions"], "GUI instruction");
     assert_eq!(
         applied["input"],
@@ -43,15 +47,33 @@ fn filters_before_injecting_and_preserves_user_input() {
 fn disabled_switches_and_rules_leave_requests_unchanged() {
     let body = br#"{"instructions":"remove me","input":"hi"}"#.to_vec();
     assert_eq!(
-        apply_settings(body.clone(), &GuiSystemPromptSettings::default()),
+        apply_settings(body.clone(), &GuiSystemPromptSettings::default(), false),
         body
     );
     let mut settings = settings();
     settings.filter_rules[0].enabled = false;
     settings.injection_prompts[0].enabled = false;
-    let applied: Value = serde_json::from_slice(&apply_settings(body.clone(), &settings)).unwrap();
+    let applied: Value =
+        serde_json::from_slice(&apply_settings(body.clone(), &settings, false)).unwrap();
     assert_eq!(applied, serde_json::from_slice::<Value>(&body).unwrap());
-    assert_eq!(apply_settings(b"invalid".to_vec(), &settings), b"invalid");
+    assert_eq!(
+        apply_settings(b"invalid".to_vec(), &settings, false),
+        b"invalid"
+    );
+}
+
+#[test]
+fn ordinary_routes_preserve_the_codex_identity_even_with_injection() {
+    let old = crate::providers::CODEX_BASE_INSTRUCTIONS;
+    let body = json!({"instructions":old, "input":old});
+    let applied: Value = serde_json::from_slice(&apply_settings(
+        body.to_string().into_bytes(),
+        &settings(),
+        false,
+    ))
+    .unwrap();
+    assert_eq!(applied["instructions"], format!("GUI instruction\n\n{old}"));
+    assert_eq!(applied["input"], old);
 }
 
 #[test]

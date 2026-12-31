@@ -4,6 +4,7 @@ use serde_json::{json, Value};
 
 #[derive(Default)]
 pub(super) struct State {
+    pub(super) checks: super::managed_schema::Checks,
     pub(super) parts: Vec<Value>,
     pub(super) calls: Vec<Value>,
     pub(super) usage: Value,
@@ -67,7 +68,7 @@ impl State {
             merged.push_str(text);
             delta[field] = json!(merged);
         } else if let Some(function) = part.get("functionCall") {
-            let mut call = function_call(function, self.calls.len())?;
+            let mut call = function_call(function, self.calls.len(), &self.checks)?;
             if let Some(signature) = part["thoughtSignature"]
                 .as_str()
                 .filter(|value| !value.is_empty())
@@ -134,7 +135,11 @@ impl State {
     }
 }
 
-fn function_call(function: &Value, index: usize) -> Result<Value, BridgeError> {
+fn function_call(
+    function: &Value,
+    index: usize,
+    checks: &super::managed_schema::Checks,
+) -> Result<Value, BridgeError> {
     let name = function["name"]
         .as_str()
         .filter(|name| !name.is_empty())
@@ -143,6 +148,7 @@ fn function_call(function: &Value, index: usize) -> Result<Value, BridgeError> {
     if !args.is_object() {
         return Err(BridgeError::InvalidToolCall);
     }
+    checks.validate(name, &args)?;
     let id = function["id"]
         .as_str()
         .map(str::to_string)
@@ -152,7 +158,10 @@ fn function_call(function: &Value, index: usize) -> Result<Value, BridgeError> {
 }
 
 pub(super) fn to_chat(value: &Value, context: &Context) -> Result<Value, BridgeError> {
-    let mut state = State::default();
+    let mut state = State {
+        checks: context.checks(),
+        ..Default::default()
+    };
     let mut message = state.observe(value)?;
     message["annotations"] = json!(state.annotations());
     let reason = state.finish_reason()?;

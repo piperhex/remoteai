@@ -53,7 +53,7 @@ pub(super) fn resolve<R: Runtime>(
                 providers::read_provider(&paths()?, id).map_err(|_| unavailable(route))?;
             providers::ensure_not_local_proxy_base_url(&provider.base_url)
                 .map_err(|_| unavailable(route))?;
-            if provider.id != *id || !available_models(&provider, route).contains(model) {
+            if provider.id != *id || !available_models(&provider, route).any(|name| name == model) {
                 return Err(unavailable(route));
             }
             provider.model.clone_from(model);
@@ -85,6 +85,19 @@ fn has_image(body: &[u8]) -> bool {
                 ) && item.get("output").is_some_and(contains_input_image)
             })
         })
+}
+
+/// A reference image is part of the explicit generation prompt. Do not
+/// redirect it, or its conversation history, to a separate vision account.
+fn managed_generation<R: Runtime>(request: &GuiProxyRequest<'_, R>) -> bool {
+    use crate::codex_gui::account_selection::{self, GuiAccountSelection};
+    if !gui_forwarding::requested_gui_model(&request.body)
+        .is_some_and(|name| gemini_upstream::is_image_model(name.trim()))
+    {
+        return false;
+    }
+    matches!(account_selection::read(request.app), Ok(GuiAccountSelection::Provider(id))
+        if crate::antigravity_accounts::is_id(&id))
 }
 
 fn select_image_model(
@@ -124,8 +137,9 @@ fn pinned<R: Runtime>(
             ActiveTarget::Provider(provider) => &provider.model,
             _ => return Err(SettingsError::InputUnavailable.to_string()),
         };
-        request.body = gui_system_prompts::apply(request.app, request.body)
-            .map_err(|error| error.to_string())?;
+        request.body = gui_system_prompts::snapshot(request.app)
+            .map_err(|error| error.to_string())?
+            .apply(request.body, target);
         request.body = body_with_selected_model(request.body, model);
     } else if let ActiveTarget::Provider(provider) = target {
         request.body = select_image_model(request.body, request.headers, &provider.model)?;
@@ -139,7 +153,9 @@ fn dispatch<R: Runtime>(
 ) -> Result<UpstreamPayload, String> {
     let selection = load(request.app, route);
     if route == ImageRouteKind::Input
-        && (matches!(selection, Ok(ImageSelection::Chat)) || !has_image(&request.body))
+        && (matches!(selection, Ok(ImageSelection::Chat))
+            || !has_image(&request.body)
+            || managed_generation(&request))
     {
         return gui_forwarding::forward_chat(request);
     }

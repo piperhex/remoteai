@@ -1,46 +1,119 @@
 //! Managed image models return inline image parts, which cannot pass through chat deltas.
-use super::{antigravity, response, ManagedRequest, UpstreamBody, UpstreamPayload};
-use crate::{antigravity_accounts::Credentials, local_proxy as proxy};
+use super::{
+    antigravity, image_data, media, response, ManagedRequest, UpstreamBody, UpstreamPayload,
+};
+use crate::{
+    antigravity_accounts::{models::IMAGE_MODELS, Credentials},
+    local_proxy as proxy,
+};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read};
 
-const IMAGE_MODELS: [&str; 2] = ["gemini-3.1-flash-image", "gemini-nano-banana-3"];
-pub(super) fn supports(model: &str) -> bool {
-    IMAGE_MODELS.contains(&model)
+const MAX_RESPONSE_BYTES: usize = 48 * 1024 * 1024;
+
+#[derive(Clone, Copy)]
+pub(super) enum Target {
+    Responses { stream: bool },
+    Images { format: Option<image::ImageFormat> },
 }
-fn invalid(message: &str) -> UpstreamPayload {
+
+fn invalid(param: &str) -> UpstreamPayload {
     proxy::json_payload(
         400,
-        json!({"error":{"code":"invalid_request_error","message":message}}),
+        json!({"error":{
+            "type":"invalid_request_error","code":"invalid_request_error",
+            "message":"client.imageGeneration.invalid","param":param
+        }}),
     )
+}
+
+fn failed() -> UpstreamPayload {
+    proxy::json_payload(
+        502,
+        json!({"error":{
+            "code":"invalid_image_response","message":"client.imageGeneration.failed"
+        }}),
+    )
+}
+
+// Only accept options whose effect we can guarantee. PNG/JPEG/WebP conversion
+// is local and independent of the encoding selected by the upstream.
+fn options(input: &Value) -> Result<Target, &str> {
+    let mut format = None;
+    for (key, value) in input.as_object().ok_or("body")? {
+        match key.as_str() {
+            "prompt" | "images" => {}
+            "model" if value.is_string() => {}
+            "n" if value == 1 => {}
+            "response_format" if value == "b64_json" => {}
+            "stream" if value == false => {}
+            "size" | "quality" | "background" | "moderation" if value == "auto" => {}
+            "output_format" => {
+                format = Some(
+                    value
+                        .as_str()
+                        .and_then(image_data::requested)
+                        .ok_or("output_format")?,
+                );
+            }
+            "model" | "size" | "quality" | "background" | "moderation" | "output_compression"
+            | "mask" | "style" | "n" | "stream" | "response_format" => return Err(key),
+            _ => return Err("body"),
+        }
+    }
+    Ok(Target::Images { format })
+}
+
+fn prompt_parts(input: &Value, edit: bool) -> Result<Vec<Value>, &'static str> {
+    let prompt = input["prompt"]
+        .as_str()
+        .filter(|s| !s.trim().is_empty())
+        .ok_or("prompt")?;
+    let mut parts = vec![json!({"text":prompt})];
+    if let Some(images) = input.get("images") {
+        for reference in images.as_array().ok_or("images")? {
+            let Some(url) = reference.get("image_url").and_then(Value::as_str) else {
+                return Err("images");
+            };
+            if reference.as_object().is_none_or(|fields| fields.len() != 1) {
+                return Err("images");
+            }
+            let image = json!({"type":"input_image","image_url":url});
+            parts.extend(media::parts(&image).map_err(|_| "images")?);
+        }
+    }
+    if edit && parts.len() == 1 {
+        return Err("images");
+    }
+    Ok(parts)
 }
 
 pub(super) fn generate(
     req: ManagedRequest<'_>,
     cred: &Credentials,
 ) -> Result<UpstreamPayload, String> {
-    let Ok(input) = serde_json::from_slice::<Value>(&req.body) else {
-        return Ok(invalid("Expected a JSON image request"));
-    };
-    let Some(prompt) = input["prompt"].as_str().filter(|s| !s.trim().is_empty()) else {
-        return Ok(invalid("Missing image prompt"));
-    };
-    if *req.method != tiny_http::Method::Post
-        || input.get("n").is_some_and(|v| v != 1)
-        || input
-            .get("response_format")
-            .is_some_and(|v| v != "b64_json")
-        || input["stream"] == true
-    {
-        return Ok(invalid("Expected one non-streaming base64 image"));
+    if *req.method != tiny_http::Method::Post {
+        return Ok(invalid("method"));
     }
+    let Ok(input) = serde_json::from_slice::<Value>(&req.body) else {
+        return Ok(invalid("body"));
+    };
+    let target = match options(&input) {
+        Ok(target) => target,
+        Err(param) => return Ok(invalid(param)),
+    };
+    let edit = proxy::request_path(req.url).ends_with("/edits");
+    let parts = match prompt_parts(&input, edit) {
+        Ok(parts) => parts,
+        Err(param) => return Ok(invalid(param)),
+    };
     let requested = input["model"].as_str().unwrap_or_default();
     let Some(model) = choose(requested, &req.provider.models) else {
-        return Ok(invalid("No matching Antigravity image model available"));
+        return Ok(invalid("model"));
     };
-    let content = json!({"role":"user","parts":[{"text":prompt}]});
-    send(cred, model, &content, None)
+    send(cred, model, &json!({"role":"user","parts":parts}), target)
 }
+
 fn choose(requested: &str, models: &[String]) -> Option<&'static str> {
     let available = |m: &&str| models.iter().any(|s| s == *m);
     if requested.is_empty() || matches!(requested, "gpt-image-1" | "gpt-image-1.5" | "gpt-image-2")
@@ -57,83 +130,106 @@ pub(super) fn send(
     cred: &Credentials,
     model: &str,
     content: &Value,
-    chat: Option<bool>,
+    target: Target,
 ) -> Result<UpstreamPayload, String> {
+    let parts = content["parts"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     if content["role"] != "user"
-        || !content["parts"].as_array().is_some_and(|parts| {
-            parts.iter().any(|p| p["text"].is_string())
-                && parts
-                    .iter()
-                    .all(|p| p["text"].is_string() || p["inlineData"].is_object())
+        || !parts.iter().any(|p| {
+            p["text"]
+                .as_str()
+                .is_some_and(|text| !text.trim().is_empty())
         })
     {
-        return Ok(invalid(
-            "Send a new image prompt with optional reference images",
-        ));
+        return Ok(invalid("prompt"));
+    }
+    if parts.iter().any(|part| {
+        !part["text"].is_string() && image_data::read(&part["inlineData"], None).is_none()
+    }) {
+        return Ok(invalid("images"));
     }
     let body =
         json!({"contents":[content],"generationConfig":{"responseModalities":["TEXT","IMAGE"]}});
     let upstream = antigravity::send(&body, cred, model, false)?;
     let status = upstream.status().as_u16();
-    let bytes = proxy::chat_bridge_response::read_response(upstream.take(48 * 1024 * 1024 + 1))?;
-    if bytes.len() > 48 * 1024 * 1024 {
-        return Err("Image response exceeds 48 MiB".into());
+    let bytes =
+        proxy::chat_bridge_response::read_response(upstream.take(MAX_RESPONSE_BYTES as u64 + 1))?;
+    if bytes.len() > MAX_RESPONSE_BYTES {
+        return Ok(failed());
     }
     if !proxy::status_ok(status) {
         let mut value: Value = serde_json::from_slice(&bytes).unwrap_or_else(
-            |_| json!({"error":{"message":format!("Image service returned HTTP {status}")}}),
+            |_| json!({"error":{"message":"client.imageGeneration.failed","code":status.to_string()}}),
         );
-        if let Some(code) = value["error"]["code"].as_u64() {
-            value["error"]["code"] = json!(code.to_string());
-        }
+        super::framing::normalize_error(&mut value);
         return Ok(proxy::json_payload(status, value));
     }
-    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "Invalid image response")?;
-    Ok(convert(antigravity::unwrap(&value), model, chat))
+    let Ok(value) = serde_json::from_slice::<Value>(&bytes) else {
+        return Ok(failed());
+    };
+    Ok(convert(antigravity::unwrap(&value), model, target))
 }
 
-fn convert(value: &Value, model: &str, chat: Option<bool>) -> UpstreamPayload {
-    let candidate = &value["candidates"][0];
+fn convert(value: &Value, model: &str, target: Target) -> UpstreamPayload {
+    let Some([candidate]) = value["candidates"].as_array().map(Vec::as_slice) else {
+        return failed();
+    };
     if candidate["finishReason"] != "STOP" {
-        return invalid("The image model did not complete generation");
+        return invalid("prompt");
     }
-    let mut output = vec![];
-    let mut data = vec![];
-    for part in candidate["content"]["parts"]
+    let mut output = Vec::new();
+    let mut image = None;
+    let parts = candidate["content"]["parts"]
         .as_array()
         .into_iter()
-        .flatten()
-        .filter(|p| p["thought"] != true)
-    {
-        let inline = &part["inlineData"];
-        if let Some(text) = part["text"].as_str().filter(|t| !t.trim().is_empty()) {
-            output.push(json!({"type":"message","role":"assistant","id":format!("msg_{}",uuid::Uuid::new_v4()),"status":"completed","content":[{"type":"output_text","text":text,"annotations":[]}]}));
-            continue;
-        }
-        let format = match inline["mimeType"].as_str() {
-            Some("image/png") => "png",
-            Some("image/jpeg") => "jpeg",
-            Some("image/webp") => "webp",
-            _ => return invalid("Unsupported image format"),
-        };
-        let Some(image) = inline["data"].as_str().filter(|s| !s.is_empty()) else {
-            return invalid("Empty image response");
-        };
-        if chat.is_none() {
-            data.push(json!({"b64_json":image}));
-        } else {
-            output.push(json!({"id":format!("ig_{}",uuid::Uuid::new_v4()),"type":"image_generation_call","status":"completed","result":image,"output_format":format}));
+        .flatten();
+    for part in parts.filter(|part| part["thought"] != true) {
+        if let Some(inline) = part.get("inlineData") {
+            match target {
+                Target::Images { format } => {
+                    if image.is_some() {
+                        return failed();
+                    }
+                    let Some(generated) = image_data::read(inline, format) else {
+                        return failed();
+                    };
+                    image = Some(generated);
+                }
+                Target::Responses { .. } => {
+                    let Some(generated) = image_data::read(inline, None) else {
+                        return failed();
+                    };
+                    output.push(json!({
+                        "id":format!("ig_{}",uuid::Uuid::new_v4()),"type":"image_generation_call",
+                        "status":"completed","result":generated.data,"output_format":generated.format
+                    }));
+                }
+            }
+        } else if let Some(text) = part["text"].as_str().filter(|text| !text.trim().is_empty()) {
+            output.push(json!({
+                "type":"message","role":"assistant","id":format!("msg_{}",uuid::Uuid::new_v4()),
+                "status":"completed","content":[{"type":"output_text","text":text,"annotations":[]}]
+            }));
         }
     }
-    let Some(stream) = chat else {
-        if data.is_empty() {
-            return invalid("The model returned no image");
-        };
-        return proxy::json_payload(200, json!({"created":proxy::unix_now(),"data":data}));
+    let Target::Responses { stream } = target else {
+        let Some(image) = image else { return failed() };
+        return proxy::json_payload(
+            200,
+            json!({
+                "created":proxy::unix_now(),"data":[{"b64_json":image.data}],"output_format":image.format
+            }),
+        );
     };
     if output.is_empty() {
-        return invalid("No visible image or text in response");
+        return failed();
     }
+    chat_response(value, model, output, stream)
+}
+
+fn chat_response(value: &Value, model: &str, output: Vec<Value>, stream: bool) -> UpstreamPayload {
     let id = proxy::response_id();
     let mut result = json!({"id":id,"object":"response","model":model,"created_at":proxy::unix_now(),"status":"completed","output":output});
     if let Some(usage) =
@@ -175,40 +271,5 @@ fn convert(value: &Value, model: &str, chat: Option<bool>) -> UpstreamPayload {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn only_select_an_available_image_model() {
-        let models = vec!["claude-opus-5-5".into(), IMAGE_MODELS[1].into()];
-        assert_eq!(choose("gpt-image-2", &models), Some(IMAGE_MODELS[1]));
-        assert_eq!(choose(IMAGE_MODELS[0], &models), None);
-        assert_eq!(choose("gpt-image-2", &[]), None);
-        assert_eq!(choose("unknown", &models), None);
-    }
-    #[test]
-    fn inline_image_reaches_both_routes_without_thoughts() {
-        let value = json!({"candidates":[{"finishReason":"STOP","content":{"parts":[{"thought":true,"text":"private"},{"inlineData":{"mimeType":"image/jpeg","data":"YWJj"}}]}}]});
-        let UpstreamBody::Buffered(bytes) = convert(&value, IMAGE_MODELS[0], None).body else {
-            panic!()
-        };
-        assert_eq!(
-            serde_json::from_slice::<Value>(&bytes).unwrap()["data"][0]["b64_json"],
-            "YWJj"
-        );
-        let UpstreamBody::Streaming(mut reader) = convert(&value, IMAGE_MODELS[1], Some(true)).body
-        else {
-            panic!()
-        };
-        let mut s = String::new();
-        reader.read_to_string(&mut s).unwrap();
-        assert!(!s.contains("private"));
-        assert!(s.contains("response.completed"));
-        assert!(s.contains("image_generation_call"));
-        assert!(s.contains("YWJj"));
-    }
-    #[test]
-    fn blocked_images_are_not_successes() {
-        let value = json!({"candidates":[{"finishReason":"SAFETY"}]});
-        assert_eq!(convert(&value, IMAGE_MODELS[0], None).status, 400);
-    }
-}
+#[path = "managed_images_tests.rs"]
+mod tests;

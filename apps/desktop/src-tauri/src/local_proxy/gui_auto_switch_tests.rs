@@ -305,7 +305,7 @@ fn concurrent_usage_tracks_provider_recovery_and_does_not_reuse_stale_assignment
             .unwrap()
             .unwrap()
     };
-    let fallback = prepare(app, Some("chat")).unwrap();
+    let fallback = prepare(app, Some("chat"), || false).unwrap();
     assert_eq!(read().selection, fallback.selection);
     assert_eq!(read().fallback_provider_id.as_deref(), Some("gui-backup"));
     let recovered = fixture
@@ -380,7 +380,7 @@ fn prepare_switches_below_threshold_to_a_gui_account_disabled_by_shared_rules() 
             .auto_switch_enabled
     );
 
-    let next = prepare(fixture.app.handle(), Some("gui-session")).unwrap();
+    let next = prepare(fixture.app.handle(), Some("gui-session"), || false).unwrap();
     assert_eq!(next.selection, account(&backup));
     fixture.assert_selection(&backup);
     fixture.assert_shared_unchanged();
@@ -419,7 +419,7 @@ fn prepare_falls_back_to_gui_provider_when_managed_accounts_have_no_quota() {
     fixture.select(&current);
     fixture.add_backup();
 
-    let next = prepare(fixture.app.handle(), Some("gui-session")).unwrap();
+    let next = prepare(fixture.app.handle(), Some("gui-session"), || false).unwrap();
     assert_eq!(
         next.selection,
         GuiAccountSelection::Provider("gui-backup".into())
@@ -443,7 +443,7 @@ fn selected_provider_stays_pinned_with_auto_switch_enabled_without_reading_offic
     // Any accidental attempt to enumerate official accounts now fails immediately.
     write_json_atomic(&fixture.root.join("accounts/broken/auth.json"), &json!({})).unwrap();
 
-    let next = prepare(fixture.app.handle(), Some("gui-session")).unwrap();
+    let next = prepare(fixture.app.handle(), Some("gui-session"), || false).unwrap();
     assert_eq!(next.selection, provider);
     assert_eq!(
         account_selection::read(fixture.app.handle()).unwrap(),

@@ -68,6 +68,8 @@ futures-util = { version = "0.3", features = ["sink"] }
 html5ever = "0.38"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp", "gif", "ico"] }
 json5 = "0.4"
+# Check constraints omitted by the managed tool schema locally. Never fetch remote or file references.
+jsonschema = { version = "0.46", default-features = false }
 md-5 = "0.10"
 percent-encoding = "2.3"
 mime_guess = "2"
