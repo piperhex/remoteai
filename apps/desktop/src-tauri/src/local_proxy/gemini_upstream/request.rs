@@ -128,7 +128,16 @@ impl InputBuilder<'_> {
             .as_str()
             .ok_or(BridgeError::InvalidToolCall)?;
         let name = self.calls.get(id).ok_or(BridgeError::InvalidToolCall)?;
-        let output = item.get("output").cloned().unwrap_or(Value::Null);
+        // Search results travel in `tools`. Their full declarations are already
+        // attached by collect_input_tools, so avoid duplicating the schemas.
+        let output = if item["type"] == "tool_search_output" && item.get("output").is_none() {
+            let tools = item["tools"]
+                .as_array()
+                .ok_or(BridgeError::InvalidToolCall)?;
+            json!({"loaded": tools.len()})
+        } else {
+            item.get("output").cloned().unwrap_or(Value::Null)
+        };
         let mut parts = tool_result(name, &output)?;
         if !id.starts_with(GENERATED_CALL_PREFIX) {
             parts[0]["functionResponse"]["id"] = json!(id)

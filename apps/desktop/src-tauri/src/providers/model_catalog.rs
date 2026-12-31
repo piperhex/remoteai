@@ -226,7 +226,7 @@ pub(crate) fn model_catalog_for_provider_with_image_route(
     );
     let reasoning_efforts = codex_model_reasoning_efforts(provider);
     let context_windows = codex_model_context_windows(provider);
-    model_catalog_for_models(
+    let mut catalog = model_catalog_for_models(
         &models,
         ModelCatalogOptions {
             image_input_models: &image_input_models,
@@ -236,7 +236,15 @@ pub(crate) fn model_catalog_for_provider_with_image_route(
             reasoning_profile: reasoning_effort_profile(provider),
             fast_mode_enabled: provider.fast_mode_enabled,
         },
-    )
+    );
+    // Let Codex load MCP namespaces on demand instead of attaching the entire
+    // desktop tool catalog to every managed Antigravity request.
+    if crate::antigravity_accounts::is_id(&provider.id) {
+        for entry in catalog["models"].as_array_mut().into_iter().flatten() {
+            entry["supports_search_tool"] = json!(true);
+        }
+    }
+    catalog
 }
 
 #[cfg(test)]

@@ -17,6 +17,31 @@ fn convert(input: &Value) -> Value {
 }
 
 #[test]
+fn antigravity_search_loads_declarations_and_reports_empty_results() {
+    for tools in [
+        json!([]),
+        json!([{"type":"function","name":"lookup","parameters":{"type":"object"}}]),
+    ] {
+        let result = convert(&json!({"tools":[{"type":"tool_search"}], "input":[
+            {"role":"user","content":"Find a tool"},
+            {"type":"tool_search_call","call_id":"s1","arguments":{"query":"lookup"}},
+            {"type":"tool_search_output","call_id":"s1","tools":tools}
+        ]}));
+        let count = tools.as_array().unwrap().len();
+        let reply = &result["contents"][2]["parts"][0]["functionResponse"];
+        assert_eq!(reply["response"], json!({"loaded":count}));
+        let declarations = result["tools"][0]["functionDeclarations"]
+            .as_array()
+            .unwrap();
+        assert_eq!(declarations.len(), 1 + count);
+        assert_eq!(
+            declarations.iter().any(|d| d["name"] == "lookup"),
+            count == 1
+        );
+    }
+}
+
+#[test]
 fn native_contents_preserve_system_media_and_parallel_result_batches() {
     let result = convert(&json!({ "instructions": "Be helpful", "input": [
         {"role": "developer", "content": "Be concise"},
