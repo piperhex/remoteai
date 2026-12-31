@@ -29,7 +29,10 @@ pub(super) fn convert(input: &Value, context: &Context) -> Result<Value, BridgeE
         if content["role"] == "model" {
             if let Some(parts) = content["parts"].as_array_mut() {
                 continuation::restore(context.scope.as_ref(), parts);
-                remove_synthetic_ids(parts);
+                // Claude requires a matching tool_use.id even for calls inherited from Gemini.
+                if !context.model.starts_with("claude-") {
+                    remove_synthetic_ids(parts);
+                }
             }
         }
     }
@@ -139,7 +142,7 @@ impl InputBuilder<'_> {
             item.get("output").cloned().unwrap_or(Value::Null)
         };
         let mut parts = tool_result(name, &output)?;
-        if !id.starts_with(GENERATED_CALL_PREFIX) {
+        if self.context.model.starts_with("claude-") || !id.starts_with(GENERATED_CALL_PREFIX) {
             parts[0]["functionResponse"]["id"] = json!(id)
         }
         self.message("user", parts);

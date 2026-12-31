@@ -229,3 +229,23 @@ fn native_history_never_ignores_unknown_cursors_or_missing_session() {
         .is_err());
     }
 }
+
+#[test]
+fn antigravity_claude_keeps_paired_ids_when_switching_from_gemini() {
+    for model in ["claude-sonnet-5-5", "claude-opus-5-5", "gemini-4-neon"] {
+        let body = convert(&json!({"model":model,"input":[
+            {"role":"user","content":"Check"},
+            {"type":"function_call","call_id":"gemini_call_0","name":"lookup","arguments":"{}"},
+            {"type":"function_call_output","call_id":"gemini_call_0","output":"OK"}
+        ]}));
+        let expected = model.starts_with("claude-").then_some("gemini_call_0");
+        assert_eq!(
+            body["contents"][1]["parts"][0]["functionCall"]["id"].as_str(),
+            expected
+        );
+        assert_eq!(
+            body["contents"][2]["parts"][0]["functionResponse"]["id"].as_str(),
+            expected
+        );
+    }
+}

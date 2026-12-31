@@ -256,16 +256,36 @@ fn send<R: Runtime>(
         crate::codex_gui::account_selection::GuiAccountSelection::Account(id) => Some(id.as_str()),
         _ => None,
     };
+    let preview = match &attempt.target {
+        ActiveTarget::Provider(p)
+            if crate::antigravity_accounts::is_id(&p.id)
+                && is_responses_endpoint(request_path(request.url)) =>
+        {
+            gemini_upstream::gui_generated_image::prepare(&request.body)
+        }
+        _ => None,
+    };
+    let (body, preview_stream) = match preview {
+        Some((body, stream)) => (body, Some(stream)),
+        None => (request.body.clone(), None),
+    };
     let mut payload = forward_active_request(ActiveForwardRequest {
         app: request.app,
         method: request.method,
         url: request.url,
         headers: request.headers,
-        body: request.body.clone(),
+        body,
         target: &attempt.target,
         session_id: request.session_id,
         account_id_override: account_id,
     })?;
+    if let Some(stream) = preview_stream.filter(|_| status_ok(payload.status)) {
+        gemini_upstream::gui_generated_image::display(
+            &mut payload,
+            &crate::codex_home::gui_home(request.app)?,
+            stream,
+        )?;
+    }
     // The generic retry loop also serves the main proxy; GUI exclusions remain private.
     if let Some(account) = payload.token_usage_account.as_mut() {
         account.auto_switch_eligible = false;
