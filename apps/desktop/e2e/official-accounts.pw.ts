@@ -188,7 +188,7 @@ test('mobile web: one device selector controls both sources in the account list'
   await page.getByRole('option', { name: 'Laptop' }).click();
   await expect(claude).toContainText('second@example.test');
   await expect(antigravity).toHaveCount(0);
-  await expect(page.locator('.accounts-stat b').first()).toHaveText('2');
+  await expect(page.locator('.accounts-totals > span')).toHaveText(['2 个账号', '2 台在线设备']);
   await page.locator('.accounts-consume').click();
   await expect(page.locator('.quota-consumption-notice')).toContainText('Laptop');
   await page.locator('.quota-consumption-actions button').first().click();

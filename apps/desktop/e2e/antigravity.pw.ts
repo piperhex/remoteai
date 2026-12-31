@@ -268,12 +268,12 @@ async function mobileManagement(page: Page, info: TestInfo, dark: boolean) {
   const options = dark ? '&dark=1&font=18' : '';
   await page.goto(`/e2e/official-accounts-web.html?saved&antigravityOnly&twoDevices${options}`);
   const card = page.locator('.accounts-grid [data-account-source="antigravity"]');
-  await expect(page.locator('.accounts-stat b')).toHaveText(['1', '2']);
-  const belowStats = await page.locator('.accounts-overview-actions').evaluate(actions => {
-    const stat = actions.parentElement!.querySelector('.accounts-stat')!;
-    return actions.getBoundingClientRect().top >= stat.getBoundingClientRect().bottom;
+  await expect(page.locator('.accounts-totals > span')).toHaveText(['1 个账号', '2 台在线设备']);
+  const belowDevice = await page.locator('.accounts-overview-actions').evaluate(actions => {
+    const device = actions.parentElement!.querySelector('.accounts-device-selector')!;
+    return actions.getBoundingClientRect().top >= device.getBoundingClientRect().bottom;
   });
-  expect(belowStats).toBe(dark);
+  expect(belowDevice).toBe(dark);
   await expect(card).toContainText('主用量窗口');
   await expect(card).toContainText('次用量窗口');
   const bounds = await card.boundingBox();
