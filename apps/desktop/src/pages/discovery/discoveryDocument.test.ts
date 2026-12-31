@@ -86,6 +86,26 @@ it('claims a broadcast once even with the main chat and a floating conversation 
   expect(replace).toHaveBeenCalledTimes(1);
 });
 
+it('retries a lost Webhook claim but never replays a write after a lost receipt', async () => {
+  const sources = new DiscoverySources(randomUUID);
+  const perform = vi.fn(async () => ({ status: 'updated' as const, messageIds: [] }));
+  const { binding, id } = sources.bindWebhooks({ perform });
+  const requestId = randomUUID();
+  const event = { requestId, challenge: hash(requestId + ':' + binding) };
+  let claims = 0;
+  const request = async <T>(body: DiscoveryRequest) => {
+    if (body.action !== 'claim' || ++claims === 1) throw new Error('lost');
+    return { module: 'webhooks', id, action: 'setStatus', messageIds: [randomUUID()], handled: true } as T;
+  };
+  const receive = () => sources.receive({ request, subscribe: () => () => {} }, event);
+  await expect(receive()).rejects.toThrow('lost');
+  expect(perform).not.toHaveBeenCalled();
+  await expect(receive()).rejects.toThrow('lost');
+  await receive();
+  expect(perform).toHaveBeenCalledTimes(1);
+  expect(claims).toBe(2);
+});
+
 it('never reads or writes a different document, or sends data past the byte limit', async () => {
   const { execute, replace, source, requests, event } = fixture();
   expect(await execute({}, event(randomUUID()))).toBeUndefined();

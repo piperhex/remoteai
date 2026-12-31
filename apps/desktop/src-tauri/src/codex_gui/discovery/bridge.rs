@@ -34,6 +34,11 @@ pub(crate) enum Outcome {
     Muted,
     AwaitingReply,
     ReadOnly,
+    Statuses {
+        messages: Vec<super::webhooks::MessageStatus>,
+        #[serde(rename = "nextOffset")]
+        next_offset: Option<usize>,
+    },
     Updated {
         #[serde(rename = "messageIds")]
         message_ids: Vec<Uuid>,
@@ -165,6 +170,20 @@ impl Documents {
         command: Value,
         publish: impl FnOnce(GuiEvent),
     ) -> Option<Outcome> {
+        self.exchange_with_claim(grant, command, |event, claimed| async move {
+            publish(event);
+            claimed.await.is_ok()
+        })
+        .await
+    }
+
+    /// Only the opaque challenge can be announced while waiting. Claim consumes the command once.
+    pub(super) async fn exchange_with_claim<F: std::future::Future<Output = bool>>(
+        &self,
+        grant: &Grant,
+        command: Value,
+        announce: impl FnOnce(GuiEvent, oneshot::Receiver<()>) -> F,
+    ) -> Option<Outcome> {
         let request = Uuid::new_v4();
         let challenge = Sha256::digest(format!("{request}:{}", grant.binding));
         let (done, result) = oneshot::channel();
@@ -177,12 +196,13 @@ impl Documents {
                 done,
             },
         );
-        publish(GuiEvent {
+        let event = GuiEvent {
             method: "discovery/document".into(),
             params: json!({"requestId":request,"challenge":format!("{challenge:x}")}),
             id: None,
-        });
-        let response = if matches!(tokio::time::timeout(CLAIM_WAIT, claimed).await, Ok(Ok(()))) {
+        };
+        let ready = tokio::time::timeout(CLAIM_WAIT, announce(event, claimed)).await;
+        let response = if matches!(ready, Ok(true)) {
             tokio::time::timeout(REPLY_WAIT, result)
                 .await
                 .ok()

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { desktopVisits } from './browser-visits';
 import { HookFixture, local, remote, type Mode } from './webhooks-fixture';
-import { button, open, panel, shot } from './webhooks-ui';
+import { button, open, openList, panel, shot } from './webhooks-ui';
 
 const first = 'https://review.example.test/src/relay.rs?diff=1&context=3#L121-L134';
 const second = 'https://review.example.test/actions/windows';
@@ -75,6 +75,7 @@ async function resize(page: Page, variant: string) {
   await expect(list).toHaveCSS('width', width + 76 + 'px');
   await shot(page, variant + '-manage');
   await panel(page).getByRole('button', { name: /^收件箱/ }).click();
+  await list.getByText('代码评审 · Windows 构建验证').click();
   await expect(list).toHaveCSS('width', width + 76 + 'px');
   await separator.press('Home');
   await expect(list).toHaveCSS('width', '240px');
@@ -225,7 +226,8 @@ test.describe('Webhook divider', () => {
       async ({ page }) => {
         const fixture = deliveries(mode);
         fixture.receive(40);
-        await open(page, mode, fixture, 20, true);
+        await openList(page, mode, fixture, 20, true);
+        await expect(panel(page).getByRole('listitem').first()).toHaveAttribute('aria-setsize', '40');
         const root = panel(page);
         const list = root.locator('aside');
         await dragScrollbar(page);

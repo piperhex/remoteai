@@ -388,6 +388,7 @@ for (const mode of modes) {
     await expect(root.getByText(reviews, { exact: true })).toBeVisible();
     expect(fixture.hooks[0]).toMatchObject({ deviceId: remote, defaultCwd: reviews });
     await root.getByRole('button', { name: /^收件箱/ }).click();
+    await root.getByRole('button', { name: /PR #42/ }).click();
     await button(root, '新建对话').click();
     await expect(modal).toContainText('Studio PC');
     await expect(modal).toContainText('不指定项目');

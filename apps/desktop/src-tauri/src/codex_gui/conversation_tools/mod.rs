@@ -104,7 +104,10 @@ async fn execute(app: AppHandle, mut params: Value) -> Result<Value> {
     if params["name"] == "gui_discovery_document" {
         return Ok(super::discovery::execute(app, params).await);
     }
-    if params["name"] == "gui_webhook_set_status" {
+    if matches!(
+        params["name"].as_str(),
+        Some("gui_webhook_get_status" | "gui_webhook_set_status")
+    ) {
         return Ok(super::discovery::webhooks::execute(app, params).await);
     }
     if params["name"] == "gui_list_computers" {

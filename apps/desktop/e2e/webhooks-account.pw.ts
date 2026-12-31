@@ -187,6 +187,7 @@ for (const mode of modes) {
     await push(page, fixture, mode);
     await expect(inbox(page)).toContainText('1');
     await inbox(page).click();
+    await panel(page).getByRole('button', { name: /PR #42/ }).click();
     await button(panel(page), '新建对话').click();
     await expect(dialog(page).locator('code')).toHaveText(reviews);
     await expect(dialog(page)).toContainText('代码评审');
@@ -253,6 +254,8 @@ for (const mode of modes) {
     fixture.receive(1);
     await push(page, fixture, mode, 'webhook-changed');
     await expect(badge('Webhook')).toHaveText('1');
+    await expect(panel(page).getByRole('listitem').first()).toHaveAttribute('aria-setsize', '1');
+    await panel(page).getByRole('button', { name: /PR #42/ }).click();
     await button(panel(page), '标记为已处理').click();
     await expect(badge('Webhook')).toHaveCount(0);
     await button(panel(page), '恢复待处理').click();

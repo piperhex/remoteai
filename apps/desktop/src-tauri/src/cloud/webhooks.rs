@@ -36,6 +36,18 @@ pub(crate) enum HookRequest {
         id: Uuid,
     },
     Pending,
+    InboxIndex {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        search: Option<String>,
+    },
+    InboxHeaders {
+        ids: Vec<Uuid>,
+    },
+    InboxStatuses {
+        ids: Vec<Uuid>,
+    },
     Older {
         id: Uuid,
     },
@@ -102,6 +114,30 @@ pub(crate) enum HookRequest {
     },
 }
 
+impl HookRequest {
+    fn valid_inbox_read(&self) -> bool {
+        match self {
+            Self::InboxIndex { search, cursor } => {
+                cursor.as_ref().is_none_or(|s| s.len() <= 128)
+                    && search
+                        .as_ref()
+                        .is_none_or(|s| s.len() <= 1024 && !s.contains('\0'))
+            }
+            Self::InboxHeaders { ids } | Self::InboxStatuses { ids } => {
+                let limit = if matches!(self, Self::InboxHeaders { .. }) {
+                    50
+                } else {
+                    200
+                };
+                (1..=limit).contains(&ids.len())
+                    && !ids.iter().any(Uuid::is_nil)
+                    && ids.iter().collect::<std::collections::HashSet<_>>().len() == ids.len()
+            }
+            _ => true,
+        }
+    }
+}
+
 #[derive(Serialize)]
 pub(crate) struct HookResponse {
     status: u16,
@@ -150,6 +186,7 @@ fn exchange<R: Runtime>(
     if base_url(&settings)? != identity.base_url
         || settings.cloud_user_id.as_deref() != Some(&identity.user_id)
         || !secure_endpoint(&identity.base_url, false)
+        || request.as_ref().is_some_and(|r| !r.valid_inbox_read())
     {
         return Err(UNAVAILABLE.into());
     }
@@ -163,10 +200,10 @@ fn exchange<R: Runtime>(
     {
         return Err(UNAVAILABLE.into());
     }
-    let method = if body.is_some() {
-        Method::POST
+    let (method, path) = if body.is_some() {
+        (Method::POST, "/api/v1/account/webhooks")
     } else {
-        Method::GET
+        (Method::GET, "/api/v1/account/webhooks?inbox=index")
     };
     let response = cloud_request(
         app,
@@ -174,7 +211,7 @@ fn exchange<R: Runtime>(
         &mut settings,
         &mut credentials,
         method,
-        "/api/v1/account/webhooks",
+        path,
         body,
     )?;
     let status = response.status().as_u16();
@@ -205,6 +242,53 @@ mod tests {
     use crate::cloud::credential_tests::{respond, rotated_tokens, Fixture};
     use crate::cloud::HookSession;
     use serde_json::json;
+
+    #[test]
+    fn webhook_dashboard_opts_into_the_status_index() {
+        let fixture = Fixture::new();
+        let app = fixture.app.handle().clone();
+        let identity = GuiCloudIdentity {
+            base_url: fixture.url(),
+            user_id: "first".to_owned(),
+        };
+        let task = std::thread::spawn(move || exchange(&app, identity, None));
+        let request = fixture.recv("/api/v1/account/webhooks?inbox=index");
+        assert_eq!(request.method(), &tiny_http::Method::Get);
+        respond(request, 200, json!({"index":[]}));
+        assert_eq!(task.join().unwrap().unwrap().data, json!({"index":[]}));
+    }
+
+    #[test]
+    fn webhook_index_and_header_requests_are_bounded() {
+        let id = Uuid::new_v4();
+        for body in [
+            json!({"action":"inboxIndex","search":"review"}),
+            json!({"action":"inboxIndex","cursor":"next"}),
+            json!({"action":"inboxHeaders","ids":[id]}),
+            json!({"action":"inboxStatuses","ids":(0..200).map(|_| Uuid::new_v4()).collect::<Vec<_>>()}),
+        ] {
+            let request: HookRequest = serde_json::from_value(body.clone()).unwrap();
+            assert!(request.valid_inbox_read());
+            assert_eq!(serde_json::to_value(request).unwrap(), body);
+        }
+        for body in [
+            json!({"action":"inboxIndex","search":"界".repeat(342)}),
+            json!({"action":"inboxIndex","cursor":"x".repeat(129)}),
+            json!({"action":"inboxHeaders","ids":[]}),
+            json!({"action":"inboxStatuses","ids":[]}),
+            json!({"action":"inboxStatuses","ids":[id,id]}),
+            json!({"action":"inboxStatuses","ids":[Uuid::nil()]}),
+            json!({"action":"inboxStatuses","ids":[id],"handled":true}),
+            json!({"action":"inboxStatuses","ids":(0..201).map(|_| Uuid::new_v4()).collect::<Vec<_>>()}),
+            json!({"action":"inboxHeaders","ids":[id,id]}),
+            json!({"action":"inboxHeaders","ids":(0..51).map(|_| Uuid::new_v4()).collect::<Vec<_>>()}),
+            json!({"action":"inboxHeaders","ids":[id],"deviceId":id}),
+        ] {
+            assert!(
+                !serde_json::from_value::<HookRequest>(body).is_ok_and(|r| r.valid_inbox_read())
+            );
+        }
+    }
 
     #[test]
     fn webhook_socket_survives_refresh_but_cannot_outlive_a_login() {

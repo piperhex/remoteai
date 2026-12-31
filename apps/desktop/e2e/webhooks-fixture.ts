@@ -23,6 +23,8 @@ export class HookFixture {
   projects = structuredClone(sampleProjects);
   projectPageSize = 50;
   inboxPageSize = 100;
+  legacy = false;
+  refreshes = 0;
   chat?: { threadId: string; name: string; cwd: string };
   forwardTargets = true;
   waitFor?: (request: WebhookRequest) => Promise<void> | undefined;
@@ -54,6 +56,7 @@ export class HookFixture {
 
   reply(request?: WebhookRequest) {
     if (request) this.requests.push(request);
+    else this.refreshes++;
     return { status: this.status, data: this.status === 200 ? this.data(request) : { error: this.problem } };
   }
 
@@ -70,6 +73,16 @@ export class HookFixture {
     return { messages, nextCursor: end < this.messages.length ? messages.at(-1)?.id : undefined };
   }
 
+  private index(cursor?: string, search?: string) {
+    const list = search ? this.messages.filter(row => [row.source, row.title, row.message]
+      .some(text => text.toLowerCase().includes(search.toLowerCase()))) : this.messages;
+    const start = Number(cursor ?? 0);
+    const end = start + this.inboxPageSize;
+    const index = list.slice(start, end).map(({ id, handled, threadId, forwardDeviceId }) =>
+      ({ id, handled, threadId, forwardDeviceId }));
+    return { index, nextCursor: end < list.length ? String(end) : undefined };
+  }
+
   private data(request?: WebhookRequest) {
     const { publicBaseUrl } = this;
     if (!request) return {
@@ -82,10 +95,23 @@ export class HookFixture {
       forwardTargets: this.forwardTargets || undefined,
       requestTargets: this.requestTargets || undefined,
       unboundHooks: this.deviceRouting ? this.hooks.filter(item => item.deviceId === null) : undefined,
-      ...this.page(),
+      ...(this.legacy ? this.page() : { ...this.index(), inboxStatuses: true }),
     };
     const { action } = request;
     if (action === 'older') return this.page(request.id);
+    if (action === 'inboxIndex') return this.index(request.cursor, request.search);
+    if (action === 'inboxStatuses') {
+      const statuses = request.ids.map(id => ({
+        id, handled: this.messages.find(row => row.id === id)?.handled ?? null,
+      }));
+      return { statuses };
+    }
+    if (action === 'inboxHeaders') {
+      const headers = this.messages.filter(row => request.ids.includes(row.id))
+        .map(({ id, deviceId, hookId, source, title, createdAt, cwd }) =>
+          ({ id, deviceId, hookId, source, title, createdAt, cwd }));
+      return { headers };
+    }
     if (action === 'pending') return { pending: this.messages.filter(item => !item.handled).length };
     if (action === 'projects') {
       const search = request.search ?? '';
@@ -167,10 +193,11 @@ export async function start(page: Page, mode: Mode | 'phone', fixture: HookFixtu
         socket.send(JSON.stringify({ type: 'devices-snapshot', devices: [device] }));
       });
     });
-    await page.route('https://map.test/api/v1/account/webhooks', async route => {
+    await page.route('https://map.test/api/v1/account/webhooks*', async route => {
       const call = route.request();
       expect(call.headers().authorization).toBe('Bearer fixture');
       const request = call.postData() ? call.postDataJSON() as WebhookRequest : undefined;
+      expect(new URL(call.url()).search).toBe(request ? '' : '?inbox=index');
       const { status, data } = await fixture.respond(request);
       await route.fulfill({ status, json: data });
     });

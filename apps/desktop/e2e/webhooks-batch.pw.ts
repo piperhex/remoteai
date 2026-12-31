@@ -5,7 +5,7 @@ import { swipeToEnd } from './mind-map-support';
 import { withInbox, type Client } from './webhooks-chat';
 import { HookFixture, local, remote, reviews, start } from './webhooks-fixture';
 import { chooseProject } from './webhooks-forwarding';
-import { button, chooseComputer, dialog, open, panel, shot } from './webhooks-ui';
+import { button, chooseComputer, dialog, openList, panel, shot } from './webhooks-ui';
 
 const add = (page: Page) => button(dialog(page), '引用到草稿');
 const allPending = (page: Page) => panel(page).getByRole('checkbox', { name: '全选待处理' });
@@ -32,7 +32,7 @@ async function selectPending(page: Page, mode: Client) {
   await expect(rows(page)).toHaveCount(1);
   await allPending(page).check();
   await expect(root.getByText('已选 18 条')).toBeVisible();
-  await expect(rows(page)).toHaveCount(19);
+  await expect(root.getByRole('listitem').first()).toHaveAttribute('aria-setsize', '19');
   await expect(rows(page).nth(2)).not.toBeChecked();
   await expect(rows(page).last()).toBeChecked();
   await expect(allPending(page)).toBeChecked();
@@ -76,13 +76,24 @@ async function submitAndChangeStatus(page: Page, host: Page, fixture: HookFixtur
   expect(changed()).toEqual([]);
   const update = (messageIds: string[], handled: boolean) =>
     operation(host, 'webhooks', { action: 'setStatus', messageIds, handled });
+  const query = (messageIds?: string[]) => operation(host, 'webhooks', { action: 'getStatus', messageIds });
+  const first = fixture.requests.length;
   expect(await update([id, foreign], true)).toEqual({ status: 'invalid' });
+  expect(await query([id, foreign])).toEqual({ status: 'invalid' });
+  expect(fixture.requests.slice(first)).toEqual([]);
+  expect(await query()).toEqual({ status: 'statuses', messages: pending.map(({ id, handled }) => ({ id, handled })) });
   expect(changed()).toEqual([]);
   expect(await update([id], true)).toEqual({ status: 'updated', messageIds: [id] });
   expect(fixture.messages[0].handled).toBe(true);
+  const subset = [pending[1].id, id];
+  expect(await query(subset)).toEqual({ status: 'statuses',
+    messages: [{ id: subset[0], handled: false }, { id, handled: true }] });
   expect(await update([id], false)).toEqual({ status: 'updated', messageIds: [id] });
   expect(changed()).toEqual([{ action: 'resolve', id }, { action: 'reopen', id }]);
   expect(fixture.messages[0].handled).toBe(false);
+  expect(await query([id])).toEqual({ status: 'statuses', messages: [{ id, handled: false }] });
+  expect(fixture.requests.slice(first).filter(req => !changes.includes(req.action) && req.action !== 'pending'))
+    .toEqual([pending.map(row => row.id), subset, [id]].map(ids => ({ action: 'inboxStatuses', ids })));
 }
 
 async function exercise(page: Page, mode: Client, append: boolean) {
@@ -90,7 +101,8 @@ async function exercise(page: Page, mode: Client, append: boolean) {
     const input = await openDraft(page, mode);
     await input.fill(original);
     await selectPending(page, mode);
-    expect(fixture.requests.filter(item => item.action === 'older').length).toBeGreaterThanOrEqual(2);
+    const pages = fixture.requests.filter(item => item.action === 'inboxIndex' && item.cursor && !item.search);
+    expect(pages.length).toBeGreaterThanOrEqual(2);
     await button(panel(page), append ? '追加到对话' : '新建对话').click();
     await expect(dialog(page)).toContainText('已选 18 条');
     await expect(dialog(page)).toContainText('你可以补充说明后再发送');
@@ -146,7 +158,7 @@ async function layout(page: Page, mode: Client, size: number, dark: boolean) {
   if (mode === 'phone') {
     await start(page, mode, fixture, size, dark);
     await button(page.locator('.discovery-list'), 'Webhook').tap();
-  } else await open(page, mode, fixture, size, dark);
+  } else await openList(page, mode, fixture, size, dark);
   const root = panel(page);
   await button(root, '批量选择').click();
   const list = root.locator('div[aria-label="收件箱"]');
@@ -170,7 +182,7 @@ async function layout(page: Page, mode: Client, size: number, dark: boolean) {
   await shot(page, name + '-fit');
   fixture.receive(10);
   await button(root, '刷新').click();
-  await expect(rows(page)).toHaveCount(10);
+  await expect(root.getByRole('listitem').first()).toHaveAttribute('aria-setsize', '10');
   await expect(root.getByText('已选 0 条')).toBeVisible();
   await allPending(page).check();
   await page.setViewportSize(mode === 'phone' ? { width: 320, height: 640 }
@@ -178,7 +190,7 @@ async function layout(page: Page, mode: Client, size: number, dark: boolean) {
   expect(await metrics()).toEqual({ overflow: true, fits: true, edge: true, width: '8px' });
   if (mode === 'phone') await swipeToEnd(page, list);
   else { await list.hover(); await page.mouse.wheel(0, 5000); }
-  await expect(rows(page).last()).toBeInViewport();
+  await expect(root.getByRole('checkbox', { name: /PR #51/ })).toBeInViewport();
   await expect(rows(page).last()).toBeChecked();
   await expect(button(root, '新建对话')).toBeInViewport({ ratio: 1 });
   await expect(button(root, '追加到对话')).toBeInViewport({ ratio: 1 });
@@ -258,7 +270,7 @@ test('batch selection is stable during deliveries and cannot silently include st
   const fixture = new HookFixture();
   fixture.create(local);
   fixture.receive(3);
-  await open(page, 'local', fixture);
+  await openList(page, 'local', fixture);
   const root = panel(page);
   await button(root, '批量选择').click();
   await allPending(page).check();

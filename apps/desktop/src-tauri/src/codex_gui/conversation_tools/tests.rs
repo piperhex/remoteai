@@ -11,6 +11,8 @@ use tokio::sync::Mutex;
 
 #[path = "access_tests.rs"]
 pub(super) mod access_tests;
+#[path = "catalog_tests.rs"]
+mod catalog_tests;
 #[path = "model_tests.rs"]
 mod model_tests;
 #[path = "project_tests.rs"]
@@ -130,7 +132,7 @@ fn tools_reject_unexpected_permissions_invalid_targets_and_empty_messages() {
         );
     }
     let tools = protocol::tools().unwrap();
-    assert_eq!(tools["tools"].as_array().unwrap().len(), 16);
+    assert_eq!(tools["tools"].as_array().unwrap().len(), 17);
     let preferences = tools["tools"]
         .as_array()
         .unwrap()
@@ -448,81 +450,6 @@ async fn successful_creation_returns_a_durable_receipt_without_resending() {
     };
     assert_eq!(receipt, saved);
     assert!(fake.0.lock().await.is_empty());
-}
-
-#[test]
-fn mcp_handshake_and_listing_do_not_require_a_connected_engine() {
-    let no_engine =
-        |_| -> Result<Value> { panic!("metadata must not acquire the GUI client lock") };
-    let initialize = http::dispatch(json!({"id":1,"method":"initialize"}), no_engine);
-    assert_eq!(initialize["result"]["serverInfo"]["name"], "codex_gui");
-    let listing = http::dispatch(json!({"id":2,"method":"tools/list"}), no_engine);
-    assert_eq!(listing["result"]["tools"].as_array().unwrap().len(), 16);
-    let discovery = listing["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|entry| entry["name"] == "gui_discovery_document")
-        .unwrap();
-    assert_eq!(
-        discovery["inputSchema"]["required"],
-        json!(["action", "threadId", "referenceId"])
-    );
-    assert_eq!(discovery["inputSchema"]["additionalProperties"], false);
-    assert_eq!(discovery["annotations"]["readOnlyHint"], false);
-    let webhook = listing["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|tool| tool["name"] == "gui_webhook_set_status")
-        .unwrap();
-    let schema = &webhook["inputSchema"];
-    assert_eq!(webhook["annotations"]["readOnlyHint"], false);
-    assert_eq!(schema["additionalProperties"], false);
-    assert_eq!(
-        schema["required"],
-        json!(["threadId", "referenceId", "messageIds", "handled"])
-    );
-    assert_eq!(schema["properties"].as_object().unwrap().len(), 4);
-    assert_eq!(schema["properties"]["messageIds"]["maxItems"], 50);
-    assert_eq!(schema["properties"]["messageIds"]["uniqueItems"], true);
-    for (name, readonly) in [("gui_lounge_read", true), ("gui_lounge_send", false)] {
-        let tool = listing["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|tool| tool["name"] == name)
-            .unwrap();
-        assert_eq!(tool["annotations"]["readOnlyHint"], readonly);
-        assert_eq!(tool["inputSchema"]["additionalProperties"], false);
-        let fields = tool["inputSchema"]["properties"].as_object().unwrap();
-        assert!(!fields.contains_key("to") && !fields.contains_key("deviceId"));
-    }
-    for name in ["gui_ssh_profiles", "gui_ssh_execute", "gui_ssh_terminal"] {
-        assert!(listing["result"]["tools"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|tool| tool["name"] == name));
-    }
-    assert!(listing["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|tool| tool["name"] == "gui_browser_open"));
-    assert!(listing["result"]["tools"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|tool| tool["name"] == "gui_browser_finish"));
-    assert!(initialize["result"]["instructions"]
-        .as_str()
-        .unwrap()
-        .contains("gui_browser_finish"));
-    let failure = http::dispatch(json!({"id":3,"method":"tools/call", "params":{}}), |_| {
-        Err(Error::Invalid)
-    });
-    assert_eq!(failure["result"]["isError"], true);
 }
 
 #[test]

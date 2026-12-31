@@ -35,6 +35,7 @@ async function review(page: Page, mode: Mode, fixture: HookFixture) {
   fixture.receive(3);
   await button(root, '刷新').click();
   await root.getByRole('button', { name: /^收件箱/ }).click();
+  await root.getByRole('button', { name: /PR #42/ }).click();
   await expect(root.getByRole('article')).toContainText('网络超时');
   expect(fixture.requests.some(input => input.action.startsWith('forward'))).toBe(false);
   await shot(page, mode + '-inbox');
@@ -61,7 +62,7 @@ async function review(page: Page, mode: Mode, fixture: HookFixture) {
   await shot(page, mode + '-handled');
   // Old clients may have already sent an inbox message. Its conversation link remains readable.
   fixture.messages[0].threadId = 'thread-2';
-  fixture.messages[0].deviceId = remote;
+  fixture.messages[0].forwardDeviceId = remote;
   fixture.messages[0].handled = true;
   await button(root, '刷新').click();
 }
@@ -90,6 +91,7 @@ for (const mode of modes) {
     expect(fixture.requests.find(input => input.action === 'create'))
       .toMatchObject({ deviceId: mode === 'web' ? remote : local });
     await root.getByRole('button', { name: /^收件箱/ }).click();
+    await root.getByRole('button', { name: /PR #42/ }).click();
     await button(root, '查看对话').click();
     await expect(root).toHaveCount(0);
     await expect(page.locator(mode === 'web' ? '.chat-page' : '.app-sidebar')).toBeVisible();
@@ -157,6 +159,7 @@ test('incoming reviews notify the PC without changing the Agent Hub computer or 
   await shot(page, 'local-alert');
   await button(page, '查看收件箱').click();
   const root = panel(page);
+  await root.getByRole('button', { name: /PR #42/ }).click();
   await expect(root.getByRole('article')).toContainText('PR #42');
   await expect(root.getByRole('article')).toContainText('Studio PC');
   fixture.messages.unshift({ ...fixture.messages[0], id: remote, title: 'New review' });
@@ -179,6 +182,7 @@ test('a previous server is explained and a failed read keeps the selected refere
   await shot(page, 'local-upgrade');
   fixture.status = 200;
   await button(root, '刷新').click();
+  await root.getByRole('button', { name: /PR #42/ }).click();
   await button(root, '新建对话').click();
   fixture.status = 503;
   const before = fixture.requests.length;
@@ -186,7 +190,7 @@ test('a previous server is explained and a failed read keeps the selected refere
   await expect(dialog(page).getByRole('alert')).toBeVisible();
   await expect(dialog(page)).toContainText(fixture.messages[0].title);
   await shot(page, 'local-read-failed');
-  expect(fixture.requests.slice(before).filter(input => input.action === 'open')).toHaveLength(1);
+  expect(fixture.requests.slice(before).filter(input => input.action === 'open')).toHaveLength(0);
   expect(fixture.messages[0].handled).toBe(false);
   fixture.status = 200;
   await referenceMessage(page, fixture);
@@ -202,6 +206,7 @@ test('a shared inbox stays readable after the conversation host goes offline', a
   fixture.receive();
   fixture.inactive.add(remote);
   await button(root, '刷新').click();
+  await root.getByRole('button', { name: /PR #42/ }).click();
   await expect(root.getByRole('article')).toContainText('网络超时');
   await expect(button(root, '新建对话')).toBeEnabled();
   await button(root, '追加到对话').click();
@@ -310,6 +315,7 @@ test('Web keeps credentials and the guide in the active language', async ({ page
   fixture.receive(1, remote);
   await button(panel(page), '刷新').click();
   await panel(page).getByRole('button', { name: /^收件箱/ }).click();
+  await panel(page).getByRole('button', { name: /PR #42/ }).click();
   await button(panel(page), '追加到对话').click();
   const modal = dialog(page);
   await modal.getByText('改进合并请求的检查流程').click();
@@ -353,11 +359,12 @@ for (const mode of modes) {
       await shot(page, variant + '-fit');
       fixture.receive(45);
       await button(root, '刷新').click();
-      await expect(rows.getByRole('button')).toHaveCount(45);
+      await expect(rows.getByRole('listitem').first()).toHaveAttribute('aria-setsize', '45');
+      expect(await rows.getByRole('button').count()).toBeLessThan(45);
       expect((await metrics()).overflow).toBe(true);
       await rows.hover();
       await page.mouse.wheel(0, 16000);
-      await expect(rows.getByRole('button').last()).toBeInViewport();
+      await expect(rows.getByRole('button', { name: /PR #86/ })).toBeInViewport();
       await rows.getByRole('button').last().click();
       await expect(root.getByRole('article')).toContainText('PR #86');
       await shot(page, variant + '-overflow');

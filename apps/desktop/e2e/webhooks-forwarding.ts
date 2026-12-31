@@ -1,7 +1,7 @@
 import { expect, type Page } from '@playwright/test';
 import { HookFixture, local, remote, reviews, type Mode } from './webhooks-fixture';
 import {
-  button, checkFormScrollbar, chooseComputer, computerSelect, dialog, open, panel, referenceMessage, shot,
+  button, checkFormScrollbar, chooseComputer, computerSelect, dialog, open, openList, panel, referenceMessage, shot,
 } from './webhooks-ui';
 
 const addToDraft = (page: Page) => button(dialog(page), '引用到草稿');
@@ -92,7 +92,7 @@ export async function checkForwardLists(page: Page, mode: Mode, size: number, da
   fixture.receive();
   fixture.projects[remote] = Array.from({ length: 24 }, (_, index) =>
     ({ name: '工作区 ' + (index + 1), cwd: 'D:\\Projects\\workspace-' + (index + 1) }));
-  await open(page, mode, fixture, size, dark);
+  await openList(page, mode, fixture, size, dark);
   await page.setViewportSize({ width: mode === 'web' ? 912 : 840, height: 750 });
   const variant = [mode, dark ? 'dark' : 'light', size, 'forward'].join('-');
   const root = panel(page);

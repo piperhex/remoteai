@@ -250,6 +250,7 @@ describe('Webhook client', () => {
 
   it('rejects invalid credentials, mismatched records, and invalid destinations in replies', async () => {
     const send = vi.fn().mockResolvedValueOnce({ status: 201, data: { id, key: 'bad' } })
+      .mockResolvedValueOnce({ status: 200, data: { computers, hooks: [], index: [{ id, handled: false }] } })
       .mockResolvedValueOnce({ status: 200, data: {
         id: '00000000-0000-4000-8000-000000000002', deviceId, hookId: id, source: 'Dot', title: 'Review',
         message: 'body', createdAt: '2026-12-27T01:30:00Z', handled: false,
@@ -257,8 +258,10 @@ describe('Webhook client', () => {
       .mockResolvedValueOnce({ status: 200, data: { conversations: [{ threadId: '../a', name: 'a' }] } });
     const webhooks = webhookClient(host, send);
     await expect(webhooks.create(dot)).rejects.toThrow();
+    await webhooks.snapshot();
     await expect(webhooks.open(id)).rejects.toThrow();
     await expect(webhooks.conversations(id, '')).rejects.toThrow();
+    expect(send).toHaveBeenCalledTimes(4);
   });
   it('uses a computer for project discovery and a trusted entry ID for conversation discovery', async () => {
     const cwd = '/git/empty';
@@ -357,7 +360,7 @@ describe('Webhook client', () => {
     const client = webhookClient(host, send);
     await client.pending.refresh();
     expect(client.pending.snapshot()).toBe(9);
-    expect((await client.snapshot()).messages).toEqual([item, older]);
+    expect((await client.snapshot()).messages).toEqual([item, older].map(({ id, handled }) => ({ id, handled })));
     expect(client.pending.snapshot()).toBe(1);
     expect(send.mock.calls).toEqual([[{ action: 'pending' }], [undefined], [{ action: 'older', id }]]);
   });

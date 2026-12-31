@@ -97,7 +97,7 @@ describe('Webhook references', () => {
   it('limits a status update to 50 distinct messages even when the reference contains more', async () => {
     const ids = Array.from({ length: 51 }, (_, i) => uuid(i + 3));
     const edit = vi.fn(async () => undefined);
-    const source = webhookSource({ edit }, new Set(ids));
+    const source = webhookSource({ edit, statuses: vi.fn() }, new Set(ids));
     const run = (messageIds: string[]) =>
       source.perform({ action: 'setStatus', messageIds, handled: false }, new AbortController().signal);
     expect(await run(ids)).toEqual({ status: 'invalid' });
@@ -110,7 +110,8 @@ describe('Webhook references', () => {
   it('keeps references out of other scopes, merges existing uploads and never replays a navigation', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const root = createRoot(document.createElement('div'));
-    const api = webhookClient(host, async () => ({ status: 200, data: message(uuid(3)) }));
+    const api = webhookClient(host, async request => ({ status: 200,
+      data: request ? message(uuid(3)) : { computers: [], hooks: [], index: selection.entries } }));
     const open = vi.fn();
     const focus = vi.fn();
     const failed = vi.fn();
