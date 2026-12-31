@@ -9,6 +9,7 @@ use super::{
 use crate::remote_desktop::{
     monitors::Monitor,
     stream::{codec::VideoCodec, encoder::Encoder, Profile},
+    DesktopError,
 };
 use serde::Serialize;
 use std::{
@@ -64,6 +65,18 @@ fn codec_order(avc: bool, hevc: bool) -> [(bool, VideoCodec); 2] {
     }
 }
 
+// A new helper can see a revoked grant even after the host's preflight passed.
+fn encoder_candidate<T>(result: Result<T, DesktopError>) -> Result<Option<T>, Failure> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        #[cfg(target_os = "macos")]
+        Err(DesktopError::ScreenPermission | DesktopError::InputPermission) => {
+            Err(Failure::MacPermissions)
+        }
+        Err(_) => Ok(None),
+    }
+}
+
 async fn start(
     path: &Path,
     monitor: &Monitor,
@@ -87,7 +100,7 @@ async fn start(
         let open = Encoder::open;
         #[cfg(target_os = "macos")]
         let open = Encoder::open_tablet;
-        if let Ok((encoder, frame)) = open(path, profile, monitor).await {
+        if let Some((encoder, frame)) = encoder_candidate(open(path, profile, monitor).await)? {
             if (encoder.width, encoder.height) != (mode.width, mode.height) {
                 return Err(Failure::Mode);
             }
@@ -372,6 +385,22 @@ impl Feedback {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn denied_capture_stops_codec_fallback_with_the_tablet_permission_key() {
+        use DesktopError::{InputPermission, ScreenPermission};
+        for error in [ScreenPermission, InputPermission] {
+            let failure = encoder_candidate::<()>(Err(error)).unwrap_err();
+            assert_eq!(failure.key(), "client.tabletDisplay.macPermissions");
+        }
+    }
+
+    #[test]
+    fn ordinary_encoder_errors_still_allow_the_next_codec() {
+        let failed = Err(DesktopError::Platform);
+        assert_eq!(encoder_candidate::<()>(failed), Ok(None));
+    }
 
     #[test]
     fn prefers_the_host_codec_but_never_requires_both_decoders() {

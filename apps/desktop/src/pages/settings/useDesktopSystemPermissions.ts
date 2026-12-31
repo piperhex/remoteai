@@ -7,7 +7,7 @@ export function useDesktopSystemPermissions(active: boolean) {
   const [permissions, setPermissions] = useState<ComputerUsePermissions | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const loading = useRef(false);
+  const loading = useRef<Promise<void> | null>(null);
   const requesting = useRef(false);
   const generation = useRef(0);
   const revision = useRef(0);
@@ -21,18 +21,22 @@ export function useDesktopSystemPermissions(active: boolean) {
   useEffect(() => {
     const current = ++generation.current;
     if (!active) return;
-    const refresh = async () => {
-      if (loading.current || requesting.current) return;
-      loading.current = true;
+    const read = async () => {
       const started = revision.current;
       try {
         const result = await invoke<ComputerUsePermissions | null>('remote_desktop_system_permissions');
         if (current === generation.current && started === revision.current) setPermissions(result);
       } catch {
         // Older hosts and the headless settings page may not offer native system permissions.
-      } finally { loading.current = false; }
+      }
     };
-    void refresh();
+    const refresh = () => {
+      if (current !== generation.current || loading.current || requesting.current) return;
+      loading.current = read().finally(() => { loading.current = null; });
+    };
+    // Only the live settings dialog should start a read, even when StrictMode replays the effect.
+    // If a previous opening is still loading, wait for it and then read fresh grants.
+    void (loading.current ?? Promise.resolve()).then(refresh);
     // Permission changes take place in the OS settings application.
     window.addEventListener('focus', refresh);
     return () => { window.removeEventListener('focus', refresh); generation.current += 1; };

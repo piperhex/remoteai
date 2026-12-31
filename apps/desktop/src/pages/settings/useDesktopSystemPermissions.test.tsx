@@ -32,6 +32,20 @@ it('checks grants without prompting and reads once only while settings are open'
   expect(hook.permissions).toBeNull();
 });
 
+it('reads fresh grants when settings reopen before the previous check completes', async () => {
+  let finish!: (value: typeof denied) => void;
+  const granted = { ...denied, screenRecording: true };
+  api.invoke.mockReturnValueOnce(new Promise(resolve => { finish = resolve; })).mockResolvedValueOnce(granted);
+  await act(async () => root.render(<Harness />));
+  await act(async () => root.render(<Harness active={false} />));
+  await act(async () => root.render(<Harness />));
+  await act(async () => { window.dispatchEvent(new Event('focus')); });
+  expect(api.invoke).toHaveBeenCalledOnce();
+  await act(async () => finish(denied));
+  expect(api.invoke).toHaveBeenCalledTimes(2);
+  expect(hook.permissions).toEqual(granted);
+});
+
 it('requests only the permission explicitly chosen by the host user', async () => {
   await act(async () => root.render(<Harness />));
   api.invoke.mockResolvedValue({ ...denied, screenRecording: true });
