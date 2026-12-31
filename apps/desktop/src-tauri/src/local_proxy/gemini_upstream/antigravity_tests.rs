@@ -92,7 +92,7 @@ fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() 
         });
         let input = json!({"model":"claude-test", "input":"read", "stream":streaming,
             "tools":[{"type":"function","name":"read_file","parameters":{"type":"object"}}]});
-        let mut context = super::super::tests::context(&input);
+        let mut context = super::super::tests::managed_context(&input);
         context.streaming = streaming;
         let body = super::super::request::convert(&input, &context).unwrap();
         let credentials = Credentials {

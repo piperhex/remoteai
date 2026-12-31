@@ -72,10 +72,18 @@ impl BridgeError {
 
 struct Context {
     model: String,
+    antigravity: bool,
     tools: CodexToolContext,
     scope: Option<continuation::Scope>,
     streaming: bool,
     previous: Option<history::Snapshot>,
+}
+
+impl Context {
+    // Only Claude through Antigravity needs matching tool_use IDs from prior Gemini turns.
+    fn keep_synthetic_ids(&self) -> bool {
+        self.antigravity && self.model.starts_with("claude-")
+    }
 }
 
 pub(super) fn forward(
@@ -182,6 +190,7 @@ fn forward_with_transport(
         }
     }
     let mut context = Context {
+        antigravity: credentials.is_some(),
         scope: continuation::Scope::new(provider, headers, &model),
         tools: super::build_codex_tool_context_from_request(&input),
         model,

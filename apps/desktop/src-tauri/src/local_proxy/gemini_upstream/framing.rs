@@ -21,7 +21,7 @@ pub(super) fn receive(
         .map(str::to_string);
     let body = if !status_ok(status) {
         let bytes = read_response(response)?;
-        if let Some(json) = responses_error(&bytes) {
+        if let Some(json) = responses_error(&context, &bytes) {
             content_type = Some("application/json; charset=utf-8".into());
             UpstreamBody::Buffered(json)
         } else {
@@ -58,9 +58,12 @@ pub(super) fn receive(
     })
 }
 
-// Google can return a JSON error under text/event-stream. Codex's
+// Antigravity can return a JSON error under text/event-stream. Codex's
 // WebSocket error decoder expects a string code and otherwise keeps waiting.
-fn responses_error(bytes: &[u8]) -> Option<Vec<u8>> {
+fn responses_error(context: &Context, bytes: &[u8]) -> Option<Vec<u8>> {
+    if !context.antigravity {
+        return None;
+    }
     let mut value: serde_json::Value = serde_json::from_slice(bytes).ok()?;
     let error = value.get_mut("error")?.as_object_mut()?;
     let code = error.get("code")?.as_u64()?;

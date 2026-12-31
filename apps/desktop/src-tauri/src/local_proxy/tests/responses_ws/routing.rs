@@ -2,6 +2,37 @@
 use super::*;
 
 #[test]
+fn agent_hub_relays_mixed_upstream_catalogs_without_substituting_the_default() {
+    if run_gui_runtime_test_in_subprocess() {
+        return;
+    }
+    let server = Server::http("127.0.0.1:0").unwrap();
+    let fixture = GuiRuntimeFixture::new(&server);
+    let paths = resolve_paths(fixture.app.handle()).unwrap();
+    let mut provider = providers::read_provider(&paths, "gui-runtime").unwrap();
+    provider.kind = ProviderKind::OpenAi;
+    let models = ["gemini-3-flash", "claude-test"];
+    provider.models.extend(models.map(str::to_owned));
+    crate::storage::write_json_atomic(
+        &paths.providers.join("gui-runtime.json"),
+        &serde_json::to_value(&provider).unwrap(),
+    )
+    .unwrap();
+    configure(&fixture);
+    for (index, model) in models.into_iter().enumerate() {
+        let mut client = connect_thread(&fixture.base_url, GUI_TOKEN, model).unwrap();
+        let mut turn = create(None, follow_up());
+        turn["model"] = json!(model);
+        send(&mut client, turn);
+        let mut upstream = accept(&server, "sk-upstream");
+        let sent = read(&mut upstream);
+        assert_eq!(sent["model"], model);
+        assert_eq!(sent["input"], follow_up());
+        finish(&mut upstream, &mut client, index + 1);
+    }
+}
+
+#[test]
 fn pinned_image_input_keeps_its_own_upstream_until_the_setting_changes() {
     if run_gui_runtime_test_in_subprocess() {
         return;

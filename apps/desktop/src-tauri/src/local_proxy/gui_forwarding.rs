@@ -41,11 +41,7 @@ pub(super) fn forward_chat<R: Runtime>(
     let started_at = Instant::now();
     request.body =
         gui_system_prompts::apply(request.app, request.body).map_err(|error| error.to_string())?;
-    #[derive(serde::Deserialize)]
-    struct Requested {
-        model: String,
-    }
-    let requested = serde_json::from_slice::<Requested>(&request.body).ok();
+    let requested = std::cell::LazyCell::new(|| requested_gui_model(&request.body));
     let aggregate = matches!(attempt.borrow().target, ActiveTarget::Aggregate(_));
     let result = retry_upstream_request_for_target(
         aggregate,
@@ -57,9 +53,7 @@ pub(super) fn forward_chat<R: Runtime>(
             // Check each attempt, including quota retries, without changing the user's route.
             context(&request, &attempt.target, started_at);
             if is_responses_endpoint(request_path(request.url))
-                && requested
-                    .as_ref()
-                    .is_some_and(|r| stale_provider_model(&attempt.target, r.model.trim()))
+                && stale_provider_model(&attempt.target, || requested.as_deref())
             {
                 // A stale selection is local and non-retryable. A transport error
                 // would turn it into a 502 and replay the same conversation.
@@ -308,25 +302,30 @@ fn send<R: Runtime>(
     Ok(payload)
 }
 
-fn stale_provider_model(target: &ActiveTarget, model: &str) -> bool {
-    if let ActiveTarget::Provider(p) = target {
-        if crate::antigravity_accounts::is_id(&p.id) {
-            // Background turns can retain their GPT model after an account
-            // switch. Never substitute the managed login's default for them.
-            return model.starts_with("gpt-") && !p.models.iter().any(|id| id == model);
-        }
+fn requested_gui_model(body: &[u8]) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Requested {
+        model: String,
     }
-    if !model.starts_with("gemini-") && !model.starts_with("claude-") {
-        return false;
-    }
+    serde_json::from_slice::<Requested>(body)
+        .ok()
+        .map(|r| r.model)
+}
+
+// Catalogs on third-party routes can mix model families. Leave their model selection
+// and fallback rules intact, without parsing the request just for this guard.
+fn stale_provider_model<'a>(
+    target: &ActiveTarget,
+    requested: impl FnOnce() -> Option<&'a str>,
+) -> bool {
     match target {
-        ActiveTarget::Official { .. } => true,
-        // Check the requested ID before selected_provider_model silently
-        // substitutes the new provider's default. Keep legacy effort IDs on managed logins.
-        ActiveTarget::Provider(p) => {
-            providers::uses_upstream_official_models(p)
-                || (p.model_selection_controlled_by_codex
-                    && !providers::supports_explicit_model(p, model))
+        ActiveTarget::Official { .. } => requested()
+            .map(str::trim)
+            .is_some_and(|model| model.starts_with("gemini-") || model.starts_with("claude-")),
+        ActiveTarget::Provider(p) if crate::antigravity_accounts::is_id(&p.id) => {
+            requested().map(str::trim).is_some_and(|model| {
+                model.starts_with("gpt-") && !p.models.iter().any(|id| id == model)
+            })
         }
         _ => false,
     }

@@ -29,8 +29,7 @@ pub(super) fn convert(input: &Value, context: &Context) -> Result<Value, BridgeE
         if content["role"] == "model" {
             if let Some(parts) = content["parts"].as_array_mut() {
                 continuation::restore(context.scope.as_ref(), parts);
-                // Claude requires a matching tool_use.id even for calls inherited from Gemini.
-                if !context.model.starts_with("claude-") {
+                if !context.keep_synthetic_ids() {
                     remove_synthetic_ids(parts);
                 }
             }
@@ -133,7 +132,10 @@ impl InputBuilder<'_> {
         let name = self.calls.get(id).ok_or(BridgeError::InvalidToolCall)?;
         // Search results travel in `tools`. Their full declarations are already
         // attached by collect_input_tools, so avoid duplicating the schemas.
-        let output = if item["type"] == "tool_search_output" && item.get("output").is_none() {
+        let output = if self.context.antigravity
+            && item["type"] == "tool_search_output"
+            && item.get("output").is_none()
+        {
             let tools = item["tools"]
                 .as_array()
                 .ok_or(BridgeError::InvalidToolCall)?;
@@ -142,7 +144,7 @@ impl InputBuilder<'_> {
             item.get("output").cloned().unwrap_or(Value::Null)
         };
         let mut parts = tool_result(name, &output)?;
-        if self.context.model.starts_with("claude-") || !id.starts_with(GENERATED_CALL_PREFIX) {
+        if self.context.keep_synthetic_ids() || !id.starts_with(GENERATED_CALL_PREFIX) {
             parts[0]["functionResponse"]["id"] = json!(id)
         }
         self.message("user", parts);
