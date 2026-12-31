@@ -7,7 +7,7 @@ import type { AttachmentReference } from "../../../../../shared/conversation/att
 import { conversationCandidates, conversationReference } from "../../../../../shared/conversation/conversationReferences";
 import { useConversationCandidates } from "./useConversationCandidates";
 import { insertSkill, readEditor, skillTrigger, writeEditor } from "./skillEditorDom";
-import { composerOptions, type CompactCommand, type ComposerOption, type GoalCommand } from "./composerOptions";
+import { composerOptions, type CompactCommand, type ComposerOption, type ComposerCommand } from "./composerOptions";
 import type { SkillTrigger } from "./skillEditorDom";
 import { useComposerSkills } from "./useComposerSkills";
 import { useComposerCoze } from "./useComposerCoze";
@@ -42,7 +42,8 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   placeholder: string; onChange: (value: ComposerText) => void;
   suggestion?: string; onUserInput?: () => void; onInputEnd?: () => void;
   compact?: CompactCommand;
-  goal?: GoalCommand;
+  goal?: ComposerCommand;
+  plan?: ComposerCommand;
   conversations?: Pick<GuiState, "selected" | "threads" | "conversations" | "phone">;
   onConversation?: (reference: AttachmentReference) => void;
   onCoze?: (reference: AttachmentReference) => void;
@@ -55,7 +56,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
   onPaste: (event: ClipboardEvent<HTMLElement>) => void; onSend: () => void;
   onPasteKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }>(function SkillInput({ value, draftKey, cwd, active, connected, disabled, placeholder,
-  compact, goal, conversations, onConversation, onCoze, onFile, sshProfiles, onSsh, loadComputers, onComputer,
+  compact, goal, plan, conversations, onConversation, onCoze, onFile, sshProfiles, onSsh, loadComputers, onComputer,
   editing, onChange, onPaste, onPasteKeyDown, onSend,
   suggestion, onUserInput, onInputEnd }, ref) {
   useGuiLanguage();
@@ -91,7 +92,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
     .map((item) => ({ kind: "coze", key: item.id, label: item.name,
       description: item.description || uiText("client.desktopComposerExtras.publishedInCoze"), enabled: true,
       command: { enabled: true, run: () => onCoze?.({ kind: "coze", name: item.name, path: `coze://${item.id}` }) } }));
-  let options: ComposerOption[] = composerOptions(catalog.skills, query, compact, goal);
+  let options: ComposerOption[] = composerOptions(catalog.skills, query, compact, { goal, plan });
   if (isConversation) options = conversationCandidates({ remote: candidates.threads,
     known: conversations?.threads ?? [], conversations: conversations?.conversations ?? {},
     currentId: conversations?.selected ?? null, query }).map((thread) => ({ kind: "conversation", key: thread.id,
@@ -199,7 +200,7 @@ export const SkillInput = forwardRef<SkillInputHandle, {
       loading={menuState.loading} error={menuState.error}
       conversations={isConversation} coze={isCoze} files={isFile} ssh={isSsh} computers={isComputer} truncated={isFile && files.truncated}
       onChoose={choose} below={Boolean(editing)}
-      skillsOnly={!compact && !goal} />}
+      skillsOnly={!compact && !goal && !plan} />}
     {ghost.text && <div className={styles.suggestion} data-testid="next-prompt-suggestion">
       <span>{ghost.text}</span>
       <button className={styles.suggestionKey} type="button"

@@ -8,6 +8,13 @@ const goals = new Map<string, ThreadGoal>();
 
 export function demoChatParityOperation(thread: Thread, input: Record<string, unknown>): { value: unknown } | undefined {
   const id = thread.id;
+  if (input.operation === 'processDetails') {
+    const items = thread.turns?.find(turn => turn.id === input.turnId)?.items ?? [];
+    const start = items.findIndex(item => item.id === input.itemId);
+    const end = items.findIndex(item => item.id === input.endItemId);
+    if (start < 0 || end < start) throw new Error('Unknown demo process');
+    return { value: { items: items.slice(start, end + 1) } };
+  }
   if (input.operation === 'contextSettingsRead') {
     return { value: { capacity: capacities.get(id) ?? null, appliesNextTurn: true } };
   }

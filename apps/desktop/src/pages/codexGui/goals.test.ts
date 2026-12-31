@@ -54,6 +54,16 @@ it("pauses the goal before stopping its active turn", async () => {
   expect(controller.getSnapshot().goals?.one?.status).toBe("paused");
 });
 
+it("shows a new goal immediately even if loading the empty thread completes during the save", async () => {
+  const original = vi.mocked(guiApi.request).getMockImplementation()!;
+  vi.mocked(guiApi.request).mockImplementation(async request => {
+    if (request.operation === "goalSet") await controller.goals.load(thread.id);
+    return original(request);
+  });
+  expect(await controller.goals.set({ objective: goal.objective, status: "active" })).toBe(true);
+  expect(controller.getSnapshot().goals?.one).toEqual(goal);
+});
+
 it("keeps a newer goal event when the set acknowledgement arrives late", async () => {
   vi.mocked(guiApi.request).mockImplementation(async (request) => {
     if (request.operation === "goalSet") {

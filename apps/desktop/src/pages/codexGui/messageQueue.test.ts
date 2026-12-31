@@ -40,6 +40,23 @@ beforeEach(async () => {
 });
 afterEach(() => { controller.dispose(); localStorage.clear(); });
 
+it("keeps implementation instructions in a separate turn after a queued plan", async () => {
+  const plan = { text: "Design the form", images: [], skills: [] };
+  const implement = { ...plan, text: "Implement it" };
+  controller.queue.enqueue(thread.id, { ...plan, planMode: true });
+  controller.queue.enqueue(thread.id, { ...implement, planMode: false });
+  await finish();
+  const batches = () => vi.mocked(guiApi.request).mock.calls.map(([request]) => request)
+    .filter(request => request.operation === "sendBatch");
+  expect(batches()).toEqual([expect.objectContaining({ planMode: true, messages: [plan] })]);
+  expect(messages()).toMatchObject([{ planMode: false, text: implement.text }]);
+  receive({ method: "turn/completed", params: { threadId: thread.id,
+    turn: { id: "batch", status: "completed", items: [] } } });
+  await settle();
+  expect(batches()[1]).toMatchObject({ planMode: false, messages: [implement] });
+  expect(messages()).toHaveLength(0);
+});
+
 it("replays the original once when two clients queue a continuation of the same empty interrupted turn", async () => {
   const empty = { id: "live", status: "interrupted", items: [] };
   const input = { text: "Compare the charts", images: ["data:image/png;base64,QQ=="], skills: [] };

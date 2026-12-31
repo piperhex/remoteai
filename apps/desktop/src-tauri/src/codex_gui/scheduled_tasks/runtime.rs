@@ -144,6 +144,7 @@ async fn send_task(
     let response = request(
         app,
         GuiRequest::Send {
+            plan_mode: None,
             transfer_mode: Default::default(),
             thread_id,
             text: task.input.prompt.clone(),

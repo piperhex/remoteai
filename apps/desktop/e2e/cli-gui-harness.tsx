@@ -112,8 +112,10 @@ const controller = new ChatController(events => ({ start() {
     if (body && ['projectDirectories', 'projectEntryAction', 'guiProjectSelect'].includes(body.operation ?? '')) {
       return explorerRequest<T>(body);
     }
-    if (method === 'connect') return (params.has('agents')
-      ? { ...basicChatHandshake, runningAgentsV1: true, guiToolWatchV1: true } : basicChatHandshake) as T;
+    if (method === 'connect') return { ...basicChatHandshake,
+      ...(!params.has('legacyPlan') && { planModeV1: true }),
+      ...(params.has('agents') && { runningAgentsV1: true, guiToolWatchV1: true }),
+    } as T;
     if (params.has('cliVersions') && body?.operation?.startsWith('guiCli')) {
       return await guiToolRequest({ ...body }) as T;
     }
@@ -160,7 +162,8 @@ const controller = new ChatController(events => ({ start() {
     if (body?.operation === 'list') return {
       data: runningThreads ? (body.archived ? [] : runningThreads.slice(0, 3)) : fixture.codexThreads,
       sidebar: runningThreads ? runningFixtureSidebar(runningThreads) : undefined, nextCursor: null } as T;
-    if (body && !runningThreads && ['read', 'resume', 'start', 'send'].includes(body.operation ?? '')) {
+    if (body && !runningThreads
+      && ['read', 'resume', 'start', 'send', 'goalGet', 'goalSet', 'goalClear'].includes(body.operation ?? '')) {
       return fixture.codex(body) as T;
     }
     if (body?.operation === 'read' || body?.operation === 'resume') return {

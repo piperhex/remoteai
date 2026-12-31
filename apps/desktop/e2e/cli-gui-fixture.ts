@@ -43,7 +43,10 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
   let links: ThreadLink[] = [];
   const codexThreads = [structuredClone(sidebarCodexThread)];
   const codexPrompts: string[] = [];
-  const codex = (input: { operation?: string; threadId?: string; cwd?: string; text?: string }) => {
+  const codexModes: (boolean | undefined)[] = [];
+  const goals = new Map<string, string>();
+  const codex = (input: { operation?: string; threadId?: string; cwd?: string; text?: string; planMode?: boolean;
+    objective?: string }) => {
     if (input.operation === 'start') {
       const thread = { ...sidebarCodexThread, id: 'codex-' + codexThreads.length,
         name: 'Codex', turns: [], cwd: input.cwd ?? '' };
@@ -52,9 +55,17 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
       return { thread: structuredClone(thread) };
     }
     const thread = codexThreads.find(entry => entry.id === input.threadId) ?? codexThreads[0];
+    if (input.operation === 'goalClear') { goals.delete(thread.id); return {}; }
+    if (input.operation === 'goalGet' || input.operation === 'goalSet') {
+      if (input.operation === 'goalSet' && input.objective) goals.set(thread.id, input.objective);
+      const objective = goals.get(thread.id);
+      return { goal: objective ? { threadId: thread.id, objective, status: 'active', tokenBudget: null,
+        tokensUsed: 0, timeUsedSeconds: 0, createdAt: 1, updatedAt: 1 } : null };
+    }
     if (input.operation !== 'send') return { thread: structuredClone(thread) };
     const id = 'codex-turn-' + codexPrompts.length;
     codexPrompts.push(input.text!);
+    codexModes.push(input.planMode);
     const turn = { id, status: 'completed', items: [
       { id: 'user-' + id, type: 'userMessage', content: [
         { type: 'text', text: input.text!.split('<codex_gui_conversation_context>')[0].trimEnd() },
@@ -214,5 +225,5 @@ export function createCliGuiFixture(ready = true, options: { manualInstall?: boo
     session.status = status; entries.set(session.id, items); notify({ engine, id: session.id, history: true });
   };
   return { transport, calls, accounts, models, failSendOnce, setInstallProgress, finishInstall, setHistory, setCatalog,
-    codex, codexThreads, codexPrompts };
+    codex, codexThreads, codexPrompts, codexModes };
 }

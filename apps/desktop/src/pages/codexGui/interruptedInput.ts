@@ -19,9 +19,11 @@ export async function continuationInputs(threadId: string, turn: Turn | undefine
 
 export async function startWithInputs(options: { threadId: string; model?: string; effort?: string;
   access: AccessMode; cwd?: string }, inputs: MessageInput[], batch = false) {
+  const planMode = inputs[0]?.planMode;
+  const mode = planMode === true || (planMode === false && options.model) ? { planMode } : {};
   const messages = inputs.map(({ text, images, skills, attachments, transferMode }) => ({ text, images, skills,
     ...(attachments?.length && { attachments }), ...(transferMode && { transferMode }) }));
   return guiApi.request<{ turn: Turn }>(batch || messages.length > 1
-    ? { ...options, operation: 'sendBatch', messages }
-    : { ...options, operation: 'send', ...messages[0] });
+    ? { ...options, ...mode, operation: 'sendBatch', messages }
+    : { ...options, ...mode, operation: 'send', ...messages[0] });
 }

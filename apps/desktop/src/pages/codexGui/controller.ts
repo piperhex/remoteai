@@ -436,7 +436,7 @@ export class GuiController {
   }
 
   send = (text: string, images: string[], skills: SkillReference[] = [], attachments: AttachmentReference[] = []) =>
-    this.sendInput({ text, images, skills, attachments });
+    this.sendInput({ text, images, skills, attachments, planMode: false });
 
   createHubThread = async (cwd: string) => {
     const { settings, selected } = this.state;
@@ -452,12 +452,10 @@ export class GuiController {
     return thread;
   };
 
-  sendHandoff = (input: MessageInput, context: string) => this.sendInput(input, context);
-
   continueInterrupted = (continueTurnId: string) =>
     this.sendInput({ text: CONTINUE_MESSAGE, images: [], skills: [], continueTurnId });
 
-  private sendInput = async (input: MessageInput, context?: string) => {
+  sendInput = async (input: MessageInput, context?: string) => {
     const { text, images, skills, attachments = [] } = input;
     const { selected, settings, conversations, phone } = this.state;
     if (phone && !phone.online) { this.report(uiText('client.phoneChat.offline')); return false; }
@@ -477,6 +475,7 @@ export class GuiController {
     if (input.continueTurnId && (!selected || conversations[selected]?.activeTurn
       || conversations[selected]?.turns.at(-1)?.id !== input.continueTurnId)) return false;
     if (!queueEnabled && selected && conversations[selected]?.activeTurn) {
+      if (input.planMode) { this.report(uiText('client.shared.waitForTheCurrentTaskToFinish')); return false; }
       return sendImmediateMessage({ getSnapshot: this.getSnapshot, patch: this.patch, report: this.report,
         flushQueue: () => Object.keys(this.state.queued).forEach(id => void this.queue.flush(id)),
       }, selected, { text, images, skills, ...(attachments.length ? { attachments } : {}) });

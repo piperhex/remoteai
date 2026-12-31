@@ -27,6 +27,19 @@ beforeEach(() => {
     request: async <T,>(body: Request) => await request(body) as T, created, generation: () => generation });
 });
 
+it('keeps the saved goal when an empty initial read finishes during the write', async () => {
+  request.mockImplementation(async body => {
+    if (body.operation === 'goalGet') return { goal: null };
+    if (body.operation === 'goalSet') {
+      await goals.load(thread.id);
+      return { goal };
+    }
+    return { thread };
+  });
+  expect(await goals.start(input)).toBe(true);
+  expect(state.goals?.[thread.id]).toEqual(goal);
+});
+
 it('creates the goal in the chosen project and preserves selected model settings', async () => {
   expect(await goals.start({ ...input, model: 'astra', effort: 'high' })).toBe(true);
   expect(request).toHaveBeenCalledWith(expect.objectContaining({ operation: 'start', cwd: thread.cwd, model: 'astra' }));

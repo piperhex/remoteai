@@ -135,6 +135,38 @@ fn persistent_effort_reaches_single_and_queued_turns_and_unknown_efforts_are_rej
 }
 
 #[test]
+fn plan_mode_uses_the_selected_model_for_single_and_queued_turns() {
+    for mut input in [
+        json!({"operation":"send","text":"outline","images":[]}),
+        json!({"operation":"sendBatch","messages":[{"text":"outline","images":[]}]}),
+    ] {
+        input["threadId"] = "thread-1".into();
+        input["model"] = "test-model".into();
+        input["effort"] = "high".into();
+        let (_, legacy) = request(input.clone()).into_rpc().unwrap();
+        assert!(legacy.get("collaborationMode").is_none());
+        for (plan, mode) in [(true, "plan"), (false, "default")] {
+            input["planMode"] = plan.into();
+            let (method, params) = request(input.clone()).into_rpc().unwrap();
+            assert_eq!(method, "turn/start");
+            assert_eq!(params["input"][0]["text"], "outline");
+            assert_eq!(
+                params["collaborationMode"],
+                json!({
+                    "mode":mode, "settings":{"model":"test-model","reasoning_effort":"high",
+                        "developer_instructions":null}
+                })
+            );
+        }
+        input["planMode"] = true.into();
+        input["model"] = serde_json::Value::Null;
+        assert!(request(input.clone()).into_rpc().is_err());
+        input["planMode"] = json!({"developer_instructions":"arbitrary"});
+        assert!(serde_json::from_value::<GuiRequest>(input).is_err());
+    }
+}
+
+#[test]
 fn queued_messages_are_sent_together_in_order() {
     let (method, params) = request(json!({"operation": "sendBatch", "threadId": "thread-1",
         "messages": [{"text": "first", "images": []}, {"text": "second", "images": []}],

@@ -117,7 +117,7 @@ export function demoResponse(request: RpcRequest, link: DemoLink, deviceId?: str
     validateChatHandshake(request.body);
     const events = [...approvals.values()].map(({ event }) => event);
     // Advertise only capabilities implemented by this fixture.
-    return { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true,
+    return { protocolVersion: CHAT_PROTOCOL_VERSION, approvals: events, filePreviewsV1: true, planModeV1: true,
       ...(phoneChats && { phoneChatsV1: true, directorySyncV1: true }),
       portManagerV1: deviceId !== 'laptop' };
   }

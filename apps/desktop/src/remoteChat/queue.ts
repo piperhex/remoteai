@@ -1,4 +1,5 @@
 import { getGuiController } from '../pages/codexGui/session';
+import { uiText } from '../../../../shared/localization/uiText';
 import { composerPatch } from '../../../../shared/remote-chat/composer';
 import { queueTextPreview, type QueueSnapshot, type QueueEnqueueResult } from '../../../../shared/remote-chat/queue';
 import type { GuiController } from '../pages/codexGui/controller';
@@ -40,7 +41,8 @@ function messageInput(body: Record<string, unknown>, mode: ConnectionMode) {
   const { text, images = [] } = body;
   const skills = skillInput(body.skills);
   const attachments = remoteAttachments(body.attachments, mode, true);
-  if (typeof text !== 'string' || (mode !== 'direct' && text.length > MAX_TEXT_LENGTH) || !Array.isArray(images)
+  if (body.planMode !== undefined && typeof body.planMode !== 'boolean'
+    || typeof text !== 'string' || (mode !== 'direct' && text.length > MAX_TEXT_LENGTH) || !Array.isArray(images)
     || images.length > MAX_IMAGES || images.some((image) => typeof image !== 'string'
       || (mode !== 'direct' && image.length > MAX_IMAGE_LENGTH)
       || !/^data:image\/(png|jpeg|webp|gif);base64,/.test(image))
@@ -48,6 +50,7 @@ function messageInput(body: Record<string, unknown>, mode: ConnectionMode) {
     throw new Error('消息内容无效，请检查后重试。');
   }
   return { text, images: images as string[], skills, ...(mode === 'direct' ? { transferMode: 'direct' as const } : {}),
+    ...(body.planMode !== undefined && { planMode: body.planMode }),
     ...(body.continueTurnId !== undefined && { continueTurnId: identifier(body.continueTurnId) }),
     ...(typeof body.clientId === 'string' && body.clientId.length <= MAX_REQUEST_ID_LENGTH
       ? { clientId: body.clientId } : {}),
@@ -104,13 +107,20 @@ export class RemoteQueue {
       if (body.operation === 'queueMoveUp' || body.operation === 'queueMoveDown') {
         controller.queue.move(threadId, id, body.operation === 'queueMoveUp' ? 'up' : 'down');
       } else if (body.operation === 'queueRemove') controller.queue.remove(threadId, id);
-      else if (body.operation === 'queueSendNow') {
-        if (controller.getSnapshot().conversations[threadId]?.activeTurn) await controller.queue.steer(threadId, id);
-        else await controller.queue.flush(threadId, true);
-      } else throw new Error('当前手机端暂不支持此操作。');
+      else if (body.operation === 'queueSendNow') await this.sendNow(controller, threadId, id);
+      else throw new Error('当前手机端暂不支持此操作。');
     }
     await controller.queueJournal.saved();
     return this.read();
+  }
+
+  private sendNow(controller: GuiController, threadId: string, id: string) {
+    const state = controller.getSnapshot();
+    if (!state.conversations[threadId]?.activeTurn) return controller.queue.flush(threadId, true);
+    if (state.queued[threadId]?.find(item => item.id === id)?.planMode) {
+      throw new Error(uiText('client.shared.waitForTheCurrentTaskToFinish'));
+    }
+    return controller.queue.steer(threadId, id);
   }
 
   private async edit({ controller, threadId, id, mode }: {
@@ -121,9 +131,9 @@ export class RemoteQueue {
     // Validate before removing: a desktop-only or oversized image must not lose the queued message.
     validateChatImages(item.images, mode);
     remoteAttachments(item.attachments, mode, true);
-    const { text, images, skills, attachments } = item;
+    const { text, images, skills, attachments, planMode } = item;
     chunks({ kind: 'response', id: 'x'.repeat(MAX_REQUEST_ID_LENGTH), data: {
-      ...this.read(), draft: { text, images, skills, attachments },
+      ...this.read(), draft: { text, images, skills, attachments, planMode },
     } }, 'queue-edit', mode).next();
     const draft = controller.queue.take(threadId, id);
     if (!draft) throw new Error('这条消息已开始发送或已被移除。');

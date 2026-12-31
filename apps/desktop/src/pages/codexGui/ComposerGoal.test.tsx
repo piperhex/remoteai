@@ -10,7 +10,7 @@ import { testModels } from '../../../../../shared/conversation/testing/models';
 vi.mock('../../../../../shared/conversation/api', () => ({ guiApi: { connect: vi.fn(), request: vi.fn(), subscribe: vi.fn() } }));
 vi.mock('./UsageStatus', () => ({ UsageStatus: () => <span data-testid="usage" /> }));
 vi.mock('./ProjectPicker', () => ({ ProjectPicker: () => null }));
-vi.mock('./AccessPicker', () => ({ AccessPicker: () => null }));
+vi.mock('./AccessPicker', () => ({ AccessPicker: () => <button data-testid="access" /> }));
 vi.mock('./ModelPicker', () => ({ ModelPicker: () => null }));
 const thread = { id: 'one', cwd: '', preview: '', updatedAt: 1, turns: [] };
 let controller: GuiController;
@@ -58,19 +58,22 @@ afterEach(async () => {
   await act(async () => root.unmount()); host.remove(); controller.dispose(); vi.unstubAllGlobals();
 });
 
-it('selects /goal inline, places its removable capsule immediately before usage, and preserves the draft on cancel', async () => {
+it('places the goal control after access and preserves the draft on exit', async () => {
   await chooseGoal();
   expect(editor().textContent).toBe('');
-  const remove = host.querySelector<HTMLButtonElement>('[aria-label="移除目标"]')!;
-  expect(remove.parentElement?.nextElementSibling?.getAttribute('data-testid')).toBe('usage');
+  const mode = host.querySelector<HTMLElement>('[data-composer-mode="goal"]')!;
+  expect(mode.previousElementSibling?.querySelector('[data-testid="access"]')).toBeTruthy();
+  expect(mode.nextElementSibling?.querySelector('[data-testid="usage"]')).toBeTruthy();
+  const exit = mode.querySelector<HTMLButtonElement>('[aria-label="退出目标模式"]')!;
+  expect(exit.textContent).toBe('目标');
   await type('完成登录页面');
-  await act(async () => remove.click());
-  expect(host.querySelector('[aria-label="移除目标"]')).toBeNull();
+  await act(async () => exit.click());
+  expect(host.querySelector('[data-composer-mode]')).toBeNull();
   expect(editor().textContent).toBe('完成登录页面');
   expect(guiApi.request).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'goalSet' }));
 });
 
-it('keeps a failed first goal editable, starts it on retry, and clears its persisted goal through the capsule', async () => {
+it('keeps a failed goal editable, retries it and clears the saved goal from the toolbar', async () => {
   await chooseGoal(); await type('完成登录页面'); failGoal = true;
   const send = () => host.querySelector<HTMLButtonElement>('[aria-label="发送消息"]')!.click();
   await act(async () => send());

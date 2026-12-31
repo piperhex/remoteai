@@ -12,6 +12,7 @@ interface GoalHost {
 }
 
 export class GuiGoals {
+  private savingThread?: string;
   constructor(private host: GoalHost) {}
   private update = (threadId: string, goal: ThreadGoal | null) => {
     const state = this.host.getSnapshot();
@@ -22,7 +23,10 @@ export class GuiGoals {
     const before = this.host.getSnapshot().goals?.[threadId];
     try {
       const { goal } = await guiApi.request<{ goal: ThreadGoal | null }>({ operation: "goalGet", threadId });
-      if (this.host.getSnapshot().goals?.[threadId] === before) this.update(threadId, goal);
+      // A goalGet started on thread creation must not invalidate a pending goalSet.
+      if (this.savingThread !== threadId && this.host.getSnapshot().goals?.[threadId] === before) {
+        this.update(threadId, goal);
+      }
     } catch {
       const state = this.host.getSnapshot();
       this.host.patch({ goalErrors: { ...state.goalErrors,
@@ -58,6 +62,7 @@ export class GuiGoals {
     try {
       const threadId = options.status === "paused" && id ? id : await this.prepare({ ...state, selected: id });
       const before = this.host.getSnapshot().goals?.[threadId];
+      this.savingThread = threadId;
       const { goal } = await guiApi.request<{ goal: ThreadGoal }>({ operation: "goalSet", threadId,
         objective: options.objective?.trim(), status: options.status });
       if (this.host.getSnapshot().goals?.[threadId] === before) this.update(threadId, goal);
@@ -65,7 +70,10 @@ export class GuiGoals {
     } catch {
       this.host.report(uiText("client.composer.couldNotUpdateTheGoalPleaseRetryOrUpdateCodex"));
       return false;
-    } finally { this.host.patch({ goalBusy: false, sending: false }); }
+    } finally {
+      this.savingThread = undefined;
+      this.host.patch({ goalBusy: false, sending: false });
+    }
   };
   clear = async (threadId: string) => {
     const state = this.host.getSnapshot();

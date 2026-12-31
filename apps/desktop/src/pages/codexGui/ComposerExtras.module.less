@@ -12,14 +12,6 @@
   > button:hover:not(:disabled) { background: var(--line); color: var(--ink); }
   > button:disabled { cursor: default; opacity: .5; }
 }
-.goalChip { display: inline-flex; align-items: center; flex-shrink: 0;
-  padding: 2px 4px; border: 1px solid var(--line); border-radius: 999px; color: var(--ink);
-  background: var(--bg, #edf1f0); font-size: 12px;
-  > button { display: inline-flex; align-items: center; gap: 4px; padding: 4px;
-    border: 0; border-radius: 999px; color: inherit; background: transparent; cursor: pointer; }
-  > button:hover:not(:disabled) { background: var(--line); }
-  > button:disabled { opacity: .5; cursor: default; }
-}
 .goalActions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .goalStatus { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; color: var(--ink); font-size: 12px;
   > span { color: var(--muted); }

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useFilePaste } from "./useFilePaste";
 import { uiText } from "../../../../../shared/localization/uiText";
 import type { GuiController } from "./controller";
+import type { ComposerMode } from "../../../../../shared/remote-chat/client/useComposerMode";
 import type { AgentHub } from '../../../../../shared/cli-gui/useAgentHub';
 import { sessionKey } from '../../../../../shared/cli-gui/threadLinks';
 import type { ComposerText, MessageInput } from "../../../../../shared/conversation/types";
@@ -66,11 +67,12 @@ export function useComposerDraft(key: string, controller: GuiController, hub?: A
         name: uiText("client.desktopComposerExtras.image", { value1: index + 1 }), url })) };
     update(() => restored);
   };
-  const editQueued = (id: string) => {
+  const editQueued = (id: string, restoreMode?: (message: MessageInput) => void) => {
     if (submitting.current) return false;
     const message = controller.queue.take(hub?.codexId ?? key, id);
     if (!message) return false;
     restoreQueued(message);
+    restoreMode?.(message);
     return true;
   };
   const addQuote = (quote: ReplyQuote) => {
@@ -143,9 +145,12 @@ export function useComposerDraft(key: string, controller: GuiController, hub?: A
   const { paste, pasteKeyDown, readingFiles } = useFilePaste({ key, addAttachments, addImages,
     report: controller.report });
   const reading = readingFiles || draft.images.some((image) => !image.url);
-  const send = async (goalMode = false, onAccepted?: () => void) => {
+  const send = async ({ mode, text: prompt = draft.text, onAccepted }: {
+    mode?: ComposerMode; text?: string; onAccepted?: () => void;
+  } = {}) => {
+    const goalMode = mode === 'goal';
     if (reading || submitting.current) return;
-    if (goalMode && (!draft.text.trim() || draft.text.length > 4000
+    if (goalMode && (!prompt.trim() || prompt.length > 4000
       || draft.images.length || draft.attachments?.length || draft.mentions.length)) {
       controller.report("请用 4000 字以内的文字描述目标；图片、文件和技能可退出目标模式后发送。");
       return;
@@ -162,14 +167,19 @@ export function useComposerDraft(key: string, controller: GuiController, hub?: A
         try { images.push(...await Promise.all(files.map(file => readFileImage(file.path, 'original')))); }
         catch (error) { controller.report(error); return; }
       }
-      const text = quotedReply(draft.text, draft.quotes);
-      const accepted = hub && (hub.external || hub.attached && !goalMode)
-        ? await hub.send({ text, images, skills, attachments: references, goalMode,
-          access: controller.getSnapshot().settings.access })
-        : goalMode ? await controller.goals.set({ objective: text, status: "active" })
-        : references?.length
-        ? await controller.send(text, images, skills, references)
-        : await controller.send(text, images, skills);
+      const text = quotedReply(prompt, draft.quotes);
+      const input = { text, images, skills, attachments: references, planMode: mode === 'plan' };
+      let accepted: boolean;
+      if (hub && (hub.external || hub.attached && !goalMode)) {
+        accepted = await hub.send({ ...input, goalMode, access: controller.getSnapshot().settings.access });
+      } else if (goalMode) {
+        accepted = await controller.goals.set({ objective: text, status: "active" });
+      } else if (input.planMode) {
+        accepted = await controller.sendInput(input);
+      } else {
+        accepted = references?.length ? await controller.send(text, images, skills, references)
+          : await controller.send(text, images, skills);
+      }
       if (accepted) {
         setDrafts((values) => values[key] === draft ? { ...values, [key]: EMPTY_DRAFT } : values);
         onAccepted?.();

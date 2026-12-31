@@ -209,6 +209,7 @@ pub(super) fn turn_params(prompt: Prompt) -> Result<Value> {
         return Err(GuiError::ImageInput);
     }
     let (_, mut params) = GuiRequest::Send {
+        plan_mode: None,
         thread_id: prompt.side_id,
         transfer_mode: prompt.transfer_mode,
         text: prompt.text,

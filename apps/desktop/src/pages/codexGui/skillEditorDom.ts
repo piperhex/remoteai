@@ -64,13 +64,14 @@ export function skillTrigger(root: HTMLElement): SkillTrigger | null {
   const text = readEditor(before.cloneContents()).text;
   const match = text.match(/(?:^|\s)([#＃][@＠])([^\s#@＃＠]*)$/u)
     ?? text.match(/(?:^|\s)(#)([^\s#]*)$/u)
-    ?? text.match(/(?:^|\s)(%)([^\s%]*)$/u) ?? text.match(/(?:^|\s)([/@!])([^\s/@!]*)$/u);
+    ?? text.match(/(?:^|\s)(%)([^\s%]*)$/u) ?? text.match(/(?:^|\s)([/／@!])([^\s/／@!]*)$/u);
   if (!match) return null;
   const start = caret.startOffset - match[2].length - match[1].length;
   if (start < 0 || caret.startContainer.parentElement?.closest("[data-skill]")) return null;
   const range = caret.cloneRange();
   range.setStart(caret.startContainer, start);
-  const kinds = { "#@": "computer", "@": "conversation", "!": "coze", "/": "skill", "%": "file", "#": "ssh" } as const;
+  const kinds = { "#@": "computer", "@": "conversation", "!": "coze",
+    "/": "skill", "／": "skill", "%": "file", "#": "ssh" } as const;
   const kind = match[1].length === 2 ? 'computer' : kinds[match[1] as keyof typeof kinds];
   return { query: match[2], range, kind };
 }

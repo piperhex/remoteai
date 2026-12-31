@@ -52,6 +52,8 @@ struct QueueMessage {
     client_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     continue_turn_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    plan_mode: Option<bool>,
     text: String,
     images: Vec<String>,
     skills: Vec<Skill>,

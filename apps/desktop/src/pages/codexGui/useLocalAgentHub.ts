@@ -25,9 +25,8 @@ export function useLocalAgentHub(state: GuiState, controller: GuiController) {
     toolDetails: localToolDetails, interrupt: controller.interrupt, loadOlder: controller.loadOlderHistory, select,
     create: controller.createHubThread, selected: () => controller.getSnapshot().selected ?? undefined,
     send: (input, context) => {
-      const { text, images = [], skills = [], attachments } = input;
-      if (context) return controller.sendHandoff({ text, images, skills, attachments }, context);
-      return controller.send(text, images, skills, attachments);
+      const { text, images = [], skills = [], attachments, planMode } = input;
+      return controller.sendInput({ text, images, skills, attachments, planMode }, context);
     },
   });
   const image = useCallback((key: string, source: string, variant: 'thumbnail' | 'original') =>

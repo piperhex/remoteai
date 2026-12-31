@@ -40,6 +40,29 @@ beforeEach(async () => {
 });
 afterEach(() => { controller.dispose(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it.each([true, false])('preserves planMode=%s from a remote composer until dispatch', async planMode => {
+  thread.turns = [];
+  await queue.request({ ...input, planMode });
+  await vi.waitFor(() => expect(guiApi.request).toHaveBeenCalledWith(expect.objectContaining({
+    operation: 'sendBatch', threadId: thread.id, model: input.model, planMode,
+    messages: [{ text: input.text, images: [], skills: [] }],
+  })));
+});
+
+it('keeps a queued plan editable and cannot steer it into a running task', async () => {
+  const receipt = await queue.request({ ...input, planMode: true });
+  const id = receipt.threads.phone[0].id;
+  await expect(queue.request({ operation: 'queueSendNow', threadId: thread.id, id })).rejects.toThrow();
+  expect(guiApi.request).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'steer' }));
+  const edited = await queue.request({ operation: 'queueEdit', threadId: thread.id, id });
+  expect(edited).toMatchObject({ draft: { text: input.text, planMode: true } });
+});
+
+it('rejects malformed collaboration mode flags without adding a message', async () => {
+  await expect(queue.request({ ...input, planMode: 'plan' })).rejects.toThrow();
+  expect(controller.getSnapshot().queued.phone).toBeUndefined();
+});
+
 it('clears a sent attachment for the document assistant even when the chat host subscribed first', async () => {
   thread.turns = [];
   const host = vi.fn();

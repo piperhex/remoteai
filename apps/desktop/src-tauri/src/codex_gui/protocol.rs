@@ -132,6 +132,7 @@ pub(crate) enum GuiRequest {
         cwd: Option<String>,
     },
     Send {
+        plan_mode: Option<bool>,
         #[serde(default)]
         transfer_mode: super::upload_policy::TransferMode,
         thread_id: String,
@@ -175,6 +176,7 @@ pub(crate) enum GuiRequest {
         attachments: Vec<AttachmentInput>,
     },
     SendBatch {
+        plan_mode: Option<bool>,
         thread_id: String,
         access: Option<AccessMode>,
         messages: Vec<PromptInput>,
@@ -391,6 +393,7 @@ impl GuiRequest {
                 Ok(("thread/fork", params))
             }
             Self::Send {
+                plan_mode,
                 transfer_mode,
                 thread_id,
                 access,
@@ -411,6 +414,7 @@ impl GuiRequest {
                     attachments,
                 },
                 TurnOptions {
+                    plan_mode,
                     model,
                     effort,
                     cwd,
@@ -472,6 +476,7 @@ impl GuiRequest {
                         attachments,
                     },
                     TurnOptions {
+                        plan_mode: None,
                         model: None,
                         effort: None,
                         cwd: None,
@@ -486,6 +491,7 @@ impl GuiRequest {
                 Ok(("turn/steer", params))
             }
             Self::SendBatch {
+                plan_mode,
                 thread_id,
                 access,
                 messages,
@@ -496,6 +502,7 @@ impl GuiRequest {
                 thread_id,
                 messages,
                 TurnOptions {
+                    plan_mode,
                     model,
                     effort,
                     cwd,

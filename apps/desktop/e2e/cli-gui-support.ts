@@ -103,6 +103,7 @@ export async function localBackend(page: Page, ready = true,
       if (args.request.operation === 'list') data = {
         data: options.threads ? (args.request.archived ? [] : options.threads) : fixture.codexThreads,
         nextCursor: null };
+      if (['goalGet', 'goalSet', 'goalClear'].includes(args.request.operation)) data = fixture.codex(args.request);
       if (['read', 'resume', 'start', 'send'].includes(args.request.operation)) data = options.threads ? {
         thread: options.threads.find(thread => thread.id === args.request.threadId) ?? sidebarCodexThread }
         : fixture.codex(args.request);

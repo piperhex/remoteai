@@ -7,7 +7,7 @@ import styles from "./ComposerSubmit.module.less";
 import { modelSelectionError } from "../../../../../shared/conversation/modelSelection";
 import { useMessageQueueEnabled } from "../../../../../shared/chat/useMessageQueueEnabled";
 
-export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, goalMode = false, stop, canQueue }: {
+export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, modeActive = false, stop, canQueue }: {
   stop?: () => Promise<void>;
   canQueue?: boolean;
   state: GuiState;
@@ -15,12 +15,12 @@ export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, g
   hasDraft: boolean;
   reading: boolean;
   onSend: () => Promise<void>;
-  goalMode?: boolean;
+  modeActive?: boolean;
 }) {
   const queueEnabled = useMessageQueueEnabled();
   const current = state.selected ? state.conversations[state.selected] : undefined;
   const latest = current?.turns.at(-1);
-  const continuing = !stop && latest?.status === "interrupted" && !hasDraft && !goalMode;
+  const continuing = !stop && latest?.status === "interrupted" && !hasDraft && !modeActive;
   const disabled = state.connection !== "ready" || state.sending || state.archived || reading
     || Boolean(modelSelectionError(state.models, state.settings));
   const submit = async () => {
@@ -40,6 +40,7 @@ export function ComposerSubmit({ state, controller, hasDraft, reading, onSend, g
     <Button type="primary" shape="circle" className={styles.button}
       icon={continuing ? <Play className={styles.play} size={17} fill="currentColor" /> : <ArrowUp size={19} />}
       aria-label={label} loading={state.sending} onPointerDown={event => event.preventDefault()}
-      disabled={disabled || (!hasDraft && !continuing)} onClick={() => void submit()} />
+      disabled={disabled || (modeActive && !!current?.activeTurn) || (!hasDraft && !continuing)}
+      onClick={() => void submit()} />
   </Tooltip>;
 }
