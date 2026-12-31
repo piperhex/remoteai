@@ -62,8 +62,17 @@ function setup(feedback: { canRefresh?: boolean; hz?: number; route?: 'usb' | 'l
   });
   controller.setAccount({ baseUrl: 'https://account.test', userId: 'user' });
   return { controller, stop, connect, until, media, answer, channel,
-    close: (id: string) => receiver.event({ method: TABLET_RECEIVER, id }) };
+    close: (id: string, error?: string) => receiver.event({ method: TABLET_RECEIVER, id, error }) };
 }
+
+it('keeps the Mac permission error when the tablet reports it before the next host poll', async () => {
+  const { controller, close, stop } = setup();
+  await controller.request(pc);
+  const error = 'client.tabletDisplay.macPermissions';
+  close(stream.id, error);
+  await vi.waitFor(() => expect(stop).toHaveBeenCalledOnce());
+  expect(await controller.request(overview)).toEqual({ state: 'ended', error });
+});
 
 it('probes only a listed tablet and never activates a display during discovery', async () => {
   const { controller, stop, connect, media } = setup();

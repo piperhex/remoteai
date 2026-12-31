@@ -18,7 +18,9 @@ const PERMISSIONS: {
     repairDescription: "client.remoteDesktop.thisClearsRemoteAiSAccessibilityPermissionAndMayInterrupt" },
 ];
 
-export function DesktopSystemPermissions({ active }: { active: boolean }) {
+export function DesktopSystemPermissions({ active, initialRepair }: {
+  active: boolean; initialRepair?: ComputerUsePermission;
+}) {
   useGuiLanguage();
   const { permissions, error, busy, request, repair, restart } = useDesktopSystemPermissions(active);
   if (!permissions) return null;
@@ -36,9 +38,11 @@ export function DesktopSystemPermissions({ active }: { active: boolean }) {
         </div>
         {repaired ? <Typography.Text type="secondary">{uiText("client.remoteDesktop.allowAccessAgainThenRestartTheApp")}</Typography.Text>
           : <Popconfirm title={displayText(repairTitle)} open={active ? undefined : false}
+            defaultOpen={active && initialRepair === key}
+            placement={initialRepair === key ? 'bottomLeft' : 'top'}
             description={displayText(repairDescription)}
             okText={uiText("client.remoteDesktop.resetAndAllowAccess")} cancelText={uiText("client.accounts.cancel")} disabled={busy || !active}
-            styles={{ root: { maxWidth: 400 } }}
+            styles={{ root: { maxWidth: 'min(400px, 90vw)' } }}
             onConfirm={() => repair(key)}>
             <Button type="link" size="small" disabled={busy || !active}
               aria-label={displayText(repairLabel)} style={{ paddingInline: 0 }}>{uiText("client.remoteDesktop.enabledButNotWorkingRepairPermissions")}</Button>
