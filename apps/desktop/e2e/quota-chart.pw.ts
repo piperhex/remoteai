@@ -31,7 +31,7 @@ test("quota charts refresh on demand and retain navigation in development mode",
   await expect(chart.locator("canvas").first()).toBeVisible();
 
   await page.getByRole("button", { name: "账户管理", exact: true }).click();
-  await expect(page.getByRole("button", { name: "工具箱", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "ChatGPT工具", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "发现", exact: true }).click();
   await page.getByRole("button", { name: "Token 汇总", exact: true }).click();
   await expect(chart.locator("canvas").first()).toBeVisible();

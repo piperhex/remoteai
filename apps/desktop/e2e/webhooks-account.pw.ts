@@ -82,7 +82,7 @@ async function checkCollapsedCount(page: Page, mode: Mode) {
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
 }
 
-test('desktop top navigation shows the count in the toolbox and bell', async ({ page }) => {
+test('desktop top navigation shows the count in More features and the bell', async ({ page }) => {
   const fixture = new HookFixture();
   fixture.create(remote);
   fixture.receive(105);
@@ -90,13 +90,13 @@ test('desktop top navigation shows the count in the toolbox and bell', async ({ 
   await page.evaluate(() => localStorage.setItem('codex-switch:navigation-style', 'top'));
   await page.reload({ waitUntil: 'domcontentloaded' });
   await expect(page.locator('.notification-button:visible')).toHaveAttribute('aria-description', '99');
-  await button(page, '工具箱').click();
-  const tools = page.getByRole('group', { name: '工具箱', exact: true });
+  await button(page, '更多功能').click();
+  const tools = page.getByRole('group', { name: '更多功能', exact: true });
   const discover = button(tools, '发现');
   await expect(discover.locator('.lounge-nav-badge')).toHaveText('99');
   await discover.click();
   await expect(button(card(page), 'Webhook')).toHaveAttribute('aria-description', '99');
-  await button(page, '工具箱').click();
+  await button(page, '更多功能').click();
   await expect(discover.locator('.lounge-nav-badge')).toBeVisible();
   await shot(page, 'local-toolbox-99');
 });

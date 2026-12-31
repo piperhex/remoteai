@@ -10,8 +10,7 @@ import zhCN from "antd/locale/zh_CN";
 import ruRU from "antd/locale/ru_RU";
 import jaJP from "antd/locale/ja_JP";
 import {
-  CalendarClock, Check, FileSliders, PackageOpen, Palette, PanelLeftClose, PanelLeftOpen,
-  Play, Plus, RefreshCw, RotateCcw, ShieldCheck,
+  CalendarClock, Check, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, ShieldCheck,
 } from "lucide-react";
 import { openExternalUrl as openUrl } from "../../../../../shared/platform/openExternalUrl";
 import { DesktopMailbox, useDesktopMailbox } from '../../pages/mailbox/DesktopMailbox';
@@ -108,10 +107,8 @@ import { useDesktopMailDownloads } from "../../downloads/useDesktopMailDownloads
 import logDiagnosticsStyles from "../../pages/LogDiagnosticsPage/index.module.less";
 import { CloudLoginModal } from "../modals/CloudLoginModal";
 import { CloudAccountModal } from "../modals/CloudAccountModal";
-import { CloudRecycleBin } from "../CloudRecycleBin";
 import { LoginModal } from "../modals/LoginModal";
 import { AddOfficialAccountButton } from "../../../../../shared/accounts/AddOfficialAccountButton";
-import { ChatGptMenu } from "../../../../../shared/accounts/ChatGptMenu";
 import { LOCAL_DOWNLOAD_OWNER } from "../../downloads/localGitDownloads";
 import { AntigravityAccountModal } from "../../../../../shared/accounts/AntigravityAccountModal";
 import { useAntigravityAccounts } from "../../../../../shared/accounts/useAntigravityAccounts";
@@ -195,13 +192,12 @@ import { NetworkProxySettingsModal } from "../../pages/settings/NetworkProxySett
 import { KeyringSetup } from "../../remoteChat/KeyringSetup";
 import type { Translate } from "../../i18n";
 import { uiText } from "../../../../../shared/localization/uiText";
-import { AccountDisplayTabs } from "./AccountDisplayTabs";
 import { AccountManagementToolbar } from "./AccountManagementToolbar";
 import { RemoteAntigravityAccounts } from "../accounts/RemoteAntigravityAccounts";
 import { LocalFingerprint, RemoteFingerprint } from "../accounts/ModelFingerprint";
-import { AccountToolbox } from "./AccountToolbox";
+import { MoreFeaturesMenu } from "./MoreFeaturesMenu";
 import { AccountImageModelButton } from "./AccountImageModelButton";
-import { CodexConfigRepairButton } from "./CodexConfigRepairButton";
+import { AccountTools } from "./AccountTools";
 import { AccountGroupManager } from "../accounts/AccountGroupManager";
 import { changeSharedGroupMembers, sharedGroupNames } from "../../utils/sharedGroups";
 import { ExternalProxySpeedButton } from "../accounts/ExternalProxySpeedButton";
@@ -1224,30 +1220,6 @@ export function DashboardApp() {
     if (!normalized) return;
     void openUrl(normalized).catch((error) => notify(String(error)));
   };
-  const chatGptActionMenu = (
-    <ChatGptMenu owner={LOCAL_DOWNLOAD_OWNER} notify={notify}
-      buildArch={isDesktopApp ? import.meta.env.TAURI_ENV_ARCH : undefined}
-      actions={[
-        {
-          key: "start",
-          icon: <Play className={chatGptOperation === "start" ? "spin" : undefined} size={15} />,
-          label: t("actions.startChatGpt"),
-          onClick: () => void launchChatGptProcess(),
-          disabled: chatGptOperation !== null,
-        },
-        {
-          key: "restart",
-          icon: <RotateCcw className={chatGptOperation === "restart" ? "spin" : undefined} size={15} />,
-          label: t("actions.restartChatGpt"),
-          onClick: confirmRestartChatGpt,
-          disabled: chatGptOperation !== null,
-        },
-      ]}>
-      <button type="button" className="refresh-all chatgpt-menu-button" aria-haspopup="menu" disabled={chatGptOperation !== null}>
-        <Play size={17} />{t("actions.chatGpt")}
-      </button>
-    </ChatGptMenu>
-  );
   const refreshActionMenu = (
     <div className="refresh-all-wrap">
       <Dropdown
@@ -1305,32 +1277,6 @@ export function DashboardApp() {
   const proxyTopbarActions = (
     <ProxyTopbarActions manager={providerManager} showSessionManager={!sidebarNavigationEnabled}
       onOpenSessions={openProxySessions} t={t} />
-  );
-  const accountToolbox = (
-    <AccountToolbox t={t}
-      onSystemPrompts={isAccountManagementPage(page) ? () => setPage("systemPrompts") : undefined}
-      navigation={sidebarNavigationEnabled ? undefined : {
-        page, onPageChange: setPage, downloadOwner,
-        mailUnread, webhookPending, loungeUnread: lounge.state.unread, loungeAvailable: cloud.state.authenticated }}>
-      {sidebarNavigationEnabled && <>
-        <button type="button" className="refresh-all" onClick={() => setPage("dreamSkin")}>
-          <Palette size={15} /><span>{t("nav.dreamSkin")}</span>
-        </button>
-        <button type="button" className="refresh-all" onClick={() => setPage("skills")}>
-          <PackageOpen size={15} /><span>{t("nav.skills")}</span>
-        </button>
-      </>}
-      {(page === "accounts" || page === "providers") && <>
-        {proxyRunning && <CloudRecycleBin t={t} disabled={!cloud.state.authenticated}
-          triggerClassName="refresh-all" />}
-        <button type="button" className="refresh-all" onClick={() => setPage("codexConfig")}>
-          <FileSliders size={14} /><span>{t("nav.codexConfig")}</span>
-        </button>
-        <CodexConfigRepairButton disabled={providerManager.proxyBusy} notify={notify} t={t} />
-        <AccountDisplayTabs displayMode={accountDisplayMode.displayMode}
-          onChange={accountDisplayMode.setDisplayMode} t={t} />
-      </>}
-    </AccountToolbox>
   );
   const officialAccountActions = (
     <>
@@ -1462,10 +1408,12 @@ export function DashboardApp() {
             scrollDurationSeconds={announcement?.scrollDurationSeconds ?? 22}
             style={announcementStyle} text={announcementText}
             trackKey={`${language}:${announcementText}`} />}
-          {!sidebarNavigationEnabled && (
+          {!sidebarNavigationEnabled && <>
             <DashboardNavigation onPageChange={setPage} page={page} t={t} />
-          )}
-          {!sidebarNavigationEnabled && !isAccountManagementPage(page) && accountToolbox}
+            <MoreFeaturesMenu page={page} onPageChange={setPage} t={t} downloadOwner={downloadOwner}
+              mailUnread={mailUnread} webhookPending={webhookPending}
+              loungeUnread={lounge.state.unread} loungeAvailable={cloud.state.authenticated} />
+          </>}
         </header>
 
         <main className={page === "accounts" ? "accounts-main"
@@ -1512,8 +1460,13 @@ export function DashboardApp() {
                     key={JSON.stringify([computers.identity, computers.workspaceHost.deviceId])}
                     privacyMode={privacyMode.enabled} />
                 )}
-                {page !== "claudeCode" && <>{chatGptActionMenu}{proxyTopbarActions}</>}
-                {accountToolbox}
+                <AccountTools t={t} onPageChange={setPage} notify={notify}
+                  sidebarNavigation={sidebarNavigationEnabled}
+                  integrationOnly={page === "claudeCode"} operation={chatGptOperation}
+                  onStart={launchChatGptProcess} onRestart={confirmRestartChatGpt}
+                  proxyRunning={proxyRunning} proxyBusy={providerManager.proxyBusy}
+                  authenticated={cloud.state.authenticated} />
+                {page !== "claudeCode" && proxyTopbarActions}
               </>}>
               {page === "accounts" && <>
                 {computers.identity && computers.current && computers.workspaceHost

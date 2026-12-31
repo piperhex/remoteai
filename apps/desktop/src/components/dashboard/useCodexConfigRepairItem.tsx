@@ -4,17 +4,17 @@ import { Wrench } from "lucide-react";
 import { hasLocalBackend, repairCodexConfig } from "../../api/backend";
 import type { Translate } from "../../i18n";
 
-interface CodexConfigRepairButtonProps {
+interface RepairOptions {
   disabled: boolean;
   notify: (message: string) => void;
   t: Translate;
 }
 
-export function CodexConfigRepairButton({
+export function useCodexConfigRepairItem({
   disabled,
   notify,
   t,
-}: CodexConfigRepairButtonProps) {
+}: RepairOptions) {
   const [repairing, setRepairing] = useState(false);
 
   const repair = async () => {
@@ -45,11 +45,11 @@ export function CodexConfigRepairButton({
     });
   };
 
-  return (
-    <button type="button" className="refresh-all codex-config-repair-button"
-      disabled={disabled || repairing || !hasLocalBackend} onClick={confirmRepair}>
-      <Wrench size={14} />
-      <span>{t(repairing ? "actions.repairingCodexConfig" : "actions.repairCodexConfig")}</span>
-    </button>
-  );
+  return {
+    key: "repair",
+    icon: <Wrench size={15} />,
+    label: t(repairing ? "actions.repairingCodexConfig" : "actions.repairCodexConfig"),
+    disabled: disabled || repairing || !hasLocalBackend,
+    onClick: confirmRepair,
+  };
 }

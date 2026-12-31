@@ -67,12 +67,12 @@ for (const display of ["table", "cards"]) {
     await page.getByRole("button", { name: "账户管理", exact: true }).click();
     await expect(speed).toHaveAttribute("data-tier", "follow");
     for (const width of [1440, 900]) await checkMenu(page, display, width);
-    const toolbox = page.getByRole("button", { name: "工具箱", exact: true });
+    const toolbox = page.getByRole("button", { name: "ChatGPT工具", exact: true });
     await expect(toolbox).toHaveCSS("border-radius", "9px");
     await toolbox.click();
-    const tools = page.getByRole("group", { name: "工具箱", exact: true });
+    const tools = page.getByRole("menu", { name: "ChatGPT工具", exact: true });
     await expect(tools).toBeVisible();
-    await expect(tools.getByRole("button", { name: /普通|Fast|快速|跟随客户端/ })).toHaveCount(0);
+    await expect(tools.getByRole("menuitem", { name: /普通|Fast|快速|跟随客户端/ })).toHaveCount(0);
     expect((await tools.boundingBox())!.width).toBeLessThanOrEqual(400);
     await page.screenshot({ path: `../../.codex-tmp/external-speed-toolbox-${display}.png`, animations: "disabled" });
     expect(errors).toEqual([]);

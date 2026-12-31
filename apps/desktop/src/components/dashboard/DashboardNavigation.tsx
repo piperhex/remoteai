@@ -42,7 +42,7 @@ export function isAccountManagementPage(page: DashboardPage): page is AccountMan
   return page === "accounts" || page === "providers" || page === "claudeCode";
 }
 
-interface DashboardNavigationProps {
+export interface DashboardNavigationProps {
   collapsed?: boolean;
   downloadOwner?: string;
   loungeUnread?: number;
@@ -73,15 +73,15 @@ const DOWNLOADS_ITEM = { page: "downloads", icon: Download, labelKey: "downloads
 const LOUNGE_ITEM = { page: "lounge", icon: MessagesSquare,
   get label() { return displayText('client.lounge.title'); } } as const;
 
-const TOOLBOX_NAVIGATION_ITEMS = [
+export const CODEX_CUSTOMIZATION_ITEMS = [
   { page: "dreamSkin", icon: Palette, labelKey: "nav.dreamSkin" },
   { page: "skills", icon: PackageOpen, labelKey: "nav.skills" },
 ] as const;
 
 export function isToolboxPage(page: DashboardPage) {
-  return page === "codexConfig" || page === "systemPrompts" || page === "discovery" || isDiscoveryTool(page)
+  return page === "discovery" || isDiscoveryTool(page)
     || page === "downloads" || page === "lounge"
-    || TOOLBOX_NAVIGATION_ITEMS.some((item) => item.page === page);
+    || CODEX_CUSTOMIZATION_ITEMS.some((item) => item.page === page);
 }
 
 export function DashboardNavigation({
@@ -124,7 +124,7 @@ export function DashboardNavigation({
       aria-label={t("nav.aria")}
       data-tauri-drag-region={variant === "sidebar" ? true : undefined}>
       {variant !== "toolbox" && NAVIGATION_ITEMS.map(navigationButton)}
-      {variant === "toolbox" && TOOLBOX_NAVIGATION_ITEMS.map(navigationButton)}
+      {variant === "toolbox" && CODEX_CUSTOMIZATION_ITEMS.map(navigationButton)}
       {variant !== "top" && navigationButton(DISCOVERY_ITEM)}
       {variant === "sidebar" && discoveryTools.filter(tool => pinned.includes(tool.page))
         .map(tool => navigationButton({ page: tool.page, icon: tool.icon, label: tool.label(t) }))}

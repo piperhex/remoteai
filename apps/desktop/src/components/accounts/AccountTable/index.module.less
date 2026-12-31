@@ -3,41 +3,6 @@
 .styleScope { --component-style-scope: 1; }
 
 :global {
-  .account-display-tabs {
-    width: max-content;
-    height: var(--announcement-height);
-    flex: 0 0 auto;
-    padding: 2px;
-    display: inline-flex;
-    align-items: center;
-    gap: 1px;
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: #edf1ee;
-  }
-  .account-display-tabs button {
-    min-width: 20px;
-    height: 100%;
-    padding: 0 6px;
-    border: 0;
-    border-radius: 4px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    color: #68776e;
-    background: transparent;
-    cursor: pointer;
-    font-size: 9px;
-    transition: color .16s ease, background .16s ease, box-shadow .16s ease;
-  }
-  .account-display-tabs button:hover { color: var(--green-dark); background: rgba(255,255,255,.6); }
-  .account-display-tabs button.selected {
-    color: var(--green-dark);
-    background: white;
-    box-shadow: 0 1px 4px rgba(24,45,31,.12);
-  }
-  .account-display-tabs button:focus-visible { outline: 2px solid rgba(var(--green-rgb), .35); outline-offset: 1px; }
   .account-security-actions { display: inline-flex; align-items: center; gap: 10px; }
   .account-card-toolbar-row {
     min-height: 58px;
@@ -378,10 +343,6 @@
   .account-row-context-menu { position: fixed; top: auto; right: auto; z-index: 1000; width: 220px; }
 
   :root[data-theme="dark"] .account-card-toolbar-row { border-color: var(--line); background: rgba(21, 23, 26, .96); }
-  :root[data-theme="dark"] .account-display-tabs { border-color: var(--line); background: #202328; }
-  :root[data-theme="dark"] .account-display-tabs button { color: #9ba8a0; }
-  :root[data-theme="dark"] .account-display-tabs button:hover { color: var(--ink); background: #292d32; }
-  :root[data-theme="dark"] .account-display-tabs button.selected { color: var(--ink); background: #30343a; box-shadow: none; }
   :root[data-theme="dark"] .account-table-wrap { border-color: var(--line); background: var(--panel); box-shadow: none; }
   :root[data-theme="dark"] .account-table-toolbar { border-color: var(--line); color: var(--ink); background: #202328; }
   :root[data-theme="dark"] .account-concurrent-routing-control { color: #ef8d8d; background: rgba(209, 67, 67, .14); }
