@@ -3,12 +3,49 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, vi } from 'vitest';
 import { TabletDisplayPage } from '../../../../shared/remote-desktop/views/TabletDisplayPage';
+import { t } from '../../../../shared/localization/browserClient';
+import type { ChatConnection, ConnectionEvents } from '../../../../shared/remote-chat/client/connection';
 import type { TabletSelection, TabletStatus } from '../../../../shared/remote-desktop/tablet';
 
 const computer = { deviceId: 'pc', name: 'Office', platform: 'Windows', online: true };
 const tablet = { deviceId: 'pad', name: 'Model', platform: 'android', online: true };
 const maximum = { width: 3200, height: 2136, fps: 144 };
 const slower = { ...maximum, fps: 60 };
+
+it('never offers the local repair action for a remote Mac, including after switching hosts', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const mac = { ...computer, platform: 'macos' };
+  const other = { ...mac, deviceId: 'remote', name: 'Remote' };
+  const failure = { state: 'ended' as const, error: 'client.tabletDisplay.macPermissions' };
+  const operations = host();
+  operations.overview.mockResolvedValue(failure);
+  const request = vi.fn(async () => failure);
+  const connect = (_id: string, events: ConnectionEvents) => ({
+    start: events.ready, stop: vi.fn(), request,
+  } as unknown as ChatConnection);
+  try {
+    await act(async () => root.render(<TabletDisplayPage devices={[other]} phones={[]}
+      connect={connect} onBack={vi.fn()}
+      local={{ computer: mac, operations, settings: null, macPermissionIssue: () => <button data-repair /> }} />));
+    expect(container.querySelector('[data-repair]')).not.toBeNull();
+    await act(async () => container.querySelectorAll<HTMLInputElement>('.td-devices input')[1].click());
+    expect(container.querySelector('[data-repair]')).toBeNull();
+    expect(container.querySelector('.td-error')?.textContent).toContain(t('client.tabletDisplay.macPermissions'));
+    await act(async () => container.querySelector<HTMLButtonElement>('.td-error button')!.click());
+    expect(document.querySelector('.ant-popover')?.textContent)
+      .toContain(t('client.desktopMacPermissions.macPermissions'));
+    expect(request).toHaveBeenCalledOnce();
+    expect(request).toHaveBeenCalledWith('request', { operation: 'remoteDesktop', action: 'tabletV1',
+      request: { action: 'overview' } });
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 function host() {
   let status: TabletStatus = { state: 'ended' };

@@ -1,8 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Button } from 'antd';
-import { Monitor } from 'lucide-react';
 import { invoke } from '../api/backend';
-import type { ComputerUsePermissions } from '../api/computerUse';
+import type { ComputerUsePermission, ComputerUsePermissions } from '../api/computerUse';
 import type { GuiCloudIdentity, GuiComputerNavigation } from '../../../../shared/conversation/remote/types';
 import { t, useLanguage } from '../../../../shared/localization/browserClient';
 import { isDesktopApp } from '../../../../shared/platform/localBackend';
@@ -32,28 +31,32 @@ export default function DesktopTabletDisplayPage({ computers, onBack }: {
     local={isDesktopApp && platform && local ? {
       computer: { ...local, platform, name: local.name || t('client.tabletDisplay.local') },
       operations: localTablet, settings: <Settings platform={platform} />,
+      macPermissionIssue: platform === 'macos' ? retry => <Settings platform={platform} retry={retry} /> : undefined,
     } : undefined} />;
 }
 
 type HostPlatform = NonNullable<ReturnType<typeof tabletHostPlatform>>;
+type Readiness = ReturnType<typeof tabletErrorKey> | ComputerUsePermission | 'restart' | 'captureDenied' | undefined;
 
-async function readiness(platform: HostPlatform) {
-  const access = await invoke<{ enabled: boolean; control: boolean }>('remote_desktop_permissions');
-  if (!access.enabled || !access.control) return 'client.tabletDisplay.denied';
+async function readiness(platform: HostPlatform, permissionDenied: boolean): Promise<Readiness> {
+  if (!permissionDenied) {
+    const access = await invoke<{ enabled: boolean; control: boolean }>('remote_desktop_permissions');
+    if (!access.enabled || !access.control) return 'client.tabletDisplay.denied';
+  }
   if (platform === 'macos') {
     const grants = await invoke<ComputerUsePermissions | null>('remote_desktop_system_permissions');
-    if (!grants) return 'client.tabletDisplay.macVersion';
-    if (!grants.screenRecording || !grants.accessibility) return 'client.tabletDisplay.macPermissions';
+    if (!grants) return permissionDenied ? 'client.tabletDisplay.macPermissions' : 'client.tabletDisplay.macVersion';
+    if (grants.restartRequired?.length) return 'restart';
+    if (!grants.screenRecording) return 'screenRecording';
+    if (!grants.accessibility) return 'accessibility';
     return undefined;
   }
   const service = await invoke<{ supported: boolean; running: boolean }>('remote_desktop_service_status');
-  if (!service.supported || !service.running) return 'client.tabletDisplay.service';
-  return undefined;
+  return service.supported && service.running ? undefined : 'client.tabletDisplay.service';
 }
 
-function Settings({ platform }: { platform: HostPlatform }) {
-  const [open, show] = useState(false);
-  const [issue, setIssue] = useState<ReturnType<typeof tabletErrorKey>>();
+function useReadiness(platform: HostPlatform, open: boolean, permissionDenied: boolean) {
+  const [status, setStatus] = useState<Readiness>(permissionDenied ? 'client.tabletDisplay.macPermissions' : undefined);
   useEffect(() => {
     if (open) return;
     let live = true;
@@ -61,8 +64,19 @@ function Settings({ platform }: { platform: HostPlatform }) {
     const refresh = () => {
       if (checking) return;
       checking = true;
-      void readiness(platform).then(value => { if (live) setIssue(value); })
-        .catch(cause => { if (live) setIssue(tabletErrorKey(cause)); })
+      void readiness(platform, permissionDenied).then(value => {
+        if (!live) return;
+        // A fresh capture helper may be denied while both cached grants still read as enabled.
+        // Once we actually observe a missing grant, a subsequent healthy check clears it.
+        setStatus(previous => {
+          if (permissionDenied && !value && (previous === 'client.tabletDisplay.macPermissions'
+            || previous === 'captureDenied')) return 'captureDenied';
+          return value;
+        });
+      })
+        .catch(cause => {
+          if (live) setStatus(permissionDenied ? 'client.tabletDisplay.macPermissions' : tabletErrorKey(cause));
+        })
         .finally(() => { checking = false; });
     };
     refresh();
@@ -71,10 +85,45 @@ function Settings({ platform }: { platform: HostPlatform }) {
       live = false;
       window.removeEventListener('focus', refresh);
     };
-  }, [open, platform]);
-  return <div className="td-settings">
-    {issue && <span role="alert">{t(issue)}</span>}
-    <Button type="link" onClick={() => show(true)}>{t('client.desktopRemoteSettings.remoteSettings')}</Button>
-    {open && <RemoteDesktopSettingsModal open onClose={() => show(false)} />}
+  }, [open, platform, permissionDenied]);
+  return status;
+}
+
+function permissionProblem(status: Readiness) {
+  if (status === 'restart') return { message: t('client.remoteDesktop.allowAccessAgainThenRestartTheApp') };
+  if (status === 'accessibility') return {
+    permission: 'accessibility' as const,
+    message: t('client.remoteDesktop.enableAccessibilityInRemoteSettingsOnYourMacThenReconnect'),
+    label: t('client.remoteDesktop.repairAccessibilityPermission.2506de'),
+  };
+  if (status === 'screenRecording' || status === 'captureDenied') return {
+    permission: 'screenRecording' as const,
+    message: t('client.remoteDesktop.enableScreenRecordingInRemoteSettingsOnYourMacThen'),
+    label: t('client.remoteDesktop.repairScreenRecordingPermission.4b032f'),
+  };
+  return status && { message: t(status) };
+}
+
+function Settings({ platform, retry }: { platform: HostPlatform; retry?: ReactNode }) {
+  const [dialog, show] = useState<'settings' | ComputerUsePermission>();
+  const status = useReadiness(platform, !!dialog, !!retry);
+  const problem = permissionProblem(status);
+  const settings = <Button className="td-open-settings" type="link" onClick={() => show('settings')}>
+    {t('client.desktopRemoteSettings.remoteSettings')}
+  </Button>;
+  const warning = problem && <div className={retry ? 'td-row td-error' : 'td-settings'}>
+    <span role="alert" className={problem.permission || status === 'restart' ? 'td-mac-permission' : undefined}>
+      {problem.message}
+    </span>
+    {problem.permission && <Button type={retry ? 'default' : 'link'}
+      onClick={() => show(problem.permission)}>{problem.label}</Button>}
+    {retry && !problem.permission && settings}
+    {retry}
   </div>;
+  return <>
+    {!retry && settings}
+    {warning}
+    {dialog && <RemoteDesktopSettingsModal open initialRepair={dialog === 'settings' ? undefined : dialog}
+      onClose={() => show(undefined)} />}
+  </>;
 }
