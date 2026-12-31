@@ -10,10 +10,9 @@ use serde_json::json;
 use tauri::{Manager, Runtime};
 use tungstenite::{stream::MaybeTlsStream, Error as WebSocketError, Message, WebSocket};
 
-use crate::cloud::RemoteControlConfig;
+use crate::cloud::{account_auth_sync, RemoteControlConfig};
 use crate::codex_gui::account_selection::{self, GuiAccountSelection};
 
-mod account_auth_sync;
 mod account_usage;
 mod app_update;
 mod webhooks;
@@ -251,7 +250,11 @@ fn run_connection(
                         }
                     }
                     ServerMessage::AccountAuthUpdated { account_ids } => {
-                        account_auth_sync::receive(app, &config, account_ids);
+                        account_auth_sync::receive(
+                            app,
+                            &config.webhook_session,
+                            account_auth_sync::Signal::Rotated(account_ids),
+                        );
                     }
                     ServerMessage::ScreenPower { command_id, action } => {
                         let result = crate::platform::screen_power::set(action)
@@ -361,6 +364,13 @@ fn run_connection(
                     )?,
                     ServerMessage::Authenticated { device_id } => {
                         backoff.reset();
+                        if device_id == config.device_id {
+                            account_auth_sync::receive(
+                                app,
+                                &config.webhook_session,
+                                account_auth_sync::Signal::Authenticated,
+                            );
+                        }
                         // Catch up after a reconnect without showing an alert for earlier deliveries.
                         hooks.notify(app, device_id, false);
                     }

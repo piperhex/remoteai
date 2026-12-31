@@ -1,4 +1,5 @@
 use super::*;
+use crate::cloud::account_auth_sync::{schedule, Signal};
 use crate::storage::{managed_auth_path, read_state, write_managed_auth_if_changed};
 
 const PROBE: &str = "CSW_REFRESHED_ACCOUNT_SYNC_PROBE";
@@ -64,15 +65,14 @@ fn newer_remote_account(fixture: &Fixture, id: &str) -> CloudAccountPayload {
 }
 
 async fn download_notification(fixture: &Fixture, id: &str) {
-    let app = fixture.app.handle().clone();
+    let app = fixture.app.handle();
     let second = install_account(fixture, "second-rotation");
     let unrelated = install_account(fixture, "unchanged");
-    let ids = HashSet::from([id.to_owned(), second.clone(), "missing".into()]);
+    let ids = vec![id.to_owned(), second.clone(), "missing".into()];
     let accounts =
         [id, second.as_str(), unrelated.as_str()].map(|key| newer_remote_account(fixture, key));
-    let pull = tauri::async_runtime::spawn(async move {
-        pull_refreshed_accounts(&app, "access-first", ids).await
-    });
+    let session = HookSession::capture(&fixture.credentials()).unwrap();
+    let pull = schedule(app, &session, Signal::Rotated(ids)).unwrap();
     let pending = fixture.recv("/sync/accounts");
     fixture.assert_directory_available();
     respond(
@@ -80,7 +80,7 @@ async fn download_notification(fixture: &Fixture, id: &str) {
         200,
         json!({"accounts": accounts, "deletedAccountIds": []}),
     );
-    pull.await.unwrap().unwrap();
+    pull.await.unwrap();
     let paths = resolve_paths(fixture.app.handle()).unwrap();
     let saved = |key| read_json(&managed_auth_path(&paths, key)).unwrap();
     assert_eq!(saved(id)["tokens"]["refresh_token"], "newer-remote-rt");
@@ -94,8 +94,13 @@ async fn discard_download_after_cloud_account_switch(fixture: &Fixture, id: &str
     let id = id.to_owned();
     let mut remote = newer_remote_account(fixture, &id);
     remote.auth["tokens"]["refresh_token"] = "previous-cloud-user-rt".into();
-    let pull = tauri::async_runtime::spawn(async move {
-        pull_refreshed_accounts(&app, "access-first", HashSet::from([id])).await
+    let session = HookSession::capture(&fixture.credentials()).unwrap();
+    let pull = tauri::async_runtime::spawn_blocking(move || {
+        super::super::refreshed_accounts::pull_refreshed_accounts(
+            &app,
+            &session,
+            &HashSet::from([id]),
+        )
     });
     let pending = fixture.recv("/sync/accounts");
     fixture.login("second");
@@ -112,6 +117,52 @@ async fn discard_download_after_cloud_account_switch(fixture: &Fixture, id: &str
     );
 }
 
+async fn recover_after_one_legacy_notification(fixture: &Fixture) {
+    let app = fixture.app.handle();
+    let active = install_account(fixture, "active");
+    let announced = install_account(fixture, "announced");
+    let paths = resolve_paths(app).unwrap();
+    let mut state = read_state(&paths);
+    state.active_account_id = Some(active.clone());
+    write_state(&paths, &state).unwrap();
+    let accounts = [&active, &announced].map(|id| newer_remote_account(fixture, id));
+    let session = HookSession::capture(&fixture.credentials()).unwrap();
+    let first = schedule(app, &session, Signal::Rotated(vec![announced.clone()])).unwrap();
+    let request = fixture.recv("/sync/accounts");
+    assert_eq!(request.method(), &tiny_http::Method::Get);
+    respond(request, 503, json!({}));
+    first.await.unwrap();
+    assert!(fixture.server.try_recv().unwrap().is_none());
+
+    // Refresh the login token before reauthenticating the socket. No second notification.
+    let other = fixture.request("/protected");
+    respond(fixture.recv("/protected"), 401, json!({}));
+    respond(fixture.recv("/auth/refresh"), 200, rotated_tokens());
+    respond(fixture.recv("/protected"), 200, json!({}));
+    other.join().unwrap().unwrap();
+    let current = HookSession::capture(&fixture.credentials()).unwrap();
+    let retry = schedule(app, &current, Signal::Authenticated).unwrap();
+    let request = fixture.recv("/sync/accounts");
+    assert!(request.headers().iter().any(|header| {
+        header.field.equiv("Authorization") && header.value.as_str() == "Bearer access-rotated"
+    }));
+    fixture.assert_directory_available();
+    respond(
+        request,
+        200,
+        json!({"accounts": accounts, "deletedAccountIds": []}),
+    );
+    retry.await.unwrap();
+    assert!(schedule(app, &current, Signal::Authenticated).is_none());
+    assert_eq!(read_state(&paths).active_account_id.as_ref(), Some(&active));
+    let saved = |id| read_json(&managed_auth_path(&paths, id)).unwrap();
+    assert_eq!(saved(&active)["tokens"]["refresh_token"], "rotated-rt");
+    assert_eq!(
+        saved(&announced)["tokens"]["refresh_token"],
+        "newer-remote-rt"
+    );
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn isolated_refreshed_account_probe() {
     if std::env::var(PROBE).as_deref() != Ok("1") {
@@ -121,5 +172,6 @@ async fn isolated_refreshed_account_probe() {
     let id = install_account(&fixture, "refreshed-user");
     upload_committed_credentials(&fixture, &id);
     download_notification(&fixture, &id).await;
+    recover_after_one_legacy_notification(&fixture).await;
     discard_download_after_cloud_account_switch(&fixture, &id).await;
 }

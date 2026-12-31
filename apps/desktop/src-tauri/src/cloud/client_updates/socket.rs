@@ -276,6 +276,11 @@ impl Connection<'_> {
                 });
             }
             Frame::Snapshot { topic, data } if self.accepted.contains(&topic) => {
+                let snapshot = if topic == "accounts" {
+                    account_auth_sync::Snapshot::capture(&self.session.credentials)
+                } else {
+                    None
+                };
                 if self.session.apply(app, &topic, data).is_err() {
                     eprintln!("Discarding an invalid client update");
                     if topic == "accounts" {
@@ -283,9 +288,10 @@ impl Connection<'_> {
                             .accounts_live
                             .store(false, Ordering::Release);
                     }
-                } else if topic == "accounts" {
+                } else if let Some(snapshot) = snapshot {
                     self.session.commit(app, |state| {
-                        state.accounts_live.store(true, Ordering::Release)
+                        state.accounts_live.store(true, Ordering::Release);
+                        snapshot.applied();
                     });
                 }
             }
