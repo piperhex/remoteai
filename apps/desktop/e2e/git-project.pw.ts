@@ -1,11 +1,79 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
 import { testText } from '../../../scripts/i18n-fixture.mjs';
 import { gitProjectJourney, openProjectMenu } from '../../../shared/testing/gitProjectJourney.mts';
+import { setGitDocumentVisible } from './git-sync-controls';
 
 test.use({ launchOptions: testBrowserLaunchOptions({
   args: ['--blink-settings=caretBrowsingEnabled=true'], ignoreDefaultArgs: ['--hide-scrollbars'],
 }) });
+
+async function startLegacyClone(page: Page, mode: string) {
+  await page.goto('/e2e/project-picker-harness.html?mode=' + mode);
+  await openProjectMenu(page);
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await button('新建 Git 项目').click();
+  await page.locator('#git-project-url').fill('https://example.org/studio/legacy-slow.git');
+  await button('克隆仓库').last().click();
+  await expect(page.getByText(/42%/)).toBeVisible();
+  return button;
+}
+
+const projectActions = (page: Page) => page.evaluate(() =>
+  (window as unknown as { projectActions: { action: string; job?: string }[] }).projectActions);
+
+async function verifyPickerResume(page: Page, info: TestInfo, mode: string, reconnect: boolean) {
+  const button = await startLegacyClone(page, mode);
+  const connect = (ready: boolean) => page.evaluate(value => {
+    (window as unknown as { setProjectConnected: (ready: boolean) => void }).setProjectConnected(value);
+  }, ready);
+  if (reconnect) {
+    await connect(false);
+    await expect(button('取消')).toBeDisabled();
+    await expect(button('刷新状态')).toBeDisabled();
+    await expect(page.getByRole('alert')).toContainText('重新连接后查看结果');
+    await page.screenshot({ path: info.outputPath('remote-light-14-legacy-offline.png'), caret: 'initial' });
+    await connect(true);
+  } else {
+    await setGitDocumentVisible(page, false);
+    await expect(button('取消')).toBeHidden();
+    await setGitDocumentVisible(page, true);
+  }
+  await expect(page.getByText(/84%/)).toBeVisible();
+  await expect(button('刷新状态')).toBeEnabled();
+  const name = reconnect ? 'remote-light-14-legacy-reconnected' : mode + '-light-14-picker-resumed';
+  await page.screenshot({ path: info.outputPath(name + '.png'), caret: 'initial' });
+  await button('取消').click();
+  await expect(page.getByText('操作已取消。')).toBeVisible();
+  const calls = await projectActions(page);
+  expect(calls.map(call => call.action)).toEqual(['startProject', 'projectStatus', 'projectStatus', 'cancelProject']);
+  expect(new Set(calls.slice(1).map(call => call.job)).size).toBe(1);
+  expect(calls[1].job).toBeTruthy();
+}
+
+test('remote keeps the active legacy job across loss of the chat connection', async ({ page }, info) => {
+  await verifyPickerResume(page, info, 'remote', true);
+});
+
+for (const mode of ['local', 'remote', 'web']) {
+  test(mode + ' keeps the active legacy job across backgrounding', async ({ page }, info) => {
+    await verifyPickerResume(page, info, mode, false);
+  });
+  test(mode + ' isolates a background clone when the selected project changes', async ({ page }) => {
+    const button = await startLegacyClone(page, mode);
+    await setGitDocumentVisible(page, false);
+    await expect(button('取消')).toBeHidden();
+    const first = await projectActions(page);
+    await page.evaluate(() => window.dispatchEvent(new Event('fixture-switch-project')));
+    const expected = [...first, { ...first[1], action: 'cancelProject' }];
+    await expect.poll(() => projectActions(page)).toEqual(expected);
+    await setGitDocumentVisible(page, true);
+    await expect(page.getByTestId('selected-project')).toContainText('/docs');
+    await expect(button('刷新状态')).toHaveCount(0);
+    expect(await projectActions(page)).toEqual(expected);
+  });
+}
+
 for (const mode of ['local', 'remote']) {
   test(mode + ' selects a private key file, keeps the form when browsing and switches language offline',
     async ({ page }, info) => {

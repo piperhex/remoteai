@@ -3,7 +3,7 @@ import { repositoryFixture } from './git-repositories-fixture';
 import { largeGitFixture } from './git-large-fixture';
 import { workflowFixture } from './git-workflows-fixture';
 import { gitReferenceFiles } from './git-staging-fixture';
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, theme } from 'antd';
 import { SideChatWorkspace } from '../../../shared/conversation/sideChat/SideChatWorkspace';
@@ -88,6 +88,12 @@ function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: s
   const details = useContext(DetailsContext)!;
   const workspace = useContext(WorkspaceDrawerContext)!;
   const [review, setReview] = useState(false);
+  const [connected, setConnected] = useState(true);
+  useEffect(() => {
+    const update = (event: Event) => setConnected((event as CustomEvent<boolean>).detail);
+    window.addEventListener('fixture-git-connected', update);
+    return () => window.removeEventListener('fixture-git-connected', update);
+  }, []);
   return <div style={{ padding: 20, display: 'flex', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
     {params.has('treePicker') && <WorkspacePicker key={cwd} cwd={cwd} disabled={false}
       remote={mode !== 'local'} onBusyChange={() => undefined} onChange={value => {
@@ -111,8 +117,8 @@ function Tools({ cwd, onProjectChange }: { cwd: string; onProjectChange: (cwd: s
       path: 'C:/project/README.md', threadId: 'thread',
     }); }}>打开预览</button>
     <ProjectBrowserButton client={client.projectBrowser} cwd={cwd} connected active desktopStyle />
-    {mode === 'web' ? <ChatTools client={client} cwd={cwd} connected active />
-      : <GuiToolbox git={client.git} cwd={cwd} connected active trigger="git" />}
+    {mode === 'web' ? <ChatTools client={client} cwd={cwd} connected={connected} active />
+      : <GuiToolbox git={client.git} cwd={cwd} connected={connected} active trigger="git" />}
     <ChatTerminal client={client.terminal} cwd={cwd} active connected />
     <button onClick={() => { setReview(true); workspace.tabs.open('review'); }}>打开任务验收</button>
     {review && <AdaptiveSheet open title="任务验收" tabId="review" presentation="drawer" onClose={() => setReview(false)}>

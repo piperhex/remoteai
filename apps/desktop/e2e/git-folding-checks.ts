@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
 import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { largeDiffChecks } from './git-large-diff-checks';
 
 type Host = 'local' | 'remote' | 'web';
 interface Layout { host: Host; font: number; dark: boolean; width: number; height: number }
@@ -161,6 +162,7 @@ export function gitFoldingChecks(hosts: Host[], url: string) {
   test.use({ launchOptions: testBrowserLaunchOptions({
     args: ['--blink-settings=caretBrowsingEnabled=true'], ignoreDefaultArgs: ['--hide-scrollbars'],
   }), actionTimeout: 10_000 });
+  largeDiffChecks(hosts, url);
   for (const host of hosts) {
     for (const font of [14, 20]) for (const dark of [true, false]) {
       test([host, font, dark ? 'dark' : 'light'].join('-') + ' opens just the chosen history fold', async ({

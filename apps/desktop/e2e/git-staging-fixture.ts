@@ -6,6 +6,7 @@ import type { CommitSelection, StagingRequest, StagingResponse } from '../../../
 const app = 'src/app.ts';
 const config = 'config/devServer.js';
 const environment = 'config/env.config.js';
+export interface DiffSample { text: string; patch: string; ignored: string }
 
 export function gitReferenceFiles(overflow = false): GitChange[] {
   const paths = [config, environment, 'work/tools/preview.dat'];
@@ -76,7 +77,10 @@ function selected(path: string, selection: CommitSelection) {
   return 'diff --git a/' + path + ' b/' + path + '\n@@ -1 +1 @@\n-old\n+staged content\n';
 }
 
-export function stagingFixture(client: GitClient): NonNullable<GitClient['staging']> {
+export function stagingFixture(
+  client: GitClient,
+  sample = (globalThis as { gitDiffSample?: DiffSample }).gitDiffSample,
+): NonNullable<GitClient['staging']> {
   const checks = new Map<string, ReviewCheck[]>();
   client.checks = {
     snapshot: async root => ({
@@ -97,6 +101,7 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
   const edits = new Map<string, { status: string; version: string }>();
   const sources = new Map<string, string>();
   const flags = gitFixtureFlags();
+  if (sample) sources.set(environment, sample.text);
   if (flags.has('windowsSource')) sources.set(config, serverSource.replace(/\n/g, '\r\n'));
   let next = 0;
   client.changes = async cwd => {
@@ -106,6 +111,14 @@ export function stagingFixture(client: GitClient): NonNullable<GitClient['stagin
   return async (cwd: string, request: StagingRequest): Promise<StagingResponse> => {
     recordGitFixture('gitStaging', request);
     if (request.action === 'commit') recordGitFixture('gitStagingCommit', request);
+    if (request.action === 'stage' && request.part) recordGitFixture('gitStagingPart', request.part);
+    if (sample && request.action === 'diff' && request.file.path === environment) {
+      return {
+        kind: 'diff', text: request.ignoreWhitespace ? sample.ignored : sample.patch,
+        digest: request.ignoreWhitespace ? 'filtered' : 'original', truncated: false,
+        canEdit: !flags.has('noSource'), canSplit: !request.ignoreWhitespace,
+      };
+    }
     switch (request.action) {
       case 'options': return { kind: 'options', messages: ['feat: adjust toolbar', 'fix: restore session'],
         template: 'fix: ', author: 'Alex <alex@example.invalid>', signed: false };

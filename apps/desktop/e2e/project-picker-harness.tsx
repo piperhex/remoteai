@@ -1,12 +1,13 @@
-import { useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ConfigProvider, Input, theme } from 'antd';
 import { ProjectPicker } from '../src/pages/codexGui/ProjectPicker';
 import { localGitClient } from '../src/pages/codexGui/localGitClient';
 import { gitProjectFixture } from '../../../shared/testing/gitProjectFixture';
+import { useGitPageVisibility } from '../../../shared/git/useGitPageVisibility';
 import { getGuiToolWatch, withGuiToolWatch } from '../../../shared/remote-chat/toolUpdates';
 import { GIT_WORKFLOW } from '../../../shared/remote-chat/gitExtras/protocol';
-import type { SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
+import type { SyncClient, SyncRequest } from '../../../shared/remote-chat/gitExtras/sync';
 import { RemoteProjectPicker } from '../../../shared/conversation/remote/RemoteProjectPicker';
 import { ChatController } from '../../../shared/remote-chat/client/controller';
 import { guiApi } from '../../../shared/conversation/api';
@@ -52,7 +53,12 @@ async function loadFixture<T>(request: object): Promise<T> {
   return explorerRequest<T>(request);
 }
 guiApi.request = loadFixture;
-const sync = gitProjectFixture();
+const projectActions: { action: string; job?: string }[] = [];
+const fixture = gitProjectFixture();
+const sync = withGuiToolWatch<SyncClient>((cwd, request) => {
+  projectActions.push({ action: request.action, ...('job' in request && { job: request.job }) });
+  return fixture(cwd, request);
+}, getGuiToolWatch(fixture));
 localGitClient.sync = sync;
 const controller = new ChatController(() => ({ start() {}, stop() {},
   request: async <T,>(_method: string, body: object) => {
@@ -66,11 +72,27 @@ const controller = new ChatController(() => ({ start() {}, stop() {},
 }));
 if (controller.guiTools.git.sync) withGuiToolWatch(controller.guiTools.git.sync, getGuiToolWatch(sync));
 Object.assign(controller.snapshot(), { ready: !disabled, draftProject: projects[0] });
-Object.assign(window, { explorerCalls, setExplorerLanguage: setLanguage });
+Object.assign(window, { explorerCalls, setExplorerLanguage: setLanguage, projectActions,
+  setProjectConnected: (ready: boolean) => {
+    Object.assign(controller.snapshot(), { ready });
+    controller.setWorkspaceBusy(false);
+  } });
 
 function Harness() {
   useGuiLanguage();
+  const active = useGitPageVisibility() || mode !== 'web';
   const [path, setPath] = useState(explorerRoot);
+  useEffect(() => {
+    const change = () => {
+      if (mode === 'local') setPath(projects[1].cwd);
+      else {
+        Object.assign(controller.snapshot(), { draftProject: projects[1] });
+        controller.setWorkspaceBusy(false);
+      }
+    };
+    window.addEventListener('fixture-switch-project', change);
+    return () => window.removeEventListener('fixture-switch-project', change);
+  }, []);
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot);
   const algorithm = dark ? theme.darkAlgorithm : theme.defaultAlgorithm;
   return <ApplicationTypography><ConfigProvider theme={{
@@ -79,8 +101,8 @@ function Harness() {
     gap: 12, background: 'var(--bg)', color: 'var(--ink)' }}>
     {mode === 'local' ? <ProjectPicker value={path} projects={projects.map(project => project.cwd)} disabled={disabled}
       onChange={setPath} onError={error => { throw error; }} />
-      : <ProjectBar active scope={state.draftProject?.cwd ?? ''}>
-        <RemoteProjectPicker state={state} controller={controller} active /></ProjectBar>}
+      : <ProjectBar active={active} scope={state.draftProject?.cwd ?? ''}>
+        <RemoteProjectPicker state={state} controller={controller} active={active} pickerActive /></ProjectBar>}
     <Input.TextArea aria-label="消息草稿" rows={3} />
     <output data-testid="selected-project" hidden>{mode === 'local' ? path : state.draftProject?.cwd}</output>
   </main></ConfigProvider></ApplicationTypography>;

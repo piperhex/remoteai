@@ -1,40 +1,16 @@
-import { expect, test, type Locator, type Page, type TestInfo } from '@playwright/test';
-import { FETCHED_TIP } from './git-sync-fixture';
+import { expect, test } from '@playwright/test';
+import { button, calls, check, dialog, open, shot } from './git-sync-controls';
+import { gitSyncProjectChecks } from './git-sync-project-checks';
+import { testBrowserLaunchOptions } from '../../../scripts/test-browser.mjs';
+import { FETCHED_TIP } from './git-fixture-environment';
 
-type Mode = 'local' | 'remote' | 'web';
-type Width = 'wide' | 'narrow' | 'phone';
-const dialog = (page: Page) => page.locator('.git-sync-dialog:visible');
-const button = (page: Page | Locator, name: string) => page.getByRole('button', { name, exact: true });
-const check = (page: Page | Locator, name: string) => page.getByRole('checkbox', { name, exact: true });
-const calls = async (page: Page) => JSON.parse(await page.locator('body').getAttribute('data-git-sync-calls') ?? '[]');
 const child = 'C:/project/packages/shared';
 const fetched = (cwd = 'C:/project', remote = 'origin') =>
   ({ cwd, request: expect.objectContaining({ action: 'fetch', remote }) });
 
-test.use({ actionTimeout: 12_000 });
+test.use({ actionTimeout: 12_000,
+  launchOptions: testBrowserLaunchOptions({ args: ['--blink-settings=caretBrowsingEnabled=true'] }) });
 test.setTimeout(75_000);
-
-async function open(page: Page, mode: Mode, width: Width, flags = '') {
-  await page.setViewportSize({ width: width === 'wide' ? 1440 : width === 'narrow' ? 940 : 390,
-    height: width === 'wide' ? 960 : 880 });
-  await page.goto('/e2e/workspace-drawer-harness.html?mode=' + mode + '&workflows'
-    + (width === 'narrow' ? '&dark&font=20' : '&font=14') + flags);
-  await expect(button(page, mode === 'web' ? '打开工具' : '打开 Git')).toBeVisible({ timeout: 60_000 });
-  if (mode === 'web') {
-    await button(page, '打开工具').click();
-    await button(page, 'Git').click();
-  } else await button(page, '打开 Git').click();
-  if (!flags.includes('syncNewFolder')) await expect(button(page, '切换分支')).toBeEnabled();
-}
-
-async function shot(page: Page, info: TestInfo, name: string) {
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await expect.poll(() => dialog(page).evaluate(el => getComputedStyle(el).opacity === '1'
-    && !el.getAnimations().some(animation => animation.playState === 'running'))).toBe(true);
-  await expect.poll(() => dialog(page).locator('.ant-modal-body')
-    .evaluate(body => body.scrollWidth <= body.clientWidth + 1)).toBe(true);
-  await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled', caret: 'initial' });
-}
 
 for (const mode of ['local', 'remote', 'web'] as const) {
   for (const width of ['wide', 'narrow', 'phone'] as const) {
@@ -222,22 +198,7 @@ for (const mode of ['local', 'remote', 'web'] as const) {
   }
 }
 
-test('existing folder clone supports signing in before checkout', async ({ page }, info) => {
-  await open(page, 'local', 'wide', '&syncNewFolder');
-  await button(page, '创建或克隆仓库').click();
-  const modal = dialog(page);
-  await button(modal.locator('.git-sync-tabs'), '克隆仓库').click();
-  await modal.getByRole('textbox', { name: '仓库地址' }).fill('https://github.com/team/private.git');
-  await button(modal, '登录').click();
-  await modal.getByLabel('访问令牌或密码', { exact: true }).fill('fixture');
-  await button(modal, '测试连接').click();
-  await expect(modal).toContainText('连接成功');
-  await shot(page, info, 'local-wide-clone-login');
-  await button(modal.locator('.ant-modal-footer'), '克隆仓库').click();
-  await expect(modal).toHaveCount(0);
-  await expect(button(page, '切换分支')).toBeEnabled();
-  expect(await calls(page)).toEqual([]);
-});
+gitSyncProjectChecks();
 
 test('publishes with an added remote, preserves the selected branch and does not republish', async ({ page }, info) => {
   await open(page, 'remote', 'narrow', '&syncUnpublished&syncNoRemote');

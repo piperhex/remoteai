@@ -240,13 +240,13 @@ async function scrollToEnd(page: Page, diff: Locator) {
   expect(await offset(right)).toBe(preserved);
   await button(diff, '同步滚动').click();
   await right.hover();
-  for (const rows of [400, 500]) {
-    await page.mouse.wheel(0, 30_000);
-    await expect.poll(() => right.locator('.git-diff-line').count()).toBeGreaterThanOrEqual(rows - 1);
-  }
   await page.mouse.wheel(0, 30_000);
   await expect(right.getByText(/option500 /)).toBeInViewport();
   await expect(left.getByText(/option500 /)).toBeInViewport();
+  for (const pane of [left, right]) {
+    expect(await pane.locator('.git-diff-line').count()).toBeLessThan(100);
+    await expect(pane.locator('[data-line="1"]')).toHaveCount(0);
+  }
 }
 
 for (const host of ['local', 'remote', 'web'] as const) {

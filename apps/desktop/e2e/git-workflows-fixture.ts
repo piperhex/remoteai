@@ -1,6 +1,6 @@
 import type { GitClient } from '../../../shared/remote-chat/gitTypes';
 import type { GitGroup, GitPr, GitWorktree, WorkspaceCall } from '../../../shared/remote-chat/gitExtras/workspace';
-import { stagingFixture } from './git-staging-fixture';
+import { stagingFixture, type DiffSample } from './git-staging-fixture';
 import { pricing } from './git-folding-fixture';
 import { syncFixture } from './git-sync-fixture';
 import { timelineFixture } from './git-timeline-fixture';
@@ -83,8 +83,8 @@ function workspaceFixture(client: GitClient, params: GitFixtureFlags): Workspace
   };
 }
 
-export function workflowFixture(client: GitClient, params: GitFixtureFlags = gitFixtureFlags()) {
-  client.staging = stagingFixture(client);
+export function workflowFixture(client: GitClient, params: GitFixtureFlags = gitFixtureFlags(), sample?: DiffSample) {
+  client.staging = stagingFixture(client, sample);
   client.sync = syncFixture(client, params);
   client.timeline = timelineFixture(client, params);
   if (params.has('gitLog')) logFixture(client);

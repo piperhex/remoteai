@@ -88,6 +88,55 @@ fn reviewed(repo: &Repo, scope: &str, ignore: bool) -> Value {
     json!({"kind":"staging","file":file,"scope":scope,"head":head(repo),"digest":digest,"ignoreWhitespace":ignore})
 }
 
+// Mirror the mobile Git fixture. The first and last gaps gain a blank and the middle gap loses one.
+fn large_file(working: bool) -> String {
+    let mut lines: Vec<_> = (0..99_998)
+        .map(|i| char::from(b'a' + (i % 26) as u8).to_string())
+        .collect();
+    if working {
+        lines[9] = "const first = 10;".into();
+        lines[99_974] = "const last = 22;".into();
+        lines.insert(1, String::new());
+        lines.insert(99_994, String::new());
+    } else {
+        lines[9] = "const first = 1;".into();
+        lines[99_974] = "const last = 2;".into();
+        lines.insert(4_000, String::new());
+    }
+    lines.join("\n") + "\n"
+}
+
+#[test]
+fn ignored_blanks_at_the_context_limit_preserve_the_exact_staged_offset() {
+    let repo = Repo::new(true);
+    let base = large_file(false);
+    let working = large_file(true);
+    repo.write("one.txt", &base);
+    repo.git(&["add", "one.txt"]);
+    repo.write("one.txt", &working);
+    let ignored = reviewed(&repo, "unstaged", true);
+    assert_eq!(
+        context(&repo, ignored.clone(), true).unwrap(),
+        json!({"kind":"diffContext","lines":100_000})
+    );
+    let result = context(&repo, ignored, false).unwrap();
+    let text = result["text"].as_str().unwrap();
+    assert_eq!(text.lines().nth(99_975), Some("const last = 22;"));
+    assert!(text == working);
+
+    // Switch off filtering and check just the addition selected in the phone and browser journeys.
+    let full = reviewed(&repo, "unstaged", false);
+    let stage = json!({
+        "action":"stage", "files":[full["file"]], "head":full["head"],
+        "part":{"digest":full["digest"], "lines":[32]}
+    });
+    staging::execute(&repo.0, serde_json::from_value(stage).unwrap()).unwrap();
+    let expected = base.replace("const last = 2;\n", "const last = 2;\nconst last = 22;\n");
+    let index = crate::codex_gui::git::run(&repo.0, &["show", ":one.txt"]).unwrap();
+    assert!(index.status.success() && index.stdout == expected.as_bytes());
+    assert!(fs::read(repo.0.join("one.txt")).unwrap() == working.as_bytes());
+}
+
 #[test]
 fn mixed_changes_never_show_working_text_in_the_index_and_require_the_exact_patch() {
     let repo = Repo::new(true);
