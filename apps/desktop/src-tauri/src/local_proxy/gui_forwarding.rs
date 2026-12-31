@@ -41,6 +41,7 @@ pub(super) fn forward_chat<R: Runtime>(
     let started_at = Instant::now();
     request.body =
         gui_system_prompts::apply(request.app, request.body).map_err(|error| error.to_string())?;
+    let requested = std::cell::LazyCell::new(|| requested_gui_model(&request.body));
     let aggregate = matches!(attempt.borrow().target, ActiveTarget::Aggregate(_));
     let result = retry_upstream_request_for_target(
         aggregate,
@@ -48,7 +49,22 @@ pub(super) fn forward_chat<R: Runtime>(
         || {
             let mut attempt = attempt.borrow_mut();
             attempt.route.begin_attempt();
+            // Account selection can change after the composer validated the draft.
+            // Check each attempt, including quota retries, without changing the user's route.
             context(&request, &attempt.target, started_at);
+            if is_responses_endpoint(request_path(request.url))
+                && stale_provider_model(&attempt.target, || requested.as_deref())
+            {
+                // A stale selection is local and non-retryable. A transport error
+                // would turn it into a 502 and replay the same conversation.
+                return Ok(json_payload(
+                    400,
+                    json!({"error": {
+                        "code": "model_unavailable_for_account",
+                        "message": "账户已切换，请重新刷新模型列表。"
+                    }}),
+                ));
+            }
             send(&request, &attempt)
         },
         |response, event| advance(&request, &attempt, response, event),
@@ -234,16 +250,36 @@ fn send<R: Runtime>(
         crate::codex_gui::account_selection::GuiAccountSelection::Account(id) => Some(id.as_str()),
         _ => None,
     };
+    let preview = match &attempt.target {
+        ActiveTarget::Provider(p)
+            if crate::antigravity_accounts::is_id(&p.id)
+                && is_responses_endpoint(request_path(request.url)) =>
+        {
+            gemini_upstream::gui_generated_image::prepare(&request.body)
+        }
+        _ => None,
+    };
+    let (body, preview_stream) = match preview {
+        Some((body, stream)) => (body, Some(stream)),
+        None => (request.body.clone(), None),
+    };
     let mut payload = forward_active_request(ActiveForwardRequest {
         app: request.app,
         method: request.method,
         url: request.url,
         headers: request.headers,
-        body: request.body.clone(),
+        body,
         target: &attempt.target,
         session_id: request.session_id,
         account_id_override: account_id,
     })?;
+    if let Some(stream) = preview_stream.filter(|_| status_ok(payload.status)) {
+        gemini_upstream::gui_generated_image::display(
+            &mut payload,
+            &crate::codex_home::gui_home(request.app)?,
+            stream,
+        )?;
+    }
     // The generic retry loop also serves the main proxy; GUI exclusions remain private.
     if let Some(account) = payload.token_usage_account.as_mut() {
         account.auto_switch_eligible = false;
@@ -265,3 +301,36 @@ fn send<R: Runtime>(
     }
     Ok(payload)
 }
+
+fn requested_gui_model(body: &[u8]) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Requested {
+        model: String,
+    }
+    serde_json::from_slice::<Requested>(body)
+        .ok()
+        .map(|r| r.model)
+}
+
+// Catalogs on third-party routes can mix model families. Leave their model selection
+// and fallback rules intact, without parsing the request just for this guard.
+fn stale_provider_model<'a>(
+    target: &ActiveTarget,
+    requested: impl FnOnce() -> Option<&'a str>,
+) -> bool {
+    match target {
+        ActiveTarget::Official { .. } => requested()
+            .map(str::trim)
+            .is_some_and(|model| model.starts_with("gemini-") || model.starts_with("claude-")),
+        ActiveTarget::Provider(p) if crate::antigravity_accounts::is_id(&p.id) => {
+            requested().map(str::trim).is_some_and(|model| {
+                model.starts_with("gpt-") && !p.models.iter().any(|id| id == model)
+            })
+        }
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+#[path = "gui_model_guard_tests.rs"]
+mod model_guard_tests;

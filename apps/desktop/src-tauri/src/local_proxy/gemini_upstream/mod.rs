@@ -4,7 +4,9 @@ mod antigravity;
 mod continuation;
 mod framing;
 mod grounding;
+pub(super) mod gui_generated_image;
 mod history;
+mod managed_images;
 mod media;
 mod request;
 mod request_options;
@@ -70,10 +72,18 @@ impl BridgeError {
 
 struct Context {
     model: String,
+    antigravity: bool,
     tools: CodexToolContext,
     scope: Option<continuation::Scope>,
     streaming: bool,
     previous: Option<history::Snapshot>,
+}
+
+impl Context {
+    // Only Claude through Antigravity needs matching tool_use IDs from prior Gemini turns.
+    fn keep_synthetic_ids(&self) -> bool {
+        self.antigravity && self.model.starts_with("claude-")
+    }
 }
 
 pub(super) fn forward(
@@ -109,6 +119,12 @@ pub(super) fn forward_managed(
     mut request: ManagedRequest<'_>,
     credentials: &crate::antigravity_accounts::Credentials,
 ) -> Result<UpstreamPayload, String> {
+    if matches!(
+        super::request_path(request.url),
+        "/v1/images/generations" | "/images/generations"
+    ) {
+        return managed_images::generate(request, credentials);
+    }
     if super::is_anthropic_messages_endpoint(super::request_path(request.url)) {
         let input: Value = serde_json::from_slice(&request.body)
             .map_err(|_| "client.officialAccounts.invalidRequest")?;
@@ -174,12 +190,33 @@ fn forward_with_transport(
         }
     }
     let mut context = Context {
+        antigravity: credentials.is_some(),
         scope: continuation::Scope::new(provider, headers, &model),
         tools: super::build_codex_tool_context_from_request(&input),
         model,
         streaming: input["stream"].as_bool().unwrap_or(false),
         previous: None,
     };
+    // Image generation is a single prompt. Do not forward workspace metadata,
+    // past tool results or unrelated user messages as part of the image prompt.
+    if let Some(credentials) = credentials.filter(|_| managed_images::supports(&context.model)) {
+        let prompt = match &input["input"] {
+            Value::Array(items) => items
+                .iter()
+                .rev()
+                .find(|v| v["role"] == "user")
+                .map(|v| &v["content"])
+                .unwrap_or(&Value::Null),
+            value => value,
+        };
+        let parts = media::parts(prompt).map_err(|e| e.to_string())?;
+        return managed_images::send(
+            credentials,
+            &context.model,
+            &serde_json::json!({"role":"user","parts":parts}),
+            Some(context.streaming),
+        );
+    }
     context.previous =
         history::restore(&input, context.scope.as_ref()).map_err(|error| error.to_string())?;
     if input.get("tools").is_none() {

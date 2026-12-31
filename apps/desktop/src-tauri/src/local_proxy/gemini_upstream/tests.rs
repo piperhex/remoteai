@@ -4,6 +4,7 @@ use super::{continuation, request, response, Context};
 
 pub(super) fn context(input: &Value) -> Context {
     Context {
+        antigravity: false,
         model: input["model"].as_str().unwrap_or("gemini-3-flash").into(),
         tools: super::super::build_codex_tool_context_from_request(input),
         scope: None,
@@ -14,6 +15,44 @@ pub(super) fn context(input: &Value) -> Context {
 
 fn convert(input: &Value) -> Value {
     request::convert(input, &context(input)).unwrap()
+}
+
+pub(super) fn managed_context(input: &Value) -> Context {
+    Context {
+        antigravity: true,
+        ..context(input)
+    }
+}
+
+#[test]
+fn antigravity_search_loads_declarations_and_reports_empty_results() {
+    for tools in [
+        json!([]),
+        json!([{"type":"function","name":"lookup","parameters":{"type":"object"}}]),
+    ] {
+        let input = json!({"tools":[{"type":"tool_search"}], "input":[
+            {"role":"user","content":"Find a tool"},
+            {"type":"tool_search_call","call_id":"s1","arguments":{"query":"lookup"}},
+            {"type":"tool_search_output","call_id":"s1","tools":tools}
+        ]});
+        let result = request::convert(&input, &managed_context(&input)).unwrap();
+        let native = convert(&input);
+        assert_eq!(
+            native["contents"][2]["parts"][0]["functionResponse"]["response"],
+            json!({"output":null})
+        );
+        let count = tools.as_array().unwrap().len();
+        let reply = &result["contents"][2]["parts"][0]["functionResponse"];
+        assert_eq!(reply["response"], json!({"loaded":count}));
+        let declarations = result["tools"][0]["functionDeclarations"]
+            .as_array()
+            .unwrap();
+        assert_eq!(declarations.len(), 1 + count);
+        assert_eq!(
+            declarations.iter().any(|d| d["name"] == "lookup"),
+            count == 1
+        );
+    }
 }
 
 #[test]
@@ -202,5 +241,33 @@ fn native_history_never_ignores_unknown_cursors_or_missing_session() {
             Some(&continuation::Scope::fixture("history-missing"))
         )
         .is_err());
+    }
+}
+
+#[test]
+fn antigravity_claude_keeps_paired_ids_when_switching_from_gemini() {
+    for model in ["claude-sonnet-5-5", "claude-opus-5-5", "gemini-4-neon"] {
+        let input = json!({"model":model,"input":[
+            {"role":"user","content":"Check"},
+            {"type":"function_call","call_id":"gemini_call_0","name":"lookup","arguments":"{}"},
+            {"type":"function_call_output","call_id":"gemini_call_0","output":"OK"}
+        ]});
+        let body = request::convert(&input, &managed_context(&input)).unwrap();
+        let native = convert(&input);
+        assert!(native["contents"][1]["parts"][0]["functionCall"]
+            .get("id")
+            .is_none());
+        assert!(native["contents"][2]["parts"][0]["functionResponse"]
+            .get("id")
+            .is_none());
+        let expected = model.starts_with("claude-").then_some("gemini_call_0");
+        assert_eq!(
+            body["contents"][1]["parts"][0]["functionCall"]["id"].as_str(),
+            expected
+        );
+        assert_eq!(
+            body["contents"][2]["parts"][0]["functionResponse"]["id"].as_str(),
+            expected
+        );
     }
 }

@@ -5,6 +5,7 @@ use tiny_http::{Header, Response, Server};
 
 fn context(streaming: bool) -> Context {
     Context {
+        antigravity: false,
         model: "test".into(),
         tools: Default::default(),
         scope: None,
@@ -124,4 +125,22 @@ fn native_event_adapter_returns_before_the_upstream_stream_finishes() {
         worker.join().unwrap(),
         "stream was buffered before returning"
     );
+}
+
+#[test]
+fn antigravity_numeric_errors_are_decodable_by_responses_websockets() {
+    let managed = Context {
+        antigravity: true,
+        ..context(true)
+    };
+    for code in [400, 429] {
+        let original = json!({"error":{"code":code,"message":"reason","details":[{}]}});
+        let bytes = responses_error(&managed, original.to_string().as_bytes()).unwrap();
+        let parsed: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(parsed["error"]["code"], code.to_string());
+        assert_eq!(parsed["error"]["message"], "reason");
+        assert_eq!(parsed["error"]["details"], json!([{}]));
+        assert!(responses_error(&managed, &bytes).is_none());
+    }
+    assert!(responses_error(&managed, b"not json").is_none());
 }

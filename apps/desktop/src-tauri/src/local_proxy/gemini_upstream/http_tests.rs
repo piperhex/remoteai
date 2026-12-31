@@ -190,11 +190,8 @@ fn native_buffered_upstream_produces_complete_responses_event_sequence() {
 
 #[test]
 fn native_http_preserves_errors_without_protocol_fallback() {
-    let (base, worker) = upstream(
-        404,
-        json!({"error":{"code":404}}).to_string(),
-        "application/json",
-    );
+    let original = r#"{ "error": { "code": 404, "message": "unknown model" } }"#;
+    let (base, worker) = upstream(404, original.into(), "text/event-stream");
     let payload = super::super::forward_provider_request(
         &Method::Post,
         "/v1/responses",
@@ -204,10 +201,35 @@ fn native_http_preserves_errors_without_protocol_fallback() {
     )
     .unwrap();
     assert_eq!(payload.status, 404);
+    assert_eq!(payload.content_type.as_deref(), Some("text/event-stream"));
+    let super::UpstreamBody::Buffered(bytes) = payload.body else {
+        panic!("Expected the original error body")
+    };
+    assert_eq!(bytes, original.as_bytes());
     assert_eq!(
         worker.join().unwrap().path,
         "/v1beta/models/gemini-3-flash:generateContent"
     );
+}
+
+#[test]
+fn native_http_accepts_tool_search_results_without_declarations() {
+    let (base, worker) = upstream(200, response(), "application/json");
+    let input = json!({"tools":[{"type":"tool_search"}], "input":[
+        {"role":"user","content":"Find a tool"},
+        {"type":"tool_search_call","call_id":"s1","arguments":{"query":"lookup"}},
+        {"type":"tool_search_output","call_id":"s1"}
+    ]});
+    super::forward(
+        &Method::Post,
+        &[],
+        serde_json::to_vec(&input).unwrap(),
+        &provider(base),
+    )
+    .unwrap();
+    let captured = worker.join().unwrap();
+    let result = &captured.body["contents"][2]["parts"][0]["functionResponse"];
+    assert_eq!(result["response"], json!({"output":null}));
 }
 
 fn conversation_upstream(stream: bool) -> (String, thread::JoinHandle<Vec<Value>>) {

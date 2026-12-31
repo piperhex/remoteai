@@ -29,7 +29,9 @@ pub(super) fn convert(input: &Value, context: &Context) -> Result<Value, BridgeE
         if content["role"] == "model" {
             if let Some(parts) = content["parts"].as_array_mut() {
                 continuation::restore(context.scope.as_ref(), parts);
-                remove_synthetic_ids(parts);
+                if !context.keep_synthetic_ids() {
+                    remove_synthetic_ids(parts);
+                }
             }
         }
     }
@@ -128,9 +130,21 @@ impl InputBuilder<'_> {
             .as_str()
             .ok_or(BridgeError::InvalidToolCall)?;
         let name = self.calls.get(id).ok_or(BridgeError::InvalidToolCall)?;
-        let output = item.get("output").cloned().unwrap_or(Value::Null);
+        // Search results travel in `tools`. Their full declarations are already
+        // attached by collect_input_tools, so avoid duplicating the schemas.
+        let output = if self.context.antigravity
+            && item["type"] == "tool_search_output"
+            && item.get("output").is_none()
+        {
+            let tools = item["tools"]
+                .as_array()
+                .ok_or(BridgeError::InvalidToolCall)?;
+            json!({"loaded": tools.len()})
+        } else {
+            item.get("output").cloned().unwrap_or(Value::Null)
+        };
         let mut parts = tool_result(name, &output)?;
-        if !id.starts_with(GENERATED_CALL_PREFIX) {
+        if self.context.keep_synthetic_ids() || !id.starts_with(GENERATED_CALL_PREFIX) {
             parts[0]["functionResponse"]["id"] = json!(id)
         }
         self.message("user", parts);

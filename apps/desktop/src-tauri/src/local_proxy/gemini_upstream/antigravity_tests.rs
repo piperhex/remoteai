@@ -3,6 +3,35 @@ use std::{io::Read, thread, time::Duration};
 use tiny_http::{Header, Response, Server};
 
 #[test]
+fn antigravity_updates_only_cached_default_identity() {
+    let old = crate::providers::CODEX_BASE_INSTRUCTIONS;
+    let neutral = crate::providers::ANTIGRAVITY_BASE_INSTRUCTIONS;
+    assert_eq!(
+        old.replace("You are Codex, a coding agent.", "You are a coding agent."),
+        neutral
+    );
+    assert!(!neutral.contains("Codex"));
+    for first in [
+        old.to_owned(),
+        format!("{old} Additional rule."),
+        neutral.to_owned(),
+    ] {
+        let body = json!({
+            "systemInstruction":{"parts":[{"text":first},{"text":old}]},
+            "contents":[{"role":"user", "parts":[{"text":old}]}]
+        });
+        let mut expected = body.clone();
+        if first == old {
+            expected["systemInstruction"]["parts"][0]["text"] = json!(neutral);
+        }
+        assert_eq!(
+            envelope(&body, "gemini-test", "project")["request"],
+            expected
+        );
+    }
+}
+
+#[test]
 fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() {
     for streaming in [false, true] {
         let server = Server::http("127.0.0.1:0").unwrap();
@@ -63,7 +92,7 @@ fn antigravity_http_preserves_tools_usage_and_streaming_for_all_cli_protocols() 
         });
         let input = json!({"model":"claude-test", "input":"read", "stream":streaming,
             "tools":[{"type":"function","name":"read_file","parameters":{"type":"object"}}]});
-        let mut context = super::super::tests::context(&input);
+        let mut context = super::super::tests::managed_context(&input);
         context.streaming = streaming;
         let body = super::super::request::convert(&input, &context).unwrap();
         let credentials = Credentials {
@@ -104,4 +133,63 @@ fn antigravity_envelope_does_not_mutate_input_and_preserves_top_level_errors() {
     assert_eq!(wrapped["request"], input);
     let error = json!({"response":{},"error":{"code":403}});
     assert_eq!(unwrap(&error), &error);
+}
+
+#[test]
+fn antigravity_nullable_types_in_large_tool_catalog() {
+    let mut tools = vec![json!({"name":"other"}); 159];
+    tools.push(json!({"name":"optional_args","parametersJsonSchema":{"type":"object","properties":{
+    "a":{"type":["null","integer"]},"b":{"type":"string"},"c":{"type":["array","null"],"items":{"type":["string","number"]}}},"required":["b"]}}));
+    let original = json!({"tools":[{"functionDeclarations":tools}]});
+    let env = envelope(&original, "gemini-4-hydrogen-high", "test");
+    let params = &env["request"]["tools"][0]["functionDeclarations"][159]["parameters"];
+    assert_eq!(
+        params["properties"]["a"],
+        json!({"type":"integer","nullable":true})
+    );
+    assert_eq!(
+        params["properties"]["c"],
+        json!({"type":"array","nullable":true,"items":{"anyOf":[{"type":"string"},{"type":"number"}]}})
+    );
+    assert_eq!(params["required"], json!(["b"]));
+    assert!(
+        original["tools"][0]["functionDeclarations"][159]["parametersJsonSchema"]["properties"]
+            ["a"]["type"]
+            .is_array()
+    );
+}
+
+#[test]
+fn antigravity_combined_tools_keep_functions_and_standalone_search() {
+    let body = json!({"tools":[{"functionDeclarations":[{"name":"test"}]},{"googleSearch":{}}],"toolConfig":{"functionCallingConfig":{"mode":"AUTO"}}});
+    let env = envelope(&body, "gemini-4-hydrogen-high", "test");
+    assert_eq!(env["request"]["toolConfig"], body["toolConfig"]);
+    assert_eq!(env["request"]["tools"], json!([body["tools"][0]]));
+    let mixed = json!({"tools":[{"googleSearch":{}, "functionDeclarations":[{"name":"test"}]}]});
+    assert_eq!(
+        envelope(&mixed, "gemini-test", "test")["request"]["tools"],
+        env["request"]["tools"]
+    );
+    let search = json!({"tools":[{"googleSearch":{}}]});
+    assert_eq!(envelope(&search, "gemini-test", "test")["request"], search);
+}
+
+#[test]
+fn antigravity_gui_discriminators_and_unique_arrays() {
+    let mut schema = json!({"type":"object","properties":{
+        "command":{"oneOf":[{"type":"object","properties":{"action":{"const":"click"}}}]},
+        "ids":{"type":"array","uniqueItems":true,"minItems":1,"items":{"type":"string"}},
+        "const":{"type":"string"}
+    }});
+    adapt_schema(&mut schema);
+    let fields = &schema["properties"];
+    assert_eq!(
+        fields["command"]["oneOf"][0]["properties"]["action"],
+        json!({"type":"string","enum":["click"]})
+    );
+    assert_eq!(
+        fields["ids"],
+        json!({"type":"array","minItems":1,"items":{"type":"string"}})
+    );
+    assert_eq!(fields["const"]["type"], "string");
 }

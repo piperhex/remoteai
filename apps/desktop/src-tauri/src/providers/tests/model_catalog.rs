@@ -1,4 +1,28 @@
     #[test]
+    fn antigravity_defers_mcp_namespaces_only_for_managed_accounts() {
+        let mut account = provider();
+        account.models = vec!["gemini-4-carbon".into(), "gemini-4-neon".into()];
+        account.model = account.models[0].clone();
+        account.model_selection_controlled_by_codex = true;
+        for managed in [false, true] {
+            if managed {
+                account.id = format!("antigravity_{}", "a".repeat(32));
+            }
+            let catalog = model_catalog_for_provider(&account);
+            let entries = catalog["models"].as_array().unwrap();
+            assert_eq!(entries.len(), 2);
+            for entry in entries {
+                assert_eq!(entry["supports_search_tool"], managed);
+                assert_eq!(entry["base_instructions"], if managed {
+                    ANTIGRAVITY_BASE_INSTRUCTIONS
+                } else {
+                    CODEX_BASE_INSTRUCTIONS
+                });
+            }
+        }
+    }
+
+    #[test]
     fn model_api_formats_are_limited_to_available_models() {
         let configured = [
             (" gpt-5.6-sol ".to_string(), ProviderApiFormat::OpenaiChat),
